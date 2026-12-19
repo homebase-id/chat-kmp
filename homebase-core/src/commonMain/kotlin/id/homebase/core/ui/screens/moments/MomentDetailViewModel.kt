@@ -22,6 +22,7 @@ import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.toChatDeliveryStatus
 import id.homebase.chat.services.toErrorDetailRes
+import id.homebase.core.moments.services.MomentCommentItem
 import id.homebase.core.moments.services.MomentFeedItem
 import id.homebase.core.moments.services.MomentGroup
 import id.homebase.core.moments.services.MomentGroupService
@@ -184,7 +185,7 @@ class MomentDetailViewModel(
         contactService.contacts,
         _selfOdinId,
     ) { feed, groups, conversationsData, contacts, self ->
-        val match = feed.firstOrNull { it.id == momentId }
+        val match = momentIn(feed)
         val sharedWith = match?.let {
             resolveSharedWith(it, groups, conversationsData.items, contacts, self)
         }
@@ -199,22 +200,8 @@ class MomentDetailViewModel(
         _screenLocal,
         _selfOdinId,
     ) { momentBundle, overlay, comments, local, self ->
-        val match = momentBundle.moment
-        // Owner-side moment files have a null senderOdinId (the server only
-        // populates it on the receiving drive). A match on the active
-        // identity catches the edge case where the file was sent to self.
-        val isMine = match != null &&
-            (match.senderOdinId == null || (self != null && match.senderOdinId == self))
-        MomentDetailUiState(
-            moment = match,
-            offers = momentsSource.offers,
-            removal = match?.let(momentsSource::removal),
-            isLoading = match == null,
-            pendingLocalPreviewModel = local.pendingLocalPreviewModel,
+        stateOf(momentBundle.moment, self, comments, local.pendingLocalPreviewModel).copy(
             fullScreenOverlay = overlay,
-            initialPayloadKey = initialPayloadKey,
-            comments = comments,
-            selfOdinId = self,
             commentDraft = local.commentDraft,
             isPostingComment = local.isPostingComment,
             editingCommentId = local.editingCommentId,
@@ -223,8 +210,6 @@ class MomentDetailViewModel(
             isEditingDescription = local.isEditingDescription,
             descriptionDraft = local.descriptionDraft,
             isSavingDescription = local.isSavingDescription,
-            userDefaultReactions = userDefaultReactions,
-            isMine = isMine,
             showDeleteDialog = local.showDeleteDialog,
             isDeleting = local.isDeletingMoment,
             isSavingMedia = local.isSavingMedia,
@@ -248,7 +233,35 @@ class MomentDetailViewModel(
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
-        MomentDetailUiState(initialPayloadKey = initialPayloadKey),
+        // The moment the feed already holds, so the screen's first frame shows its media rather than a spinner.
+        stateOf(
+            momentIn(momentsSource.feed.value),
+            _selfOdinId.value,
+            momentsSource.commentsFor(momentId).value,
+            momentsSource.pendingLocalPreviews.value[momentId],
+        ),
+    )
+
+    private fun momentIn(feed: List<MomentFeedItem>): MomentFeedItem? = feed.firstOrNull { it.id == momentId }
+
+    private fun stateOf(
+        moment: MomentFeedItem?,
+        self: OdinId?,
+        comments: List<MomentCommentItem>,
+        pendingLocalPreviewModel: Any?,
+    ) = MomentDetailUiState(
+        moment = moment,
+        offers = momentsSource.offers,
+        removal = moment?.let(momentsSource::removal),
+        isLoading = moment == null,
+        pendingLocalPreviewModel = pendingLocalPreviewModel,
+        initialPayloadKey = initialPayloadKey,
+        comments = comments,
+        selfOdinId = self,
+        userDefaultReactions = userDefaultReactions,
+        // Owner-side moment files have a null senderOdinId (the server only
+        // populates it on the receiving drive); a match on self catches a file sent to self.
+        isMine = moment != null && (moment.senderOdinId == null || (self != null && moment.senderOdinId == self)),
     )
 
     /**

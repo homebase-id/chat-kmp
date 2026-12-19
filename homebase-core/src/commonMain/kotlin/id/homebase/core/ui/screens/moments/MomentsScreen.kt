@@ -8,7 +8,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -67,7 +66,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -86,6 +84,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -128,6 +127,8 @@ import id.homebase.core.moments.services.MomentFeedItem
 import id.homebase.core.moments.services.MomentSource
 import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.moments.services.MomentsVideoSession
+import id.homebase.core.media.subsample.landed
+import id.homebase.core.ui.navigation.LocalNavAnimatedVisibilityScope
 import id.homebase.core.ui.navigation.navSharedBounds
 import id.homebase.core.ui.screens.moments.widget.MomentDatePill
 import id.homebase.core.ui.screens.moments.widget.MomentInlineVideoTile
@@ -137,7 +138,6 @@ import id.homebase.core.ui.screens.moments.widget.SenderAvatarBadge
 import id.homebase.core.ui.screens.moments.widget.MaxFeedMediaAspect
 import id.homebase.core.ui.screens.moments.widget.aspectRatioFor
 import id.homebase.core.ui.screens.moments.widget.feedMediaMaxHeight
-import id.homebase.core.widget.rememberExpandedSheetState
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.coroutines.CoroutineScope
@@ -149,7 +149,6 @@ import id.homebase.resources.moments_chat_moment_unavailable
 import androidx.compose.foundation.layout.navigationBarsPadding
 import org.jetbrains.compose.resources.getString
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.runtime.rememberUpdatedState
 import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.resources.MR
 import kotlin.time.Instant
@@ -360,7 +359,7 @@ internal fun MomentsAdaptiveContent(
                 momentsSource = momentsSource,
                 listState = listState,
                 selectedMomentId = if (showPane) effectiveSelectedId else null,
-                commentsSheetOnTap = !showPane,
+                feedPlays = !showPane,
                 wide = wide,
                 createInTopBar = showPane,
                 header = header,
@@ -481,7 +480,7 @@ private fun CompactMomentsLayout(
     momentsSource: MomentsSource,
     listState: LazyListState,
     selectedMomentId: Uuid?,
-    commentsSheetOnTap: Boolean,
+    feedPlays: Boolean,
     wide: Boolean,
     createInTopBar: Boolean,
     header: (@Composable (Modifier) -> Unit)?,
@@ -557,7 +556,7 @@ private fun CompactMomentsLayout(
                         onAddReaction = onAddReaction,
                         openLabel = openLabel,
                         selectedMomentId = selectedMomentId,
-                        commentsSheetOnTap = commentsSheetOnTap,
+                        feedPlays = feedPlays,
                         capMediaHeight = wide,
                         listState = listState,
                         onDeleteFailedMoment = onDeleteFailedMoment,
@@ -605,11 +604,8 @@ private fun MomentsFeedList(
     onAddReaction: (Uuid, String) -> Unit,
     openLabel: String,
     selectedMomentId: Uuid?,
-    // When true (compact timeline), a single tap opens a modal comments +
-    // description bottom sheet for that moment (Instagram-style) instead of
-    // invoking [onOpenMoment]. The pane layout leaves this false so a tap
-    // selects the moment for the docked detail pane.
-    commentsSheetOnTap: Boolean = false,
+    // False beside the docked pane, which is then the only player: no second surface, no doubled audio.
+    feedPlays: Boolean,
     capMediaHeight: Boolean = false,
     onDeleteFailedMoment: (Uuid) -> Unit = {},
     onDismissUpload: (Uuid) -> Unit = {},
@@ -618,21 +614,6 @@ private fun MomentsFeedList(
     modifier: Modifier = Modifier,
 ) {
     var playingMomentId by remember { mutableStateOf<Uuid?>(null) }
-    // Which moment (if any) has its comments bottom sheet open. Null = closed.
-    // Only set on the compact timeline (see [commentsSheetOnTap]); the modal
-    // sheet anchors to this id and blocks the feed until dismissed.
-    var commentsMomentId by remember { mutableStateOf<Uuid?>(null) }
-    // Payload key of the media that was visible when the comments sheet was
-    // opened, so the media band above the sheet shows that exact item (the
-    // selected carousel page), not always page 0.
-    var commentsPayloadKey by remember { mutableStateOf<String?>(null) }
-    // Lifted out of the comments sheet host so the media band can track the
-    // sheet's *target* state. The sheet's onDismissRequest only fires once the
-    // slide-down completes; keying the band off `commentsMomentId` alone makes
-    // the shrunk band linger over the feed for the whole slide before snapping
-    // away. Hiding it the moment the swipe-down settles toward Hidden restores
-    // the full-size feed in parallel with the slide instead.
-    val commentsSheetState = rememberExpandedSheetState()
     // Which moment (if any) has its "who reacted" roster open. Null = closed.
     // Opened by long-pressing a reaction toggle on a feed card.
     var reactionsMomentId by remember { mutableStateOf<Uuid?>(null) }
@@ -663,15 +644,17 @@ private fun MomentsFeedList(
     // double-equality-check trap).
     //
     // Disabled on desktop: on a pointer-driven window the feed shouldn't start
-    // playing videos on its own as the user scrolls — playback stays manual
-    // (tap a card's play button, which sets playingMomentId via onToggleVideoPlay).
+    // playing videos on its own as the user scrolls — a tap opens the moment full
+    // screen, where it plays.
     //
-    // With the docked pane (!commentsSheetOnTap) the pane is the only player, so the
-    // feed never plays: no second surface for the selected moment, no doubled audio.
-    val feedPlays = commentsSheetOnTap
-    val feedAutoplayEnabled = feedPlays && !isDesktopOrWeb()
+    // Held while a navigation runs: the moment opening or closing over the feed plays the clip itself.
+    val navSettled = LocalNavAnimatedVisibilityScope.current.landed
+    val feedAutoplayEnabled = feedPlays && !isDesktopOrWeb() && navSettled
     LaunchedEffect(listState, videoMomentIds, feedAutoplayEnabled) {
-        if (!feedAutoplayEnabled) return@LaunchedEffect
+        if (!feedAutoplayEnabled) {
+            playingMomentId = null
+            return@LaunchedEffect
+        }
         snapshotFlow {
             val info = listState.layoutInfo
             if (info.visibleItemsInfo.isEmpty() || videoMomentIds.isEmpty()) return@snapshotFlow null
@@ -690,10 +673,9 @@ private fun MomentsFeedList(
         }
     }
 
-    Box(modifier = modifier) {
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
         contentPadding = PaddingValues(
             top = 8.dp,
@@ -702,45 +684,28 @@ private fun MomentsFeedList(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         items(moments, key = { it.id.toString() }) { moment ->
-            val isActive = playingMomentId == moment.id
+            val plays = feedPlays && playingMomentId == moment.id
             MomentPostCard(
                 moment = moment,
                 uploadStatus = uploadProgress[moment.id],
                 pendingLocalPreviewModel = pendingLocalPreviews[moment.id],
                 selfOdinId = selfOdinId,
-                isSelected = !commentsSheetOnTap &&
-                    selectedMomentId != null && moment.id == selectedMomentId,
+                isSelected = moment.id == selectedMomentId,
                 onCardClick = { payloadKey -> onOpenMoment(moment.id.toString(), payloadKey) },
                 onAddReaction = { emoji -> onAddReaction(moment.id, emoji) },
-                commentsSheetOnTap = commentsSheetOnTap,
                 capMediaHeight = capMediaHeight,
-                onOpenComments = { payloadKey ->
-                    commentsPayloadKey = payloadKey
-                    commentsMomentId = moment.id
-                },
                 onShowReactors = { reactionsMomentId = moment.id },
                 onClickLabel = openLabel,
                 onDeleteFailedMoment = { onDeleteFailedMoment(moment.id) },
                 onDismissUpload = { onDismissUpload(moment.id) },
-                // playingMomentId is now visibility-driven (see snapshotFlow
-                // above), so a single-video card autoplays as soon as it
-                // becomes the most-centred video moment in the viewport.
-                // The onToggleVideoPlay tap path stays as a manual override
-                // for the rare "user explicitly wanted to stop or restart"
-                // case — taps still toggle, autoplay re-engages on the next
-                // visibility update.
-                // Pause the feed's own players while the comments band is up
-                // (the band owns playback) so we never mount two surfaces for
-                // the same moment.
-                isVideoPlaying = feedPlays && isActive && commentsMomentId == null,
-                onToggleVideoPlay = {
-                    playingMomentId = if (isActive) null else moment.id
-                },
+                // playingMomentId is visibility-driven (see snapshotFlow above), so a
+                // single-video card autoplays once it is the most-centred video moment.
+                isVideoPlaying = plays,
                 // autoplayActive feeds the carousel branch: when the card is
                 // the active one, the carousel auto-plays whichever video
                 // page is currently visible (and pauses when the user swipes
                 // to a non-video page or away from this card).
-                autoplayActive = feedPlays && isActive,
+                autoplayActive = plays,
                 isMuted = isMuted,
                 onToggleMute = videoSession::toggleMuted,
                 modifier = Modifier.animateItem(),
@@ -748,56 +713,9 @@ private fun MomentsFeedList(
         }
     }
 
-        // While a card's comments sheet is open, cover the feed with the tapped
-        // moment's media shrunk to a band at the top (whole frame, fit) so it
-        // sits fully above the (transparent-scrim) sheet — mirroring the detail
-        // screen. Deterministic: no list scrolling, and the feed's own players
-        // are paused below (isVideoPlaying gate) so only the band plays.
-        val bandMomentId = commentsMomentId
-        if (commentsSheetOnTap && bandMomentId != null) {
-            val bandMoment = moments.firstOrNull { it.id == bandMomentId }
-            if (bandMoment != null) {
-                // Crossfade the band with the sheet's slide rather than hard-
-                // cutting to the live feed. `onDismissRequest` only fires after
-                // the slide completes, so leaving the opaque band up for the
-                // whole slide felt laggy; hard-removing it the instant the swipe
-                // settles toward Hidden made the full-size feed card snap in
-                // behind the still-moving sheet (jarring). Fading the band out
-                // as the sheet settles reveals the feed gradually, in parallel
-                // with the slide. Stays composed (gated on `commentsMomentId`)
-                // until `onDismiss` clears it, so the fade always completes.
-                val bandAlpha by animateFloatAsState(
-                    targetValue = if (commentsSheetState.targetValue == SheetValue.Hidden) 0f else 1f,
-                    label = "momentCommentsBandFade",
-                )
-                MomentCommentsMediaBand(
-                    moment = bandMoment,
-                    initialPayloadKey = commentsPayloadKey,
-                    isMuted = isMuted,
-                    onToggleMute = videoSession::toggleMuted,
-                    modifier = Modifier.graphicsLayer { alpha = bandAlpha },
-                )
-            }
-        }
-    }
-
-    // Instagram-style: a tap raises a modal comments + description sheet
-    // anchored to the tapped moment. ModalBottomSheet brings its own scrim and
-    // blocks the feed until the user swipes it down (or taps the scrim), so the
-    // thread stays locked to the moment it was opened from.
-    val sheetMomentId = commentsMomentId
-    if (commentsSheetOnTap && sheetMomentId != null) {
-        MomentCommentsSheetHost(
-            momentId = sheetMomentId,
-            sheetState = commentsSheetState,
-            momentsSource = momentsSource,
-            onDismiss = { commentsMomentId = null },
-        )
-    }
-
     // "Who reacted" roster, raised by long-pressing a reaction toggle. Spins up
-    // a throwaway per-moment detail VM (same pattern as the comments host) so
-    // the server-loaded reactor list is fetched and torn down with the sheet.
+    // a throwaway per-moment detail VM so the server-loaded reactor list is
+    // fetched and torn down with the sheet.
     val reactorsMomentId = reactionsMomentId
     if (reactorsMomentId != null) {
         MomentReactionsSheetHost(
@@ -809,150 +727,8 @@ private fun MomentsFeedList(
 }
 
 /**
- * Hosts the timeline's modal comments sheet for a moment: spins up a
- * per-moment [MomentDetailViewModel] (keyed by id, same as the wide-desktop
- * detail pane) inside a disposable [ViewModelStore] so the comments
- * subscription is torn down as soon as the sheet is dismissed — no leaked VMs
- * as the user opens one moment's thread after another.
- *
- * Reuses the detail screen's [MomentCommentsSheet] so the timeline and the
- * full-screen detail view show an identical thread.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun MomentCommentsSheetHost(
-    momentId: Uuid,
-    sheetState: SheetState,
-    momentsSource: MomentsSource,
-    onDismiss: () -> Unit,
-) {
-    DisposableViewModelStoreOwner {
-        val detailVm: MomentDetailViewModel = koinViewModel(
-            key = "moment-comments-sheet-$momentId",
-        ) { parametersOf(momentId, null, momentsSource) }
-        val uiState by detailVm.uiState.collectAsStateWithLifecycle()
-        val removalFailure by rememberUpdatedState(uiState.removal?.failure)
-        val snackbarHostState = remember { SnackbarHostState() }
-        // Deleting the moment from the sheet's description menu does an
-        // optimistic local remove, so the feed card vanishes on its own. There's
-        // no nav target to pop here (unlike the reels view), so just close the
-        // sheet so it doesn't linger over the now-deleted moment.
-        LaunchedEffect(detailVm) {
-            detailVm.events.collect { event ->
-                when (event) {
-                    is MomentDetailUiEvent.MomentDeleted -> onDismiss()
-                    is MomentDetailUiEvent.DeleteFailed -> removalFailure?.let { failure ->
-                        launch { snackbarHostState.showRemovalFailed(failure, event.message) }
-                    }
-                    else -> Unit
-                }
-            }
-        }
-        MomentCommentsSheet(
-            uiState = uiState,
-            onAction = detailVm::onAction,
-            onDismiss = onDismiss,
-            sheetState = sheetState,
-            snackbarHostState = snackbarHostState,
-        )
-    }
-}
-
-/**
- * Fraction of the screen the tapped moment's media occupies (pinned to the top)
- * while its comments sheet is open. The sheet takes the bottom ~0.65, so the two
- * leave a small black gap and both stay visible — see [MomentCommentsMediaBand].
- */
-private const val MOMENT_FEED_MEDIA_FRACTION_WITH_COMMENTS = 1f / 3f
-
-/**
- * Opaque overlay drawn over the feed while a moment's comments sheet is open: the
- * media the user was looking at, shrunk to the top
- * [MOMENT_FEED_MEDIA_FRACTION_WITH_COMMENTS] of the screen and rendered
- * fit-to-content (whole frame), so it sits fully above the transparent-scrim
- * sheet. Mirrors the detail screen's shrink without touching the (reverse-layout)
- * list scroll position. The feed's own video players are paused while this is up
- * (see the `isVideoPlaying` gate at the card call site), so only this band plays.
- *
- * Shows the single [initialPayloadKey] item — the carousel page that was visible
- * when comments were opened — rather than the whole gallery, so a carousel stays
- * on the selected item (instead of snapping back to page 0) and an image gets the
- * same fit-to-content treatment as a video.
- */
-@Composable
-private fun MomentCommentsMediaBand(
-    moment: MomentFeedItem,
-    initialPayloadKey: String?,
-    isMuted: Boolean,
-    onToggleMute: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val targetPayload = remember(moment.payloads, initialPayloadKey) {
-        moment.payloads.firstOrNull { it.key == initialPayloadKey }
-            ?: moment.payloads.firstOrNull()
-    }
-    Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
-        if (targetPayload != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(MOMENT_FEED_MEDIA_FRACTION_WITH_COMMENTS)
-                    .align(Alignment.TopCenter),
-            ) {
-                if (targetPayload.isVideo()) {
-                    var playing by remember(moment.id, targetPayload.key) {
-                        mutableStateOf(true)
-                    }
-                    MomentInlineVideoTile(
-                        payload = targetPayload,
-                        fileId = moment.fileId,
-                        driveId = moment.driveId,
-                        peer = null,
-                        keyHeader = moment.keyHeader,
-                        isEncrypted = moment.isEncrypted,
-                        previewThumbnail = moment.previewThumbnail,
-                        isUploading = false,
-                        isPlaying = playing,
-                        onPlayTap = { playing = !playing },
-                        onDoubleTap = {},
-                        isMuted = isMuted,
-                        onToggleMute = onToggleMute,
-                        sharedTransitionScope = null,
-                        animatedVisibilityScope = null,
-                        modifier = Modifier.fillMaxSize(),
-                        fitToContent = true,
-                    )
-                } else {
-                    // Reuse the gallery's single-payload (fit-to-content) layout
-                    // so the whole image is visible, just like the video branch.
-                    MomentMediaGallery(
-                        payloads = listOf(targetPayload),
-                        fileId = moment.fileId,
-                        driveId = moment.driveId,
-                        peer = null,
-                        previewThumbnail = moment.previewThumbnail,
-                        keyHeader = moment.keyHeader,
-                        isEncrypted = moment.isEncrypted,
-                        messageId = moment.id,
-                        downloadingFiles = emptySet(),
-                        sharedTransitionScope = null,
-                        animatedVisibilityScope = null,
-                        isUploading = false,
-                        isMuted = isMuted,
-                        onToggleMute = onToggleMute,
-                        autoplayActive = true,
-                        modifier = Modifier.fillMaxSize(),
-                        fitToContent = true,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
  * Hosts the timeline's "who reacted" roster for a moment, opened by long-pressing
- * a reaction toggle. Mirrors [MomentCommentsSheetHost]: a per-moment
+ * a reaction toggle: a per-moment
  * [MomentDetailViewModel] in a disposable [ViewModelStore], dispatched to
  * [MomentDetailUiAction.OpenReactionsSheet] on open so the reactor list is
  * fetched once and torn down with the sheet. Reuses the detail screen's
@@ -988,7 +764,7 @@ private fun MomentReactionsSheetHost(
 /**
  * Scopes its [content] to a fresh [ViewModelStore] that is cleared when the
  * content leaves composition. Lets a [koinViewModel] hosted outside the
- * navigation back stack (here, the timeline's comments sheet) be disposed when
+ * navigation back stack (here, the timeline's reactions sheet) be disposed when
  * it closes instead of living for the whole screen (the default
  * `LocalViewModelStoreOwner` is the screen/back-stack entry, which never
  * clears mid-screen).
@@ -1010,6 +786,9 @@ private fun DisposableViewModelStoreOwner(
     }
 }
 
+/** A Timeline card and the full-screen moment it opens grow into each other across the navigation. */
+internal fun momentCardKey(momentId: Uuid): String = "moment-card-$momentId"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MomentPostCard(
@@ -1024,15 +803,8 @@ private fun MomentPostCard(
     // moments and falls through to "open at page 0" downstream.
     onCardClick: (payloadKey: String?) -> Unit,
     onAddReaction: (emoji: String) -> Unit,
-    // Compact timeline only: when true a single tap opens the modal comments
-    // sheet (via [onOpenComments]) instead of calling [onCardClick].
-    commentsSheetOnTap: Boolean,
     // Wide windows: keep a tall post within a screenful. Phones keep the natural height.
     capMediaHeight: Boolean,
-    // Carries the payload key of whichever carousel page was visible at tap
-    // time so the comments band can open on the media the user was actually
-    // looking at (not always page 0). `null` for single-payload moments.
-    onOpenComments: (payloadKey: String?) -> Unit,
     // Long-press on a reaction toggle opens the server-loaded "who reacted"
     // roster for this moment — same sheet the detail screen uses.
     onShowReactors: () -> Unit,
@@ -1040,7 +812,6 @@ private fun MomentPostCard(
     onDeleteFailedMoment: () -> Unit,
     onDismissUpload: () -> Unit,
     isVideoPlaying: Boolean = false,
-    onToggleVideoPlay: () -> Unit = {},
     autoplayActive: Boolean = false,
     isMuted: Boolean = true,
     onToggleMute: () -> Unit = {},
@@ -1113,7 +884,7 @@ private fun MomentPostCard(
             .widthIn(max = maxCardWidth ?: Dp.Infinity)
             .fillMaxWidth()
             // Single multi-tap detector handles all taps:
-            // 1 tap → open detail (dispatch is delayed ≈[MultiTapTimeoutMs]
+            // 1 tap → open the moment (dispatch is delayed ≈[MultiTapTimeoutMs]
             //   so we can disambiguate from double/triple),
             // 2 taps → heart reaction + floating-emoji feedback,
             // 3 taps → flame reaction + floating-emoji feedback.
@@ -1130,15 +901,7 @@ private fun MomentPostCard(
                             val resolved = tapCount
                             tapCount = 0
                             when (resolved) {
-                                // Compact timeline opens the modal comments
-                                // sheet for this moment; wide-desktop still
-                                // selects the moment for the embedded detail
-                                // pane.
-                                1 -> if (commentsSheetOnTap) {
-                                    onOpenComments(visiblePayloadKey)
-                                } else {
-                                    onCardClick(visiblePayloadKey)
-                                }
+                                1 -> onCardClick(visiblePayloadKey)
                                 2 -> toggleWithFeedback(HeartEmoji)
                                 else -> if (resolved >= 3) toggleWithFeedback(FlameEmoji)
                             }
@@ -1147,6 +910,7 @@ private fun MomentPostCard(
                 )
             }
             .padding(horizontal = CardHorizontalInset)
+            .navSharedBounds(momentCardKey(moment.id))
             .clip(if (capMediaHeight) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.large)
             .background(selectionTint)
             .border(MomentsLayoutSpec.SelectionRingWidth, selectionRing, MaterialTheme.shapes.extraLarge)
@@ -1160,11 +924,7 @@ private fun MomentPostCard(
             .semantics {
                 if (isSelected) selected = true
                 onClick(label = onClickLabel) {
-                    if (commentsSheetOnTap) {
-                        onOpenComments(visiblePayloadKey)
-                    } else {
-                        onCardClick(visiblePayloadKey)
-                    }
+                    onCardClick(visiblePayloadKey)
                     true
                 }
             },
@@ -1228,12 +988,10 @@ private fun MomentPostCard(
             // chips below stay readable through the scrim because they sit
             // outside this Box on the outer card.
             Box {
-                val onMediaTap: (PayloadDescriptor) -> Unit = { tapped ->
-                    if (commentsSheetOnTap) onOpenComments(tapped.key) else onCardClick(tapped.key)
-                }
+                val onMediaTap: (PayloadDescriptor) -> Unit = { tapped -> onCardClick(tapped.key) }
                 val singleVideoPayload = moment.payloads.singleOrNull()?.takeIf { it.isVideo() }
                 if (singleVideoPayload != null) {
-                    // Tap-to-play tile. Inner detectTapGestures consumes single
+                    // A tap opens the moment, as on a photo. Inner detectTapGestures consumes single
                     // and double taps on the video area — heart-by-double-tap
                     // is preserved by forwarding to onAddReaction; the
                     // triple-tap flame is lost only on the video tile itself
@@ -1252,11 +1010,7 @@ private fun MomentPostCard(
                         previewThumbnail = moment.previewThumbnail,
                         isUploading = uploadStatus != null,
                         isPlaying = isVideoPlaying,
-                        onPlayTap = if (commentsSheetOnTap) {
-                            onToggleVideoPlay
-                        } else {
-                            { onCardClick(singleVideoPayload.key) }
-                        },
+                        onPlayTap = { onCardClick(singleVideoPayload.key) },
                         onDoubleTap = { toggleWithFeedback(HeartEmoji) },
                         isMuted = isMuted,
                         onToggleMute = onToggleMute,
@@ -1287,15 +1041,15 @@ private fun MomentPostCard(
                         // exactly like the card detector's single-tap does;
                         // pinch + double-tap-zoom still work, and on the image
                         // they replace double/triple-tap-react (taps elsewhere on
-                        // the card still react). Video tiles keep their own play
-                        // tap and double-tap-heart via the onDoubleTap callback.
+                        // the card still react). Video tiles keep double-tap-heart
+                        // via the onDoubleTap callback.
                         onMediaClick = onMediaTap,
                         isUploading = uploadStatus != null,
                         isMuted = isMuted,
                         onToggleMute = onToggleMute,
                         onDoubleTap = { toggleWithFeedback(HeartEmoji) },
                         autoplayActive = autoplayActive,
-                        onVideoTap = if (commentsSheetOnTap) null else onMediaTap,
+                        onVideoTap = onMediaTap,
                         onVisiblePayloadChanged = { visiblePayloadKey = it },
                     )
                 }

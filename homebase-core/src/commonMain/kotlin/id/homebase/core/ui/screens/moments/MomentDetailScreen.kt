@@ -98,6 +98,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
+import id.homebase.core.ui.navigation.LocalNavAnimatedVisibilityScope
+import id.homebase.core.ui.navigation.navSharedBounds
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -311,6 +313,28 @@ fun MomentDetailPager(
     momentsSource: MomentsSource,
     onNavigateBack: () -> Unit,
     onMomentDeleted: () -> Unit = onNavigateBack,
+    /** Grows out of, and shrinks back into, the Timeline card of the moment on screen ([momentCardKey]). */
+    growsFromCard: Boolean = false,
+) {
+    var shownMomentId by remember(initialMomentId) { mutableStateOf(initialMomentId) }
+    val grows = if (growsFromCard) Modifier.navSharedBounds(momentCardKey(shownMomentId)) else Modifier
+    Box(Modifier.fillMaxSize().then(grows)) {
+        MomentDetailPagerContent(
+            initialMomentId, initialPayloadKey, openCommentsInitially, momentsSource, onNavigateBack, onMomentDeleted,
+            onShownMoment = { shownMomentId = it },
+        )
+    }
+}
+
+@Composable
+private fun MomentDetailPagerContent(
+    initialMomentId: Uuid,
+    initialPayloadKey: String?,
+    openCommentsInitially: Boolean,
+    momentsSource: MomentsSource,
+    onNavigateBack: () -> Unit,
+    onMomentDeleted: () -> Unit,
+    onShownMoment: (Uuid) -> Unit,
 ) {
     val momentsPreferences = koinInject<MomentsPreferences>()
     val feed by momentsSource.feed.collectAsStateWithLifecycle()
@@ -363,6 +387,7 @@ fun MomentDetailPager(
         momentsSource = momentsSource,
         onNavigateBack = onNavigateBack,
         onMomentDeleted = onMomentDeleted,
+        onShownMoment = onShownMoment,
     )
 }
 
@@ -412,6 +437,7 @@ private fun MomentDetailLoadedPager(
     // arrow when this is null.
     onNavigateBack: (() -> Unit)?,
     onMomentDeleted: (() -> Unit)? = onNavigateBack,
+    onShownMoment: (Uuid) -> Unit = {},
 ) {
     // Resolve once. Subsequent feed updates (new posts arriving, optimistic
     // deletes) shift indices around but the pager's current page anchors to
@@ -423,6 +449,12 @@ private fun MomentDetailLoadedPager(
         initialPage = initialIndex,
         pageCount = { feed.size },
     )
+    val navSettled = LocalNavAnimatedVisibilityScope.current.landed
+    val shownFeed by rememberUpdatedState(feed)
+    val reportShown by rememberUpdatedState(onShownMoment)
+    LaunchedEffect(pagerState) {
+        snapshotFlow { shownFeed.getOrNull(pagerState.settledPage)?.id }.collect { id -> id?.let(reportShown) }
+    }
 
     // TEMP instrumentation (moments video-autoplay churn). The autoplay gate
     // below is `isActivePage = settledPage == page`; if `settledPage` flaps
@@ -503,7 +535,8 @@ private fun MomentDetailLoadedPager(
                 }
             }
             // settledPage, not currentPage, which flips mid-swipe and would swap players mid-gesture.
-            val isActivePage = pagerState.settledPage == page
+            // Not while the screen grows or shrinks: a native video view can't follow it, so the still does.
+            val isActivePage = pagerState.settledPage == page && navSettled
             MomentPage(
                 viewModel = pageVm,
                 uiState = pageUiState.value,
@@ -880,14 +913,6 @@ internal fun DetailContent(
             onAction = onAction,
             onDismiss = { page.showComments = false },
             snackbarHostState = snackbarHostState,
-            // Media shrinks to the top 1/3 (MOMENT_MEDIA_FRACTION_WITH_COMMENTS);
-            // keep the sheet a little under the remaining 2/3 so the gap absorbs
-            // the sheet's drag handle / rounded top and the whole media — even a
-            // portrait clip that fills the band — stays visible above it.
-            heightFraction = MOMENT_COMMENTS_SHEET_FRACTION,
-            // Transparent scrim so the shrunk media above the sheet stays
-            // bright instead of being dimmed by the default modal scrim.
-            scrimColor = Color.Transparent,
             sheetState = page.commentsSheetState,
         )
     }
@@ -2234,21 +2259,10 @@ private fun CommentsSheet(
     commentsEnabled: Boolean,
     onAction: (MomentDetailUiAction) -> Unit,
     onDismiss: () -> Unit,
-    // When set, the sheet content is pinned to this fraction of the available
-    // height so the surface behind it stays partly visible (timeline use — the
-    // tapped moment peeks above the sheet). Null sizes to content and grows up
-    // to full height (detail use, over the black immersive viewer).
-    heightFraction: Float? = null,
-    // Overrides the modal scrim. The detail screen passes Color.Transparent so
-    // the media it shrinks to the top third above the sheet stays bright;
-    // other callers keep the default dimming scrim.
-    scrimColor: Color? = null,
-    // Lifted in by the detail screen so it can observe the sheet's target state
-    // and re-expand the shrunk media in parallel with the slide-down. Defaults
-    // to a locally-remembered state for callers that don't need that coupling.
-    sheetState: SheetState = rememberExpandedSheetState(),
+    // Lifted so the media grows back in parallel with the slide-down.
+    sheetState: SheetState,
     // Inside the sheet: a modal sheet covers the screen's own host.
-    snackbarHostState: SnackbarHostState? = null,
+    snackbarHostState: SnackbarHostState,
 ) {
     // Swiping the (now fully-scrollable) body should only ever scroll it — never
     // dismiss the sheet. ModalBottomSheet otherwise hands the leftover downward
@@ -2276,12 +2290,12 @@ private fun CommentsSheet(
     val imeOffset = rememberImeOffsetState()
     val topInsets = BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top)
     val imeVisible by remember(imeOffset) { derivedStateOf { imeOffset.isImeVisible } }
-    val targetFraction = heightFraction?.let { commentsSheetHeightFraction(it, imeVisible) }
-    val animatedFraction by animateFloatAsState(targetFraction ?: 0f)
+    val animatedFraction by animateFloatAsState(commentsSheetHeightFraction(MOMENT_COMMENTS_SHEET_FRACTION, imeVisible))
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        scrimColor = scrimColor ?: BottomSheetDefaults.ScrimColor,
+        // Transparent so the shrunk media above the sheet stays bright.
+        scrimColor = Color.Transparent,
         // Bottom insets are zeroed so they don't pad the draggable surface; the composer owns them. The sheet does not lift itself above the keyboard on Android.
         contentWindowInsets = { topInsets },
     ) {
@@ -2289,23 +2303,17 @@ private fun CommentsSheet(
             uiState = uiState,
             commentsEnabled = commentsEnabled,
             onAction = onAction,
-            // Fill the middle on a fixed-height sheet (composer pinned at the
-            // bottom); on a content-sized sheet, wrap so the sheet only grows
-            // as tall as the content needs.
-            fillHeight = heightFraction != null,
+            fillHeight = true,
             modifier = Modifier
                 .fillMaxWidth()
                 .nestedScroll(swallowDownwardDrag)
-                .then(
-                    if (heightFraction != null) Modifier.fillMaxHeight(animatedFraction)
-                    else Modifier,
-                ),
+                .fillMaxHeight(animatedFraction),
         )
-        snackbarHostState?.let { SnackbarHost(it) }
+        SnackbarHost(snackbarHostState)
     }
 }
 
-internal suspend fun SnackbarHostState.showRemovalFailed(failure: StringResource, detail: String?) {
+private suspend fun SnackbarHostState.showRemovalFailed(failure: StringResource, detail: String?) {
     showSnackbar(getString(failure, detail ?: getString(MR.string.error_unknown)))
 }
 
@@ -2570,8 +2578,6 @@ private fun RailReactionPill(
 /**
  * A single [CommentRow] wired from [MomentDetailUiState] — derives the
  * "is mine" / editing / deleting flags and forwards the per-comment actions.
- * Extracted so the detail [CommentsSheet] (also reused by the timeline's
- * [MomentCommentsSheet]) renders identical rows from one place.
  */
 @Composable
 private fun CommentRowFromState(
@@ -2600,87 +2606,6 @@ private fun CommentRowFromState(
         },
         modifier = modifier,
     )
-}
-
-/**
- * Modal comments + description sheet for a moment on the compact timeline (see
- * [MomentsScreen]). Wraps the same [CommentsSheet] the full-screen detail view
- * uses — so both surfaces show an identical thread — and adds the
- * comment-delete confirmation dialog (the detail screen wires that itself in
- * `DetailContent`, which this entry point doesn't go through).
- *
- * As a `ModalBottomSheet`, [CommentsSheet] brings its own scrim and blocks the
- * feed behind it until the user swipes it down or taps the scrim, so the thread
- * stays locked to the moment it was opened from.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun MomentCommentsSheet(
-    uiState: MomentDetailUiState,
-    onAction: (MomentDetailUiAction) -> Unit,
-    onDismiss: () -> Unit,
-    // Lifted in by the timeline feed list so it can observe the sheet's target
-    // state and drop the shrunk media band in parallel with the slide-down.
-    // Defaults to a locally-remembered state for any other caller.
-    sheetState: SheetState = rememberExpandedSheetState(),
-    snackbarHostState: SnackbarHostState? = null,
-) {
-    CommentsSheet(
-        uiState = uiState,
-        // Until the moment resolves from the feed, assume comments are allowed
-        // so the composer doesn't flash hidden then in on first frame.
-        commentsEnabled = uiState.moment?.commentsEnabled ?: true,
-        onAction = onAction,
-        onDismiss = onDismiss,
-        // Leave the top third showing the tapped moment (MomentsScreen shrinks
-        // it to a band above the sheet).
-        heightFraction = 0.65f,
-        // Transparent scrim so the shrunk media band above the sheet stays
-        // bright instead of being dimmed by the default modal scrim.
-        scrimColor = Color.Transparent,
-        sheetState = sheetState,
-        snackbarHostState = snackbarHostState,
-    )
-
-    // The description menu's Delete lands here. Wired in this entry point (the
-    // timeline feed sheet) the same way DetailContent wires it for reels — this
-    // path doesn't go through DetailContent, so without this the RequestDelete
-    // action would toggle showDeleteDialog with no dialog ever rendered.
-    if (uiState.showDeleteDialog) {
-        DeleteMomentDialog(
-            allowDeleteForEveryone = uiState.isMine,
-            onDeleteForMe = {
-                onAction(MomentDetailUiAction.ConfirmDeleteMoment(forEveryone = false))
-            },
-            onDeleteForEveryone = {
-                onAction(MomentDetailUiAction.ConfirmDeleteMoment(forEveryone = true))
-            },
-            onDismiss = { onAction(MomentDetailUiAction.DismissDeleteDialog) },
-        )
-    }
-
-    val deleteCommentTarget = uiState.deleteCommentDialogTarget
-    if (deleteCommentTarget != null) {
-        DeleteCommentDialog(
-            onDeleteForMe = {
-                onAction(
-                    MomentDetailUiAction.ConfirmDeleteComment(
-                        commentId = deleteCommentTarget,
-                        forEveryone = false,
-                    ),
-                )
-            },
-            onDeleteForEveryone = {
-                onAction(
-                    MomentDetailUiAction.ConfirmDeleteComment(
-                        commentId = deleteCommentTarget,
-                        forEveryone = true,
-                    ),
-                )
-            },
-            onDismiss = { onAction(MomentDetailUiAction.DismissDeleteCommentDialog) },
-        )
-    }
 }
 
 // Width budget for the detail-pane media block. Below MediaWideBreakpoint the
@@ -3415,10 +3340,7 @@ private fun MomentDescriptionSection(
 /**
  * Author-only overflow next to a moment's description. Replaces the standalone
  * edit pencil with a [MoreVert] menu so the same surface offers both **Edit
- * description** and **Delete** — and because this description section is shown
- * from both the reels detail pane and the timeline's [MomentCommentsSheet],
- * surfacing delete here is what gives the feed a delete path (the reels-only
- * immersive top-bar [MomentOverflowMenu] never appears over the feed).
+ * description** and **Delete**.
  */
 @Composable
 private fun MomentDescriptionMenu(

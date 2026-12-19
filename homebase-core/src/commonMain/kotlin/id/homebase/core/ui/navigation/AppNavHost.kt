@@ -2058,7 +2058,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            tab<Route.Moments>(tabRoot) {
+                            tab<Route.Moments>(tabRoot) { entry ->
                                 if (momentsViewModel != null) {
                                     val momentsActivated by momentsViewModel.isActivated.collectAsStateWithLifecycle()
                                     if (!momentsActivated) {
@@ -2076,17 +2076,18 @@ fun AppNavHost(
                                             onProfileClick = {
                                                 navController.navigate(Route.Settings)
                                             },
+                                            // Only while on top: the Timeline stays tappable through the opening fade.
                                             onOpenMoment = { id, payloadKey ->
-                                                navController.navigate(
-                                                    Route.MomentDetail(id, payloadKey)
-                                                )
+                                                if (navController.currentBackStackEntry == entry) {
+                                                    navController.navigate(Route.MomentDetail(id, payloadKey))
+                                                }
                                             },
                                         )
                                     }
                                 }
                             }
 
-                            composable<Route.MomentDetail> { backStackEntry ->
+                            scoped<Route.MomentDetail> { backStackEntry ->
                                 if (isAuthenticated) {
                                     // Full-screen detail uses an Instagram-Reels-
                                     // style vertical pager over the in-memory
@@ -2104,6 +2105,7 @@ fun AppNavHost(
                                         openCommentsInitially = route.openComments,
                                         momentsSource = koinInject<MomentsDriveSource>(),
                                         onNavigateBack = { navController.popBackStack() },
+                                        growsFromCard = true,
                                     )
                                 }
                             }
@@ -2118,16 +2120,16 @@ fun AppNavHost(
                                             // Only while on top: a second Back during the fade would pop past the chat.
                                             onNavigateBack = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
                                             onOpenMoment = { id, payloadKey ->
-                                                navController.navigate(
-                                                    Route.ChatMomentDetail(route.conversationId, id, payloadKey)
-                                                )
+                                                if (navController.currentBackStackEntry == entry) {
+                                                    navController.navigate(Route.ChatMomentDetail(route.conversationId, id, payloadKey))
+                                                }
                                             },
                                         )
                                     }
                                 }
                             }
 
-                            composable<Route.ChatMomentDetail> { entry ->
+                            scoped<Route.ChatMomentDetail> { entry ->
                                 if (isAuthenticated) {
                                     val route = entry.toRoute<Route.ChatMomentDetail>()
                                     // The list below shares its feed.
@@ -2143,6 +2145,7 @@ fun AppNavHost(
                                             openCommentsInitially = route.openComments,
                                             momentsSource = chatMoments.source,
                                             onNavigateBack = { back() },
+                                            growsFromCard = true,
                                         )
                                     }
                                 }
