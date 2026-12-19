@@ -150,6 +150,7 @@ import id.homebase.core.moments.services.MomentCommentItem
 import id.homebase.core.moments.services.MomentFeedItem
 import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.moments.services.MomentsVideoSession
+import id.homebase.core.moments.services.viewMode
 import id.homebase.core.settings.rememberEnterSendsMessage
 import id.homebase.common.widget.ImageInfoOverlay
 import id.homebase.common.widget.VideoInfoOverlay
@@ -313,7 +314,7 @@ fun MomentDetailPager(
 ) {
     val momentsPreferences = koinInject<MomentsPreferences>()
     val feed by momentsSource.feed.collectAsStateWithLifecycle()
-    val viewMode by momentsPreferences.viewMode.collectAsStateWithLifecycle()
+    val viewMode by momentsSource.viewMode(momentsPreferences).collectAsStateWithLifecycle()
 
     // The service emits its own canonical (userDate) order, but the feed
     // screens re-sort by view mode in [MomentsFeedViewModel] — Timeline by
@@ -382,7 +383,7 @@ internal fun MomentDetailLoading(onNavigateBack: () -> Unit) {
     }
 }
 
-private const val MomentDetailSpinnerDelayMs = 500L
+internal const val MomentDetailSpinnerDelayMs = 500L
 
 /**
  * Body of [MomentDetailPager], extracted so [rememberPagerState]'s

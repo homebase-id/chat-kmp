@@ -282,10 +282,10 @@ sealed class Route {
         val openComments: Boolean = false,
     ) : Route()
 
-    /** One chat's moments in the Moments viewer, opened at the first of [momentIds] that is among them. */
+    /** One chat's moments in the Timeline, scrolled to the first of [momentIds] that is among them. */
     @Serializable
     @SerialName("chat-moments")
-    data class ChatMoments(val conversationId: String, val momentIds: List<String> = emptyList(), val alone: Boolean = false) : Route()
+    data class ChatMoments(val conversationId: String, val momentIds: List<String> = emptyList()) : Route()
 
     /** [MomentDetail] for [ChatMoments]: pages through the same chat's moments. */
     @Serializable
