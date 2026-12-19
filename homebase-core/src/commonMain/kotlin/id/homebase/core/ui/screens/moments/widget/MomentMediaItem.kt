@@ -10,7 +10,6 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -60,6 +59,7 @@ import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.media.subsample.WheelZoom
 import id.homebase.core.media.subsample.FlightEnd
+import id.homebase.core.media.subsample.photoAspectBox
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
 import id.homebase.core.ui.theme.Dimens
 import id.homebase.core.widget.AudioPlayerWidget
@@ -85,8 +85,7 @@ fun MomentMediaItem(
     keyHeader: KeyHeader,
     isEncrypted: Boolean,
     preserveAspectRatio: Boolean = false,
-    // Set when the host gives an explicit size (comments-shrink band, detail/reels pager page): without it the
-    // intrinsic `.aspectRatio()` below sizes the image to its own ratio and overflows that box.
+    // Fills the host's box instead of a box of the photo's shape centred in it.
     fitBounds: Boolean = false,
     onClick: (() -> Unit)? = null,
     onDoubleTap: (() -> Unit)? = null,
@@ -134,12 +133,7 @@ fun MomentMediaItem(
 
     val baseModifier = modifier.clip(shape)
 
-    val finalModifier =
-        if (preserveAspectRatio && aspectRatio != null && !fitBounds) {
-            baseModifier.aspectRatio(aspectRatio)
-        } else {
-            baseModifier
-        }
+    val finalModifier = baseModifier.mediaShape(aspectRatio.takeIf { preserveAspectRatio && !fitBounds })
 
     when {
         payload.key == ChatProtocol.PAYLOAD_KEY_LINKS -> {
@@ -487,3 +481,6 @@ private fun MediaPlaceholder(
         )
     }
 }
+
+internal fun Modifier.mediaShape(photoAspect: Float?): Modifier =
+    if (photoAspect != null) photoAspectBox(photoAspect) else this
