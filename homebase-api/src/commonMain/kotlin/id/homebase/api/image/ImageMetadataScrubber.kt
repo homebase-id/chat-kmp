@@ -313,7 +313,7 @@ object ImageMetadataScrubber {
 
 
     private val HDRGM_VERSION = Regex("""hdrgm:Version\s*=\s*(["'])([0-9]{1,3}\.[0-9]{1,3})\1|<hdrgm:Version>([0-9]{1,3}\.[0-9]{1,3})</hdrgm:Version>""")
-    private val CONTAINER_DIRECTORY = Regex("""<Container:Directory>(.*?)</Container:Directory>""", RegexOption.DOT_MATCHES_ALL)
+    private val CONTAINER_DIRECTORY = Regex("""<Container:Directory>([\s\S]*?)</Container:Directory>""")
     private val CONTAINER_ITEM = Regex("""<Container:Item\s([^<>]*?)/>""")
     private val ITEM_ATTRIBUTE = Regex("""Item:(\w+)\s*=\s*(["'])([^"'<>]*)\2""")
 

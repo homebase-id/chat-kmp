@@ -336,7 +336,7 @@ internal object HdrgmXmp {
     // An attribute, a simple element, or an element holding an rdf:Seq of one value per channel.
     private fun field(xml: String, name: String): List<String>? {
         Regex("""hdrgm:$name\s*=\s*(["'])([^"']*)\1""").find(xml)?.let { return listOf(it.groupValues[2]) }
-        val body = Regex("""<hdrgm:$name>(.*?)</hdrgm:$name>""", RegexOption.DOT_MATCHES_ALL).find(xml)?.groupValues?.get(1) ?: return null
+        val body = Regex("""<hdrgm:$name>([\s\S]*?)</hdrgm:$name>""").find(xml)?.groupValues?.get(1) ?: return null
         val items = LIST_ITEM.findAll(body).map { it.groupValues[1] }.toList()
         return items.ifEmpty { listOf(body) }
     }
