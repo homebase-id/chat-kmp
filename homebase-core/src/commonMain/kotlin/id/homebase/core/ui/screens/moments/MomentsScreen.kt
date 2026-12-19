@@ -128,6 +128,7 @@ import id.homebase.core.moments.services.MomentSource
 import id.homebase.core.moments.services.MomentsLoad
 import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.moments.services.MomentsVideoSession
+import id.homebase.core.media.subsample.landed
 import id.homebase.core.ui.navigation.LocalNavAnimatedVisibilityScope
 import id.homebase.core.ui.navigation.navSharedBounds
 import id.homebase.core.ui.screens.moments.widget.MomentDatePill
@@ -638,7 +639,7 @@ private fun MomentsFeedList(
     // screen, where it plays.
     //
     // Held while a navigation runs: the moment opening or closing over the feed plays the clip itself.
-    val navSettled = LocalNavAnimatedVisibilityScope.current?.transition?.isRunning != true
+    val navSettled = LocalNavAnimatedVisibilityScope.current.landed
     val feedAutoplayEnabled = feedPlays && !isDesktopOrWeb() && navSettled
     LaunchedEffect(listState, videoMomentIds, feedAutoplayEnabled) {
         if (!feedAutoplayEnabled) {

@@ -442,7 +442,7 @@ private fun MomentDetailLoadedPager(
         initialPage = initialIndex,
         pageCount = { feed.size },
     )
-    val navSettled = LocalNavAnimatedVisibilityScope.current?.transition?.isRunning != true
+    val navSettled = LocalNavAnimatedVisibilityScope.current.landed
     val shownFeed by rememberUpdatedState(feed)
     val reportShown by rememberUpdatedState(onShownMoment)
     LaunchedEffect(pagerState) {
