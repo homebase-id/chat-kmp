@@ -133,6 +133,7 @@ import id.homebase.core.media.pagesPager
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
 import id.homebase.core.media.subsample.landed
+import id.homebase.core.media.subsample.WheelZoom
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
@@ -1985,7 +1986,7 @@ private fun MomentDetailContent(
                             // while the media is shrunk to the comments band —
                             // there the lightweight fit render is enough.
                             enableZoom = !commentsOpen,
-                            zoomsOnWheel = true,
+                            wheelZoom = WheelZoom.WithCommand,
                             // Only the centred page may gate the pager; ignore a
                             // composed neighbour's reports defensively.
                             onZoomedChanged = { zoomed ->

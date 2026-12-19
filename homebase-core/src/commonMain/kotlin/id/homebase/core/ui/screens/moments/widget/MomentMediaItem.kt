@@ -58,6 +58,7 @@ import id.homebase.core.image.mediaGestures
 import id.homebase.core.image.LocalFileImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.media.subsample.SubSamplingImageSource
+import id.homebase.core.media.subsample.WheelZoom
 import id.homebase.core.media.subsample.FlightEnd
 import id.homebase.core.media.subsample.ZoomableSubSamplingImage
 import id.homebase.core.ui.theme.Dimens
@@ -94,7 +95,7 @@ fun MomentMediaItem(
     // Routes photos through [ZoomableSubSamplingImage] for inline pinch-zoom; only affects image payloads.
     enableZoom: Boolean = false,
     /** Only the detail viewer: in a feed the mouse wheel scrolls the list. */
-    zoomsOnWheel: Boolean = false,
+    wheelZoom: WheelZoom = WheelZoom.Off,
     stepUpToPayload: Boolean = true,
     /** Only the full-screen detail viewer's page in view sets this; feed cards stay SDR as they scroll. */
     showsHdr: Boolean = false,
@@ -233,7 +234,7 @@ fun MomentMediaItem(
                 onTap = onClick,
                 onDoubleTap = onDoubleTap,
                 onZoomedChanged = onZoomedChanged,
-                zoomsOnWheel = zoomsOnWheel,
+                wheelZoom = wheelZoom,
                 // Moments pass null hero aspect (container-level sharedBounds
                 // path, like chat) — see ZoomableSubSamplingImage docs.
                 sharedTransitionScope = sharedTransitionScope,

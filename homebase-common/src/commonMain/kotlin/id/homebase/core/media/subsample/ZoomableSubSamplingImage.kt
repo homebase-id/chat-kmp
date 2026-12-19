@@ -44,6 +44,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import com.github.panpf.zoomimage.compose.zoom.platformDefaultReverseMouseWheelScale
+import kotlinx.coroutines.coroutineScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -114,8 +119,8 @@ fun ZoomableSubSamplingImage(
      */
     underPhoto: (@Composable (placed: Modifier) -> Unit)? = null,
     photoAlpha: () -> Float = { 1f },
-    /** Off for a photo inside a scrolling list, so the mouse wheel scrolls the list instead. */
-    zoomsOnWheel: Boolean = true,
+    /** Not [WheelZoom.Plain] where the wheel also scrolls something, a list or a pager, so the two don't fight. */
+    wheelZoom: WheelZoom = WheelZoom.Plain,
 ) {
     val coilImageLoader: ImageLoader = koinInject()
     val homebaseImageLoader: HomebaseImageLoader = koinInject()
@@ -130,7 +135,7 @@ fun ZoomableSubSamplingImage(
     var lastDoubleTap by remember { mutableStateOf<TimeMark?>(null) }
     zoomState.zoomable.setDisabledGestureTypes(
         (if (onDoubleTap != null) GestureType.DOUBLE_TAP_SCALE else 0) or
-            (if (zoomsOnWheel) 0 else GestureType.MOUSE_WHEEL_SCALE),
+            (if (wheelZoom == WheelZoom.Plain) 0 else GestureType.MOUSE_WHEEL_SCALE),
     )
 
     // Preserve the user's pinch zoom when the base painter swaps size (cached
@@ -252,7 +257,9 @@ fun ZoomableSubSamplingImage(
                 model = model,
                 contentDescription = contentDescription,
                 imageLoader = coilImageLoader,
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = (if (isRemote) sharpAlpha.value else 1f) * photoAlpha() },
+                modifier = Modifier.fillMaxSize()
+                    .then(if (wheelZoom == WheelZoom.WithCommand) Modifier.commandWheelZoom(zoomState.zoomable) else Modifier)
+                    .graphicsLayer { alpha = (if (isRemote) sharpAlpha.value else 1f) * photoAlpha() },
                 contentScale = ContentScale.Fit,
                 zoomState = zoomState,
                 scrollBar = null,
@@ -578,3 +585,33 @@ private fun Modifier.placedAt(rect: () -> Rect): Modifier = clipToBounds().layou
 private const val MAX_PLACED_SIDE = 32_766
 
 private const val TAG = "FullScreenImage"
+
+enum class WheelZoom {
+    /** The wheel zooms. */
+    Plain,
+
+    /** Only the wheel with ⌘ (Ctrl off a Mac) held zooms; the plain wheel is left to what's around the photo. */
+    WithCommand,
+
+    /** The wheel never zooms. */
+    Off,
+}
+
+private fun Modifier.commandWheelZoom(zoomable: ZoomableState): Modifier = pointerInput(zoomable) {
+    coroutineScope {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent()
+                if (event.type != PointerEventType.Scroll) continue
+                if (!event.keyboardModifiers.isMetaPressed && !event.keyboardModifiers.isCtrlPressed) continue
+                val change = event.changes.firstOrNull() ?: continue
+                val reverse = if (platformDefaultReverseMouseWheelScale() != zoomable.reverseMouseWheelScale) -1f else 1f
+                val target = zoomable.mouseWheelScaleCalculator.calculateScale(zoomable.transform.scaleX, change.scrollDelta.y * reverse)
+                val at = zoomable.touchPointToContentPointF(change.position)
+                // Consumed, so the pager or list around the photo doesn't also scroll.
+                event.changes.forEach { it.consume() }
+                launch { zoomable.scale(targetScale = target, animated = false, centroidContentPointF = at) }
+            }
+        }
+    }
+}
