@@ -598,12 +598,13 @@ private fun InfoRow(
 ) {
     ListItem(
         leadingContent = { Icon(icon, contentDescription = null) },
-        headlineContent = { Text(headline) },
         supportingContent = supporting?.let { { Text(it) } },
         trailingContent = trailing,
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = modifier,
-    )
+    ) {
+        Text(headline)
+    }
 }
 
 

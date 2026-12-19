@@ -465,10 +465,11 @@ class CallWindowTest {
                                     LazyColumn(Modifier.fillMaxWidth()) {
                                         items(12) { i ->
                                             ListItem(
-                                                headlineContent = { Text("Conversation $i", style = MaterialTheme.typography.titleMedium) },
                                                 supportingContent = { Text("Last message preview") },
                                                 leadingContent = { Box(Modifier.size(48.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape)) },
-                                            )
+                                            ) {
+                                                Text("Conversation $i", style = MaterialTheme.typography.titleMedium)
+                                            }
                                         }
                                     }
                                 }

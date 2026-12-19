@@ -101,7 +101,6 @@ fun SharePickerDialog(
             Column(verticalArrangement = Arrangement.spacedBy(SegmentGap)) {
                 rows.forEachIndexed { index, row ->
                     ListItem(
-                        headlineContent = { Text(stringResource(row.title)) },
                         supportingContent = { Text(stringResource(row.subtitle)) },
                         leadingContent = {
                             Box(
@@ -115,7 +114,9 @@ fun SharePickerDialog(
                         modifier = Modifier
                             .clip(segmentedShape(index, rows.size))
                             .clickable { dismiss { onPick(row.destination) } },
-                    )
+                    ) {
+                        Text(stringResource(row.title))
+                    }
                 }
             }
             if (isDialog) {

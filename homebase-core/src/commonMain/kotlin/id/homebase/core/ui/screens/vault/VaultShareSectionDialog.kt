@@ -66,12 +66,13 @@ internal fun VaultShareSectionDialog(
             ) {
                 sections.forEachIndexed { index, section ->
                     ListItem(
-                        headlineContent = { Text(section.title) },
                         colors = ListItemDefaults.colors(containerColor = HomebaseTheme.extendedColors.neutralSurface),
                         modifier = Modifier
                             .clip(segmentedShape(index, sections.size))
                             .clickable { dismiss { onPick(section.sectionId) } },
-                    )
+                    ) {
+                        Text(section.title)
+                    }
                 }
             }
             if (isDialog) {
