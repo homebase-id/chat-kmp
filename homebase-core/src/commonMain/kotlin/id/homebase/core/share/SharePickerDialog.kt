@@ -100,6 +100,7 @@ fun SharePickerDialog(
             Spacer(Modifier.height(16.dp))
             Column(verticalArrangement = Arrangement.spacedBy(SegmentGap)) {
                 rows.forEachIndexed { index, row ->
+                    @Suppress("DEPRECATION")
                     ListItem(
                         headlineContent = { Text(stringResource(row.title)) },
                         supportingContent = { Text(stringResource(row.subtitle)) },

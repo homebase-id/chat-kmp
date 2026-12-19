@@ -54,6 +54,7 @@ internal fun ComposerTitleField(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    @Suppress("DEPRECATION")
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
@@ -130,6 +131,7 @@ internal fun RowScope.ComposerEditableField(
     cursorColor: Color,
     keyboardType: KeyboardType = KeyboardType.Text,
 ) {
+    @Suppress("DEPRECATION")
     BasicTextField(
         value = value,
         onValueChange = onValueChange,

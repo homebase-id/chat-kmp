@@ -249,6 +249,7 @@ private fun PlaybackScrubber(
             .padding(horizontal = 16.dp),
         textAlign = TextAlign.Center,
     )
+    @Suppress("DEPRECATION")
     Slider(
         value = ((clock - dayStartMs).toFloat() / DAY_MS).coerceIn(0f, 1f),
         onValueChange = onScrub,
