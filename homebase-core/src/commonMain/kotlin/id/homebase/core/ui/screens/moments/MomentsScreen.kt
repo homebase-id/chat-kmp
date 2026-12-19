@@ -1703,12 +1703,12 @@ internal sealed interface InitialMoment {
     data class Open(val id: Uuid) : InitialMoment
 }
 
-/** The first of [requested] that is in [momentIds]. */
+/** The topmost of [requested] in [momentIds], so the rest of a run shown on one line is below it. */
 internal fun initialMoment(requested: List<Uuid>, momentIds: List<Uuid>, isLoading: Boolean, loadFailed: Boolean): InitialMoment =
     when {
         requested.isEmpty() -> InitialMoment.None
         isLoading || loadFailed || momentIds.isEmpty() -> InitialMoment.Wait
-        else -> requested.firstOrNull { it in momentIds }?.let(InitialMoment::Open) ?: InitialMoment.Missing
+        else -> requested.toSet().let { asked -> momentIds.firstOrNull { it in asked } }?.let(InitialMoment::Open) ?: InitialMoment.Missing
     }
 
 /** One chat's moments in the Timeline, from [ChatMomentsViewModel.source], scrolled to the first of [initialMomentIds] it has. */

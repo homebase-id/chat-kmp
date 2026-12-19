@@ -24,7 +24,7 @@ class UnseenMomentsTest {
 
     private fun at(minute: Int) = noon + minute.minutes
 
-    private fun moment(by: OdinId, minute: Int): ChatMoment {
+    private fun moment(by: OdinId, minute: Int, sharedMinute: Int = 0): ChatMoment {
         val message = MessageUiModel(
             id = Uuid.random(),
             globalTransitId = null,
@@ -32,7 +32,7 @@ class UnseenMomentsTest {
             conversationId = Uuid.NIL,
             content = "",
             // The sender's clock; seen state goes by the server's.
-            userDate = noon,
+            userDate = at(sharedMinute),
             modified = null,
             created = at(minute),
             originalAuthor = by,
@@ -78,9 +78,9 @@ class UnseenMomentsTest {
     }
 
     @Test
-    fun opensAtTheNewestUnseen() {
-        val newestUnseen = moment(anna, 5)
-        val moments = listOf(moment(me, 6), newestUnseen, moment(anna, 1), moment(ben, 3), moment(carl, 4))
+    fun opensAtTheNewestUnseenInTheTimelinesOrder() {
+        val newestUnseen = moment(ben, 3, sharedMinute = 9)
+        val moments = listOf(moment(me, 6, sharedMinute = 10), moment(anna, 5, sharedMinute = 4), moment(anna, 1), newestUnseen, moment(carl, 4))
         assertEquals(newestUnseen.momentMessageId, unseenMoments(moments, seenUpTo = at(2), self = me)!!.openAt)
     }
 

@@ -14,7 +14,8 @@ data class UnseenMoments(
 fun unseenMoments(moments: List<ChatMoment>, seenUpTo: Instant?, self: OdinId?): UnseenMoments? {
     val newest = moments.maxByOrNull { it.message.created } ?: return null
     val unseen = moments.filter { it.isUnseen(seenUpTo, self) }
-    val newestUnseen = unseen.maxByOrNull { it.message.created }
+    // In the Timeline's order, which is the sender's time, not the server's.
+    val newestUnseen = unseen.maxByOrNull { it.sharedAt }
     return UnseenMoments(unseen.size, (newestUnseen ?: newest).momentMessageId)
 }
 
