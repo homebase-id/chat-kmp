@@ -98,6 +98,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
+import id.homebase.core.ui.navigation.LocalNavAnimatedVisibilityScope
 import id.homebase.core.ui.navigation.navSharedBounds
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.Alignment
@@ -441,6 +442,7 @@ private fun MomentDetailLoadedPager(
         initialPage = initialIndex,
         pageCount = { feed.size },
     )
+    val navSettled = LocalNavAnimatedVisibilityScope.current?.transition?.isRunning != true
     val shownFeed by rememberUpdatedState(feed)
     val reportShown by rememberUpdatedState(onShownMoment)
     LaunchedEffect(pagerState) {
@@ -526,7 +528,8 @@ private fun MomentDetailLoadedPager(
                 }
             }
             // settledPage, not currentPage, which flips mid-swipe and would swap players mid-gesture.
-            val isActivePage = pagerState.settledPage == page
+            // Not while the screen grows or shrinks: a native video view can't follow it, so the still does.
+            val isActivePage = pagerState.settledPage == page && navSettled
             MomentPage(
                 viewModel = pageVm,
                 uiState = pageUiState.value,
