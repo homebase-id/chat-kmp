@@ -109,7 +109,7 @@ data class MomentRemoval(val label: StringResource, val confirms: Boolean, val f
  * [newComments]: a comment composer; without it comments are read-only.
  * [create]: posting a new moment from the feed.
  * [uploads]: its own moments upload from here, so the feed tracks their progress.
- * [viewModes]: the Album and Reels views and the menu between them; without it the feed is the Timeline.
+ * [viewModes]: the Album and Reels views; without it the feed and its detail are the Timeline.
  */
 data class MomentsSourceOffers(
     val audienceTools: Boolean = true,
@@ -119,7 +119,6 @@ data class MomentsSourceOffers(
     val viewModes: Boolean = true,
 )
 
-/** What the feed and its detail are ordered and shown by: the user's choice, or the Timeline where the source has no [MomentsSourceOffers.viewModes]. */
 fun MomentsSource.viewMode(preferences: MomentsPreferences): StateFlow<MomentsViewMode> =
     if (offers.viewModes) preferences.viewMode else TimelineOnly
 

@@ -369,13 +369,8 @@ fun MomentDetailPager(
 /** Black, as the detail is, so the page that loads into it doesn't flash another colour; a spinner only if it's slow. */
 @Composable
 internal fun MomentDetailLoading(onNavigateBack: () -> Unit) {
-    var slow by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(MomentDetailSpinnerDelayMs)
-        slow = true
-    }
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-        if (slow) CircularProgressIndicator(color = Color.White)
+        if (rememberIsSlow()) CircularProgressIndicator(color = Color.White)
         // Desktop and web have no system Back: the wait keeps the detail's own way out.
         IconButton(onClick = onNavigateBack, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding()) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(MR.string.menu_back), tint = Color.White)
@@ -383,7 +378,18 @@ internal fun MomentDetailLoading(onNavigateBack: () -> Unit) {
     }
 }
 
-internal const val MomentDetailSpinnerDelayMs = 500L
+/** Whether a wait has gone on long enough to show a spinner for. */
+@Composable
+internal fun rememberIsSlow(): Boolean {
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(MomentDetailSpinnerDelayMs)
+        slow = true
+    }
+    return slow
+}
+
+private const val MomentDetailSpinnerDelayMs = 500L
 
 /**
  * Body of [MomentDetailPager], extracted so [rememberPagerState]'s

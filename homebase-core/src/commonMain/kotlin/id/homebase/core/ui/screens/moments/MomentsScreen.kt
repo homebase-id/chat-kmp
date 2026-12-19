@@ -518,7 +518,8 @@ private fun CompactMomentsLayout(
             .padding(innerPadding)
         if (moments.isEmpty()) {
             if (isLoading) {
-                Box(modifier = contentModifier, contentAlignment = Alignment.Center) { SlowLoadingIndicator() }
+                // A quick read would flash it during the open.
+                Box(modifier = contentModifier, contentAlignment = Alignment.Center) { if (rememberIsSlow()) LoadingIndicator() }
             } else {
                 EmptyMomentsState(
                     wide = wide,
@@ -575,17 +576,6 @@ private fun CompactMomentsLayout(
     }
 }
 
-
-/** Only once the read is slow: a quick one would flash it during the open. */
-@Composable
-private fun SlowLoadingIndicator() {
-    var slow by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(MomentDetailSpinnerDelayMs)
-        slow = true
-    }
-    if (slow) LoadingIndicator()
-}
 
 @Composable
 private fun FeedColumn(content: @Composable (Modifier) -> Unit) {
