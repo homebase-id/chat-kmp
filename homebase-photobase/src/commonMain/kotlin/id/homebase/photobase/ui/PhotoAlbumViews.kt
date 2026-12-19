@@ -91,18 +91,20 @@ internal fun AlbumPickerSheet(albums: StateFlow<List<PhotoAlbum>?>, leaveOut: Uu
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             Text(stringResource(MR.string.photobase_album_add), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
             ListItem(
-                headlineContent = { Text(stringResource(MR.string.photobase_album_new)) },
                 leadingContent = { Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(48.dp).padding(12.dp)) },
                 modifier = Modifier.clickable { dismiss(onNew) },
-            )
+            ) {
+                Text(stringResource(MR.string.photobase_album_new))
+            }
             if (shown == null) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(16.dp))
             for (album in shown.orEmpty().filter { it.id != leaveOut }) {
                 ListItem(
-                    headlineContent = { Text(album.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = { Text(photosCounted(album.photos)) },
                     leadingContent = { AlbumCover(album.cover, Modifier.size(48.dp)) },
                     modifier = Modifier.clickable { dismiss { onPick(album.id) } },
-                )
+                ) {
+                    Text(album.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
