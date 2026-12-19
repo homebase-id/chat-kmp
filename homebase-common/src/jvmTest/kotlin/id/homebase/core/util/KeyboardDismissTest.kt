@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,13 +41,10 @@ class KeyboardDismissTest {
     }
 
     private fun ComposeUiTest.render(probe: Probe, rowTap: (() -> Unit)? = null) = setContent {
-        var text by remember { mutableStateOf("") }
         var swiped by remember { mutableStateOf(0f) }
         Column(Modifier.fillMaxSize()) {
-            @Suppress("DEPRECATION")
             BasicTextField(
-                value = text,
-                onValueChange = { text = it },
+                state = rememberTextFieldState(),
                 modifier = Modifier.testTag("field").height(40.dp).fillMaxWidth()
                     .onFocusChanged { probe.focused = it.isFocused },
             )

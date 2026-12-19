@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -170,7 +171,7 @@ fun PostComposeScreen(
         snackbarHostState = snackbarHostState,
         onClose = onClose,
         onPost = viewModel::submit,
-        onCaptionChange = viewModel::onCaptionChange,
+        caption = viewModel.caption,
         onAddMedia = { galleryLauncher.launch() },
         onAddPdf = { pdfLauncher.launch() },
         onCamera = if (cameraLauncher.supported) cameraLauncher::launch else null,
@@ -186,7 +187,7 @@ internal fun PostComposeContent(
     snackbarHostState: SnackbarHostState,
     onClose: () -> Unit,
     onPost: () -> Unit,
-    onCaptionChange: (String) -> Unit,
+    caption: TextFieldState,
     onAddMedia: () -> Unit,
     onAddPdf: () -> Unit,
     onCamera: (() -> Unit)?,
@@ -238,7 +239,7 @@ internal fun PostComposeContent(
         }
         ComposerBody(
             state = state,
-            onCaptionChange = onCaptionChange,
+            caption = caption,
             onRemoveAttachment = onRemoveAttachment,
             emptyCaptionMinHeight = 360.dp,
             modifier = Modifier.weight(1f, fill = false),
@@ -310,7 +311,7 @@ internal fun PostComposeContent(
         ) {
             ComposerBody(
                 state = state,
-                onCaptionChange = onCaptionChange,
+                caption = caption,
                 onRemoveAttachment = onRemoveAttachment,
                 emptyCaptionMinHeight = 160.dp,
                 modifier = Modifier.widthIn(max = ComposerMaxWidth).fillMaxSize(),
@@ -322,7 +323,7 @@ internal fun PostComposeContent(
 @Composable
 private fun ComposerBody(
     state: PostComposeUiState,
-    onCaptionChange: (String) -> Unit,
+    caption: TextFieldState,
     onRemoveAttachment: (Uuid) -> Unit,
     emptyCaptionMinHeight: Dp,
     modifier: Modifier = Modifier,
@@ -367,8 +368,7 @@ private fun ComposerBody(
         }
 
         CaptionField(
-            value = state.caption,
-            onValueChange = onCaptionChange,
+            state = caption,
             enabled = !state.isPosting,
             isRepost = state.isRepost,
             modifier = Modifier.heightIn(
@@ -397,8 +397,7 @@ private fun ComposerBody(
 
 @Composable
 private fun CaptionField(
-    value: String,
-    onValueChange: (String) -> Unit,
+    state: TextFieldState,
     enabled: Boolean,
     isRepost: Boolean = false,
     modifier: Modifier = Modifier,
@@ -408,19 +407,17 @@ private fun CaptionField(
         if (isRepost) MR.string.feed_compose_caption_placeholder_repost
         else MR.string.feed_compose_caption_placeholder,
     )
-    @Suppress("DEPRECATION")
     BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
+        state = state,
         enabled = enabled,
         textStyle = textStyle,
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
-        decorationBox = { inner ->
+        decorator = { inner ->
             Box {
-                if (value.isEmpty()) {
+                if (state.text.isEmpty()) {
                     Text(
                         text = placeholder,
                         style = textStyle,
