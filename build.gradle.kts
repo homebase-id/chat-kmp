@@ -34,6 +34,12 @@ subprojects {
         systemProperty("homebase.secureStorage", "file")
     }
 
+    // Not the metadata compiles: they warn on duplicate klib unique_names in dependencies (KT-66568), and every
+    // platform compile checks the same sources anyway.
+    tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask<*>>()
+        .named { !it.endsWith("KotlinMetadata") }
+        .configureEach { compilerOptions.allWarningsAsErrors.set(true) }
+
     // CI builds with two Xcodes on one machine and one build cache; the plugin doesn't key links or cinterops on the SDK.
     val developerDir = providers.environmentVariable("DEVELOPER_DIR").orElse("")
     tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinNativeLink>().configureEach { inputs.property("developerDir", developerDir) }

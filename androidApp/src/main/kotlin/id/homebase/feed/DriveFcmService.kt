@@ -27,6 +27,8 @@ class DriveFcmService : FirebaseMessagingService() {
     private val pushLocationCapture: PushLocationCapture by inject()
     private val photoBackupTrigger: PhotoBackupTrigger by inject()
 
+    // Changing how the push token arrives needs testing on a phone with real push.
+    @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
     override fun onNewToken(token: String) {
         super.onNewToken(token)
         // Forward token to KMPNotifier listeners (including NotificationService)

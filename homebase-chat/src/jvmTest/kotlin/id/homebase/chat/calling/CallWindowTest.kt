@@ -464,6 +464,7 @@ class CallWindowTest {
                                 CallChrome(callWindow = model, topInset = 0.dp, callHost = { it() }) { _ ->
                                     LazyColumn(Modifier.fillMaxWidth()) {
                                         items(12) { i ->
+                                            @Suppress("DEPRECATION")
                                             ListItem(
                                                 headlineContent = { Text("Conversation $i", style = MaterialTheme.typography.titleMedium) },
                                                 supportingContent = { Text("Last message preview") },
