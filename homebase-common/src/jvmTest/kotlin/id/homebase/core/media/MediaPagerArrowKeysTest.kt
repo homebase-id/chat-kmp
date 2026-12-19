@@ -48,6 +48,7 @@ class MediaPagerArrowKeysTest {
                 MediaPager(pageCount = 3, state = state, orientation = orientation, reverseLayout = reverseLayout) {
                     if (withTextField && it == 0) {
                         var text by remember { mutableStateOf("") }
+                        @Suppress("DEPRECATION")
                         BasicTextField(text, { text = it }, Modifier.testTag("field"))
                     } else Box(Modifier.fillMaxSize())
                 }

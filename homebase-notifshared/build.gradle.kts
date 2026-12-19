@@ -14,11 +14,7 @@ kotlin {
             optIn("kotlin.io.encoding.ExperimentalEncodingApi")
             optIn("kotlinx.serialization.ExperimentalSerializationApi")
             optIn("kotlin.time.ExperimentalTime")
-            optIn("dev.whyoleg.cryptography.DelicateCryptographyApi")
         }
-    }
-    sourceSets.matching { it.name.endsWith("Test") }.configureEach {
-        languageSettings.optIn("kotlinx.coroutines.ExperimentalCoroutinesApi")
     }
 
     android {

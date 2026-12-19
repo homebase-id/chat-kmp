@@ -260,6 +260,7 @@ private fun SearchBar(
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        @Suppress("DEPRECATION")
         BasicTextField(
             value = query,
             onValueChange = onQueryChange,

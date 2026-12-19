@@ -202,6 +202,8 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
 
         fun register(context: Context) {
             val telecom = context.getSystemService(TelecomManager::class.java)
+            // Its replacement changes how Android routes incoming calls: needs testing on a phone.
+            @Suppress("DEPRECATION")
             telecom.registerPhoneAccount(
                 PhoneAccount.builder(handle(context), "Homebase")
                     .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED or PhoneAccount.CAPABILITY_VIDEO_CALLING)
