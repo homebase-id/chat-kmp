@@ -33,8 +33,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,13 +84,21 @@ internal fun LoginForm(
     scale: Float = 1f,
 ) {
     val focusRequester = remember { FocusRequester() }
-    var seed by remember { mutableStateOf(homebaseId) }
-    var typedId by remember { mutableStateOf(homebaseId.dottedHomebaseId()) }
+    val idState = remember { TextFieldState(homebaseId) }
+    // The id this form put in the field itself (the seed, then sign-up's), so it isn't reported as typed input.
+    var seededId by remember { mutableStateOf<String?>(homebaseId.dottedHomebaseId()) }
     // Sign-up hands back the domain it created while the form is on screen; Sign in only echoes the typed id.
     LaunchedEffect(homebaseId) {
-        if (homebaseId.isNotBlank() && homebaseId != typedId) {
-            seed = homebaseId
-            typedId = homebaseId.dottedHomebaseId()
+        if (homebaseId.isNotBlank() && homebaseId != idState.dottedHomebaseId()) {
+            seededId = homebaseId.dottedHomebaseId()
+            idState.setTextAndPlaceCursorAtEnd(homebaseId)
+        }
+    }
+    val reportInput by rememberUpdatedState(onIdentityInput)
+    LaunchedEffect(idState) {
+        snapshotFlow { idState.dottedHomebaseId() }.collect { id ->
+            if (id != seededId) reportInput(id)
+            seededId = null
         }
     }
 
@@ -105,57 +116,51 @@ internal fun LoginForm(
     val motion = MaterialTheme.motionScheme
 
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        key(seed) {
-            HomebaseIdField(
-                initialHomebaseId = seed,
-                onHomebaseIdChange = {
-                    typedId = it
-                    onIdentityInput(it)
-                },
-                modifier = Modifier.heightIn(min = 56.dp * scale),
-                textStyle =
-                    if (scale >= 1.4f) MaterialTheme.typography.titleLarge
-                    else LocalTextStyle.current,
-                label = {
-                    // The label, not the placeholder, is what an unfocused field shows — and growing
-                    // the container via textStyle without this widened the mismatch it meant to close.
+        HomebaseIdField(
+            state = idState,
+            modifier = Modifier.heightIn(min = 56.dp * scale),
+            textStyle =
+                if (scale >= 1.4f) MaterialTheme.typography.titleLarge
+                else LocalTextStyle.current,
+            label = {
+                // The label, not the placeholder, is what an unfocused field shows — and growing
+                // the container via textStyle without this widened the mismatch it meant to close.
+                Text(
+                    text = stringResource(MR.string.login_id_label),
+                    style =
+                        if (scale >= 1.4f) MaterialTheme.typography.titleLarge
+                        else LocalTextStyle.current,
+                )
+            },
+            placeholder = {
+                Text(
+                    text = stringResource(MR.string.login_id_placeholder),
+                    style =
+                        if (scale >= 1.4f) MaterialTheme.typography.titleLarge
+                        else LocalTextStyle.current,
+                )
+            },
+            isError = errorMessage != null,
+            // Read-only, not disabled: this is the control naming the identity being signed in, and
+            // the disabled fill dropped it to 1.10:1 against the pane.
+            readOnly = busy,
+            // Always a slot, never a conditional one: the column is vertically centred, so a field
+            // that changes height when the error arrives shifts the whole form under the cursor.
+            supportingText = {
+                errorMessage?.let {
                     Text(
-                        text = stringResource(MR.string.login_id_label),
+                        text = it,
                         style =
-                            if (scale >= 1.4f) MaterialTheme.typography.titleLarge
+                            if (scale >= 1.4f) MaterialTheme.typography.bodyLarge
                             else LocalTextStyle.current,
+                        modifier = Modifier.testTag("error_message"),
                     )
-                },
-                placeholder = {
-                    Text(
-                        text = stringResource(MR.string.login_id_placeholder),
-                        style =
-                            if (scale >= 1.4f) MaterialTheme.typography.titleLarge
-                            else LocalTextStyle.current,
-                    )
-                },
-                isError = errorMessage != null,
-                // Read-only, not disabled: this is the control naming the identity being signed in, and
-                // the disabled fill dropped it to 1.10:1 against the pane.
-                readOnly = busy,
-                // Always a slot, never a conditional one: the column is vertically centred, so a field
-                // that changes height when the error arrives shifts the whole form under the cursor.
-                supportingText = {
-                    errorMessage?.let {
-                        Text(
-                            text = it,
-                            style =
-                                if (scale >= 1.4f) MaterialTheme.typography.bodyLarge
-                                else LocalTextStyle.current,
-                            modifier = Modifier.testTag("error_message"),
-                        )
-                    }
-                },
-                focusRequester = focusRequester,
-                imeAction = ImeAction.Done,
-                onImeAction = onLoginClick,
-            )
-        }
+                }
+            },
+            focusRequester = focusRequester,
+            imeAction = ImeAction.Done,
+            onImeAction = onLoginClick,
+        )
         AnimatedContent(
             targetState = errorDetails.takeIf { errorMessage != null },
             modifier = Modifier.fillMaxWidth(),
@@ -178,7 +183,7 @@ internal fun LoginForm(
             // one moment the user needs to see the app is working. The spinner carries the state.
             onClick = {
                 if (!busy) {
-                    onLoginClick(typedId)
+                    onLoginClick(idState.dottedHomebaseId())
                 }
             },
             modifier = Modifier.fillMaxWidth()

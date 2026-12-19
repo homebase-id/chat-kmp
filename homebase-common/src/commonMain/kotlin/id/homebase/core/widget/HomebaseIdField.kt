@@ -35,20 +35,19 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import id.homebase.api.util.cleanDomain
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.dropWhile
 
 // No theme token lands on 6dp (small is 8, extraSmall is 4) and the radius was picked by hand.
 val HomebaseFieldShape = RoundedCornerShape(6.dp)
 
 /**
- * Shared input for a Homebase id (domain). It keeps its own text, seeded once from [initialHomebaseId], and reports the
- * dotted id as the user edits it. A space shows as a dot, so a typed space works as a dot and mobile IMEs behave
- * predictably (no auto-period after double-space, etc.).
+ * Shared input for a Homebase id (domain) over [state]; read the id with [TextFieldState.dottedHomebaseId]. A space
+ * shows as a dot, so a typed space works as a dot and mobile IMEs behave predictably (no auto-period after
+ * double-space, etc.).
  */
 @Composable
 fun HomebaseIdField(
-    initialHomebaseId: String,
-    onHomebaseIdChange: (String) -> Unit,
+    state: TextFieldState,
     modifier: Modifier = Modifier,
     label: @Composable (TextFieldLabelScope.() -> Unit)? = null,
     placeholder: @Composable (() -> Unit)? = null,
@@ -62,12 +61,6 @@ fun HomebaseIdField(
     imeAction: ImeAction = ImeAction.Done,
     onImeAction: ((homebaseId: String) -> Unit)? = null,
 ) {
-    val state = remember { TextFieldState(initialHomebaseId) }
-    val reportChange by rememberUpdatedState(onHomebaseIdChange)
-    LaunchedEffect(state) {
-        snapshotFlow { state.text.toString().dottedHomebaseId() }.drop(1).collect { reportChange(it) }
-    }
-
     val baseModifier = modifier
         .fillMaxWidth()
         // Declare this as a username field so password managers (Bitwarden, etc.) recognise
@@ -111,7 +104,51 @@ fun HomebaseIdField(
         ),
         // Always a handler, so an IME action never falls through to the default (Next moving focus, Done
         // hiding the keyboard).
-        onKeyboardAction = { onImeAction?.invoke(state.text.toString().dottedHomebaseId()) },
+        onKeyboardAction = { onImeAction?.invoke(state.dottedHomebaseId()) },
+    )
+}
+
+/**
+ * [HomebaseIdField] that keeps its own text, seeded once from [initialHomebaseId], and reports the dotted id after
+ * each edit that changes it.
+ */
+@Composable
+fun HomebaseIdField(
+    initialHomebaseId: String,
+    onHomebaseIdChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    label: @Composable (TextFieldLabelScope.() -> Unit)? = null,
+    placeholder: @Composable (() -> Unit)? = null,
+    supportingText: @Composable (() -> Unit)? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
+    textStyle: TextStyle = LocalTextStyle.current,
+    isError: Boolean = false,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    focusRequester: FocusRequester? = null,
+    imeAction: ImeAction = ImeAction.Done,
+    onImeAction: ((homebaseId: String) -> Unit)? = null,
+) {
+    val state = remember { TextFieldState(initialHomebaseId) }
+    val reportChange by rememberUpdatedState(onHomebaseIdChange)
+    LaunchedEffect(state) {
+        val seed = initialHomebaseId.dottedHomebaseId()
+        snapshotFlow { state.dottedHomebaseId() }.dropWhile { it == seed }.collect { reportChange(it) }
+    }
+    HomebaseIdField(
+        state = state,
+        modifier = modifier,
+        label = label,
+        placeholder = placeholder,
+        supportingText = supportingText,
+        trailingIcon = trailingIcon,
+        textStyle = textStyle,
+        isError = isError,
+        enabled = enabled,
+        readOnly = readOnly,
+        focusRequester = focusRequester,
+        imeAction = imeAction,
+        onImeAction = onImeAction,
     )
 }
 
@@ -143,6 +180,8 @@ fun homebaseFieldColors(enabled: Boolean, isError: Boolean, focused: Boolean): T
 
 /** The id a Homebase id field's text stands for. */
 fun String.dottedHomebaseId() = cleanDomain(preserveTrailingDot = false, preserveTrailingDash = false)
+
+fun TextFieldState.dottedHomebaseId() = text.toString().dottedHomebaseId()
 
 /**
  * What the field stores for [typed], or null to keep it as typed. Clean text is kept: rewriting a typed '.' to ' '
