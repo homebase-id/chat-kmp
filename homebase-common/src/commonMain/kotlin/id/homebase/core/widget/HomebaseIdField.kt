@@ -190,7 +190,6 @@ internal fun homebaseIdFieldValue(incoming: TextFieldValue): TextFieldValue {
     else incoming.copy(text = cleaned.replace('.', ' '))
 }
 
-// OutputTransformation needs the TextFieldState field, which changes typing and the cursor: needs device testing.
 @Suppress("DEPRECATION")
 private val SpacesAsDots = VisualTransformation { text ->
     TransformedText(text = AnnotatedString(text.text.replace(' ', '.')), offsetMapping = OffsetMapping.Identity)

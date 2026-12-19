@@ -260,7 +260,6 @@ private fun SearchBar(
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        // The TextFieldState overload changes typing and the cursor: needs device testing.
         @Suppress("DEPRECATION")
         BasicTextField(
             value = query,

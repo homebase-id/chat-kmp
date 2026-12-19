@@ -37,7 +37,7 @@ subprojects {
     // Not the metadata compiles: they warn on duplicate klib unique_names in dependencies (KT-66568), and every
     // platform compile checks the same sources anyway.
     tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask<*>>()
-        .matching { !it.name.endsWith("KotlinMetadata") }
+        .named { !it.endsWith("KotlinMetadata") }
         .configureEach { compilerOptions.allWarningsAsErrors.set(true) }
 
     // CI builds with two Xcodes on one machine and one build cache; the plugin doesn't key links or cinterops on the SDK.

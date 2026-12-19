@@ -65,7 +65,6 @@ internal fun VaultShareSectionDialog(
                 modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
             ) {
                 sections.forEachIndexed { index, section ->
-                    // The new ListItem changes the layout: needs checking on phone and desktop.
                     @Suppress("DEPRECATION")
                     ListItem(
                         headlineContent = { Text(section.title) },

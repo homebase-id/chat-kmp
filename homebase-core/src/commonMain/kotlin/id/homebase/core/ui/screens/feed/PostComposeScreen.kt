@@ -408,7 +408,6 @@ private fun CaptionField(
         if (isRepost) MR.string.feed_compose_caption_placeholder_repost
         else MR.string.feed_compose_caption_placeholder,
     )
-    // The TextFieldState overload changes typing and the cursor: needs device testing.
     @Suppress("DEPRECATION")
     BasicTextField(
         value = value,

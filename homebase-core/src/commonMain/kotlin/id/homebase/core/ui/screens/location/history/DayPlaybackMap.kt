@@ -249,7 +249,6 @@ private fun PlaybackScrubber(
             .padding(horizontal = 16.dp),
         textAlign = TextAlign.Center,
     )
-    // The new Slider changes how it looks and drags: needs device testing.
     @Suppress("DEPRECATION")
     Slider(
         value = ((clock - dayStartMs).toFloat() / DAY_MS).coerceIn(0f, 1f),

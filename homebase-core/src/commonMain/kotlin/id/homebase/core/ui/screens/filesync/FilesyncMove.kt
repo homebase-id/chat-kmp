@@ -103,7 +103,6 @@ internal fun FilesyncMoveSheet(picker: FilesyncMovePicker, onAction: (FilesyncUi
             Column(modifier = Modifier.weight(1f, fill = false)) {
                 if (uploading) {
                     val canCreate = !picker.loading && !picker.loadFailed && !picker.inDesktops
-                    // The new ListItem changes the layout: needs checking on phone and desktop.
                     @Suppress("DEPRECATION")
                     ListItem(
                         headlineContent = { Text(stringResource(MR.string.filesync_new_folder)) },

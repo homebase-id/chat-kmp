@@ -226,7 +226,6 @@ fun VaultGalleryDetailSheet(
         val labelPlaceholder = stringResource(MR.string.vault_label_placeholder)
         val originalLabel = remember(file.uniqueId) { file.label ?: "" }
         var labelHasFocused by remember { mutableStateOf(false) }
-        // The TextFieldState overload changes typing and the cursor: needs device testing.
         @Suppress("DEPRECATION")
         BasicTextField(
             value = labelText,
@@ -282,7 +281,6 @@ fun VaultGalleryDetailSheet(
         val notesPlaceholder = stringResource(MR.string.vault_notes_placeholder)
         val originalNotes = remember(file.uniqueId) { file.notes ?: "" }
         var notesHasFocused by remember { mutableStateOf(false) }
-        // The TextFieldState overload changes typing and the cursor: needs device testing.
         @Suppress("DEPRECATION")
         BasicTextField(
             value = notesText,
