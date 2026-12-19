@@ -227,11 +227,10 @@ internal object Media3VideoCompressor {
         return Source(
             width = video?.int(MediaFormat.KEY_WIDTH) ?: 0,
             height = video?.int(MediaFormat.KEY_HEIGHT) ?: 0,
-            // Transformer generates a declared track the media lacks (silent audio, blank video), so only what's there
-            // is declared; unreadable headers declare both.
-            trackTypes = buildSet {
-                if (video != null || formats.isEmpty()) add(C.TRACK_TYPE_VIDEO)
-                if (audio.isNotEmpty() || formats.isEmpty()) add(C.TRACK_TYPE_AUDIO)
+            // Transformer drops an undeclared track and fills in a declared one the media lacks (silent audio, blank video).
+            trackTypes = if (formats.isEmpty()) setOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO) else buildSet {
+                if (video != null) add(C.TRACK_TYPE_VIDEO)
+                if (audio.isNotEmpty()) add(C.TRACK_TYPE_AUDIO)
             },
             // Plain stereo AAC-LC plays everywhere; HE-AAC, xHE-AAC and surround are re-encoded.
             copyableAudio = audio.size == 1 && audio[0].let {
