@@ -284,6 +284,7 @@ internal fun MomentsAdaptiveContent(
     onFeedPaneWidthChange: (Dp) -> Unit = {},
     header: (@Composable (Modifier) -> Unit)? = null,
     initialMomentIds: List<Uuid> = emptyList(),
+    initialMomentOpensAlone: Boolean = false,
     onInitialMomentMissing: () -> Unit = {},
     onOpenInitialMoment: (Uuid) -> Unit = {},
 ) {
@@ -312,7 +313,7 @@ internal fun MomentsAdaptiveContent(
                     InitialMoment.Missing -> onInitialMomentMissing().also { initialMomentOpened = true }
                     is InitialMoment.Open -> {
                         initialMomentOpened = true
-                        if (showPane) {
+                        if (showPane && !initialMomentOpensAlone) {
                             selectedMomentId = initial.id
                             // A request, not scrollToItem: a forced remeasure can land inside a pending composition on iOS.
                             if (viewMode == MomentsViewMode.Timeline) listState.requestScrollToItem(momentIds.indexOf(initial.id))
@@ -1710,21 +1711,22 @@ internal fun initialMoment(requested: List<Uuid>, momentIds: List<Uuid>, isLoadi
 fun ChatMomentsScreen(
     viewModel: ChatMomentsViewModel,
     initialMomentIds: List<Uuid>,
+    opensAlone: Boolean,
     onNavigateBack: () -> Unit,
     onOpenMoment: (momentId: String, payloadKey: String?) -> Unit,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val preferredMode by koinInject<MomentsPreferences>().viewMode.collectAsStateWithLifecycle()
     val viewMode = if (isDesktopOrWeb() && preferredMode == MomentsViewMode.Reels) MomentsViewMode.Timeline else preferredMode
-    // Where no pane would show it, the moment opens in the list's place, grown from the chat's thumbnail: one screen in, Back to the chat.
+    // Alone, or where no pane would show it, the moment opens in the list's place, grown from the chat's thumbnail: one screen in, Back to the chat.
     var inPlace by rememberSaveable { mutableStateOf(initialMomentIds.isNotEmpty()) }
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     var listStartsAtRequested by rememberSaveable { mutableStateOf(true) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val paneShows = viewMode != MomentsViewMode.Reels && MomentsLayoutSpec.showsDetailPane(maxWidth)
         // Once the list and its pane have the moments, a later narrowing or Reels keeps the list.
-        LaunchedEffect(paneShows) { if (paneShows) inPlace = false }
-        val showsInPlace = inPlace && !paneShows
+        LaunchedEffect(paneShows) { if (paneShows && !opensAlone) inPlace = false }
+        val showsInPlace = inPlace && (opensAlone || !paneShows)
         // Held while the moment shows: a removal's notice sends it back to the list, which says it.
         if (!showsInPlace) {
             LaunchedEffect(viewModel.source) {
@@ -1750,6 +1752,7 @@ fun ChatMomentsScreen(
                 viewModel = viewModel,
                 viewMode = viewMode,
                 initialMomentIds = opened?.let { listOf(Uuid.parse(it)) } ?: initialMomentIds.takeIf { listStartsAtRequested }.orEmpty(),
+                opensAlone = opensAlone,
                 onOpenInitialMoment = { id ->
                     opened = id.toString()
                     inPlace = true
@@ -1814,6 +1817,7 @@ private fun ChatMomentsList(
     viewModel: ChatMomentsViewModel,
     viewMode: MomentsViewMode,
     initialMomentIds: List<Uuid>,
+    opensAlone: Boolean,
     snackbarHostState: SnackbarHostState,
     onNavigateBack: () -> Unit,
     onOpenMoment: (momentId: String, payloadKey: String?) -> Unit,
@@ -1841,6 +1845,7 @@ private fun ChatMomentsList(
         detailPane = { momentId -> MomentDetailPaneHost(momentId, viewModel.source) },
         header = { modifier -> ChatMomentsTopAppBar(title, onNavigateBack, viewMode, feedViewModel::setViewMode, modifier) },
         initialMomentIds = initialMomentIds,
+        initialMomentOpensAlone = opensAlone,
         onInitialMomentMissing = { scope.launch { snackbarHostState.showSnackbar(unavailable) } },
         onOpenInitialMoment = onOpenInitialMoment,
     )
