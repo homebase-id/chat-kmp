@@ -171,7 +171,7 @@ internal fun AttachmentEditorHost(
                 state = textFieldState,
                 onSendMessage = {
                     val caption = textFieldState.toMessageMarkdown()
-                    if (moment) onShareMoment?.invoke(caption, momentToggle.qualityFor(sendQuality))
+                    if (moment) onShareMoment(caption, momentToggle.qualityFor(sendQuality))
                     else onSend(caption, viewOnce)
                 },
                 viewOnceToggle = remember(data.attachments, viewOnce, viewOnceState, viewOnceIsVideo, viewOnceEligible, moment) {

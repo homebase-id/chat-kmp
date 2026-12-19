@@ -247,7 +247,7 @@ class WebRtcJavaCallEngineTest {
         engine.closeBlocking()
         // After the last call the monitor stays attached; a change then reaches no one.
         val afterClose = reads
-        listener!!.deviceDisconnected(null)
+        listener.deviceDisconnected(null)
         Thread.sleep(100)
         assertEquals(afterClose, reads)
     }

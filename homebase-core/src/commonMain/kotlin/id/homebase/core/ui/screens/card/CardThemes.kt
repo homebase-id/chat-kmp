@@ -214,7 +214,7 @@ internal fun CardOverrides.isReadable(design: String): Boolean {
     if (background == CardBackgrounds.WALLPAPER) {
         val ink = backdrop?.id?.let(::wallpaperOf)?.ink
         return contrastRatio(colours.surfaceInk!!, colours.surface!!) >= READABLE_CONTRAST &&
-            (design != CardDesign.COLLAGE || ink == null || contrast(ink, Color(hexToArgb(colours.surface!!))) >= ACCENT_CONTRAST)
+            (design != CardDesign.COLLAGE || ink == null || contrast(ink, Color(hexToArgb(colours.surface))) >= ACCENT_CONTRAST)
     }
     val accent = checkedAccent(design)
     // Over a statement pattern the web sets muted text in the ink, and plates the text the ink can't read on.
@@ -225,7 +225,7 @@ internal fun CardOverrides.isReadable(design: String): Boolean {
             (accent == null || contrastRatio(accent, ground) >= ACCENT_CONTRAST)
     } && contrastRatio(colours.surfaceInk!!, colours.surface!!) >= READABLE_CONTRAST &&
         // Collage sets its big name across the photo's print, which is drawn in the surface colour.
-        (design != CardDesign.COLLAGE || contrastRatio(colours.ink!!, colours.surface!!) >= ACCENT_CONTRAST)
+        (design != CardDesign.COLLAGE || contrastRatio(colours.ink!!, colours.surface) >= ACCENT_CONTRAST)
 }
 
 // The preset is stored as no background, as the Background row stores it.

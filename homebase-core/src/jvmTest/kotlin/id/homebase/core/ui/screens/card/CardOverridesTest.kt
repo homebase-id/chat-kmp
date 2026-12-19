@@ -163,7 +163,7 @@ class CardOverridesTest {
         assertEquals(everything.portraits!!.single().copy(size = "small"), edited.portraits!!.single())
         assertEquals(everything.portraits, edited.with(CardOption.PORTRAIT_SIZE, null).portraits)
         assertNull(CardOverrides.EMPTY.with(CardOption.PORTRAIT_SIZE, "large").with(CardOption.PORTRAIT_SIZE, null).portraits)
-        assertEquals(everything.portraits!!.single().copy(shape = "ellipse"), everything.with(CardOption.PORTRAIT_SHAPE, "ellipse").portraits!!.single())
+        assertEquals(everything.portraits.single().copy(shape = "ellipse"), everything.with(CardOption.PORTRAIT_SHAPE, "ellipse").portraits!!.single())
 
         assertNull(CardOverrides.EMPTY.with(CardOption.PORTRAIT_SIZE, "large").prunedFor(CardDesign.POSTER).portraits)
         assertEquals(listOf(CardPortrait(size = "large")), CardOverrides.EMPTY.with(CardOption.PORTRAIT_SIZE, "large").prunedFor(CardDesign.LINKS).portraits)

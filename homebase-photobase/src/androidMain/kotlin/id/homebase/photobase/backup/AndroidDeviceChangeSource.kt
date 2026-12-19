@@ -37,7 +37,7 @@ class AndroidDeviceChangeSource(private val context: Context) : DeviceChangeSour
             for (volume in volumes) {
                 val version = versionOf(volume)
                 val stored = checkpoint[volume]?.split(SEPARATOR)
-                val sinceGeneration = stored?.takeIf { it.size == 2 && it[0] == version && version != null }?.get(1)?.toLongOrNull()
+                val sinceGeneration = stored?.takeIf { it.size == 2 && it[0] == version }?.get(1)?.toLongOrNull()
                 if (sinceGeneration == null) isFull = true
                 var highest = sinceGeneration ?: 0L
                 for (kind in Kind.entries) {

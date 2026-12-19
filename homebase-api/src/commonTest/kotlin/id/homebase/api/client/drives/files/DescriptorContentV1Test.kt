@@ -190,8 +190,8 @@ class DescriptorContentV1Test {
         val file = OdinSystemSerializer.deserialize<ServerFile>(json).asHomebaseFile(sharedSecret)
 
         assertEquals(photo.encode(), file.fileMetadata.payloads!![0].descriptorContent)
-        assertEquals("PXL_20261107_083131163.jpg", file.fileMetadata.payloads!![0].imageFile()?.name)
-        assertEquals(legacy, file.fileMetadata.payloads!![1].descriptorContent)
+        assertEquals("PXL_20261107_083131163.jpg", file.fileMetadata.payloads[0].imageFile()?.name)
+        assertEquals(legacy, file.fileMetadata.payloads[1].descriptorContent)
     }
 
     @Test

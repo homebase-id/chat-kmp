@@ -19,6 +19,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorInfo
@@ -64,7 +65,7 @@ class ChatSendsNoMetadataJvmTest {
     private suspend fun sent(path: String, contentType: String, quality: MediaQuality): Pair<PayloadBundle, KeyHeader> {
         val bundle = MessageAttachmentBuilder.buildSingle(AttachmentInput(path, contentType), fileOps, "chat_web0", SendQuality(quality, quality))
         val key = KeyHeader.newRandom16()
-        val encrypted = encryptor.encryptBundle(Uuid.random(), bundle, key.aesKey, kotlinx.coroutines.GlobalScope)
+        val encrypted = coroutineScope { encryptor.encryptBundle(Uuid.random(), bundle, key.aesKey, this) }
         return encrypted to key
     }
 

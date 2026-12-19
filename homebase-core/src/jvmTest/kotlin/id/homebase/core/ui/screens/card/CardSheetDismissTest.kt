@@ -80,5 +80,5 @@ class CardSheetDismissTest {
 
 private suspend fun withFrameMillisAfter(ms: Long) {
     val start = withFrameMillis { it }
-    while (withFrameMillis { it } - start < ms) Unit
+    while (withFrameMillis { it } - start < ms) {}
 }

@@ -80,7 +80,7 @@ class PhotoDaysWrapper(
     /** Every group a photo with one of [archivalStatuses] belongs to: how many do, and the newest one's header. */
     suspend fun groupCovers(identityId: Uuid, driveId: Uuid, archivalStatuses: List<Long>): List<TagCover> =
         databaseManager.readValue("photoDays.groupCovers") {
-            queries.groupCovers(identityId, driveId, archivalStatuses) { group, photos, jsonHeader, _ -> TagCover(group!!, photos.toInt(), jsonHeader) }
+            queries.groupCovers(identityId, driveId, archivalStatuses) { group, photos, jsonHeader, _ -> TagCover(group, photos.toInt(), jsonHeader) }
                 .executeAsList()
         }
 

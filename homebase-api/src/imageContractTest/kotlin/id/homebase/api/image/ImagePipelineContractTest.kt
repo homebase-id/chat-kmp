@@ -263,7 +263,7 @@ class ImagePipelineContractTest {
         assertTrue(!hasIccProfile(assertNotNull(media.tiny?.content).bytes), "Tiny has a profile")
         media.thumbnails.forEach { assertTrue(!hasIccProfile(it.thumbnailBytes), "${it.pixelWidth} has a profile") }
         assertTrue(!hasIccProfile(assertNotNull(media.finalImage).bytes), "Final image has a profile")
-        decoded(media.tiny!!.content!!.bytes)
+        decoded(media.tiny.content.bytes)
         decoded(media.thumbnails.first().thumbnailBytes)
     }
 

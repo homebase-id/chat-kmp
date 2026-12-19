@@ -2,6 +2,7 @@
 
 package id.homebase.core.ui.screens.vault
 
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import id.homebase.core.privatedrive.PrivateDriveOptIn
@@ -740,6 +741,7 @@ class VaultViewModel(
     }
 
     // An add may upload straight from the share's files, so they go only once every add has ended; ATOMIC so logout still cleans up.
+    @OptIn(DelicateCoroutinesApi::class)
     private fun cleanupAfter(share: SharedContentDescriptor, vararg adds: Job?) {
         viewModelScope.launch(start = CoroutineStart.ATOMIC) {
             try {

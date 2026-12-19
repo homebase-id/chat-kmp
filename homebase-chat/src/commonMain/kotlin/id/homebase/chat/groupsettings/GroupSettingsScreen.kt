@@ -461,14 +461,12 @@ fun GroupSettingsUi(
                             Spacer(modifier = Modifier.height(16.dp))
                         }
                     }
-                    if (uiState.conversation != null) {
-                        item {
-                            CopyMomentsRow(
-                                checked = uiState.conversation.copiesMomentsToPhotos,
-                                onCheckedChange = { onUiAction(GroupSettingsUiAction.SetCopyMoments(it)) },
-                                modifier = Modifier.padding(bottom = 16.dp),
-                            )
-                        }
+                    item {
+                        CopyMomentsRow(
+                            checked = conversation.copiesMomentsToPhotos,
+                            onCheckedChange = { onUiAction(GroupSettingsUiAction.SetCopyMoments(it)) },
+                            modifier = Modifier.padding(bottom = 16.dp),
+                        )
                     }
                     item {
                         HorizontalDivider()

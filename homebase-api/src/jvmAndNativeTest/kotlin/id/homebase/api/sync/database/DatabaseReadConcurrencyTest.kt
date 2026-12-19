@@ -71,7 +71,7 @@ class DatabaseReadConcurrencyTest {
             dbm.withWrite {
                 writeStarted.complete(Unit)
                 val deadline = TimeSource.Monotonic.markNow() + 10.seconds
-                while (!releaseWrite.load() && deadline.hasNotPassedNow()) Unit
+                while (!releaseWrite.load() && deadline.hasNotPassedNow()) {}
             }
         }
         withTimeout(5.seconds) { writeStarted.await() }

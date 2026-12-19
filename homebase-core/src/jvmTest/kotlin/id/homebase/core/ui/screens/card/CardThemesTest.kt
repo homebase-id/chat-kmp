@@ -30,7 +30,7 @@ class CardThemesTest {
     fun overAWallpaperOnlyTheButtonsAreTheCardsToKeepReadable() {
         val pool = CARD_THEMES.first { it.id == "poolside" }.overrides
         assertTrue(pool.copy(palette = pool.palette!!.copy(ink = "#1E5660")).isReadable(CardDesign.LINKS))
-        assertFalse(pool.copy(palette = pool.palette!!.copy(surfaceInk = "#EEEEEE")).isReadable(CardDesign.LINKS))
+        assertFalse(pool.copy(palette = pool.palette.copy(surfaceInk = "#EEEEEE")).isReadable(CardDesign.LINKS))
     }
 
     @Test

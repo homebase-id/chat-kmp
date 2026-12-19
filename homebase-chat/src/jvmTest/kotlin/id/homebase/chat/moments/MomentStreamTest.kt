@@ -217,7 +217,7 @@ class MomentStreamTest {
             f.optimisticWriter.updateLocalTags(ChatMessageStreamTestFixture.chatDriveId, marked, listOf(ChatProtocol.MomentHiddenTag))
 
             // The empty window's first value may read again first; no change at all would hang here.
-            while (reads.receive().isNotEmpty()) Unit
+            while (reads.receive().isNotEmpty()) {}
             collecting.cancel()
         } finally {
             f.close()

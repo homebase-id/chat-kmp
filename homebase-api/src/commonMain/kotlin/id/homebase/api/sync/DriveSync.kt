@@ -24,6 +24,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -184,6 +185,7 @@ class DriveSync internal constructor(
 
     // ATOMIC: a round cancelled before it starts still reaches its finally, or the lock is never released.
     // The round sets job itself: set after launch, it could overwrite the next round's.
+    @OptIn(DelicateCoroutinesApi::class)
     private fun launchRound(prefetched: QueryBatchResponse?, startedEmitted: Boolean = false, cancelsAtLaunch: Int = cancels.value): Job =
         scope.launch(start = CoroutineStart.ATOMIC) {
             val me = coroutineContext[Job]

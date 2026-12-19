@@ -8,6 +8,7 @@ import id.homebase.chat.services.calling.CallState
 import id.homebase.chat.services.calling.CallVideos
 import org.junit.Test
 import kotlin.test.assertEquals
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,6 +16,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class RingingCallAcceptorTest {
     private class FakeSession(initial: CallState = CallState()) : CallSession {
         val calls = mutableListOf<String>()

@@ -17,7 +17,7 @@ class DeviceChangeFanOutTest {
         assertNotNull(fanOut.follow { second++ })
         listener!!.deviceConnected(null)
         followFirst.close()
-        listener!!.deviceDisconnected(null)
+        listener.deviceDisconnected(null)
         assertEquals(1, first)
         assertEquals(2, second)
     }

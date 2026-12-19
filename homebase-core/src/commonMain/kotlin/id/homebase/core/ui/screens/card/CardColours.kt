@@ -94,13 +94,13 @@ internal fun faintness(ink: String, accent: String?, grounds: List<String>): Fai
     val accentOn = accent?.let { worst(it, ACCENT_CONTRAST) }
     if (inkOn == null && accentOn == null) return null
     val fixedInk = inkOn?.let { TEXT_EXTREMES.filter { text -> grounds.all { contrastRatio(text, it) >= READABLE_CONTRAST } }.maxByOrNull { text -> grounds.minOf { contrastRatio(text, it) } } }
-    val fixedAccent = accentOn?.let { nearestShade(accent!!) { shade -> grounds.all { contrastRatio(shade, it) >= ACCENT_CONTRAST } } }
+    val fixedAccent = accentOn?.let { nearestShade(accent) { shade -> grounds.all { contrastRatio(shade, it) >= ACCENT_CONTRAST } } }
     if ((inkOn != null && fixedInk == null) || (accentOn != null && fixedAccent == null)) return Faintness(inkOn, accentOn, null)
     val label = when {
         fixedInk != null && fixedAccent != null -> MR.string.profile_card_fix_colours
         fixedInk == TEXT_EXTREMES.first() -> MR.string.profile_card_fix_white_text
         fixedInk != null -> MR.string.profile_card_fix_dark_text
-        toHsl(fixedAccent!!).third > toHsl(accent!!).third -> MR.string.profile_card_fix_lighter_accent
+        toHsl(fixedAccent!!).third > toHsl(accent).third -> MR.string.profile_card_fix_lighter_accent
         else -> MR.string.profile_card_fix_darker_accent
     }
     return Faintness(inkOn, accentOn, ColourFix(fixedInk, fixedAccent, label))
