@@ -33,7 +33,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,14 +49,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import id.homebase.api.util.cleanDomain
 import id.homebase.core.clipboard.clipEntryOf
 import id.homebase.core.widget.HomebaseIdField
+import id.homebase.core.widget.dottedHomebaseId
 import id.homebase.resources.MR
 import id.homebase.resources.copied
 import id.homebase.resources.copy_details
@@ -82,17 +84,21 @@ internal fun LoginForm(
     scale: Float = 1f,
 ) {
     val focusRequester = remember { FocusRequester() }
-    var homebaseIdField by remember {
-        mutableStateOf(TextFieldValue(homebaseId, selection = TextRange(homebaseId.length)))
-    }
-
-    // The field owns what the user types, so it seeds from state rather than reading it. Re-seed
-    // when a new value does arrive: sign-up hands back the domain it created while this screen is
-    // already composed, and a once-only seed would drop it. Typing must never write back into
-    // homebaseId or this effect re-fires and drags the caret to the end on every keystroke.
+    val idState = remember { TextFieldState(homebaseId) }
+    // The id this form put in the field itself (the seed, then sign-up's), so it isn't reported as typed input.
+    var seededId by remember { mutableStateOf<String?>(homebaseId.dottedHomebaseId()) }
+    // Sign-up hands back the domain it created while the form is on screen; Sign in only echoes the typed id.
     LaunchedEffect(homebaseId) {
-        if (homebaseId.isNotBlank() && homebaseId != homebaseIdField.text) {
-            homebaseIdField = TextFieldValue(homebaseId, selection = TextRange(homebaseId.length))
+        if (homebaseId.isNotBlank() && homebaseId != idState.dottedHomebaseId()) {
+            seededId = homebaseId.dottedHomebaseId()
+            idState.setTextAndPlaceCursorAtEnd(homebaseId)
+        }
+    }
+    val reportInput by rememberUpdatedState(onIdentityInput)
+    LaunchedEffect(idState) {
+        snapshotFlow { idState.dottedHomebaseId() }.collect { id ->
+            if (id != seededId) reportInput(id)
+            seededId = null
         }
     }
 
@@ -111,16 +117,7 @@ internal fun LoginForm(
 
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         HomebaseIdField(
-            value = homebaseIdField,
-            onValueChange = {
-                homebaseIdField = it.copy(text = it.text.cleanDomain().replace(".", " "))
-                onIdentityInput(
-                    homebaseIdField.text.cleanDomain(
-                        preserveTrailingDot = false,
-                        preserveTrailingDash = false,
-                    )
-                )
-            },
+            state = idState,
             modifier = Modifier.heightIn(min = 56.dp * scale),
             textStyle =
                 if (scale >= 1.4f) MaterialTheme.typography.titleLarge
@@ -162,14 +159,7 @@ internal fun LoginForm(
             },
             focusRequester = focusRequester,
             imeAction = ImeAction.Done,
-            onImeAction = {
-                onLoginClick(
-                    homebaseIdField.text.cleanDomain(
-                        preserveTrailingDot = false,
-                        preserveTrailingDash = false,
-                    )
-                )
-            },
+            onImeAction = onLoginClick,
         )
         AnimatedContent(
             targetState = errorDetails.takeIf { errorMessage != null },
@@ -193,12 +183,7 @@ internal fun LoginForm(
             // one moment the user needs to see the app is working. The spinner carries the state.
             onClick = {
                 if (!busy) {
-                    onLoginClick(
-                        homebaseIdField.text.cleanDomain(
-                            preserveTrailingDot = false,
-                            preserveTrailingDash = false,
-                        )
-                    )
+                    onLoginClick(idState.dottedHomebaseId())
                 }
             },
             modifier = Modifier.fillMaxWidth()

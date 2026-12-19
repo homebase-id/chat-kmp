@@ -5,51 +5,51 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.TextFieldColors
+import androidx.compose.material3.TextFieldLabelScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import id.homebase.api.util.cleanDomain
+import kotlinx.coroutines.flow.dropWhile
 
 // No theme token lands on 6dp (small is 8, extraSmall is 4) and the radius was picked by hand.
 val HomebaseFieldShape = RoundedCornerShape(6.dp)
 
 /**
- * Shared input for a Homebase id (domain). A space shows as a dot, so a typed space works as a
- * dot and mobile IMEs behave predictably (no auto-period after double-space, etc.). Prefer the
- * overload over the dotted id; this one leaves keeping [value] to the caller.
+ * Shared input for a Homebase id (domain) over [state]; read the id with [TextFieldState.dottedHomebaseId]. A space
+ * shows as a dot, so a typed space works as a dot and mobile IMEs behave predictably (no auto-period after
+ * double-space, etc.).
  */
 @Composable
 fun HomebaseIdField(
-    value: TextFieldValue,
-    onValueChange: (TextFieldValue) -> Unit,
+    state: TextFieldState,
     modifier: Modifier = Modifier,
-    label: @Composable (() -> Unit)? = null,
+    label: @Composable (TextFieldLabelScope.() -> Unit)? = null,
     placeholder: @Composable (() -> Unit)? = null,
     supportingText: @Composable (() -> Unit)? = null,
     trailingIcon: @Composable (() -> Unit)? = null,
@@ -59,7 +59,7 @@ fun HomebaseIdField(
     readOnly: Boolean = false,
     focusRequester: FocusRequester? = null,
     imeAction: ImeAction = ImeAction.Done,
-    onImeAction: (() -> Unit)? = null,
+    onImeAction: ((homebaseId: String) -> Unit)? = null,
 ) {
     val baseModifier = modifier
         .fillMaxWidth()
@@ -80,35 +80,75 @@ fun HomebaseIdField(
     val focused by interactionSource.collectIsFocusedAsState()
 
     OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
+        state = state,
         modifier = fieldModifier,
         textStyle = textStyle,
         label = label,
         placeholder = placeholder,
         supportingText = supportingText,
         trailingIcon = trailingIcon,
-        singleLine = true,
+        lineLimits = TextFieldLineLimits.SingleLine,
         isError = isError,
         enabled = enabled,
         readOnly = readOnly,
         interactionSource = interactionSource,
         shape = HomebaseFieldShape,
         colors = homebaseFieldColors(enabled, isError, focused),
-        visualTransformation = SpacesAsDots,
+        inputTransformation = CleanHomebaseIdInput,
+        outputTransformation = SpacesAsDots,
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Uri,
             capitalization = KeyboardCapitalization.None,
             autoCorrectEnabled = false,
             imeAction = imeAction,
         ),
-        keyboardActions = KeyboardActions(
-            onDone = { onImeAction?.invoke() },
-            onNext = { onImeAction?.invoke() },
-            onGo = { onImeAction?.invoke() },
-            onSend = { onImeAction?.invoke() },
-            onSearch = { onImeAction?.invoke() },
-        ),
+        // Always a handler, so an IME action never falls through to the default (Next moving focus, Done
+        // hiding the keyboard).
+        onKeyboardAction = { onImeAction?.invoke(state.dottedHomebaseId()) },
+    )
+}
+
+/**
+ * [HomebaseIdField] that keeps its own text, seeded once from [initialHomebaseId], and reports the dotted id after
+ * each edit that changes it.
+ */
+@Composable
+fun HomebaseIdField(
+    initialHomebaseId: String,
+    onHomebaseIdChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    label: @Composable (TextFieldLabelScope.() -> Unit)? = null,
+    placeholder: @Composable (() -> Unit)? = null,
+    supportingText: @Composable (() -> Unit)? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
+    textStyle: TextStyle = LocalTextStyle.current,
+    isError: Boolean = false,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    focusRequester: FocusRequester? = null,
+    imeAction: ImeAction = ImeAction.Done,
+    onImeAction: ((homebaseId: String) -> Unit)? = null,
+) {
+    val state = remember { TextFieldState(initialHomebaseId) }
+    val reportChange by rememberUpdatedState(onHomebaseIdChange)
+    LaunchedEffect(state) {
+        val seed = initialHomebaseId.dottedHomebaseId()
+        snapshotFlow { state.dottedHomebaseId() }.dropWhile { it == seed }.collect { reportChange(it) }
+    }
+    HomebaseIdField(
+        state = state,
+        modifier = modifier,
+        label = label,
+        placeholder = placeholder,
+        supportingText = supportingText,
+        trailingIcon = trailingIcon,
+        textStyle = textStyle,
+        isError = isError,
+        enabled = enabled,
+        readOnly = readOnly,
+        focusRequester = focusRequester,
+        imeAction = imeAction,
+        onImeAction = onImeAction,
     )
 }
 
@@ -138,59 +178,27 @@ fun homebaseFieldColors(enabled: Boolean, isError: Boolean, focused: Boolean): T
     )
 }
 
+/** The id a Homebase id field's text stands for. */
+fun String.dottedHomebaseId() = cleanDomain(preserveTrailingDot = false, preserveTrailingDash = false)
+
+fun TextFieldState.dottedHomebaseId() = text.toString().dottedHomebaseId()
+
 /**
- * [HomebaseIdField] over the dotted id: it keeps its own text, seeded once from [homebaseId], and reports the
- * id as the user edits it.
+ * What the field stores for [typed], or null to keep it as typed. Clean text is kept: rewriting a typed '.' to ' '
+ * made the keyboard drop the next quick key.
  */
-@Composable
-fun HomebaseIdField(
-    homebaseId: String,
-    onHomebaseIdChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    label: @Composable (() -> Unit)? = null,
-    placeholder: @Composable (() -> Unit)? = null,
-    supportingText: @Composable (() -> Unit)? = null,
-    trailingIcon: @Composable (() -> Unit)? = null,
-    isError: Boolean = false,
-    enabled: Boolean = true,
-    readOnly: Boolean = false,
-    focusRequester: FocusRequester? = null,
-    imeAction: ImeAction = ImeAction.Done,
-) {
-    var field by remember { mutableStateOf(TextFieldValue(homebaseId, TextRange(homebaseId.length))) }
-    // Not homebaseId: two edits in one frame both see the id from the last composition.
-    var reported by remember { mutableStateOf(homebaseId) }
-    HomebaseIdField(
-        value = field,
-        onValueChange = { incoming ->
-            field = homebaseIdFieldValue(incoming)
-            val dotted = field.text.cleanDomain(preserveTrailingDot = false, preserveTrailingDash = false)
-            if (dotted != reported) {
-                reported = dotted
-                onHomebaseIdChange(dotted)
-            }
-        },
-        modifier = modifier,
-        label = label,
-        placeholder = placeholder,
-        supportingText = supportingText,
-        trailingIcon = trailingIcon,
-        isError = isError,
-        enabled = enabled,
-        readOnly = readOnly,
-        focusRequester = focusRequester,
-        imeAction = imeAction,
-    )
+internal fun cleanedHomebaseIdInput(typed: String): String? {
+    val cleaned = typed.cleanDomain()
+    return if (cleaned == typed.replace(' ', '.')) null else cleaned.replace('.', ' ')
 }
 
-/** Clean text is kept as typed: rewriting a typed '.' to ' ' made the keyboard drop the next quick key. */
-internal fun homebaseIdFieldValue(incoming: TextFieldValue): TextFieldValue {
-    val cleaned = incoming.text.cleanDomain()
-    return if (cleaned == incoming.text.replace(' ', '.')) incoming
-    else incoming.copy(text = cleaned.replace('.', ' '))
+private val CleanHomebaseIdInput = InputTransformation {
+    val cleaned = cleanedHomebaseIdInput(asCharSequence().toString()) ?: return@InputTransformation
+    val cursor = selection
+    replace(0, length, cleaned)
+    selection = TextRange(cursor.start.coerceAtMost(length), cursor.end.coerceAtMost(length))
 }
 
-@Suppress("DEPRECATION")
-private val SpacesAsDots = VisualTransformation { text ->
-    TransformedText(text = AnnotatedString(text.text.replace(' ', '.')), offsetMapping = OffsetMapping.Identity)
+private val SpacesAsDots = OutputTransformation {
+    for (i in 0 until length) if (charAt(i) == ' ') replace(i, i + 1, ".")
 }

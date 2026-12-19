@@ -216,7 +216,7 @@ private fun ComposeRequestSheetContent(
             }
         }
         HomebaseIdField(
-            homebaseId = recipient,
+            initialHomebaseId = recipient,
             onHomebaseIdChange = onRecipientChange,
             label = { Text(stringResource(MR.string.connections_recipient_label)) },
             placeholder = { Text(stringResource(MR.string.connections_recipient_placeholder)) },
