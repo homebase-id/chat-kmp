@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,6 +31,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import id.homebase.api.util.truncateToCodePoints
 
 /**
  * Shared building blocks for the in-chat typed-message composers (Event,
@@ -42,32 +46,31 @@ internal val ComposerRowIconGap = 20.dp
 
 /**
  * A borderless headline title field with a focus-aware underline (brand-tinted
- * and thicker while focused). [placeholder] shows when [value] is empty.
+ * and thicker while focused). [placeholder] shows when [state] is empty.
  */
 @Composable
 internal fun ComposerTitleField(
-    value: String,
-    onValueChange: (String) -> Unit,
+    state: TextFieldState,
     placeholder: String,
     brand: Color,
     modifier: Modifier = Modifier,
+    inputTransformation: InputTransformation? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    @Suppress("DEPRECATION")
     BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        singleLine = true,
+        state = state,
+        inputTransformation = inputTransformation,
+        lineLimits = TextFieldLineLimits.SingleLine,
         textStyle = MaterialTheme.typography.headlineSmall.copy(
             color = MaterialTheme.colorScheme.onSurface,
         ),
         cursorBrush = SolidColor(brand),
         interactionSource = interaction,
         modifier = modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp),
-        decorationBox = { inner ->
+        decorator = { inner ->
             Box {
-                if (value.isEmpty()) {
+                if (state.text.isEmpty()) {
                     Text(
                         text = placeholder,
                         style = MaterialTheme.typography.headlineSmall,
@@ -124,27 +127,26 @@ internal fun ComposerRow(
 /** Inline, borderless editable text used inside a [ComposerRow] (no box chrome). */
 @Composable
 internal fun RowScope.ComposerEditableField(
-    value: String,
-    onValueChange: (String) -> Unit,
+    state: TextFieldState,
     placeholder: String,
     singleLine: Boolean,
     cursorColor: Color,
     keyboardType: KeyboardType = KeyboardType.Text,
+    inputTransformation: InputTransformation? = null,
 ) {
-    @Suppress("DEPRECATION")
     BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        singleLine = singleLine,
+        state = state,
+        inputTransformation = inputTransformation,
+        lineLimits = if (singleLine) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(),
         textStyle = MaterialTheme.typography.bodyLarge.copy(
             color = MaterialTheme.colorScheme.onSurface,
         ),
         cursorBrush = SolidColor(cursorColor),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         modifier = Modifier.weight(1f),
-        decorationBox = { inner ->
+        decorator = { inner ->
             Box {
-                if (value.isEmpty()) {
+                if (state.text.isEmpty()) {
                     Text(
                         text = placeholder,
                         style = MaterialTheme.typography.bodyLarge,
@@ -155,4 +157,11 @@ internal fun RowScope.ComposerEditableField(
             }
         },
     )
+}
+
+/** Keeps at most [max] code points, cutting the end, so an emoji is never split. */
+internal fun maxCodePoints(max: Int) = InputTransformation {
+    val typed = asCharSequence().toString()
+    val capped = typed.truncateToCodePoints(max)
+    if (capped.length != typed.length) replace(0, length, capped)
 }

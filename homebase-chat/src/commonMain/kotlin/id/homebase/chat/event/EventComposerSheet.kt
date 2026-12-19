@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.AddPhotoAlternate
@@ -198,8 +200,8 @@ private fun EventComposerContent(
         pendingPhotoAction = null
     }
 
-    var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
+    val title = remember { TextFieldState() }
+    val description = remember { TextFieldState() }
     val systemTz = remember { TimeZone.currentSystemDefault() }
     var timezone by remember { mutableStateOf(systemTz.id) }
 
@@ -209,10 +211,10 @@ private fun EventComposerContent(
     val (defaultStart, defaultEnd) = remember { defaultEventWindow(Clock.System.now(), systemTz) }
     var startDateTime by remember { mutableStateOf(defaultStart) }
     var endDateTime by remember { mutableStateOf(defaultEnd) }
-    var locationText by remember { mutableStateOf("") }
-    var locationLat by remember { mutableStateOf<Double?>(null) }
-    var locationLon by remember { mutableStateOf<Double?>(null) }
-    var meetingUrl by remember { mutableStateOf("") }
+    val location = remember { TextFieldState() }
+    // The coordinates belong to the address they were found for; once the user edits it, they no longer apply.
+    var gpsFix by remember { mutableStateOf<LocationFix?>(null) }
+    val meetingUrl = remember { TextFieldState() }
     var fetchingLocation by remember { mutableStateOf(false) }
 
     val locationPreviewProvider: LocationPreviewProvider = koinInject()
@@ -225,10 +227,10 @@ private fun EventComposerContent(
                             result.point.lat, result.point.lon,
                         )
                     }.getOrNull()
-                    locationText = preview?.address?.takeIf { it.isNotBlank() }
+                    val address = preview?.address?.takeIf { it.isNotBlank() }
                         ?: "${result.point.lat}, ${result.point.lon}"
-                    locationLat = result.point.lat
-                    locationLon = result.point.lon
+                    location.setTextAndPlaceCursorAtEnd(address)
+                    gpsFix = LocationFix(address, result.point.lat, result.point.lon)
                     fetchingLocation = false
                 }
             }
@@ -258,14 +260,14 @@ private fun EventComposerContent(
         }
     }
     val isValid by remember {
-        derivedStateOf { title.isNotBlank() && !sending && timesValid }
+        derivedStateOf { title.text.isNotBlank() && !sending && timesValid }
     }
 
     // Report unsaved content up so the sheet guards swipe/scrim/back/close
     // against accidental discard (#891). Default date window doesn't count as
     // user input — only fields the user actually filled.
-    val hasUnsavedContent = title.isNotBlank() || description.isNotBlank() ||
-        locationText.isNotBlank() || meetingUrl.isNotBlank() || coverInput != null
+    val hasUnsavedContent = title.text.isNotBlank() || description.text.isNotBlank() ||
+        location.text.isNotBlank() || meetingUrl.text.isNotBlank() || coverInput != null
     LaunchedEffect(hasUnsavedContent) { onUnsavedContentChange(hasUnsavedContent) }
 
     val doSend: () -> Unit = {
@@ -279,16 +281,18 @@ private fun EventComposerContent(
                 val effectiveEnd = shiftEndPreservingDuration(startDateTime, effectiveStart, endDateTime, tz)
                 val startUtcMs = effectiveStart.toInstant(tz).toEpochMilliseconds()
                 val endUtcMs = effectiveEnd.toInstant(tz).toEpochMilliseconds()
+                val locationText = location.text.toString()
+                val fix = gpsFix?.forAddress(locationText)
                 val descriptor = EventDescriptor(
-                    title = title.truncateToCodePoints(MAX_TITLE_CODEPOINTS),
-                    description = description.truncateToCodePoints(MAX_DESCRIPTION_CODEPOINTS),
+                    title = title.text.toString().truncateToCodePoints(MAX_TITLE_CODEPOINTS),
+                    description = description.text.toString().truncateToCodePoints(MAX_DESCRIPTION_CODEPOINTS),
                     startUtcMs = startUtcMs,
                     endUtcMs = endUtcMs,
                     timezone = tz.id,
                     locationText = locationText.takeIf { it.isNotBlank() },
-                    lat = locationLat,
-                    lon = locationLon,
-                    meetingUrl = meetingUrl.takeIf { it.isNotBlank() },
+                    lat = fix?.lat,
+                    lon = fix?.lon,
+                    meetingUrl = meetingUrl.text.toString().takeIf { it.isNotBlank() },
                 )
                 val bundle = coverInput?.let { input ->
                     MessageAttachmentBuilder.buildSingle(
@@ -405,8 +409,7 @@ private fun EventComposerContent(
 
             // Title — borderless headline with a brand-blue underline indicator.
             ComposerTitleField(
-                value = title,
-                onValueChange = { title = it },
+                state = title,
                 placeholder = stringResource(MR.string.chat_event_title_hint),
                 brand = brand,
             )
@@ -455,10 +458,9 @@ private fun EventComposerContent(
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
             // Meeting link.
-            ComposerRow(icon = Icons.Default.Videocam, filled = meetingUrl.isNotEmpty()) {
+            ComposerRow(icon = Icons.Default.Videocam, filled = meetingUrl.text.isNotEmpty()) {
                 ComposerEditableField(
-                    value = meetingUrl,
-                    onValueChange = { meetingUrl = it },
+                    state = meetingUrl,
                     placeholder = stringResource(MR.string.chat_event_meeting_url_hint),
                     singleLine = true,
                     keyboardType = KeyboardType.Uri,
@@ -471,7 +473,7 @@ private fun EventComposerContent(
             // Location, with a current-location trailing action.
             ComposerRow(
                 icon = Icons.Default.LocationOn,
-                filled = locationText.isNotEmpty(),
+                filled = location.text.isNotEmpty(),
                 trailing = {
                     IconButton(
                         enabled = !fetchingLocation,
@@ -488,14 +490,7 @@ private fun EventComposerContent(
                 },
             ) {
                 ComposerEditableField(
-                    value = locationText,
-                    onValueChange = {
-                        locationText = it
-                        // The user is hand-editing the address, so previously captured
-                        // coordinates no longer correspond. Drop them.
-                        locationLat = null
-                        locationLon = null
-                    },
+                    state = location,
                     placeholder = stringResource(MR.string.chat_event_location_hint),
                     singleLine = true,
                     cursorColor = brand,
@@ -507,12 +502,11 @@ private fun EventComposerContent(
             // Description.
             ComposerRow(
                 icon = Icons.AutoMirrored.Filled.Notes,
-                filled = description.isNotEmpty(),
+                filled = description.text.isNotEmpty(),
                 verticalAlignment = Alignment.Top,
             ) {
                 ComposerEditableField(
-                    value = description,
-                    onValueChange = { description = it },
+                    state = description,
                     placeholder = stringResource(MR.string.chat_event_description_hint),
                     singleLine = false,
                     cursorColor = brand,
@@ -936,4 +930,8 @@ private fun TimePickerSheet(
         },
         text = { TimePicker(state = state) },
     )
+}
+
+internal class LocationFix(val address: String, val lat: Double, val lon: Double) {
+    fun forAddress(shown: String): LocationFix? = takeIf { shown == address }
 }
