@@ -4,12 +4,17 @@ import id.homebase.api.media.MediaLocation
 import android.content.ContentValues
 import android.graphics.BitmapFactory
 import android.media.MediaCodec
+import android.media.MediaCodecInfo.CodecProfileLevel.AACObjectHE
+import android.media.MediaCodecInfo.CodecProfileLevel.AACObjectLC
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.provider.MediaStore
 import android.util.Log
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.inspector.MediaExtractorCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import id.homebase.api.ActivityProvider
@@ -24,7 +29,9 @@ import java.io.File
 import java.nio.ByteBuffer
 import kotlin.math.abs
 import kotlin.random.Random
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -40,6 +47,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /** [Media3VideoCompressor] on a real device. */
+@OptIn(UnstableApi::class)
 @RunWith(AndroidJUnit4::class)
 class Media3VideoCompressorTest {
     private companion object {
@@ -121,12 +129,23 @@ class Media3VideoCompressorTest {
     @Test
     fun aacAudioIsCopiedAndOtherAudioBecomesAac() = runBlocking {
         val source = fixture("sample.mp4")
-        val sourceAudio = audioFormat(source.absolutePath).also { source.delete() }
-        val copied = compress("sample.mp4", VideoQuality.STANDARD, keepMetadata = false).let { out -> audioFormat(out).also { File(out).delete() } }
+        val sourceAudio = audioFormat(source.absolutePath)
+        val sourcePacket = firstAudioPacket(source.absolutePath).also { source.delete() }
+        val copiedOut = compress("sample.mp4", VideoQuality.STANDARD, keepMetadata = false)
+        val copied = audioFormat(copiedOut)
+        // An AAC-LC config is the same two bytes after a re-encode; only the packets show a copy.
+        assertContentEquals(sourcePacket, firstAudioPacket(copiedOut), "AAC-LC is copied")
+        File(copiedOut).delete()
         assertEquals(MediaFormat.MIMETYPE_AUDIO_AAC, copied?.getString(MediaFormat.KEY_MIME))
         assertEquals(sourceAudio?.getByteBuffer("csd-0"), copied?.getByteBuffer("csd-0"), "copied AAC keeps its codec config")
         val reencoded = compress("opus_audio.mp4", VideoQuality.STANDARD, keepMetadata = false).let { out -> audioFormat(out).also { File(out).delete() } }
         assertEquals(MediaFormat.MIMETYPE_AUDIO_AAC, reencoded?.getString(MediaFormat.KEY_MIME))
+        // he_aac.mp4: sample.mp4's video with a tone from the phone's own HE-AAC encoder.
+        val heSource = fixture("he_aac.mp4")
+        assertEquals(AACObjectHE, audioFormat(heSource.absolutePath)?.getInteger(MediaFormat.KEY_AAC_PROFILE))
+        heSource.delete()
+        val fromHe = compress("he_aac.mp4", VideoQuality.STANDARD, keepMetadata = false).let { out -> audioFormat(out).also { File(out).delete() } }
+        assertEquals(AACObjectLC, fromHe?.getInteger(MediaFormat.KEY_AAC_PROFILE), "HE-AAC is re-encoded to AAC-LC")
     }
 
     @Test
@@ -171,9 +190,20 @@ class Media3VideoCompressorTest {
     @Test
     fun anIphoneCaptureWithMetadataTracksIsScaledAndKeepsItsSound() = runBlocking {
         // The first 0.13 s of an iPhone 4K spatial capture: Android's MediaExtractor lists none of its tracks.
+        val source = fixture("iphone_spatial_short.mov")
+        val sourcePacket = firstAudioPacket(source.absolutePath).also { source.delete() }
         val out = compress("iphone_spatial_short.mov", VideoQuality.STANDARD, keepMetadata = false)
-        assertEquals(MediaFormat.MIMETYPE_AUDIO_AAC, audioFormat(out)?.getString(MediaFormat.KEY_MIME))
+        assertContentEquals(sourcePacket, firstAudioPacket(out), "its AAC-LC is copied")
         assertEquals(720 to 1280, probe(out).displaySize)
+    }
+
+    @Test
+    fun aFileWithNoVideoOrAudioFailsAsACompression() = runBlocking<Unit> {
+        val notVideo = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "not_a_video.mp4").apply { writeText("not a video") }
+        assertFailsWith<VideoCompressionFailedException> {
+            Media3VideoCompressor.compress(notVideo.absolutePath, null, null, null, VideoQuality.STANDARD, false)
+        }
+        notVideo.delete()
     }
 
     @Test
@@ -277,6 +307,20 @@ class Media3VideoCompressorTest {
             val sent = result.payloads.sumOf { File(it.filePath).walk().filter(File::isFile).sumOf(File::length) }
             Log.i("Media3Benchmark", "${input.name} ${input.length() / 1000}kB $quality send: ${System.currentTimeMillis() - started}ms, ${sent / 1000}kB sent")
             result.payloads.forEach { File(it.filePath).deleteRecursively() }
+        }
+    }
+
+    // Media3's extractor: Android's can't read every source (iphone_spatial_short.mov).
+    private fun firstAudioPacket(path: String): ByteArray {
+        val extractor = MediaExtractorCompat(InstrumentationRegistry.getInstrumentation().targetContext)
+        try {
+            extractor.setDataSource(path)
+            extractor.selectTrack((0 until extractor.trackCount).first { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("audio/") })
+            val buffer = ByteBuffer.allocate(64 * 1024)
+            val size = extractor.readSampleData(buffer, 0)
+            return ByteArray(size).also { buffer.get(it, 0, size) }
+        } finally {
+            extractor.release()
         }
     }
 
