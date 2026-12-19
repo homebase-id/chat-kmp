@@ -228,7 +228,8 @@ fun MomentMediaCarousel(
                     isUploading = isUploading,
                     isPlaying = playingPayloadKey == payload.key,
                     onPlayTap = {
-                        if (onVideoTap != null) {
+                        // Playing, the tile only calls this for a screen reader's Pause: that pauses, it doesn't open.
+                        if (onVideoTap != null && playingPayloadKey != payload.key) {
                             onVideoTap(payload)
                         } else {
                             playingPayloadKey = if (playingPayloadKey == payload.key) {

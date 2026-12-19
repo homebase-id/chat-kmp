@@ -128,6 +128,7 @@ import id.homebase.core.moments.services.MomentSource
 import id.homebase.core.moments.services.MomentsLoad
 import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.moments.services.MomentsVideoSession
+import id.homebase.core.ui.navigation.LocalNavAnimatedVisibilityScope
 import id.homebase.core.ui.navigation.navSharedBounds
 import id.homebase.core.ui.screens.moments.widget.MomentDatePill
 import id.homebase.core.ui.screens.moments.widget.MomentInlineVideoTile
@@ -635,9 +636,15 @@ private fun MomentsFeedList(
     // Disabled on desktop: on a pointer-driven window the feed shouldn't start
     // playing videos on its own as the user scrolls — a tap opens the moment full
     // screen, where it plays.
-    val feedAutoplayEnabled = feedPlays && !isDesktopOrWeb()
+    //
+    // Held while a navigation runs: the moment opening or closing over the feed plays the clip itself.
+    val navSettled = LocalNavAnimatedVisibilityScope.current?.transition?.isRunning != true
+    val feedAutoplayEnabled = feedPlays && !isDesktopOrWeb() && navSettled
     LaunchedEffect(listState, videoMomentIds, feedAutoplayEnabled) {
-        if (!feedAutoplayEnabled) return@LaunchedEffect
+        if (!feedAutoplayEnabled) {
+            playingMomentId = null
+            return@LaunchedEffect
+        }
         snapshotFlow {
             val info = listState.layoutInfo
             if (info.visibleItemsInfo.isEmpty() || videoMomentIds.isEmpty()) return@snapshotFlow null
@@ -674,11 +681,7 @@ private fun MomentsFeedList(
                 pendingLocalPreviewModel = pendingLocalPreviews[moment.id],
                 selfOdinId = selfOdinId,
                 isSelected = moment.id == selectedMomentId,
-                onCardClick = { payloadKey ->
-                    // The opened moment plays it from here; two players would play it twice through the transition.
-                    playingMomentId = null
-                    onOpenMoment(moment.id.toString(), payloadKey)
-                },
+                onCardClick = { payloadKey -> onOpenMoment(moment.id.toString(), payloadKey) },
                 onAddReaction = { emoji -> onAddReaction(moment.id, emoji) },
                 capMediaHeight = capMediaHeight,
                 onShowReactors = { reactionsMomentId = moment.id },

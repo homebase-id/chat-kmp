@@ -2058,7 +2058,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            tab<Route.Moments>(tabRoot) {
+                            tab<Route.Moments>(tabRoot) { entry ->
                                 if (momentsViewModel != null) {
                                     val momentsActivated by momentsViewModel.isActivated.collectAsStateWithLifecycle()
                                     if (!momentsActivated) {
@@ -2076,10 +2076,11 @@ fun AppNavHost(
                                             onProfileClick = {
                                                 navController.navigate(Route.Settings)
                                             },
+                                            // Only while on top: the Timeline stays tappable through the opening fade.
                                             onOpenMoment = { id, payloadKey ->
-                                                navController.navigate(
-                                                    Route.MomentDetail(id, payloadKey)
-                                                )
+                                                if (navController.currentBackStackEntry == entry) {
+                                                    navController.navigate(Route.MomentDetail(id, payloadKey))
+                                                }
                                             },
                                         )
                                     }
@@ -2120,9 +2121,9 @@ fun AppNavHost(
                                             // Only while on top: a second Back during the fade would pop past the chat.
                                             onNavigateBack = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
                                             onOpenMoment = { id, payloadKey ->
-                                                navController.navigate(
-                                                    Route.ChatMomentDetail(route.conversationId, id, payloadKey)
-                                                )
+                                                if (navController.currentBackStackEntry == entry) {
+                                                    navController.navigate(Route.ChatMomentDetail(route.conversationId, id, payloadKey))
+                                                }
                                             },
                                         )
                                     }
