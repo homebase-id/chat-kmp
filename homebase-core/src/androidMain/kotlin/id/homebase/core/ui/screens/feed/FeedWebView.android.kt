@@ -57,6 +57,9 @@ internal actual fun adoptFeedWebView(view: NativeWebView, param: WebViewFactoryP
 }
 
 // Loads WebView's code off the main thread first, which on a slow phone is most of a first view's cost.
+// Lint enforces this androidx marker; kotlinc, not knowing it, calls the opt-in useless.
+@Suppress("OPT_IN_ARGUMENT_IS_NOT_MARKER")
+@OptIn(WebViewCompat.ExperimentalAsyncStartUp::class)
 internal actual fun createSpareFeedWebView(onCreated: (NativeWebView?) -> Unit) {
     val context = appContext
     val failed = AtomicBoolean(false)
