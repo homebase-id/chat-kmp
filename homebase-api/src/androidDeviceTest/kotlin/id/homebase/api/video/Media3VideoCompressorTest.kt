@@ -169,6 +169,14 @@ class Media3VideoCompressorTest {
     }
 
     @Test
+    fun anIphoneCaptureWithMetadataTracksIsScaledAndKeepsItsSound() = runBlocking {
+        // The first 0.13 s of an iPhone 4K spatial capture: Android's MediaExtractor lists none of its tracks.
+        val out = compress("iphone_spatial_short.mov", VideoQuality.STANDARD, keepMetadata = false)
+        assertEquals(MediaFormat.MIMETYPE_AUDIO_AAC, audioFormat(out)?.getString(MediaFormat.KEY_MIME))
+        assertEquals(720 to 1280, probe(out).displaySize)
+    }
+
+    @Test
     fun anHdrVideoComesOutAsSdrH264() = runBlocking {
         val out = compress("hdr10_720p_short.mp4", VideoQuality.HIGH, keepMetadata = false)
         val info = probe(out)

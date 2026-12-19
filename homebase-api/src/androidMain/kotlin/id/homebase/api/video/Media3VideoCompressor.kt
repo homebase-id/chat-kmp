@@ -2,8 +2,6 @@ package id.homebase.api.video
 
 import id.homebase.api.media.MediaLocation
 import id.homebase.api.media.MediaMetadataReader
-import android.media.MediaCodecInfo
-import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import android.os.Handler
@@ -15,6 +13,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Metadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.inspector.MediaExtractorCompat
 import androidx.media3.container.Mp4LocationData
 import androidx.media3.container.Mp4OrientationData
 import androidx.media3.effect.Presentation
@@ -93,6 +92,7 @@ internal object Media3VideoCompressor {
                 )
             }
         }.build()
+        if (source.trackTypes.isEmpty()) throw VideoCompressionFailedException(inputPath, "no video or audio track Media3 can read")
         val videoBitrate = targets.encoderVideoBitrate(source.width, source.height, sourceVideoBitrateBps)
         val scale = if (computeOutputDims(source.width, source.height, targets.shortEdgePx) != null) {
             listOf(Presentation.createForShortSide(targets.shortEdgePx).copyWithUnsetSideRoundedTo(2))
@@ -211,9 +211,10 @@ internal object Media3VideoCompressor {
 
     private class Source(val width: Int, val height: Int, val trackTypes: Set<Int>, val copyableAudio: Boolean, val location: MediaLocation?)
 
-    // Headers only: Transformer's export is the one pass over the media.
+    // Headers only: Transformer's export is the one pass over the media. Media3's own extractors, so the tracks
+    // found are the ones Transformer will read.
     private suspend fun probeSource(path: String, uri: Uri, keepMetadata: Boolean): Source {
-        val extractor = MediaExtractor()
+        val extractor = MediaExtractorCompat(fileOps.context)
         val formats = try {
             extractor.setDataSource(fileOps.context, uri, null)
             (0 until extractor.trackCount).map { extractor.getTrackFormat(it) }
@@ -228,14 +229,14 @@ internal object Media3VideoCompressor {
             width = video?.int(MediaFormat.KEY_WIDTH) ?: 0,
             height = video?.int(MediaFormat.KEY_HEIGHT) ?: 0,
             // Transformer drops an undeclared track and fills in a declared one the media lacks (silent audio, blank video).
-            trackTypes = if (formats.isEmpty()) setOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO) else buildSet {
+            trackTypes = buildSet {
                 if (video != null) add(C.TRACK_TYPE_VIDEO)
                 if (audio.isNotEmpty()) add(C.TRACK_TYPE_AUDIO)
             },
             // Plain stereo AAC-LC plays everywhere; HE-AAC, xHE-AAC and surround are re-encoded.
             copyableAudio = audio.size == 1 && audio[0].let {
                 it.getString(MediaFormat.KEY_MIME) == MimeTypes.AUDIO_AAC &&
-                    it.int(MediaFormat.KEY_AAC_PROFILE) == MediaCodecInfo.CodecProfileLevel.AACObjectLC &&
+                    it.getString(MediaFormat.KEY_CODECS_STRING) == "mp4a.40.2" &&
                     (it.int(MediaFormat.KEY_CHANNEL_COUNT) ?: 0) in 1..2
             },
             location = if (keepMetadata) MediaMetadataReader(fileOps).videoLocation(path) else null,
