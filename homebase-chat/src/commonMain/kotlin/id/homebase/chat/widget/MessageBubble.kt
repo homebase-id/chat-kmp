@@ -361,7 +361,7 @@ fun SentMessageBubble(
                         momentEntry = momentEntry,
                         onMoment = {
                             popupMode = MessagePopupMode.None
-                            momentEntry?.let { momentActions?.onClick(it, menuImageKey) }
+                            momentEntry?.let { momentActions.onClick(it, menuImageKey) }
                         },
                         stickerActions = stickerActions?.let { a ->
                             StickerMenuActions(
@@ -872,7 +872,7 @@ fun ReceivedMessageBubble(
                         momentEntry = momentEntry,
                         onMoment = {
                             popupMode = MessagePopupMode.None
-                            momentEntry?.let { momentActions?.onClick(it, menuImageKey) }
+                            momentEntry?.let { momentActions.onClick(it, menuImageKey) }
                         },
                         stickerActions = stickerActions?.let { a ->
                             StickerMenuActions(

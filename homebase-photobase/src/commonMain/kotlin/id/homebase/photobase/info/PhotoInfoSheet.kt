@@ -256,7 +256,7 @@ private fun PhotoInfo(
     val taken = remember(header, exif) { takenAt(header.capturedAtMs, exif, header.timeByHand, header.offsetByHand) }
     val canEdit = editable && uiState != null && !uiState.saving
     // Only once the EXIF is read: its zone is the clock the time is picked on, and a failed read would lose it.
-    val canEditTime = canEdit && uiState?.camera is InfoPart.Read
+    val canEditTime = canEdit && uiState.camera is InfoPart.Read
     frame { modifier, expand ->
         // Spaced apart so a panel taller than its details keeps the comment field at its foot.
         Column(modifier, verticalArrangement = Arrangement.SpaceBetween) {

@@ -362,7 +362,7 @@ class VideoPayloadProcessor(
         // its metadata has been read above.)
 
         val playlistContent =
-            if (isSegmented && playlistPath != null) {
+            if (playlistPath != null) {
                 fileOperationsProvider.readFileBytes(playlistPath).decodeToString()
             } else {
                 null

@@ -235,7 +235,7 @@ class FilesyncSharingTurnOnTest {
         val controller = controller()
         controller.turnOn()
         controller.pageBlocked(signInPage)
-        while (opened() != null) Unit
+        while (opened() != null) {}
 
         signInToFilesync()
 
@@ -319,7 +319,7 @@ class FilesyncSharingTurnOnTest {
         steps.readFails = true
         theSignInWindowReturns()
         assertFalse(state.turningOn)
-        while (opened() != null) Unit
+        while (opened() != null) {}
 
         steps.readFails = false
         assertNull(controller.turnOn(), "it reads the permissions again instead")
@@ -331,7 +331,7 @@ class FilesyncSharingTurnOnTest {
         val controller = controller()
         controller.turnOn()
         theSignInWindowReturns()
-        while (opened() != null) Unit
+        while (opened() != null) {}
 
         controller.ownerAnswered(canceled = true)
         assertFalse(state.turningOn)

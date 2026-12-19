@@ -263,7 +263,7 @@ class OdinWebSocketClient(
             val envelope = OdinSystemSerializer.deserialize<WebSocketClientNotificationPayload>(text)
             val notification: ClientNotificationPayload? = OdinSystemSerializer
                 .deserialize<ClientNotificationPayload>(connection.decrypt(envelope))
-                ?.copy(appIds = envelope.appIds)
+                .copy(appIds = envelope.appIds)
 
             if (notification == null) {
                 Logger.e { "Received null WebSocket notification payload, ignoring" }

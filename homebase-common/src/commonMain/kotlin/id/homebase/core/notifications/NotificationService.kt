@@ -38,6 +38,7 @@ import id.homebase.core.sync.awaitAuthRestored
 import id.homebase.core.util.Platform
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -486,6 +487,7 @@ class NotificationService(
 
     private enum class Send { IfChanged, UnlessDoneThisProcess, Always }
 
+    @OptIn(DelicateCoroutinesApi::class)
     private fun launchRegistration(block: suspend () -> Unit) {
         registrationsRunning.update { it + 1 }
         // ATOMIC: runs to its finally even on a cancelled scope, so the count can't stick.

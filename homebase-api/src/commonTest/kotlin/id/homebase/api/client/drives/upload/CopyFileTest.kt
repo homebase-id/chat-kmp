@@ -90,7 +90,7 @@ class CopyFileTest {
         val file = body["file"]!!.jsonObject
         val header = OdinSystemSerializer.json.decodeFromJsonElement(EncryptedKeyHeader.serializer(), file["encryptedKeyHeader"]!!)
         val opened = header.decryptAesToKeyHeader(SecureByteArray(secret.copyOf()))
-        assertContentEquals(fileKey.aesKey!!.unsafeBytes, opened.aesKey!!.unsafeBytes, "the source's file key")
+        assertContentEquals(fileKey.aesKey.unsafeBytes, opened.aesKey.unsafeBytes, "the source's file key")
         assertContentEquals(fileKey.iv, opened.iv)
         val content = file["fileMetadata"]!!.jsonObject["appData"]!!.jsonObject["content"]!!.jsonPrimitive.content
         assertFalse(content.contains("\"v\""), "the header's content goes encrypted with the file key")
@@ -98,7 +98,7 @@ class CopyFileTest {
         val payloads = body["payloads"]!!.jsonArray.map { it.jsonObject }
         assertEquals(listOf("mmt_0" to "video_main", "pls_0" to "pls_0"), payloads.map { it.key("sourcePayloadKey") to it.key("targetPayloadKey") })
         val descriptor = payloads[0]["descriptorContent"]!!.jsonPrimitive.content
-        assertEquals("IMG_1.mov", DescriptorContentSeal.open(descriptor, fileKey.aesKey!!), "sealed with the file key")
+        assertEquals("IMG_1.mov", DescriptorContentSeal.open(descriptor, fileKey.aesKey), "sealed with the file key")
         assertFalse(descriptor.contains("IMG_1"))
         assertFalse("descriptorContent" in payloads[1], "a payload given none keeps the source's")
     }

@@ -1130,7 +1130,7 @@ private fun BackgroundRow(
         // Sized to the open category. Once it holds the applied background, rows a pick reveals hold their room so the card doesn't move.
         Column(verticalArrangement = Arrangement.spacedBy(STYLE_ROWS_GAP)) {
             when (category) {
-                BACKGROUND_PLAIN -> onBackgroundColour?.let { BackgroundColourRow(colours.ground!!, enabled, it) }
+                BACKGROUND_PLAIN -> onBackgroundColour?.let { BackgroundColourRow(colours.ground, enabled, it) }
                 BACKGROUND_GRADIENTS -> GradientSection(design, overrides, selected == CardBackgrounds.GRADIENT, saved, enabled, onBackdrop, onCustomGradient, onColourFix)
                 BACKGROUND_PATTERNS -> {
                     BackgroundTiles {
@@ -1146,7 +1146,7 @@ private fun BackgroundRow(
                     if (tunable) Box(Modifier.holdingRoom(selected == preset)) {
                         PatternStrength(saved.strength, CardBackgrounds.defaultStrength(selected), enabled) { onBackdrop(selected!!, saved.copy(strength = it)) }
                     }
-                    onBackgroundColour?.let { BackgroundColourRow(colours.ground!!, enabled, it) }
+                    onBackgroundColour?.let { BackgroundColourRow(colours.ground, enabled, it) }
                     // A statement pattern draws in a shade of the ground, never in a chosen colour.
                     if (tunable && selected !in CardBackgrounds.STATEMENTS) Box(Modifier.holdingRoom(selected == preset)) {
                         ColourRow(stringResource(MR.string.profile_card_pattern_colour), overrides.patternColour(design), enabled, Modifier.padding(horizontal = OPTION_SIDE_INSET), onPatternColour)

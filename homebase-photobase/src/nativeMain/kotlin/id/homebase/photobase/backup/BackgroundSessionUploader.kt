@@ -166,5 +166,4 @@ private fun thermalName(state: NSProcessInfoThermalState): String = when (state)
     NSProcessInfoThermalState.NSProcessInfoThermalStateFair -> "Fair"
     NSProcessInfoThermalState.NSProcessInfoThermalStateSerious -> "Serious"
     NSProcessInfoThermalState.NSProcessInfoThermalStateCritical -> "Critical"
-    else -> "Unknown"
 }

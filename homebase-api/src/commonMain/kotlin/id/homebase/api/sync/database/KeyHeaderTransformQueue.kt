@@ -51,7 +51,7 @@ class KeyHeaderTransformQueue(
         scope.launch {
             eventBus.events.filterIsInstance<BackendEvent.SessionEnded>().collect {
                 queuing.withLock {
-                    while (arrived.tryReceive().isSuccess) Unit
+                    while (arrived.tryReceive().isSuccess) {}
                     queued.clear()
                 }
             }

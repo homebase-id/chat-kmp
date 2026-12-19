@@ -42,7 +42,7 @@ class AdaptiveSheetEdgeTest {
         waitForIdle()
 
         assertTrue(edge.isSettledOpen)
-        assertTrue(abs(edge.top!! - said!!) < 1f, "said ${said}, rests at ${edge.top}")
+        assertTrue(abs(edge.top!! - said) < 1f, "said ${said}, rests at ${edge.top}")
         assertEquals(said, edge.restTop)
     }
 

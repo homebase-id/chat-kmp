@@ -58,7 +58,7 @@ class SlowDbReadTimingSplitTest {
                     // mapper time rather than SQL. Production mappers (e.g.
                     // QueryBatch) do JSON deserialization here.
                     val end = TimeSource.Monotonic.markNow() + sleepPerRowMs.milliseconds
-                    while (end.hasNotPassedNow()) Unit
+                    while (end.hasNotPassedNow()) {}
                 }
                 QueryResult.Value(Unit)
             },

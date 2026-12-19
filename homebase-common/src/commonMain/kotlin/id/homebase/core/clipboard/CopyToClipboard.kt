@@ -24,7 +24,6 @@ fun rememberCopyToClipboard(
                 clipboard.setClipEntry(clipEntryOf(text, sensitive))
                 snackbarHostState.showSnackbar(copied)
             }
-            Unit
         }
     }
 }

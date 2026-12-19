@@ -98,7 +98,7 @@ private class ThemeTile(val ground: Color, val ink: Color, val surface: Color, v
 private fun themeTile(look: CardOverrides, design: String): ThemeTile {
     val colours = look.pickedColours(design)
     val wallpaper = look.backdrop?.id?.let(::wallpaperOf)?.takeIf { look.background == CardBackgrounds.WALLPAPER }
-    val ground = wallpaper?.ground(look.backdrop?.dim) ?: Color(hexToArgb(look.backdrop?.from?.takeIf { look.background == CardBackgrounds.GRADIENT } ?: colours.ground!!))
+    val ground = wallpaper?.ground(look.backdrop.dim) ?: Color(hexToArgb(look.backdrop?.from?.takeIf { look.background == CardBackgrounds.GRADIENT } ?: colours.ground!!))
     return ThemeTile(ground, wallpaper?.ink ?: Color(hexToArgb(colours.ink!!)), Color(hexToArgb(colours.surface!!)), Color(hexToArgb(colours.surfaceInk!!)))
 }
 

@@ -57,7 +57,6 @@ internal actual fun adoptFeedWebView(view: NativeWebView, param: WebViewFactoryP
 }
 
 // Loads WebView's code off the main thread first, which on a slow phone is most of a first view's cost.
-@OptIn(WebViewCompat.ExperimentalAsyncStartUp::class)
 internal actual fun createSpareFeedWebView(onCreated: (NativeWebView?) -> Unit) {
     val context = appContext
     val failed = AtomicBoolean(false)

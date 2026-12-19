@@ -77,7 +77,7 @@ class UploadSendWindowTest {
                 heldWhileProcessing?.reportProgress(0.5f)
                 heldWhileProcessing?.reportProgress(1f)
             }
-            return PayloadBundle(bundle!!.payloads.map { it.copy(isPreEncrypted = true) }, emptyList(), emptyList())
+            return PayloadBundle(bundle.payloads.map { it.copy(isPreEncrypted = true) }, emptyList(), emptyList())
         }
     }
 

@@ -7,6 +7,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+private val lenient = Json { ignoreUnknownKeys = true }
+
 class SharedContentDescriptorTest {
 
     private fun descriptor(
@@ -109,7 +111,7 @@ class SharedContentDescriptorTest {
     @Test
     fun old_single_target_descriptor_still_parses() {
         val old = """{"contentType":"IMAGE","fileNames":["a.jpg"],"mimeTypes":["image/jpeg"],"targetConversationId":"c0ffee"}"""
-        val parsed = Json { ignoreUnknownKeys = true }.decodeFromString<SharedContentDescriptor>(old)
+        val parsed = lenient.decodeFromString<SharedContentDescriptor>(old)
         assertEquals(listOf("c0ffee"), parsed.allTargetConversationIds())
     }
 
@@ -127,7 +129,7 @@ class SharedContentDescriptorTest {
     @Test
     fun old_descriptor_without_a_destination_defaults_to_chat() {
         val old = """{"contentType":"IMAGE","fileNames":["a.jpg"],"mimeTypes":["image/jpeg"],"targetConversationId":"c0ffee"}"""
-        val parsed = Json { ignoreUnknownKeys = true }.decodeFromString<SharedContentDescriptor>(old)
+        val parsed = lenient.decodeFromString<SharedContentDescriptor>(old)
         assertEquals(ShareDestination.Chat, parsed.destination)
     }
 
@@ -146,14 +148,14 @@ class SharedContentDescriptorTest {
     @Test
     fun swift_extension_descriptor_with_destination_parses() {
         val fromSwift = """{"contentType":"FILE","fileNames":["a.pdf"],"mimeTypes":["application/pdf"],"targetConversationId":"__moment__","targetConversationIds":[],"destination":"Filesync"}"""
-        val parsed = Json { ignoreUnknownKeys = true }.decodeFromString<SharedContentDescriptor>(fromSwift)
+        val parsed = lenient.decodeFromString<SharedContentDescriptor>(fromSwift)
         assertEquals(ShareDestination.Filesync, parsed.destination)
     }
 
     @Test
     fun cache_written_before_destinations_decodes_with_none_activated() {
         val old = """{"conversations":[],"updatedAt":1,"userDomain":"a.b","momentsActivated":true}"""
-        val parsed = Json { ignoreUnknownKeys = true }.decodeFromString<ShareConversationCacheData>(old)
+        val parsed = lenient.decodeFromString<ShareConversationCacheData>(old)
         assertEquals(emptyList(), parsed.activatedDestinations)
     }
 
@@ -190,7 +192,7 @@ class SharedContentDescriptorTest {
     @Test
     fun swift_descriptor_names_each_file_by_its_cleaned_original_name() {
         val fromSwift = """{"contentType":"FILE","fileNames":["share_1_0.pdf","share_1_1.jpg","share_1_2.dat"],"mimeTypes":["application/pdf","image/jpeg","application/octet-stream"],"originalNames":["Q3: plan.pdf","../../IMG_1234.jpg",null],"targetConversationId":"c","targetConversationIds":["c"],"destination":"Chat"}"""
-        val parsed = Json { ignoreUnknownKeys = true }.decodeFromString<SharedContentDescriptor>(fromSwift)
+        val parsed = lenient.decodeFromString<SharedContentDescriptor>(fromSwift)
         assertEquals("Q3_ plan.pdf", parsed.originalName(0))
         assertEquals("IMG_1234.jpg", parsed.originalName(1))
         assertNull(parsed.originalName(2))
@@ -199,7 +201,7 @@ class SharedContentDescriptorTest {
     @Test
     fun descriptor_written_before_original_names_has_none() {
         val old = """{"contentType":"IMAGE","fileNames":["share_1_0.jpg"],"mimeTypes":["image/jpeg"],"targetConversationId":"c0ffee"}"""
-        val parsed = Json { ignoreUnknownKeys = true }.decodeFromString<SharedContentDescriptor>(old)
+        val parsed = lenient.decodeFromString<SharedContentDescriptor>(old)
         assertNull(parsed.originalName(0))
     }
 }

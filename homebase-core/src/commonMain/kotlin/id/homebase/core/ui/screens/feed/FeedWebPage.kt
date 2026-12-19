@@ -128,7 +128,7 @@ internal fun FeedWebView(
             // With the start script, the first finished load was already signed in: that is the handoff.
             // Android finishes a failed load too; that one is left to the error reporting below.
             if (handoffPending && webView.state.lastLoadedUrl != null && webView.state.mainFrameErrors.isEmpty()) {
-                lastInjectedScript = startScript?.injectionScript
+                lastInjectedScript = startScript.injectionScript
             }
             if (lastInjectedScript != null) onAction(FeedUiAction.PageFinished)
         }

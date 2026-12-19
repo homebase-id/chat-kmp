@@ -401,7 +401,7 @@ class VideoPayloadProcessorCompressionSeamTest {
         assertEquals(HLS_PLAYLIST_CONTENT_TYPE, playlist.contentType)
         assertTrue(playlist.iv.contentEquals(video.iv), "the playlist uses the video's IV, like its thumbnails")
 
-        val read = videoMetadataFrom(video.descriptorContent!!, video.key, video.contentType) { key ->
+        val read = videoMetadataFrom(video.descriptorContent, video.key, video.contentType) { key ->
             assertEquals("pls_0003", key)
             KeyHeader(iv = video.iv!!, aesKey = keyHeader.aesKey).decrypt(store.getValue(playlist.filePath)).decodeToString()
         }!!

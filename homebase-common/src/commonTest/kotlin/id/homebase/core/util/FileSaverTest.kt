@@ -115,8 +115,8 @@ class FileSaverTest {
         var handed: Pair<String, String>? = null
         val run = save(refusing, onRefused = { file, name, _ -> handed = file to name })
         assertEquals(listOf("refused"), run.calls)
-        assertTrue(handed!!.first.withSlashes().startsWith("/tmp/key"), handed!!.first)
-        assertEquals("key.txt", handed!!.second)
+        assertTrue(handed!!.first.withSlashes().startsWith("/tmp/key"), handed.first)
+        assertEquals("key.txt", handed.second)
         assertFalse(run.fileLeft)
     }
 

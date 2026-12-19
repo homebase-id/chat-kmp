@@ -63,7 +63,7 @@ class FFmpegProcessHelpersCancellationTest {
         cancelLeavesNoProcess { FFmpegUtils.runProcessWithLogs(it, 1000L, null) }
 
     @Test
-    fun `a video whose duration ffprobe couldn't read reports no progress rather than 100%`() = runBlocking {
+    fun `a video whose duration ffprobe couldn't read reports no progress rather than complete`() = runBlocking {
         assumeTrue(!System.getProperty("os.name").lowercase().contains("windows"))
         val seen = mutableListOf<Float>()
         withTimeout(10_000) {

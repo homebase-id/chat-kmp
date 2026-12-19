@@ -8,6 +8,7 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -187,6 +188,7 @@ class PhotoBackupController(
      * [onRefreshed] runs exactly once, on the controller's scope: with the status this refresh wrote, or null when
      * there is no run, the refresh failed or the scope was already cancelled.
      */
+    @OptIn(DelicateCoroutinesApi::class)
     fun refreshStatus(onRefreshed: (BackupStatus?) -> Unit = {}) {
         val run = run ?: return onRefreshed(null)
         // ATOMIC: the body, and so the finally, runs even when the scope is cancelled before it starts.

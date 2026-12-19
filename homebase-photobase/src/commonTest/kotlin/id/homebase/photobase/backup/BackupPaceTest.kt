@@ -62,7 +62,7 @@ class BackupPaceTest {
     @Test
     fun closingTheChannelReleasesTheWorkersThePaceHolds() = runTest {
         val paced = PacedChannel(Channel<Int>(), MutableStateFlow(BackupPace.Gentle)) { it.hash }
-        val workers = List(BackupPace.Full.hash) { worker -> launch { while (paced.receive(worker) != null) Unit } }
+        val workers = List(BackupPace.Full.hash) { worker -> launch { while (paced.receive(worker) != null) {} } }
         paced.channel.send(1)
         paced.channel.close()
         workers.forEach { it.join() }

@@ -43,6 +43,7 @@ import id.homebase.api.platform.beginBackgroundExecutionAssertion
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.serialization.OutboxSerializer
 import kotlinx.atomicfu.atomic
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CancellationException
@@ -226,6 +227,7 @@ class OutboxSync(
      *   [outboxSend]) calls plain send() — so the bypass never outlives the wake. A failed
      *   attempt on a genuinely dead network takes the normal checkInFailed backoff.
      */
+    @OptIn(DelicateCoroutinesApi::class)
     suspend fun send(force: Boolean = false): Boolean {
         if (!isOnline && !force) {
             Logger.d("OutboxSync: send() skipped — offline")
