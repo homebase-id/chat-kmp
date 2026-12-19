@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.delete
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -163,5 +164,5 @@ internal fun RowScope.ComposerEditableField(
 internal fun maxCodePoints(max: Int) = InputTransformation {
     if (length <= max) return@InputTransformation
     val capped = asCharSequence().toString().truncateToCodePoints(max)
-    if (capped.length != length) replace(0, length, capped)
+    if (capped.length != length) delete(capped.length, length)
 }

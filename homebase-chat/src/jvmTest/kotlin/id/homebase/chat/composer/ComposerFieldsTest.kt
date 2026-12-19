@@ -4,10 +4,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runComposeUiTest
 import kotlin.test.Test
@@ -66,5 +68,27 @@ class ComposerFieldsTest {
         assertEquals("abc", state.text.toString())
         field.performTextReplacement("\uD83C\uDF55\uD83C\uDF55\uD83C\uDF55")
         assertEquals("\uD83C\uDF55\uD83C\uDF55\uD83C\uDF55", state.text.toString())
+    }
+
+    @Test
+    fun typingInTheMiddleOfAFullField_keepsTheCursorWhereItWas() = runComposeUiTest {
+        val state = TextFieldState("abcd")
+        setContent {
+            MaterialTheme {
+                Row {
+                    ComposerEditableField(
+                        state = state,
+                        placeholder = "Option",
+                        singleLine = true,
+                        cursorColor = Color.Blue,
+                        inputTransformation = maxCodePoints(4),
+                    )
+                }
+            }
+        }
+        onNode(hasSetTextAction()).performTextInputSelection(TextRange(1))
+        onNode(hasSetTextAction()).performTextInput("x")
+        assertEquals("axbc", state.text.toString())
+        assertEquals(TextRange(2), state.selection)
     }
 }
