@@ -75,7 +75,6 @@ internal fun ConversationAttachmentEditor(
     launchers: AttachmentLaunchers,
     revealed: Boolean,
     momentSendQuality: SendQuality,
-    momentSharing: Boolean,
     onUiAction: (ConversationListUiAction) -> Unit,
 ) {
     var currentPage by remember { mutableStateOf(0) }
@@ -98,6 +97,5 @@ internal fun ConversationAttachmentEditor(
             onUiAction(ConversationListUiAction.ShareMoment(data.conversationId, caption, data.attachments, quality))
         },
         momentSendQuality = momentSendQuality,
-        momentSharing = momentSharing,
     )
 }

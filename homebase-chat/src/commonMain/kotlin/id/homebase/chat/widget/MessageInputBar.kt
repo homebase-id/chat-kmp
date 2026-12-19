@@ -70,8 +70,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ripple
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -1462,19 +1460,15 @@ fun MessageTextFieldForAttachment(
     viewOnceToggle: ViewOnceToggle? = null,
     // Chat-list capture has no chat yet: Next moves on to the recipient picker, so no emoji and no Send.
     nextInsteadOfSend: Boolean = false,
-    // Non-null: the caller tracks its send; while true, Send shows a spinner described by inFlightDescription and the caption is locked.
-    inFlight: Boolean? = null,
-    inFlightDescription: String? = null,
     placeholder: String? = null,
 ) {
     val enterSendsMessage = rememberEnterSendsMessage()
     val linkDialog = remember { LinkDialogState() }
     val clipboardText = rememberClipboardText()
     var hasSent by remember { mutableStateOf(false) }
-    val sendBlocked = inFlight ?: hasSent
     fun send() {
-        if (sendBlocked) return
-        if (inFlight == null) hasSent = !nextInsteadOfSend
+        if (hasSent) return
+        hasSent = !nextInsteadOfSend
         onSendMessage()
     }
     val autocomplete = rememberComposerAutocompleteController()
@@ -1535,7 +1529,6 @@ fun MessageTextFieldForAttachment(
             Box(modifier = Modifier.weight(1f)) {
                 RichTextEditor(
                     state = state,
-                    enabled = inFlight != true,
                     modifier = Modifier.fillMaxWidth().testTag(ATTACHMENT_CAPTION_FIELD_TAG)
                         .pasteMenuItem(state, onPasteImage)
                         .focusRequester(captionFocusRequester)
@@ -1623,14 +1616,10 @@ fun MessageTextFieldForAttachment(
                     ) {
                         IconButton(
                             onClick = ::send,
-                            enabled = !sendBlocked,
+                            enabled = !hasSent,
                             colors = sendButtonColors,
                         ) {
-                            if (inFlight == true) CircularProgressIndicator(
-                                modifier = Modifier.size(24.dp).semantics { contentDescription = inFlightDescription.orEmpty() },
-                                strokeWidth = 2.dp,
-                                color = LocalContentColor.current,
-                            ) else Icon(
+                            Icon(
                                 imageVector = if (nextInsteadOfSend) Icons.AutoMirrored.Filled.ArrowForward
                                 else Icons.AutoMirrored.Filled.Send,
                                 contentDescription = stringResource(

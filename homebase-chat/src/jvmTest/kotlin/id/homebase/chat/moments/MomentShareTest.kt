@@ -19,8 +19,6 @@ import id.homebase.chat.services.ChatMessageSenderService
 import id.homebase.chat.services.ChatMessageSenderServiceTestFixture
 import id.homebase.chat.services.builder.AttachmentInput
 import kotlinx.coroutines.runBlocking
-import id.homebase.chat.conversationlist.ConversationListUiAction
-import id.homebase.chat.conversationlist.changesEditorSetOf
 import kotlinx.coroutines.test.runTest
 import kotlin.test.assertNull
 import id.homebase.api.client.drives.files.ThumbnailDescriptor
@@ -222,17 +220,6 @@ class MomentShareTest {
     }
 
     @Test
-    fun onlyEditorSetChanges_areHeldWhileSharing() {
-        val id = Uuid.random()
-        assertEquals(id, ConversationListUiAction.UnAttachFile(id, Uuid.random()).changesEditorSetOf())
-        assertEquals(id, ConversationListUiAction.AttachPlatformFile(id, emptyList()).changesEditorSetOf())
-        assertEquals(id, ConversationListUiAction.ApplyTrimResult(id, Uuid.random(), 0, 1).changesEditorSetOf())
-        assertEquals(id, ConversationListUiAction.ToggleStickerAttachment(id, Uuid.random()).changesEditorSetOf())
-        assertEquals(id, ConversationListUiAction.RequestCropAttachment(id, Uuid.random()).changesEditorSetOf())
-        assertNull(ConversationListUiAction.SetSendQuality(SendQuality.Standard).changesEditorSetOf())
-    }
-
-    @Test
     fun aPictureThatDoesntLookAlike_isShared() {
         val annas = message(anna, mapOf("chat_web0" to hashA, "chat_web1" to hashB))
         assertEquals(
@@ -330,6 +317,10 @@ class MomentShareTest {
     private suspend fun ChatMessageSenderService.shareOrMark(
         attachments: List<AttachmentInput>,
         loaded: List<MessageUiModel>,
+        shareId: Uuid = Uuid.random(),
+        sendShare: ShareSender = { it() },
+        onSending: suspend (Uuid) -> Unit = {},
+        onNothingToShare: () -> Unit = {},
         mark: suspend (MomentPointer, String?) -> MomentMarkResult,
     ) = shareOrMarkMoment(
         conversationId = conversation,
@@ -343,6 +334,10 @@ class MomentShareTest {
         quality = SendQuality.Standard,
         mark = mark,
         samePicture = { _, _ -> true },
+        shareId = shareId,
+        sendShare = sendShare,
+        onSending = onSending,
+        onNothingToShare = onNothingToShare,
     )
 
     @Test
@@ -389,6 +384,45 @@ class MomentShareTest {
             assertEquals(listOf(0), partial.unsent)
             assertTrue(partial.captionSent)
             assertEquals(listOf<String?>("Temple at dawn"), order)
+        }
+    }
+
+    @Test
+    fun theShareGoesAsItsGivenId_insideSendShare_whoseFailureIsTheShares() = runTest {
+        ChatMessageSenderServiceTestFixture().use { fixture ->
+            val service = fixture.build(scope = this)
+            val shareId = Uuid.random()
+            val sending = mutableListOf<Uuid>()
+            var wrapped = 0
+            val outcome = service.shareOrMark(
+                listOf(picked(byteArrayOf(9, 9, 9))),
+                emptyList(),
+                shareId = shareId,
+                sendShare = { send -> wrapped++; send() },
+                onSending = { sending += it },
+            ) { _, _ -> MomentMarkResult.Sent }
+            assertIs<MomentShareOutcome.Failed>(outcome)
+            assertEquals(1, wrapped)
+            assertEquals(listOf(shareId), sending)
+        }
+    }
+
+    @Test
+    fun onlyMarks_neverStartAShare() = runTest {
+        ChatMessageSenderServiceTestFixture().use { fixture ->
+            val service = fixture.build(scope = this)
+            val one = byteArrayOf(1, 2, 3)
+            var wrapped = 0
+            val order = mutableListOf<String>()
+            val outcome = service.shareOrMark(
+                listOf(picked(one)),
+                listOf(message(anna, mapOf("chat_web0" to hashOf(one)))),
+                sendShare = { send -> wrapped++; send() },
+                onNothingToShare = { order += "nothing to share" },
+            ) { _, _ -> order += "mark"; MomentMarkResult.AlreadyMoment }
+            assertEquals(MomentShareOutcome.AlreadyMoment, outcome)
+            assertEquals(0, wrapped)
+            assertEquals(listOf("nothing to share", "mark"), order)
         }
     }
 
