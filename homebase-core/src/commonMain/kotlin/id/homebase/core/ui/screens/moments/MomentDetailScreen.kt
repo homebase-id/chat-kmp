@@ -98,6 +98,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
+import id.homebase.core.ui.navigation.navSharedBounds
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -310,10 +311,16 @@ fun MomentDetailPager(
     momentsSource: MomentsSource,
     onNavigateBack: () -> Unit,
     onMomentDeleted: () -> Unit = onNavigateBack,
-    modifier: Modifier = Modifier,
+    /** Grows out of, and shrinks back into, the Timeline card of the moment on screen ([momentCardKey]). */
+    growsFromCard: Boolean = false,
 ) {
-    Box(modifier.fillMaxSize()) {
-        MomentDetailPagerContent(initialMomentId, initialPayloadKey, openCommentsInitially, momentsSource, onNavigateBack, onMomentDeleted)
+    var shownMomentId by remember(initialMomentId) { mutableStateOf(initialMomentId) }
+    val grows = if (growsFromCard) Modifier.navSharedBounds(momentCardKey(shownMomentId)) else Modifier
+    Box(Modifier.fillMaxSize().then(grows)) {
+        MomentDetailPagerContent(
+            initialMomentId, initialPayloadKey, openCommentsInitially, momentsSource, onNavigateBack, onMomentDeleted,
+            onShownMoment = { shownMomentId = it },
+        )
     }
 }
 
@@ -325,6 +332,7 @@ private fun MomentDetailPagerContent(
     momentsSource: MomentsSource,
     onNavigateBack: () -> Unit,
     onMomentDeleted: () -> Unit,
+    onShownMoment: (Uuid) -> Unit,
 ) {
     val momentsPreferences = koinInject<MomentsPreferences>()
     val feed by momentsSource.feed.collectAsStateWithLifecycle()
@@ -377,6 +385,7 @@ private fun MomentDetailPagerContent(
         momentsSource = momentsSource,
         onNavigateBack = onNavigateBack,
         onMomentDeleted = onMomentDeleted,
+        onShownMoment = onShownMoment,
     )
 }
 
@@ -420,6 +429,7 @@ private fun MomentDetailLoadedPager(
     // arrow when this is null.
     onNavigateBack: (() -> Unit)?,
     onMomentDeleted: (() -> Unit)? = onNavigateBack,
+    onShownMoment: (Uuid) -> Unit = {},
 ) {
     // Resolve once. Subsequent feed updates (new posts arriving, optimistic
     // deletes) shift indices around but the pager's current page anchors to
@@ -431,6 +441,11 @@ private fun MomentDetailLoadedPager(
         initialPage = initialIndex,
         pageCount = { feed.size },
     )
+    val shownFeed by rememberUpdatedState(feed)
+    val reportShown by rememberUpdatedState(onShownMoment)
+    LaunchedEffect(pagerState) {
+        snapshotFlow { shownFeed.getOrNull(pagerState.settledPage)?.id }.collect { id -> id?.let(reportShown) }
+    }
 
     // TEMP instrumentation (moments video-autoplay churn). The autoplay gate
     // below is `isActivePage = settledPage == page`; if `settledPage` flaps

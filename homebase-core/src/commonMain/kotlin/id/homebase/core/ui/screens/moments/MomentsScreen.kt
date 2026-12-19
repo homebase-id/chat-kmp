@@ -674,7 +674,11 @@ private fun MomentsFeedList(
                 pendingLocalPreviewModel = pendingLocalPreviews[moment.id],
                 selfOdinId = selfOdinId,
                 isSelected = moment.id == selectedMomentId,
-                onCardClick = { payloadKey -> onOpenMoment(moment.id.toString(), payloadKey) },
+                onCardClick = { payloadKey ->
+                    // The opened moment plays it from here; two players would play it twice through the transition.
+                    playingMomentId = null
+                    onOpenMoment(moment.id.toString(), payloadKey)
+                },
                 onAddReaction = { emoji -> onAddReaction(moment.id, emoji) },
                 capMediaHeight = capMediaHeight,
                 onShowReactors = { reactionsMomentId = moment.id },

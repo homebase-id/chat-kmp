@@ -183,7 +183,6 @@ import id.homebase.core.ui.screens.moments.CreateMomentGroupScreen
 import id.homebase.core.ui.screens.moments.MomentAudienceScreen
 import id.homebase.core.ui.screens.moments.MomentComposeScreen
 import id.homebase.core.ui.screens.moments.MomentDetailPager
-import id.homebase.core.ui.screens.moments.momentCardKey
 import id.homebase.core.ui.screens.moments.MomentsOnboardingScreen
 import id.homebase.core.ui.screens.moments.MomentsScreen
 import id.homebase.core.ui.screens.moments.MomentsUiEvent
@@ -2105,7 +2104,7 @@ fun AppNavHost(
                                         openCommentsInitially = route.openComments,
                                         momentsSource = koinInject<MomentsDriveSource>(),
                                         onNavigateBack = { navController.popBackStack() },
-                                        modifier = Modifier.navSharedBounds(momentCardKey(momentId)),
+                                        growsFromCard = true,
                                     )
                                 }
                             }
@@ -2139,15 +2138,14 @@ fun AppNavHost(
                                     }
                                     // Only while on top: a second Back during the pop would fall through past the list.
                                     val back = { if (navController.currentBackStackEntry == entry) navController.popBackStack() }
-                                    val momentId = Uuid.parse(route.momentId)
                                     ChatMomentsHost(navController, route.conversationId, feedEntry) { chatMoments ->
                                         MomentDetailPager(
-                                            initialMomentId = momentId,
+                                            initialMomentId = Uuid.parse(route.momentId),
                                             initialPayloadKey = route.initialPayloadKey,
                                             openCommentsInitially = route.openComments,
                                             momentsSource = chatMoments.source,
                                             onNavigateBack = { back() },
-                                            modifier = Modifier.navSharedBounds(momentCardKey(momentId)),
+                                            growsFromCard = true,
                                         )
                                     }
                                 }
