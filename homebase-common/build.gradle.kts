@@ -244,3 +244,20 @@ tasks.withType<Test>().matching { it.name == "testAndroidHostTest" }.configureEa
         includeTestsMatching("id.homebase.core.util.WindowHoldsAndroidTest")
     }
 }
+
+// Konsist holds its whole-project parse (about 500 MB) in statics until the JVM exits, so it gets a JVM of its own.
+val architectureTest = "id.homebase.core.architecture.ArchitectureTest"
+val jvmTest = tasks.named<Test>("jvmTest")
+val jvmArchitectureTest = tasks.register<Test>("jvmArchitectureTest") {
+    // From the compilation, not jvmTest: mapping jvmTest would make this task depend on it and skip when it fails.
+    val compilation = kotlin.jvm().compilations.getByName("test")
+    testClassesDirs = compilation.output.classesDirs
+    classpath = files(compilation.output.allOutputs, compilation.runtimeDependencyFiles)
+    filter { includeTestsMatching(architectureTest) }
+    maxHeapSize = "1g"
+}
+jvmTest {
+    filter { excludeTestsMatching(architectureTest) }
+    // Finalized, not depended on: each still runs when the other fails.
+    finalizedBy(jvmArchitectureTest)
+}
