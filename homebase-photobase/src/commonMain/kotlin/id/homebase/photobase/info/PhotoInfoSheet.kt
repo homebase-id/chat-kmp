@@ -596,15 +596,15 @@ private fun InfoRow(
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    @Suppress("DEPRECATION")
     ListItem(
         leadingContent = { Icon(icon, contentDescription = null) },
-        headlineContent = { Text(headline) },
         supportingContent = supporting?.let { { Text(it) } },
         trailingContent = trailing,
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = modifier,
-    )
+    ) {
+        Text(headline)
+    }
 }
 
 

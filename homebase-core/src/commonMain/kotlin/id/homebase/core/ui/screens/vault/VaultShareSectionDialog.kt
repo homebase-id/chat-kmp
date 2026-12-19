@@ -65,14 +65,14 @@ internal fun VaultShareSectionDialog(
                 modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
             ) {
                 sections.forEachIndexed { index, section ->
-                    @Suppress("DEPRECATION")
                     ListItem(
-                        headlineContent = { Text(section.title) },
                         colors = ListItemDefaults.colors(containerColor = HomebaseTheme.extendedColors.neutralSurface),
                         modifier = Modifier
                             .clip(segmentedShape(index, sections.size))
                             .clickable { dismiss { onPick(section.sectionId) } },
-                    )
+                    ) {
+                        Text(section.title)
+                    }
                 }
             }
             if (isDialog) {

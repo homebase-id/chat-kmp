@@ -19,6 +19,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -249,9 +250,10 @@ private fun PlaybackScrubber(
             .padding(horizontal = 16.dp),
         textAlign = TextAlign.Center,
     )
-    @Suppress("DEPRECATION")
+    val slider = remember { SliderState() }
+    slider.value = ((clock - dayStartMs).toFloat() / DAY_MS).coerceIn(0f, 1f)
     Slider(
-        value = ((clock - dayStartMs).toFloat() / DAY_MS).coerceIn(0f, 1f),
+        state = slider,
         onValueChange = onScrub,
         onValueChangeFinished = onScrubFinished,
         modifier = Modifier

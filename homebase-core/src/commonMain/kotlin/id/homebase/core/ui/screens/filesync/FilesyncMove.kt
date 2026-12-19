@@ -103,9 +103,7 @@ internal fun FilesyncMoveSheet(picker: FilesyncMovePicker, onAction: (FilesyncUi
             Column(modifier = Modifier.weight(1f, fill = false)) {
                 if (uploading) {
                     val canCreate = !picker.loading && !picker.loadFailed && !picker.inDesktops
-                    @Suppress("DEPRECATION")
                     ListItem(
-                        headlineContent = { Text(stringResource(MR.string.filesync_new_folder)) },
                         leadingContent = {
                             RowIcon(Icons.Outlined.CreateNewFolder, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
                         },
@@ -117,7 +115,9 @@ internal fun FilesyncMoveSheet(picker: FilesyncMovePicker, onAction: (FilesyncUi
                             .clip(segmentedShape(0, segments))
                             .alpha(if (canCreate) 1f else 0.38f)
                             .clickable(enabled = canCreate) { showNewFolder = true },
-                    )
+                    ) {
+                        Text(stringResource(MR.string.filesync_new_folder))
+                    }
                     Spacer(Modifier.height(SegmentGap))
                 }
                 // Shrinks first, so a short window keeps the buttons.

@@ -74,6 +74,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.ui.semantics.stateDescription
 import kotlin.math.roundToInt
 import id.homebase.resources.profile_card_pattern_strength
@@ -1400,14 +1401,14 @@ private fun PatternStrength(current: Double?, default: Double, enabled: Boolean,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        @Suppress("DEPRECATION")
+        val slider = remember { SliderState(trackRange = CardBackgrounds.MIN_STRENGTH.toFloat()..1f) }
+        slider.value = value.toFloat()
         Slider(
-            value = value.toFloat(),
+            state = slider,
             onValueChange = { moved ->
                 val picked = CardBackgrounds.roundedStrength(moved.toDouble())
                 if (picked != value) onPick(picked.takeIf { it != default })
             },
-            valueRange = CardBackgrounds.MIN_STRENGTH.toFloat()..1f,
             enabled = enabled,
             modifier = Modifier.weight(1f).semantics {
                 contentDescription = label
