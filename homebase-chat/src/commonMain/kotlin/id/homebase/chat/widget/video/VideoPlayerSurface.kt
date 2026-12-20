@@ -82,9 +82,6 @@ expect fun VideoPlayerSurface(
      * `RESIZE_MODE_ZOOM` / iOS `.resizeAspectFill`): the video fills the
      * surface edge-to-edge; portions that don't match the surface aspect are
      * cropped off the edges.
-     *
-     * Ignored when [useNativeControls] is false — that branch is the feed
-     * carousel, which always crops to its own locked aspect.
      */
     useZoomFill: Boolean = false,
     /**

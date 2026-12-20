@@ -33,8 +33,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.CircularProgressIndicator
@@ -51,6 +49,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.drives.files.uprightAspect
+import id.homebase.core.media.subsample.photoAspectBox
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -80,8 +80,6 @@ import id.homebase.core.image.HomebaseImageData
 import id.homebase.resources.MR
 import id.homebase.resources.chat_message_play_video
 import id.homebase.resources.chat_message_video_thumbnail
-import id.homebase.resources.moment_video_fill_screen
-import id.homebase.resources.moment_video_fit_screen
 import id.homebase.resources.moment_video_mute
 import id.homebase.resources.moment_video_unmute
 import id.homebase.resources.moment_video_watch_again
@@ -136,39 +134,7 @@ fun MomentInlineVideoTile(
     animatedVisibilityScope: AnimatedVisibilityScope?,
     modifier: Modifier = Modifier,
     tapMode: MomentVideoTapMode = MomentVideoTapMode.FullTile,
-    /**
-     * Hand playback UI to the platform's native player view — Android
-     * PlayerView (with its play/pause + scrubber + time labels that auto-hide
-     * after a few seconds), iOS AVPlayerViewController (same idea). Off in
-     * the feed because the card-level multi-tap detector needs every touch
-     * (double/triple-tap reactions) and the carousel pager needs clean
-     * horizontal drag.
-     *
-     * Also flips the player surface to letterbox-fit and switches the
-     * thumbnail underlay to [ContentScale.Fit] so the thumbnail → first-frame
-     * transition doesn't visibly re-crop the image.
-     */
-    useNativeControls: Boolean = false,
-    /**
-     * When [useNativeControls] is true, swap the default fit-with-letterbox
-     * for crop-to-fill (Reels-style). Also flips the thumbnail underlay back
-     * to [ContentScale.Crop] so the thumbnail → first-frame transition stays
-     * seamless. The feed carousel ignores it (it's always crop-to-fill).
-     */
-    useZoomFill: Boolean = false,
-    /**
-     * Tapped when the user wants to toggle [useZoomFill]. When non-null
-     * AND [useNativeControls] is true, an aspect-toggle icon is rendered
-     * next to the mute icon so the user can flip fit ↔ crop on the fly.
-     */
-    onToggleZoomFill: (() -> Unit)? = null,
-    /**
-     * Force the whole frame to show (fit-with-letterbox), overriding the usual
-     * crop-to-fill — even on the no-native-controls inline path. Set by the
-     * moments comments flow when the media is shrunk to a band above the sheet,
-     * so the entire photo/video is visible instead of being cropped to the
-     * band. Also flips the thumbnail underlay to [ContentScale.Fit] to match.
-     */
+    /** Letterboxes the poster as well as the video. */
     fitToContent: Boolean = false,
 ) {
     val payloadIv = remember(payload.iv) { payload.iv?.bytes }
@@ -218,13 +184,6 @@ fun MomentInlineVideoTile(
 
     val isButtonOnly = tapMode == MomentVideoTapMode.ButtonOnly
 
-    // Effective crop-to-fill decision for both the player surface and the
-    // thumbnail underlay. Preserves the prior behaviour — inline tiles
-    // (no native controls) crop-to-fill, native-controls callers follow their
-    // [useZoomFill] toggle — but [fitToContent] forces fit-with-letterbox so a
-    // shrunk moment shows the whole frame. (VideoPlayerSurface now resizes
-    // purely on its useZoomFill arg, so the tile passes this resolved value.)
-    val cropToFill = if (fitToContent) false else (!useNativeControls || useZoomFill)
 
     // Feed↔detail playback handoff. The session holds at most one entry — the
     // most recently-playing inline video — keyed by (fileId, payloadKey).
@@ -322,7 +281,7 @@ fun MomentInlineVideoTile(
     LaunchedEffect(isPlaying, fileId, payload.key) {
         if (isPlaying) {
             Logger.d(tag = "MomentVideo") {
-                "tile play intent: fileId=$fileId key=${payload.key} isHls=$isHls tapMode=$tapMode nativeControls=$useNativeControls startPosMs=$startPositionMs"
+                "tile play intent: fileId=$fileId key=${payload.key} isHls=$isHls tapMode=$tapMode startPosMs=$startPositionMs"
             }
         } else {
             Logger.d(tag = "MomentVideo") {
@@ -399,13 +358,8 @@ fun MomentInlineVideoTile(
                             }
                         },
                     muted = isMuted,
-                    // Native controls (Android PlayerView / iOS AVPlayerViewController)
-                    // intercept touches on the surface — Android PlayerView's
-                    // onTouchEvent + setClickable(true) consume ACTION_DOWN and iOS
-                    // AVPlayerViewController's transport UI does the equivalent —
-                    // so the moments feed keeps this off so MomentPostCard's outer
-                    // multi-tap detector can see double/triple taps for reactions.
-                    useNativeControls = useNativeControls,
+                    // Native controls swallow the touches the card's multi-tap reactions need.
+                    useNativeControls = false,
                     // Dark-launch flag for the iOS inline optimizations (warm
                     // AVPlayer pool, audio-track disable when muted, first-frame
                     // KVO gate). Off-by-default on the expect signature, so
@@ -423,7 +377,7 @@ fun MomentInlineVideoTile(
                             "tile first frame painted: fileId=$fileId key=${payload.key}"
                         }
                     },
-                    useZoomFill = cropToFill,
+                    useZoomFill = !fitToContent,
                     onEnded = {
                         ended = true
                         Logger.d(tag = "MomentVideo") {
@@ -455,24 +409,23 @@ fun MomentInlineVideoTile(
         // on some Android GPUs that produces visible horizontal slices of
         // the thumbnail bleeding through the first decoded frame.
         val thumbnailAlpha = if (isPlaying && firstFramePainted) 0f else 1f
-        // Match the player's resize mode (driven by [cropToFill]) so the
-        // thumbnail → first-frame hand-off doesn't visibly re-crop the image.
-        val thumbnailContentScale = if (cropToFill) {
-            ContentScale.Crop
-        } else {
-            ContentScale.Fit
-        }
+        // Match the player's resize mode so the poster → first-frame hand-off doesn't re-crop.
+        val thumbnailContentScale = if (fitToContent) ContentScale.Fit else ContentScale.Crop
+        // Fitted, the poster is a box of the video's shape: a flight into the viewer starts from what's on screen.
+        val posterAspect = if (fitToContent) remember(payload.thumbnails, payload.previewThumbnail) { payload.uprightAspect() } else null
+        val posterModifier = thumbnailModifier.alpha(thumbnailAlpha)
+            .then(if (posterAspect != null) Modifier.photoAspectBox(posterAspect) else Modifier)
         if (uploadBitmap != null) {
             Image(
                 bitmap = uploadBitmap,
                 contentDescription = stringResource(MR.string.chat_message_video_thumbnail),
-                modifier = thumbnailModifier.alpha(thumbnailAlpha),
+                modifier = posterModifier,
                 contentScale = thumbnailContentScale,
             )
         } else {
             HomebaseImage(
                 imageData = imageData,
-                modifier = thumbnailModifier.alpha(thumbnailAlpha),
+                modifier = posterModifier,
                 contentScale = thumbnailContentScale,
                 contentDescription = stringResource(MR.string.chat_message_video_thumbnail),
                 sharedTransitionScope = sharedTransitionScope,
@@ -577,36 +530,6 @@ fun MomentInlineVideoTile(
                     contentDescription = muteLabel,
                     tint = Color.White,
                 )
-            }
-            // Aspect-ratio toggle. Only meaningful when the host owns the
-            // resize choice (useNativeControls = true);
-            // the feed carousel always crops to fill its locked aspect, so
-            // there's nothing to toggle there. The icon shows the action the
-            // tap will take, not the current state: Fullscreen ↔ "tap to
-            // crop-to-fill"; FullscreenExit ↔ "tap to fit-with-letterbox."
-            val toggleZoom = onToggleZoomFill
-            if (useNativeControls && toggleZoom != null) {
-                val zoomLabel = stringResource(
-                    if (useZoomFill) MR.string.moment_video_fit_screen
-                    else MR.string.moment_video_fill_screen,
-                )
-                IconButton(
-                    onClick = toggleZoom,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        // Stack directly below the mute button. 48dp (mute's
-                        // top inset) + 48dp (icon-button hit target) = 96dp
-                        // — pushes this one fully below without overlap.
-                        .padding(top = 96.dp, end = 8.dp)
-                        .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(50)),
-                ) {
-                    Icon(
-                        imageVector = if (useZoomFill) Icons.Default.FullscreenExit
-                        else Icons.Default.Fullscreen,
-                        contentDescription = zoomLabel,
-                        tint = Color.White,
-                    )
-                }
             }
         } else if (!isUploading) {
             // Idle-state decorations: play affordance, codec badge, duration.
