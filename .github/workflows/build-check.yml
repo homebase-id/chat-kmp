@@ -59,11 +59,10 @@ jobs:
         # the IDE builds it, for the modules below homebase-common's nativeMain (whose metadata doesn't compile).
         # The runner is sometimes shut down mid-step; the memory and disk lines show what it ran out of.
         run: |
-          (while true; do
-            echo "[runner] $(free -m | awk '/Mem:/{print "mem used " $3 "M, available " $7 "M"}'), swap used $(free -m | awk '/Swap:/{print $3}')M, disk free $(df -m --output=avail / | tail -1 | tr -d ' ')M, top: $(ps -eo rss=,comm= --sort=-rss | head -4 | awk '{printf "%s %dM; ", $2, $1/1024}')"
-            sleep 20
-          done) &
+          scripts/ci-memory-log.sh &
           trap "kill $!" EXIT
+          sleep 1
+          ./gradlew --stop
           ./gradlew --continue --no-configuration-cache --no-parallel \
             :homebase-api:wasmJsTest :homebase-common:wasmJsTest :homebase-photobase:wasmJsTest compileTestKotlinWasmJs \
             :homebase-api:compileCommonMainKotlinMetadata :homebase-notifshared:compileCommonMainKotlinMetadata \
