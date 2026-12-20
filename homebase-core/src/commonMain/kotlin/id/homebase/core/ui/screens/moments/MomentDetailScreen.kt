@@ -485,16 +485,15 @@ private fun MomentDetailLoadedPager(
     val snackbarHostState = remember { SnackbarHostState() }
     val composedPages = remember { mutableStateMapOf<Uuid, ComposedMomentPage>() }
 
-    // Newest at the bottom, as in the feed's reversed list.
+    // Newest at the top, as in the Timeline.
     val orientation = Orientation.Vertical
-    val reverseLayout = true
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(focusRequester) { focusRequester.requestFocus() }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .focusRequester(focusRequester)
-            .pagerArrowKeys(pagerState, orientation, reverseLayout)
+            .pagerArrowKeys(pagerState, orientation)
             // Not focusable(): on focus it scrolls the pager to this page, cutting off a fling under way.
             .focusTarget(),
     ) {
@@ -502,7 +501,6 @@ private fun MomentDetailLoadedPager(
             pageCount = feed.size,
             state = pagerState,
             orientation = orientation,
-            reverseLayout = reverseLayout,
             pageSpacing = 0.dp,
             beyondViewportPageCount = 1,
             // By moment id, not index: the feed re-emits a re-sorted list on every change, which would remap settledPage and churn the players.
@@ -554,7 +552,7 @@ private fun MomentDetailLoadedPager(
         // The bars are drawn once over the pager, for the page on screen, so a swipe moves only the media.
         MomentPagerChrome(
             shownPage = { feed.getOrNull(pagerState.currentPage)?.let { composedPages[it.id] } },
-            barGestures = Modifier.pagesPager(pagerState, orientation, reverseLayout),
+            barGestures = Modifier.pagesPager(pagerState, orientation),
             floatingController = floatingController,
             onNavigateBack = onNavigateBack,
         )
