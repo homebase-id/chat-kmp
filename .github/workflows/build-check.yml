@@ -57,12 +57,15 @@ jobs:
         # Gradle's configuration-cache or parallel-project execution (KT-52074
         # and friends), hence the two flags below. The other modules' web tests only compile, as does common code as
         # the IDE builds it, for the modules below homebase-common's nativeMain (whose metadata doesn't compile).
-        run: >-
-          ./gradlew --continue --no-configuration-cache --no-parallel
-          :homebase-api:wasmJsTest :homebase-common:wasmJsTest :homebase-photobase:wasmJsTest compileTestKotlinWasmJs
-          :homebase-api:compileCommonMainKotlinMetadata :homebase-notifshared:compileCommonMainKotlinMetadata
-          :homebase-upload:compileCommonMainKotlinMetadata :image-editor-core:compileCommonMainKotlinMetadata
-          :homebase-common:compileCommonMainKotlinMetadata
+        # Stops the last step's daemons first: its Kotlin daemon keeps ~7.5 GB, and with this step's on top the
+        # 16 GB runner runs out of memory and is shut down.
+        run: |
+          ./gradlew --stop
+          ./gradlew --continue --no-configuration-cache --no-parallel \
+            :homebase-api:wasmJsTest :homebase-common:wasmJsTest :homebase-photobase:wasmJsTest compileTestKotlinWasmJs \
+            :homebase-api:compileCommonMainKotlinMetadata :homebase-notifshared:compileCommonMainKotlinMetadata \
+            :homebase-upload:compileCommonMainKotlinMetadata :image-editor-core:compileCommonMainKotlinMetadata \
+            :homebase-common:compileCommonMainKotlinMetadata
         env:
           JDK_21: ${{ env.JAVA_HOME }}
           CI: true
