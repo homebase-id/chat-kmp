@@ -1,6 +1,8 @@
 package id.homebase.core.ui.navigation
 
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -29,3 +31,26 @@ fun Modifier.navSharedBounds(key: Any): Modifier {
         this@navSharedBounds.sharedBounds(rememberSharedContentState(key), visibility, resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.Crop))
     }
 }
+
+/**
+ * Like [navSharedBounds] but with no crossfade: the [onTop] side covers the other while it grows or shrinks. For a screen
+ * that, cropped to the element's bounds, looks like the element, where a crossfade would show the two misaligned.
+ */
+@Composable
+fun Modifier.navSharedCover(key: Any, onTop: Boolean): Modifier {
+    val shared = LocalSharedTransitionScope.current ?: return this
+    val visibility = LocalNavAnimatedVisibilityScope.current ?: return this
+    return with(shared) {
+        this@navSharedCover.sharedBounds(
+            rememberSharedContentState(key),
+            visibility,
+            // Not None: the bounds only grow while the enter or exit runs, so it fades by an invisible step.
+            enter = fadeIn(initialAlpha = HiddenFadeAlpha),
+            exit = fadeOut(targetAlpha = HiddenFadeAlpha),
+            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.Crop),
+            zIndexInOverlay = if (onTop) 1f else 0f,
+        )
+    }
+}
+
+private const val HiddenFadeAlpha = 0.99f

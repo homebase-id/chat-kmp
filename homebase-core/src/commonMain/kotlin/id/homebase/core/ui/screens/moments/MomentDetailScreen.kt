@@ -99,7 +99,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
 import id.homebase.core.ui.navigation.LocalNavAnimatedVisibilityScope
-import id.homebase.core.ui.navigation.navSharedBounds
+import id.homebase.core.ui.navigation.navSharedCover
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -317,7 +317,7 @@ fun MomentDetailPager(
     growsFromCard: Boolean = false,
 ) {
     var shownMomentId by remember(initialMomentId) { mutableStateOf(initialMomentId) }
-    val grows = if (growsFromCard) Modifier.navSharedBounds(momentCardKey(shownMomentId)) else Modifier
+    val grows = if (growsFromCard) Modifier.navSharedCover(momentCardKey(shownMomentId), onTop = true) else Modifier
     Box(Modifier.fillMaxSize().then(grows)) {
         MomentDetailPagerContent(
             initialMomentId, initialPayloadKey, openCommentsInitially, momentsSource, onNavigateBack, onMomentDeleted,

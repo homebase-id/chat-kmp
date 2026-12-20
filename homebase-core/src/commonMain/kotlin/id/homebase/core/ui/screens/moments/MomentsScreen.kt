@@ -130,6 +130,7 @@ import id.homebase.core.moments.services.MomentsVideoSession
 import id.homebase.core.media.subsample.landed
 import id.homebase.core.ui.navigation.LocalNavAnimatedVisibilityScope
 import id.homebase.core.ui.navigation.navSharedBounds
+import id.homebase.core.ui.navigation.navSharedCover
 import id.homebase.core.ui.screens.moments.widget.MomentDatePill
 import id.homebase.core.ui.screens.moments.widget.MomentInlineVideoTile
 import id.homebase.core.ui.screens.moments.widget.MomentMediaGallery
@@ -910,7 +911,7 @@ private fun MomentPostCard(
                 )
             }
             .padding(horizontal = CardHorizontalInset)
-            .navSharedBounds(momentCardKey(moment.id))
+            .navSharedCover(momentCardKey(moment.id), onTop = false)
             .clip(if (capMediaHeight) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.large)
             .background(selectionTint)
             .border(MomentsLayoutSpec.SelectionRingWidth, selectionRing, MaterialTheme.shapes.extraLarge)
