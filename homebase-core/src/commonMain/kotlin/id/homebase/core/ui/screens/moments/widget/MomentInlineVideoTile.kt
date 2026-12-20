@@ -127,7 +127,8 @@ fun MomentInlineVideoTile(
     isUploading: Boolean = false,
     isPlaying: Boolean,
     onPlayTap: () -> Unit,
-    onDoubleTap: () -> Unit,
+    /** Null opens on the first tap: a double-tap handler makes every tap wait to see if a second follows. */
+    onDoubleTap: (() -> Unit)?,
     isMuted: Boolean,
     onToggleMute: () -> Unit,
     sharedTransitionScope: SharedTransitionScope?,
@@ -226,8 +227,7 @@ fun MomentInlineVideoTile(
     }
     // Carousel (ButtonOnly) mode skips the full-tile tap detector entirely
     // so horizontal drag gestures reach the parent pager cleanly. Play is
-    // gated through the centred IconButton below; double-tap-heart bubbles
-    // to the card's outer multi-tap detector. When playing, the thumbnail
+    // gated through the centred IconButton below. When playing, the thumbnail
     // is purely a backdrop — the gesture is suppressed regardless of mode.
     val thumbnailModifier = if (!isPlaying && !isButtonOnly) {
         Modifier
@@ -235,7 +235,7 @@ fun MomentInlineVideoTile(
             .pointerInput(onPlayTap, onDoubleTap) {
                 detectTapGestures(
                     onTap = { onPlayTap() },
-                    onDoubleTap = { onDoubleTap() },
+                    onDoubleTap = onDoubleTap?.let { handler -> { handler() } },
                 )
             }
     } else {

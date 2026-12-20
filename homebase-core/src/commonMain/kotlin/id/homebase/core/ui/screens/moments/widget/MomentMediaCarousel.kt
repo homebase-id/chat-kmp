@@ -239,7 +239,7 @@ fun MomentMediaCarousel(
                             }
                         }
                     },
-                    onDoubleTap = onDoubleTap ?: {},
+                    onDoubleTap = onDoubleTap,
                     isMuted = isMuted,
                     onToggleMute = onToggleMute,
                     sharedTransitionScope = sharedTransitionScope,

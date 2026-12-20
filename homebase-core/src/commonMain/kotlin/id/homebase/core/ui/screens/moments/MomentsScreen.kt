@@ -854,7 +854,7 @@ private fun MomentPostCard(
         null
     }
 
-    // Floating-emoji feedback for double/triple-tap reactions. The same
+    // Floating-emoji feedback for the reaction buttons. The same
     // controller backs the detail screen's reaction buttons, so adding a
     // heart in the feed and removing it on the detail screen produce
     // visually identical animations.
@@ -863,13 +863,6 @@ private fun MomentPostCard(
         floatingController.show(emoji, emoji in moment.ownReactions)
         onAddReaction(emoji)
     }
-    val scope = rememberCoroutineScope()
-
-    // Multi-tap state lives at the composable level (not inside
-    // pointerInput's coroutine) so the dispatch coroutine is hosted by the
-    // composable's lifecycle and is not coupled to detector restarts.
-    var tapCount by remember { mutableStateOf(0) }
-    var dispatchJob by remember { mutableStateOf<Job?>(null) }
 
     // Tracks which carousel page the user is currently looking at so a
     // tap-to-detail opens on the same page. Defaults to the first payload
@@ -884,32 +877,8 @@ private fun MomentPostCard(
         modifier = modifier
             .widthIn(max = maxCardWidth ?: Dp.Infinity)
             .fillMaxWidth()
-            // Single multi-tap detector handles all taps:
-            // 1 tap → open the moment (dispatch is delayed ≈[MultiTapTimeoutMs]
-            //   so we can disambiguate from double/triple),
-            // 2 taps → heart reaction + floating-emoji feedback,
-            // 3 taps → flame reaction + floating-emoji feedback.
-            // Works on the media area because [MomentMediaGallery] is now
-            // told `onMediaClick = null`, which keeps the inner per-cell
-            // pointer detectors uninstalled and lets taps reach this Box.
-            .pointerInput(moment.id) {
-                detectTapGestures(
-                    onTap = {
-                        tapCount += 1
-                        dispatchJob?.cancel()
-                        dispatchJob = scope.launch {
-                            delay(MultiTapTimeoutMs)
-                            val resolved = tapCount
-                            tapCount = 0
-                            when (resolved) {
-                                1 -> onCardClick(visiblePayloadKey)
-                                2 -> toggleWithFeedback(HeartEmoji)
-                                else -> if (resolved >= 3) toggleWithFeedback(FlameEmoji)
-                            }
-                        }
-                    },
-                )
-            }
+            // No double or triple tap here: waiting for one delayed every open. React with the buttons below.
+            .pointerInput(moment.id) { detectTapGestures(onTap = { onCardClick(visiblePayloadKey) }) }
             .padding(horizontal = CardHorizontalInset)
             .navSharedCover(momentCardKey(moment.id), onTop = false)
             .clip(if (capMediaHeight) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.large)
@@ -992,12 +961,7 @@ private fun MomentPostCard(
                 val onMediaTap: (PayloadDescriptor) -> Unit = { tapped -> onCardClick(tapped.key) }
                 val singleVideoPayload = moment.payloads.singleOrNull()?.takeIf { it.isVideo() }
                 if (singleVideoPayload != null) {
-                    // A tap opens the moment, as on a photo. Inner detectTapGestures consumes single
-                    // and double taps on the video area — heart-by-double-tap
-                    // is preserved by forwarding to onAddReaction; the
-                    // triple-tap flame is lost only on the video tile itself
-                    // (still works on header / badges / engagement strip).
-                    // Same landscape cap as the photo path so a wide video
+                    // A tap opens the moment, as on a photo. Same landscape cap as the photo path so a wide video
                     // doesn't render as a thin strip (see [MaxFeedMediaAspect]).
                     val aspect = (aspectRatioFor(singleVideoPayload) ?: 1f)
                         .coerceAtMost(MaxFeedMediaAspect)
@@ -1012,7 +976,7 @@ private fun MomentPostCard(
                         isUploading = uploadStatus != null,
                         isPlaying = isVideoPlaying,
                         onPlayTap = { onCardClick(singleVideoPayload.key) },
-                        onDoubleTap = { toggleWithFeedback(HeartEmoji) },
+                        onDoubleTap = null,
                         isMuted = isMuted,
                         onToggleMute = onToggleMute,
                         sharedTransitionScope = null,
@@ -1034,21 +998,11 @@ private fun MomentPostCard(
                         downloadingFiles = emptySet(),
                         sharedTransitionScope = null,
                         animatedVisibilityScope = null,
-                        // Photos render through the inline pinch-zoom wrapper,
-                        // whose gesture detector consumes taps over the image —
-                        // so the card-level multi-tap detector never sees them
-                        // (#874). Route a single tap (open) through the per-cell
-                        // handler so the zoom wrapper's onTap opens the moment,
-                        // exactly like the card detector's single-tap does;
-                        // pinch + double-tap-zoom still work, and on the image
-                        // they replace double/triple-tap-react (taps elsewhere on
-                        // the card still react). Video tiles keep double-tap-heart
-                        // via the onDoubleTap callback.
+                        // The inline pinch-zoom wrapper consumes taps over a photo, so the card never sees them: it opens the moment itself.
                         onMediaClick = onMediaTap,
                         isUploading = uploadStatus != null,
                         isMuted = isMuted,
                         onToggleMute = onToggleMute,
-                        onDoubleTap = { toggleWithFeedback(HeartEmoji) },
                         autoplayActive = autoplayActive,
                         onVideoTap = onMediaTap,
                         onVisiblePayloadChanged = { visiblePayloadKey = it },
@@ -1099,8 +1053,7 @@ private fun MomentPostCard(
         // Center-left: reaction toggles — heart + flame, the same interactive
         // column the detail screen renders (reusing [EmojiReactionButton] so the
         // two can't drift), minus the comment icon. Tapping toggles the
-        // reaction with the same floating-emoji confirmation as a
-        // double/triple-tap; long-press opens the "who reacted" roster. Skipped
+        // reaction with a floating-emoji confirmation; long-press opens the "who reacted" roster. Skipped
         // on description-only moments (nothing to overlay against), mirroring the
         // detail screen.
         if (moment.payloads.isNotEmpty()) {
@@ -1134,10 +1087,9 @@ private fun MomentPostCard(
             }
         }
 
-        // Floating-emoji overlay: pops + fades in when a double/triple-tap
+        // Floating-emoji overlay: pops + fades in when a reaction button
         // lands a reaction, then fades back out via [floatingEmojiHideJob].
-        // Sits centered on the card so the user sees clear confirmation that
-        // their multi-tap registered. Drawn after all other overlays so it
+        // Sits centered on the card. Drawn after all other overlays so it
         // lands on top of media + badges.
         FloatingReactionOverlay(
             display = floatingController.display,
@@ -1613,11 +1565,6 @@ private val CardCornerRadius = 28.dp
 private val CardHorizontalInset = 16.dp
 private const val WideMediaMaxScreenFraction = 0.85f
 
-// Multi-tap disambiguation window. Slightly longer than Android's stock
-// double-tap timeout (~300ms) so the third tap of a triple-tap has comfortable
-// headroom on slower devices; short enough that single-tap-to-open doesn't
-// feel laggy.
-private const val MultiTapTimeoutMs = 320L
 private const val FloatingEmojiHideDelayMs = 700L
 // Sized to read like Instagram's double-tap heart even though our glyph is
 // an emoji (which has internal padding inside the glyph box) — at 140sp the
