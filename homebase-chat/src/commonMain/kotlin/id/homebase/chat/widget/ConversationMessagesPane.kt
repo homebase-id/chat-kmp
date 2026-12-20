@@ -25,6 +25,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,7 +81,8 @@ internal fun ConversationMessagesPane(
     hoistAttachmentEditor: Boolean = false,
     vaultActive: Boolean = false,
 ) {
-    val listState = remember(conversation.conversation.id,uiState.isLoadingMessages) {
+    // Saveable: a screen opened over the chat drops it from composition, and the VM's scrollPosition isn't kept current.
+    val listState = rememberSaveable(conversation.conversation.id, uiState.isLoadingMessages, saver = LazyListState.Saver) {
         val conversationId = conversation.conversation.id
         if (uiState.isLoadingMessages) {
             Logger.i("Pre-initializing empty scroll position: id=$conversationId")
