@@ -57,12 +57,18 @@ jobs:
         # Gradle's configuration-cache or parallel-project execution (KT-52074
         # and friends), hence the two flags below. The other modules' web tests only compile, as does common code as
         # the IDE builds it, for the modules below homebase-common's nativeMain (whose metadata doesn't compile).
-        run: >-
-          ./gradlew --continue --no-configuration-cache --no-parallel
-          :homebase-api:wasmJsTest :homebase-common:wasmJsTest :homebase-photobase:wasmJsTest compileTestKotlinWasmJs
-          :homebase-api:compileCommonMainKotlinMetadata :homebase-notifshared:compileCommonMainKotlinMetadata
-          :homebase-upload:compileCommonMainKotlinMetadata :image-editor-core:compileCommonMainKotlinMetadata
-          :homebase-common:compileCommonMainKotlinMetadata
+        # The runner is sometimes shut down mid-step; the memory and disk lines show what it ran out of.
+        run: |
+          (while true; do
+            echo "[runner] $(free -m | awk '/Mem:/{print "mem used " $3 "M, available " $7 "M"}'), swap used $(free -m | awk '/Swap:/{print $3}')M, disk free $(df -m --output=avail / | tail -1 | tr -d ' ')M, top: $(ps -eo rss=,comm= --sort=-rss | head -4 | awk '{printf "%s %dM; ", $2, $1/1024}')"
+            sleep 20
+          done) &
+          trap "kill $!" EXIT
+          ./gradlew --continue --no-configuration-cache --no-parallel \
+            :homebase-api:wasmJsTest :homebase-common:wasmJsTest :homebase-photobase:wasmJsTest compileTestKotlinWasmJs \
+            :homebase-api:compileCommonMainKotlinMetadata :homebase-notifshared:compileCommonMainKotlinMetadata \
+            :homebase-upload:compileCommonMainKotlinMetadata :image-editor-core:compileCommonMainKotlinMetadata \
+            :homebase-common:compileCommonMainKotlinMetadata
         env:
           JDK_21: ${{ env.JAVA_HOME }}
           CI: true
