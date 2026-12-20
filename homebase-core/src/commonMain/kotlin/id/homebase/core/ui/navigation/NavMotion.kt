@@ -28,7 +28,7 @@ internal expect object PlatformNavMotion {
     fun popExit(scheme: MotionScheme): ExitTransition
 }
 
-internal enum class RouteMotion { Push, Tab, Modal, Fade, Redirect }
+internal enum class RouteMotion { Push, Tab, Modal, Fade, Over, Redirect }
 
 
 // Pages a top-level screen's own sidebar switches between: on a wide window the rail stays beside them.
@@ -44,14 +44,15 @@ internal fun NavDestination.routeMotion(wide: Boolean): RouteMotion = when {
     hasRoute(Route.VaultNoteEditor::class) ||
             hasRoute(Route.Crop::class) ||
             hasRoute(Route.Draw::class) -> RouteMotion.Modal
-    // Splash and login are not a step in the hierarchy; the card editor redraws the card it opens from, a
-    // chat's moments grow out of the chat's thumbnail, and a moment grows out of its Timeline card.
+    // Splash and login are not a step in the hierarchy; the card editor redraws the card it opens from, and a
+    // chat's moments grow out of the chat's thumbnail.
     hasRoute(Route.AppLoading::class) ||
             hasRoute(Route.Login::class) ||
             hasRoute(Route.ProfileCardEditor::class) ||
-            hasRoute(Route.ChatMoments::class) ||
-            hasRoute(Route.MomentDetail::class) ||
-            hasRoute(Route.ChatMomentDetail::class) -> RouteMotion.Fade
+            hasRoute(Route.ChatMoments::class) -> RouteMotion.Fade
+    // A moment grows out of its Timeline card over the Timeline, which stays put: fading it out bares the window.
+    hasRoute(Route.MomentDetail::class) ||
+            hasRoute(Route.ChatMomentDetail::class) -> RouteMotion.Over
     hasRoute(Route.VaultEntryDetail::class) -> RouteMotion.Redirect
     else -> RouteMotion.Push
 }
@@ -76,7 +77,7 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.navEnter(scheme: 
         RouteMotion.Tab -> fadeThroughIn(effective)
         // Effects springs don't overshoot; a spatial one would pull a full-height slide past its edge.
         RouteMotion.Modal -> slideInVertically(effective.slowEffectsSpec()) { it } + fadeIn(effective.defaultEffectsSpec())
-        RouteMotion.Fade -> fadeIn(effective.defaultEffectsSpec())
+        RouteMotion.Fade, RouteMotion.Over -> fadeIn(effective.defaultEffectsSpec())
         RouteMotion.Redirect -> EnterTransition.None
     }
 }
@@ -86,7 +87,7 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.navExit(scheme: M
     return when (targetState.destination.routeMotion(wide)) {
         RouteMotion.Push -> PlatformNavMotion.pushExit(effective)
         RouteMotion.Tab -> fadeThroughOut(effective)
-        RouteMotion.Modal -> ExitTransition.KeepUntilTransitionsFinished
+        RouteMotion.Modal, RouteMotion.Over -> ExitTransition.KeepUntilTransitionsFinished
         RouteMotion.Fade -> fadeOut(effective.fastEffectsSpec())
         RouteMotion.Redirect -> ExitTransition.KeepUntilTransitionsFinished
     }
@@ -97,7 +98,7 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.navPopEnter(schem
     return when (initialState.destination.routeMotion(wide)) {
         RouteMotion.Push -> PlatformNavMotion.pop(effective)
         RouteMotion.Tab -> fadeThroughIn(effective)
-        RouteMotion.Modal -> EnterTransition.None
+        RouteMotion.Modal, RouteMotion.Over -> EnterTransition.None
         RouteMotion.Fade -> fadeIn(effective.defaultEffectsSpec())
         RouteMotion.Redirect -> EnterTransition.None
     }
@@ -110,7 +111,7 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.navPopExit(scheme
         RouteMotion.Tab -> fadeThroughOut(effective)
         RouteMotion.Modal ->
             slideOutVertically(effective.defaultEffectsSpec()) { it } + fadeOut(effective.slowEffectsSpec())
-        RouteMotion.Fade -> fadeOut(effective.fastEffectsSpec())
+        RouteMotion.Fade, RouteMotion.Over -> fadeOut(effective.fastEffectsSpec())
         RouteMotion.Redirect -> ExitTransition.None
     }
 }
