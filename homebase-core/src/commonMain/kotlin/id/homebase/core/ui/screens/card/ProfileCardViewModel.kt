@@ -4,6 +4,7 @@ import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.client.FailureKind
+import id.homebase.api.client.OdinApiException
 import id.homebase.api.client.isRecoverablePermissionFailure
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
@@ -60,7 +61,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -1135,14 +1139,14 @@ class ProfileCardViewModel(
             val after = if (type == ProfileAttributeTypes.LINK) linkThumbFor(write, target.toAcl()) ?: return@launch else null
             val toSave = if (after == null) data else CardLinkLook.withThumb(data, after.thumb)
             val replaced = after != null && after.thumb != before
-            val saved = try {
-                attempt("saving profile content $type") { source.saveProfileAttribute(type, toSave, target, existing) }
-            } catch (e: CancellationException) {
-                if (replaced) after.thumb?.let(::discardLinkThumb)
-                throw e
+            discardUnlessActive(after?.thumb.takeIf { replaced })
+            // A cancel or an unanswered write may still have stored the link, so its new image stays.
+            var refused = false
+            val saved = attempt("saving profile content $type", onFailure = { refused = it.refusedByServer() }) {
+                source.saveProfileAttribute(type, toSave, target, existing)
             }
             if (saved == null) {
-                if (replaced) after.thumb?.let(::discardLinkThumb)
+                if (replaced && refused) after.thumb?.let(::discardLinkThumb)
                 contentSaveFailed()
                 return@launch
             }
@@ -1245,10 +1249,10 @@ class ProfileCardViewModel(
             val bytes = when (val edit = write.thumb) {
                 is LinkThumbEdit.Picked -> edit.read()
                 LinkThumbEdit.FromPage -> write.data.strictString(ProfileAttributeTypes.KEY_LINK_TARGET)?.let { source.pageImage(it) }
-                    ?: run { contentSaveFailed(ProfileCardEvent.LinkPageImageMissing); return null }
+                    ?: run { _events.tryEmit(ProfileCardEvent.LinkPageImageMissing); null }
                 LinkThumbEdit.Removed -> return ThumbChoice(null)
-                null -> return ThumbChoice(if (existing == null || current == null) null else thumbUnder(current, existing.acl, acl))
-            }
+                null -> null
+            } ?: return ThumbChoice(if (existing == null || current == null) null else thumbUnder(current, existing.acl, acl))
             ThumbChoice(withContext(NonCancellable) { photos.uploadLinkThumb(bytes, acl) })
         } catch (e: CancellationException) {
             throw e
@@ -1265,6 +1269,13 @@ class ProfileCardViewModel(
         if (!linkThumbAccessChanged(from, to)) return thumb
         val bytes = photos.bytes(thumb) ?: return null
         return withContext(NonCancellable) { photos.uploadLinkThumb(bytes, to) }
+    }
+
+    // Cancelled before its write was sent, the new image is known to be unused.
+    private suspend fun discardUnlessActive(thumb: CardOwnPhoto?) {
+        if (thumb == null || currentCoroutineContext().isActive) return
+        discardLinkThumb(thumb)
+        currentCoroutineContext().ensureActive()
     }
 
     private fun discardLinkThumb(thumb: CardOwnPhoto) {
@@ -1294,14 +1305,13 @@ class ProfileCardViewModel(
             }
             val replaced = after != null && after.thumb != before
             val written = if (replaced) current.copy(data = CardLinkLook.withThumb(current.data, after.thumb)) else current
-            val restored = try {
-                attempt("restoring the access of ${previous.type}") { source.restoreProfileAttribute(written, restoring) }
-            } catch (e: CancellationException) {
-                if (replaced) after.thumb?.let(::discardLinkThumb)
-                throw e
+            discardUnlessActive(after?.thumb.takeIf { replaced })
+            var refused = false
+            val restored = attempt("restoring the access of ${previous.type}", onFailure = { refused = it.refusedByServer() }) {
+                source.restoreProfileAttribute(written, restoring)
             }
             if (restored == null) failed += previous
-            if (replaced) (if (restored == null) after.thumb else before)?.let(::discardLinkThumb)
+            if (replaced) (if (restored != null) before else after.thumb.takeIf { refused })?.let(::discardLinkThumb)
             restored ?: current
         }
         return Restored(attributes, failed)
@@ -1846,6 +1856,9 @@ class ProfileCardViewModel(
         null
     }
 }
+
+// The server answered no, so the write is known not to have landed.
+private fun Exception.refusedByServer() = this is OdinApiException && status in 400..499
 
 private data class StaleTile(val card: ProfileCard, val key: String, val payload: CardPayload, val hash: String)
 
