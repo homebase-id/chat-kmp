@@ -1,6 +1,7 @@
 package id.homebase.chat.profilecard
 
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.chat.conversationlist.ChatRecipients
 import id.homebase.chat.conversationlist.RecipientGroupModel
 import id.homebase.chat.conversationlist.RecipientModel
@@ -13,11 +14,12 @@ import id.homebase.chat.services.builder.MessageAttachmentBuilder
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.core.contacts.ConnectionService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.combine
 import kotlin.uuid.Uuid
 
-/** Sends the owner's profile card into chats (ADDING_TYPED_MESSAGE_KIND.md, "ProfileCard"). */
 class ProfileCardSender(
     private val chatRecipients: ChatRecipients,
     private val connectionService: ConnectionService,
@@ -34,9 +36,9 @@ class ProfileCardSender(
                 !circles.isLoaded -> null
                 else -> groups.withinCircle(circles.membersOf(circleId), self)
             }
-        }
+        }.flowOn(Dispatchers.Default)
 
-    /** One message per recipient, each with [png] as its picture. */
+    // A bundle each: the outbox consumes a built bundle's files once its message is sent.
     suspend fun send(recipients: List<RecipientModel>, png: ByteArray) {
         val path = fileOperationsProvider.writeBytesToTempFile(bytes = png, prefix = "profile-card", suffix = ".png")
         try {
@@ -47,7 +49,7 @@ class ProfileCardSender(
                     content = MessageContent.ProfileCard(ProfileCardDescriptor()),
                     previousMessageUniqueId = null,
                     payloadBundle = MessageAttachmentBuilder.buildSingle(
-                        attachment = AttachmentInput(filePath = path, contentType = "image/png"),
+                        attachment = AttachmentInput(filePath = path, contentType = contentTypeFromBytes(png)),
                         fileOperationsProvider = fileOperationsProvider,
                         payloadKey = ChatProtocol.PAYLOAD_KEY_MESSAGE_WEB + "0",
                     ),
@@ -60,9 +62,9 @@ class ProfileCardSender(
     }
 }
 
-/** A circle card reaches only that circle: its members' contacts and 1:1 chats, and groups whose every member is one. */
 fun List<RecipientGroupModel>.withinCircle(members: Set<String>, self: String): List<RecipientGroupModel> {
-    fun inCircle(identity: String) = identity.lowercase().let { it in members || it == self.lowercase() }
+    val me = self.lowercase()
+    fun inCircle(identity: String) = identity.lowercase().let { it in members || it == me }
     return mapNotNull { group ->
         val kept = group.recipients.filter { recipient ->
             when (recipient) {

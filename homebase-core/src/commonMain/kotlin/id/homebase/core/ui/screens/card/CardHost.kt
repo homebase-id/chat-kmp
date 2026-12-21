@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.card
 
+import id.homebase.chat.profilecard.profileCardUrl
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -56,7 +57,7 @@ internal fun cardOrigin(odinId: String): String = "https://$odinId"
 
 // No saved design leaves the choice to the page, as the viewer falls back to the site default.
 internal fun cardLinkUrl(odinId: String, design: String?): String =
-    "${cardOrigin(odinId)}/card" + (design?.let { "?design=$it" } ?: "")
+    profileCardUrl(odinId) + (design?.let { "?design=$it" } ?: "")
 
 internal fun cardPageUrl(odinId: String, host: CardPageHost = CardPageHost.APP): String =
     "${cardOrigin(odinId)}/card?host=${host.param}"

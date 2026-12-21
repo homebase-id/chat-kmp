@@ -176,7 +176,6 @@ sealed interface MessageContent {
         override val payloadsAreConversationMedia: Boolean get() = false
     }
 
-    /** The sender's profile card: its picture as a payload, and an action that opens their live card. */
     data class ProfileCard(val descriptor: ProfileCardDescriptor?) : MessageContent {
         override val actions: ActionPolicy = ActionPolicy(
             allowEdit = false,

@@ -16,6 +16,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
@@ -23,21 +24,23 @@ import androidx.compose.ui.unit.dp
 import id.homebase.chat.widget.UnparseableTypedChip
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
+import id.homebase.core.image.uprightAspect
 import id.homebase.resources.MR
 import id.homebase.resources.chat_profile_card_open
 import id.homebase.resources.chat_profile_card_picture
 import id.homebase.resources.chat_profile_card_unparseable
 import org.jetbrains.compose.resources.stringResource
 
-/** A shared profile card: the picture the sender sent, and a button that opens their live card. */
+// The card export's shape, for a picture whose preview carries no size.
+private const val CARD_ASPECT = 0.6f
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ProfileCardBubble(
     descriptor: ProfileCardDescriptor?,
     picture: HomebaseImageData?,
-    aspectRatio: Float,
+    /** Null when the card must not open, as in a preview of the message. */
     authorOdinId: String?,
-    canOpen: Boolean,
     onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     footer: @Composable () -> Unit,
@@ -47,7 +50,8 @@ fun ProfileCardBubble(
         return
     }
     val uriHandler = LocalUriHandler.current
-    val open = authorOdinId?.takeIf { canOpen }?.let { { uriHandler.openUri(profileCardUrl(it)) } }
+    val aspect = remember(picture) { picture?.uprightAspect() ?: CARD_ASPECT }
+    val open = authorOdinId?.let { { uriHandler.openUri(profileCardUrl(it)) } }
     Surface(
         modifier = modifier.width(260.dp),
         shape = MaterialTheme.shapes.large,
@@ -58,7 +62,7 @@ fun ProfileCardBubble(
             if (picture != null) {
                 HomebaseImage(
                     imageData = picture,
-                    modifier = Modifier.fillMaxWidth().aspectRatio(aspectRatio),
+                    modifier = Modifier.fillMaxWidth().aspectRatio(aspect),
                     contentDescription = stringResource(MR.string.chat_profile_card_picture),
                     contentScale = ContentScale.Crop,
                 )

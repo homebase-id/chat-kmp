@@ -138,9 +138,6 @@ import kotlin.uuid.Uuid
  */
 private const val CollapsedBodyMaxLines = 10
 
-// The card export's shape, for a picture whose preview carries no size.
-private const val PROFILE_CARD_ASPECT = 0.6f
-
 /**
  * Per-message "Read more" expanded flag, owned ABOVE the LazyColumn (in
  * `ConversationContent`) and keyed by the message's stable uniqueId. The bubble's own
@@ -346,10 +343,8 @@ fun MessageBubbleRaw(
             ProfileCardBubble(
                 descriptor = content.descriptor,
                 picture = picture,
-                aspectRatio = picture?.previewThumbnail?.let { it.pixelWidth.toFloat() / it.pixelHeight }?.takeIf { it.isFinite() && it > 0f } ?: PROFILE_CARD_ASPECT,
                 // The card is its sender's: an outgoing message carries no originalAuthor.
-                authorOdinId = if (sentByYou) currentOdinId.ifBlank { null } else message.originalAuthor?.domainName,
-                canOpen = !displayOnly,
+                authorOdinId = (if (sentByYou) currentOdinId.ifBlank { null } else message.originalAuthor?.domainName)?.takeIf { !displayOnly },
                 onLongClick = onLongClick,
                 modifier = modifier,
                 footer = {

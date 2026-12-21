@@ -76,7 +76,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.update
@@ -147,7 +147,6 @@ data class ProfileCardUiState(
     val cardOwner: String? = null,
     val isSharePanelOpen: Boolean = false,
     val isSendPickerOpen: Boolean = false,
-    val isSendingInChat: Boolean = false,
 ) {
     val ownPhotoImage: HomebaseImageData? get() = overrides.ownPhoto?.let { ownPhotoImages[it.fileId] }
 
@@ -188,6 +187,8 @@ data class ProfileCardUiState(
     // The editor's ground shows under the live view, so it keeps the painted card's colour until the next design paints.
     val paintedBottomArgb: Int? get() = edges[paintedEdgeKey ?: edgeKey]?.bottomArgb ?: paletteGround
     val canShare: Boolean get() = isCardReady && !isExporting
+    // The picker closes the share panel, so the only export under it is the send.
+    val isSendingInChat: Boolean get() = isSendPickerOpen && isExporting
     val canSaveDesign: Boolean get() = hasUnsavedChanges && !isSavingDesign && !isCardBusy && !isCircleReadOnly && !isUploadingOwnPhoto
 }
 
@@ -415,7 +416,6 @@ class ProfileCardViewModel(
     private val hostFactory: (odinId: String) -> CardHost,
 ) : ViewModel() {
     val canSendInChat: Boolean get() = cardSender != null
-
 
     private val _host = MutableStateFlow<CardHost?>(null)
     val host: StateFlow<CardHost?> = _host.asStateFlow()
@@ -1462,11 +1462,9 @@ class ProfileCardViewModel(
 
     private fun cardFileName() = content?.odinId?.domainName?.let { "$it-card.png" } ?: "card.png"
 
-    /** Who the selected card may be sent to in chat; null while they're read. */
-    fun cardRecipients(): Flow<List<RecipientGroupModel>?> {
-        val sender = cardSender ?: return flowOf(emptyList())
-        val self = content?.odinId?.domainName ?: return flowOf(emptyList())
-        return sender.recipients((_uiState.value.selectedAudience as? CardAudience.Circle)?.id, self)
+    fun cardRecipients(circleId: String?): Flow<List<RecipientGroupModel>?> {
+        val self = content?.odinId?.domainName ?: return emptyFlow()
+        return cardSender?.recipients(circleId, self) ?: emptyFlow()
     }
 
     fun onSendInChatClicked() {
@@ -1481,9 +1479,7 @@ class ProfileCardViewModel(
     // The selected card itself, a circle card included: that is the card its recipients are meant to see.
     fun onSendInChat(recipients: List<RecipientModel>) {
         val sender = cardSender ?: return
-        if (recipients.isEmpty() || _uiState.value.isSendingInChat || !_uiState.value.canShare) return
-        _uiState.update { it.copy(isSendingInChat = true) }
-        exportCard(swapToPublic = false, failed = ProfileCardEvent.CardSendFailed, after = { _uiState.update { it.copy(isSendingInChat = false) } }) { bytes ->
+        exportCard(swapToPublic = false, failed = ProfileCardEvent.CardSendFailed) { bytes ->
             if (attempt("sending the card") { sender.send(recipients, bytes) } == null) {
                 _events.tryEmit(ProfileCardEvent.CardSendFailed)
             } else {
@@ -1493,12 +1489,9 @@ class ProfileCardViewModel(
         }
     }
 
-    private fun exportCard(swapToPublic: Boolean, failed: ProfileCardEvent, after: () -> Unit = {}, deliver: suspend (ByteArray) -> Unit) {
+    private fun exportCard(swapToPublic: Boolean, failed: ProfileCardEvent, deliver: suspend (ByteArray) -> Unit) {
         val host = _host.value
-        if (!_uiState.value.canShare || host == null) {
-            after()
-            return
-        }
+        if (!_uiState.value.canShare || host == null) return
         _uiState.update { it.copy(isExporting = true) }
         viewModelScope.launch {
             val publicPayload = if (swapToPublic) payloadFor(_uiState.value.savedDesign, CardAudience.Public) else null
@@ -1532,7 +1525,6 @@ class ProfileCardViewModel(
                 _uiState.update { it.copy(isExporting = false) }
                 if (publicPayload != null || renderDeferredByExport) lastRendered?.let(host::render)
                 renderDeferredByExport = false
-                after()
             }
         }
     }

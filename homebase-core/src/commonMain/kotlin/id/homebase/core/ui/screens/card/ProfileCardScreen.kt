@@ -637,10 +637,11 @@ internal fun ProfileCardPager(
         }
         if (showQr && link != null) CardQrSheet(link = link, onDismiss = { showQr = false })
         if (uiState.isSendPickerOpen) {
-            val recipients by remember(viewModel, uiState.selectedAudience) { viewModel.cardRecipients() }.collectAsStateWithLifecycle(null)
+            val circle = uiState.selectedAudience as? CardAudience.Circle
+            val recipients by remember(viewModel, circle?.id) { viewModel.cardRecipients(circle?.id) }.collectAsStateWithLifecycle(null)
             CardSendPicker(
                 recipients = recipients,
-                circleLabel = (uiState.selectedAudience as? CardAudience.Circle)?.let { audienceLabel(it) },
+                circleLabel = circle?.let { audienceLabel(it) },
                 sending = uiState.isSendingInChat,
                 onSend = viewModel::onSendInChat,
                 onDismiss = viewModel::onSendPickerClosed,
