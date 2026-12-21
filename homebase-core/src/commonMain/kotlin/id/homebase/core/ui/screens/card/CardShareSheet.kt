@@ -76,11 +76,12 @@ internal fun CardShareSheet(
     val rows = inApp.map { shareDestinationRow(it, enabled = canExport) { onShareInApp(it) } } + listOf(
         ShareSheetRow(Icons.Outlined.ContentCopy, stringResource(MR.string.profile_card_share_copy_link), inTap = true, onClick = onCopyLink),
         ShareSheetRow(Icons.Outlined.QrCode2, stringResource(MR.string.profile_card_share_qr), onClick = onShowQr),
-        if (saveInsteadOfShare) {
-            ShareSheetRow(Icons.Outlined.Download, stringResource(MR.string.profile_card_share_save_picture), enabled = canExport, onClick = onOtherApps)
-        } else {
-            ShareSheetRow(Icons.Outlined.Share, stringResource(MR.string.profile_card_share_other_apps), enabled = canExport, onClick = onOtherApps)
-        },
+        ShareSheetRow(
+            icon = if (saveInsteadOfShare) Icons.Outlined.Download else Icons.Outlined.Share,
+            title = stringResource(if (saveInsteadOfShare) MR.string.profile_card_share_save_picture else MR.string.profile_card_share_other_apps),
+            enabled = canExport,
+            onClick = onOtherApps,
+        ),
     )
     ShareSheet(title = stringResource(MR.string.profile_card_share_title), rows = rows, onDismiss = onDismiss) {
         Text(

@@ -1,11 +1,6 @@
-package id.homebase.core.ui.screens.vault
+package id.homebase.core.share
 
 import id.homebase.api.file.FileOperationsProvider
-import id.homebase.core.share.ShareContentProcessor
-import id.homebase.core.share.ShareDestination
-import id.homebase.core.share.ShareRouter
-import id.homebase.core.share.SharedContentDescriptor
-import id.homebase.core.share.SharedContentType
 import id.homebase.core.util.deleteQuietly
 import id.homebase.core.util.moveOrCopy
 import id.homebase.core.vault.VaultFileSaver
@@ -13,28 +8,31 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
+/** Opens a file the app made in one of its own apps, staged as a share of its own so that app cleans it up as it does any share. */
 @OptIn(ExperimentalUuidApi::class)
-class VaultShareFileSaver(
+class InAppShare(
     private val shareContentProcessor: ShareContentProcessor,
     private val shareRouter: ShareRouter,
     private val fileOperationsProvider: FileOperationsProvider,
 ) : VaultFileSaver {
 
-    override suspend fun openInVault(localPath: String, contentType: String, entryName: String): Boolean {
+    override suspend fun openInVault(localPath: String, contentType: String, entryName: String): Boolean =
+        open(ShareDestination.Vault, localPath, contentType, entryName)
+
+    /** Takes [localPath] away; false when [destination] can't take the file. */
+    suspend fun open(destination: ShareDestination, localPath: String, contentType: String, entryName: String, text: String? = null): Boolean {
         try {
-            // Staged as a share of its own, so Vault cleans it up as it does any share once the add ends.
             val fileName = "${Uuid.random()}/$entryName"
-            val target = shareContentProcessor.resolveFilePath(fileName)
-            fileOperationsProvider.moveOrCopy(localPath, target)
-            shareRouter.openVault(
+            fileOperationsProvider.moveOrCopy(localPath, shareContentProcessor.resolveFilePath(fileName))
+            return shareRouter.openStaged(
                 SharedContentDescriptor(
-                    contentType = SharedContentType.FILE,
+                    contentType = if (contentType.startsWith("image/")) SharedContentType.IMAGE else SharedContentType.FILE,
+                    text = text,
                     fileNames = listOf(fileName),
                     mimeTypes = listOf(contentType),
-                    destination = ShareDestination.Vault,
+                    destination = destination,
                 )
             )
-            return true
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

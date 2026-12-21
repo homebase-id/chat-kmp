@@ -30,7 +30,7 @@ class ShareRouter(
     private val webDropShareFlowState: WebDropShareFlowState,
     private val filesyncShareFlowState: FilesyncShareFlowState,
     private val vaultShareFlowState: VaultShareFlowState,
-    val feedEnabled: StateFlow<Boolean>,
+    private val feedEnabled: StateFlow<Boolean>,
     private val identitySession: IdentitySessionScope,
     private val scope: CoroutineScope,
 ) {
@@ -62,8 +62,18 @@ class ShareRouter(
         openMoment(descriptor)
     }
 
-    /** Opens the moment composer for a share already claimed, or staged in the app. */
-    fun openMoment(descriptor: SharedContentDescriptor) {
+    /** Opens the app a share staged in the app is for; false, with the share cleaned up, when that app can't take it. */
+    fun openStaged(descriptor: SharedContentDescriptor): Boolean {
+        when (descriptor.destination) {
+            ShareDestination.Moments -> openMoment(descriptor)
+            ShareDestination.Vault -> openVault(descriptor)
+            ShareDestination.Feed -> return openPost(descriptor)
+            else -> return false.also { shareContentProcessor.cleanup(descriptor) }
+        }
+        return true
+    }
+
+    private fun openMoment(descriptor: SharedContentDescriptor) {
         val draft = MomentCreateFlowState.Draft(attachments = sharedAttachments(descriptor), description = descriptor.text ?: "", share = descriptor)
         whenSessionOpen<MomentCreateFlowState> {
             it.setDraft(draft)
@@ -71,8 +81,7 @@ class ShareRouter(
         }
     }
 
-    /** Opens the post composer for a share staged in the app; false, with the share cleaned up, when Feed can't post it. */
-    fun openPost(descriptor: SharedContentDescriptor): Boolean {
+    private fun openPost(descriptor: SharedContentDescriptor): Boolean {
         val draft = feedDraft(descriptor) ?: return false.also { shareContentProcessor.cleanup(descriptor) }
         whenSessionOpen<PostComposeShareFlowState> { state ->
             state.setDraft(draft.copy(share = descriptor))
@@ -156,7 +165,7 @@ class ShareRouter(
     }
 
     /** Opens Vault's add flow for a share already claimed, or staged in the app: Vault asks for the section. */
-    fun openVault(descriptor: SharedContentDescriptor) {
+    private fun openVault(descriptor: SharedContentDescriptor) {
         // A share still waiting on Vault joins this one instead of being replaced.
         val share = vaultShareFlowState.consume()?.share?.let { waiting ->
             descriptor.copy(fileNames = waiting.fileNames + descriptor.fileNames, mimeTypes = waiting.mimeTypes + descriptor.mimeTypes)

@@ -10,7 +10,6 @@ import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversati
 import id.homebase.core.session.IdentitySessionScope
 import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
 import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
-import id.homebase.core.ui.screens.vault.VaultShareFileSaver
 import id.homebase.core.ui.screens.vault.VaultShareFlowState
 import id.homebase.api.file.JvmFileOperationsProvider
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
@@ -73,7 +72,7 @@ class ShareRouterTest {
     private val vaultFlow = VaultShareFlowState(processor)
     private val feedEnabled = MutableStateFlow(true)
     private val router = ShareRouter(navigator, processor, webDropFlow, filesyncFlow, vaultFlow, feedEnabled, session, CoroutineScope(Dispatchers.Unconfined))
-    private val vaultSaver = VaultShareFileSaver(processor, router, JvmFileOperationsProvider())
+    private val vaultSaver = InAppShare(processor, router, JvmFileOperationsProvider())
 
     @BeforeTest
     fun setUp() = storage.clearSharedContent()
@@ -614,7 +613,7 @@ class ShareRouterTest {
     fun aShareStagedInTheAppOpensTheMomentComposerWithItsPictureAndText() = runBlocking<Unit> {
         session.open("frodo.dotyou.cloud")
 
-        router.openMoment(stagedCard(ShareDestination.Moments))
+        assertTrue(router.openStaged(stagedCard(ShareDestination.Moments)))
 
         val draft = assertNotNull(session.get<MomentCreateFlowState>().draft.value)
         assertEquals("https://frodo.dotyou.cloud/card", draft.description)
@@ -626,7 +625,7 @@ class ShareRouterTest {
     fun aShareStagedInTheAppOpensThePostComposerWithItsPictureAndText() = runBlocking<Unit> {
         session.open("frodo.dotyou.cloud")
 
-        assertTrue(router.openPost(stagedCard(ShareDestination.Feed)))
+        assertTrue(router.openStaged(stagedCard(ShareDestination.Feed)))
 
         val seeded = postDraft()
         assertEquals("https://frodo.dotyou.cloud/card", seeded?.text)
@@ -640,7 +639,7 @@ class ShareRouterTest {
         feedEnabled.value = false
         val share = stagedCard(ShareDestination.Feed)
 
-        assertFalse(router.openPost(share))
+        assertFalse(router.openStaged(share))
 
         assertNull(postDraft())
         assertFalse(File(processor.resolveFilePath(share.fileNames.single())).exists())

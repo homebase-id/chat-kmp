@@ -198,7 +198,7 @@ import id.homebase.core.ui.screens.contactbook.settings.ContactBookSettingsViewM
 import id.homebase.core.ui.screens.vault.VaultService
 import id.homebase.core.ui.screens.vault.VaultStream
 import id.homebase.core.ui.screens.vault.settings.VaultSettingsViewModel
-import id.homebase.core.ui.screens.vault.VaultShareFileSaver
+import id.homebase.core.share.InAppShare
 import id.homebase.core.ui.screens.vault.VaultUploaderService
 import id.homebase.core.vault.VaultFileSaver
 import id.homebase.core.ui.screens.vault.VaultViewModel
@@ -1278,7 +1278,7 @@ val appModule = module {
     singleOf(::VaultStream)
     singleOf(::VaultService)
     singleOf(::VaultUploaderService)
-    singleOf(::VaultShareFileSaver) bind VaultFileSaver::class
+    singleOf(::InAppShare) bind VaultFileSaver::class
 
     singleOf(::WebDropStream)
     single { FilesyncPreferences(get()) }

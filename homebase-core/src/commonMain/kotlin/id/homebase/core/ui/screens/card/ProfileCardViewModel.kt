@@ -31,12 +31,9 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.util.compareStringUuId
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.util.safeFileName
-import id.homebase.core.share.ShareContentProcessor
+import id.homebase.core.feed.FeedPreferences
+import id.homebase.core.share.InAppShare
 import id.homebase.core.share.ShareDestination
-import id.homebase.core.share.ShareRouter
-import id.homebase.core.share.SharedContentDescriptor
-import id.homebase.core.share.SharedContentType
-import id.homebase.core.util.moveOrCopy
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.HomebaseImageLoader
 import id.homebase.core.ui.screens.contactbook.UserCircleService
@@ -275,8 +272,8 @@ class DefaultProfileCardSource(
     private val connectionService: ConnectionService,
     private val userCircles: UserCircleService,
     private val tileStore: CardTileStore,
-    private val shareContentProcessor: ShareContentProcessor,
-    private val shareRouter: ShareRouter,
+    private val inAppShare: InAppShare,
+    private val feedPreferences: FeedPreferences,
 ) : ProfileCardSource {
     override suspend fun odinId(): OdinId = ownerSessionRepository.user.filterNotNull().first().odinId
 
@@ -307,18 +304,10 @@ class DefaultProfileCardSource(
     override suspend fun writeShareImage(png: ByteArray): String =
         fileOperations.writeBytesToShareOutboundFile(png, ".png")
 
-    override val feedEnabled: Boolean get() = shareRouter.feedEnabled.value
+    override val feedEnabled: Boolean get() = feedPreferences.iconVisible.value
 
-    override suspend fun openInApp(destination: ShareDestination, png: ByteArray, fileName: String, text: String): Boolean {
-        val name = "${Uuid.random()}/${safeFileName(fileName)}"
-        fileOperations.moveOrCopy(writeShareImage(png), shareContentProcessor.resolveFilePath(name))
-        val share = SharedContentDescriptor(SharedContentType.IMAGE, text = text, fileNames = listOf(name), mimeTypes = listOf("image/png"), destination = destination)
-        return when (destination) {
-            ShareDestination.Moments -> true.also { shareRouter.openMoment(share) }
-            ShareDestination.Feed -> shareRouter.openPost(share)
-            else -> false.also { shareContentProcessor.cleanup(share) }
-        }
-    }
+    override suspend fun openInApp(destination: ShareDestination, png: ByteArray, fileName: String, text: String): Boolean =
+        inAppShare.open(destination, writeShareImage(png), "image/png", safeFileName(fileName), text)
 
     override suspend fun storedTiles(owner: String) = tileStore.read(owner)
 
