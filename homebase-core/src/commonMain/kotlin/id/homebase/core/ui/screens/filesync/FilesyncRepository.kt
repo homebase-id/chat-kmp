@@ -155,17 +155,28 @@ class FilesyncRepository(
         queryChunked(nodeIds.distinct().filter { it != FilesyncProtocol.RootNodeId }, status.toList()) { copy(clientUniqueIdAtLeastOne = it) }
 
     /** Whether [folderId] shows in the tree: it and every folder above it are live. */
-    suspend fun inTree(folderId: Uuid): Boolean {
-        val seen = mutableSetOf<Uuid>()
+    suspend fun inTree(folderId: Uuid): Boolean = liveChain(folderId) != null
+
+    /** [folderId] and the folders above it, nearest first, when every one is live, else null; a [known] chain still holding is confirmed in one query. */
+    suspend fun liveChain(folderId: Uuid, known: List<Uuid>? = null): List<Uuid>? {
+        if (known != null && known.firstOrNull() == folderId) {
+            val found = findNodes(known, FilesyncStatus.Live, FilesyncStatus.Removed).nodes
+            val holds = known.withIndex().all { (i, id) ->
+                found[id]?.let { it.isFolder && !it.removed && it.parentId == (known.getOrNull(i + 1) ?: FilesyncProtocol.RootNodeId) } == true
+            }
+            if (holds) return known
+        }
+        val chain = mutableListOf<Uuid>()
         var id = folderId
         while (id != FilesyncProtocol.RootNodeId) {
-            if (!seen.add(id)) return false
+            if (id in chain) return null
             // Not found may only be a write in the last second, which queries leave out; asked again past it, it's gone.
-            val folder = folder(id) ?: run { delay(QUERY_HOLD_BACK); folder(id) } ?: return false
-            if (folder.removed) return false
+            val folder = folder(id) ?: run { delay(QUERY_HOLD_BACK); folder(id) } ?: return null
+            if (folder.removed) return null
+            chain += id
             id = folder.parentId
         }
-        return true
+        return chain
     }
 
     private suspend fun folder(id: Uuid): FilesyncNode? =

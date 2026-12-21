@@ -163,6 +163,23 @@ class FilesyncUploadQueueTest {
     }
 
     @Test
+    fun aFolderDeletedAfterAnUploadIntoItTakesNoMore() = runBlocking {
+        val target = folder()
+        uploadGate = CompletableDeferred()
+        assertEquals(1, queue.add(target.nodeId, listOf(file("first.txt"))).await())
+        withTimeout(5_000) { queue.uploads.first { list -> list.any { it.name != null } } }
+        assertEquals(1, queue.add(target.nodeId, listOf(file("second.txt"))).await())
+        val error = firstError()
+
+        target.removed = true
+        uploadGate!!.complete(Unit)
+
+        assertEquals(FilesyncError.FolderDeleted, withTimeout(5_000) { error.await() })
+        withTimeout(5_000) { queue.uploads.first { list -> list.singleOrNull()?.failed == true } }
+        assertEquals(1, sent.size, "only the file checked before the delete went up")
+    }
+
+    @Test
     fun aFolderJustWrittenThatTheFirstQueryLeavesOutStillTakesTheFile() = runBlocking {
         val target = folder(parent = folder().nodeId)
         hiddenOnce += target.nodeId
