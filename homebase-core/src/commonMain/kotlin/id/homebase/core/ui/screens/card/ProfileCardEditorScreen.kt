@@ -327,8 +327,10 @@ private fun ProfileCardEditor(
     val closeDesign = if (openDesign) leave else backToContent
     val requestBack = {
         when {
+            // A failed save keeps the edit here and says so; left, the edit and the outcome would be lost.
+            uiState.isSavingDesign -> Unit
             mode == EditorMode.Content -> leave()
-            uiState.hasUnsavedChanges && !uiState.isSavingDesign -> confirmDiscard = true
+            uiState.hasUnsavedChanges -> confirmDiscard = true
             else -> closeDesign()
         }
     }
@@ -1202,7 +1204,7 @@ private fun EditorPanel(
                 onColourFix = onColourFix,
                 onButtonColours = onButtonColours,
                 onSelect = onSelect,
-                designsEnabled = !uiState.loadFailed,
+                designsEnabled = !uiState.loadFailed && !uiState.isSavingDesign,
                 onTheme = onTheme,
                 onShuffle = onShuffle,
                 coverAvailable = uiState.coverAvailable,

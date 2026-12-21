@@ -160,6 +160,7 @@ import id.homebase.chat.services.convo.OneOnOneConnectionStatus
 import id.homebase.chat.calling.CallActionButtons
 import id.homebase.chat.calling.LocalCallStarter
 import id.homebase.chat.calling.rememberCallStarter
+import id.homebase.chat.moments.holds
 import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.avatars.ConversationAvatar
@@ -1263,32 +1264,37 @@ fun ConversationContent(
                                             modifier = (if (animationsEnabled) Modifier.animateItem() else Modifier)
                                                 .background(MaterialTheme.colorScheme.primary.copy(alpha = highlightAlpha))
                                         ) {
-                                            MessageItem(
-                                                message = item.message,
-                                                userDefaultReactions = uiState.userDefaultReactions,
-                                                decryptedFiles = uiState.decryptedFiles,
-                                                currentOdinId = uiState.ownerSession?.odinId?.domainName
-                                                    ?: "",
-                                                renderAuthorName = showAuthorName,
-                                                isGroupConversation = conversation.conversation.isGroupConversation,
-                                                clusterPosition = item.clusterPosition,
-                                                animatedVisibilityScope = animatedVisibilityScope,
-                                                sharedTransitionScope = sharedTransitionScope,
-                                                onUiAction = onUiAction,
-                                                downloadingFiles = uiState.downloadingFiles,
-                                                uploadStatus = uiState.uploadProgress[item.message.id],
-                                                replyMessages = replyMessages,
-                                                allDiceDescriptors = allDiceDescriptors,
-                                                searchQuery = uiState.searchQuery,
-                                                isCurrentSearchResult = isFocused,
-                                                chainCap = chainCap,
-                                                ownLiveShareUntilMs = uiState.ownLiveShareUntilMs,
-                                                onCopyText = copyToClipboard,
-                                                savedStickerSourceIds = savedStickerSourceIds,
-                                                myMarks = uiState.moments?.let { it.mine[item.message.id].orEmpty() },
-                                                othersMarks = uiState.moments?.others?.get(item.message.id).orEmpty(),
-                                                momentBusy = item.message.id in uiState.momentsBusy,
-                                            )
+                                            val inMoments = remember(item.message, uiState.moments) {
+                                                uiState.moments?.holds(item.message) == true
+                                            }
+                                            CompositionLocalProvider(LocalMessageInMoments provides inMoments) {
+                                                MessageItem(
+                                                    message = item.message,
+                                                    userDefaultReactions = uiState.userDefaultReactions,
+                                                    decryptedFiles = uiState.decryptedFiles,
+                                                    currentOdinId = uiState.ownerSession?.odinId?.domainName
+                                                        ?: "",
+                                                    renderAuthorName = showAuthorName,
+                                                    isGroupConversation = conversation.conversation.isGroupConversation,
+                                                    clusterPosition = item.clusterPosition,
+                                                    animatedVisibilityScope = animatedVisibilityScope,
+                                                    sharedTransitionScope = sharedTransitionScope,
+                                                    onUiAction = onUiAction,
+                                                    downloadingFiles = uiState.downloadingFiles,
+                                                    uploadStatus = uiState.uploadProgress[item.message.id],
+                                                    replyMessages = replyMessages,
+                                                    allDiceDescriptors = allDiceDescriptors,
+                                                    searchQuery = uiState.searchQuery,
+                                                    isCurrentSearchResult = isFocused,
+                                                    chainCap = chainCap,
+                                                    ownLiveShareUntilMs = uiState.ownLiveShareUntilMs,
+                                                    onCopyText = copyToClipboard,
+                                                    savedStickerSourceIds = savedStickerSourceIds,
+                                                    myMarks = uiState.moments?.let { it.mine[item.message.id].orEmpty() },
+                                                    othersMarks = uiState.moments?.others?.get(item.message.id).orEmpty(),
+                                                    momentBusy = item.message.id in uiState.momentsBusy,
+                                                )
+                                            }
                                         }
                                     }
 

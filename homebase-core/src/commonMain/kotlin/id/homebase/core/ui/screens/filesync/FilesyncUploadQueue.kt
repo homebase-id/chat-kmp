@@ -5,6 +5,7 @@ package id.homebase.core.ui.screens.filesync
 import co.touchlab.kermit.Logger
 import id.homebase.api.HomebaseProtocol
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.drives.files.TransferStatus
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.isStorageFull
@@ -79,6 +80,8 @@ class FilesyncUploadQueue(
 
     // A batch lists each target folder once; names given out are added so later files in the batch avoid them.
     private val namingLock = Mutex()
+    // A resend comes from FilesyncPeerSends' own collector, which can run after this one's sign-out reset.
+    private val resetLock = Mutex()
     private val batchTakenKeys = mutableMapOf<Uuid, MutableSet<String>>()
 
     init {
@@ -149,7 +152,7 @@ class FilesyncUploadQueue(
     }
 
     /** Drops every upload at sign-out: they belong to the identity that picked them. */
-    private suspend fun reset() {
+    private suspend fun reset() = resetLock.withLock {
         work.coroutineContext.job.cancelAndJoin()
         work = newWork()
         _uploads.value.forEach { if (it.file.ownedCopy) repository.discard(it.file.path) }
@@ -209,19 +212,36 @@ class FilesyncUploadQueue(
         val sent = memberWrites.send(target, upload.file.path, name, upload.file.modifiedMs) { fraction ->
             updateUpload(upload.id) { it.copy(progress = fraction) }
         }
-        // A file its owner's device hasn't taken in yet refuses a kept key: the edit goes again sealed, from the same copy.
-        val reseal = (target as? FilesyncPeerTarget.Replace)?.takeIf { !it.sealed }?.copy(sealed = true)
-        if (reseal == null) {
+        // Sent again from the same copy: an edit its owner's device hasn't taken in yet refuses a kept key, so it goes
+        // sealed; a seal to the owner's old drive key goes once more, sealed to the current one.
+        val resealed = (target as? FilesyncPeerTarget.Replace)?.takeIf { !it.sealed }?.copy(sealed = true)
+        val resendOn = when {
+            resealed != null -> TransferStatus.RecipientIdentityReturnedInvalidKeyHeader
+            !upload.sealedAgain -> TransferStatus.RecipientIdentityReturnedSealedToUnknownKey
+            else -> null
+        }
+        if (resendOn == null) {
             finish(upload)
             peerSends.track(sent)
-        } else {
-            remove(upload.id)
-            peerSends.track(
-                sent,
-                onKeyHeaderRefused = { enqueue(upload.copy(name = name, progress = null), reseal) },
-                onSettled = { discardCopy(upload) },
-            )
+            return
         }
+        remove(upload.id)
+        val again = upload.copy(name = name, progress = null)
+        val session = work
+        peerSends.track(
+            sent,
+            resendOn = resendOn,
+            resend = {
+                resetLock.withLock {
+                    when {
+                        work !== session -> discardCopy(upload)
+                        resealed != null -> enqueue(again, resealed)
+                        else -> enqueue(again.copy(sealedAgain = true), target)
+                    }
+                }
+            },
+            onSettled = { discardCopy(upload) },
+        )
     }
 
     private fun enqueue(upload: FilesyncUpload, peer: FilesyncPeerTarget?) {

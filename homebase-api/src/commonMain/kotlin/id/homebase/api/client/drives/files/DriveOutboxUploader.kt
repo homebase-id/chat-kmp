@@ -402,17 +402,7 @@ class DriveOutboxUploader(
             driveId = original.driveId,
             uniqueId = uniqueId,
             keyHeader = original.keyHeader,
-            instructions = FileUpdateInstructionSet(
-                transferIv = ByteArrayUtil.getRndByteArray(16),
-                locale = UpdateLocale.Local,
-                recipients = original.transitOptions?.recipients ?: emptyList(),
-                manifest = UpdateManifest.build(
-                    payloads = original.payloads,
-                    toDeletePayloads = null,
-                    thumbnails = original.thumbnails,
-                    generatePayloadIv = false
-                )
-            ),
+            instructions = sameKeyUpdateInstructions(original),
             metadata = original.metadata.copy(versionTag = versionTag),
             payloads = original.payloads,
             thumbnails = original.thumbnails,
@@ -783,6 +773,23 @@ class KeyHeaderTransformRefused(cause: Throwable) : Exception("key header transf
  * RetryAsUpdateRekeyTest.
  */
 @OptIn(ExperimentalEncodingApi::class)
+/**
+ * How a create that met its own file on the server is sent as an update under the same key and IV: its recipients'
+ * sealed key headers still fit, being under that IV.
+ */
+internal fun sameKeyUpdateInstructions(original: UploadFileRequest) = FileUpdateInstructionSet(
+    transferIv = ByteArrayUtil.getRndByteArray(16),
+    locale = UpdateLocale.Local,
+    recipients = original.transitOptions?.recipients ?: emptyList(),
+    manifest = UpdateManifest.build(
+        payloads = original.payloads,
+        toDeletePayloads = null,
+        thumbnails = original.thumbnails,
+        generatePayloadIv = false
+    ),
+    recipientKeyHeaders = original.transitOptions?.recipientKeyHeaders,
+)
+
 internal suspend fun rekeyedUpdateForExistingServerFile(
     original: UploadFileRequest,
     serverKeyHeader: KeyHeader,

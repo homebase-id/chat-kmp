@@ -26,11 +26,13 @@ class FilesyncPeerSendsTest {
     private var versions: Map<Uuid, Uuid?> = emptyMap()
     private var stillPending: (FilesyncPeerSend) -> Boolean = { false }
     private val asked = mutableListOf<String>()
+    private val forgotten = mutableListOf<OdinId>()
     private val time = TestTimeSource()
     private val sends = FilesyncPeerSends(
         EventBus(replay = 0),
         versionsOn = { _, _ -> asked += "drive"; versions },
         stillPending = { asked += "outbox"; stillPending(it) },
+        forgetDriveKey = { forgotten += it },
         timeSource = time,
     )
 
@@ -114,7 +116,7 @@ class FilesyncPeerSendsTest {
         var resealed = 0
         var settled = 0
         val send = replaced()
-        sends.track(send, onKeyHeaderRefused = { resealed++ }, onSettled = { settled++ })
+        sends.track(send, resendOn = TransferStatus.RecipientIdentityReturnedInvalidKeyHeader, resend = { resealed++ }, onSettled = { settled++ })
 
         sends.heard(result(send, TransferStatus.RecipientIdentityReturnedInvalidKeyHeader))
 
@@ -132,6 +134,34 @@ class FilesyncPeerSendsTest {
         sends.heard(result(send, TransferStatus.RecipientIdentityReturnedVersionTagMismatch))
 
         assertEquals(listOf<FilesyncPeerOutcome>(FilesyncPeerOutcome.Refused(send, TransferStatus.RecipientIdentityReturnedVersionTagMismatch)), outcomes)
+    }
+
+    @Test
+    fun aSealToAnOutOfDateKeyIsSentAgainWithTheKeyFetchedAgain() = runTest {
+        val outcomes = collected()
+        var sentAgain = 0
+        var settled = 0
+        val send = added()
+        sends.track(send, resendOn = TransferStatus.RecipientIdentityReturnedSealedToUnknownKey, resend = { sentAgain++ }, onSettled = { settled++ })
+
+        sends.heard(result(send, TransferStatus.RecipientIdentityReturnedSealedToUnknownKey))
+
+        assertEquals(listOf(frodo), forgotten)
+        assertEquals(1, sentAgain)
+        assertEquals(0, settled, "the second send uses the same copy")
+        assertTrue(outcomes.isEmpty())
+    }
+
+    @Test
+    fun aSealToAnOutOfDateKeyNotSentAgainIsRefused() = runTest {
+        val outcomes = collected()
+        val send = added()
+        sends.track(send)
+
+        sends.heard(result(send, TransferStatus.RecipientIdentityReturnedSealedToUnknownKey))
+
+        assertEquals(listOf(frodo), forgotten)
+        assertEquals(listOf<FilesyncPeerOutcome>(FilesyncPeerOutcome.Refused(send, TransferStatus.RecipientIdentityReturnedSealedToUnknownKey)), outcomes)
     }
 
     @Test

@@ -96,7 +96,6 @@ suspend fun ChatMessageSenderService.shareOrMarkMoment(
     shareId: Uuid,
     sendShare: ShareSender,
     onNothingToShare: () -> Unit = {},
-    onSending: suspend (messageId: Uuid) -> Unit = {},
     sentAt: UnixTimeUtc = UnixTimeUtc.now(),
 ): MomentShareOutcome {
     require(picks.size == attachments.size) { "one pick per attachment" }
@@ -106,7 +105,6 @@ suspend fun ChatMessageSenderService.shareOrMarkMoment(
     var shareError: Throwable? = null
     if (plan.share.isNotEmpty()) {
         shareError = attempt("share") {
-            onSending(shareId)
             sendShare {
                 shareMoment(
                     messageId = shareId,

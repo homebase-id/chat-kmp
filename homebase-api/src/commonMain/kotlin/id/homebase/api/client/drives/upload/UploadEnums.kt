@@ -1,7 +1,12 @@
 package id.homebase.api.client.drives.upload
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 
 /**
  * What contents should be sent during transit.
@@ -65,40 +70,26 @@ enum class PriorityOptions(val value: Int) {
 /**
  * Transfer upload status for tracking recipient delivery.
  */
-@Serializable
+@Serializable(with = TransferUploadStatusSerializer::class)
 enum class TransferUploadStatus(val value: String) {
-    @SerialName("enqueued")
     Enqueued("enqueued"),
-    
-    @SerialName("enqueuedFailed")
     EnqueuedFailed("enqueuedFailed"),
-    
-    @SerialName("deliveredtoinbox")
     DeliveredToInbox("deliveredtoinbox"),
-    
-    @SerialName("deliveredtotargetdrive")
     DeliveredToTargetDrive("deliveredtotargetdrive"),
-    
-    @SerialName("pendingretry")
     PendingRetry("pendingretry"),
-    
-    @SerialName("totalrejectionclientshouldretry")
     TotalRejectionClientShouldRetry("totalrejectionclientshouldretry"),
-    
-    @SerialName("filedoesnotallowdistribution")
     FileDoesNotAllowDistribution("filedoesnotallowdistribution"),
-    
-    @SerialName("recipientreturnedaccessdenied")
     RecipientReturnedAccessDenied("recipientreturnedaccessdenied"),
-    
-    @SerialName("recipientdoesnothavepermissiontofileacl")
-    RecipientDoesNotHavePermissionToFileAcl("recipientdoesnothavepermissiontofileacl");
+    RecipientDoesNotHavePermissionToFileAcl("recipientdoesnothavepermissiontofileacl"),
+}
 
-    companion object {
-        fun fromString(value: String): TransferUploadStatus {
-            return entries.firstOrNull { 
-                it.value.equals(value, ignoreCase = true) 
-            } ?: Enqueued
-        }
-    }
+/** A name this app doesn't know reads as [TransferUploadStatus.Enqueued]: the upload itself was taken, and its transfer history tells how the send went. */
+internal object TransferUploadStatusSerializer : KSerializer<TransferUploadStatus> {
+    override val descriptor = PrimitiveSerialDescriptor("id.homebase.api.client.drives.upload.TransferUploadStatus", PrimitiveKind.STRING)
+
+    private val byValue = TransferUploadStatus.entries.associateBy { it.value.lowercase() }
+
+    override fun deserialize(decoder: Decoder): TransferUploadStatus = byValue[decoder.decodeString().lowercase()] ?: TransferUploadStatus.Enqueued
+
+    override fun serialize(encoder: Encoder, value: TransferUploadStatus) = encoder.encodeString(value.value)
 }
