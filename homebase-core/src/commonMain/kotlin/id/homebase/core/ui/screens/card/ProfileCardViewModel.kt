@@ -1143,8 +1143,12 @@ class ProfileCardViewModel(
     /** Reloads so the new circle's card exists, then lands on it and saves it with only the photo and name showing. */
     fun onCircleCreated(id: String) {
         viewModelScope.launch {
-            load(force = true)
-            loadJob?.join()
+            // A read a public save landed during is dropped, which would leave the new circle unlisted.
+            do {
+                val saves = publicSaves
+                load(force = true)
+                loadJob?.join()
+            } while (saves != publicSaves)
             val listed = _uiState.value.cards.firstOrNull { it.audience.isSameAs(CardAudience.Circle(id, "")) }
                 ?: return@launch
             // Unsaved, it borrows the public card; a card created here starts from the plain default instead.
@@ -1240,7 +1244,8 @@ class ProfileCardViewModel(
         val edit = editGeneration
         _uiState.update { it.copy(isSavingDesign = true) }
         viewModelScope.launch {
-            val saved = attempt("saving the public card $design") {
+            var refused = false
+            val saved = attempt("saving the public card $design", onFailure = { refused = it.isRecoverablePermissionFailure() }) {
                 val card = source.savePublicCard(design, overrides, storedCards())
                 // Null is a server without the card type, where the local design is the only copy.
                 if (card == null) {
@@ -1255,7 +1260,7 @@ class ProfileCardViewModel(
                 // The edit was left while this ran, which kept its uploads for the save.
                 if (edit != editGeneration) dropEditPhotos(kept = null)
                 _uiState.update { it.copy(isSavingDesign = false) }
-                _events.tryEmit(ProfileCardEvent.DesignSaveFailed)
+                _events.tryEmit(if (refused) ProfileCardEvent.NeedsPermission else ProfileCardEvent.DesignSaveFailed)
                 return@launch
             }
             dropEditPhotos(kept = state.overrides.ownPhoto)

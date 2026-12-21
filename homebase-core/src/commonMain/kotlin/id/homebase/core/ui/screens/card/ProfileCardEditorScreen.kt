@@ -321,10 +321,8 @@ private fun ProfileCardEditor(
     val closeDesign = if (openDesign) leave else backToContent
     val requestBack = {
         when {
-            // Leaving would drop the edit a failed save keeps.
-            uiState.isSavingDesign -> Unit
             mode == EditorMode.Content -> leave()
-            uiState.hasUnsavedChanges -> confirmDiscard = true
+            uiState.hasUnsavedChanges && !uiState.isSavingDesign -> confirmDiscard = true
             else -> closeDesign()
         }
     }
@@ -340,7 +338,8 @@ private fun ProfileCardEditor(
         viewModel.events.collect { event ->
             when (event) {
                 is ProfileCardEvent.OpenLink -> uriHandler.openUrl(event.url)
-                ProfileCardEvent.DesignSaved -> onBack()
+                // Back during the save may have stepped out to the content list, which a late save must not close.
+                ProfileCardEvent.DesignSaved -> if (mode == EditorMode.Design) onBack()
                 ProfileCardEvent.DesignSaveFailed -> launch { snackbarHostState.showSnackbar(errSave) }
                 ProfileCardEvent.CardFailed -> launch { snackbarHostState.showSnackbar(errCard) }
                 ProfileCardEvent.CircleCardsUnsupported -> launch { snackbarHostState.showSnackbar(errCircleUnsupported) }

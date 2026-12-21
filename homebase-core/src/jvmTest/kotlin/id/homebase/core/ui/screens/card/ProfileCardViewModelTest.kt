@@ -3018,7 +3018,7 @@ class ProfileCardViewModelTest {
         grant.reachable = true
         vm.onSaveDesign()
 
-        assertEquals(ProfileCardEvent.DesignSaveFailed, events.receive())
+        assertEquals(ProfileCardEvent.NeedsPermission, events.receive())
         assertEquals(CardDesign.COLLAGE, vm.uiState.value.design)
         assertIs<ExtendPermissionUiState.ShowDialog>(permission.uiState.awaitReal { it is ExtendPermissionUiState.ShowDialog })
 
