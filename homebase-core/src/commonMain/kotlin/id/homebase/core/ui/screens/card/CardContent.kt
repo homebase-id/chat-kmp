@@ -4,6 +4,7 @@ package id.homebase.core.ui.screens.card
 
 import id.homebase.api.client.profile.ProfileAttribute
 import id.homebase.api.client.profile.ProfileAttributeTypes
+import id.homebase.api.util.compareStringUuId
 import id.homebase.core.ui.screens.contactbook.components.formatPhoneForDisplay
 import id.homebase.core.ui.screens.contactbook.components.normalizedPhone
 import id.homebase.core.ui.screens.profile.LoadedProfileAttributes
@@ -14,6 +15,7 @@ import id.homebase.core.ui.screens.profile.isOnCard
 import id.homebase.core.ui.screens.profile.profileNameValue
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import kotlinx.serialization.json.JsonObject
 import id.homebase.core.ui.screens.profile.PROFILE_TYPE_FIELDS
 import id.homebase.core.ui.screens.profile.SOCIAL_ATTRIBUTE_TYPES
 import id.homebase.core.ui.screens.profile.formatBirthday
@@ -31,7 +33,9 @@ internal data class CardContentItem(
     val data: Map<String, String> = emptyMap(),
     // Older records of the same type with other data; the editor shows them so the user can remove them.
     val conflicts: List<ProfileAttribute> = emptyList(),
+    val thumbId: String? = null,
 ) {
+    val hasThumb: Boolean get() = thumbId != null
     val renderable: Boolean get() = type in CARD_RENDERED_TYPES
     val orderable: Boolean get() = isOrderableType(type)
     val onCard: Boolean get() = shown && renderable && !hidden
@@ -86,10 +90,15 @@ internal fun CardFields?.withOrder(ids: List<String>, known: Set<String>): CardF
 // A new circle's card starts with only the photo and name on the front; the rest starts on the back.
 internal fun CardFields?.startingBlank(items: List<CardContentItem>): CardFields? {
     val off = items.filter { it.onCard && it.type != ProfileAttributeTypes.NAME }.map { it.id.toString() }
-    return (this ?: CardFields()).copy(hidden = (hiddenIds() + off).toList().takeIf { it.isNotEmpty() }).orNull()
+    return (this ?: CardFields()).copy(hidden = (hiddenIds() + off).toList().takeIf { it.isNotEmpty() }, extra = JsonObject(emptyMap()), featured = null).orNull()
 }
 
-private fun CardFields.orNull(): CardFields? = takeUnless { order == null && hidden == null && hiddenSections == null }
+internal fun CardFields?.withFeatured(id: String, featured: Boolean): CardFields? {
+    val next = if (featured) id else this?.featured?.takeUnless { compareStringUuId(it, id) }
+    return (this ?: CardFields()).copy(featured = next).orNull()
+}
+
+private fun CardFields.orNull(): CardFields? = takeUnless { order == null && hidden == null && hiddenSections == null && featured == null && extra.isEmpty() }
 
 internal fun isOrderableType(type: String): Boolean = type == ProfileAttributeTypes.LINK || type in CARD_SOCIAL_TYPES
 
@@ -173,6 +182,7 @@ internal fun cardContentItems(
         val audience = attribute.audience(circles)
         return CardContentItem(
             data = dataOf(attribute),
+            thumbId = CardLinkLook.thumbOf(attribute.data)?.fileId,
             conflicts = if (attribute.type in REPEATABLE_TYPES) emptyList() else loaded.conflicts[attribute.type].orEmpty(),
             id = attribute.id,
             type = attribute.type,
@@ -195,7 +205,12 @@ internal fun cardContentItems(
         ).inCardOrder(fields) { it.id.toString() }
 }
 
-private val LINK_KEYS = listOf(ProfileAttributeTypes.KEY_LINK_TEXT, ProfileAttributeTypes.KEY_LINK_TARGET)
+private val LINK_KEYS = listOf(
+    ProfileAttributeTypes.KEY_LINK_TEXT,
+    ProfileAttributeTypes.KEY_LINK_TARGET,
+    ProfileAttributeTypes.KEY_LINK_STYLE,
+    ProfileAttributeTypes.KEY_LINK_ICON,
+)
 
 private fun dataOf(attribute: ProfileAttribute): Map<String, String> =
     (PROFILE_TYPE_FIELDS[attribute.type]?.map { it.second } ?: LINK_KEYS).associateWith { attribute.string(it).orEmpty() }

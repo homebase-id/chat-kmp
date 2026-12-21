@@ -625,6 +625,18 @@ class DriveUploadProvider(
     }
 
 
+    suspend fun sendFile(driveId: Uuid, fileId: Uuid, request: SendFileRequest, fileSystemType: FileSystemType? = null): SendFileResult {
+        val creds = requireCreds()
+        val response = encryptedPostJson(
+            url = apiUrl(creds.domain, "/drives/$driveId/files/$fileId/send" + fileSystemType.xfstQuery),
+            token = creds.accessToken,
+            jsonBody = OdinSystemSerializer.serialize(request),
+            secret = creds.secret,
+        )
+        throwForFailure(response)
+        return deserialize(response.body)
+    }
+
     /** UPLOADS.md section 3.9. Throws what a retry may get past: the network, the server's own failure, a full drive. */
     suspend fun copyFile(request: CopyFileRequest): CopyFileOutcome {
         val creds = requireCreds()
