@@ -18,7 +18,7 @@ class CardShareSheetTest {
     private var otherApps = 0
     private var chats = 0
 
-    private fun ComposeUiTest.sheet(circleLabel: String? = null, offerFeed: Boolean = true, saveInsteadOfShare: Boolean = false, inChat: Boolean = true) {
+    private fun ComposeUiTest.sheet(circleLabel: String? = null, inApp: List<ShareDestination> = listOf(ShareDestination.Moments, ShareDestination.Feed), saveInsteadOfShare: Boolean = false, inChat: Boolean = true) {
         setContent {
             HomebaseTheme {
                 CardShareSheet(

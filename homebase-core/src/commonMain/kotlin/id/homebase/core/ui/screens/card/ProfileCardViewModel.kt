@@ -1447,17 +1447,24 @@ class ProfileCardViewModel(
     }
 
     // A picture shared outside the chat is of the public card, so a selected circle card is swapped out for it.
-    fun onShareClicked() = exportCard(swapToPublic = _uiState.value.isCircleSelected, failed = ProfileCardEvent.ShareFailed) { bytes ->
-        val path = attempt("writing the card image") { source.writeShareImage(bytes) }
-        _events.tryEmit(if (path == null) ProfileCardEvent.ShareFailed else ProfileCardEvent.ShareImage(path, cardFileName()))
+    fun onShareClicked() {
+        exportCard(swapToPublic = _uiState.value.isCircleSelected, failed = ProfileCardEvent.ShareFailed) { bytes ->
+            val path = attempt("writing the card image") { source.writeShareImage(bytes) }
+            _events.tryEmit(if (path == null) ProfileCardEvent.ShareFailed else ProfileCardEvent.ShareImage(path, cardFileName()))
+        }
     }
 
     val inAppDestinations: List<ShareDestination> get() = source.inAppDestinations
 
-    fun onShareInApp(destination: ShareDestination) = exportCard(swapToPublic = _uiState.value.isCircleSelected, failed = ProfileCardEvent.ShareFailed) { bytes ->
-        val link = _uiState.value.cardLink.orEmpty()
-        val opened = attempt("opening $destination with the card") { source.openInApp(destination, bytes, cardFileName(), link) }
-        if (opened != true) _events.tryEmit(ProfileCardEvent.ShareFailed)
+    private var inAppShareJob: Job? = null
+
+    // Cancelled if the card is left first: the composer must not open over another screen.
+    fun onShareInApp(destination: ShareDestination) {
+        inAppShareJob = exportCard(swapToPublic = _uiState.value.isCircleSelected, failed = ProfileCardEvent.ShareFailed) { bytes ->
+            val link = _uiState.value.cardLink.orEmpty()
+            val opened = attempt("opening $destination with the card") { source.openInApp(destination, bytes, cardFileName(), link) }
+            if (opened != true) _events.tryEmit(ProfileCardEvent.ShareFailed)
+        }
     }
 
     private fun cardFileName() = content?.odinId?.domainName?.let { "$it-card.png" } ?: "card.png"
@@ -1494,11 +1501,11 @@ class ProfileCardViewModel(
         }
     }
 
-    private fun exportCard(swapToPublic: Boolean, failed: ProfileCardEvent, deliver: suspend (ByteArray) -> Unit) {
+    private fun exportCard(swapToPublic: Boolean, failed: ProfileCardEvent, deliver: suspend (ByteArray) -> Unit): Job? {
         val host = _host.value
-        if (!_uiState.value.canShare || host == null) return
+        if (!_uiState.value.canShare || host == null) return null
         _uiState.update { it.copy(isExporting = true) }
-        viewModelScope.launch {
+        return viewModelScope.launch {
             val publicPayload = if (swapToPublic) payloadFor(_uiState.value.savedDesign, CardAudience.Public) else null
             try {
                 val result = withTimeoutOrNull(EXPORT_TIMEOUT) {

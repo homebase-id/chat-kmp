@@ -72,11 +72,7 @@ internal fun CardShareSheet(
     onSendInChat: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
-    val inApp = when {
-        circleLabel != null -> emptyList()
-        offerFeed -> listOf(ShareDestination.Moments, ShareDestination.Feed)
-        else -> listOf(ShareDestination.Moments)
-    }
+    val inApp = if (circleLabel == null) inAppDestinations else emptyList()
     val chats = listOfNotNull(
         onSendInChat?.let {
             ShareSheetRow(
