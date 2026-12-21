@@ -4,6 +4,8 @@ import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.client.FailureKind
+import id.homebase.api.client.ForbiddenException
+import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.api.client.serverReason
 import kotlinx.coroutines.flow.firstOrNull
 import id.homebase.imageeditor.ui.CropResultBus
@@ -208,6 +210,7 @@ sealed interface ProfileCardEvent {
     data object DesignSaveFailed : ProfileCardEvent
     data object CircleCardsUnsupported : ProfileCardEvent
     data object ContentSaveFailed : ProfileCardEvent
+    data object NeedsPermission : ProfileCardEvent
     data object CircleDeleteFailed : ProfileCardEvent
     data object ImportUndoExpired : ProfileCardEvent
     data class AudienceChanged(val itemLabel: String, val nowPublic: Boolean) : ProfileCardEvent
@@ -371,6 +374,7 @@ class ProfileCardViewModel(
     private val source: ProfileCardSource,
     private val photos: CardPhotoStore? = null,
     private val cropResultBus: CropResultBus? = null,
+    val permission: ExtendPermissionViewModel? = null,
     private val hostFactory: (odinId: String) -> CardHost,
 ) : ViewModel() {
 
@@ -439,6 +443,7 @@ class ProfileCardViewModel(
     private var editGeneration = 0
 
     init {
+        permission?.let(::addCloseable)
         load()
         storedTilesJob = viewModelScope.launch {
             val stored = attempt("reading the stored tiles") { source.storedTiles(source.odinId().domainName) }.orEmpty()
@@ -904,7 +909,7 @@ class ProfileCardViewModel(
     private fun editFields(edit: (CardFields?) -> CardFields?) {
         val state = _uiState.value
         val card = state.selectedCard ?: return
-        if (state.isCircleReadOnly || state.isCardBusy) return
+        if (state.isCircleReadOnly || state.isCardBusy || refusedForPermission()) return
         val fields = edit(card.overrides.fields)
         if (fields == card.overrides.fields) return
         val audience = card.audience
@@ -1181,9 +1186,22 @@ class ProfileCardViewModel(
         render()
     }
 
+    // Checked before writing: a grant older than Contacts' permission list refuses every profile write.
+    fun onEditorOpened() {
+        if (permission?.permissionsGranted?.value == false) permission.recheckPermissions()
+    }
+
+    private fun refusedForPermission(): Boolean {
+        val permission = permission ?: return false
+        if (!permission.permissionsChecked.value || permission.permissionsGranted.value) return false
+        permission.recheckPermissions()
+        _events.tryEmit(ProfileCardEvent.NeedsPermission)
+        return true
+    }
+
     fun onSaveDesign() {
         val state = _uiState.value
-        if (!state.canSaveDesign) return
+        if (!state.canSaveDesign || refusedForPermission()) return
         if (state.isCircleSelected) return saveCircleCard(state)
         val design = state.design
         val overrides = state.overrides.takeIf { state.previewOverrides != null }
@@ -1642,6 +1660,7 @@ class ProfileCardViewModel(
         throw e
     } catch (e: Exception) {
         Logger.w(tag = TAG, throwable = e) { "$what failed" }
+        if (e is ForbiddenException) permission?.recheckPermissions()
         null
     }
 }

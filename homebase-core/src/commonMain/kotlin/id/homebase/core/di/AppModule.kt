@@ -1907,7 +1907,7 @@ val appModule = module {
         val cards = get<ProfileCardSource>()
         ProfileAvatarEditViewModel(OwnerSessionAvatar(get()), get(), get(), get(), storageQuota = get()) { cards.circles() }
     }
-    viewModel { ProfileCardViewModel(get(), get(), get(), ::createCardHost) }
+    viewModel { ProfileCardViewModel(get(), get(), get(), ownPermissionCheck(CONTACTS_APP, getContactsAppPermissionExtensionConfig(), recheckOnAuthorizationFailure = false), ::createCardHost) }
     viewModelOf(::NotificationSettingsViewModel)
     viewModelOf(::DeveloperMenuViewModel)
     viewModelOf(::EnrollmentCandidatesViewModel)

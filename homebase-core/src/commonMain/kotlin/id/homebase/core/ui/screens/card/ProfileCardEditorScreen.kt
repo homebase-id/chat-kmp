@@ -157,6 +157,7 @@ import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
 import id.homebase.core.util.getUriHandler
 import id.homebase.resources.MR
+import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.resources.menu_back
 import id.homebase.resources.close
 import id.homebase.resources.profile_card_design_action
@@ -165,6 +166,7 @@ import id.homebase.resources.profile_card_preview_desktop
 import id.homebase.resources.profile_card_preview_mobile
 import id.homebase.resources.profile_card_audience_editing
 import id.homebase.resources.profile_card_design_save_failed
+import id.homebase.resources.profile_card_save_needs_permission
 import id.homebase.resources.profile_card_discard_confirm
 import id.homebase.resources.profile_card_discard_keep
 import id.homebase.resources.profile_card_discard_message
@@ -283,11 +285,13 @@ private fun ProfileCardEditor(
     val errSave = stringResource(MR.string.profile_card_design_save_failed)
     val errCircleUnsupported = stringResource(MR.string.profile_card_circle_unsupported)
     val errContent = stringResource(MR.string.profile_card_content_save_failed)
+    val errNeedsPermission = stringResource(MR.string.profile_card_save_needs_permission)
 
     val newCircle = rememberNewCircleAction { id -> viewModel.onCircleCreated(id) }
     LaunchedEffect(viewModel) {
         if (cardsEnabled) viewModel.startHost()
         viewModel.onContentEditorShown()
+        viewModel.onEditorOpened()
     }
     DisposableEffect(viewModel) {
         onDispose {
@@ -327,6 +331,7 @@ private fun ProfileCardEditor(
     if (confirmDiscard) {
         DiscardDialog(onKeep = { confirmDiscard = false }, onDiscard = { confirmDiscard = false; closeDesign() })
     }
+    viewModel.permission?.let { ExtendPermissionDialog(viewModel = it) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onEditorResumed() }
 
@@ -339,6 +344,7 @@ private fun ProfileCardEditor(
                 ProfileCardEvent.CardFailed -> launch { snackbarHostState.showSnackbar(errCard) }
                 ProfileCardEvent.CircleCardsUnsupported -> launch { snackbarHostState.showSnackbar(errCircleUnsupported) }
                 ProfileCardEvent.ContentSaveFailed -> launch { snackbarHostState.showSnackbar(errContent) }
+                ProfileCardEvent.NeedsPermission -> launch { snackbarHostState.showSnackbar(errNeedsPermission) }
                 ProfileCardEvent.ImportUndoExpired -> snackbarHostState.currentSnackbarData?.dismiss()
                 is ProfileCardEvent.AudienceChanged -> launch {
                     val result = snackbarHostState.showSnackbar(

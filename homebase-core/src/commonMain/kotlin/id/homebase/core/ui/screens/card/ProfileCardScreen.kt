@@ -174,6 +174,7 @@ import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.core.util.isExpandedLayout
 import id.homebase.resources.MR
+import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.resources.profile_edit_load_failed
 import id.homebase.resources.profile_edit_retry
 import id.homebase.resources.close
@@ -341,6 +342,7 @@ internal fun ProfileCardPager(
     val errCircleUnsupported = stringResource(MR.string.profile_card_circle_unsupported)
     val errCircleDelete = stringResource(MR.string.circle_delete_failed)
     var confirmDeleteCircle by remember { mutableStateOf(false) }
+    viewModel.permission?.let { ExtendPermissionDialog(viewModel = it) }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -367,7 +369,7 @@ internal fun ProfileCardPager(
                 ProfileCardEvent.ShareFailed -> launch { snackbarHostState.showSnackbar(errShare) }
                 ProfileCardEvent.CircleCardsUnsupported -> launch { snackbarHostState.showSnackbar(errCircleUnsupported) }
                 ProfileCardEvent.CircleDeleteFailed -> launch { snackbarHostState.showSnackbar(errCircleDelete) }
-                ProfileCardEvent.DesignSaved, ProfileCardEvent.DesignSaveFailed, ProfileCardEvent.ContentSaveFailed, ProfileCardEvent.ImportUndoExpired, is ProfileCardEvent.AudienceChanged, ProfileCardEvent.ContentRemovedFromCard,
+                ProfileCardEvent.DesignSaved, ProfileCardEvent.DesignSaveFailed, ProfileCardEvent.ContentSaveFailed, ProfileCardEvent.NeedsPermission, ProfileCardEvent.ImportUndoExpired, is ProfileCardEvent.AudienceChanged, ProfileCardEvent.ContentRemovedFromCard,
                 is ProfileCardEvent.NavigateToCropper, is ProfileCardEvent.OwnPhotoFailed -> Unit
             }
         }

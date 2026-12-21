@@ -11,6 +11,26 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import id.homebase.api.client.ClientException
+import id.homebase.api.client.ForbiddenException
+import id.homebase.api.client.auth.ApiCredentials
+import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.common.SecureByteArray
+import id.homebase.api.youauth.AppPermissionType
+import id.homebase.api.youauth.PermissionExtensionConfig
+import id.homebase.api.youauth.SecurityContextProvider
+import id.homebase.chat.conversationlist.ExtendPermissionUiState
+import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import id.homebase.api.client.connections.CircleWithMembers
 import id.homebase.api.client.connections.RedactedCircleDefinition
 import id.homebase.core.config.CONTACTS_APP_ID
@@ -2933,6 +2953,79 @@ class ProfileCardViewModelTest {
     @Test
     fun everyDesignTheEditorListsHasASpecSoStepTwoNeverRendersBlank() {
         CardDesign.all.forEach { assertNotNull(CardDesignSpecs.of(it), it) }
+    }
+
+    // Contacts' grant as the server reads it: with ManageProfile once [granted].
+    private class ContactsGrant(var granted: Boolean = false) {
+        private val engine = MockEngine {
+            val keys = if (granted) "${AppPermissionType.ManageProfile.value}" else ""
+            respond(
+                """{ "caller": { "odinId": "frodo.dotyou.cloud", "securityLevel": "app" }, "permissionContext": { "permissionGroups": [ { "driveGrants": [], "permissionSet": { "keys": [ $keys ] } } ] } }""",
+                HttpStatusCode.OK,
+                headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }
+
+        suspend fun check(): ExtendPermissionViewModel {
+            val credentials = CredentialsManager().apply {
+                setActiveCredentials(ApiCredentials.create(OdinId("frodo.dotyou.cloud"), "contacts-token", SecureByteArray(ByteArray(16) { 1 })))
+            }
+            val config = PermissionExtensionConfig(
+                appId = CONTACTS_APP_ID,
+                appName = "Homebase - Contacts",
+                drives = emptyList(),
+                permissions = listOf(AppPermissionType.ManageProfile),
+                returnUrl = { "https://return.example.com" },
+                requester = "contacts-app",
+            )
+            return ExtendPermissionViewModel(SecurityContextProvider(HttpClient(engine), credentials), credentials, EventBus(), config, autoCheck = false, recheckOnAuthorizationFailure = false)
+        }
+    }
+
+    private suspend fun <T> StateFlow<T>.awaitReal(predicate: (T) -> Boolean) =
+        withContext(Dispatchers.Default) { withTimeout(5.seconds) { first(predicate) } }
+
+    private val missingPermissionKey = ForbiddenException(ProblemDetails(status = 403, title = "Does not have permission", rawErrorCode = JsonPrimitive("missingPermissionKey")))
+
+    @Test
+    fun aProfileWriteRefusedForAMissingPermissionAsksForContactsMissingPermissions() = runTest(dispatcher) {
+        val store = FakeCardStore().apply { failWith = missingPermissionKey }
+        val permission = ContactsGrant().check()
+        val vm = ProfileCardViewModel(FakeSource(profile, cardRepository = CardRepository(store)), permission = permission) { FakeHost() }.also { it.startHost() }
+
+        vm.onSectionShown(CARD_SECTION_POSTS, false)
+
+        assertIs<ExtendPermissionUiState.ShowDialog>(permission.uiState.awaitReal { it is ExtendPermissionUiState.ShowDialog })
+    }
+
+    @Test
+    fun savingWhileContactsLacksAPermissionKeepsTheEditSaysWhyAndSavesOnceGranted() = runTest(dispatcher) {
+        val grant = ContactsGrant()
+        val permission = grant.check()
+        val source = FakeSource(profile)
+        val vm = ProfileCardViewModel(source, permission = permission) { FakeHost() }.also { it.startHost() }
+        // Subscribed before the real-time waits: a collector started after one is queued, and would miss the event.
+        val events = Channel<ProfileCardEvent>(Channel.UNLIMITED)
+        backgroundScope.launch { vm.events.collect { events.send(it) } }
+        vm.onEditorOpened()
+        permission.permissionsChecked.awaitReal { it }
+        assertIs<ExtendPermissionUiState.ShowDialog>(permission.uiState.value)
+        vm.onDesignSelected(CardDesign.COLLAGE)
+
+        vm.onSaveDesign()
+
+        assertEquals(ProfileCardEvent.NeedsPermission, events.receive())
+        assertEquals(CardDesign.COLLAGE, vm.uiState.value.design)
+        assertEquals(CardDesign.LINKS, vm.uiState.value.savedDesign)
+        assertTrue(source.savedDesigns.isEmpty())
+
+        grant.granted = true
+        permission.recheckPermissions()
+        permission.permissionsGranted.awaitReal { it }
+        vm.onSaveDesign()
+
+        assertEquals(ProfileCardEvent.DesignSaved, events.receive())
+        assertEquals(listOf(CardDesign.COLLAGE), source.savedDesigns)
     }
 }
 
