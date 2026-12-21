@@ -381,99 +381,104 @@ internal fun ContentSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
                 .imePadding()
                 .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            PanelHeader(
-                icon = typeIcon(shownType),
-                title = stringResource(typeLabel(shownType)),
-                subtitle = stringResource(if (editing == null) MR.string.profile_card_content_add_title else MR.string.profile_card_content_edit_title),
-            )
-            if (editing == null && socials.size > 1) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    socials.forEach { social ->
-                        FilterChip(
-                            selected = social == shownType,
-                            onClick = { shownType = social },
-                            label = { Text(stringResource(typeLabel(social))) },
-                        )
-                    }
-                }
-            }
-            if (link) {
-                ProfileField(
-                    data[ProfileAttributeTypes.KEY_LINK_TEXT].orEmpty(),
-                    stringResource(MR.string.profile_edit_link_text),
-                    modifier = Modifier.fillMaxWidth(),
-                ) { data[ProfileAttributeTypes.KEY_LINK_TEXT] = it }
-                ProfileField(
-                    data[ProfileAttributeTypes.KEY_LINK_TARGET].orEmpty(),
-                    stringResource(MR.string.profile_edit_link_target),
-                    keyboardType = KeyboardType.Uri,
-                    ltr = true,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { data[ProfileAttributeTypes.KEY_LINK_TARGET] = it }
-                LinkLookSection(
-                    style = data[ProfileAttributeTypes.KEY_LINK_STYLE],
-                    icon = data[ProfileAttributeTypes.KEY_LINK_ICON],
-                    hasThumb = editing?.hasThumb == true,
-                    thumbImage = thumbImage,
-                    thumb = thumb,
-                    canUsePage = filled,
-                    onStyle = { data[ProfileAttributeTypes.KEY_LINK_STYLE] = if (it == CardLinkLook.AUTO) "" else it },
-                    onIcon = { data[ProfileAttributeTypes.KEY_LINK_ICON] = it },
-                    // Dropping a pick on a link with no stored image leaves nothing to remove.
-                    onThumb = { thumb = CardLinkLook.thumbEditAfter(thumb, it, editing?.hasThumb == true) },
+            // The body scrolls and Save stays below it, above the keyboard.
+            Column(
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                PanelHeader(
+                    icon = typeIcon(shownType),
+                    title = stringResource(typeLabel(shownType)),
+                    subtitle = stringResource(if (editing == null) MR.string.profile_card_content_add_title else MR.string.profile_card_content_edit_title),
                 )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AttributeFields(shownType, ::value) { field, v ->
-                        fields.firstOrNull { it.first == field }?.let { data[it.second] = v }
-                    }
-                }
-            }
-            if (shownType !in CARD_RENDERED_TYPES) NotOnCardNote()
-            if (editing == null) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    AudienceBadge(audience = audience, circles = circles)
-                    if (shownType in CARD_RENDERED_TYPES) {
-                        Text(
-                            text = stringResource(MR.string.profile_card_content_add_visible, audienceLabel(card)),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            } else {
-                Text(
-                    text = stringResource(MR.string.profile_card_sheet_available_on),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val pills = listOf<Triple<CardAudience, String, String?>>(
-                        Triple(CardAudience.Public, stringResource(MR.string.profile_card_audience_public), null),
-                    ) + circles.map { Triple(CardAudience.Circle(it.id, it.name), it.name, it.emoji) }
-                    pills.forEach { (pillCard, label, emoji) ->
-                        val selected = when (pillCard) {
-                            CardAudience.Public -> audience == ProfileAudience.Public
-                            is CardAudience.Circle -> audience.isOnCard(pillCard.id)
+                if (editing == null && socials.size > 1) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        socials.forEach { social ->
+                            FilterChip(
+                                selected = social == shownType,
+                                onClick = { shownType = social },
+                                label = { Text(stringResource(typeLabel(social))) },
+                            )
                         }
-                        FilterChip(
-                            selected = selected,
-                            onClick = { audience = audience.shownOn(pillCard, !selected, editing.audience, circles) ?: audience },
-                            label = { Text(listOfNotNull(emoji, label).joinToString(" ")) },
-                            modifier = Modifier.testTag("audience_pill_$label"),
-                        )
                     }
                 }
-                editing.conflicts.forEach { record ->
-                    ConflictRow(
-                        value = conflictValue(record.type, record),
-                        audience = audienceSummary(record.audience(circles), circles),
-                        onDiscard = { onDelete?.invoke(record.id) },
+                if (link) {
+                    ProfileField(
+                        data[ProfileAttributeTypes.KEY_LINK_TEXT].orEmpty(),
+                        stringResource(MR.string.profile_edit_link_text),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { data[ProfileAttributeTypes.KEY_LINK_TEXT] = it }
+                    ProfileField(
+                        data[ProfileAttributeTypes.KEY_LINK_TARGET].orEmpty(),
+                        stringResource(MR.string.profile_edit_link_target),
+                        keyboardType = KeyboardType.Uri,
+                        ltr = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { data[ProfileAttributeTypes.KEY_LINK_TARGET] = it }
+                    LinkLookSection(
+                        style = data[ProfileAttributeTypes.KEY_LINK_STYLE],
+                        icon = data[ProfileAttributeTypes.KEY_LINK_ICON],
+                        hasThumb = editing?.hasThumb == true,
+                        thumbImage = thumbImage,
+                        thumb = thumb,
+                        canUsePage = filled,
+                        onStyle = { data[ProfileAttributeTypes.KEY_LINK_STYLE] = if (it == CardLinkLook.AUTO) "" else it },
+                        onIcon = { data[ProfileAttributeTypes.KEY_LINK_ICON] = it },
+                        // Dropping a pick on a link with no stored image leaves nothing to remove.
+                        onThumb = { thumb = CardLinkLook.thumbEditAfter(thumb, it, editing?.hasThumb == true) },
                     )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        AttributeFields(shownType, ::value) { field, v ->
+                            fields.firstOrNull { it.first == field }?.let { data[it.second] = v }
+                        }
+                    }
+                }
+                if (shownType !in CARD_RENDERED_TYPES) NotOnCardNote()
+                if (editing == null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        AudienceBadge(audience = audience, circles = circles)
+                        if (shownType in CARD_RENDERED_TYPES) {
+                            Text(
+                                text = stringResource(MR.string.profile_card_content_add_visible, audienceLabel(card)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = stringResource(MR.string.profile_card_sheet_available_on),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val pills = listOf<Triple<CardAudience, String, String?>>(
+                            Triple(CardAudience.Public, stringResource(MR.string.profile_card_audience_public), null),
+                        ) + circles.map { Triple(CardAudience.Circle(it.id, it.name), it.name, it.emoji) }
+                        pills.forEach { (pillCard, label, emoji) ->
+                            val selected = when (pillCard) {
+                                CardAudience.Public -> audience == ProfileAudience.Public
+                                is CardAudience.Circle -> audience.isOnCard(pillCard.id)
+                            }
+                            FilterChip(
+                                selected = selected,
+                                onClick = { audience = audience.shownOn(pillCard, !selected, editing.audience, circles) ?: audience },
+                                label = { Text(listOfNotNull(emoji, label).joinToString(" ")) },
+                                modifier = Modifier.testTag("audience_pill_$label"),
+                            )
+                        }
+                    }
+                    editing.conflicts.forEach { record ->
+                        ConflictRow(
+                            value = conflictValue(record.type, record),
+                            audience = audienceSummary(record.audience(circles), circles),
+                            onDiscard = { onDelete?.invoke(record.id) },
+                        )
+                    }
                 }
             }
             EditorActions(
