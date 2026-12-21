@@ -21,7 +21,7 @@ enum class TransferStatus {
     RecipientIdentityReturnedBadRequest,
     RecipientIdentityReturnedVersionTagMismatch,
     RecipientIdentityReturnedInvalidKeyHeader,
-    /** The recipient's drive key changed since the sender sealed to it: fetch it again, seal and send once more. */
+    /** The recipient's drive key changed since the sender sealed to it. */
     RecipientIdentityReturnedSealedToUnknownKey,
     UnknownServerError,
     SendingServerTooManyAttempts,
@@ -44,19 +44,16 @@ enum class TransferStatus {
             Unknown -> true
             None, Delivered, RecipientIdentityOutOfStorage -> false
         }
-
-    companion object {
-        fun isFailedStatus(status: TransferStatus): Boolean = status.isFailed
-    }
 }
 
 /** Names compared case-insensitively, as odin-core's enum converter reads them; a name this app doesn't know is [TransferStatus.Unknown]. */
 internal object TransferStatusSerializer : KSerializer<TransferStatus> {
-    private val byName = TransferStatus.entries.associateBy { it.name.lowercase() }
+    private val names = TransferStatus.entries.map { it.name.lowercase() }
+    private val byName = TransferStatus.entries.associateBy { names[it.ordinal] }
 
     override val descriptor = PrimitiveSerialDescriptor("id.homebase.api.client.drives.files.TransferStatus", PrimitiveKind.STRING)
 
     override fun deserialize(decoder: Decoder): TransferStatus = byName[decoder.decodeString().lowercase()] ?: TransferStatus.Unknown
 
-    override fun serialize(encoder: Encoder, value: TransferStatus) = encoder.encodeString(value.name.lowercase())
+    override fun serialize(encoder: Encoder, value: TransferStatus) = encoder.encodeString(names[value.ordinal])
 }

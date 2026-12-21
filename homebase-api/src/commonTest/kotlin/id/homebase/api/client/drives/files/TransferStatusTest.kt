@@ -47,7 +47,7 @@ class TransferStatusTest {
     }
 
     @Test
-    fun aRecipientRefusingTheVersionOrKeyHeader_hasFailed() {
+    fun aRefusalOrAnUnknownStatus_hasFailed() {
         assertTrue(TransferStatus.RecipientIdentityReturnedVersionTagMismatch.isFailed)
         assertTrue(TransferStatus.RecipientIdentityReturnedInvalidKeyHeader.isFailed)
         assertTrue(TransferStatus.RecipientIdentityReturnedSealedToUnknownKey.isFailed)

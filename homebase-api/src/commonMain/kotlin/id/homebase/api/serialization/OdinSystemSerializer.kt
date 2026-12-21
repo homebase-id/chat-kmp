@@ -37,10 +37,7 @@ object OdinSystemSerializer {
      * - coerceInputValues = true → coerce unknown enum values and nulls to defaults
      * - decodeEnumsCaseInsensitive = true → match C# JsonStringEnumConverter,
      *   which reads enum names case-insensitively. The server emits camelCase
-     *   (e.g. `"recipientIdentityReturnedAccessDenied"`) while our `@SerialName`
-     *   annotations are lowercase; without this flag the decoder throws on the
-     *   first such value and `getTransferHistory` (and any other endpoint that
-     *   returns `TransferStatus`/`TransferUploadStatus`) fails to deserialize.
+     *   while our `@SerialName` annotations are lowercase.
      */
     val json = Json {
         ignoreUnknownKeys = true

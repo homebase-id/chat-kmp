@@ -127,11 +127,10 @@ class FilesyncPeerSends internal constructor(
                 Logger.i(tag = TAG) { "${entry.send.globalTransitId} is still sealed at ${entry.send.owner}; sending it sealed" }
                 entry.onKeyHeaderRefused.invoke()
             }
-            result.status == TransferStatus.RecipientIdentityReturnedSealedToUnknownKey -> {
-                forgetDriveKey(entry.send.owner)
+            else -> {
+                if (result.status == TransferStatus.RecipientIdentityReturnedSealedToUnknownKey) forgetDriveKey(entry.send.owner)
                 settle(entry, FilesyncPeerOutcome.Refused(entry.send, result.status))
             }
-            else -> settle(entry, FilesyncPeerOutcome.Refused(entry.send, result.status))
         }
     }
 
