@@ -2679,7 +2679,7 @@ fun AppNavHost(
                             composable<Route.VaultNoteEditor> { backStackEntry ->
                                 if (isAuthenticated) {
                                     val route = backStackEntry.toRoute<Route.VaultNoteEditor>()
-                                    val sectionUuid = Uuid.parse(route.sectionId)
+                                    val sectionUuid = route.sectionId?.let { Uuid.parse(it) }
                                     val entryUuid = route.entryId?.let { Uuid.parse(it) }
                                     val noteViewModel: VaultNoteEditorViewModel = koinViewModel {
                                         parametersOf(sectionUuid, entryUuid)

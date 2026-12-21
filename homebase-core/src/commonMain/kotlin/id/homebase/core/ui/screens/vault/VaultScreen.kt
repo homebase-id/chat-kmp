@@ -124,7 +124,7 @@ fun VaultScreen(
     viewModel: VaultViewModel,
     onNavigateToSettings: () -> Unit,
     onNavigateToChats: () -> Unit,
-    onNavigateToNoteEditor: (sectionId: String, entryId: String?) -> Unit = { _, _ -> },
+    onNavigateToNoteEditor: (sectionId: String?, entryId: String?) -> Unit = { _, _ -> },
     onNavigateToCropper: (Uuid) -> Unit = {},
     onNavigateToDrawer: (Uuid) -> Unit = {},
     onNavigateToWebDrop: () -> Unit = {},
@@ -178,7 +178,7 @@ fun VaultScreen(
                 is VaultUiEvent.OpenWebDrop -> onNavigateToWebDrop()
                 is VaultUiEvent.OpenNoteEditor -> {
                     onNavigateToNoteEditor(
-                        event.sectionId.toString(),
+                        event.sectionId?.toString(),
                         event.entryId?.toString(),
                     )
                 }
@@ -337,7 +337,7 @@ fun VaultScreen(
             },
             floatingActionButton = {
                 AnimatedVisibility(
-                    visible = uiState.sections.isNotEmpty() && showGridChrome,
+                    visible = (uiState.sections.isNotEmpty() || uiState.unsortedEntries.isNotEmpty()) && showGridChrome,
                     enter = fadeIn(motion.defaultEffectsSpec()),
                     exit = fadeOut(motion.defaultEffectsSpec()),
                 ) {
@@ -369,6 +369,7 @@ fun VaultScreen(
                             )
                             VaultContent(
                                 sections = uiState.sections,
+                                unsortedEntries = uiState.unsortedEntries,
                                 isLoading = uiState.isLoading,
                                 isSyncing = uiState.isSyncing,
                                 localAttachmentStore = localAttachmentStore,

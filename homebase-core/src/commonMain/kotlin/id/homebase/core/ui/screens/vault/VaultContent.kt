@@ -21,6 +21,9 @@ import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.core.ui.screens.vault.components.VaultEmptyState
 import id.homebase.core.ui.screens.vault.model.VaultEntry
 import id.homebase.core.ui.screens.vault.model.VaultSection
+import id.homebase.resources.MR
+import id.homebase.resources.vault_unsorted
+import org.jetbrains.compose.resources.stringResource
 import kotlin.uuid.ExperimentalUuidApi
 import io.github.vinceglb.filekit.PlatformFile
 import kotlin.uuid.Uuid
@@ -28,6 +31,7 @@ import kotlin.uuid.Uuid
 @Composable
 fun VaultContent(
     sections: List<VaultSection>,
+    unsortedEntries: List<VaultEntry>,
     isLoading: Boolean,
     isSyncing: Boolean,
     localAttachmentStore: LocalAttachmentContextStore,
@@ -50,7 +54,7 @@ fun VaultContent(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
     when {
-        (isLoading || isSyncing) && sections.isEmpty() -> {
+        (isLoading || isSyncing) && sections.isEmpty() && unsortedEntries.isEmpty() -> {
             Box(
                 modifier = modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
@@ -59,7 +63,7 @@ fun VaultContent(
             }
         }
 
-        sections.isEmpty() -> {
+        sections.isEmpty() && unsortedEntries.isEmpty() -> {
             VaultEmptyState(
                 onAddSection = onAddSection,
                 modifier = modifier,
@@ -73,6 +77,26 @@ fun VaultContent(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (unsortedEntries.isNotEmpty()) {
+                    item(key = UNSORTED_KEY) {
+                        VaultSectionCard(
+                            modifier = Modifier.animateItem(),
+                            section = VaultSection(sectionId = Uuid.NIL, fileId = Uuid.NIL, title = stringResource(MR.string.vault_unsorted), sortOrder = -1, entries = unsortedEntries),
+                            localAttachmentStore = localAttachmentStore,
+                            rowState = sectionRowStates.getOrPut(Uuid.NIL) { LazyListState() },
+                            onEntryClick = onEntryClick,
+                            onAddEntry = {},
+                            onFilesDropped = {},
+                            onMoveUp = {},
+                            onMoveDown = {},
+                            onRenameSection = {},
+                            onDeleteSection = {},
+                            editable = false,
+                            sharedTransitionScope = sharedTransitionScope,
+                            animatedVisibilityScope = animatedVisibilityScope,
+                        )
+                    }
+                }
                 items(sections, key = { it.sectionId }) { section ->
                     // getOrPut on the hoisted map gives each section a stable row
                     // state that persists across the overlay open/close. Created
@@ -98,3 +122,5 @@ fun VaultContent(
         }
     }
 }
+
+private const val UNSORTED_KEY = "unsorted"

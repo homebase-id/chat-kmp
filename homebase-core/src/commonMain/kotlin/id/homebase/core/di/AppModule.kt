@@ -198,7 +198,7 @@ import id.homebase.core.ui.screens.contactbook.settings.ContactBookSettingsViewM
 import id.homebase.core.ui.screens.vault.VaultService
 import id.homebase.core.ui.screens.vault.VaultStream
 import id.homebase.core.ui.screens.vault.settings.VaultSettingsViewModel
-import id.homebase.core.ui.screens.vault.VaultUploaderFileSaver
+import id.homebase.core.ui.screens.vault.VaultShareFileSaver
 import id.homebase.core.ui.screens.vault.VaultUploaderService
 import id.homebase.core.vault.VaultFileSaver
 import id.homebase.core.ui.screens.vault.VaultViewModel
@@ -1277,14 +1277,7 @@ val appModule = module {
     singleOf(::VaultStream)
     singleOf(::VaultService)
     singleOf(::VaultUploaderService)
-    single<VaultFileSaver> {
-        VaultUploaderFileSaver(
-            uploader = get<VaultUploaderService>(),
-            activation = get<OptionalDriveActivation>(),
-            fileOperationsProvider = get<FileOperationsProvider>(),
-            appScope = get<kotlinx.coroutines.CoroutineScope>(),
-        )
-    }
+    singleOf(::VaultShareFileSaver) bind VaultFileSaver::class
 
     singleOf(::WebDropStream)
     single { FilesyncPreferences(get()) }
@@ -2007,7 +2000,7 @@ val appModule = module {
     viewModelOf(::EmailModeSwitchViewModel)
     viewModel { params ->
         VaultNoteEditorViewModel(
-            sectionId = params[0],
+            sectionId = params.values[0] as? Uuid,
             editEntryId = params.values.getOrNull(1) as? Uuid,
             vaultStream = get(),
             vaultService = get(),

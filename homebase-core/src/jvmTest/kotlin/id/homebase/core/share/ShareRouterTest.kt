@@ -10,7 +10,9 @@ import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversati
 import id.homebase.core.session.IdentitySessionScope
 import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
 import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
+import id.homebase.core.ui.screens.vault.VaultShareFileSaver
 import id.homebase.core.ui.screens.vault.VaultShareFlowState
+import id.homebase.api.file.JvmFileOperationsProvider
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.session.get
 import kotlinx.coroutines.CoroutineScope
@@ -71,6 +73,7 @@ class ShareRouterTest {
     private val vaultFlow = VaultShareFlowState(processor)
     private val feedEnabled = MutableStateFlow(true)
     private val router = ShareRouter(navigator, processor, webDropFlow, filesyncFlow, vaultFlow, feedEnabled, session, CoroutineScope(Dispatchers.Unconfined))
+    private val vaultSaver = VaultShareFileSaver(processor, router, JvmFileOperationsProvider())
 
     @BeforeTest
     fun setUp() = storage.clearSharedContent()
@@ -520,6 +523,59 @@ class ShareRouterTest {
 
         assertNull(postDraft())
         assertNull(nothingMore())
+    }
+
+    @Test
+    fun saveToVaultFromChatOpensVaultsAddFlowSoItAsksForTheSection() = runBlocking<Unit> {
+        val export = File.createTempFile("vault_", ".jpg").apply { writeText("photo bytes") }
+
+        assertTrue(vaultSaver.openInVault(export.path, "image/jpeg", "IMG_1.jpg"))
+
+        assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())
+        val seeded = assertNotNull(vaultFlow.pending.value)
+        assertEquals(listOf("IMG_1.jpg" to true), seeded.files.map { it.file.name to it.isImage })
+        val staged = File(processor.resolveFilePath(seeded.share!!.fileNames.single()))
+        assertEquals("photo bytes", staged.readText())
+        assertFalse(export.exists())
+        vaultFlow.clear()
+        assertFalse(staged.exists(), "dismissing Vault's section picker cleans up the staged copy")
+    }
+
+    @Test
+    fun saveToVaultFromChatKeepsAShareFromAnotherAppStillWaitingOnVault() = runBlocking<Unit> {
+        val waiting = File(processor.resolveFilePath("s1/0/report.pdf")).apply { parentFile.mkdirs(); writeText("report") }
+        processor.writeContent(SharedContentDescriptor(SharedContentType.FILE, fileNames = listOf("s1/0/report.pdf"), mimeTypes = listOf("application/pdf")))
+        router.route(ShareDestination.Vault)
+        assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())
+        val export = File.createTempFile("vault_", ".jpg").apply { writeText("photo bytes") }
+
+        assertTrue(vaultSaver.openInVault(export.path, "image/jpeg", "IMG_1.jpg"))
+
+        assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())
+        val seeded = assertNotNull(vaultFlow.pending.value)
+        assertEquals(listOf("report.pdf" to false, "IMG_1.jpg" to true), seeded.files.map { it.file.name to it.isImage })
+        assertTrue(waiting.exists())
+        val staged = File(processor.resolveFilePath(seeded.share!!.fileNames.last()))
+        vaultFlow.clear()
+        assertFalse(waiting.exists(), "one section pick, or one dismiss, covers both")
+        assertFalse(staged.exists())
+    }
+
+    @Test
+    fun aShareFromAnotherAppKeepsASaveToVaultStillWaitingOnVault() = runBlocking<Unit> {
+        val export = File.createTempFile("vault_", ".jpg").apply { writeText("photo bytes") }
+        assertTrue(vaultSaver.openInVault(export.path, "image/jpeg", "IMG_1.jpg"))
+        assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())
+        val saved = File(processor.resolveFilePath(assertNotNull(vaultFlow.pending.value).share!!.fileNames.single()))
+        processor.writeContent(SharedContentDescriptor(SharedContentType.FILE, fileNames = listOf("s1/0/report.pdf"), mimeTypes = listOf("application/pdf")))
+
+        router.route(ShareDestination.Vault)
+
+        assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())
+        assertEquals(listOf("IMG_1.jpg" to true, "report.pdf" to false), vaultFlow.pending.value?.files?.map { it.file.name to it.isImage })
+        assertTrue(saved.exists())
+        vaultFlow.clear()
+        assertFalse(saved.exists())
     }
 
     @Test

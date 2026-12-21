@@ -174,7 +174,7 @@ class VaultViewModel(
      */
     private fun buildUiState(
         sections: List<VaultSection>,
-        entriesBySection: Map<Uuid, List<VaultEntry>>,
+        entriesBySection: Map<Uuid?, List<VaultEntry>>,
         isLoaded: Boolean,
         overlay: VaultOverlay?,
         pendingEditor: VaultPendingEditor?,
@@ -190,12 +190,14 @@ class VaultViewModel(
                 isLast = index == sections.size - 1,
             )
         }
+        val unsorted = unsortedEntries(sections, entriesBySection)
         val refreshedOverlay = (overlay as? VaultOverlay.Gallery)?.let { gallery ->
-            val freshFile = sectionModels.flatMap { it.entries }.find { it.uniqueId == gallery.file.uniqueId }
+            val freshFile = entriesBySection.values.asSequence().flatten().find { it.uniqueId == gallery.file.uniqueId }
             if (freshFile != null) gallery.copy(file = freshFile) else gallery
         }
         return VaultUiState(
             sections = sectionModels,
+            unsortedEntries = unsorted,
             isLoading = !isLoaded,
             isSyncing = syncing,
             fullScreenOverlay = refreshedOverlay ?: overlay,
@@ -565,8 +567,7 @@ class VaultViewModel(
         if (file.isPending || isUploading) return
 
         if (file.isNote) {
-            val sectionId = file.groupId ?: return
-            _events.tryEmit(VaultUiEvent.OpenNoteEditor(sectionId, file.uniqueId))
+            _events.tryEmit(VaultUiEvent.OpenNoteEditor(file.groupId, file.uniqueId))
         } else {
             _overlayState.update { VaultOverlay.Gallery(file) }
         }
@@ -980,9 +981,7 @@ class VaultViewModel(
         viewModelScope.launch {
             val success = vaultService.moveEntryToSection(action.entry, action.targetSectionId)
             if (!success) {
-                if (sourceSectionId != null) {
-                    vaultStream.moveOptimisticEntry(action.entry.uniqueId, sourceSectionId)
-                }
+                vaultStream.moveOptimisticEntry(action.entry.uniqueId, sourceSectionId)
                 _events.tryEmit(VaultUiEvent.Error(VaultError.MoveEntryFailed))
             }
         }

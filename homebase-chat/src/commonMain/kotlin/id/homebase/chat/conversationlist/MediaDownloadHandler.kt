@@ -55,7 +55,6 @@ import id.homebase.resources.chat_error_share
 import id.homebase.resources.chat_image_copied
 import id.homebase.resources.contactbook_self_you
 import id.homebase.resources.vault_save_failed
-import id.homebase.resources.vault_saved
 import io.github.vinceglb.filekit.name
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
@@ -146,7 +145,7 @@ internal class MediaDownloadHandler(
     fun handleSaveMediaToVault(action: ConversationListUiAction.SaveMediaToVault) {
         val saver = vaultFileSaver ?: return
         scope.launch {
-            val saved = try {
+            val handedOver = try {
                 val message =
                     messagesUiState.value.messageById(action.messageId) ?: return@launch
                 val payload =
@@ -161,7 +160,7 @@ internal class MediaDownloadHandler(
                     "vault_",
                     ".$extension",
                 )
-                tempPath != null && saver.save(
+                tempPath != null && saver.openInVault(
                     tempPath,
                     contentType,
                     saveFileName(payload.playableFileName(payload.filename()), contentType, message.userDate.toEpochMilliseconds()),
@@ -174,10 +173,7 @@ internal class MediaDownloadHandler(
                 }
                 false
             }
-            sendEvent(
-                if (saved) ConversationListUiEvent.ShowInfoMessage(MR.string.vault_saved)
-                else ShowErrorMessage(MR.string.vault_save_failed)
-            )
+            if (!handedOver) sendEvent(ShowErrorMessage(MR.string.vault_save_failed))
         }
     }
 

@@ -205,7 +205,7 @@ sealed class Route {
     @Serializable
     @SerialName("vault-note-editor")
     data class VaultNoteEditor(
-        val sectionId: String,
+        val sectionId: String?,
         val entryId: String? = null,
     ) : Route()
 

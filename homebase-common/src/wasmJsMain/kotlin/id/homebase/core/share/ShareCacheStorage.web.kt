@@ -30,7 +30,8 @@ actual class ShareCacheStorage {
         // No-op on web
     }
 
-    actual fun getSharedFilesDirectory(): String = ""
+    // A real directory, so a share staged in the app (Save to Vault) can be cleaned up like any other.
+    actual fun getSharedFilesDirectory(): String = "/tmp/homebase/shared_files"
 
     actual fun writeGroupAvatar(conversationId: String, imageBytes: ByteArray) {
         // No-op on web

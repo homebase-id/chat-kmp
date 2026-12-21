@@ -57,7 +57,7 @@ sealed interface VaultNoteEditorEvent {
 }
 
 class VaultNoteEditorViewModel(
-    private val sectionId: Uuid,
+    private val sectionId: Uuid?,
     private val editEntryId: Uuid?,
     private val vaultStream: VaultStream,
     private val vaultService: VaultService,

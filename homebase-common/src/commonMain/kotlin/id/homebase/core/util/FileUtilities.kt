@@ -228,14 +228,22 @@ internal class FileSaver(
  */
 suspend fun FileOperationsProvider.stageForShare(source: String, name: String, giveAway: Boolean): String {
     val target = createNamedShareOutboundPath(name)
-    if (giveAway && moveFile(source, target)) return target
+    if (giveAway) moveOrCopy(source, target) else copy(source, target)
+    return target
+}
+
+/** [source] moved to [target], or copied when it can't be moved. A failed copy leaves nothing behind. */
+suspend fun FileOperationsProvider.moveOrCopy(source: String, target: String) {
+    if (!moveFile(source, target)) copy(source, target)
+}
+
+private suspend fun FileOperationsProvider.copy(source: String, target: String) {
     try {
         writeStream(target, readFileAsFlow(source, COPY_CHUNK))
     } catch (e: Throwable) {
         deleteTempFile(target)
         throw e
     }
-    return target
 }
 
 // Logged, not thrown, so a failed delete can't hide what the save itself threw.

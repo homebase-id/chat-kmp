@@ -6,11 +6,14 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.drives.files.DeleteFilesByGroupIdOutboxRequest
+import id.homebase.api.client.drives.files.DriveOutboxUploader
 import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.sync.database.DatabaseManager
+import id.homebase.api.serialization.OutboxSerializer
 import id.homebase.api.sync.database.QueryBatch
 import id.homebase.core.config.vaultLabeledDrive
 import id.homebase.core.ui.screens.vault.model.VAULT_FILE_TYPE
@@ -27,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.concurrent.Volatile
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
@@ -39,7 +43,7 @@ private const val TAG = "VaultStream"
  *
  * State is exposed via two [StateFlow]s:
  * - [sections] — all vault sections sorted by sortOrder (without entries)
- * - [entriesBySection] — entries grouped by their section's uniqueId
+ * - [entriesBySection] — entries grouped by their section's uniqueId (null: no section)
  *
  * The ViewModel combines these two flows to produce the full UI state.
  */
@@ -54,8 +58,8 @@ class VaultStream(
     private val _sections = MutableStateFlow<List<VaultSection>>(emptyList())
     val sections: StateFlow<List<VaultSection>> = _sections.asStateFlow()
 
-    private val _entriesBySection = MutableStateFlow<Map<Uuid, List<VaultEntry>>>(emptyMap())
-    val entriesBySection: StateFlow<Map<Uuid, List<VaultEntry>>> = _entriesBySection.asStateFlow()
+    private val _entriesBySection = MutableStateFlow<Map<Uuid?, List<VaultEntry>>>(emptyMap())
+    val entriesBySection: StateFlow<Map<Uuid?, List<VaultEntry>>> = _entriesBySection.asStateFlow()
 
     private val _isLoaded = MutableStateFlow(false)
     val isLoaded: StateFlow<Boolean> = _isLoaded.asStateFlow()
@@ -63,6 +67,10 @@ class VaultStream(
     private val _pendingPageDeletes = MutableStateFlow<Map<Uuid, Set<String>>>(emptyMap())
 
     private val deletedSectionIds = mutableSetOf<Uuid>()
+
+    // Sections whose delete was still queued at the last load, possibly from before a restart; replaced whole, never mutated.
+    @Volatile
+    private var queuedSectionDeletes = emptySet<Uuid>()
     private val deletedEntryIds = mutableSetOf<Uuid>()
 
     init {
@@ -88,6 +96,7 @@ class VaultStream(
         _isLoaded.value = false
         _pendingPageDeletes.value = emptyMap()
         deletedSectionIds.clear()
+        queuedSectionDeletes = emptySet()
         deletedEntryIds.clear()
     }
 
@@ -116,6 +125,9 @@ class VaultStream(
                 filetypesAnyOf = listOf(VAULT_SECTION_TYPE, VAULT_FILE_TYPE),
             )
 
+            queuedSectionDeletes = databaseManager.outbox.selectByDriveAndType(driveId, DriveOutboxUploader.DeleteFilesByGroupId)
+                .flatMapTo(HashSet()) { row -> runCatching { OutboxSerializer.decode<DeleteFilesByGroupIdOutboxRequest>(row).groupIds }.getOrDefault(emptyList()) }
+
             val (sectionRecords, fileRecords) = result.records.partition {
                 it.fileMetadata.appData.fileType == VAULT_SECTION_TYPE
             }
@@ -128,12 +140,12 @@ class VaultStream(
 
             // Map file records to VaultEntry
             val allEntries = fileRecords.mapNotNull { it.toVaultEntry() }
-            val groupedEntries = allEntries.filter { it.groupId != null }.groupBy { it.groupId!! }
+            val groupedEntries = allEntries.groupBy { it.groupId }
 
             val sortedPairs = sectionPairs
                 .filter { (file, _) ->
                     val id = file.fileMetadata.appData.uniqueId ?: file.fileId
-                    id !in deletedSectionIds
+                    !isDeletedSection(id)
                 }
                 .sortedBy { it.second.sortOrder }
             val sectionModels = sortedPairs.mapIndexed { index, pair ->
@@ -144,7 +156,7 @@ class VaultStream(
             }
 
             val filteredEntries = groupedEntries
-                .filterKeys { it !in deletedSectionIds }
+                .filterKeys { !isDeletedSection(it) }
                 .mapValues { (_, entries) ->
                     entries.filterNot { it.uniqueId in deletedEntryIds }
                 }
@@ -218,6 +230,8 @@ class VaultStream(
         }
     }
 
+    private fun isDeletedSection(id: Uuid?) = id in deletedSectionIds || id in queuedSectionDeletes
+
     /** Whether an outbox row with [uniqueId] is one of Vault's own: a section, an entry, or an entry being deleted. */
     fun owns(uniqueId: Uuid): Boolean =
         uniqueId in deletedEntryIds ||
@@ -254,7 +268,7 @@ class VaultStream(
     private fun upsertSection(file: HomebaseFile) {
         val content = file.toVaultSectionModel() ?: return
         val sectionId = file.fileMetadata.appData.uniqueId ?: file.fileId
-        if (sectionId in deletedSectionIds) return
+        if (isDeletedSection(sectionId)) return
 
         _sections.update { current ->
             val mutable = current.toMutableList()
@@ -271,9 +285,9 @@ class VaultStream(
 
     private fun upsertEntry(file: HomebaseFile) {
         val entry = file.toVaultEntry() ?: return
-        val sectionId = entry.groupId ?: return
+        val sectionId = entry.groupId
         if (entry.uniqueId in deletedEntryIds) return
-        if (sectionId in deletedSectionIds) return
+        if (isDeletedSection(sectionId)) return
 
         val pendingDeletes = _pendingPageDeletes.value[entry.uniqueId].orEmpty()
 
@@ -294,7 +308,8 @@ class VaultStream(
             } else {
                 list.add(entry)
             }
-            current + (sectionId to list.toList())
+            // Off any other key first: a move from another device arrives as an upsert under the new section.
+            current.mapValues { (_, entries) -> entries.filterNot { it.uniqueId == entry.uniqueId } } + (sectionId to list.toList())
         }
 
         if (pendingDeletes.isNotEmpty()) {
@@ -364,7 +379,7 @@ class VaultStream(
      * or metadata changes before the outbox round-trips.
      */
     fun updateOptimisticEntry(entry: VaultEntry) {
-        val sectionId = entry.groupId ?: return
+        val sectionId = entry.groupId
 
         _entriesBySection.update { current ->
             val list = current[sectionId]?.toMutableList() ?: return@update current
@@ -384,7 +399,7 @@ class VaultStream(
      * groupId) to the target section's list. No-op if the entry isn't found or is
      * already in the target section.
      */
-    fun moveOptimisticEntry(uniqueId: Uuid, targetSectionId: Uuid) {
+    fun moveOptimisticEntry(uniqueId: Uuid, targetSectionId: Uuid?) {
         if (targetSectionId in deletedSectionIds) return
         _entriesBySection.update { current ->
             val sourceSectionId = current.entries
@@ -447,4 +462,10 @@ class VaultStream(
     }
 
     // endregion
+}
+
+// Entries whose section is missing are listed under Unsorted, so no entry is ever hidden.
+internal fun unsortedEntries(sections: List<VaultSection>, entriesBySection: Map<Uuid?, List<VaultEntry>>): List<VaultEntry> {
+    val sectionIds = sections.mapTo(HashSet()) { it.sectionId }
+    return entriesBySection.filterKeys { it !in sectionIds }.values.flatten()
 }

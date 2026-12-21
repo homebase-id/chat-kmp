@@ -13,6 +13,7 @@ data class VaultUiState(
     val isLoading: Boolean = true,
     val isSyncing: Boolean = false,
     val sections: List<VaultSection> = emptyList(),
+    val unsortedEntries: List<VaultEntry> = emptyList(),
     val fullScreenOverlay: VaultOverlay? = null,
     /**
      * Payload keys currently downloading/decrypting for a share or save. Drives the
@@ -187,7 +188,7 @@ sealed interface VaultUiEvent {
 
     /** The WebDrop draft is seeded; the screen should navigate to the WebDrop composer. */
     data object OpenWebDrop : VaultUiEvent
-    data class OpenNoteEditor(val sectionId: Uuid, val entryId: Uuid? = null) : VaultUiEvent
+    data class OpenNoteEditor(val sectionId: Uuid?, val entryId: Uuid? = null) : VaultUiEvent
     data class NavigateToCropper(val requestId: Uuid) : VaultUiEvent
     data class NavigateToDrawer(val requestId: Uuid) : VaultUiEvent
     data class OpenOwnerConsole(val url: String) : VaultUiEvent
