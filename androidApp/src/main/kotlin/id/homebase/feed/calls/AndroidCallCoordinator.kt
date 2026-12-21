@@ -25,12 +25,13 @@ class AndroidCallCoordinator(
 ) {
     fun start() {
         if (!callService.available) return
-        val telecom = TelecomCalls(context, callService, scope)
+        val notifier = IncomingCallNotifier(context)
+        val telecom = TelecomCalls(context, callService, notifier, scope)
         runCatching { telecom.register() }.onFailure { Logger.w(it, "AndroidCall") { "telecom registration refused" } }
         val coordinator = CallRingCoordinator(
             target = callService,
             transitions = callService.transitions,
-            sink = AndroidCallRingSink(context, telecom),
+            sink = AndroidCallRingSink(context, notifier, telecom),
             labelFor = { contacts.displayName(OdinId(it)) },
             scope = scope,
         )
@@ -47,8 +48,11 @@ class AndroidCallCoordinator(
     }
 }
 
-private class AndroidCallRingSink(private val context: Context, private val telecom: TelecomCalls) : CallRingSink {
-    private val notifier = IncomingCallNotifier(context)
+private class AndroidCallRingSink(
+    private val context: Context,
+    private val notifier: IncomingCallNotifier,
+    private val telecom: TelecomCalls,
+) : CallRingSink {
     private var foregroundRunning = false
 
     override fun ring(callId: String, label: String) {

@@ -30,11 +30,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
-/**
- * Hands each call to Telecom through core-telecom: the OS gets the call (audio focus, Bluetooth, "in a call" state)
- * while the app keeps its own UI and its own notification. Main thread only: every entry point posts to it.
- */
-internal class TelecomCalls(context: Context, private val callService: CallService, private val scope: CoroutineScope) {
+/** Gives the OS each call through core-telecom while the app keeps its own UI; main thread only. */
+internal class TelecomCalls(
+    context: Context,
+    private val callService: CallService,
+    private val notifier: IncomingCallNotifier,
+    private val scope: CoroutineScope,
+) {
     private val context = context.applicationContext
     private val manager = CallsManager(this.context)
     private val calls = HashMap<String, TelecomCall>()
@@ -48,17 +50,16 @@ internal class TelecomCalls(context: Context, private val callService: CallServi
         manager.registerAppWithTelecom(CallsManager.CAPABILITY_BASELINE or CallsManager.CAPABILITY_SUPPORTS_VIDEO_CALLING)
     }
 
-    fun reportIncoming(callId: String, label: String) = add(callId, label, CallAttributesCompat.DIRECTION_INCOMING)
+    fun reportIncoming(callId: String, label: String) = add(callId, label, incoming = true)
 
-    fun reportOutgoing(callId: String, label: String) = add(callId, label, CallAttributesCompat.DIRECTION_OUTGOING)
+    fun reportOutgoing(callId: String, label: String) = add(callId, label, incoming = false)
 
-    private fun add(callId: String, label: String, direction: Int) = onMain {
-        val incoming = direction == CallAttributesCompat.DIRECTION_INCOMING
+    private fun add(callId: String, label: String, incoming: Boolean) = onMain {
         val video = callService.state.value.placedWithVideo
         val attributes = CallAttributesCompat(
             displayName = label,
             address = Uri.fromParts("homebase", label.ifBlank { if (incoming) "caller" else "callee" }, null),
-            direction = direction,
+            direction = if (incoming) CallAttributesCompat.DIRECTION_INCOMING else CallAttributesCompat.DIRECTION_OUTGOING,
             callType = callType(video),
             callCapabilities = 0,
         )
@@ -73,9 +74,9 @@ internal class TelecomCalls(context: Context, private val callService: CallServi
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // CallException, or SecurityException; the call goes on without Telecom.
+            // The call goes on without Telecom.
             Logger.w(e, tag = TAG) { "telecom refused call=$callId incoming=$incoming" }
-            if (incoming && stillRinging(callId)) IncomingCallNotifier(context).show(callId, labels[callId] ?: label)
+            if (incoming && stillRinging(callId)) notifier.show(callId, labels[callId] ?: label)
         } finally {
             release(callId)
         }
@@ -83,7 +84,7 @@ internal class TelecomCalls(context: Context, private val callService: CallServi
 
     private fun CallControlScope.onAdded(callId: String, incoming: Boolean, video: Boolean) {
         val state = callService.state.value
-        val current = if (incoming) state.isRingingFor(callId) else state.callId == callId && state.isActive
+        val current = if (incoming) stillRinging(callId) else state.callId == callId && state.isActive
         if (!current) {
             Logger.i(tag = TAG) { "telecom call=$callId cancelled: no longer ${if (incoming) "ringing" else "active"}" }
             launch { disconnect(DisconnectCause(DisconnectCause.CANCELED)) }
@@ -94,7 +95,7 @@ internal class TelecomCalls(context: Context, private val callService: CallServi
         TelecomCallAudio.holdsCall = true
         Logger.i(tag = TAG) { "telecom added call=$callId incoming=$incoming video=$video" }
         if (incoming) {
-            IncomingCallNotifier(context).show(callId, labels[callId].orEmpty())
+            notifier.show(callId, labels[callId].orEmpty())
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             // The router routed the call before Telecom took it; a ringing call's clear would cut a voice note's earpiece.
             context.getSystemService(AudioManager::class.java).clearCommunicationDevice()
@@ -131,7 +132,6 @@ internal class TelecomCalls(context: Context, private val callService: CallServi
     // No route is sent with it: Telecom routes the call when it goes active, and a request sent alongside can land before that.
     fun setActive(callId: String) = onMain { calls[callId]?.connected() }
 
-    // A Telecom call's audio is routed by Telecom, which overrides AudioManager.setCommunicationDevice.
     fun update(callId: String, route: AudioRoute, video: Boolean) = onMain {
         // A yielded glare call can leave another call behind; only this call's counts.
         TelecomCallAudio.holdsCall = calls.containsKey(callId)
@@ -175,30 +175,28 @@ internal class TelecomCalls(context: Context, private val callService: CallServi
         fun want(route: AudioRoute, video: Boolean) {
             if (video != this.video) {
                 this.video = video
-                control.launch { log("call type video=$video", control.requestCallType(callType(video))) }
+                ask("call type video=$video") { control.requestCallType(callType(video)) }
             }
             audio.request(route)
         }
 
-        fun connected() {
-            control.launch { log("active", if (incoming) control.answer(callType(video)) else control.setActive()) }
-        }
+        fun connected() = ask("active") { if (incoming) control.answer(callType(video)) else control.setActive() }
 
-        fun disconnect(cause: Int) {
-            control.launch { log("disconnect", control.disconnect(DisconnectCause(cause))) }
-        }
+        fun disconnect(cause: Int) = ask("disconnect") { control.disconnect(DisconnectCause(cause)) }
 
         private fun send(endpoint: CallEndpointCompat) {
             Logger.i(tag = TAG) { "telecom route ${endpoint.type} call=$callId was ${audio.reported}" }
-            control.launch {
-                val result = control.requestEndpointChange(endpoint)
-                log("endpoint ${endpoint.type}", result)
-                if (result is CallControlResult.Error) audio.onRefused()
-            }
+            ask("endpoint ${endpoint.type}", onRefused = audio::onRefused) { control.requestEndpointChange(endpoint) }
         }
 
-        private fun log(what: String, result: CallControlResult) {
-            if (result is CallControlResult.Error) Logger.w(tag = TAG) { "telecom refused $what call=$callId code=${result.errorCode}" }
+        private fun ask(what: String, onRefused: () -> Unit = {}, op: suspend () -> CallControlResult) {
+            control.launch {
+                val result = op()
+                if (result is CallControlResult.Error) {
+                    Logger.w(tag = TAG) { "telecom refused $what call=$callId code=${result.errorCode}" }
+                    onRefused()
+                }
+            }
         }
     }
 
