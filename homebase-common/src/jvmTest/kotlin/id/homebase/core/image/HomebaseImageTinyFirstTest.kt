@@ -178,6 +178,22 @@ class HomebaseImageTinyFirstTest {
     }
 
     @Test
+    fun aThumbnailThatFailedOfflineLoadsWhenTheServerCameBackBeforeTheFailureArrived() = runSkikoComposeUiTest {
+        val online = MutableStateFlow(false)
+        var fetches = 0
+        show(
+            loader {
+                if (fetches++ > 0) return@loader solid(thumbColor)
+                online.value = true
+                error("offline")
+            },
+            photo(tiny()),
+            serverOnline = online,
+        )
+        awaitCentre(thumbColor)
+    }
+
+    @Test
     fun theFinalImageReplacesTheThumbnailAfterTheStepUp() = runSkikoComposeUiTest {
         show(loader { if (it.loadFullPayload) solid(fullColor) else solid(thumbColor) }, steppingUpPhoto())
         awaitCentre(fullColor)

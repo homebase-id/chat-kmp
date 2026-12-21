@@ -145,9 +145,11 @@ fun HomebaseImage(
     // Coil keeps an error until the request changes, so a load that failed offline is redone when the server is back.
     var reloads by remember(imageData) { mutableIntStateOf(0) }
     val serverOnline = remember { koin.getOrNull<StateFlow<Boolean>>(ServerOnlineQualifier) }
+    val offlineDuringLoad = remember(imageData) { mutableStateOf(false) }
     if (serverOnline != null && failed.value) {
         LaunchedEffect(reloads) {
-            serverOnline.dropWhile { it }.first { it }
+            // Offline at the start or end of the load: retry once online, even if it reconnected before this ran.
+            if (offlineDuringLoad.value) serverOnline.first { it } else serverOnline.dropWhile { it }.first { it }
             reloads++
         }
     }
@@ -226,6 +228,9 @@ fun HomebaseImage(
                         }
                     },
                     onState = { state ->
+                        val offline = serverOnline?.value == false
+                        if (state is AsyncImagePainter.State.Loading) offlineDuringLoad.value = offline
+                        if (state is AsyncImagePainter.State.Error) offlineDuringLoad.value = offlineDuringLoad.value || offline
                         loadState.value = state
                         // Includes a thumbnail Coil drew from memory while loading, so a failure keeps it.
                         if (state.painter.let { it != null && it !== preview }) lastSharpPainter.value = state.painter
