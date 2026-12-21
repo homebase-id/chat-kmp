@@ -35,13 +35,14 @@ internal class TelecomAudio(
         if (endpoint != null) send(endpoint) else onRefused()
     }
 
+    // While a request is out, another route is Telecom passing through: shown, it would echo back as a request.
     private fun report(route: AudioRoute?) {
         if (route == null || route == reported) return
         val first = reported == null
         reported = route
         val wanted = requested
-        if (first && wanted != null && wanted != route) {
-            sendOrRefuse(wanted)
+        if (wanted != null && wanted != route) {
+            if (first) sendOrRefuse(wanted)
             return
         }
         requested = null

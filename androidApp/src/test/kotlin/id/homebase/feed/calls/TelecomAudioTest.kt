@@ -76,6 +76,21 @@ class TelecomAudioTest {
     }
 
     @Test
+    fun `a route Telecom passes through on the way to the one asked for is not shown, so it cannot echo back as a request`() {
+        audio.onEndpoints(speaker, all)
+        audio.request(AudioRoute.Earpiece)
+        audio.request(AudioRoute.Speaker)
+        audio.onEndpoints(earpiece, all)
+        audio.onEndpoints(speaker, all)
+
+        assertEquals(listOf(earpiece, speaker), sent)
+        assertEquals(listOf(AudioRoute.Speaker, AudioRoute.Speaker), reports)
+
+        audio.request(AudioRoute.Speaker)
+        assertEquals(listOf(earpiece, speaker), sent)
+    }
+
+    @Test
     fun `a request Telecom ignored can be asked for again`() {
         audio.onEndpoints(earpiece, all)
         audio.request(AudioRoute.Bluetooth)
