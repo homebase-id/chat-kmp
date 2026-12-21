@@ -2985,6 +2985,9 @@ class ProfileCardViewModelTest {
     private suspend fun <T> StateFlow<T>.awaitReal(predicate: (T) -> Boolean) =
         withContext(Dispatchers.Default) { withTimeout(5.seconds) { first(predicate) } }
 
+    private suspend fun awaitReal(condition: () -> Boolean) =
+        withContext(Dispatchers.Default) { withTimeout(5.seconds) { while (!condition()) kotlinx.coroutines.delay(20) } }
+
     private val missingPermissionKey = ForbiddenException(ProblemDetails(status = 403, title = "Does not have permission", rawErrorCode = JsonPrimitive("missingPermissionKey")))
 
     @Test
@@ -3009,7 +3012,7 @@ class ProfileCardViewModelTest {
 
         grant.granted = true
         permission.recheckPermissions()
-        withContext(Dispatchers.Default) { withTimeout(5.seconds) { while (wire.puts < 2) kotlinx.coroutines.delay(20) } }
+        awaitReal { wire.puts >= 2 }
         assertEquals(JsonPrimitive("collage"), wire.storedBodies.single()["data"]!!.jsonObject["design"])
     }
 
@@ -3030,7 +3033,7 @@ class ProfileCardViewModelTest {
         grant.granted = true
         permission.recheckPermissions()
         permission.permissionsGranted.awaitReal { it }
-        withContext(Dispatchers.Default) { withTimeout(5.seconds) { while (store.writes.isEmpty()) kotlinx.coroutines.delay(20) } }
+        awaitReal { store.writes.isNotEmpty() }
         assertEquals(listOf(CARD_SECTION_POSTS), vm.uiState.value.selectedCard!!.overrides.fields?.hiddenSections)
     }
 

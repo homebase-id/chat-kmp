@@ -4,7 +4,7 @@ import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.client.FailureKind
-import id.homebase.api.client.ForbiddenException
+import id.homebase.api.client.isRecoverablePermissionFailure
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.api.client.serverReason
@@ -937,7 +937,7 @@ class ProfileCardViewModel(
         if (audience is CardAudience.Circle) persistTemplateIfUnsaved(audience)
         val card = _uiState.value.cards.firstOrNull { it.audience == audience } ?: return
         var refused = false
-        val stored = attempt("saving the fields of the ${audience.logName()} card", onFailure = { refused = it is ForbiddenException }) {
+        val stored = attempt("saving the fields of the ${audience.logName()} card", onFailure = { refused = it.isRecoverablePermissionFailure() }) {
             when (audience) {
                 CardAudience.Public -> source.savePublicCard(card.design, card.overrides, storedCards()) ?: card
                 is CardAudience.Circle -> source.saveCircleCard(card)

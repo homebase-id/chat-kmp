@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -96,12 +98,11 @@ class ExtendPermissionViewModel(
             viewModelScope.launch { checkPermissions() }
         }
 
-        // A check asked for on demand doesn't start asking on a refusal before it was first asked.
-        viewModelScope.launch { grant.refusals.conflate().collect { if (autoCheck || boundToken != null) checkPermissions() } }
-
-        if (recheckOnAuthorizationFailure) {
-            // Every drive of a revoked grant 403s in the same round: one check answers them all.
-            viewModelScope.launch { grant.authorizationFailures.conflate().collect { checkPermissions() } }
+        // Inert until first asked when on demand, so a background 403 doesn't pop its dialog.
+        val refused = grant.refusals.filter { autoCheck || boundToken != null }
+        // Every drive of a revoked grant 403s in the same round: one check answers them all.
+        viewModelScope.launch {
+            (if (recheckOnAuthorizationFailure) merge(refused, grant.authorizationFailures) else refused).conflate().collect { checkPermissions() }
         }
 
         viewModelScope.launch {

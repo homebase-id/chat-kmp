@@ -56,7 +56,6 @@ internal fun HttpClientConfig<*>.homebaseDefaults() {
     }
 }
 
-/** Every 403 on an app token's call goes on [eventBus], tagged with that token. */
 fun HttpClientConfig<*>.reportPermissionRefusals(eventBus: EventBus) = install(
     createClientPlugin("PermissionRefusals") {
         onResponse { response ->

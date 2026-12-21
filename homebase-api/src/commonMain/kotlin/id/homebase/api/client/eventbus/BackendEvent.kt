@@ -274,7 +274,7 @@ sealed interface BackendEvent {
     // A drive subscription was rejected by the server (non-fatal — other drives still sync)
     data class DriveAuthorizationFailed(val message: String) : BackendEvent
 
-    /** A call made with [token] was refused with a 403: only the app signed in with it checks its grant again. */
+    // A call made with [token] got a 403.
     class PermissionRefused(val token: String) : BackendEvent {
         // Events are logged; the token isn't.
         override fun toString() = "PermissionRefused"
