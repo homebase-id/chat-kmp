@@ -30,9 +30,11 @@ import kotlinx.coroutines.flow.first
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -1144,14 +1146,13 @@ class CardContentTest {
         rig.open(CardAudience.Public)
         val item = rig.vm.uiState.value.contentItems.single { it.id == id }
         val sent = CompletableDeferred<Unit>()
-        wire.putGate = { sent.complete(Unit); kotlinx.coroutines.awaitCancellation() }
+        wire.putGate = { sent.complete(Unit); awaitCancellation() }
 
         rig.vm.onContentEdited(id, item.data, item.audience, LinkThumbEdit.Picked { byteArrayOf(1) })
         sent.await()
         rig.vm.viewModelScope.cancel()
 
-        // The server may have stored the link with the new image, so neither file may go.
-        val deleted = withContext(Dispatchers.Default) { kotlinx.coroutines.withTimeoutOrNull(2_000) { photos.deleted.first { it.isNotEmpty() } } }
+        val deleted = withContext(Dispatchers.Default) { withTimeoutOrNull(2_000) { photos.deleted.first { it.isNotEmpty() } } }
         assertNull(deleted)
     }
 

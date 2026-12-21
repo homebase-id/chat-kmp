@@ -4,10 +4,10 @@ import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.client.FailureKind
-import id.homebase.api.client.OdinApiException
 import id.homebase.api.client.isRecoverablePermissionFailure
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.api.client.serverAnswer
 import id.homebase.api.client.serverReason
 import kotlinx.coroutines.flow.firstOrNull
 import id.homebase.imageeditor.ui.CropResultBus
@@ -63,7 +63,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1138,19 +1137,13 @@ class ProfileCardViewModel(
             val before = existing?.data?.let(CardLinkLook::thumbOf)
             val after = if (type == ProfileAttributeTypes.LINK) linkThumbFor(write, target.toAcl()) ?: return@launch else null
             val toSave = if (after == null) data else CardLinkLook.withThumb(data, after.thumb)
-            val replaced = after != null && after.thumb != before
-            discardUnlessActive(after?.thumb.takeIf { replaced })
-            // A cancel or an unanswered write may still have stored the link, so its new image stays.
-            var refused = false
-            val saved = attempt("saving profile content $type", onFailure = { refused = it.refusedByServer() }) {
+            val saved = writingThumb("saving profile content $type", before, after?.thumb, replaced = after != null && after.thumb != before) {
                 source.saveProfileAttribute(type, toSave, target, existing)
             }
             if (saved == null) {
-                if (replaced && refused) after.thumb?.let(::discardLinkThumb)
                 contentSaveFailed()
                 return@launch
             }
-            if (replaced) before?.let(::discardLinkThumb)
             applyAttributes(listOf(saved), saved = true, removed = deleteDuplicates(existing))
             if (removal) {
                 audienceUndo = existing
@@ -1245,14 +1238,15 @@ class ProfileCardViewModel(
         val existing = write.existing
         val current = existing?.let { CardLinkLook.thumbOf(it.data) }
         val photos = photos ?: return ThumbChoice(current)
+        suspend fun keepCurrent() = ThumbChoice(if (existing == null || current == null) null else thumbUnder(current, existing.acl, acl))
         return try {
             val bytes = when (val edit = write.thumb) {
                 is LinkThumbEdit.Picked -> edit.read()
                 LinkThumbEdit.FromPage -> write.data.strictString(ProfileAttributeTypes.KEY_LINK_TARGET)?.let { source.pageImage(it) }
-                    ?: run { _events.tryEmit(ProfileCardEvent.LinkPageImageMissing); null }
+                    ?: run { _events.tryEmit(ProfileCardEvent.LinkPageImageMissing); return keepCurrent() }
                 LinkThumbEdit.Removed -> return ThumbChoice(null)
-                null -> null
-            } ?: return ThumbChoice(if (existing == null || current == null) null else thumbUnder(current, existing.acl, acl))
+                null -> return keepCurrent()
+            }
             ThumbChoice(withContext(NonCancellable) { photos.uploadLinkThumb(bytes, acl) })
         } catch (e: CancellationException) {
             throw e
@@ -1271,11 +1265,17 @@ class ProfileCardViewModel(
         return withContext(NonCancellable) { photos.uploadLinkThumb(bytes, to) }
     }
 
-    // Cancelled before its write was sent, the new image is known to be unused.
-    private suspend fun discardUnlessActive(thumb: CardOwnPhoto?) {
-        if (thumb == null || currentCoroutineContext().isActive) return
-        discardLinkThumb(thumb)
-        currentCoroutineContext().ensureActive()
+    // Deletes the image the write left unused; a cancel or an unanswered write may have stored the new one, so both stay.
+    private suspend fun <T> writingThumb(what: String, before: CardOwnPhoto?, new: CardOwnPhoto?, replaced: Boolean, write: suspend () -> T): T? {
+        if (!replaced) return attempt(what, block = write)
+        if (!currentCoroutineContext().isActive) {
+            new?.let(::discardLinkThumb)
+            throw CancellationException("cancelled before $what")
+        }
+        var refused = false
+        val written = attempt(what, onFailure = { refused = it.serverAnswer()?.status in 400..499 }, block = write)
+        (if (written != null) before else new?.takeIf { refused })?.let(::discardLinkThumb)
+        return written
     }
 
     private fun discardLinkThumb(thumb: CardOwnPhoto) {
@@ -1305,13 +1305,10 @@ class ProfileCardViewModel(
             }
             val replaced = after != null && after.thumb != before
             val written = if (replaced) current.copy(data = CardLinkLook.withThumb(current.data, after.thumb)) else current
-            discardUnlessActive(after?.thumb.takeIf { replaced })
-            var refused = false
-            val restored = attempt("restoring the access of ${previous.type}", onFailure = { refused = it.refusedByServer() }) {
+            val restored = writingThumb("restoring the access of ${previous.type}", before, after?.thumb, replaced) {
                 source.restoreProfileAttribute(written, restoring)
             }
             if (restored == null) failed += previous
-            if (replaced) (if (restored != null) before else after.thumb.takeIf { refused })?.let(::discardLinkThumb)
             restored ?: current
         }
         return Restored(attributes, failed)
@@ -1856,9 +1853,6 @@ class ProfileCardViewModel(
         null
     }
 }
-
-// The server answered no, so the write is known not to have landed.
-private fun Exception.refusedByServer() = this is OdinApiException && status in 400..499
 
 private data class StaleTile(val card: ProfileCard, val key: String, val payload: CardPayload, val hash: String)
 

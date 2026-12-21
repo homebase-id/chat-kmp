@@ -141,7 +141,7 @@ class CardWireHarness(
 
     private val secret = SecureByteArray("0123456789abcdef".encodeToByteArray())
 
-    // Runs as each attribute PUT reaches the server, before it is stored: a test can hold the write in flight.
+    // Lets a test hold an attribute PUT in flight.
     var putGate: (suspend () -> Unit)? = null
 
     private val engine = MockEngine { request ->
