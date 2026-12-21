@@ -8,7 +8,7 @@ import kotlinx.serialization.Serializable
 data class LinkPreview(
     val title: String,
     val url: String,
-    val description: String,
+    val description: String?,
     val imageUrl: String?,
     val imageHeight: Int?,
     val imageWidth: Int?,
