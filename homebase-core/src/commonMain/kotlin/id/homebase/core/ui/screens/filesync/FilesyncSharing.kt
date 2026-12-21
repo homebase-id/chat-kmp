@@ -4,13 +4,13 @@ import id.homebase.api.client.auth.ApiCredentials
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.connections.AppCircleKeys
-import id.homebase.api.client.connections.MemberDriveKey
-import id.homebase.api.client.connections.memberDriveKeys
+import id.homebase.api.client.peer.MemberDriveKey
+import id.homebase.api.client.peer.PeerDriveKeys
 import id.homebase.api.client.connections.mySealedCircleKey
 import id.homebase.api.client.connections.newFileShareRow
-import id.homebase.api.client.connections.points
+import id.homebase.api.client.peer.points
 import id.homebase.api.client.connections.shareRow
-import id.homebase.api.client.connections.unsupported
+import id.homebase.api.client.peer.unsupported
 import id.homebase.api.client.ForbiddenException
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.OdinClientErrorCode
@@ -213,7 +213,7 @@ class FilesyncSharing(
 
     private val circleKeys = AppCircleKeys(filesyncKeys) { session.appKey ?: throw FilesyncSharingException.NotSignedIn() }
     private val memberKeys = mutableMapOf<Pair<OdinId, Uuid>, ByteArray>()
-    private val ownersDriveKeys = mutableMapOf<OdinId, ByteArray>()
+    private val peerDriveKeys = PeerDriveKeys(peer)
     private val keys = Mutex()
     private val editing = Mutex()
 
@@ -241,10 +241,8 @@ class FilesyncSharing(
     /** Drops every circle key Filesync's sign-in unlocked: at sign-out, whose own step forgets the sign-in. */
     suspend fun forgetKeys() {
         circleKeys.forget()
-        keys.withLock {
-            memberKeys.clear()
-            ownersDriveKeys.clear()
-        }
+        keys.withLock { memberKeys.clear() }
+        peerDriveKeys.forgetAll()
     }
 
     /**
@@ -849,13 +847,11 @@ class FilesyncSharing(
     }
 
     /** [owner]'s Filesync drive's write-only key: what this identity adds there is sealed to it. */
-    internal suspend fun ownersDriveKey(owner: OdinId): ByteArray = keys.withLock {
-        ownersDriveKeys.getOrPut(owner) { peer.drivePoint(owner, FilesyncProtocol.App.slug, FilesyncProtocol.DriveSlug) }
-    }
+    internal suspend fun ownersDriveKey(owner: OdinId): ByteArray =
+        peerDriveKeys.keptPoint(owner, FilesyncProtocol.App.slug, FilesyncProtocol.DriveSlug)
 
-    internal suspend fun forgetOwnersDriveKey(owner: OdinId) {
-        keys.withLock { ownersDriveKeys.remove(owner) }
-    }
+    internal suspend fun forgetOwnersDriveKey(owner: OdinId) =
+        peerDriveKeys.forget(owner, FilesyncProtocol.App.slug, FilesyncProtocol.DriveSlug)
 
     private suspend fun sharedBy(owner: OdinId, params: FileQueryParams): List<Pair<FilesyncNode, FilesyncHandle>> {
         val self = requireNotNull(session.credentials.getActiveCredentials()).domain
@@ -906,7 +902,7 @@ class FilesyncSharing(
 
     /** Each of [recipients]' Filesync drive key, from their own server, a few at a time; [lenient] takes an unreachable one as unknown. */
     private suspend fun keysOf(recipients: List<OdinId>, lenient: Boolean = false): Map<OdinId, MemberDriveKey> =
-        peer.memberDriveKeys(recipients, FilesyncProtocol.App.slug, FilesyncProtocol.DriveSlug, lenient)
+        peerDriveKeys.keys(recipients, FilesyncProtocol.App.slug, FilesyncProtocol.DriveSlug, lenient)
 
     private suspend fun unsealedMembersOrNone(circleId: Uuid): List<OdinId> =
         try {

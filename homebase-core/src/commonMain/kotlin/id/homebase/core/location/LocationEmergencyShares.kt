@@ -6,11 +6,11 @@ import id.homebase.api.client.OdinApiException
 import id.homebase.api.client.connections.AppCircleKeys
 import id.homebase.api.client.connections.CircleShareKeyProvider
 import id.homebase.api.client.connections.ConnectionNetworkProvider
-import id.homebase.api.client.connections.MemberDriveKey
-import id.homebase.api.client.connections.memberDriveKeys
+import id.homebase.api.client.peer.MemberDriveKey
+import id.homebase.api.client.peer.PeerDriveKeys
 import id.homebase.api.client.connections.mySealedCircleKey
 import id.homebase.api.client.connections.newFileShareRow
-import id.homebase.api.client.connections.points
+import id.homebase.api.client.peer.points
 import id.homebase.api.client.connections.shareRow
 import id.homebase.api.client.connections.grantsReadable
 import id.homebase.api.client.connections.withDriveGrant
@@ -91,7 +91,7 @@ class LocationEmergencyShares(
     private val shareKeys = CircleShareKeyProvider(httpClient, session.credentials)
     private val circleKeys = AppCircleKeys(shareKeys) { session.appKey ?: throw AppNotSignedIn(session.app.slug) }
     private val shares = DriveShareProvider(httpClient, session.credentials)
-    private val peer = PeerDriveQueryProvider(httpClient, session.credentials)
+    private val driveKeys = PeerDriveKeys(PeerDriveQueryProvider(httpClient, session.credentials))
 
     private val settingUp = Mutex()
     private val upkeeping = Mutex()
@@ -366,7 +366,7 @@ class LocationEmergencyShares(
     private suspend fun sealPending() {
         val unsealed = shareKeys.getUnsealedMembers(CIRCLE)
         // A 403 may be this app's own missing permission, and most 400s an unreachable server: neither counted as theirs.
-        val keys = peer.memberDriveKeys(
+        val keys = driveKeys.keys(
             unsealed, LOCATION_APP.slug, LOCATION_DRIVE_SLUG, lenient = true,
             forbidden = MemberDriveKey.Unknown, otherBadRequest = MemberDriveKey.Unknown,
         )

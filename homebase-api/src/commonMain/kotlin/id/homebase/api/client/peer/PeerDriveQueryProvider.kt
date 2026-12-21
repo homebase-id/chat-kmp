@@ -4,7 +4,6 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.OdinApiProviderBase
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
-import id.homebase.api.crypto.ShareKeys
 import io.ktor.client.HttpClient
 import kotlinx.serialization.Serializable
 import kotlin.uuid.Uuid
@@ -86,10 +85,6 @@ class PeerDriveQueryProvider(
     /** [peer]'s write-only public key for one of an app's drives; asks UseTransitWrite here and drive Write there. */
     suspend fun drivePublicKey(peer: OdinId, appSlug: String, driveSlug: String): DrivePublicKey =
         deserialize(getChecked("/peer/${peer.domainName}/apps/$appSlug/drives/$driveSlug/public-key"))
-
-    /** [drivePublicKey] as the point a key header is sealed to. */
-    suspend fun drivePoint(peer: OdinId, appSlug: String, driveSlug: String): ByteArray =
-        ShareKeys.pointOfJwk(drivePublicKey(peer, appSlug, driveSlug).publicKeyJwk)
 
     /**
      * Whether this app's send of [globalTransitId] to [peer]'s [driveId] still waits in this identity's outbox: the one that
