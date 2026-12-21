@@ -8,6 +8,7 @@ import id.homebase.api.client.OdinApiException
 import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.ShareKeys
+import id.homebase.api.crypto.ZkSeal
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -88,31 +89,43 @@ class PeerDriveKeys internal constructor(private val publicKey: suspend (OdinId,
             }
         }
 
-    /** [owner]'s key to whatever drive is there, kept until [forget]; throws as the lookup does. */
+    /**
+     * [owner]'s key to whatever drive is there, kept until [forget]; throws as the lookup does, and [InvalidDriveKey]
+     * for an answer that isn't a key to seal to.
+     */
     suspend fun keptPoint(owner: OdinId, appSlug: String, driveSlug: String): ByteArray {
         val address = Triple(owner, appSlug, driveSlug)
         lock.withLock { kept[address] }?.let { return it }
-        val point = ShareKeys.pointOfJwk(publicKey(owner, appSlug, driveSlug).publicKeyJwk)
+        val jwk = publicKey(owner, appSlug, driveSlug).publicKeyJwk
+        val point = try {
+            ShareKeys.pointOfJwk(jwk).also { ZkSeal.seal(byteArrayOf(0), it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw InvalidDriveKey(owner, e)
+        }
         lock.withLock { kept[address] = point }
         return point
     }
 
     /**
-     * Each of [members]' key to whatever drive is there, a few at a time, kept until [forget]. One whose server didn't
-     * answer is [MemberDriveKey.Unknown], and one whose key isn't a P-384 point [MemberDriveKey.Unsupported].
+     * Each of [members]' [keptPoint], a few at a time. Only their own server's word that there's no such drive is
+     * [MemberDriveKey.NoDrive], and a key that can't be sealed to [MemberDriveKey.Unsupported]; anything else is
+     * [MemberDriveKey.Unknown], ours or a proxy's answer included.
      */
     suspend fun keptKeys(members: List<OdinId>, appSlug: String, driveSlug: String): Map<OdinId, MemberDriveKey> =
         inChunks(members) { member ->
             try {
-                MemberDriveKey.Ready(keptPoint(member, appSlug, driveSlug)).takeIf { it.point.size == P384_POINT_SIZE }
-                    ?: MemberDriveKey.Unsupported
+                MemberDriveKey.Ready(keptPoint(member, appSlug, driveSlug))
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: OdinApiException) {
-                failure(e, MemberDriveKey.NoDrive, MemberDriveKey.NoDrive, unreachable = MemberDriveKey.Unknown)
+            } catch (e: InvalidDriveKey) {
+                Logger.w(e, TAG) { "$member's drive key can't be sealed to" }
+                MemberDriveKey.Unsupported
             } catch (e: Exception) {
-                Logger.w(e, TAG) { "$member's drive key not read" }
-                if (e is IllegalArgumentException || e is NoSuchElementException) MemberDriveKey.Unsupported else MemberDriveKey.Unknown
+                val noDrive = e is NotFoundException && e.fromIdentity || e is ClientException && e.errorCode == OdinClientErrorCode.InvalidDrive
+                if (!noDrive) Logger.w(e, TAG) { "$member's drive key not read" }
+                if (noDrive) MemberDriveKey.NoDrive else MemberDriveKey.Unknown
             }
         }
 
@@ -124,16 +137,11 @@ class PeerDriveKeys internal constructor(private val publicKey: suspend (OdinId,
         lock.withLock { kept.clear() }
     }
 
-    private fun failure(
-        e: OdinApiException,
-        forbidden: MemberDriveKey,
-        otherBadRequest: MemberDriveKey,
-        unreachable: MemberDriveKey? = null,
-    ): MemberDriveKey {
+    private fun failure(e: OdinApiException, forbidden: MemberDriveKey, otherBadRequest: MemberDriveKey): MemberDriveKey {
         if (e is ForbiddenException) return forbidden
         if (e is NotFoundException || e is ClientException && e.errorCode == OdinClientErrorCode.InvalidDrive) return MemberDriveKey.NoDrive
         if (e is ClientException) return otherBadRequest
-        return unreachable ?: throw e
+        throw e
     }
 
     private suspend fun inChunks(members: List<OdinId>, keyOf: suspend (OdinId) -> MemberDriveKey): Map<OdinId, MemberDriveKey> =
@@ -144,6 +152,7 @@ class PeerDriveKeys internal constructor(private val publicKey: suspend (OdinId,
     private companion object {
         const val TAG = "PeerDriveKeys"
         const val PARALLEL = 8
-        const val P384_POINT_SIZE = 97
     }
 }
+
+class InvalidDriveKey(owner: OdinId, cause: Throwable) : IllegalStateException("$owner's drive key can't be sealed to", cause)
