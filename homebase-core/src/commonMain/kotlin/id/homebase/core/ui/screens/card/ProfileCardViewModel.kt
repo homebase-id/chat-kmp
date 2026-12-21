@@ -133,6 +133,8 @@ data class ProfileCardUiState(
     val postsVersion: Int = 0,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
+    val cardLink: String? = null,
+    val isSharePanelOpen: Boolean = false,
 ) {
     val ownPhotoImage: HomebaseImageData? get() = overrides.ownPhoto?.let { ownPhotoImages[it.fileId] }
 
@@ -794,6 +796,19 @@ class ProfileCardViewModel(
 
     fun takeSheetOpenOnReturn(): Boolean = sheetOpenOnReturn.also { sheetOpenOnReturn = false }
 
+    fun onShareCardClicked() {
+        _uiState.update { it.copy(isSharePanelOpen = true) }
+    }
+
+    fun onSharePanelClosed() {
+        _uiState.update { it.copy(isSharePanelOpen = false) }
+    }
+
+    // Only an editor opened from the card returns to it; one opened from settings has no card to show the panel over.
+    private fun openSharePanelOnReturn() {
+        if (sheetOpenOnReturn) _uiState.update { it.copy(isSharePanelOpen = true) }
+    }
+
     fun onCardOpened(audience: CardAudience) {
         val state = _uiState.value
         val card = state.cards.firstOrNull { it.audience.isSameAs(audience) }
@@ -1281,6 +1296,7 @@ class ProfileCardViewModel(
             state.savedOverrides.ownPhoto?.takeIf { it != state.overrides.ownPhoto }?.let { discardUnlessShared(it, CardAudience.Public) }
             clearSteps()
             render()
+            openSharePanelOnReturn()
             _events.tryEmit(ProfileCardEvent.DesignSaved)
         }
     }
@@ -1311,6 +1327,7 @@ class ProfileCardViewModel(
                 dropEditPhotos(kept = stored.overrides.ownPhoto)
                 clearSteps()
                 render()
+                openSharePanelOnReturn()
             }
             val event = when {
                 stored != null -> ProfileCardEvent.DesignSaved
@@ -1565,6 +1582,7 @@ class ProfileCardViewModel(
                 circles = circles,
                 cards = cards,
                 selectedAudience = selected ?: CardAudience.Public,
+                cardLink = cardLinkUrl(odinId.domainName, design = null),
             ).let(::withCircleSupport)
         }
         render()

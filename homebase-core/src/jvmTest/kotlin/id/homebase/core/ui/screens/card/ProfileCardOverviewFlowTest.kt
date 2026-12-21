@@ -82,7 +82,7 @@ class ProfileCardOverviewFlowTest {
     fun openingShowsTheOverviewGridAndNoPager() = runDesktopComposeUiTest(width = 824, height = 1784) {
         screen()
         waitUntil(timeoutMillis = 10_000) { hasText("Open Friends card") }
-        onAllNodesWithContentDescription("Save card image").assertCountEquals(0)
+        onAllNodesWithContentDescription("Share card").assertCountEquals(0)
         onAllNodesWithContentDescription("Edit").assertCountEquals(0)
     }
 
@@ -154,8 +154,8 @@ class ProfileCardOverviewFlowTest {
     fun theOpenedCardHasAShareOnlyToolbarAndAPencilMenuForEditAndEditDesign() = runDesktopComposeUiTest(width = 824, height = 1784) {
         val rig = screen(returningFromEditor = true)
         waitUntil(timeoutMillis = 10_000) { hasText("Edit") }
-        // JVM has no NFC, so the toolbar is the one save-the-image action.
-        onAllNodesWithContentDescription("Save card image").assertCountEquals(1)
+        // JVM has no NFC, so the toolbar's one action opens the share panel.
+        onAllNodesWithContentDescription("Share card").assertCountEquals(1)
         onAllNodesWithContentDescription("Edit design").assertCountEquals(0)
         onAllNodesWithContentDescription("Edit").assertCountEquals(1)
 
@@ -174,9 +174,13 @@ class ProfileCardOverviewFlowTest {
         waitUntil(timeoutMillis = 10_000) { hasText("Open Friends card") }
         onNodeWithContentDescription("Open Friends card").performClick()
         waitUntil(timeoutMillis = 10_000) { hasText("Edit") }
-        onAllNodesWithContentDescription("Save card image").assertCountEquals(1)
+        onAllNodesWithContentDescription("Share card").assertCountEquals(1)
         onAllNodesWithContentDescription("Edit").assertCountEquals(1)
         onAllNodesWithContentDescription("Close").assertCountEquals(0)
+
+        onNodeWithContentDescription("Share card").performClick()
+        waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Copy link").fetchSemanticsNodes().isNotEmpty() }
+        onAllNodesWithText("Show QR code").assertCountEquals(1)
     }
 
     @Test

@@ -985,6 +985,64 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun theCardLinkIsTheIdentitysCardPage() = runTest(dispatcher) {
+        val vm = viewModel(FakeHost(), FakeSource(profile))
+        advanceUntilIdle()
+
+        assertEquals("https://frodo.dotyou.cloud/card", vm.uiState.value.cardLink)
+    }
+
+    @Test
+    fun theSharePanelOpensAfterASaveFromTheCard() = runTest(dispatcher) {
+        val vm = viewModel(FakeHost(), FakeSource(profile))
+        vm.onLeftForEditor()
+        vm.onDesignSelected(CardDesign.COLLAGE)
+
+        val event = async { vm.events.first() }
+        vm.onSaveDesign()
+
+        assertEquals(ProfileCardEvent.DesignSaved, event.await())
+        assertTrue(vm.uiState.value.isSharePanelOpen)
+        vm.onSharePanelClosed()
+        assertFalse(vm.uiState.value.isSharePanelOpen)
+    }
+
+    @Test
+    fun theSharePanelStaysShutAfterAFailedSave() = runTest(dispatcher) {
+        val source = FakeSource(profile).apply { onSaveDesign = { throw IllegalStateException("offline") } }
+        val vm = viewModel(FakeHost(), source)
+        vm.onLeftForEditor()
+        vm.onDesignSelected(CardDesign.DOSSIER)
+
+        val event = async { vm.events.first() }
+        vm.onSaveDesign()
+
+        assertEquals(ProfileCardEvent.DesignSaveFailed, event.await())
+        assertFalse(vm.uiState.value.isSharePanelOpen)
+    }
+
+    @Test
+    fun theSharePanelStaysShutAfterASaveFromAnEditorNotOpenedFromTheCard() = runTest(dispatcher) {
+        val vm = viewModel(FakeHost(), FakeSource(profile))
+        vm.onDesignSelected(CardDesign.COLLAGE)
+
+        val event = async { vm.events.first() }
+        vm.onSaveDesign()
+
+        assertEquals(ProfileCardEvent.DesignSaved, event.await())
+        assertFalse(vm.uiState.value.isSharePanelOpen)
+    }
+
+    @Test
+    fun theShareActionOpensTheSharePanel() = runTest(dispatcher) {
+        val vm = viewModel(FakeHost(), FakeSource(profile))
+
+        vm.onShareCardClicked()
+
+        assertTrue(vm.uiState.value.isSharePanelOpen)
+    }
+
+    @Test
     fun aFailedSaveKeepsThePreviewAndTheSavedDesign() = runTest(dispatcher) {
         val host = FakeHost()
         val source = FakeSource(profile).apply { onSaveDesign = { throw IllegalStateException("offline") } }
@@ -2056,6 +2114,22 @@ class ProfileCardViewModelTest {
             vm.uiState.value.cards.map { it.audience },
         )
         assertEquals(listOf(PUBLIC_CARD_PRIORITY, 10, 20, 30), vm.uiState.value.cards.map { it.priority })
+    }
+
+    @Test
+    fun theSharePanelOpensAfterACircleCardSaveFromTheCard() = runTest(dispatcher) {
+        val store = FakeCardStore(keepWrites = true, attributes = listOf(publicCardAttribute, circleCardAttribute(FRIENDS_CIRCLE_ID, "Friends", CardDesign.BOARD, 2)))
+        val (vm, _, _) = circleVm(store)
+        vm.onCardOpened(friends)
+        vm.onLeftForEditor()
+        vm.onDesignSelected(CardDesign.POSTER)
+
+        val event = async { vm.events.first() }
+        vm.onSaveDesign()
+        advanceUntilIdle()
+
+        assertEquals(ProfileCardEvent.DesignSaved, event.await())
+        assertTrue(vm.uiState.value.isSharePanelOpen)
     }
 
     @Test

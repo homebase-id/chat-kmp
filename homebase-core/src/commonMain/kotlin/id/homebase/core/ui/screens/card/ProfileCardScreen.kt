@@ -5,6 +5,8 @@ package id.homebase.core.ui.screens.card
 import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalFloatingToolbar
 import id.homebase.core.util.showSavedTo
+import id.homebase.core.clipboard.rememberCopyToClipboard
+import id.homebase.core.ui.screens.feed.widget.rememberShareLink
 import id.homebase.resources.profile_card_intro_title
 import id.homebase.resources.profile_card_edit_design
 import androidx.compose.ui.semantics.heading
@@ -100,7 +102,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Groups
@@ -109,7 +110,6 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -205,16 +205,9 @@ import id.homebase.resources.edit
 import id.homebase.resources.profile_card_menu_edit_desc
 import id.homebase.resources.profile_card_menu_design_desc
 import id.homebase.resources.profile_card_error
-import id.homebase.resources.profile_card_save
 import id.homebase.resources.profile_card_share
 import id.homebase.resources.profile_card_share_failed
 import id.homebase.resources.profile_card_unsupported
-import id.homebase.resources.profile_card_save_public
-import id.homebase.resources.profile_card_share_public
-import id.homebase.resources.profile_card_share_public_message
-import id.homebase.resources.profile_card_share_public_title
-import id.homebase.resources.profile_card_save_public_message
-import id.homebase.resources.profile_card_save_public_title
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.io.files.Path
@@ -342,6 +335,8 @@ internal fun ProfileCardPager(
     val errCircleUnsupported = stringResource(MR.string.profile_card_circle_unsupported)
     val errCircleDelete = stringResource(MR.string.circle_delete_failed)
     var confirmDeleteCircle by remember { mutableStateOf(false) }
+    val shareLink = rememberShareLink(snackbarHostState)
+    val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
     viewModel.permission?.let { ExtendPermissionDialog(viewModel = it) }
 
     LaunchedEffect(viewModel) {
@@ -433,7 +428,6 @@ internal fun ProfileCardPager(
     val selectedIndex = cards.indexOfFirst { it.audience == uiState.selectedAudience }.coerceAtLeast(0)
     val selectedCard = cards.getOrNull(selectedIndex)
 
-    var confirmPublicShare by rememberSaveable { mutableStateOf(false) }
     var explainReadOnly by remember { mutableStateOf(false) }
 
     // Inside a pane the card keeps its card-width sheet; a whole wide window gets the site's wide page, which desktop caps at a reading width.
@@ -531,13 +525,12 @@ internal fun ProfileCardPager(
                                     if (cardBands) ReportOverlay()
                                     Snackbar(data, Modifier.padding(8.dp))
                                 }
-                                val onShare = { if (uiState.isCircleSelected) confirmPublicShare = true else viewModel.onShareClicked() }
+                                val onShare = viewModel::onShareCardClicked
                                 ShareToolbar(
                                     isExporting = uiState.isExporting,
-                                    canShare = uiState.canShare,
-                                    saveInsteadOfShare = saveInsteadOfShare,
+                                    canShare = uiState.cardLink != null,
                                     onShare = onShare,
-                                    extraActions = { nfc?.let { CardNfcAction(it, onShareInstead = onShare.takeIf { uiState.canShare }) } },
+                                    extraActions = { nfc?.let { CardNfcAction(it, onShareInstead = onShare.takeIf { uiState.cardLink != null }) } },
                                 )
                             }
                         }
@@ -618,16 +611,17 @@ internal fun ProfileCardPager(
                 )
             }
         }
-        val circle = uiState.selectedAudience as? CardAudience.Circle
-        if (confirmPublicShare && circle != null) {
-            SharePublicCardDialog(
-                circleLabel = audienceLabel(circle),
+        val link = uiState.cardLink
+        if (uiState.isSharePanelOpen && link != null) {
+            CardSharePanel(
+                link = link,
+                circleLabel = (uiState.selectedAudience as? CardAudience.Circle)?.let { audienceLabel(it) },
+                canSharePicture = uiState.canShare,
                 saveInsteadOfShare = saveInsteadOfShare,
-                onConfirm = {
-                    confirmPublicShare = false
-                    viewModel.onShareClicked()
-                },
-                onDismiss = { confirmPublicShare = false },
+                onShareLink = { shareLink(link) }.takeUnless { saveInsteadOfShare },
+                onCopyLink = { copyToClipboard(link) },
+                onSharePicture = viewModel::onShareClicked,
+                onDismiss = viewModel::onSharePanelClosed,
             )
         }
         val deletable = uiState.deletableCircle
@@ -946,7 +940,6 @@ private fun CardSwatch(card: ProfileCard, selected: Boolean) {
 private fun ShareToolbar(
     isExporting: Boolean,
     canShare: Boolean,
-    saveInsteadOfShare: Boolean,
     onShare: () -> Unit,
     extraActions: @Composable () -> Unit,
 ) {
@@ -963,10 +956,10 @@ private fun ShareToolbar(
                 LoadingIndicator(modifier = Modifier.size(40.dp))
             }
         } else {
-            val label = stringResource(if (saveInsteadOfShare) MR.string.profile_card_save else MR.string.profile_card_share)
+            val label = stringResource(MR.string.profile_card_share)
             WithTooltip(label) {
                 IconButton(onClick = onShare, enabled = canShare) {
-                    Icon(if (saveInsteadOfShare) Icons.Outlined.Download else Icons.Outlined.Share, contentDescription = label)
+                    Icon(Icons.Outlined.Share, contentDescription = label)
                 }
             }
         }
@@ -1060,37 +1053,6 @@ private fun ChromeIconButton(onClick: () -> Unit, modifier: Modifier = Modifier,
     }
 }
 
-// A circle card is never what gets shared, so the share action is the same on every card and the swap is said here, where it happens.
-@Composable
-internal fun SharePublicCardDialog(circleLabel: String, saveInsteadOfShare: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    ReportOverlay()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Outlined.Public, contentDescription = null) },
-        title = {
-            Text(
-                stringResource(if (saveInsteadOfShare) MR.string.profile_card_save_public_title else MR.string.profile_card_share_public_title),
-                textAlign = TextAlign.Center,
-            )
-        },
-        text = {
-            Text(
-                stringResource(
-                    if (saveInsteadOfShare) MR.string.profile_card_save_public_message else MR.string.profile_card_share_public_message,
-                    circleLabel,
-                ),
-            )
-        },
-        confirmButton = {
-            Button(onClick = onConfirm, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(if (saveInsteadOfShare) MR.string.profile_card_save_public else MR.string.profile_card_share_public))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(MR.string.cancel)) }
-        },
-    )
-}
 @Composable
 internal fun audienceLabel(audience: CardAudience): String = when (audience) {
     CardAudience.Public -> stringResource(MR.string.profile_card_audience_public)
