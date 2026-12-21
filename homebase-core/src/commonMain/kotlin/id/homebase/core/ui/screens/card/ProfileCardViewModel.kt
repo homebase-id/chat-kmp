@@ -1258,7 +1258,12 @@ class ProfileCardViewModel(
                 // The edit was left while this ran, which kept its uploads for the save.
                 if (edit != editGeneration) dropEditPhotos(kept = null)
                 _uiState.update { it.copy(isSavingDesign = false) }
-                _events.tryEmit(if (refused && permission != null) ProfileCardEvent.NeedsPermission else ProfileCardEvent.DesignSaveFailed)
+                if (refused && permission != null) {
+                    permission.recheckPermissions()
+                    _events.tryEmit(ProfileCardEvent.NeedsPermission)
+                } else {
+                    _events.tryEmit(ProfileCardEvent.DesignSaveFailed)
+                }
                 return@launch
             }
             dropEditPhotos(kept = state.overrides.ownPhoto)

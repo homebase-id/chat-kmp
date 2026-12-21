@@ -1187,7 +1187,7 @@ private fun EditorPanel(
                 onColourFix = onColourFix,
                 onButtonColours = onButtonColours,
                 onSelect = onSelect,
-                designsEnabled = !uiState.loadFailed,
+                designsEnabled = !uiState.loadFailed && !uiState.isSavingDesign,
                 onTheme = onTheme,
                 onShuffle = onShuffle,
                 coverAvailable = uiState.coverAvailable,
