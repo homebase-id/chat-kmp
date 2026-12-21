@@ -20,6 +20,12 @@ class MomentsPreferences(private val databaseManager: DatabaseManager) {
     private val _feedPaneWidthDp = MutableStateFlow(readFeedPaneWidthDp())
     val feedPaneWidthDp: StateFlow<Float?> = _feedPaneWidthDp.asStateFlow()
 
+    fun reset() {
+        _movedNoticeShown.value = readBoolean(MOVED_NOTICE_SHOWN_KEY, default = false)
+        _viewMode.value = readViewMode()
+        _feedPaneWidthDp.value = readFeedPaneWidthDp()
+    }
+
     suspend fun setMovedNoticeShown() {
         if (_movedNoticeShown.value) return
         keyValue.upsertValue(MOVED_NOTICE_SHOWN_KEY, encode(true))

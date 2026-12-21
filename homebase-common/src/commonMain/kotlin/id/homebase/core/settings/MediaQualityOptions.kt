@@ -119,6 +119,7 @@ fun SendQualityRows(
     videoChoices: List<MediaQuality> = SendQuality.VideoChoices,
     photoDescription: (MediaQuality) -> StringResource = { it.sendPhotoDescription },
     videoDescription: (MediaQuality) -> StringResource = { it.sendVideoDescription },
+    testTagPrefix: String = "",
 ) {
     MediaQualityRow(
         icon = Icons.Outlined.Image,
@@ -127,7 +128,7 @@ fun SendQualityRows(
         description = photoDescription,
         note = note,
         rowColor = rowColor,
-        testTagPrefix = "photo-",
+        testTagPrefix = "${testTagPrefix}photo-",
         onSelect = { onChange(quality.copy(photo = it)) },
     )
     MediaQualityRow(
@@ -137,7 +138,7 @@ fun SendQualityRows(
         description = videoDescription,
         note = note,
         rowColor = rowColor,
-        testTagPrefix = "video-",
+        testTagPrefix = "${testTagPrefix}video-",
         onSelect = { onChange(quality.copy(video = it)) },
         choices = videoChoices,
     )

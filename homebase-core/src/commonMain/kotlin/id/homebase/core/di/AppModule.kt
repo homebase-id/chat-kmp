@@ -1015,6 +1015,7 @@ val appModule = module {
                 get<WebDropStream>().apply { reset(); start() }
                 get<FilesyncPreferences>().reset()
                 get<FeedPreferences>().reset()
+                get<MomentsPreferences>().reset()
                 get<DeveloperPreferences>().reload()
                 get<PhotoBackupEntry>().onPostAuthenticated()
                 get<PhotobasePreferences>().reset()

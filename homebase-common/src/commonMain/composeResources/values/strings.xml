@@ -409,7 +409,7 @@
     <!-- Moments add-on -->
     <string name="moments_label">Moments</string>
     <string name="moments_moved_title">Moments are in your chats now</string>
-    <string name="moments_moved_body">Mark a photo or video in any chat as a moment, and the chat keeps them together. The moments you shared in the Moments app are in Photos, in the Old Moments album.</string>
+    <string name="moments_moved_body">Mark a photo or video in any chat as a moment, and the chat keeps them together. The moments from the Moments app go to Photos, in the Old Moments album, once Photos is set up.</string>
     <string name="moments_moved_ok">Got it</string>
     <string name="moments_welcome">Moments worth remembering</string>
     <string name="moments_empty_body">Photos, videos and notes you post appear here.</string>
