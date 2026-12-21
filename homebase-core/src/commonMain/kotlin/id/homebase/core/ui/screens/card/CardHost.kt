@@ -60,7 +60,7 @@ internal fun cardLinkUrl(odinId: String, design: String?): String =
     profileCardUrl(odinId) + (design?.let { "?design=$it" } ?: "")
 
 internal fun cardPageUrl(odinId: String, host: CardPageHost = CardPageHost.APP): String =
-    "${cardOrigin(odinId)}/card?host=${host.param}"
+    profileCardUrl(odinId) + "?host=${host.param}"
 
 /**
  * One card page kept alive independently of any [CardHostView], so it can be created (and the page

@@ -13,6 +13,8 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -49,8 +51,11 @@ internal fun CardSendPicker(
     // By key: the live list rebuilds a chat's model whenever it changes, which would drop a tick held by value.
     val chosenKeys = remember { mutableStateListOf<String>() }
     val shown = remember(search.text, groups) { groups?.matching(search.text.toString(), youLabel).orEmpty() }
-    val chosen = remember(groups, chosenKeys.toList()) {
-        groups.orEmpty().flatMap { it.recipients }.filter { it.key in chosenKeys }.distinctBy { it.key }
+    val chosen by remember(groups) {
+        derivedStateOf {
+            val keys = chosenKeys.toHashSet()
+            groups.orEmpty().flatMap { it.recipients }.filter { it.key in keys }.distinctBy { it.key }
+        }
     }
     AdaptiveSheet(onDismiss = onDismiss, dismissible = !sending, expandFully = true) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {

@@ -58,7 +58,7 @@ fun ProfileCardBubble(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         val openLabel = stringResource(MR.string.chat_profile_card_open)
-        Column(Modifier.combinedClickable(onClick = { open?.invoke() }, onClickLabel = openLabel, onLongClick = onLongClick)) {
+        Column(Modifier.combinedClickable(onClick = open ?: {}, onClickLabel = openLabel, onLongClick = onLongClick)) {
             if (picture != null) {
                 HomebaseImage(
                     imageData = picture,
