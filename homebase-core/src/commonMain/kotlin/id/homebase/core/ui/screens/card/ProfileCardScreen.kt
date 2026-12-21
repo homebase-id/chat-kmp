@@ -339,7 +339,7 @@ internal fun ProfileCardPager(
     val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
     var showQr by rememberSaveable { mutableStateOf(false) }
     // A panel left open must not greet the next visit, which the view model outlives.
-    DisposableEffect(viewModel) { onDispose { viewModel.onSharePanelClosed() } }
+    DisposableEffect(viewModel) { onDispose { viewModel.onCardLeft() } }
     viewModel.permission?.let { ExtendPermissionDialog(viewModel = it) }
 
     LaunchedEffect(viewModel) {

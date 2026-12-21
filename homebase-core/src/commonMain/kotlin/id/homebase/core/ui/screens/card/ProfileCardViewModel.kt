@@ -137,10 +137,13 @@ data class ProfileCardUiState(
     val postsVersion: Int = 0,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
-    val cardLink: String? = null,
+    val cardOwner: String? = null,
     val isSharePanelOpen: Boolean = false,
 ) {
     val ownPhotoImage: HomebaseImageData? get() = overrides.ownPhoto?.let { ownPhotoImages[it.fileId] }
+
+    // The design the phone keeps, as the tap share sends it: the server may not have it yet.
+    val cardLink: String? get() = cardOwner?.let { cardLinkUrl(it, savedDesign.takeIf { hasLocalPublicDesign }) }
 
     internal val contentItems: List<CardContentItem> get() = cardContentItems(attributes, circles, selectedAudience, selectedCard?.overrides?.fields)
 
@@ -810,13 +813,18 @@ class ProfileCardViewModel(
         sheetOpenOnReturn = true
     }
 
-    // Only an editor opened from the card returns to it, and the share sheet follows one that saved to the server.
+    // The card's arrival. Only an editor opened from the card returns to it, and the share sheet follows one whose save the server confirmed.
     fun takeSheetOpenOnReturn(): Boolean {
         val returning = sheetOpenOnReturn
         if (returning && savedInEditor) onShareCardClicked()
         sheetOpenOnReturn = false
         savedInEditor = false
         return returning
+    }
+
+    fun onCardLeft() {
+        inAppShareJob?.cancel()
+        onSharePanelClosed()
     }
 
     // The card takes its return before this runs: an editor left for anywhere else must not open the sheet later.
@@ -826,8 +834,8 @@ class ProfileCardViewModel(
         savedInEditor = false
     }
 
-    private fun onServerSave() {
-        if (editorShown) savedInEditor = true
+    private fun onSavedInEditor() {
+        if (editorShown && sheetOpenOnReturn) savedInEditor = true
     }
 
     fun onShareCardClicked() {
@@ -1002,6 +1010,7 @@ class ProfileCardViewModel(
             return
         }
         keepWritten(stored)
+        onSavedInEditor()
     }
 
     fun onContentAudienceChosen(id: Uuid, audience: ProfileAudience) {
@@ -1229,7 +1238,7 @@ class ProfileCardViewModel(
     private fun applyAttributes(changed: List<ProfileAttribute>, saved: Boolean, removed: Set<Uuid> = emptySet(), failed: Boolean = false) {
         val ids = changed.map { it.id }.toSet() + removed
         content = content?.let { c -> c.copy(attributes = c.attributes.filterNot { it.id in ids } + changed) }
-        if (saved) onServerSave()
+        if (saved) onSavedInEditor()
         _uiState.update {
             it.copy(
                 isContentBusy = false,
@@ -1327,7 +1336,7 @@ class ProfileCardViewModel(
             state.savedOverrides.ownPhoto?.takeIf { it != state.overrides.ownPhoto }?.let { discardUnlessShared(it, CardAudience.Public) }
             clearSteps()
             render()
-            onServerSave()
+            onSavedInEditor()
             _events.tryEmit(ProfileCardEvent.DesignSaved)
         }
     }
@@ -1358,7 +1367,7 @@ class ProfileCardViewModel(
                 dropEditPhotos(kept = stored.overrides.ownPhoto)
                 clearSteps()
                 render()
-                onServerSave()
+                onSavedInEditor()
             }
             val event = when {
                 stored != null -> ProfileCardEvent.DesignSaved
@@ -1417,24 +1426,33 @@ class ProfileCardViewModel(
         load()
     }
 
-    fun onShareClicked() = exportPublicCard { bytes, fileName ->
-        val path = attempt("writing the card image") { source.writeShareImage(bytes) }
-        _events.tryEmit(if (path == null) ProfileCardEvent.ShareFailed else ProfileCardEvent.ShareImage(path, fileName))
+    fun onShareClicked() {
+        exportPublicCard { bytes, fileName ->
+            val path = attempt("writing the card image") { source.writeShareImage(bytes) }
+            _events.tryEmit(if (path == null) ProfileCardEvent.ShareFailed else ProfileCardEvent.ShareImage(path, fileName))
+        }
     }
 
     val offersFeed: Boolean get() = source.feedEnabled
 
-    fun onShareInApp(destination: ShareDestination) = exportPublicCard { bytes, fileName ->
+    private var inAppShareJob: Job? = null
+
+    // Cancelled if the card is left first: the composer must not open over another screen.
+    fun onShareInApp(destination: ShareDestination) {
+        inAppShareJob = exportPublicCard { bytes, fileName -> shareInApp(destination, bytes, fileName) }
+    }
+
+    private suspend fun shareInApp(destination: ShareDestination, bytes: ByteArray, fileName: String) {
         val link = _uiState.value.cardLink.orEmpty()
         val opened = attempt("opening $destination with the card") { source.openInApp(destination, bytes, fileName, link) }
         if (opened != true) _events.tryEmit(ProfileCardEvent.ShareFailed)
     }
 
-    private fun exportPublicCard(deliver: suspend (png: ByteArray, fileName: String) -> Unit) {
+    private fun exportPublicCard(deliver: suspend (png: ByteArray, fileName: String) -> Unit): Job? {
         val host = _host.value
-        if (!_uiState.value.canShare || host == null) return
+        if (!_uiState.value.canShare || host == null) return null
         _uiState.update { it.copy(isExporting = true) }
-        viewModelScope.launch {
+        return viewModelScope.launch {
             val publicPayload = if (_uiState.value.isCircleSelected) payloadFor(_uiState.value.savedDesign, CardAudience.Public) else null
             try {
                 val result = withTimeoutOrNull(EXPORT_TIMEOUT) {
@@ -1626,7 +1644,7 @@ class ProfileCardViewModel(
                 circles = circles,
                 cards = cards,
                 selectedAudience = selected ?: CardAudience.Public,
-                cardLink = cardLinkUrl(odinId.domainName, design = null),
+                cardOwner = odinId.domainName,
             ).let(::withCircleSupport)
         }
         render()
@@ -1722,7 +1740,6 @@ class ProfileCardViewModel(
     }
 
     private fun keepWritten(written: ProfileCard) {
-        onServerSave()
         _uiState.update { state ->
             state.copy(cards = state.cards.map { c -> if (c.audience.isSameAs(written.audience)) c.copy(id = written.id, versionTag = written.versionTag) else c })
         }

@@ -1028,12 +1028,40 @@ class ProfileCardViewModelTest {
     }
 
     @Test
-    fun anOfflinePublicSaveKeptOnlyOnThePhoneOpensNoSharePanel() = runTest(dispatcher) {
+    fun aPublicSaveOpensTheSharePanelOnTheReturnOnlyOnceTheServerConfirmsIt() = runTest(dispatcher) {
+        val store = FakeCardStore().apply { gate = CompletableDeferred() }
+        val vm = viewModel(FakeHost(), FakeSource(profile, cardRepository = CardRepository(store)))
+        vm.onLeftForEditor()
+        vm.onContentEditorShown()
+        vm.onDesignSelected(CardDesign.COLLAGE)
+        val event = async { vm.events.first() }
+        vm.onSaveDesign()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.isSavingDesign)
+        assertFalse(event.isCompleted)
+
+        store.gate!!.complete(Unit)
+        assertEquals(ProfileCardEvent.DesignSaved, event.await())
+        assertTrue(vm.takeSheetOpenOnReturn())
+        assertTrue(vm.uiState.value.isSharePanelOpen)
+    }
+
+    @Test
+    fun theCardLinkCarriesTheDesignThePhoneKeeps() = runTest(dispatcher) {
+        val vm = viewModel(FakeHost(), FakeSource(profile, cardRepository = CardRepository(FakeCardStore())))
+
+        saveFromTheEditor(vm, CardDesign.COLLAGE)
+
+        assertEquals("https://frodo.dotyou.cloud/card?design=${CardDesign.COLLAGE}", vm.uiState.value.cardLink)
+    }
+
+    @Test
+    fun aPublicSaveTheServerRefusesOpensNoSharePanelOnTheReturn() = runTest(dispatcher) {
         val store = FakeCardStore().apply { failWith = IllegalStateException("offline") }
         val vm = viewModel(FakeHost(), FakeSource(profile, cardRepository = CardRepository(store)))
         vm.onLeftForEditor()
 
-        assertEquals(ProfileCardEvent.DesignSaved, saveFromTheEditor(vm, CardDesign.COLLAGE))
+        assertEquals(ProfileCardEvent.DesignSaveFailed, saveFromTheEditor(vm, CardDesign.COLLAGE))
 
         assertTrue(vm.takeSheetOpenOnReturn())
         assertFalse(vm.uiState.value.isSharePanelOpen)
@@ -1193,6 +1221,22 @@ class ProfileCardViewModelTest {
         assertEquals("frodo.dotyou.cloud-card.png", opened.fileName)
         assertEquals("https://frodo.dotyou.cloud/card", opened.text)
         assertContentEquals(Base64.decode(png), opened.png)
+    }
+
+    @Test
+    fun leavingTheCardBeforeTheExportEndsOpensNoComposer() = runTest(dispatcher) {
+        val host = FakeHost()
+        val source = FakeSource(profile)
+        val vm = viewModel(host, source)
+        host.send(CardEvent.Ready(layout = CardDesign.POSTER, ms = 12))
+
+        vm.onShareInApp(ShareDestination.Moments)
+        assertTrue(vm.uiState.value.isExporting)
+        vm.onCardLeft()
+        advanceUntilIdle()
+
+        assertTrue(source.openedInApp.isEmpty())
+        assertFalse(vm.uiState.value.isExporting)
     }
 
     @Test
