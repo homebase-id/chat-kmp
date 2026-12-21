@@ -24,3 +24,12 @@ internal fun NavController.openApp(app: Route) {
         restoreState = true
     }
 }
+
+// A share from another app opens its composer over [app]; one started in the app, over the screen it came from.
+internal fun NavController.openComposer(app: Route, composer: Route, overCurrent: Boolean) {
+    if (!overCurrent) openApp(app)
+    navigate(composer)
+}
+
+// Back to whatever the composer opened over: Moments, or the screen an in-app share came from.
+internal fun NavController.closeMomentComposer() = popBackStack<Route.MomentCompose>(inclusive = true)

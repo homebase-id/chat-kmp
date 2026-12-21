@@ -59,13 +59,13 @@ class ShareRouter(
             Logger.w(tag = TAG) { "Moment share: no pending media to compose" }
             return
         }
-        openMoment(descriptor)
+        openMoment(descriptor, overCurrent = false)
     }
 
-    /** Opens the app a share staged in the app is for; false, with the share cleaned up, when that app can't take it. */
+    /** Opens the app a share staged in the app is for, its composer over the screen it came from; false, with the share cleaned up, when that app can't take it. */
     fun openStaged(descriptor: SharedContentDescriptor): Boolean {
         when (descriptor.destination) {
-            ShareDestination.Moments -> openMoment(descriptor)
+            ShareDestination.Moments -> openMoment(descriptor, overCurrent = true)
             ShareDestination.Vault -> openVault(descriptor)
             ShareDestination.Feed -> return openPost(descriptor)
             else -> return false.also { shareContentProcessor.cleanup(descriptor) }
@@ -73,11 +73,11 @@ class ShareRouter(
         return true
     }
 
-    private fun openMoment(descriptor: SharedContentDescriptor) {
+    private fun openMoment(descriptor: SharedContentDescriptor, overCurrent: Boolean) {
         val draft = MomentCreateFlowState.Draft(attachments = sharedAttachments(descriptor), description = descriptor.text ?: "", share = descriptor)
         whenSessionOpen<MomentCreateFlowState> {
             it.setDraft(draft)
-            navigator.navigateToMomentCompose()
+            navigator.navigateToMomentCompose(overCurrent)
         }
     }
 
@@ -85,7 +85,7 @@ class ShareRouter(
         val draft = feedDraft(descriptor) ?: return false.also { shareContentProcessor.cleanup(descriptor) }
         whenSessionOpen<PostComposeShareFlowState> { state ->
             state.setDraft(draft.copy(share = descriptor))
-            navigator.navigateToPostCompose()
+            navigator.navigateToPostCompose(overCurrent = true)
         }
         return true
     }

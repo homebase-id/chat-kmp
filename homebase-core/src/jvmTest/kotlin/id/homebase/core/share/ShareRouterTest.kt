@@ -42,14 +42,14 @@ class ShareRouterTest {
         override fun navigateToConversation(conversationId: String, source: Source) {
             events.trySend(NotificationNavigationEvent.OpenConversation(conversationId, source))
         }
-        override fun navigateToMomentCompose() {
-            events.trySend(NotificationNavigationEvent.OpenMomentCompose)
+        override fun navigateToMomentCompose(overCurrent: Boolean) {
+            events.trySend(NotificationNavigationEvent.OpenMomentCompose(overCurrent))
         }
         override fun navigateToWebDropCompose() {
             events.trySend(NotificationNavigationEvent.OpenWebDropCompose)
         }
-        override fun navigateToPostCompose() {
-            events.trySend(NotificationNavigationEvent.OpenPostCompose)
+        override fun navigateToPostCompose(overCurrent: Boolean) {
+            events.trySend(NotificationNavigationEvent.OpenPostCompose(overCurrent))
         }
         override fun navigateToFilesyncShare() {
             events.trySend(NotificationNavigationEvent.OpenFilesyncShare)
@@ -149,7 +149,7 @@ class ShareRouterTest {
         router.route(ShareDestination.Moments)
 
         assertNotNull(session.get<MomentCreateFlowState>().draft.value)
-        assertEquals(NotificationNavigationEvent.OpenMomentCompose, next())
+        assertEquals(NotificationNavigationEvent.OpenMomentCompose(), next())
     }
 
     @Test
@@ -386,7 +386,7 @@ class ShareRouterTest {
         assertEquals("holiday https://example.org", seeded?.text)
         assertEquals(1, seeded?.attachments?.size)
         assertNull(postDraft())
-        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+        assertEquals(NotificationNavigationEvent.OpenPostCompose(), next())
     }
 
     @Test
@@ -397,7 +397,7 @@ class ShareRouterTest {
         assertNull(nothingMore())
         session.open("frodo.dotyou.cloud")
 
-        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+        assertEquals(NotificationNavigationEvent.OpenPostCompose(), next())
         assertEquals("https://example.org", postDraft()?.text)
     }
 
@@ -410,7 +410,7 @@ class ShareRouterTest {
 
         session.open("frodo.dotyou.cloud")
 
-        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+        assertEquals(NotificationNavigationEvent.OpenPostCompose(), next())
         assertEquals("second", postDraft()?.text)
         assertNull(nothingMore())
     }
@@ -449,7 +449,7 @@ class ShareRouterTest {
         router.route(ShareDestination.Feed)
 
         assertEquals("https://example.org", postDraft()?.text)
-        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+        assertEquals(NotificationNavigationEvent.OpenPostCompose(), next())
     }
 
     @Test
@@ -462,7 +462,7 @@ class ShareRouterTest {
         router.route(ShareDestination.Feed)
 
         assertEquals("Example Domain\nhttps://example.org/", postDraft()?.text)
-        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+        assertEquals(NotificationNavigationEvent.OpenPostCompose(), next())
     }
 
     @Test
@@ -479,7 +479,7 @@ class ShareRouterTest {
         router.route(ShareDestination.Feed)
 
         assertEquals(3, postDraft()?.attachments?.size)
-        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+        assertEquals(NotificationNavigationEvent.OpenPostCompose(), next())
     }
 
     @Test
@@ -610,7 +610,7 @@ class ShareRouterTest {
     }
 
     @Test
-    fun aShareStagedInTheAppOpensTheMomentComposerWithItsPictureAndText() = runBlocking<Unit> {
+    fun aShareStagedInTheAppOpensTheMomentComposerOverTheScreenItCameFromWithItsPictureAndText() = runBlocking<Unit> {
         session.open("frodo.dotyou.cloud")
 
         assertTrue(router.openStaged(stagedCard(ShareDestination.Moments)))
@@ -618,11 +618,11 @@ class ShareRouterTest {
         val draft = assertNotNull(session.get<MomentCreateFlowState>().draft.value)
         assertEquals("https://frodo.dotyou.cloud/card", draft.description)
         assertEquals(1, draft.attachments.size)
-        assertEquals(NotificationNavigationEvent.OpenMomentCompose, next())
+        assertEquals(NotificationNavigationEvent.OpenMomentCompose(overCurrent = true), next())
     }
 
     @Test
-    fun aShareStagedInTheAppOpensThePostComposerWithItsPictureAndText() = runBlocking<Unit> {
+    fun aShareStagedInTheAppOpensThePostComposerOverTheScreenItCameFromWithItsPictureAndText() = runBlocking<Unit> {
         session.open("frodo.dotyou.cloud")
 
         assertTrue(router.openStaged(stagedCard(ShareDestination.Feed)))
@@ -630,7 +630,7 @@ class ShareRouterTest {
         val seeded = postDraft()
         assertEquals("https://frodo.dotyou.cloud/card", seeded?.text)
         assertEquals(1, seeded?.attachments?.size)
-        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+        assertEquals(NotificationNavigationEvent.OpenPostCompose(overCurrent = true), next())
     }
 
     @Test

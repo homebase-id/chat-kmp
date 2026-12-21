@@ -963,8 +963,7 @@ fun AppNavHost(
                     // lands on the feed, then open the composer.
                     if (activated) {
                         navController.awaitChatList()
-                        openMoments()
-                        navController.navigate(Route.MomentCompose)
+                        navController.openComposer(Route.Moments, Route.MomentCompose, event.overCurrent)
                     }
                 }
 
@@ -981,8 +980,7 @@ fun AppNavHost(
 
                 is NotificationNavigationEvent.OpenPostCompose -> {
                     navController.awaitChatList()
-                    navController.openApp(Route.Feed)
-                    navController.navigate(Route.PostCompose(fromShare = true))
+                    navController.openComposer(Route.Feed, Route.PostCompose(fromShare = true), event.overCurrent)
                 }
 
                 is NotificationNavigationEvent.OpenFilesyncShare -> {
@@ -2181,15 +2179,7 @@ fun AppNavHost(
                                     MomentAudienceScreen(
                                         viewModel = koinViewModel(),
                                         onNavigateBack = { navController.popBackStack() },
-                                        onPosted = {
-                                            // After post: clear the compose flow back
-                                            // to the feed. Pop everything between
-                                            // here and the Moments root.
-                                            navController.popBackStack(
-                                                route = Route.Moments,
-                                                inclusive = false,
-                                            )
-                                        },
+                                        onPosted = { navController.closeMomentComposer() },
                                         onCreateGroup = {
                                             navController.navigate(Route.CreateMomentGroup)
                                         },
