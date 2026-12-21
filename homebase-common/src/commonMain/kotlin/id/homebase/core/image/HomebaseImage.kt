@@ -150,6 +150,7 @@ fun HomebaseImage(
         LaunchedEffect(reloads) {
             // Offline at the start or end of the load: retry once online, even if it reconnected before this ran.
             if (offlineDuringLoad.value) serverOnline.first { it } else serverOnline.dropWhile { it }.first { it }
+            offlineDuringLoad.value = false
             reloads++
         }
     }

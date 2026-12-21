@@ -157,11 +157,14 @@ class HomebaseImageTinyFirstTest {
     @Test
     fun aThumbnailThatFailedOfflineLoadsOnceTheServerIsBack() = runSkikoComposeUiTest {
         val online = MutableStateFlow(false)
-        show(loader { if (online.value) solid(thumbColor) else error("offline") }, photo(tiny()), serverOnline = online)
+        var fetches = 0
+        show(loader { fetches++; if (online.value) solid(thumbColor) else error("offline") }, photo(tiny()), serverOnline = online)
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("error")).fetchSemanticsNodes().isNotEmpty() }
         online.value = true
         awaitCentre(thumbColor)
         onNodeWithTag("error").assertDoesNotExist()
+        waitForIdle()
+        assertEquals(2, fetches, "one fetch offline, one after the reconnect")
     }
 
     @Test
