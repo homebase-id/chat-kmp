@@ -79,6 +79,16 @@ class VaultUnsortedTest {
         )
     }
 
+    private suspend fun FeedTestEnv.seed(vararg files: HomebaseFile) =
+        MainIndexMetaHelpers.HomebaseFileProcessor(databaseManager).baseUpsertEntryZapZap(
+            identityId = credentialsManager.requireActiveCredentials().getIdentityId(),
+            driveId = vaultDrive,
+            fileHeaders = files.toList(),
+            cursor = null,
+        )
+
+    private fun VaultStream.unsortedIds() = unsortedEntries(sections.value, entriesBySection.value).map { it.uniqueId }
+
     private fun section(id: Uuid) = VaultSection(sectionId = id, fileId = Uuid.random(), title = "Passports", sortOrder = 0)
 
     @Test
@@ -86,18 +96,13 @@ class VaultUnsortedTest {
         val env = FeedTestEnv(this)
         env.login()
         val saved = Uuid.random()
-        MainIndexMetaHelpers.HomebaseFileProcessor(env.databaseManager).baseUpsertEntryZapZap(
-            identityId = env.credentialsManager.requireActiveCredentials().getIdentityId(),
-            driveId = vaultDrive,
-            fileHeaders = listOf(vaultEntryFile(saved, groupId = null)),
-            cursor = null,
-        )
+        env.seed(vaultEntryFile(saved, groupId = null))
         val stream = VaultStream(env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope)
 
         stream.loadAll()
         advanceUntilIdle()
 
-        assertEquals(listOf(saved), unsortedEntries(stream.sections.value, stream.entriesBySection.value).map { it.uniqueId })
+        assertEquals(listOf(saved), stream.unsortedIds())
         env.close()
     }
 
@@ -112,7 +117,7 @@ class VaultUnsortedTest {
         env.eventBus.emit(BackendEvent.DataEvent.BatchReceived(vaultDrive, listOf(vaultEntryFile(saved, groupId = null))))
         runCurrent()
 
-        assertEquals(listOf(saved), unsortedEntries(stream.sections.value, stream.entriesBySection.value).map { it.uniqueId })
+        assertEquals(listOf(saved), stream.unsortedIds())
         env.close()
     }
 
@@ -135,7 +140,7 @@ class VaultUnsortedTest {
         )
         runCurrent()
 
-        assertEquals(listOf(orphan), unsortedEntries(stream.sections.value, stream.entriesBySection.value).map { it.uniqueId })
+        assertEquals(listOf(orphan), stream.unsortedIds())
         assertEquals(listOf(kept), stream.entriesBySection.value[sectionId]?.map { it.uniqueId })
         env.close()
     }
@@ -146,12 +151,7 @@ class VaultUnsortedTest {
         val env = FeedTestEnv(this)
         env.login()
         val note = Uuid.random()
-        MainIndexMetaHelpers.HomebaseFileProcessor(env.databaseManager).baseUpsertEntryZapZap(
-            identityId = env.credentialsManager.requireActiveCredentials().getIdentityId(),
-            driveId = vaultDrive,
-            fileHeaders = listOf(vaultEntryFile(note, groupId = null, contentType = CONTENT_TYPE_MARKDOWN)),
-            cursor = null,
-        )
+        env.seed(vaultEntryFile(note, groupId = null, contentType = CONTENT_TYPE_MARKDOWN))
         val stream = VaultStream(env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope)
         stream.loadAll()
         advanceUntilIdle()
@@ -160,13 +160,12 @@ class VaultUnsortedTest {
             env.uploadService, env.fileOps, PayloadDownloadService(env.payloadReader, env.fileOps),
             LocalAttachmentContextStore(env.eventBus, backgroundScope), service,
         )
-        assertEquals(listOf(note), unsortedEntries(stream.sections.value, stream.entriesBySection.value).map { it.uniqueId })
+        assertEquals(listOf(note), stream.unsortedIds())
         val editor = VaultNoteEditorViewModel(null, note, stream, service, uploader, env.fileOps)
 
-        // Delete acts only on the note the editor found.
         editor.onDelete()
 
-        assertEquals(emptyList(), unsortedEntries(stream.sections.value, stream.entriesBySection.value))
+        assertEquals(emptyList(), stream.unsortedIds())
         editor.viewModelScope.cancel()
         env.close()
         Dispatchers.resetMain()
@@ -178,16 +177,7 @@ class VaultUnsortedTest {
         env.login()
         val deleteSynced = Uuid.random()
         val stillThere = Uuid.random()
-        MainIndexMetaHelpers.HomebaseFileProcessor(env.databaseManager).baseUpsertEntryZapZap(
-            identityId = env.credentialsManager.requireActiveCredentials().getIdentityId(),
-            driveId = vaultDrive,
-            fileHeaders = listOf(
-                vaultSectionFile(stillThere),
-                vaultEntryFile(Uuid.random(), groupId = deleteSynced),
-                vaultEntryFile(Uuid.random(), groupId = stillThere),
-            ),
-            cursor = null,
-        )
+        env.seed(vaultSectionFile(stillThere), vaultEntryFile(Uuid.random(), groupId = deleteSynced), vaultEntryFile(Uuid.random(), groupId = stillThere))
         listOf(deleteSynced, stillThere).forEach {
             env.outboxSync.tryEnqueue(DeleteFilesByGroupIdOutboxRequest(driveId = vaultDrive, groupIds = listOf(it)), sendNow = false)
         }
@@ -197,7 +187,7 @@ class VaultUnsortedTest {
         advanceUntilIdle()
 
         assertEquals(emptyList(), stream.sections.value)
-        assertEquals(emptyList(), unsortedEntries(stream.sections.value, stream.entriesBySection.value))
+        assertEquals(emptyList(), stream.unsortedIds())
         env.close()
     }
 }

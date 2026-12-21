@@ -7,6 +7,7 @@ import id.homebase.core.share.ShareRouter
 import id.homebase.core.share.SharedContentDescriptor
 import id.homebase.core.share.SharedContentType
 import id.homebase.core.util.deleteQuietly
+import id.homebase.core.util.moveOrCopy
 import id.homebase.core.vault.VaultFileSaver
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.uuid.ExperimentalUuidApi
@@ -25,9 +26,7 @@ class VaultShareFileSaver(
             // Staged as a share of its own, so Vault cleans it up as it does any share once the add ends.
             val fileName = "${Uuid.random()}/$entryName"
             val target = shareContentProcessor.resolveFilePath(fileName)
-            if (!fileOperationsProvider.moveFile(localPath, target)) {
-                fileOperationsProvider.writeStream(target, fileOperationsProvider.readFileAsFlow(localPath, COPY_CHUNK))
-            }
+            fileOperationsProvider.moveOrCopy(localPath, target)
             // A share from another app still waiting on Vault joins this one instead of being replaced.
             val waiting = vaultShareFlowState.consume()?.share
             shareRouter.openVault(
@@ -48,5 +47,3 @@ class VaultShareFileSaver(
         }
     }
 }
-
-private const val COPY_CHUNK = 256 * 1024

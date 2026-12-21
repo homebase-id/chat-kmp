@@ -73,6 +73,7 @@ class ShareRouterTest {
     private val vaultFlow = VaultShareFlowState(processor)
     private val feedEnabled = MutableStateFlow(true)
     private val router = ShareRouter(navigator, processor, webDropFlow, filesyncFlow, vaultFlow, feedEnabled, session, CoroutineScope(Dispatchers.Unconfined))
+    private val vaultSaver = VaultShareFileSaver(processor, router, vaultFlow, JvmFileOperationsProvider())
 
     @BeforeTest
     fun setUp() = storage.clearSharedContent()
@@ -528,7 +529,7 @@ class ShareRouterTest {
     fun saveToVaultFromChatOpensVaultsAddFlowSoItAsksForTheSection() = runBlocking<Unit> {
         val export = File.createTempFile("vault_", ".jpg").apply { writeText("photo bytes") }
 
-        assertTrue(VaultShareFileSaver(processor, router, vaultFlow, JvmFileOperationsProvider()).openInVault(export.path, "image/jpeg", "IMG_1.jpg"))
+        assertTrue(vaultSaver.openInVault(export.path, "image/jpeg", "IMG_1.jpg"))
 
         assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())
         val seeded = assertNotNull(vaultFlow.pending.value)
@@ -548,7 +549,7 @@ class ShareRouterTest {
         assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())
         val export = File.createTempFile("vault_", ".jpg").apply { writeText("photo bytes") }
 
-        assertTrue(VaultShareFileSaver(processor, router, vaultFlow, JvmFileOperationsProvider()).openInVault(export.path, "image/jpeg", "IMG_1.jpg"))
+        assertTrue(vaultSaver.openInVault(export.path, "image/jpeg", "IMG_1.jpg"))
 
         assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())
         val seeded = assertNotNull(vaultFlow.pending.value)
