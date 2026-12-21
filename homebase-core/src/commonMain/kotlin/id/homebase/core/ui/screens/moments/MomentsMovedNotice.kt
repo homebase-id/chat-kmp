@@ -26,12 +26,17 @@ import org.koin.compose.koinInject
 @Composable
 internal fun MomentsMovedNotice() {
     val preferences = koinInject<MomentsPreferences>()
-    val activation = koinInject<OptionalDriveActivation>()
     val shown by preferences.movedNoticeShown.collectAsStateWithLifecycle()
+    if (!shown) MomentsMovedDialog(preferences)
+}
+
+@Composable
+private fun MomentsMovedDialog(preferences: MomentsPreferences) {
+    val activation = koinInject<OptionalDriveActivation>()
     // The Moments drive is only ever switched on by setting up the Moments app.
     val usedMomentsApp by remember(activation) { activation.isActivatedFlow(momentsLabeledDrive) }
-        .collectAsStateWithLifecycle(activation.isActivated(momentsLabeledDrive))
-    if (shown || !usedMomentsApp) return
+        .collectAsStateWithLifecycle(remember(activation) { activation.isActivated(momentsLabeledDrive) })
+    if (!usedMomentsApp) return
     val scope = rememberCoroutineScope()
     val dismiss: () -> Unit = { scope.launch { preferences.setMovedNoticeShown() } }
     AlertDialog(

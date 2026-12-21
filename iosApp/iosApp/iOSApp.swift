@@ -173,12 +173,7 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
               return
           }
       default:
-          // Default tap (UNNotificationDefaultActionIdentifier): route to the
-          // shared tap handler so NotificationService.handleNotificationClicked
-          // runs — it sets PendingNotificationTap and emits the OpenConversation
-          // navigation event that ConversationListViewModel / AppNavHost act on. This previously called onApplicationDidReceiveRemoteNotification,
-          // which is the push-ARRIVAL entry (re-displays + background-syncs) and
-          // never emits a navigation event — so chat-message taps opened nothing.
+          // Default tap: the tap handler, not the push-arrival entry, which never emits a navigation event.
           // Build the payload the same way the arrival path does: skip the "aps"
           // envelope; the "data" key holds the JSON the handler deserialises.
           NotificationEntry.companion.fromKoin().onNotificationTappedAsync(payload: pushPayload(from: userInfo)) {}

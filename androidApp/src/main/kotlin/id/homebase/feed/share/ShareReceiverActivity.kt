@@ -286,10 +286,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                 return
             }
             showHandOffProgress()
-            when (entryDestination) {
-                ShareDestination.WebDrop -> startNewWebDrop(sharedContent)
-                else -> startApp(entryDestination, sharedContent)
-            }
+            startApp(entryDestination, sharedContent)
             return
         }
 

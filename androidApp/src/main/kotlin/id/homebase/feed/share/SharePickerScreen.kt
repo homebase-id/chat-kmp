@@ -143,8 +143,6 @@ fun SharePickerScreen(
     // reads the local DB and flips dataReady=true fast, but OwnerSessionRepository
     // .load() runs last in the auth bootstrap (after connect + driveRegistry), so
     // ownerSession is null for a window — or indefinitely if connect stalls.
-    // Gating on `ownerSession != null` left the conversation list empty while the
-    // app rows (which only need dataReady) still showed.
     val effectiveSession by remember {
         derivedStateOf { synthesizeOwnerSession(ownerSession, credentials) }
     }

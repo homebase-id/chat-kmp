@@ -54,9 +54,8 @@ private class PickerRow(
     val subtitle: StringResource,
 )
 
-private val pickerRows = listOf(
-    PickerRow(ShareDestination.WebDrop, Icons.Outlined.Redeem, MR.string.share_picker_new_webdrop, MR.string.share_picker_new_webdrop_subtitle),
-)
+private val webDropRow =
+    PickerRow(ShareDestination.WebDrop, Icons.Outlined.Redeem, MR.string.share_picker_new_webdrop, MR.string.share_picker_new_webdrop_subtitle)
 
 private val feedRow =
     PickerRow(ShareDestination.Feed, HomebaseIcons.RssFeedOutlined, MR.string.share_picker_new_post, MR.string.share_picker_new_post_subtitle)
@@ -75,7 +74,8 @@ fun SharePickerDialog(
     onPick: (ShareDestination) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val rows = pickerRows + listOfNotNull(
+    val rows = listOfNotNull(
+        webDropRow,
         feedRow.takeIf { offerFeed },
         filesyncRow.takeIf { filesyncAvailable },
         vaultRow.takeIf { vaultAvailable },

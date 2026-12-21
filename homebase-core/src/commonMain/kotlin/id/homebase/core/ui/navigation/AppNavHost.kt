@@ -2015,7 +2015,6 @@ fun AppNavHost(
                                             openCommentsInitially = route.openComments,
                                             momentsSource = chatMoments.source,
                                             onNavigateBack = { back() },
-                                            growsFromCard = true,
                                         )
                                     }
                                 }

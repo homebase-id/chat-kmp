@@ -107,7 +107,7 @@ class ShareViewController: UIViewController {
     }
 
     /// Stage the share for an app destination and hand off; the app picks its own folder or audience.
-    private func handleDestinationSelection(_ destination: String, host: String? = nil) {
+    private func handleDestinationSelection(_ destination: String) {
         guard let extensionContext = extensionContext else {
             cancelExtension()
             return
@@ -119,7 +119,7 @@ class ShareViewController: UIViewController {
             destination: destination
         ) { [weak self] success in
             if success {
-                self?.openMainApp(host ?? destination.lowercased())
+                self?.openMainApp(destination.lowercased())
             } else {
                 self?.showError(
                     title: "Error",

@@ -12,7 +12,7 @@ struct SharedContentSaver {
 
     /// Placeholder `targetConversationId` for every share without a chat target (the app
     /// destinations): the field is non-optional, and `destination` says where the share goes.
-    static let momentTargetId = "__moment__"
+    static let noConversationTargetId = "__moment__"
 
     /// Synchronously reports whether the share carries a file, not just text or a link.
     /// Gates the destinations that store files (Filesync, Vault, WebDrop).
@@ -226,7 +226,7 @@ struct SharedContentSaver {
                 fileNames: fileNames,
                 mimeTypes: mimeTypes,
                 originalNames: staged.map { $0.originalName },
-                targetConversationId: conversationIds.first ?? momentTargetId,
+                targetConversationId: conversationIds.first ?? noConversationTargetId,
                 targetConversationIds: conversationIds,
                 destination: destination
             )
