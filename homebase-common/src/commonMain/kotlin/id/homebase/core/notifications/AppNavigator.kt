@@ -7,11 +7,11 @@ interface AppNavigator {
             NotificationNavigationEvent.OpenConversation.Source.NotificationTap,
     )
 
-    fun navigateToMomentCompose()
+    fun navigateToMomentCompose(overCurrent: Boolean = false)
 
     fun navigateToWebDropCompose()
 
-    fun navigateToPostCompose()
+    fun navigateToPostCompose(overCurrent: Boolean = false)
 
     fun navigateToFilesyncShare()
 

@@ -59,6 +59,7 @@ import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
+import id.homebase.core.share.ShareDestination
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -153,6 +154,8 @@ class ProfileCardViewModelTest {
         fun send(event: CardEvent) = check(emitted.tryEmit(event))
     }
 
+    internal class OpenedInApp(val destination: ShareDestination, val png: ByteArray, val fileName: String, val text: String)
+
     internal class FakeSource(
         var attributes: List<ProfileAttribute>,
         private val defaults: suspend () -> CardSiteDefaults = { CardSiteDefaults() },
@@ -223,6 +226,14 @@ class ProfileCardViewModelTest {
         override suspend fun writeShareImage(png: ByteArray): String {
             written += png
             return "/cache/share_outbound/share_1.png"
+        }
+
+        override val inAppDestinations = listOf(ShareDestination.Moments, ShareDestination.Feed)
+        val openedInApp = mutableListOf<OpenedInApp>()
+        var opensInApp = true
+        override suspend fun openInApp(destination: ShareDestination, png: ByteArray, fileName: String, text: String): Boolean {
+            openedInApp += OpenedInApp(destination, png, fileName, text)
+            return opensInApp
         }
 
         val tiles = mutableMapOf<String, StoredTile>()
@@ -1003,6 +1014,124 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun theCardLinkIsTheIdentitysCardPage() = runTest(dispatcher) {
+        val vm = viewModel(FakeHost(), FakeSource(profile))
+        advanceUntilIdle()
+
+        assertEquals("https://frodo.dotyou.cloud/card", vm.uiState.value.cardLink)
+    }
+
+    private suspend fun TestScope.saveFromTheEditor(vm: ProfileCardViewModel, design: String): ProfileCardEvent {
+        vm.onContentEditorShown()
+        vm.onDesignSelected(design)
+        val event = async { vm.events.first() }
+        vm.onSaveDesign()
+        return event.await().also { advanceUntilIdle() }
+    }
+
+    @Test
+    fun theSharePanelOpensOnTheReturnFromAnEditorThatSavedToTheServer() = runTest(dispatcher) {
+        val store = FakeCardStore()
+        val vm = viewModel(FakeHost(), FakeSource(profile, cardRepository = CardRepository(store)))
+        vm.onLeftForEditor()
+
+        assertEquals(ProfileCardEvent.DesignSaved, saveFromTheEditor(vm, CardDesign.COLLAGE))
+        assertEquals(1, store.writes.size)
+        assertFalse(vm.uiState.value.isSharePanelOpen)
+
+        assertTrue(vm.takeSheetOpenOnReturn())
+        assertTrue(vm.uiState.value.isSharePanelOpen)
+        vm.onSharePanelClosed()
+        assertFalse(vm.uiState.value.isSharePanelOpen)
+    }
+
+    @Test
+    fun aPublicSaveOpensTheSharePanelOnTheReturnOnlyOnceTheServerConfirmsIt() = runTest(dispatcher) {
+        val store = FakeCardStore().apply { gate = CompletableDeferred() }
+        val vm = viewModel(FakeHost(), FakeSource(profile, cardRepository = CardRepository(store)))
+        vm.onLeftForEditor()
+        vm.onContentEditorShown()
+        vm.onDesignSelected(CardDesign.COLLAGE)
+        val event = async { vm.events.first() }
+        vm.onSaveDesign()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.isSavingDesign)
+        assertFalse(event.isCompleted)
+
+        store.gate!!.complete(Unit)
+        assertEquals(ProfileCardEvent.DesignSaved, event.await())
+        assertTrue(vm.takeSheetOpenOnReturn())
+        assertTrue(vm.uiState.value.isSharePanelOpen)
+    }
+
+    @Test
+    fun theCardLinkCarriesTheDesignThePhoneKeeps() = runTest(dispatcher) {
+        val vm = viewModel(FakeHost(), FakeSource(profile, cardRepository = CardRepository(FakeCardStore())))
+
+        saveFromTheEditor(vm, CardDesign.COLLAGE)
+
+        assertEquals("https://frodo.dotyou.cloud/card?design=${CardDesign.COLLAGE}", vm.uiState.value.cardLink)
+    }
+
+    @Test
+    fun aPublicSaveTheServerRefusesOpensNoSharePanelOnTheReturn() = runTest(dispatcher) {
+        val store = FakeCardStore().apply { failWith = IllegalStateException("offline") }
+        val vm = viewModel(FakeHost(), FakeSource(profile, cardRepository = CardRepository(store)))
+        vm.onLeftForEditor()
+
+        assertEquals(ProfileCardEvent.DesignSaveFailed, saveFromTheEditor(vm, CardDesign.COLLAGE))
+
+        assertTrue(vm.takeSheetOpenOnReturn())
+        assertFalse(vm.uiState.value.isSharePanelOpen)
+    }
+
+    @Test
+    fun theSharePanelStaysShutAfterAFailedSaveOnAServerWithoutTheCardType() = runTest(dispatcher) {
+        // Without the card type the local design is the only copy, so its failure fails the save.
+        val source = FakeSource(profile).apply { onSaveDesign = { throw IllegalStateException("disk full") } }
+        val vm = viewModel(FakeHost(), source)
+        vm.onLeftForEditor()
+
+        assertEquals(ProfileCardEvent.DesignSaveFailed, saveFromTheEditor(vm, CardDesign.DOSSIER))
+
+        vm.takeSheetOpenOnReturn()
+        assertFalse(vm.uiState.value.isSharePanelOpen)
+    }
+
+    @Test
+    fun theSharePanelStaysShutAfterASaveFromAnEditorNotOpenedFromTheCard() = runTest(dispatcher) {
+        val vm = viewModel(FakeHost(), FakeSource(profile, cardRepository = CardRepository(FakeCardStore())))
+
+        assertEquals(ProfileCardEvent.DesignSaved, saveFromTheEditor(vm, CardDesign.COLLAGE))
+
+        assertFalse(vm.takeSheetOpenOnReturn())
+        assertFalse(vm.uiState.value.isSharePanelOpen)
+    }
+
+    @Test
+    fun anEditorLeftForElsewhereOpensNoSharePanelOnALaterVisitToTheCard() = runTest(dispatcher) {
+        val vm = viewModel(FakeHost(), FakeSource(profile, cardRepository = CardRepository(FakeCardStore())))
+        vm.onLeftForEditor()
+        vm.onContentEditorShown()
+        vm.onEditorLeft()
+
+        assertEquals(ProfileCardEvent.DesignSaved, saveFromTheEditor(vm, CardDesign.COLLAGE))
+        vm.onEditorLeft()
+
+        vm.takeSheetOpenOnReturn()
+        assertFalse(vm.uiState.value.isSharePanelOpen)
+    }
+
+    @Test
+    fun theShareActionOpensTheSharePanel() = runTest(dispatcher) {
+        val vm = viewModel(FakeHost(), FakeSource(profile))
+
+        vm.onShareCardClicked()
+
+        assertTrue(vm.uiState.value.isSharePanelOpen)
+    }
+
+    @Test
     fun aFailedSaveKeepsThePreviewAndTheSavedDesign() = runTest(dispatcher) {
         val host = FakeHost()
         val source = FakeSource(profile).apply { onSaveDesign = { throw IllegalStateException("offline") } }
@@ -1092,6 +1221,56 @@ class ProfileCardViewModelTest {
         assertEquals("frodo.dotyou.cloud-card.png", share.fileName)
         assertContentEquals(Base64.decode(png), source.written.single())
         vm.uiState.first { !it.isExporting }
+    }
+
+    @Test
+    fun aNewMomentGetsTheCardPictureAndLink() = runTest(dispatcher) {
+        val host = FakeHost()
+        val source = FakeSource(profile)
+        val vm = viewModel(host, source)
+        host.send(CardEvent.Ready(layout = CardDesign.POSTER, ms = 12))
+        val png = pngBase64()
+        host.onExport = { host.send(CardEvent.Png(png, 4, 6)) }
+
+        vm.onShareInApp(ShareDestination.Moments)
+        vm.uiState.first { !it.isExporting }
+
+        val opened = source.openedInApp.single()
+        assertEquals(ShareDestination.Moments, opened.destination)
+        assertEquals("frodo.dotyou.cloud-card.png", opened.fileName)
+        assertEquals("https://frodo.dotyou.cloud/card", opened.text)
+        assertContentEquals(Base64.decode(png), opened.png)
+    }
+
+    @Test
+    fun leavingTheCardBeforeTheExportEndsOpensNoComposer() = runTest(dispatcher) {
+        val host = FakeHost()
+        val source = FakeSource(profile)
+        val vm = viewModel(host, source)
+        host.send(CardEvent.Ready(layout = CardDesign.POSTER, ms = 12))
+
+        vm.onShareInApp(ShareDestination.Moments)
+        assertTrue(vm.uiState.value.isExporting)
+        vm.onCardLeft()
+        advanceUntilIdle()
+
+        assertTrue(source.openedInApp.isEmpty())
+        assertFalse(vm.uiState.value.isExporting)
+    }
+
+    @Test
+    fun aPostFeedCantTakeIsReported() = runTest(dispatcher) {
+        val host = FakeHost()
+        val source = FakeSource(profile).apply { opensInApp = false }
+        val vm = viewModel(host, source)
+        host.send(CardEvent.Ready(layout = CardDesign.POSTER, ms = 12))
+        host.onExport = { host.send(CardEvent.Png(pngBase64(), 4, 6)) }
+
+        val event = async { vm.events.first() }
+        vm.onShareInApp(ShareDestination.Feed)
+
+        assertEquals(ProfileCardEvent.ShareFailed, event.await())
+        assertEquals(ShareDestination.Feed, source.openedInApp.single().destination)
     }
 
     @Test
@@ -2074,6 +2253,19 @@ class ProfileCardViewModelTest {
             vm.uiState.value.cards.map { it.audience },
         )
         assertEquals(listOf(PUBLIC_CARD_PRIORITY, 10, 20, 30), vm.uiState.value.cards.map { it.priority })
+    }
+
+    @Test
+    fun theSharePanelOpensOnTheReturnFromACircleCardSave() = runTest(dispatcher) {
+        val store = FakeCardStore(keepWrites = true, attributes = listOf(publicCardAttribute, circleCardAttribute(FRIENDS_CIRCLE_ID, "Friends", CardDesign.BOARD, 2)))
+        val (vm, _, _) = circleVm(store)
+        vm.onCardOpened(friends)
+        vm.onLeftForEditor()
+
+        assertEquals(ProfileCardEvent.DesignSaved, saveFromTheEditor(vm, CardDesign.POSTER))
+
+        assertTrue(vm.takeSheetOpenOnReturn())
+        assertTrue(vm.uiState.value.isSharePanelOpen)
     }
 
     @Test

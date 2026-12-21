@@ -301,6 +301,7 @@ private fun ProfileCardEditor(
     DisposableEffect(viewModel) {
         onDispose {
             viewModel.onEditorClosed()
+            viewModel.onEditorLeft()
             viewModel.onPreviewDiscarded()
         }
     }

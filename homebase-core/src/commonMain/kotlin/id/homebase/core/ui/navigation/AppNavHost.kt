@@ -958,13 +958,10 @@ fun AppNavHost(
                     // The share flow seeded MomentCreateFlowState before launching
                     // us; MomentComposeViewModel reads that draft on init. Gate on
                     // Moments being activated (the share picker only offers "New
-                    // Moment" when it is) and mirror the OpenMoment back-stack
-                    // handling: push Moments first so back-press from the composer
-                    // lands on the feed, then open the composer.
+                    // Moment" when it is).
                     if (activated) {
                         navController.awaitChatList()
-                        openMoments()
-                        navController.navigate(Route.MomentCompose)
+                        navController.openComposer(Route.Moments, Route.MomentCompose, event.overCurrent)
                     }
                 }
 
@@ -981,8 +978,7 @@ fun AppNavHost(
 
                 is NotificationNavigationEvent.OpenPostCompose -> {
                     navController.awaitChatList()
-                    navController.openApp(Route.Feed)
-                    navController.navigate(Route.PostCompose(fromShare = true))
+                    navController.openComposer(Route.Feed, Route.PostCompose(fromShare = true), event.overCurrent)
                 }
 
                 is NotificationNavigationEvent.OpenFilesyncShare -> {
@@ -2181,15 +2177,7 @@ fun AppNavHost(
                                     MomentAudienceScreen(
                                         viewModel = koinViewModel(),
                                         onNavigateBack = { navController.popBackStack() },
-                                        onPosted = {
-                                            // After post: clear the compose flow back
-                                            // to the feed. Pop everything between
-                                            // here and the Moments root.
-                                            navController.popBackStack(
-                                                route = Route.Moments,
-                                                inclusive = false,
-                                            )
-                                        },
+                                        onPosted = { navController.closeMomentComposer() },
                                         onCreateGroup = {
                                             navController.navigate(Route.CreateMomentGroup)
                                         },

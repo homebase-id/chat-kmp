@@ -131,6 +131,7 @@ kotlin {
             implementation(libs.jetbrains.compose.material3)
             implementation(libs.jetbrains.compose.material.icons.extended)
             implementation(libs.jetbrains.compose.material3.adaptive)
+            implementation(libs.qrose)
             // desktopApp strips homebase-chat's transitive deps, so the pane scaffold classes
             // reach the desktop runtime classpath only if a module core depends on declares them.
             implementation(libs.jetbrains.compose.material3.adaptive.layout)

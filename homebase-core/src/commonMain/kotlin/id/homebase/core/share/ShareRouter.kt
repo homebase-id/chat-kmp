@@ -59,11 +59,35 @@ class ShareRouter(
             Logger.w(tag = TAG) { "Moment share: no pending media to compose" }
             return
         }
+        openMoment(descriptor, overCurrent = false)
+    }
+
+    /** Opens the app a share staged in the app is for; false, with the share cleaned up, when that app can't take it. */
+    fun openStaged(descriptor: SharedContentDescriptor): Boolean {
+        when (descriptor.destination) {
+            ShareDestination.Moments -> openMoment(descriptor, overCurrent = true)
+            ShareDestination.Vault -> openVault(descriptor)
+            ShareDestination.Feed -> return openPost(descriptor)
+            else -> return false.also { shareContentProcessor.cleanup(descriptor) }
+        }
+        return true
+    }
+
+    private fun openMoment(descriptor: SharedContentDescriptor, overCurrent: Boolean) {
         val draft = MomentCreateFlowState.Draft(attachments = sharedAttachments(descriptor), description = descriptor.text ?: "", share = descriptor)
         whenSessionOpen<MomentCreateFlowState> {
             it.setDraft(draft)
-            navigator.navigateToMomentCompose()
+            navigator.navigateToMomentCompose(overCurrent)
         }
+    }
+
+    private fun openPost(descriptor: SharedContentDescriptor): Boolean {
+        val draft = feedDraft(descriptor) ?: return false.also { shareContentProcessor.cleanup(descriptor) }
+        whenSessionOpen<PostComposeShareFlowState> { state ->
+            state.setDraft(draft.copy(share = descriptor))
+            navigator.navigateToPostCompose(overCurrent = true)
+        }
+        return true
     }
 
     private fun feed() {
@@ -141,7 +165,7 @@ class ShareRouter(
     }
 
     /** Opens Vault's add flow for a share already claimed, or staged in the app: Vault asks for the section. */
-    fun openVault(descriptor: SharedContentDescriptor) {
+    private fun openVault(descriptor: SharedContentDescriptor) {
         // A share still waiting on Vault joins this one instead of being replaced.
         val share = vaultShareFlowState.consume()?.share?.let { waiting ->
             descriptor.copy(fileNames = waiting.fileNames + descriptor.fileNames, mimeTypes = waiting.mimeTypes + descriptor.mimeTypes)

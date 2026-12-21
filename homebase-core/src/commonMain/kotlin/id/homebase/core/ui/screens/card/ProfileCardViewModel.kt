@@ -34,6 +34,12 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.util.compareStringUuId
 import id.homebase.api.util.strictString
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.util.safeFileName
+import id.homebase.core.config.momentsLabeledDrive
+import id.homebase.core.feed.FeedPreferences
+import id.homebase.core.sync.OptionalDriveActivation
+import id.homebase.core.share.InAppShare
+import id.homebase.core.share.ShareDestination
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.HomebaseImageLoader
 import id.homebase.core.ui.screens.contactbook.UserCircleService
@@ -143,8 +149,13 @@ data class ProfileCardUiState(
     val postsVersion: Int = 0,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
+    val cardOwner: String? = null,
+    val isSharePanelOpen: Boolean = false,
 ) {
     val ownPhotoImage: HomebaseImageData? get() = overrides.ownPhoto?.let { ownPhotoImages[it.fileId] }
+
+    // The design the phone keeps, as the tap share sends it: the server may not have it yet.
+    val cardLink: String? get() = cardOwner?.let { cardLinkUrl(it, savedDesign.takeIf { hasLocalPublicDesign }) }
 
     internal val contentItems: List<CardContentItem> get() = cardContentItems(attributes, circles, selectedAudience, selectedCard?.overrides?.fields)
 
@@ -250,6 +261,10 @@ interface ProfileCardSource {
     suspend fun posts(odinId: OdinId): List<CardPostEntry>
     suspend fun imageSrc(image: HomebaseImageData, maxEdge: Int): String?
     suspend fun writeShareImage(png: ByteArray): String
+    /** The apps that can take the card picture: those turned on. */
+    val inAppDestinations: List<ShareDestination>
+    /** Opens [destination]'s composer with the card picture and [text], staged as a share of its own; false when it can't take them. */
+    suspend fun openInApp(destination: ShareDestination, png: ByteArray, fileName: String, text: String): Boolean
     suspend fun storedTiles(owner: String): Map<String, StoredTile>
     suspend fun storeTile(owner: String, key: String, payloadHash: String, image: ImageBitmap)
     suspend fun retainTiles(owner: String, keys: Set<String>)
@@ -284,6 +299,9 @@ class DefaultProfileCardSource(
     private val connectionService: ConnectionService,
     private val userCircles: UserCircleService,
     private val tileStore: CardTileStore,
+    private val inAppShare: InAppShare,
+    private val feedPreferences: FeedPreferences,
+    private val driveActivation: OptionalDriveActivation,
     private val linkPreviewProvider: LinkPreviewProvider,
 ) : ProfileCardSource {
     override suspend fun odinId(): OdinId = ownerSessionRepository.user.filterNotNull().first().odinId
@@ -314,6 +332,15 @@ class DefaultProfileCardSource(
 
     override suspend fun writeShareImage(png: ByteArray): String =
         fileOperations.writeBytesToShareOutboundFile(png, ".png")
+
+    override val inAppDestinations: List<ShareDestination>
+        get() = listOfNotNull(
+            ShareDestination.Moments.takeIf { driveActivation.isActivated(momentsLabeledDrive) },
+            ShareDestination.Feed.takeIf { feedPreferences.iconVisible.value },
+        )
+
+    override suspend fun openInApp(destination: ShareDestination, png: ByteArray, fileName: String, text: String): Boolean =
+        inAppShare.open(destination, writeShareImage(png), "image/png", safeFileName(fileName), text)
 
     override suspend fun storedTiles(owner: String) = tileStore.read(owner)
 
@@ -824,12 +851,45 @@ class ProfileCardViewModel(
     }
 
     private var sheetOpenOnReturn = false
+    private var editorShown = false
+    private var savedInEditor = false
 
     fun onLeftForEditor() {
         sheetOpenOnReturn = true
     }
 
-    fun takeSheetOpenOnReturn(): Boolean = sheetOpenOnReturn.also { sheetOpenOnReturn = false }
+    // The card's arrival. Only an editor opened from the card returns to it, and the share sheet follows one whose save the server confirmed.
+    fun takeSheetOpenOnReturn(): Boolean {
+        val returning = sheetOpenOnReturn
+        if (savedInEditor) onShareCardClicked()
+        sheetOpenOnReturn = false
+        savedInEditor = false
+        return returning
+    }
+
+    fun onCardLeft() {
+        inAppShareJob?.cancel()
+        onSharePanelClosed()
+    }
+
+    // The card takes its return before this runs: an editor left for anywhere else must not open the sheet later.
+    fun onEditorLeft() {
+        if (cropping) return
+        editorShown = false
+        savedInEditor = false
+    }
+
+    private fun onSavedInEditor() {
+        if (editorShown && sheetOpenOnReturn) savedInEditor = true
+    }
+
+    fun onShareCardClicked() {
+        _uiState.update { it.copy(isSharePanelOpen = true) }
+    }
+
+    fun onSharePanelClosed() {
+        _uiState.update { it.copy(isSharePanelOpen = false) }
+    }
 
     fun onCardOpened(audience: CardAudience) {
         val state = _uiState.value
@@ -1000,6 +1060,7 @@ class ProfileCardViewModel(
         }
         fieldsWritten[key] = maxOf(fieldsWritten[key] ?: 0, edit)
         keepWritten(stored)
+        onSavedInEditor()
     }
 
     fun onContentAudienceChosen(id: Uuid, audience: ProfileAudience) {
@@ -1078,6 +1139,7 @@ class ProfileCardViewModel(
 
     // The editor can open long after the card was loaded, and the profile may have changed since.
     fun onContentEditorShown() {
+        editorShown = true
         load()
         // Checked before writing: a grant older than Contacts' permission list refuses every profile write.
         permission?.takeIf { !it.permissionsGranted.value && it.uiState.value == ExtendPermissionUiState.Idle }?.recheckPermissions()
@@ -1314,6 +1376,7 @@ class ProfileCardViewModel(
     private fun applyAttributes(changed: List<ProfileAttribute>, saved: Boolean, removed: Set<Uuid> = emptySet(), failed: Boolean = false) {
         val ids = changed.map { it.id }.toSet() + removed
         content = content?.let { c -> c.copy(attributes = c.attributes.filterNot { it.id in ids } + changed) }
+        if (saved) onSavedInEditor()
         _uiState.update {
             it.copy(
                 isContentBusy = false,
@@ -1415,6 +1478,7 @@ class ProfileCardViewModel(
             state.savedOverrides.ownPhoto?.takeIf { it != state.overrides.ownPhoto }?.let { discardUnlessShared(it, CardAudience.Public) }
             clearSteps()
             render()
+            onSavedInEditor()
             _events.tryEmit(ProfileCardEvent.DesignSaved)
         }
     }
@@ -1445,6 +1509,7 @@ class ProfileCardViewModel(
                 dropEditPhotos(kept = stored.overrides.ownPhoto)
                 clearSteps()
                 render()
+                onSavedInEditor()
             }
             val event = when {
                 stored != null -> ProfileCardEvent.DesignSaved
@@ -1504,10 +1569,32 @@ class ProfileCardViewModel(
     }
 
     fun onShareClicked() {
+        exportPublicCard { bytes, fileName ->
+            val path = attempt("writing the card image") { source.writeShareImage(bytes) }
+            _events.tryEmit(if (path == null) ProfileCardEvent.ShareFailed else ProfileCardEvent.ShareImage(path, fileName))
+        }
+    }
+
+    val inAppDestinations: List<ShareDestination> get() = source.inAppDestinations
+
+    private var inAppShareJob: Job? = null
+
+    // Cancelled if the card is left first: the composer must not open over another screen.
+    fun onShareInApp(destination: ShareDestination) {
+        inAppShareJob = exportPublicCard { bytes, fileName -> shareInApp(destination, bytes, fileName) }
+    }
+
+    private suspend fun shareInApp(destination: ShareDestination, bytes: ByteArray, fileName: String) {
+        val link = _uiState.value.cardLink.orEmpty()
+        val opened = attempt("opening $destination with the card") { source.openInApp(destination, bytes, fileName, link) }
+        if (opened != true) _events.tryEmit(ProfileCardEvent.ShareFailed)
+    }
+
+    private fun exportPublicCard(deliver: suspend (png: ByteArray, fileName: String) -> Unit): Job? {
         val host = _host.value
-        if (!_uiState.value.canShare || host == null) return
+        if (!_uiState.value.canShare || host == null) return null
         _uiState.update { it.copy(isExporting = true) }
-        viewModelScope.launch {
+        return viewModelScope.launch {
             val publicPayload = if (_uiState.value.isCircleSelected) payloadFor(_uiState.value.savedDesign, CardAudience.Public) else null
             try {
                 val result = withTimeoutOrNull(EXPORT_TIMEOUT) {
@@ -1520,7 +1607,7 @@ class ProfileCardViewModel(
                         .first { it is CardEvent.Png || it is CardEvent.Error }
                 }
                 when (result) {
-                    is CardEvent.Png -> share(result)
+                    is CardEvent.Png -> share(result, deliver)
                     null -> {
                         Logger.w(tag = TAG) { "card export timed out after $EXPORT_TIMEOUT" }
                         _events.tryEmit(ProfileCardEvent.ShareFailed)
@@ -1709,6 +1796,7 @@ class ProfileCardViewModel(
                 circles = circles,
                 cards = cards,
                 selectedAudience = selected ?: CardAudience.Public,
+                cardOwner = odinId.domainName,
             ).let(::withCircleSupport)
         }
         render()
@@ -1836,16 +1924,14 @@ class ProfileCardViewModel(
         }
     }
 
-    private suspend fun share(png: CardEvent.Png) {
+    private suspend fun share(png: CardEvent.Png, deliver: suspend (png: ByteArray, fileName: String) -> Unit) {
         val bytes = withContext(Dispatchers.Default) { decodeCardPng(png.base64) }
         if (bytes == null) {
             Logger.w(tag = TAG) { "card export is not a PNG: ${png.base64.length} base64 chars, ${png.width}x${png.height}" }
             _events.tryEmit(ProfileCardEvent.ShareFailed)
             return
         }
-        val path = attempt("writing the card image") { source.writeShareImage(bytes) }
-        val fileName = content?.odinId?.domainName?.let { "$it-card.png" } ?: "card.png"
-        _events.tryEmit(if (path == null) ProfileCardEvent.ShareFailed else ProfileCardEvent.ShareImage(path, fileName))
+        deliver(bytes, content?.odinId?.domainName?.let { "$it-card.png" } ?: "card.png")
     }
 
     private suspend fun <T> attempt(what: String, onFailure: (Exception) -> Unit = {}, block: suspend () -> T): T? = try {
