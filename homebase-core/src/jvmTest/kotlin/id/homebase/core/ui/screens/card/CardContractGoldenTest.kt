@@ -6,6 +6,8 @@ import id.homebase.api.client.profile.ProfileAttributeTypes
 import id.homebase.api.client.profile.ProfileVisibility
 import id.homebase.api.client.profile.ProfileWriteOptions
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.core.ui.screens.profile.ProfileAudience
+import id.homebase.core.ui.screens.profile.computeAttributeEdit
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -135,6 +137,52 @@ class CardContractGoldenTest {
         golden("save-circle-card-fields.json", captured {
             store(it).save(card.toData(), ProfileVisibility.CONNECTED, null, null, ProfileWriteOptions(card.priority))
         })
+    }
+
+    @Test
+    fun savePublicCardFeatured() = runTest {
+        golden("save-public-card-featured.json", captured {
+            it.cardRepository().savePublic(CardDesign.LINKS, CardOverrides(fields = CardFields(featured = FIELD_LINK_B)))
+        })
+    }
+
+    @Test
+    fun linkAttributeWithItsLook() {
+        val link = ProfileAttribute(
+            id = Uuid.random(),
+            type = ProfileAttributeTypes.LINK,
+            versionTag = Uuid.random(),
+            visibility = ProfileVisibility.ANONYMOUS,
+            data = buildJsonObject {
+                put(ProfileAttributeTypes.KEY_LINK_TEXT, "Red Book")
+                put(ProfileAttributeTypes.KEY_LINK_TARGET, "https://bree.example/red-book")
+            },
+        )
+        val updates = mapOf(
+            ProfileAttributeTypes.KEY_LINK_TEXT to "Red Book",
+            ProfileAttributeTypes.KEY_LINK_TARGET to "https://bree.example/red-book",
+            ProfileAttributeTypes.KEY_LINK_STYLE to CardLinkLook.THUMB,
+            ProfileAttributeTypes.KEY_LINK_ICON to "book",
+        )
+        val edit = assertNotNull(computeAttributeEdit(link, link.type, updates, ProfileAudience.Public, ProfileAudience.Public))
+        golden("link-attribute.json", CardLinkLook.withThumb(edit.data, CardOwnPhoto("3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b", LINK_THUMB_KEY)))
+    }
+
+    @Test
+    fun renderPayloadLinkVisuals() {
+        val payload = CardPayload(
+            design = CardDesign.LINKS,
+            data = CardData(
+                odinId = "frodo.dotyou.cloud",
+                links = listOf(
+                    CardLink("1", "Shire Weekly", "https://shire.example/weekly", style = CardLinkLook.THUMB, thumb = CardImage("data:image/png;base64,iVBORw0KGgo=")),
+                    CardLink("2", "Code", "https://github.com/frodo"),
+                    CardLink("3", "Red Book", "https://bree.example/red-book", style = CardLinkLook.ICON, icon = "book", featured = true),
+                    CardLink("4", "Plain", "https://plain.example", style = CardLinkLook.NONE),
+                ),
+            ),
+        )
+        golden("render-payload-link-visuals.json", OdinSystemSerializer.json.parseToJsonElement(payload.toJson()))
     }
 
     @Test

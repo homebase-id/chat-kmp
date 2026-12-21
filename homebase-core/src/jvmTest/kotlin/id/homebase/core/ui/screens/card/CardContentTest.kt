@@ -67,7 +67,7 @@ class CardContentTest {
     private fun CardWireHarness.seed(type: String, visibility: String, data: JsonObject, circles: List<String>? = null): Uuid =
         Uuid.random().also { seed(it, Uuid.random(), type, visibility, data, 0, circles) }
 
-    private suspend fun rig(wire: CardWireHarness, withCards: Boolean = false, serverCircles: Set<String>? = null): Rig {
+    private suspend fun rig(wire: CardWireHarness, withCards: Boolean = false, serverCircles: Set<String>? = null, photos: CardPhotoStore? = null): Rig {
         wire.seed(ProfileAttributeTypes.NAME, "anonymous", data(ProfileAttributeTypes.KEY_GIVEN_NAME, "Frodo"))
         val repository = wire.profileRepository()
         val source = FakeSource(emptyList(), cardRepository = if (withCards) CardRepository(ProfileRepositoryCardStore(repository)) else null).apply {
@@ -77,7 +77,7 @@ class CardContentTest {
             this.serverCircles = serverCircles
         }
         val host = FakeHost()
-        val vm = ProfileCardViewModel(source) { host }.also { it.startHost() }
+        val vm = ProfileCardViewModel(source, photos) { host }.also { it.startHost() }
         vm.await { it.attributes.isNotEmpty() && it.cards.size == 4 }
         settle { host.rendered.isNotEmpty() }
         return Rig(wire, host, vm, source)
@@ -1002,4 +1002,86 @@ class CardContentTest {
         assertNull(hidden.withHidden(kept, hidden = false, known = setOf(kept)))
         assertNull(CardFields(order = listOf(kept, gone)).withOrder(listOf(kept), setOf(kept)))
     }
+
+    private val storedThumb = CardOwnPhoto("thumb-stored", LINK_THUMB_KEY)
+
+    private fun CardWireHarness.seedLink(): Uuid = seed(
+        ProfileAttributeTypes.LINK,
+        "anonymous",
+        CardLinkLook.withThumb(
+            JsonObject(
+                mapOf(
+                    ProfileAttributeTypes.KEY_LINK_TEXT to JsonPrimitive("Shire Weekly"),
+                    ProfileAttributeTypes.KEY_LINK_TARGET to JsonPrimitive("https://shire.example/weekly"),
+                    ProfileAttributeTypes.KEY_LINK_STYLE to JsonPrimitive(CardLinkLook.THUMB),
+                ),
+            ),
+            storedThumb,
+        ),
+    )
+
+    @Test
+    fun aPickedLinkImageIsUploadedUnderTheLinksRulesAndReplacesTheStoredOne() = runTest(dispatcher) {
+        val wire = CardWireHarness()
+        val id = wire.seedLink()
+        val photos = ProfileCardViewModelTest.FakePhotoStore()
+        val rig = rig(wire, photos = photos)
+        rig.open(CardAudience.Public)
+        val item = rig.vm.uiState.value.contentItems.single { it.id == id }
+
+        rig.write { rig.vm.onContentEdited(id, item.data, item.audience, LinkThumbEdit.Picked(byteArrayOf(1))) }
+
+        val put = wire.putBodies.last().jsonObject
+        assertEquals("thumb-1", put.str("data", ProfileAttributeTypes.KEY_LINK_THUMB, "fileId"))
+        assertEquals(CardLinkLook.THUMB, put.str("data", ProfileAttributeTypes.KEY_LINK_STYLE))
+        assertEquals(ProfileVisibility.ANONYMOUS.wireValue, photos.linkThumbAcls.single().requiredSecurityGroup)
+        assertEquals(listOf(storedThumb), photos.deleted.first { it.isNotEmpty() })
+    }
+
+    @Test
+    fun aLinkTakenOffThePublicCardTakesItsImageAlongUnderItsNewReaders() = runTest(dispatcher) {
+        val wire = CardWireHarness()
+        val id = wire.seedLink()
+        val photos = ProfileCardViewModelTest.FakePhotoStore()
+        val rig = rig(wire, photos = photos)
+        rig.open(CardAudience.Public)
+
+        rig.write { rig.vm.toggle(id, false) }
+
+        val acl = photos.linkThumbAcls.single()
+        assertEquals(ProfileVisibility.CONNECTED.wireValue, acl.requiredSecurityGroup)
+        assertEquals(rig.circleIds()?.toSet(), acl.circleIdList?.toSet())
+        assertEquals("thumb-1", wire.putBodies.last().jsonObject.str("data", ProfileAttributeTypes.KEY_LINK_THUMB, "fileId"))
+        assertEquals(listOf(storedThumb), photos.deleted.first { it.isNotEmpty() })
+    }
+
+    @Test
+    fun aPageWithNoImageSaysSoAndWritesNothing() = runTest(dispatcher) {
+        val wire = CardWireHarness()
+        val id = wire.seedLink()
+        val rig = rig(wire, photos = ProfileCardViewModelTest.FakePhotoStore())
+        rig.open(CardAudience.Public)
+        val item = rig.vm.uiState.value.contentItems.single { it.id == id }
+        val missing = async { rig.vm.events.first { it == ProfileCardEvent.LinkPageImageMissing } }
+
+        rig.vm.onContentEdited(id, item.data, item.audience, LinkThumbEdit.FromPage)
+
+        missing.await()
+        assertFalse(rig.vm.uiState.value.isContentBusy)
+        assertEquals(0, wire.puts)
+    }
+
+    @Test
+    fun aDeletedLinkTakesItsImageWithIt() = runTest(dispatcher) {
+        val wire = CardWireHarness()
+        val id = wire.seedLink()
+        val photos = ProfileCardViewModelTest.FakePhotoStore()
+        val rig = rig(wire, photos = photos)
+        rig.open(CardAudience.Public)
+
+        rig.vm.onContentDeleted(id)
+
+        assertEquals(listOf(storedThumb), photos.deleted.first { it.isNotEmpty() })
+    }
+
 }

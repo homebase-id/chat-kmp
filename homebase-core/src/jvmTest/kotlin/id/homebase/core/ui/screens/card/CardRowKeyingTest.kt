@@ -50,9 +50,9 @@ class CardRowKeyingTest {
                     enabled = true,
                     showCardsButton = false,
                     onAudience = { _, _ -> },
-                    onEdit = { _, _, _ -> },
+                    onEdit = { _, _, _, _ -> },
                     onDelete = {},
-                    onAdd = { _, _ -> },
+                    onAdd = { _, _, _ -> },
                     onChangePhoto = {},
                     onRemovePhoto = {},
                 )

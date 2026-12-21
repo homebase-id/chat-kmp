@@ -79,6 +79,7 @@ data class CardOverrides(
                 fields = json.field("fields") { o ->
                     CardFields(
                         order = o.texts("order"), hidden = o.texts("hidden"), hiddenSections = o.texts("hiddenSections"),
+                        featured = o.strictString("featured"),
                         extra = o.unknownKeys(CardFields.serializer().descriptor),
                     )
                 },
@@ -205,7 +206,7 @@ object CardHeaders {
     val SOURCES = listOf(NONE, PHOTO, COVER, OWN)
 }
 
-/** The card's own photo, a file on the profile drive with the card's access rules; see [CardPhotoStore]. */
+/** An image file on the profile drive: a card's own photo, with the card's access rules, or a link's thumbnail, with the link's; see [CardPhotoStore]. */
 @Serializable
 data class CardOwnPhoto(val fileId: String, val key: String)
 
@@ -214,6 +215,8 @@ data class CardFields(
     val order: List<String>? = null,
     val hidden: List<String>? = null,
     val hiddenSections: List<String>? = null,
+    /** The link attribute id drawn as the design's featured link; unset, the first link is. */
+    val featured: String? = null,
     /** The web's `items` (header and text blocks) and any key a newer client adds; written back unchanged. */
     @Transient val extra: JsonObject = JsonObject(emptyMap()),
 )

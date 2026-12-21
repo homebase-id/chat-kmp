@@ -202,6 +202,8 @@ class ProfileCardViewModelTest {
             profileRepository!!.restoreAcl(current, previous)
         override suspend fun deleteProfileAttribute(attribute: ProfileAttribute) =
             profileRepository!!.delete(attribute.id, attribute.versionTag)
+        var pageImageBytes: ByteArray? = null
+        override suspend fun pageImage(url: String) = pageImageBytes
         override suspend fun siteDefaults(odinId: OdinId): CardSiteDefaults {
             siteDefaultLoads++
             return defaults()
@@ -577,6 +579,12 @@ class ProfileCardViewModelTest {
         val deleted = MutableStateFlow(emptyList<CardOwnPhoto>())
         private var uploads = 0
         override suspend fun upload(bytes: ByteArray, audience: CardAudience) = CardOwnPhoto("photo-${++uploads}", "key")
+        val linkThumbAcls = mutableListOf<AccessControlList>()
+        override suspend fun uploadLinkThumb(bytes: ByteArray, acl: AccessControlList): CardOwnPhoto {
+            linkThumbAcls += acl
+            return CardOwnPhoto("thumb-${++uploads}", LINK_THUMB_KEY)
+        }
+        override suspend fun bytes(photo: CardOwnPhoto) = byteArrayOf(1)
         override suspend fun image(photo: CardOwnPhoto) =
             HomebaseImageData(driveId = Uuid.random(), fileId = Uuid.random(), payloadKey = photo.fileId, keyHeader = KeyHeader.empty())
         override suspend fun delete(photo: CardOwnPhoto) = deleted.update { it + photo }

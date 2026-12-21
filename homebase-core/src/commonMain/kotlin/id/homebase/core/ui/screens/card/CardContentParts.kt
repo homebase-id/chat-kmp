@@ -344,8 +344,8 @@ internal fun ContentSheet(
     onDismiss: () -> Unit,
     editing: CardContentItem? = null,
     socials: List<String> = emptyList(),
-    onAdd: (String, Map<String, String>) -> Unit = { _, _ -> },
-    onEdit: (Map<String, String>, ProfileAudience) -> Unit = { _, _ -> },
+    onAdd: (String, Map<String, String>, LinkThumbEdit?) -> Unit = { _, _, _ -> },
+    onEdit: (Map<String, String>, ProfileAudience, LinkThumbEdit?) -> Unit = { _, _, _ -> },
     onDelete: ((Uuid) -> Unit)? = null,
 ) {
     // Opens expanded: from the half-height anchor the keyboard covers the field and Save.
@@ -355,6 +355,7 @@ internal fun ContentSheet(
         val original = remember(editing?.id) { editing?.asEdited(region) }
         val data = remember(shownType) { mutableStateMapOf<String, String>().apply { original?.let { putAll(it.data) } } }
         var audience by remember(editing?.id) { mutableStateOf(editing?.audience ?: card.newItemAudience()) }
+        var thumb by remember(editing?.id) { mutableStateOf<LinkThumbEdit?>(null) }
         val link = shownType == ProfileAttributeTypes.LINK
         val linkUrl = normalizedLinkTarget(data[ProfileAttributeTypes.KEY_LINK_TARGET].orEmpty())
         val fields = PROFILE_TYPE_FIELDS[shownType].orEmpty()
@@ -364,11 +365,16 @@ internal fun ContentSheet(
         // Outside the &&: a memoized ::value there only gets a group once filled, so the first character rebuilt the sheet.
         val valid = isAttributeValid(shownType, ::value)
         val updates = if (link) {
-            mapOf(ProfileAttributeTypes.KEY_LINK_TEXT to data[ProfileAttributeTypes.KEY_LINK_TEXT].orEmpty(), ProfileAttributeTypes.KEY_LINK_TARGET to linkUrl)
+            mapOf(
+                ProfileAttributeTypes.KEY_LINK_TEXT to data[ProfileAttributeTypes.KEY_LINK_TEXT].orEmpty(),
+                ProfileAttributeTypes.KEY_LINK_TARGET to linkUrl,
+                ProfileAttributeTypes.KEY_LINK_STYLE to data[ProfileAttributeTypes.KEY_LINK_STYLE].orEmpty(),
+                ProfileAttributeTypes.KEY_LINK_ICON to data[ProfileAttributeTypes.KEY_LINK_ICON].orEmpty(),
+            )
         } else {
             fields.associate { (_, key) -> key to data[key].orEmpty() }
         }
-        val canSave = filled && valid && audience.isSavableWith(circles) && (original == null || original.differsFrom(updates, audience))
+        val canSave = filled && valid && audience.isSavableWith(circles) && (original == null || original.differsFrom(updates, audience) || (link && thumb != null))
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -406,6 +412,17 @@ internal fun ContentSheet(
                     ltr = true,
                     modifier = Modifier.fillMaxWidth(),
                 ) { data[ProfileAttributeTypes.KEY_LINK_TARGET] = it }
+                LinkLookSection(
+                    style = data[ProfileAttributeTypes.KEY_LINK_STYLE],
+                    icon = data[ProfileAttributeTypes.KEY_LINK_ICON],
+                    hasThumb = editing?.hasThumb == true,
+                    thumb = thumb,
+                    canUsePage = filled,
+                    onStyle = { data[ProfileAttributeTypes.KEY_LINK_STYLE] = if (it == CardLinkLook.AUTO) "" else it },
+                    onIcon = { data[ProfileAttributeTypes.KEY_LINK_ICON] = it },
+                    // Dropping a pick on a link with no stored image leaves nothing to remove.
+                    onThumb = { thumb = it.takeUnless { edit -> edit == LinkThumbEdit.Removed && editing?.hasThumb != true } },
+                )
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     AttributeFields(shownType, ::value) { field, v ->
@@ -459,7 +476,8 @@ internal fun ContentSheet(
                 canSave = canSave,
                 onSave = {
                     dismiss {
-                        if (editing == null) onAdd(shownType, updates) else onEdit(updates, audience)
+                        val linkThumb = thumb.takeIf { link }
+                        if (editing == null) onAdd(shownType, updates, linkThumb) else onEdit(updates, audience, linkThumb)
                         onDismiss()
                     }
                 },
