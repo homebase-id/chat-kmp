@@ -982,9 +982,7 @@ class VaultViewModel(
         viewModelScope.launch {
             val success = vaultService.moveEntryToSection(action.entry, action.targetSectionId)
             if (!success) {
-                if (sourceSectionId != null) {
-                    vaultStream.moveOptimisticEntry(action.entry.uniqueId, sourceSectionId)
-                }
+                vaultStream.moveOptimisticEntry(action.entry.uniqueId, sourceSectionId)
                 _events.tryEmit(VaultUiEvent.Error(VaultError.MoveEntryFailed))
             }
         }

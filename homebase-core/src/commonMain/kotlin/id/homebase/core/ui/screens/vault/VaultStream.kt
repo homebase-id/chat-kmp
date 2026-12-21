@@ -384,7 +384,7 @@ class VaultStream(
      * groupId) to the target section's list. No-op if the entry isn't found or is
      * already in the target section.
      */
-    fun moveOptimisticEntry(uniqueId: Uuid, targetSectionId: Uuid) {
+    fun moveOptimisticEntry(uniqueId: Uuid, targetSectionId: Uuid?) {
         if (targetSectionId in deletedSectionIds) return
         _entriesBySection.update { current ->
             val sourceSectionId = current.entries
