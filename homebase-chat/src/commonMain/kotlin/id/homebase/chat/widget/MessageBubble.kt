@@ -161,6 +161,10 @@ import androidx.compose.runtime.State
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.offset
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.material.icons.filled.AutoAwesome
+import id.homebase.resources.chat_moment_marked
 
 private val GroupMessageAvatarOptions = AvatarOptions(size = Dimens.Message.senderAvatarSize)
 
@@ -1009,6 +1013,9 @@ val DELIVERY_ICON_SIZE = 12.dp
  * render the time + delivery status identically. [contentColor] is the bubble's full content color; it
  * is muted (alpha 0.7) internally for both the text and the icon, matching the regular bubble.
  */
+/** True inside a message whose photo or video is in the chat's moments: its footer shows the moments sparkle. */
+internal val LocalMessageInMoments = compositionLocalOf { false }
+
 @Composable
 fun MessageTimestampFooter(
     infoText: String,
@@ -1026,6 +1033,10 @@ fun MessageTimestampFooter(
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.End,
     ) {
+        if (LocalMessageInMoments.current) {
+            MomentSparkle()
+            Spacer(modifier = Modifier.width(4.dp))
+        }
         Text(
             text = infoText,
             // A Latin "10:54 AM" stays in that order inside an RTL bubble.
@@ -1043,6 +1054,25 @@ fun MessageTimestampFooter(
         }
     }
 }
+
+// On a disc so it shows on a sent bubble, which is already the primary colour.
+@Composable
+private fun MomentSparkle() {
+    Box(
+        modifier = Modifier.size(MOMENT_SPARKLE_DISC).background(MaterialTheme.colorScheme.onPrimary, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Filled.AutoAwesome,
+            contentDescription = stringResource(MR.string.chat_moment_marked),
+            modifier = Modifier.size(MOMENT_SPARKLE_ICON),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+private val MOMENT_SPARKLE_DISC = 16.dp
+private val MOMENT_SPARKLE_ICON = 11.dp
 
 @Composable
 fun DeliveryStatus(
