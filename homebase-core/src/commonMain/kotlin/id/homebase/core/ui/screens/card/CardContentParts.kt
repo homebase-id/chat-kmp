@@ -479,7 +479,7 @@ internal fun ContentSheet(
                 canSave = canSave,
                 onSave = {
                     dismiss {
-                        val linkThumb = thumb.takeIf { link }
+                        val linkThumb = thumb.takeIf { link && CardLinkLook.styleOf(data[ProfileAttributeTypes.KEY_LINK_STYLE]) == CardLinkLook.THUMB }
                         if (editing == null) onAdd(shownType, updates, linkThumb) else onEdit(updates, audience, linkThumb)
                         onDismiss()
                     }
