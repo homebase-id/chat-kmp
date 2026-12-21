@@ -2,8 +2,7 @@ package id.homebase.chat.profilecard
 
 import kotlinx.serialization.Serializable
 
-// The card is the envelope's sender's and its picture is the payload. [circleId] is which of the sender's
-// cards it was, for the sender's own app to open; null is the public card, as on every card sent before it.
+// circleId names the sender's circle card for their own app to open; null is the public card, as on older messages.
 @Serializable
 data class ProfileCardDescriptor(val schemaVersion: Int = 1, val circleId: String? = null) {
     fun isValid(): Boolean = schemaVersion >= 1

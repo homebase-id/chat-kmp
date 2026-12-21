@@ -523,8 +523,8 @@ Five kinds do:
   under `chat_web0..n`, as a media message does; see "Moment" below.
 - **ProfileCard** (`dataType = 222`, `profilecard/`): the sender's profile card, its picture
   (the card export, the circle card for a circle share) under `chat_web0`; the descriptor holds
-  `schemaVersion` and `circleId`, the circle of the card sent (absent for the public card and on
-  older messages), which only the sender's own app reads. "Open card" opens `profileCardUrl(sender)`. Not forwardable: a circle card
+  `schemaVersion` and `circleId` (the card sent; absent for the public card and on older
+  messages). "Open card" opens `profileCardUrl(sender)`. Not forwardable: a circle card
   must not leave the circle it was sent to.
 
 A kind whose content is usually small but can outgrow the header (AgentUi) can carry it either
