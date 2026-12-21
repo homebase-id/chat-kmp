@@ -207,6 +207,8 @@ class ProfileCardViewModelTest {
             profileRepository!!.restoreAcl(current, previous)
         override suspend fun deleteProfileAttribute(attribute: ProfileAttribute) =
             profileRepository!!.delete(attribute.id, attribute.versionTag)
+        var pageImageBytes: ByteArray? = null
+        override suspend fun pageImage(url: String) = pageImageBytes
         override suspend fun siteDefaults(odinId: OdinId): CardSiteDefaults {
             siteDefaultLoads++
             return defaults()
@@ -596,9 +598,25 @@ class ProfileCardViewModelTest {
         val deleted = MutableStateFlow(emptyList<CardOwnPhoto>())
         private var uploads = 0
         override suspend fun upload(bytes: ByteArray, audience: CardAudience) = CardOwnPhoto("photo-${++uploads}", "key")
+        val linkThumbAcls = mutableListOf<AccessControlList>()
+        var failDeletes = 0
+        val uploadStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var uploadGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+        override suspend fun uploadLinkThumb(bytes: ByteArray, acl: AccessControlList): CardOwnPhoto {
+            linkThumbAcls += acl
+            uploadGate?.let { uploadStarted.complete(Unit); it.await() }
+            return CardOwnPhoto("thumb-${++uploads}", LINK_THUMB_KEY)
+        }
+        override suspend fun bytes(photo: CardOwnPhoto) = byteArrayOf(1)
         override suspend fun image(photo: CardOwnPhoto) =
             HomebaseImageData(driveId = Uuid.random(), fileId = Uuid.random(), payloadKey = photo.fileId, keyHeader = KeyHeader.empty())
-        override suspend fun delete(photo: CardOwnPhoto) = deleted.update { it + photo }
+        override suspend fun delete(photo: CardOwnPhoto) {
+            if (failDeletes > 0) {
+                failDeletes--
+                error("delete failed")
+            }
+            deleted.update { it + photo }
+        }
     }
 
     // The picked file is read on IO. An unconfined Main would carry the ViewModel on there, rendering from two threads at once.
@@ -2587,6 +2605,37 @@ class ProfileCardViewModelTest {
 
         assertEquals("#8B7CF6", vm.uiState.value.savedOverrides.palette?.accent)
         assertEquals("#8B7CF6", host.rendered.last().overrides?.palette?.accent)
+    }
+
+    @Test
+    fun aReloadReadBeforeTheFieldsWriteLandsKeepsTheStarredLink() = runTest(dispatcher) {
+        val links = listOf("test", "github").map { text ->
+            ProfileAttribute(
+                id = Uuid.random(),
+                type = ProfileAttributeTypes.LINK,
+                versionTag = Uuid.random(),
+                visibility = ProfileVisibility.ANONYMOUS,
+                data = JsonObject(mapOf(
+                    ProfileAttributeTypes.KEY_LINK_TEXT to JsonPrimitive(text),
+                    ProfileAttributeTypes.KEY_LINK_TARGET to JsonPrimitive("https://$text.example"),
+                )),
+            )
+        }
+        val store = FakeCardStore(keepWrites = true, attributes = listOf(publicCardAttribute))
+        val (vm, source, host) = circleVm(store) { attributes = profile + links }
+        advanceUntilIdle()
+        val write = CompletableDeferred<Unit>().also { store.gate = it }
+        val reply = CompletableDeferred<Unit>()
+        source.liveCards = { store.attributes.also { reply.await() } }
+
+        vm.onLinkFeatured(links[1].id, true)
+        vm.onScreenShown()
+        write.complete(Unit)
+        reply.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(links[1].id.toString(), vm.uiState.value.savedOverrides.fields?.featured)
+        assertEquals(listOf("github"), host.rendered.last().data.links.filter { it.featured == true }.map { it.text })
     }
 
     @Test

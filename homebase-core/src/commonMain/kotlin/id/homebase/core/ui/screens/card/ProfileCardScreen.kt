@@ -387,7 +387,8 @@ internal fun ProfileCardPager(
                 ProfileCardEvent.CircleCardsUnsupported -> launch { snackbarHostState.showSnackbar(errCircleUnsupported) }
                 ProfileCardEvent.CircleDeleteFailed -> launch { snackbarHostState.showSnackbar(errCircleDelete) }
                 ProfileCardEvent.DesignSaved, ProfileCardEvent.DesignSaveFailed, ProfileCardEvent.ContentSaveFailed, ProfileCardEvent.NeedsPermission, ProfileCardEvent.ImportUndoExpired, is ProfileCardEvent.AudienceChanged, ProfileCardEvent.ContentRemovedFromCard,
-                is ProfileCardEvent.NavigateToCropper, is ProfileCardEvent.OwnPhotoFailed -> Unit
+                is ProfileCardEvent.NavigateToCropper, is ProfileCardEvent.OwnPhotoFailed,
+                is ProfileCardEvent.LinkImageFailed, ProfileCardEvent.LinkPageImageMissing -> Unit
             }
         }
     }

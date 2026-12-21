@@ -280,7 +280,7 @@ object CardDesignSpecs {
         ground?.let { g -> specs.values.firstNotNullOfOrNull { spec -> spec.schemes.firstOrNull { it.ground.equals(g, ignoreCase = true) } } }
 }
 
-/** Keeps only what [design] exposes; an unknown design keeps nothing but [CardOverrides.fields], which are not part of a design. */
+/** Keeps only what [design] exposes; an unknown design keeps nothing but [CardOverrides.fields], [CardOverrides.ownPhoto] and [CardOverrides.extra], which are not part of a design. */
 /** [prunedFor] after an edit of [before]: a ready-made gradient is swapped for a readable one only if the ink or accent changed. */
 internal fun CardOverrides.prunedAfter(before: CardOverrides, design: String): CardOverrides {
     val ink = pickedColours(design).ink.equals(before.pickedColours(design).ink, ignoreCase = true)
@@ -289,7 +289,7 @@ internal fun CardOverrides.prunedAfter(before: CardOverrides, design: String): C
 }
 
 fun CardOverrides.prunedFor(design: String, swapFaintGradient: Boolean = true): CardOverrides {
-    val spec = CardDesignSpecs.of(design) ?: return CardOverrides(fields = fields, ownPhoto = ownPhoto)
+    val spec = CardDesignSpecs.of(design) ?: return CardOverrides(fields = fields, ownPhoto = ownPhoto, extra = extra)
     fun has(option: CardOption) = option in spec.options
     val shape = portraits?.firstOrNull()?.shape?.takeIf { has(CardOption.PORTRAIT_SHAPE) }
     val size = portraits?.firstOrNull()?.size?.takeIf { has(CardOption.PORTRAIT_SIZE) }
@@ -341,6 +341,7 @@ fun CardOverrides.prunedFor(design: String, swapFaintGradient: Boolean = true): 
             else -> null
         },
         ownPhoto = ownPhoto,
+        extra = extra,
     )
 }
 
