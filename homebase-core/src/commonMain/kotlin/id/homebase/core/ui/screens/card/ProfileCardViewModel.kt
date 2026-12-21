@@ -453,6 +453,10 @@ class ProfileCardViewModel(
     private var postsFresh = false
     private var unsavedCard: UnsavedCard? = null
     private val refusedFields = mutableSetOf<CardAudience>()
+    // Per card, the last fields edit and the last one a finished write carried: a read only knows edits written before it.
+    private var fieldsEdits = 0
+    private val fieldsEdited = mutableMapOf<String, Int>()
+    private val fieldsWritten = mutableMapOf<String, Int>()
     private var cardJob: Job? = null
     private var circles: List<CardCircle> = emptyList()
     private var audienceUndo: ProfileAttribute? = null
@@ -961,6 +965,7 @@ class ProfileCardViewModel(
                 previewOverrides = it.previewOverrides?.copy(fields = fields),
             )
         }
+        fieldsEdited[audienceKey(audience)] = ++fieldsEdits
         render()
         viewModelScope.launch { fieldsLock.withLock { writeFields(audience) } }
     }
@@ -968,6 +973,8 @@ class ProfileCardViewModel(
     private suspend fun writeFields(audience: CardAudience) {
         if (audience is CardAudience.Circle) persistTemplateIfUnsaved(audience)
         val card = _uiState.value.cards.firstOrNull { it.audience == audience } ?: return
+        val key = audienceKey(audience)
+        val edit = fieldsEdited[key] ?: 0
         var refused = false
         val stored = attempt("saving the fields of the ${audience.logName()} card", onFailure = { refused = it.isRecoverablePermissionFailure() }) {
             when (audience) {
@@ -987,10 +994,12 @@ class ProfileCardViewModel(
                     if (!permission.permissionsChecked.value || permission.permissionsGranted.value) dropRefusedWrites()
                 }
             } else {
+                fieldsWritten[key] = maxOf(fieldsWritten[key] ?: 0, edit)
                 load(force = true)
             }
             return
         }
+        fieldsWritten[key] = maxOf(fieldsWritten[key] ?: 0, edit)
         keepWritten(stored)
     }
 
@@ -1331,6 +1340,7 @@ class ProfileCardViewModel(
 
     private fun dropRefusedWrites() {
         if (refusedFields.isEmpty()) return
+        refusedFields.forEach { audienceKey(it).let { key -> fieldsWritten[key] = fieldsEdited[key] ?: 0 } }
         refusedFields.clear()
         load(force = true)
     }
@@ -1617,6 +1627,7 @@ class ProfileCardViewModel(
         loadJob = viewModelScope.launch {
             // A write that lands while the read is out clears unsavedCard, and the read can still answer with the old card.
             val unsavedAtRead = unsavedCard
+            val writtenAtRead = fieldsWritten.toMap()
             val odinId = source.odinId()
             loadPosts(odinId)
             coroutineScope {
@@ -1630,7 +1641,7 @@ class ProfileCardViewModel(
                 if (attributes == null) {
                     _uiState.update { it.copy(loadFailed = content == null) }
                 } else {
-                    onLoaded(odinId, attributes, defaults.await() ?: CardSiteDefaults(), stored.await(), unsavedAtRead ?: unsavedCard, circlesLoaded)
+                    onLoaded(odinId, attributes, defaults.await() ?: CardSiteDefaults(), stored.await(), unsavedAtRead ?: unsavedCard, circlesLoaded, writtenAtRead)
                 }
             }
         }
@@ -1643,6 +1654,7 @@ class ProfileCardViewModel(
         storedDesign: String?,
         pending: UnsavedCard?,
         circlesLoaded: Boolean,
+        fieldsWrittenAtRead: Map<String, Int>,
     ) {
         val photo = attributes.photoFor(CardAudience.Public)?.photoImageData()
         content = CardContent(odinId, attributes, defaults, photo)
@@ -1660,7 +1672,15 @@ class ProfileCardViewModel(
             if (useTemplate) NEW_CARD_TEMPLATE.overrides else CardOverrides.EMPTY,
         ))
             .let { card -> if (pendingOverrides != null) card.copy(overrides = pendingOverrides) else card }
-        val cards = (listOf(publicCard) + circleCards(stored, publicCard)).sortedCards()
+        val held = _uiState.value.cards.associateBy { audienceKey(it.audience) }
+        // The read can predate a fields write still out or landed since: the card shown keeps that edit.
+        fun ProfileCard.keepingUnreadFields(): ProfileCard {
+            val key = audienceKey(audience)
+            val kept = held[key]?.takeIf { (fieldsWrittenAtRead[key] ?: 0) < (fieldsEdited[key] ?: 0) } ?: return this
+            return copy(overrides = overrides.copy(fields = kept.overrides.fields))
+        }
+        val shownPublic = publicCard.keepingUnreadFields()
+        val cards = (listOf(shownPublic) + circleCards(stored, shownPublic).map { it.keepingUnreadFields() }).sortedCards()
         circlesRead = circlesLoaded
         // A failed circles read leaves only the public card, which must not prune the circle tiles.
         if (circlesLoaded) viewModelScope.launch { attempt("pruning the stored tiles") { source.retainTiles(odinId.domainName, cards.mapTo(mutableSetOf()) { audienceKey(it.audience) }) } }
