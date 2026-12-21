@@ -119,7 +119,7 @@ object CardLinkLook {
     fun thumbEditSaved(edit: LinkThumbEdit?, style: String): LinkThumbEdit? = edit.takeIf { it == LinkThumbEdit.Removed || style == THUMB }
 
     fun thumbEditAfter(pending: LinkThumbEdit?, chosen: LinkThumbEdit, hasStored: Boolean): LinkThumbEdit? =
-        chosen.takeUnless { it == LinkThumbEdit.Removed && !hasStored }
+        chosen.takeUnless { it == LinkThumbEdit.Removed && (!hasStored || pending != null) }
 
     fun thumbOf(data: JsonObject): CardOwnPhoto? = (data[ProfileAttributeTypes.KEY_LINK_THUMB] as? JsonObject)?.let(CardOwnPhoto::of)
 
