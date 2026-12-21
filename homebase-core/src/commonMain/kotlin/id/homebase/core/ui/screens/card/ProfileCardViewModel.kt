@@ -806,7 +806,7 @@ class ProfileCardViewModel(
 
     // Only an editor opened from the card returns to it; one opened from settings has no card to show the panel over.
     private fun openSharePanelOnReturn() {
-        if (sheetOpenOnReturn) _uiState.update { it.copy(isSharePanelOpen = true) }
+        if (sheetOpenOnReturn) onShareCardClicked()
     }
 
     fun onCardOpened(audience: CardAudience) {

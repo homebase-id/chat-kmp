@@ -7,11 +7,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -28,23 +28,24 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import id.homebase.core.ui.screens.profile.PanelHeader
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.resources.MR
@@ -66,6 +67,8 @@ import org.jetbrains.compose.resources.stringResource
 
 private val QR_SIZE = 240.dp
 
+private class ShareAction(val icon: ImageVector, val label: String, val enabled: Boolean = true, val onClick: () -> Unit)
+
 // [circleLabel] is set for a circle card, whose link and picture reach everyone else as the public card.
 @Composable
 internal fun CardSharePanel(
@@ -73,7 +76,7 @@ internal fun CardSharePanel(
     circleLabel: String?,
     canSharePicture: Boolean,
     saveInsteadOfShare: Boolean,
-    onShareLink: (() -> Unit)?,
+    onShareLink: () -> Unit,
     onCopyLink: () -> Unit,
     onSharePicture: () -> Unit,
     onDismiss: () -> Unit,
@@ -81,62 +84,74 @@ internal fun CardSharePanel(
     var showQr by rememberSaveable { mutableStateOf(false) }
     AdaptiveSheet(onDismiss = onDismiss) {
         // iOS presents its share menu from the root view, so the panel leaves before the action runs.
-        val leaveThen: (() -> Unit) -> () -> Unit = { action -> { dismiss { onDismiss(); action() } } }
+        fun leaveThen(action: () -> Unit): () -> Unit = { dismiss { onDismiss(); action() } }
+        val actions = listOfNotNull(
+            ShareAction(Icons.Outlined.Share, stringResource(MR.string.profile_card_share_link), onClick = leaveThen(onShareLink))
+                .takeUnless { saveInsteadOfShare },
+            ShareAction(Icons.Outlined.ContentCopy, stringResource(MR.string.profile_card_share_copy_link), onClick = leaveThen(onCopyLink)),
+            ShareAction(Icons.Outlined.QrCode2, stringResource(MR.string.profile_card_share_qr), onClick = { showQr = true }),
+            ShareAction(
+                icon = if (saveInsteadOfShare) Icons.Outlined.Download else Icons.Outlined.Image,
+                label = stringResource(if (saveInsteadOfShare) MR.string.profile_card_share_save_picture else MR.string.profile_card_share_picture),
+                enabled = canSharePicture,
+                onClick = leaveThen(onSharePicture),
+            ),
+        )
         val motion = MaterialTheme.motionScheme
         AnimatedContent(
             targetState = showQr,
             transitionSpec = { fadeIn(motion.defaultEffectsSpec()).togetherWith(fadeOut(motion.fastEffectsSpec())) },
         ) { qr ->
-            if (qr) {
-                CardQrPage(link = link, onBack = { showQr = false })
-            } else {
-                Column(
+            if (qr) CardQrPage(link = link, onBack = { showQr = false }) else CardShareOptions(link, circleLabel, actions)
+        }
+    }
+}
+
+@Composable
+private fun CardShareOptions(link: String, circleLabel: String?, actions: List<ShareAction>) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(ROW_GAP),
+    ) {
+        PanelHeader(
+            icon = Icons.Outlined.Share,
+            title = stringResource(MR.string.profile_card_share_title),
+            subtitle = link,
+            modifier = Modifier.padding(bottom = 12.dp),
+        )
+        circleLabel?.let { CircleNote(it, Modifier.padding(bottom = 12.dp)) }
+        actions.forEachIndexed { index, action ->
+            Surface(
+                onClick = action.onClick,
+                enabled = action.enabled,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = groupedShape(index, actions.size),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                        .heightIn(min = 56.dp)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .alpha(if (action.enabled) 1f else DISABLED_ALPHA),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(BADGE_GAP),
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = stringResource(MR.string.profile_card_share_title),
-                            style = MaterialTheme.typography.headlineSmallEmphasized,
-                            modifier = Modifier.semantics { heading() },
-                        )
-                        Text(
-                            text = link,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    circleLabel?.let { CircleNote(it) }
-                    Surface(
-                        shape = MaterialTheme.shapes.extraLarge,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    ) {
-                        Column(modifier = Modifier.padding(vertical = 8.dp)) {
-                            onShareLink?.let { share ->
-                                ShareRow(Icons.Outlined.Share, stringResource(MR.string.profile_card_share_link), onClick = leaveThen(share))
-                            }
-                            ShareRow(Icons.Outlined.ContentCopy, stringResource(MR.string.profile_card_share_copy_link), onClick = leaveThen(onCopyLink))
-                            ShareRow(Icons.Outlined.QrCode2, stringResource(MR.string.profile_card_share_qr), onClick = { showQr = true })
-                            ShareRow(
-                                icon = if (saveInsteadOfShare) Icons.Outlined.Download else Icons.Outlined.Image,
-                                label = stringResource(if (saveInsteadOfShare) MR.string.profile_card_share_save_picture else MR.string.profile_card_share_picture),
-                                enabled = canSharePicture,
-                                onClick = leaveThen(onSharePicture),
-                            )
-                        }
-                    }
+                    Icon(action.icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(action.label, style = MaterialTheme.typography.bodyLarge)
                 }
             }
         }
     }
 }
 
+private const val DISABLED_ALPHA = 0.38f
+
 @Composable
-private fun CircleNote(circleLabel: String) {
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.tertiaryContainer) {
+private fun CircleNote(circleLabel: String, modifier: Modifier = Modifier) {
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.tertiaryContainer, modifier = modifier) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -150,21 +165,6 @@ private fun CircleNote(circleLabel: String) {
             )
         }
     }
-}
-
-@Composable
-private fun ShareRow(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    val alpha = if (enabled) 1f else 0.38f
-    ListItem(
-        headlineContent = { Text(label, style = MaterialTheme.typography.titleMedium) },
-        leadingContent = { Icon(icon, contentDescription = null) },
-        colors = ListItemDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            headlineColor = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
-            leadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
-        ),
-        modifier = Modifier.clickable(enabled = enabled, onClick = onClick),
-    )
 }
 
 @Composable
@@ -190,11 +190,10 @@ private fun CardQrPage(link: String, onBack: () -> Unit) {
         // A scanner wants dark modules on a light ground, so the code keeps the light scheme in a dark theme too.
         HomebaseTheme(darkTheme = false, updatesSystemChrome = false) {
             Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surface) {
+                val ink = MaterialTheme.colorScheme.onSurface
+                val colors = remember(ink) { QrColors(dark = QrBrush.solid(ink)) }
                 Image(
-                    painter = rememberQrCodePainter(
-                        data = link,
-                        colors = QrColors(dark = QrBrush.solid(MaterialTheme.colorScheme.onSurface)),
-                    ),
+                    painter = rememberQrCodePainter(data = link, colors = colors),
                     contentDescription = stringResource(MR.string.profile_card_share_qr_description, link),
                     modifier = Modifier.padding(20.dp).size(QR_SIZE),
                 )

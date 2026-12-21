@@ -335,8 +335,6 @@ internal fun ProfileCardPager(
     val errCircleUnsupported = stringResource(MR.string.profile_card_circle_unsupported)
     val errCircleDelete = stringResource(MR.string.circle_delete_failed)
     var confirmDeleteCircle by remember { mutableStateOf(false) }
-    val shareLink = rememberShareLink(snackbarHostState)
-    val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
     viewModel.permission?.let { ExtendPermissionDialog(viewModel = it) }
 
     LaunchedEffect(viewModel) {
@@ -525,12 +523,11 @@ internal fun ProfileCardPager(
                                     if (cardBands) ReportOverlay()
                                     Snackbar(data, Modifier.padding(8.dp))
                                 }
-                                val onShare = viewModel::onShareCardClicked
+                                val onShare = viewModel::onShareCardClicked.takeIf { uiState.cardLink != null }
                                 ShareToolbar(
                                     isExporting = uiState.isExporting,
-                                    canShare = uiState.cardLink != null,
                                     onShare = onShare,
-                                    extraActions = { nfc?.let { CardNfcAction(it, onShareInstead = onShare.takeIf { uiState.cardLink != null }) } },
+                                    extraActions = { nfc?.let { CardNfcAction(it, onShareInstead = onShare) } },
                                 )
                             }
                         }
@@ -613,12 +610,14 @@ internal fun ProfileCardPager(
         }
         val link = uiState.cardLink
         if (uiState.isSharePanelOpen && link != null) {
+            val shareLink = rememberShareLink(snackbarHostState)
+            val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
             CardSharePanel(
                 link = link,
                 circleLabel = (uiState.selectedAudience as? CardAudience.Circle)?.let { audienceLabel(it) },
                 canSharePicture = uiState.canShare,
                 saveInsteadOfShare = saveInsteadOfShare,
-                onShareLink = { shareLink(link) }.takeUnless { saveInsteadOfShare },
+                onShareLink = { shareLink(link) },
                 onCopyLink = { copyToClipboard(link) },
                 onSharePicture = viewModel::onShareClicked,
                 onDismiss = viewModel::onSharePanelClosed,
@@ -939,8 +938,7 @@ private fun CardSwatch(card: ProfileCard, selected: Boolean) {
 @Composable
 private fun ShareToolbar(
     isExporting: Boolean,
-    canShare: Boolean,
-    onShare: () -> Unit,
+    onShare: (() -> Unit)?,
     extraActions: @Composable () -> Unit,
 ) {
     HorizontalFloatingToolbar(
@@ -958,7 +956,7 @@ private fun ShareToolbar(
         } else {
             val label = stringResource(MR.string.profile_card_share)
             WithTooltip(label) {
-                IconButton(onClick = onShare, enabled = canShare) {
+                IconButton(onClick = { onShare?.invoke() }, enabled = onShare != null) {
                     Icon(Icons.Outlined.Share, contentDescription = label)
                 }
             }
