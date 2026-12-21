@@ -370,7 +370,11 @@ internal fun ProfileCardPager(
                 }
                 ProfileCardEvent.CardFailed -> launch { snackbarHostState.showSnackbar(errCard) }
                 ProfileCardEvent.ShareFailed -> launch { snackbarHostState.showSnackbar(errShare) }
-                ProfileCardEvent.CardSendFailed -> launch { snackbarHostState.showSnackbar(errSend) }
+                ProfileCardEvent.CardSendFailed -> {
+                    // The full-height picker would cover the snackbar.
+                    viewModel.onSendPickerClosed()
+                    launch { snackbarHostState.showSnackbar(errSend) }
+                }
                 is ProfileCardEvent.CardSent -> launch {
                     val sent = getPluralString(MR.plurals.profile_card_sent, event.chats, event.chats)
                     val failed = if (event.failed > 0) " " + getPluralString(MR.plurals.profile_card_send_some_failed, event.failed, event.failed) else ""

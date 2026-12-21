@@ -1,6 +1,8 @@
 package id.homebase.chat.profilecard
 
+import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.util.compareStringUuId
 import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.chat.conversationlist.ChatRecipients
 import id.homebase.chat.conversationlist.RecipientGroupModel
@@ -30,6 +32,7 @@ import kotlin.uuid.Uuid
 class ProfileCardSender(
     private val chatRecipients: ChatRecipients,
     private val connectionService: ConnectionService,
+    private val connectionProvider: ConnectionNetworkProvider,
     private val sender: ChatMessageSenderService,
     private val conversationService: ConversationService,
     private val conversationStream: ConversationStream,
@@ -58,7 +61,13 @@ class ProfileCardSender(
         val path = fileOperationsProvider.writeBytesToTempFile(bytes = png, prefix = "profile-card", suffix = ".png")
         var failed = 0
         try {
-            val members = circleId?.let { connectionService.circles.value.membersOf(it) }
+            // Read fresh, not from the cache: a person taken out of the circle must not get its card.
+            val members = circleId?.let { id ->
+                attempt { connectionProvider.getCirclesWithMembers() }
+                    ?.firstOrNull { compareStringUuId(it.circle.id, id) }
+                    ?.members?.mapTo(HashSet()) { it.domainName.lowercase() }
+                    ?: return@async CardSendOutcome(sent = 0, failed = recipients.size)
+            }
             // Before its chat is resolved: resolving a contact's creates a chat with them.
             val allowed = recipients.filter { members == null || it !is RecipientModel.Contact || it.contact.odinId.domainName.lowercase() in members }
             failed += recipients.size - allowed.size
