@@ -82,7 +82,39 @@ class CardOverridesTest {
     @Test
     fun unknownStoredKeysAndUndecodableValuesReadAsWhatTheyCanBe() {
         val future = buildJsonObject { put("socials", "bar"); put("sparkle", "yes") }
-        assertEquals(CardOverrides(socials = "bar"), CardOverrides.fromJson(future))
+        assertEquals(CardOverrides(socials = "bar", extra = buildJsonObject { put("sparkle", "yes") }), CardOverrides.fromJson(future))
+    }
+
+    @Test
+    fun aStoredCardKeepsFieldItemsAndUnknownKeysThroughAnEditAndSave() = runTest {
+        val stored = cardJson.parseToJsonElement(
+            """{"palette":{"accent":"#112233"},"featuredLink":{"id":"a1"},""" +
+                """"fields":{"hidden":["x"],"items":[{"id":"h1","kind":"header","text":"About"},{"id":"t1","kind":"text","text":"Hi"}],"future":7}}""",
+        ).jsonObject
+        val store = FakeCardStore(listOf(profileCardAttribute(buildJsonObject { put("design", "board"); put("overrides", stored) })))
+        val repository = CardRepository(store)
+
+        val edited = CardOverrides.fromJson(stored).with(CardOption.ACCENT, "#ABCDEF").prunedFor("board")
+        assertTrue(repository.savePublic(CardDesign.BOARD, edited))
+
+        val written = store.writes.single().data["overrides"]!!.jsonObject
+        assertEquals("#ABCDEF", written["palette"]!!.jsonObject["accent"]!!.jsonPrimitive.content)
+        assertEquals(stored["featuredLink"], written["featuredLink"])
+        val fields = written["fields"]!!.jsonObject
+        assertEquals(stored["fields"]!!.jsonObject["items"], fields["items"])
+        assertEquals(stored["fields"]!!.jsonObject["future"], fields["future"])
+        assertEquals(stored["fields"]!!.jsonObject["hidden"], fields["hidden"])
+    }
+
+    @Test
+    fun aThemeAndAnUnknownDesignKeepTheStoredExtrasButANewCircleStartsWithoutThem() {
+        val stored = CardOverrides.fromJson(cardJson.parseToJsonElement("""{"featuredLink":1,"fields":{"items":[1]}}""").jsonObject)
+        assertEquals(stored.extra, stored.prunedFor("hologram").extra)
+        assertEquals(stored.fields, stored.prunedFor("hologram").fields)
+        val theme = CARD_THEMES.first()
+        assertEquals(stored.extra, stored.withTheme(theme, theme.design).extra)
+        assertEquals(stored.fields!!.extra, stored.withTheme(theme, theme.design).fields!!.extra)
+        assertTrue(stored.fields.startingBlank(emptyList())?.extra.orEmpty().isEmpty())
     }
 
     @Test

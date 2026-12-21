@@ -5,13 +5,17 @@ import id.homebase.api.util.strictDouble
 import id.homebase.api.util.strictString
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.elementNames
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 
 /** Mirrors `CardOverrides` in odin-js `cards/overrides.ts`; property order matches the shared golden fixtures. */
 @Serializable
@@ -27,10 +31,16 @@ data class CardOverrides(
     val buttons: CardButtons? = null,
     val header: CardHeader? = null,
     val ownPhoto: CardOwnPhoto? = null,
+    /** Stored top-level keys this app doesn't know, written back unchanged; unknown keys inside a known object (palette, buttons...) are not kept. */
+    @Transient val extra: JsonObject = JsonObject(emptyMap()),
 ) {
     fun isEmpty(): Boolean = this == EMPTY
 
-    fun toJson(): JsonObject = cardJson.encodeToJsonElement(serializer(), this) as JsonObject
+    fun toJson(): JsonObject {
+        val known = cardJson.encodeToJsonElement(serializer(), this) as JsonObject
+        val withFields = if (fields == null) known else JsonObject(known + ("fields" to JsonObject(known.getValue("fields").jsonObject + fields.extra)))
+        return JsonObject(withFields + extra)
+    }
 
     companion object {
         val EMPTY = CardOverrides()
@@ -38,6 +48,7 @@ data class CardOverrides(
         // Mirrors the web's applyOverrides: an undecodable value drops only itself, never its siblings.
         fun fromJson(json: JsonObject): CardOverrides =
             CardOverrides(
+                extra = json.unknownKeys(serializer().descriptor),
                 palette = json.field("palette") { o ->
                     CardPalette(
                         ground = o.colour("ground"), ink = o.colour("ink"), muted = o.colour("muted"),
@@ -65,7 +76,12 @@ data class CardOverrides(
                     o?.strictString("kind")?.takeIf { it in CardDesignSpecs.BLOCK_KINDS }?.let { CardBlock(it, o.strictString("presentation")) }
                 },
                 socials = json.strictString("socials"),
-                fields = json.field("fields") { o -> CardFields(order = o.texts("order"), hidden = o.texts("hidden"), hiddenSections = o.texts("hiddenSections")) },
+                fields = json.field("fields") { o ->
+                    CardFields(
+                        order = o.texts("order"), hidden = o.texts("hidden"), hiddenSections = o.texts("hiddenSections"),
+                        extra = o.unknownKeys(CardFields.serializer().descriptor),
+                    )
+                },
                 background = CardBackgrounds.known(json.strictString("background")),
                 backdrop = json.field("backdrop") { o ->
                     CardBackdrop(
@@ -100,6 +116,8 @@ data class CardOverrides(
         private fun JsonObject.colour(key: String): String? = strictString(key)?.takeIf { HEX_COLOUR.matches(it) }
 
         internal val HEX_COLOUR = Regex("^#[0-9a-fA-F]{6}$")
+
+        private fun JsonObject.unknownKeys(known: SerialDescriptor) = JsonObject(filterKeys { it !in known.elementNames })
 
         private fun <T> JsonObject.field(key: String, read: (JsonObject) -> T): T? =
             (this[key] as? JsonObject)?.let(read)
@@ -192,7 +210,13 @@ object CardHeaders {
 data class CardOwnPhoto(val fileId: String, val key: String)
 
 @Serializable
-data class CardFields(val order: List<String>? = null, val hidden: List<String>? = null, val hiddenSections: List<String>? = null)
+data class CardFields(
+    val order: List<String>? = null,
+    val hidden: List<String>? = null,
+    val hiddenSections: List<String>? = null,
+    /** The web's `items` (header and text blocks) and any key a newer client adds; written back unchanged. */
+    @Transient val extra: JsonObject = JsonObject(emptyMap()),
+)
 
 /** How a pattern, "gradient", "photo" or "wallpaper" [CardOverrides.background] is drawn; see odin-js `cards/overrides.ts` for the format. */
 @Serializable

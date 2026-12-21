@@ -14,6 +14,7 @@ import id.homebase.core.ui.screens.profile.isOnCard
 import id.homebase.core.ui.screens.profile.profileNameValue
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import kotlinx.serialization.json.JsonObject
 import id.homebase.core.ui.screens.profile.PROFILE_TYPE_FIELDS
 import id.homebase.core.ui.screens.profile.SOCIAL_ATTRIBUTE_TYPES
 import id.homebase.core.ui.screens.profile.formatBirthday
@@ -86,10 +87,10 @@ internal fun CardFields?.withOrder(ids: List<String>, known: Set<String>): CardF
 // A new circle's card starts with only the photo and name on the front; the rest starts on the back.
 internal fun CardFields?.startingBlank(items: List<CardContentItem>): CardFields? {
     val off = items.filter { it.onCard && it.type != ProfileAttributeTypes.NAME }.map { it.id.toString() }
-    return (this ?: CardFields()).copy(hidden = (hiddenIds() + off).toList().takeIf { it.isNotEmpty() }).orNull()
+    return (this ?: CardFields()).copy(hidden = (hiddenIds() + off).toList().takeIf { it.isNotEmpty() }, extra = JsonObject(emptyMap())).orNull()
 }
 
-private fun CardFields.orNull(): CardFields? = takeUnless { order == null && hidden == null && hiddenSections == null }
+private fun CardFields.orNull(): CardFields? = takeUnless { order == null && hidden == null && hiddenSections == null && extra.isEmpty() }
 
 internal fun isOrderableType(type: String): Boolean = type == ProfileAttributeTypes.LINK || type in CARD_SOCIAL_TYPES
 
