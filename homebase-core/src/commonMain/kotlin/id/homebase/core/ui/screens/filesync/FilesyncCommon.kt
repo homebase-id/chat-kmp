@@ -193,6 +193,7 @@ import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.material.icons.outlined.MoveToInbox
 import id.homebase.resources.filesync_added_by
+import id.homebase.resources.filesync_upload_folder_deleted
 
 // M3's disabled emphasis: a deleted item is shown but is no longer part of the folder.
 private const val DELETED_ALPHA = 0.38f
@@ -222,6 +223,7 @@ internal fun FilesyncError.message(): StringResource = when (this) {
     FilesyncError.ExpiryFailed -> MR.string.filesync_expiry_failed
     FilesyncError.GroupFailed -> MR.string.filesync_group_failed
     FilesyncError.PermissionStillMissing -> MR.string.filesync_permission_still_missing
+    FilesyncError.FolderDeleted -> MR.string.filesync_upload_folder_deleted
 }
 
 internal val FilesyncRowInset = 8.dp

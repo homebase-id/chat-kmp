@@ -94,6 +94,10 @@ class FilesyncUploadQueue(
     /** Each file is queued as soon as it's ready, so the first upload doesn't wait for the whole pick to be copied; the result is how many were queued, once every file has been copied. */
     fun add(parentId: Uuid, files: List<PlatformFile>, peer: FilesyncPeerTarget? = null): Deferred<Int> =
         work.async {
+            if (peer == null && folderDeleted(parentId)) {
+                _errors.tryEmit(FilesyncUiEvent.Error(FilesyncError.FolderDeleted))
+                return@async 0
+            }
             var queued = 0
             for (file in files) {
                 val picked = try {
@@ -115,6 +119,16 @@ class FilesyncUploadQueue(
             }
             queued
         }
+
+    // Only a definite answer refuses the files: offline they're queued, and the upload checks again.
+    private suspend fun folderDeleted(folderId: Uuid): Boolean = try {
+        !repository.inTree(folderId)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Logger.w(e, TAG) { "checking $folderId before queueing failed" }
+        false
+    }
 
     // Copied into the sandbox while the picker's grant is live: Android and iOS revoke it later.
     private suspend fun prepare(file: PlatformFile): FilesyncPickedFile? {
@@ -180,6 +194,8 @@ class FilesyncUploadQueue(
 
     private suspend fun upload(upload: FilesyncUpload) {
         peerTargets.value[upload.id]?.let { return sendToPeer(upload, it) }
+        // The server takes any groupId, and a file in a removed folder shows neither in the tree nor in Recently deleted.
+        if (!repository.inTree(upload.parentId)) throw FolderDeletedException(upload.parentId)
         val name = upload.name ?: namingLock.withLock {
             val taken = batchTakenKeys.getOrPut(upload.parentId) {
                 // A failed upload's name never reached the server, but its retry will still use it.
@@ -266,7 +282,13 @@ class FilesyncUploadQueue(
         } catch (e: Exception) {
             Logger.e(e, TAG) { "$what failed" }
             onFailure()
-            _errors.tryEmit(if (e.isStorageFull()) FilesyncUiEvent.Error(FilesyncError.StorageFull) else error.dueTo(e))
+            _errors.tryEmit(
+                when {
+                    e.isStorageFull() -> FilesyncUiEvent.Error(FilesyncError.StorageFull)
+                    e is FolderDeletedException -> FilesyncUiEvent.Error(FilesyncError.FolderDeleted)
+                    else -> error.dueTo(e)
+                }
+            )
         }
     }
 
@@ -292,3 +314,5 @@ class FilesyncUploadQueue(
         const val TAG = "FilesyncUploadQueue"
     }
 }
+
+private class FolderDeletedException(folderId: Uuid) : IllegalStateException("folder $folderId isn't in the tree")

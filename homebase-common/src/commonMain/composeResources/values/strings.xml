@@ -3544,6 +3544,7 @@
     <string name="filesync_share_send">Share</string>
     <string name="filesync_shared">Shared.</string>
     <string name="filesync_group_gone">This group is turned off or was deleted, so nothing was shared with it.</string>
+    <string name="filesync_upload_folder_deleted">This folder was deleted, so the file wasn't uploaded.</string>
     <string name="filesync_sharing_failed">Couldn't share.</string>
     <string name="filesync_unshare_failed">Couldn't stop sharing it.</string>
     <string name="filesync_expiry_failed">Couldn't change when sharing ends.</string>

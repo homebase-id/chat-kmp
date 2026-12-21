@@ -154,6 +154,17 @@ class FilesyncRepository(
     suspend fun findNodes(nodeIds: Collection<Uuid>, vararg status: FilesyncStatus): FilesyncNodes =
         queryChunked(nodeIds.distinct().filter { it != FilesyncProtocol.RootNodeId }, status.toList()) { copy(clientUniqueIdAtLeastOne = it) }
 
+    /** Whether [folderId] shows in the tree: it and every folder above it are live. */
+    suspend fun inTree(folderId: Uuid): Boolean {
+        val seen = mutableSetOf<Uuid>()
+        var id = folderId
+        while (id != FilesyncProtocol.RootNodeId) {
+            if (!seen.add(id)) return false
+            id = findNodes(listOf(id), FilesyncStatus.Live).nodes[id]?.takeIf { it.isFolder }?.parentId ?: return false
+        }
+        return true
+    }
+
     private suspend fun queryChunked(
         ids: List<Uuid>,
         status: List<FilesyncStatus>,

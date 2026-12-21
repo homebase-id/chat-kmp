@@ -13,6 +13,7 @@ import id.homebase.core.ui.screens.filesync.FilesyncCrumb
 import id.homebase.core.ui.screens.filesync.FilesyncError
 import id.homebase.core.ui.screens.filesync.FilesyncNode
 import id.homebase.core.ui.screens.filesync.FilesyncRepository
+import id.homebase.core.ui.screens.filesync.FilesyncStatus
 import id.homebase.core.ui.screens.filesync.FilesyncUploadQueue
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -59,6 +60,9 @@ class DefaultOpenedFileGateway(
         val listed = repository.listFolder(parent)
         return listed.nodes.values.filter { it.takesMoves(listed.handles[it.nodeId]?.writable == true) }
     }
+
+    override suspend fun liveFolders(ids: List<Uuid>): Map<Uuid, FilesyncNode> =
+        repository.findNodes(ids, FilesyncStatus.Live).nodes.filterValues { it.isFolder }
 
     override suspend fun enqueue(folderId: Uuid, path: String): Boolean = queue.add(folderId, listOf(platformFileFromPath(path))).await() > 0
 
