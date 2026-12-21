@@ -2,6 +2,7 @@
 
 package id.homebase.core.ui.screens.card
 
+import id.homebase.core.image.HomebaseImageData
 import id.homebase.resources.circle_new
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -16,6 +17,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material3.IconToggleButton
+import id.homebase.api.util.compareStringUuId
+import id.homebase.resources.profile_card_link_feature
+import id.homebase.resources.profile_card_link_unfeature
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -192,6 +199,7 @@ internal class CardPhotoUi(
     val own: Boolean,
     val canChange: Boolean,
     val busy: Boolean,
+    val linkThumbs: Map<String, HomebaseImageData> = emptyMap(),
 )
 
 @Composable
@@ -203,13 +211,15 @@ internal fun CardContentEditor(
     enabled: Boolean,
     showCardsButton: Boolean,
     onAudience: (Uuid, ProfileAudience) -> Unit,
-    onEdit: (Uuid, Map<String, String>, ProfileAudience) -> Unit,
+    onEdit: (Uuid, Map<String, String>, ProfileAudience, LinkThumbEdit?) -> Unit,
     onDelete: (Uuid) -> Unit,
-    onAdd: (String, Map<String, String>) -> Unit,
+    onAdd: (String, Map<String, String>, LinkThumbEdit?) -> Unit,
     onChangePhoto: () -> Unit,
     onRemovePhoto: () -> Unit,
     modifier: Modifier = Modifier,
     onFieldShown: (Uuid, Boolean) -> Unit = { _, _ -> },
+    featuredLink: String? = null,
+    onLinkFeatured: (Uuid, Boolean) -> Unit = { _, _ -> },
     hiddenSections: Set<String> = emptySet(),
     onSectionShown: (String, Boolean) -> Unit = { _, _ -> },
     onFieldsReordered: (List<Uuid>) -> Unit = {},
@@ -307,6 +317,8 @@ internal fun CardContentEditor(
                     onOpen = { editingId = item.id },
                     onRemove = { removeFromCard(item) }.takeUnless { item.required },
                     onMove = display.onToggle.takeUnless { item.required },
+                    featured = compareStringUuId(featuredLink, item.id.toString()).takeIf { item.type == ProfileAttributeTypes.LINK },
+                    onFeature = { onLinkFeatured(item.id, it) },
                     display = display,
                     handleSlot = canReorder,
                     removeSlot = frontSlot,
@@ -470,9 +482,10 @@ internal fun CardContentEditor(
             card = card,
             circles = circles,
             editing = item,
-            onEdit = { updates, audience ->
+            thumbImage = item.thumbId?.let(photo.linkThumbs::get),
+            onEdit = { updates, audience, thumb ->
                 pendingId = item.id
-                onEdit(item.id, updates, audience)
+                onEdit(item.id, updates, audience, thumb)
             },
             onDelete = { id ->
                 pendingId = item.id
@@ -490,9 +503,9 @@ internal fun CardContentEditor(
             card = card,
             circles = circles,
             socials = if (type in SOCIAL_ATTRIBUTE_TYPES) missingSocials else emptyList(),
-            onAdd = { t, updates ->
+            onAdd = { t, updates, thumb ->
                 pendingId = null
-                onAdd(t, updates)
+                onAdd(t, updates, thumb)
             },
             onDismiss = { adding = null },
         )
@@ -829,6 +842,8 @@ private fun CardFieldRow(
     onRemove: (() -> Unit)? = null,
     onAdd: (() -> Unit)? = null,
     onMove: (() -> Unit)? = null,
+    featured: Boolean? = null,
+    onFeature: (Boolean) -> Unit = {},
     supporting: String? = null,
     display: FieldDisplay? = null,
     handleSlot: Boolean = false,
@@ -845,7 +860,7 @@ private fun CardFieldRow(
     val toBack = stringResource(MR.string.profile_card_field_to_back, label)
     val toFront = stringResource(MR.string.profile_card_field_to_front, label)
     val prose = item.type == ProfileAttributeTypes.NAME || item.type == ProfileAttributeTypes.BIO_SUMMARY
-    val trailing = onMove != null || handleSlot || display?.handle != null
+    val trailing = onMove != null || featured != null || handleSlot || display?.handle != null
     val lift by animateFloatAsState(if (display?.lifted == true) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec())
     Surface(
         color = if (muted) colors.surfaceContainer else colors.surfaceContainerHigh,
@@ -907,6 +922,24 @@ private fun CardFieldRow(
                 )
                 if (supporting != null) {
                     Text(text = supporting, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+            }
+            if (featured != null) {
+                val featureLabel = stringResource(if (featured) MR.string.profile_card_link_unfeature else MR.string.profile_card_link_feature)
+                WithTooltip(featureLabel) {
+                    IconToggleButton(
+                        checked = featured,
+                        onCheckedChange = onFeature,
+                        enabled = enabled,
+                        modifier = Modifier.testTag("field_feature").handCursor(enabled),
+                    ) {
+                        Icon(
+                            imageVector = if (featured) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                            contentDescription = featureLabel,
+                            tint = if (featured) colors.primary else colors.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
             if (onMove != null) {
