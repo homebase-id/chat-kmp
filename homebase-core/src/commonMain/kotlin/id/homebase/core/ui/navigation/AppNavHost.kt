@@ -1235,7 +1235,14 @@ fun AppNavHost(
                         { odinId ->
                             // Your own card is read from your own drive, which the owner's card screen does.
                             // A sent card doesn't say which circle it was for, so yours opens on the public one.
-                            navController.navigate(if (odinId == ownOdinId && profileCardEnabled) Route.ProfileCard(openPublicCard = true) else Route.ProfileCardViewer(odinId))
+                            when {
+                                odinId != ownOdinId || !profileCardEnabled -> navController.navigate(Route.ProfileCardViewer(odinId))
+                                isDesktopOrWeb() -> {
+                                    SettingsPaneRequest.openProfileCard(publicCard = true)
+                                    navController.navigate(Route.Settings)
+                                }
+                                else -> navController.navigate(Route.ProfileCard(openPublicCard = true))
+                            }
                         }
                     }
                     SharedTransitionHost(navController, modifier = Modifier.weight(1f), gateOf = miniAppGateOf, openProfileCard = openProfileCard) {

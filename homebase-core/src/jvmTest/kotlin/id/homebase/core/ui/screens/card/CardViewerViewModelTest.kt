@@ -99,6 +99,22 @@ class CardViewerViewModelTest {
     }
 
     @Test
+    fun retryAfterBothTheFetchAndThePageFailedReloadsThePageAndFetchesAgain() = runTest {
+        var fail = true
+        host.isLoaded.value = false
+        val vm = viewModel { if (fail) throw NetworkException(UnknownHostException("frodo.dotyou.cloud")) else payload }
+        host.emitted.emit(CardEvent.Error("HTTP 502"))
+        assertIs<CardViewerFailure.Page>(vm.uiState.value.failure)
+        fail = false
+
+        vm.retry()
+
+        assertNull(vm.uiState.value.failure)
+        assertEquals(1, host.reloads)
+        assertEquals(listOf(payload), host.rendered.toList())
+    }
+
+    @Test
     fun aLinkOnTheCardOpensInTheBrowser() = runTest {
         val vm = viewModel { payload }
         val opened = async(UnconfinedTestDispatcher(testScheduler)) { vm.openUrl.first() }

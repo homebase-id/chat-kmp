@@ -172,11 +172,12 @@ internal fun SettingsPaneHost(
                             ProfilePage.Card -> cardViewModel?.let {
                                 ProfileCardScreen(
                                     viewModel = it,
-                                    onBack = { profilePage = null },
+                                    onBack = if (requested?.publicCard == true) onDismiss else ({ profilePage = null }),
                                     onEdit = { openEditor(true, false) },
                                     onChangeDesign = { openEditor(true, true) },
                                     fullWindow = cardExpanded,
                                     onToggleFullWindow = { cardExpanded = !cardExpanded }.takeIf { paneFullWindow != null },
+                                    openPublicCard = requested?.publicCard == true,
                                 )
                             }
 

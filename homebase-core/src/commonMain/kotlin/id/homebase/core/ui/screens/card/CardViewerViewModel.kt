@@ -127,6 +127,8 @@ class CardViewerViewModel(
     val openUrl: SharedFlow<String> = _openUrl.asSharedFlow()
 
     private var loadJob: Job? = null
+    private var fetched = false
+    private var pageFailed = false
 
     init {
         viewModelScope.launch {
@@ -135,7 +137,10 @@ class CardViewerViewModel(
                     is CardEvent.Ready -> _uiState.update { it.copy(shown = true) }
                     is CardEvent.Link -> if (isWebUrl(event.href)) _openUrl.tryEmit(event.href) else Logger.w(tag = TAG) { "ignored non-web card link ${event.href}" }
                     // After the page loaded an error is the page's own, logged by the host; the card stays.
-                    is CardEvent.Error -> if (!host.isLoaded.value) _uiState.update { it.copy(failure = CardViewerFailure.Page(event.unsupported)) }
+                    is CardEvent.Error -> if (!host.isLoaded.value) {
+                        pageFailed = true
+                        _uiState.update { it.copy(failure = CardViewerFailure.Page(event.unsupported)) }
+                    }
                     else -> Unit
                 }
             }
@@ -143,14 +148,14 @@ class CardViewerViewModel(
         load()
     }
 
-    // The host keeps the payload it was given and sends it again once the page reloads.
+    // Both can have failed, though only the later shows; the host sends a payload it was given again once the page reloads.
     fun retry() {
-        if (_uiState.value.failure is CardViewerFailure.Page) {
-            _uiState.update { it.copy(failure = null) }
+        _uiState.update { it.copy(failure = null) }
+        if (pageFailed) {
+            pageFailed = false
             host.reload()
-        } else {
-            load()
         }
+        if (!fetched && loadJob?.isActive != true) load()
     }
 
     fun openInBrowser() {
@@ -163,6 +168,7 @@ class CardViewerViewModel(
         loadJob = viewModelScope.launch {
             try {
                 host.render(loadPayload(owner))
+                fetched = true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

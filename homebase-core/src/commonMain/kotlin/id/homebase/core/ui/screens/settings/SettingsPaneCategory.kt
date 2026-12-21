@@ -78,6 +78,7 @@ internal data class SettingsPaneTarget(
     val category: SettingsCategory,
     val appsPage: AppsPage? = null,
     val profileCard: Boolean = false,
+    val publicCard: Boolean = false,
     // Opened over [appsPage]'s own app, whose Open row would only lead back.
     val fromApp: Boolean = false,
 )
@@ -93,8 +94,8 @@ internal object SettingsPaneRequest {
         pending = SettingsPaneTarget(category, appsPage, fromApp = fromApp)
     }
 
-    fun openProfileCard() {
-        pending = SettingsPaneTarget(SettingsCategory.General, profileCard = true)
+    fun openProfileCard(publicCard: Boolean = false) {
+        pending = SettingsPaneTarget(SettingsCategory.General, profileCard = true, publicCard = publicCard)
     }
 
     fun take(): SettingsPaneTarget? = pending.also { pending = null }
