@@ -2,8 +2,6 @@ package id.homebase.core.ui.screens.card
 
 import id.homebase.api.client.profile.ProfileAttribute
 import id.homebase.api.client.profile.ProfileAttributeTypes
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 data class PickedCard(
     val isCircle: Boolean,
@@ -14,13 +12,13 @@ data class PickedCard(
 )
 
 private fun ProfileAttribute.toPickedCard(): PickedCard {
-    val label = (data[ProfileAttributeTypes.KEY_LABEL] as? JsonPrimitive)?.takeIf { it.isString }?.content?.ifEmpty { null }
+    val label = string(ProfileAttributeTypes.KEY_LABEL)?.ifEmpty { null }
     return PickedCard(
         // A visitor isn't shown the ACL, so a label marks a circle card too.
         isCircle = !acl.circleIdList.isNullOrEmpty() || label != null,
-        design = (data[KEY_DESIGN] as? JsonPrimitive)?.takeIf { it.isString }?.content,
+        design = cardDesign(),
         label = label,
-        overrides = (data[KEY_OVERRIDES] as? JsonObject)?.let(CardOverrides::fromJson) ?: CardOverrides.EMPTY,
+        overrides = cardOverrides(),
         priority = priority,
     )
 }

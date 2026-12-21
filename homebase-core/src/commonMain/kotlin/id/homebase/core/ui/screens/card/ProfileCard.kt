@@ -33,8 +33,13 @@ internal fun fixedCirclePriorities(circles: List<CardCircle>): Map<String, Int> 
     }
 }
 
-internal const val KEY_DESIGN = "design"
-internal const val KEY_OVERRIDES = "overrides"
+private const val KEY_DESIGN = "design"
+private const val KEY_OVERRIDES = "overrides"
+
+internal fun ProfileAttribute.cardDesign(): String? = string(KEY_DESIGN)
+
+internal fun ProfileAttribute.cardOverrides(): CardOverrides =
+    (data[KEY_OVERRIDES] as? JsonObject)?.let(CardOverrides::fromJson) ?: CardOverrides.EMPTY
 
 sealed interface CardAudience {
     data object Public : CardAudience
@@ -92,7 +97,7 @@ data class ProfileCard(
     companion object {
         fun from(attribute: ProfileAttribute): ProfileCard? {
             if (attribute.type != ProfileAttributeTypes.PROFILE_CARD) return null
-            val design = attribute.string(KEY_DESIGN) ?: return null
+            val design = attribute.cardDesign() ?: return null
             val circles = attribute.acl.circleIdList.orEmpty()
             val audience = if (attribute.visibility == ProfileVisibility.CONNECTED && circles.size == 1) {
                 CardAudience.Circle(circles.single(), "")
@@ -108,7 +113,7 @@ data class ProfileCard(
                 versionTag = attribute.versionTag,
                 audience = audience,
                 design = design,
-                overrides = (attribute.data[KEY_OVERRIDES] as? JsonObject)?.let(CardOverrides::fromJson) ?: CardOverrides.EMPTY,
+                overrides = attribute.cardOverrides(),
                 priority = attribute.priority,
                 extra = JsonObject(attribute.data.filterKeys { it !in known }),
             )

@@ -51,16 +51,12 @@ fun CardViewerScreen(viewModel: CardViewerViewModel, onBack: () -> Unit) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
     LaunchedEffect(viewModel) {
-        viewModel.events.collect { event ->
-            when (event) {
-                is CardViewerEvent.OpenUrl -> uriHandler.openUrl(event.url)
-            }
-        }
+        viewModel.openUrl.collect { uriHandler.openUrl(it) }
     }
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(uiState.odinId, maxLines = 1) },
+                title = { Text(viewModel.odinId, maxLines = 1) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(MR.string.menu_back))
@@ -73,7 +69,7 @@ fun CardViewerScreen(viewModel: CardViewerViewModel, onBack: () -> Unit) {
             val failure = uiState.failure
             when {
                 failure != null -> CardViewerFailureMessage(
-                    message = failure.message(uiState.odinId),
+                    message = failure.message(viewModel.odinId),
                     canRetry = failure.canRetry,
                     onRetry = viewModel::retry,
                     onOpenInBrowser = viewModel::openInBrowser,

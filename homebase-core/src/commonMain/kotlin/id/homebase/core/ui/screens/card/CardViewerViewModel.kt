@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.FailureKind
-import id.homebase.api.client.drives.AclViewer
+import id.homebase.api.client.drives.AccessControlList
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
@@ -22,7 +22,6 @@ import id.homebase.api.util.compareStringUuId
 import id.homebase.chat.profilecard.profileCardUrl
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.ui.screens.profile.photoImageData
-import id.homebase.core.ui.screens.profile.visiblePhoto
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
@@ -41,29 +40,28 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "CardViewer"
 
-/**
- * The card [files] (the owner's profile drive, read over peer) show this viewer, built as odin-js /card builds it: the
- * server already left out what the viewer may not see, so every attribute it sent is shown.
- */
+/** The card odin-js /card would show this viewer, from [files] read over peer from the owner's profile drive. */
 internal suspend fun peerCardPayload(
     odinId: String,
     files: List<HomebaseFile>,
     site: CardSiteDefaults,
     imageSrc: suspend (drive: Uuid, image: HomebaseImageData) -> String?,
 ): CardPayload = coroutineScope {
+    // The server sends a reader no ACL and leaves out what it may not see, so all of it reads as public.
     val attributes = files.filter { it.fileMetadata.appData.fileType == ProfileProvider.PROFILE_ATTRIBUTE_FILE_TYPE }
-        .mapNotNull { it.toProfileAttribute() }
+        .mapNotNull { it.toProfileAttribute()?.copy(visibility = ProfileVisibility.ANONYMOUS, acl = AccessControlList(ProfileVisibility.ANONYMOUS.wireValue)) }
         .distinctBy { it.id }
-    val viewer = AclViewer(ProfileVisibility.OWNER)
     val card = pickCard(attributes)
+    val audience = if (card?.isCircle == true) CardAudience.Circle(id = "", label = card.label.orEmpty()) else CardAudience.Public
     val overrides = card?.takeIf { it.design != null }?.overrides ?: CardOverrides.EMPTY
     val profileDrive = SystemDriveConstants.profileDrive.alias
-    val photo = attributes.visiblePhoto(viewer)?.photoImageData()?.let { async { imageSrc(profileDrive, it) } }
+    fun HomebaseImageData.srcAsync(drive: Uuid) = async { imageSrc(drive, this@srcAsync) }
+    val photo = attributes.photoFor(audience)?.photoImageData()?.srcAsync(profileDrive)
     val own = overrides.ownPhoto?.let { own ->
         files.firstOrNull { it.fileMetadata.appData.fileType == CARD_PHOTO_FILE_TYPE && compareStringUuId(it.fileId.toString(), own.fileId) }
             ?.cardPhotoImage(own.key)
-    }?.let { async { imageSrc(profileDrive, it) } }
-    val header = site.header?.let { async { imageSrc(it.driveId, it) } }
+    }?.srcAsync(profileDrive)
+    val header = site.header?.let { it.srcAsync(it.driveId) }
     buildCardPayload(
         odinId = odinId,
         attributes = attributes,
@@ -72,9 +70,8 @@ internal suspend fun peerCardPayload(
         headerSrc = header?.await(),
         tagLine = site.tagLine,
         ownSrc = own?.await(),
-        audience = if (card?.isCircle == true) CardAudience.Circle(id = "", label = card.label.orEmpty()) else CardAudience.Public,
+        audience = audience,
         overrides = overrides,
-        viewer = viewer,
     )
 }
 
@@ -95,20 +92,12 @@ class PeerCardLoader(
             ),
             ownerOdinId = owner,
         ).searchResults
-        peerCardPayload(owner.domainName, files, site.await()) { drive, image -> imageSrc(owner, drive, image) }
-    }
-
-    // A thumbnail first; the payload when there is none, such as for an SVG.
-    private suspend fun imageSrc(owner: OdinId, drive: Uuid, image: HomebaseImageData): String? {
-        suspend fun read(thumbSize: Int?): ByteArray? = try {
-            peerDriveQueryProvider.payloadBytes(owner, drive, image.fileId, image.payloadKey, image.keyHeader, thumbSize)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.w(tag = TAG, throwable = e) { "card image ${image.fileId}/${image.payloadKey} of $owner (thumb $thumbSize) failed" }
-            null
+        peerCardPayload(owner.domainName, files, site.await()) { drive, image ->
+            fun read(thumbSize: Int?): suspend () -> ByteArray? = {
+                peerDriveQueryProvider.payloadBytes(owner, drive, image.fileId, image.payloadKey, image.keyHeader, thumbSize)
+            }
+            loadCardImageSrc(image, CARD_IMAGE_MAX_EDGE, thumb = read(CARD_IMAGE_MAX_EDGE), payload = read(null))
         }
-        return read(CARD_IMAGE_MAX_EDGE)?.let { cardImageSrc(it) } ?: read(null)?.let { cardImageSrc(it) }
     }
 }
 
@@ -118,14 +107,9 @@ sealed interface CardViewerFailure {
 }
 
 data class CardViewerUiState(
-    val odinId: String,
     val shown: Boolean = false,
     val failure: CardViewerFailure? = null,
 )
-
-sealed interface CardViewerEvent {
-    data class OpenUrl(val url: String) : CardViewerEvent
-}
 
 /** Someone else's card in the app, read only; the browser is the way out when it can't be shown here. */
 class CardViewerViewModel(
@@ -133,13 +117,14 @@ class CardViewerViewModel(
     private val loadPayload: suspend (OdinId) -> CardPayload,
     hostFactory: (odinId: String) -> CardHost,
 ) : ViewModel() {
-    val host: CardHost = hostFactory(owner.domainName)
+    val odinId: String = owner.domainName
+    val host: CardHost = hostFactory(odinId)
 
-    private val _uiState = MutableStateFlow(CardViewerUiState(owner.domainName))
+    private val _uiState = MutableStateFlow(CardViewerUiState())
     val uiState: StateFlow<CardViewerUiState> = _uiState.asStateFlow()
 
-    private val _events = MutableSharedFlow<CardViewerEvent>(extraBufferCapacity = 8)
-    val events: SharedFlow<CardViewerEvent> = _events.asSharedFlow()
+    private val _openUrl = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val openUrl: SharedFlow<String> = _openUrl.asSharedFlow()
 
     private var loadJob: Job? = null
 
@@ -148,7 +133,7 @@ class CardViewerViewModel(
             host.events.collect { event ->
                 when (event) {
                     is CardEvent.Ready -> _uiState.update { it.copy(shown = true) }
-                    is CardEvent.Link -> _events.tryEmit(CardViewerEvent.OpenUrl(event.href))
+                    is CardEvent.Link -> if (isWebUrl(event.href)) _openUrl.tryEmit(event.href) else Logger.w(tag = TAG) { "ignored non-web card link ${event.href}" }
                     // After the page loaded an error is the page's own, logged by the host; the card stays.
                     is CardEvent.Error -> if (!host.isLoaded.value) _uiState.update { it.copy(failure = CardViewerFailure.Page(event.unsupported)) }
                     else -> Unit
@@ -158,13 +143,18 @@ class CardViewerViewModel(
         load()
     }
 
+    // The host keeps the payload it was given and sends it again once the page reloads.
     fun retry() {
-        if (_uiState.value.failure is CardViewerFailure.Page) host.reload()
-        load()
+        if (_uiState.value.failure is CardViewerFailure.Page) {
+            _uiState.update { it.copy(failure = null) }
+            host.reload()
+        } else {
+            load()
+        }
     }
 
     fun openInBrowser() {
-        _events.tryEmit(CardViewerEvent.OpenUrl(profileCardUrl(owner.domainName)))
+        _openUrl.tryEmit(profileCardUrl(odinId))
     }
 
     private fun load() {

@@ -107,10 +107,7 @@ class PeerDriveQueryProvider(
         return deserialize(response.body)
     }
 
-    /**
-     * [peer]'s payload [key] of [fileId], or its thumbnail nearest [thumbSize], decrypted with [keyHeader] (the file's key and
-     * the payload's iv, as a peer query returned them); null when the file isn't there or this identity may not read it.
-     */
+    /** Decrypted, or its thumbnail nearest [thumbSize]; null when the file isn't there or this identity may not read it. */
     suspend fun payloadBytes(peer: OdinId, driveId: Uuid, fileId: Uuid, key: String, keyHeader: KeyHeader, thumbSize: Int? = null): ByteArray? {
         val creds = requireCreds()
         val path = "/peer/${peer.domainName}/drives/$driveId/files/$fileId/payload/$key" + thumbSize?.let { "/thumb/$it/$it" }.orEmpty()

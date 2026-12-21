@@ -10,10 +10,7 @@ import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.chat.miniapp.MiniAppScreens
 import id.homebase.chat.profilecard.LocalOpenProfileCard
 
-/**
- * [navController]'s NavHost goes in here so its destinations can share elements (see LocalSharedTransitionScope), its mini
- * apps' screens are known ([gateOf]) and a card in a chat opens in the app ([openProfileCard]).
- */
+/** [navController]'s NavHost goes in here so its destinations can share elements (see LocalSharedTransitionScope) and its mini apps' screens are known ([gateOf]). */
 @Composable
 internal fun SharedTransitionHost(
     navController: NavController,

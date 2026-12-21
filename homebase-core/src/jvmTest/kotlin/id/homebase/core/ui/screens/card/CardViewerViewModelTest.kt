@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -56,9 +57,9 @@ class CardViewerViewModelTest {
         assertEquals(FailureKind.Network, failure.kind)
         assertTrue(host.rendered.isEmpty())
 
-        val opened = async(UnconfinedTestDispatcher(testScheduler)) { vm.events.first() }
+        val opened = async(UnconfinedTestDispatcher(testScheduler)) { vm.openUrl.first() }
         vm.openInBrowser()
-        assertEquals(CardViewerEvent.OpenUrl("https://frodo.dotyou.cloud/card"), opened.await())
+        assertEquals("https://frodo.dotyou.cloud/card", opened.await())
     }
 
     @Test
@@ -84,12 +85,38 @@ class CardViewerViewModelTest {
     }
 
     @Test
+    fun aPageRetryReloadsThePageWithoutFetchingAgain() = runTest {
+        var fetches = 0
+        host.isLoaded.value = false
+        val vm = viewModel { fetches++; payload }
+        host.emitted.emit(CardEvent.Error("HTTP 502"))
+
+        vm.retry()
+
+        assertNull(vm.uiState.value.failure)
+        assertEquals(1, host.reloads)
+        assertEquals(1, fetches)
+    }
+
+    @Test
     fun aLinkOnTheCardOpensInTheBrowser() = runTest {
         val vm = viewModel { payload }
-        val opened = async(UnconfinedTestDispatcher(testScheduler)) { vm.events.first() }
+        val opened = async(UnconfinedTestDispatcher(testScheduler)) { vm.openUrl.first() }
 
         host.emitted.emit(CardEvent.Link("https://example.com"))
 
-        assertEquals(CardViewerEvent.OpenUrl("https://example.com"), opened.await())
+        assertEquals("https://example.com", opened.await())
+    }
+
+    @Test
+    fun aNonWebLinkIsNotOpened() = runTest {
+        val vm = viewModel { payload }
+        val opened = mutableListOf<String>()
+        val collecting = launch(UnconfinedTestDispatcher(testScheduler)) { vm.openUrl.collect { opened += it } }
+
+        host.emitted.emit(CardEvent.Link("javascript:alert(1)"))
+
+        assertTrue(opened.isEmpty())
+        collecting.cancel()
     }
 }
