@@ -202,7 +202,7 @@ class HomebaseConnectionService : ConnectionService(), KoinComponent {
 
         fun register(context: Context) {
             val telecom = context.getSystemService(TelecomManager::class.java)
-            // Its replacement changes how Android routes incoming calls: needs testing on a phone.
+            // Deprecated for core-telecom, whose own account (1.1.0) still sets this flag, so Telecom keeps honouring it.
             @Suppress("DEPRECATION")
             telecom.registerPhoneAccount(
                 PhoneAccount.builder(handle(context), "Homebase")
