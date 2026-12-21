@@ -449,6 +449,7 @@ class ProfileCardViewModel(
         if (permission != null) {
             addCloseable(permission)
             viewModelScope.launch { permission.permissionsGranted.filter { it }.collect { retryRefusedWrites() } }
+            viewModelScope.launch { permission.cancelled.collect { dropRefusedWrites() } }
         }
         load()
         storedTilesJob = viewModelScope.launch {
@@ -937,7 +938,7 @@ class ProfileCardViewModel(
         if (audience is CardAudience.Circle) persistTemplateIfUnsaved(audience)
         val card = _uiState.value.cards.firstOrNull { it.audience == audience } ?: return
         var refused = false
-        val stored = attempt("saving the fields of the ${audience.logName()} card", onFailure = { refused = it.isRecoverablePermissionFailure() && permission?.permissionsGranted?.value == false }) {
+        val stored = attempt("saving the fields of the ${audience.logName()} card", onFailure = { refused = it.isRecoverablePermissionFailure() }) {
             when (audience) {
                 CardAudience.Public -> source.savePublicCard(card.design, card.overrides, storedCards()) ?: card
                 is CardAudience.Circle -> source.saveCircleCard(card)
@@ -945,10 +946,14 @@ class ProfileCardViewModel(
         }
         if (stored == null) {
             _events.tryEmit(if (audience is CardAudience.Circle && !source.supportsCircleCards) ProfileCardEvent.CircleCardsUnsupported else ProfileCardEvent.DesignSaveFailed)
-            // A refusal keeps the edit on screen: the grant check asks, and a grant writes it.
-            if (refused) {
+            // A refusal keeps the edit while the check runs: Missing asks and a grant writes it, any other answer undoes it.
+            if (refused && permission != null) {
                 refusedFields += audience
-                permission?.recheckPermissions()
+                val check = permission.recheckPermissions()
+                viewModelScope.launch {
+                    check.join()
+                    if (!permission.permissionsChecked.value || permission.permissionsGranted.value) dropRefusedWrites()
+                }
             } else {
                 load(force = true)
             }
@@ -1206,6 +1211,12 @@ class ProfileCardViewModel(
         if (_uiState.value.previewDesign == null && _uiState.value.previewOverrides == null) return
         _uiState.update { it.copy(previewDesign = null, previewOverrides = null, shuffled = false, replacedBackdrop = null) }
         render()
+    }
+
+    private fun dropRefusedWrites() {
+        if (refusedFields.isEmpty()) return
+        refusedFields.clear()
+        load(force = true)
     }
 
     private fun retryRefusedWrites() {

@@ -12,6 +12,7 @@ import id.homebase.api.youauth.missingPermissions
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.chat.miniapp.MiniAppGrant
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -204,14 +205,14 @@ class ExtendPermissionViewModel(
         }
     }
 
-    fun recheckPermissions() {
+    fun recheckPermissions(): Job {
         _uiState.value = ExtendPermissionUiState.Idle
         // Note: we deliberately do NOT reset _permissionsChecked here. Once a check has
         // completed against the current credentials, callers (e.g. the feed webview
         // gate) should keep seeing a stable verdict. Resetting it here would make
         // every ON_RESUME / event-bus-triggered recheck unmount any UI gated on
         // "permissions checked" and reload from scratch.
-        viewModelScope.launch { checkPermissions() }
+        return viewModelScope.launch { checkPermissions() }
     }
 
     fun cancelDialog() {

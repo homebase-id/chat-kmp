@@ -833,7 +833,7 @@ fun getContactsAppPermissionExtensionConfig(): PermissionExtensionConfig =
 // Only what a profile write uses: the card editor refuses a save on this verdict.
 fun getProfileWritePermissionExtensionConfig(): PermissionExtensionConfig =
     CONTACTS_MINI_APP.permissionExtensionConfig(
-        requester = "contacts-app",
+        requester = "contacts-app-profile",
         drives = contactsAppRegistration.drives.filter { it.alias == profileDriveRequest.alias }.map { it.copy(grantOnly = true) },
         permissions = listOf(AppPermissionType.ManageProfile),
     )

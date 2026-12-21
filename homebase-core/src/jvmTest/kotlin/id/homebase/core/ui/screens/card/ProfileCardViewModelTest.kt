@@ -2956,7 +2956,9 @@ class ProfileCardViewModelTest {
     }
 
     private class ContactsGrant(var granted: Boolean = false, var reachable: Boolean = true, val eventBus: EventBus = EventBus(), private val token: String = "contacts-token") {
+        var gate: CompletableDeferred<Unit>? = null
         private val engine = MockEngine {
+            gate?.await()
             if (!reachable) return@MockEngine respond("", HttpStatusCode.ServiceUnavailable)
             val keys = if (granted) "${AppPermissionType.ManageProfile.value}" else ""
             respond(
@@ -3056,9 +3058,53 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aFieldsWriteRefusedWhenTheGrantCheckCantAnswerIsUndone() = runTest(dispatcher) {
+        val store = FakeCardStore().apply { failWith = missingPermissionKey }
+        val vm = ProfileCardViewModel(FakeSource(profile, cardRepository = CardRepository(store)), permission = ContactsGrant(reachable = false).viewModel()) { FakeHost() }.also { it.startHost() }
+
+        vm.onSectionShown(CARD_SECTION_POSTS, false)
+
+        awaitReal { vm.uiState.value.selectedCard!!.overrides.fields?.hiddenSections.isNullOrEmpty() }
+    }
+
+    @Test
+    fun aKeptFieldsEditIsUndoneWhenThePermissionIsDeclined() = runTest(dispatcher) {
+        val store = FakeCardStore().apply { failWith = missingPermissionKey }
+        val permission = ContactsGrant().viewModel()
+        val vm = ProfileCardViewModel(FakeSource(profile, cardRepository = CardRepository(store)), permission = permission) { FakeHost() }.also { it.startHost() }
+        vm.onSectionShown(CARD_SECTION_POSTS, false)
+        permission.uiState.awaitReal { it is ExtendPermissionUiState.ShowDialog }
+
+        permission.cancelDialog()
+
+        awaitReal { vm.uiState.value.selectedCard!!.overrides.fields?.hiddenSections.isNullOrEmpty() }
+    }
+
+    @Test
+    fun aFieldsWriteRefusedAfterTheGrantWasRevokedKeepsTheEditAndLandsOnceGrantedAgain() = runTest(dispatcher) {
+        val store = FakeCardStore()
+        val grant = ContactsGrant(granted = true)
+        val permission = grant.viewModel()
+        val vm = ProfileCardViewModel(FakeSource(profile, cardRepository = CardRepository(store)), permission = permission) { FakeHost() }.also { it.startHost() }
+        permission.recheckPermissions()
+        permission.permissionsGranted.awaitReal { it }
+        grant.granted = false
+        store.failWith = missingPermissionKey
+
+        vm.onSectionShown(CARD_SECTION_POSTS, false)
+        permission.uiState.awaitReal { it is ExtendPermissionUiState.ShowDialog }
+        assertEquals(listOf(CARD_SECTION_POSTS), vm.uiState.value.selectedCard!!.overrides.fields?.hiddenSections)
+
+        store.failWith = null
+        grant.granted = true
+        permission.recheckPermissions()
+        awaitReal { store.writes.isNotEmpty() }
+    }
+
+    @Test
     fun fieldsWritesRefusedOnTwoCardsBothLandOnceGranted() = runTest(dispatcher) {
         val store = FakeCardStore().apply { failWith = missingPermissionKey }
-        val grant = ContactsGrant(reachable = false)
+        val grant = ContactsGrant().apply { gate = CompletableDeferred() }
         val permission = grant.viewModel()
         val source = FakeSource(profile + publicCardAttribute + circleCardAttribute(FRIENDS_CIRCLE_ID, "Friends", CardDesign.DOSSIER, 0), cardRepository = CardRepository(store))
         val vm = ProfileCardViewModel(source, permission = permission) { FakeHost() }.also { it.startHost() }
@@ -3070,9 +3116,10 @@ class ProfileCardViewModelTest {
         vm.onCardOpened(friends)
         vm.onSectionShown(CARD_SECTION_POSTS, false)
         assertEquals(ProfileCardEvent.DesignSaveFailed, events.receive())
+        grant.gate!!.complete(Unit)
+        permission.uiState.awaitReal { it is ExtendPermissionUiState.ShowDialog }
 
         store.failWith = null
-        grant.reachable = true
         grant.granted = true
         permission.recheckPermissions()
         permission.permissionsGranted.awaitReal { it }

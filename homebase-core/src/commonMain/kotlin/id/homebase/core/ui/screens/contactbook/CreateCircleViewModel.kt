@@ -37,7 +37,9 @@ class ExtendPermissionCircleAccess(override val permission: ExtendPermissionView
 
     override val checkFailed: Flow<Unit> = permission.checkFailed.filter { it }.map { }
 
-    override fun recheck() = permission.recheckPermissions()
+    override fun recheck() {
+        permission.recheckPermissions()
+    }
     override fun close() = permission.close()
 }
 
