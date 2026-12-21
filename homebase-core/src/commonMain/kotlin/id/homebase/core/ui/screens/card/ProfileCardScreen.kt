@@ -326,7 +326,7 @@ internal fun ProfileCardPager(
     fullWindow: Boolean,
     onToggleFullWindow: (() -> Unit)?,
     sheeted: Boolean = onToggleFullWindow == null && !isDesktopOrWeb(),
-    // Opened from a card in a chat: the card itself, and leaving it goes back there rather than to the overview.
+    // From a card sent in a chat, which has no overview to go back to.
     openPublicCard: Boolean = false,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
