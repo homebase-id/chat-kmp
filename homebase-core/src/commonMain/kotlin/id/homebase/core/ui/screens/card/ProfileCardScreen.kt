@@ -450,9 +450,12 @@ internal fun ProfileCardPager(
     }
 
     val cards = uiState.cards
-    LaunchedEffect(cards.isNotEmpty()) {
+    // Once: a card picked since, then the editor, must not be swapped back for the sent one.
+    var sentCardShown by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(cards.isNotEmpty(), cards.size.takeUnless { sentCardShown }) {
         if (cards.isNotEmpty()) {
-            if (sentCard != null) viewModel.onSentCardOpened(sentCard.circleId) else viewModel.onCardOpened(uiState.selectedAudience)
+            if (sentCard != null && !sentCardShown) sentCardShown = viewModel.onSentCardOpened(sentCard.circleId)
+            else viewModel.onCardOpened(uiState.selectedAudience)
         }
     }
     val selectedIndex = cards.indexOfFirst { it.audience == uiState.selectedAudience }.coerceAtLeast(0)
