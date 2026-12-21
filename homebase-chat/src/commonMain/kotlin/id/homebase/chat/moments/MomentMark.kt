@@ -43,6 +43,12 @@ data class ConversationMoments(
     }
 }
 
+/** Whether any of [message]'s photos or videos is in this chat's moments, marks still sending included. */
+internal fun ConversationMoments.holds(message: MessageUiModel): Boolean {
+    val hashes = message.sourceHashes()
+    return message.momentMedia().any { momentMediaKey(hashes[it.key], message.id, it.key) in mediaKeys }
+}
+
 /**
  * Only sent marks are moments; a mark of mine shows ([MyMark.held]) the items it still holds once the stream drops
  * duplicates. My marks still sending count against a duplicate, so a quick second mark finds them.
