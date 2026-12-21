@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.concurrent.Volatile
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
@@ -66,6 +67,10 @@ class VaultStream(
     private val _pendingPageDeletes = MutableStateFlow<Map<Uuid, Set<String>>>(emptyMap())
 
     private val deletedSectionIds = mutableSetOf<Uuid>()
+
+    // Sections whose delete was still queued at the last load, possibly from before a restart; replaced whole, never mutated.
+    @Volatile
+    private var queuedSectionDeletes = emptySet<Uuid>()
     private val deletedEntryIds = mutableSetOf<Uuid>()
 
     init {
@@ -91,6 +96,7 @@ class VaultStream(
         _isLoaded.value = false
         _pendingPageDeletes.value = emptyMap()
         deletedSectionIds.clear()
+        queuedSectionDeletes = emptySet()
         deletedEntryIds.clear()
     }
 
@@ -119,9 +125,8 @@ class VaultStream(
                 filetypesAnyOf = listOf(VAULT_SECTION_TYPE, VAULT_FILE_TYPE),
             )
 
-            // A section deleted before a restart stays hidden, with its entries, while its delete is still queued.
-            val hidden = deletedSectionIds + databaseManager.outbox.selectByDriveAndType(driveId, DriveOutboxUploader.DeleteFilesByGroupId)
-                .flatMap { row -> runCatching { OutboxSerializer.decode<DeleteFilesByGroupIdOutboxRequest>(row).groupIds }.getOrDefault(emptyList()) }
+            queuedSectionDeletes = databaseManager.outbox.selectByDriveAndType(driveId, DriveOutboxUploader.DeleteFilesByGroupId)
+                .flatMapTo(HashSet()) { row -> runCatching { OutboxSerializer.decode<DeleteFilesByGroupIdOutboxRequest>(row).groupIds }.getOrDefault(emptyList()) }
 
             val (sectionRecords, fileRecords) = result.records.partition {
                 it.fileMetadata.appData.fileType == VAULT_SECTION_TYPE
@@ -140,7 +145,7 @@ class VaultStream(
             val sortedPairs = sectionPairs
                 .filter { (file, _) ->
                     val id = file.fileMetadata.appData.uniqueId ?: file.fileId
-                    id !in hidden
+                    !isDeletedSection(id)
                 }
                 .sortedBy { it.second.sortOrder }
             val sectionModels = sortedPairs.mapIndexed { index, pair ->
@@ -151,7 +156,7 @@ class VaultStream(
             }
 
             val filteredEntries = groupedEntries
-                .filterKeys { it !in hidden }
+                .filterKeys { !isDeletedSection(it) }
                 .mapValues { (_, entries) ->
                     entries.filterNot { it.uniqueId in deletedEntryIds }
                 }
@@ -225,6 +230,8 @@ class VaultStream(
         }
     }
 
+    private fun isDeletedSection(id: Uuid?) = id in deletedSectionIds || id in queuedSectionDeletes
+
     /** Whether an outbox row with [uniqueId] is one of Vault's own: a section, an entry, or an entry being deleted. */
     fun owns(uniqueId: Uuid): Boolean =
         uniqueId in deletedEntryIds ||
@@ -261,7 +268,7 @@ class VaultStream(
     private fun upsertSection(file: HomebaseFile) {
         val content = file.toVaultSectionModel() ?: return
         val sectionId = file.fileMetadata.appData.uniqueId ?: file.fileId
-        if (sectionId in deletedSectionIds) return
+        if (isDeletedSection(sectionId)) return
 
         _sections.update { current ->
             val mutable = current.toMutableList()
@@ -280,7 +287,7 @@ class VaultStream(
         val entry = file.toVaultEntry() ?: return
         val sectionId = entry.groupId
         if (entry.uniqueId in deletedEntryIds) return
-        if (sectionId in deletedSectionIds) return
+        if (isDeletedSection(sectionId)) return
 
         val pendingDeletes = _pendingPageDeletes.value[entry.uniqueId].orEmpty()
 

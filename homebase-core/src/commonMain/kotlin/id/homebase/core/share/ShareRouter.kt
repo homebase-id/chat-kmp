@@ -142,10 +142,14 @@ class ShareRouter(
 
     /** Opens Vault's add flow for a share already claimed, or staged in the app: Vault asks for the section. */
     fun openVault(descriptor: SharedContentDescriptor) {
-        val files = descriptor.fileNames.zip(descriptor.mimeTypes) { name, mime ->
+        // A share still waiting on Vault joins this one instead of being replaced.
+        val share = vaultShareFlowState.consume()?.share?.let { waiting ->
+            descriptor.copy(fileNames = waiting.fileNames + descriptor.fileNames, mimeTypes = waiting.mimeTypes + descriptor.mimeTypes)
+        } ?: descriptor
+        val files = share.fileNames.zip(share.mimeTypes) { name, mime ->
             VaultSharedFile(platformFileFromPath(shareContentProcessor.resolveFilePath(name)), mime.startsWith("image/"))
         }
-        vaultShareFlowState.setDraft(files, share = descriptor)
+        vaultShareFlowState.setDraft(files, share = share)
         navigator.navigateToVaultAdd()
     }
 

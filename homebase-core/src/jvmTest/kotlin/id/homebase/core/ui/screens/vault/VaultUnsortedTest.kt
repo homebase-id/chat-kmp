@@ -225,4 +225,22 @@ class VaultUnsortedTest {
         assertEquals(listOf(moved), stream.unsortedIds())
         env.close()
     }
+
+    @Test
+    fun anEntryOfASectionWhoseDeleteIsQueuedStaysHiddenWhenItArrivesLive() = runTest {
+        val env = FeedTestEnv(this)
+        env.login()
+        val deleted = Uuid.random()
+        env.outboxSync.tryEnqueue(DeleteFilesByGroupIdOutboxRequest(driveId = vaultDrive, groupIds = listOf(deleted)), sendNow = false)
+        val stream = VaultStream(env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope)
+        stream.loadAll()
+        advanceUntilIdle()
+
+        env.eventBus.emit(BackendEvent.DataEvent.BatchReceived(vaultDrive, listOf(vaultSectionFile(deleted), vaultEntryFile(Uuid.random(), groupId = deleted))))
+        runCurrent()
+
+        assertEquals(emptyList(), stream.sections.value)
+        assertEquals(emptyList(), stream.unsortedIds())
+        env.close()
+    }
 }

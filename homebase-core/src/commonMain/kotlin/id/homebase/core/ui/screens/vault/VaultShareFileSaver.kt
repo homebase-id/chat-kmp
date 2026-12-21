@@ -17,7 +17,6 @@ import kotlin.uuid.Uuid
 class VaultShareFileSaver(
     private val shareContentProcessor: ShareContentProcessor,
     private val shareRouter: ShareRouter,
-    private val vaultShareFlowState: VaultShareFlowState,
     private val fileOperationsProvider: FileOperationsProvider,
 ) : VaultFileSaver {
 
@@ -27,13 +26,11 @@ class VaultShareFileSaver(
             val fileName = "${Uuid.random()}/$entryName"
             val target = shareContentProcessor.resolveFilePath(fileName)
             fileOperationsProvider.moveOrCopy(localPath, target)
-            // A share from another app still waiting on Vault joins this one instead of being replaced.
-            val waiting = vaultShareFlowState.consume()?.share
             shareRouter.openVault(
                 SharedContentDescriptor(
                     contentType = SharedContentType.FILE,
-                    fileNames = waiting?.fileNames.orEmpty() + fileName,
-                    mimeTypes = waiting?.mimeTypes.orEmpty() + contentType,
+                    fileNames = listOf(fileName),
+                    mimeTypes = listOf(contentType),
                     destination = ShareDestination.Vault,
                 )
             )

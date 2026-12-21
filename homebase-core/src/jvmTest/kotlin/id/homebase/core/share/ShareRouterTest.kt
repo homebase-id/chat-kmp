@@ -73,7 +73,7 @@ class ShareRouterTest {
     private val vaultFlow = VaultShareFlowState(processor)
     private val feedEnabled = MutableStateFlow(true)
     private val router = ShareRouter(navigator, processor, webDropFlow, filesyncFlow, vaultFlow, feedEnabled, session, CoroutineScope(Dispatchers.Unconfined))
-    private val vaultSaver = VaultShareFileSaver(processor, router, vaultFlow, JvmFileOperationsProvider())
+    private val vaultSaver = VaultShareFileSaver(processor, router, JvmFileOperationsProvider())
 
     @BeforeTest
     fun setUp() = storage.clearSharedContent()
@@ -559,6 +559,23 @@ class ShareRouterTest {
         vaultFlow.clear()
         assertFalse(waiting.exists(), "one section pick, or one dismiss, covers both")
         assertFalse(staged.exists())
+    }
+
+    @Test
+    fun aShareFromAnotherAppKeepsASaveToVaultStillWaitingOnVault() = runBlocking<Unit> {
+        val export = File.createTempFile("vault_", ".jpg").apply { writeText("photo bytes") }
+        assertTrue(vaultSaver.openInVault(export.path, "image/jpeg", "IMG_1.jpg"))
+        assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())
+        val saved = File(processor.resolveFilePath(assertNotNull(vaultFlow.pending.value).share!!.fileNames.single()))
+        processor.writeContent(SharedContentDescriptor(SharedContentType.FILE, fileNames = listOf("s1/0/report.pdf"), mimeTypes = listOf("application/pdf")))
+
+        router.route(ShareDestination.Vault)
+
+        assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())
+        assertEquals(listOf("IMG_1.jpg" to true, "report.pdf" to false), vaultFlow.pending.value?.files?.map { it.file.name to it.isImage })
+        assertTrue(saved.exists())
+        vaultFlow.clear()
+        assertFalse(saved.exists())
     }
 
     @Test
