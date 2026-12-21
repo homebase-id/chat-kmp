@@ -89,7 +89,7 @@ internal fun CardFields?.startingBlank(items: List<CardContentItem>): CardFields
     return (this ?: CardFields()).copy(hidden = (hiddenIds() + off).toList().takeIf { it.isNotEmpty() }).orNull()
 }
 
-private fun CardFields.orNull(): CardFields? = takeUnless { order == null && hidden == null && hiddenSections == null }
+private fun CardFields.orNull(): CardFields? = takeUnless { order == null && hidden == null && hiddenSections == null && extra.isEmpty() }
 
 internal fun isOrderableType(type: String): Boolean = type == ProfileAttributeTypes.LINK || type in CARD_SOCIAL_TYPES
 

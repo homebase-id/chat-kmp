@@ -289,7 +289,7 @@ internal fun CardOverrides.prunedAfter(before: CardOverrides, design: String): C
 }
 
 fun CardOverrides.prunedFor(design: String, swapFaintGradient: Boolean = true): CardOverrides {
-    val spec = CardDesignSpecs.of(design) ?: return CardOverrides(fields = fields, ownPhoto = ownPhoto)
+    val spec = CardDesignSpecs.of(design) ?: return CardOverrides(fields = fields, ownPhoto = ownPhoto, extra = extra)
     fun has(option: CardOption) = option in spec.options
     val shape = portraits?.firstOrNull()?.shape?.takeIf { has(CardOption.PORTRAIT_SHAPE) }
     val size = portraits?.firstOrNull()?.size?.takeIf { has(CardOption.PORTRAIT_SIZE) }
@@ -341,6 +341,7 @@ fun CardOverrides.prunedFor(design: String, swapFaintGradient: Boolean = true): 
             else -> null
         },
         ownPhoto = ownPhoto,
+        extra = extra,
     )
 }
 
