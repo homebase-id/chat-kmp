@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,8 +49,9 @@ fun ProfileCardBubble(
         return
     }
     val uriHandler = LocalUriHandler.current
+    val openInApp = LocalOpenProfileCard.current
     val aspect = remember(picture) { picture?.uprightAspect() ?: CARD_ASPECT }
-    val open = authorOdinId?.let { { uriHandler.openUri(profileCardUrl(it)) } }
+    val open = authorOdinId?.let { { openInApp?.invoke(it) ?: uriHandler.openUri(profileCardUrl(it)) } }
     Surface(
         modifier = modifier.width(260.dp),
         shape = MaterialTheme.shapes.large,
@@ -69,7 +69,7 @@ fun ProfileCardBubble(
             }
             if (open != null) {
                 TextButton(onClick = open, modifier = Modifier.padding(horizontal = 4.dp)) {
-                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null)
+                    Icon(Icons.Outlined.Badge, contentDescription = null)
                     Text(openLabel, Modifier.padding(start = 8.dp))
                 }
             }

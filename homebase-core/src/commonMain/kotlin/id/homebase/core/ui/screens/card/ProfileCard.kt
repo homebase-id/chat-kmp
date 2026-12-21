@@ -33,8 +33,8 @@ internal fun fixedCirclePriorities(circles: List<CardCircle>): Map<String, Int> 
     }
 }
 
-private const val KEY_DESIGN = "design"
-private const val KEY_OVERRIDES = "overrides"
+internal const val KEY_DESIGN = "design"
+internal const val KEY_OVERRIDES = "overrides"
 
 sealed interface CardAudience {
     data object Public : CardAudience

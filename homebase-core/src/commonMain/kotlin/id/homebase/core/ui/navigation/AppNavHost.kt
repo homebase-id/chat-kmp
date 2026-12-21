@@ -214,6 +214,7 @@ import id.homebase.core.ui.screens.notifications.NotificationSettingsScreen
 import id.homebase.core.haptics.HapticEvent
 import id.homebase.core.haptics.rememberHaptics
 import id.homebase.core.ui.screens.card.CardTapShareDriver
+import id.homebase.core.ui.screens.card.CardViewerScreen
 import id.homebase.core.ui.screens.card.ProfileCardEditorScreen
 import id.homebase.core.ui.screens.card.ProfileCardScreen
 import id.homebase.core.ui.screens.card.ProfileCardViewModel
@@ -1229,7 +1230,14 @@ fun AppNavHost(
                         }
                     }
 
-                    SharedTransitionHost(navController, modifier = Modifier.weight(1f), gateOf = miniAppGateOf) {
+                    val ownOdinId = railOwner?.odinId?.domainName
+                    val openProfileCard: (String) -> Unit = remember(navController, ownOdinId, profileCardEnabled) {
+                        { odinId ->
+                            // Your own card is read from your own drive, which the owner's card screen does.
+                            navController.navigate(if (odinId == ownOdinId && profileCardEnabled) Route.ProfileCard else Route.ProfileCardViewer(odinId))
+                        }
+                    }
+                    SharedTransitionHost(navController, modifier = Modifier.weight(1f), gateOf = miniAppGateOf, openProfileCard = openProfileCard) {
                         NavHost(
                             navController = navController,
                             startDestination = Route.AppLoading,
@@ -2025,6 +2033,16 @@ fun AppNavHost(
                                         onBack = { navController.popBackStack() },
                                         onEdit = { navController.navigate(Route.ProfileCardEditor()) },
                                         onChangeDesign = { navController.navigate(Route.ProfileCardEditor(design = true)) },
+                                    )
+                                }
+                            }
+
+                            composable<Route.ProfileCardViewer> { entry ->
+                                if (isAuthenticated) {
+                                    val route = entry.toRoute<Route.ProfileCardViewer>()
+                                    CardViewerScreen(
+                                        viewModel = koinViewModel { parametersOf(route.odinId) },
+                                        onBack = { navController.popBackStack() },
                                     )
                                 }
                             }

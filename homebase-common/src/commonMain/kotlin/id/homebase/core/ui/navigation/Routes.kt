@@ -37,6 +37,10 @@ sealed class Route {
     data class ProfileCardEditor(val design: Boolean = false) : Route()
 
     @Serializable
+    @SerialName("profile-card-viewer")
+    data class ProfileCardViewer(val odinId: String) : Route()
+
+    @Serializable
     @SerialName("create-conversation")
     data object CreateConversation : Route() { @JvmField internal val Companion = this }
 

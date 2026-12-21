@@ -55,8 +55,9 @@ fun buildCardPayload(
     audience: CardAudience = CardAudience.Public,
     overrides: CardOverrides = CardOverrides.EMPTY,
     visitorPreview: Boolean = false,
+    // Someone else's attributes, read over peer, are already only what this viewer may see.
+    viewer: AclViewer = audience.viewer(),
 ): CardPayload {
-    val viewer = audience.viewer()
     val fields = overrides.fields
     val onCard = attributes.filterNot { fields.hides(it, audience) }
     val values = onCard.visibleValues(viewer)
