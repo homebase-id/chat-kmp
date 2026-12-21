@@ -376,7 +376,8 @@ internal fun ContentSheet(
         } else {
             fields.associate { (_, key) -> key to data[key].orEmpty() }
         }
-        val canSave = filled && valid && audience.isSavableWith(circles) && (original == null || original.differsFrom(updates, audience) || (link && thumb != null))
+        val linkThumb = if (link) CardLinkLook.thumbEditSaved(thumb, CardLinkLook.styleOf(data[ProfileAttributeTypes.KEY_LINK_STYLE])) else null
+        val canSave = filled && valid && audience.isSavableWith(circles) && (original == null || original.differsFrom(updates, audience) || linkThumb != null)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -479,7 +480,6 @@ internal fun ContentSheet(
                 canSave = canSave,
                 onSave = {
                     dismiss {
-                        val linkThumb = if (link) CardLinkLook.thumbEditSaved(thumb, CardLinkLook.styleOf(data[ProfileAttributeTypes.KEY_LINK_STYLE])) else null
                         if (editing == null) onAdd(shownType, updates, linkThumb) else onEdit(updates, audience, linkThumb)
                         onDismiss()
                     }
