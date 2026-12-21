@@ -20,6 +20,7 @@ import io.github.vinceglb.filekit.PlatformFile
 import io.github.vinceglb.filekit.name
 import io.github.vinceglb.filekit.size
 import kotlin.concurrent.Volatile
+import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Outside any screen so leaving the Filesync tab doesn't cancel uploads; files go up one at a time. */
 class FilesyncUploadQueue(
@@ -97,7 +99,7 @@ class FilesyncUploadQueue(
     fun add(parentId: Uuid, files: List<PlatformFile>, peer: FilesyncPeerTarget? = null): Deferred<Int> =
         work.async {
             // Alongside the copies: a slow answer mustn't outlast the picker's grant.
-            val deleted = if (peer == null) async { folderDeleted(parentId) } else null
+            var deleted = if (peer == null) async { folderDeleted(parentId) } else null
             var queued = 0
             for (file in files) {
                 val picked = try {
@@ -113,7 +115,19 @@ class FilesyncUploadQueue(
                     _errors.tryEmit(FilesyncUiEvent.Error(FilesyncError.TooLarge))
                     continue
                 }
-                if (deleted?.await() == true) {
+                // Bounded: an answer slower than that is left to the worker's own check.
+                val refused = try {
+                    deleted?.let { withTimeoutOrNull(FOLDER_CHECK_WAIT) { it.await() } }
+                } catch (e: CancellationException) {
+                    // Not in _uploads yet, so reset's sweep wouldn't find the copy.
+                    if (picked.ownedCopy) repository.discard(picked.path)
+                    throw e
+                }
+                if (refused == null) {
+                    deleted?.cancel()
+                    deleted = null
+                }
+                if (refused == true) {
                     if (picked.ownedCopy) repository.discard(picked.path)
                     _errors.tryEmit(FilesyncUiEvent.Error(FilesyncError.FolderDeleted))
                     break
@@ -326,6 +340,7 @@ class FilesyncUploadQueue(
 
     private companion object {
         const val TAG = "FilesyncUploadQueue"
+        val FOLDER_CHECK_WAIT = 3.seconds
     }
 }
 
