@@ -149,13 +149,13 @@ fun HomebaseImage(
     if (serverOnline != null) {
         // A load retries for seconds, so a drop and reconnect can fall between its Loading and Error.
         LaunchedEffect(imageData) { serverOnline.collect { if (!it) offlineDuringLoad.value = true } }
-    }
-    if (serverOnline != null && failed.value) {
-        LaunchedEffect(reloads) {
-            // Offline at any point of the load: retry once online, even if it reconnected before this ran.
-            if (offlineDuringLoad.value) serverOnline.first { it } else serverOnline.dropWhile { it }.first { it }
-            offlineDuringLoad.value = false
-            reloads++
+        if (failed.value) {
+            LaunchedEffect(reloads) {
+                // Offline at any point of the load: retry once online, even if it reconnected before this ran.
+                if (offlineDuringLoad.value) serverOnline.first { it } else serverOnline.dropWhile { it }.first { it }
+                offlineDuringLoad.value = false
+                reloads++
+            }
         }
     }
 
