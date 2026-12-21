@@ -154,9 +154,6 @@ class FilesyncRepository(
     suspend fun findNodes(nodeIds: Collection<Uuid>, vararg status: FilesyncStatus): FilesyncNodes =
         queryChunked(nodeIds.distinct().filter { it != FilesyncProtocol.RootNodeId }, status.toList()) { copy(clientUniqueIdAtLeastOne = it) }
 
-    /** Whether [folderId] shows in the tree: it and every folder above it are live. */
-    suspend fun inTree(folderId: Uuid): Boolean = liveChain(folderId) != null
-
     /** [folderId] and the folders above it, nearest first, when every one is live, else null; a [known] chain still holding is confirmed in one query. */
     suspend fun liveChain(folderId: Uuid, known: List<Uuid>? = null): List<Uuid>? {
         if (known != null && known.firstOrNull() == folderId) {

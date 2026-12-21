@@ -125,15 +125,13 @@ class FilesyncUploadQueue(
                     if (picked.ownedCopy) repository.discard(picked.path)
                     throw e
                 }
-                if (refused == null) {
-                    deleted?.cancel()
-                    deleted = null
-                }
                 if (refused == true) {
                     if (picked.ownedCopy) repository.discard(picked.path)
                     _errors.tryEmit(FilesyncUiEvent.Error(FilesyncError.FolderDeleted))
                     break
                 }
+                deleted?.cancel()
+                deleted = null
                 val upload = FilesyncUpload(Uuid.random(), parentId, picked, owner = peer?.owner)
                 enqueue(upload, peer)
                 queued++
@@ -144,7 +142,7 @@ class FilesyncUploadQueue(
 
     // Only a definite answer refuses the files: offline they're queued, and the upload checks again.
     private suspend fun folderDeleted(folderId: Uuid): Boolean = try {
-        !repository.inTree(folderId)
+        repository.liveChain(folderId) == null
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
