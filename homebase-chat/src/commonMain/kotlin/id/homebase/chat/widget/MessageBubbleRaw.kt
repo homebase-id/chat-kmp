@@ -1191,6 +1191,7 @@ fun MessageBubbleRaw(
                                 // Layout indexes children by position) but hide its
                                 // contents on non-terminal cluster bubbles.
                                 if (showMessageFooter) {
+                                    MomentSparkleIfInMoments()
                                     Text(
                                         text = messageInfoText,
                                         style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Content),
@@ -1485,6 +1486,7 @@ private fun BoxScope.MediaTimestampOverlay(
                 modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
+                MomentSparkleIfInMoments()
                 Text(
                     text = messageInfoText,
                     style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Content),

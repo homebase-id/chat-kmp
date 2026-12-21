@@ -106,7 +106,15 @@ data class CardData(
 data class CardImage(val src: String)
 
 @Serializable
-data class CardLink(val id: String, val text: String, val target: String)
+data class CardLink(
+    val id: String,
+    val text: String,
+    val target: String,
+    val style: String? = null,
+    val icon: String? = null,
+    val thumb: CardImage? = null,
+    val featured: Boolean? = null,
+)
 
 @Serializable
 data class CardSocial(val type: String, val username: String)
