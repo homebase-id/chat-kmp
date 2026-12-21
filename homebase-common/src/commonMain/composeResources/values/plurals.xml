@@ -332,4 +332,8 @@
         <item quantity="one">%1$d stays in the folder: %2$s</item>
         <item quantity="other">%1$d stay in the folder: %2$s</item>
     </plurals>
+    <plurals name="profile_card_sent">
+        <item quantity="one">Card sent to %1$d chat</item>
+        <item quantity="other">Card sent to %1$d chats</item>
+    </plurals>
 </resources>

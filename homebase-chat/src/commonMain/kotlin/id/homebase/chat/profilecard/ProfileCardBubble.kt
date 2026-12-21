@@ -1,0 +1,75 @@
+package id.homebase.chat.profilecard
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.dp
+import id.homebase.chat.widget.UnparseableTypedChip
+import id.homebase.core.image.HomebaseImage
+import id.homebase.core.image.HomebaseImageData
+import id.homebase.resources.MR
+import id.homebase.resources.chat_profile_card_open
+import id.homebase.resources.chat_profile_card_picture
+import id.homebase.resources.chat_profile_card_unparseable
+import org.jetbrains.compose.resources.stringResource
+
+/** A shared profile card: the picture the sender sent, and a button that opens their live card. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ProfileCardBubble(
+    descriptor: ProfileCardDescriptor?,
+    picture: HomebaseImageData?,
+    aspectRatio: Float,
+    authorOdinId: String?,
+    canOpen: Boolean,
+    onLongClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    footer: @Composable () -> Unit,
+) {
+    if (descriptor == null) {
+        UnparseableTypedChip(Icons.Outlined.Badge, stringResource(MR.string.chat_profile_card_unparseable), modifier, footer = footer)
+        return
+    }
+    val uriHandler = LocalUriHandler.current
+    val open = authorOdinId?.takeIf { canOpen }?.let { { uriHandler.openUri(profileCardUrl(it)) } }
+    Surface(
+        modifier = modifier.width(260.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        val openLabel = stringResource(MR.string.chat_profile_card_open)
+        Column(Modifier.combinedClickable(onClick = { open?.invoke() }, onClickLabel = openLabel, onLongClick = onLongClick)) {
+            if (picture != null) {
+                HomebaseImage(
+                    imageData = picture,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(aspectRatio),
+                    contentDescription = stringResource(MR.string.chat_profile_card_picture),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+            if (open != null) {
+                TextButton(onClick = open, modifier = Modifier.padding(horizontal = 4.dp)) {
+                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null)
+                    Text(openLabel, Modifier.padding(start = 8.dp))
+                }
+            }
+            footer()
+        }
+    }
+}

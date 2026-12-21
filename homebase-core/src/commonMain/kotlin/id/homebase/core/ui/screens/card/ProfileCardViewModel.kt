@@ -7,6 +7,9 @@ import id.homebase.api.client.FailureKind
 import id.homebase.api.client.isRecoverablePermissionFailure
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.chat.conversationlist.RecipientGroupModel
+import id.homebase.chat.conversationlist.RecipientModel
+import id.homebase.chat.profilecard.ProfileCardSender
 import id.homebase.api.client.serverReason
 import kotlinx.coroutines.flow.firstOrNull
 import id.homebase.imageeditor.ui.CropResultBus
@@ -72,6 +75,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.update
@@ -141,6 +146,8 @@ data class ProfileCardUiState(
     val canRedo: Boolean = false,
     val cardOwner: String? = null,
     val isSharePanelOpen: Boolean = false,
+    val isSendPickerOpen: Boolean = false,
+    val isSendingInChat: Boolean = false,
 ) {
     val ownPhotoImage: HomebaseImageData? get() = overrides.ownPhoto?.let { ownPhotoImages[it.fileId] }
 
@@ -219,6 +226,8 @@ sealed interface ProfileCardEvent {
     data class OpenLink(val url: String) : ProfileCardEvent
     data object CardFailed : ProfileCardEvent
     data object ShareFailed : ProfileCardEvent
+    data class CardSent(val recipients: Int) : ProfileCardEvent
+    data object CardSendFailed : ProfileCardEvent
     data object DesignSaved : ProfileCardEvent
     data object DesignSaveFailed : ProfileCardEvent
     data object CircleCardsUnsupported : ProfileCardEvent
@@ -402,8 +411,11 @@ class ProfileCardViewModel(
     private val photos: CardPhotoStore? = null,
     private val cropResultBus: CropResultBus? = null,
     val permission: ExtendPermissionViewModel? = null,
+    private val cardSender: ProfileCardSender? = null,
     private val hostFactory: (odinId: String) -> CardHost,
 ) : ViewModel() {
+    val canSendInChat: Boolean get() = cardSender != null
+
 
     private val _host = MutableStateFlow<CardHost?>(null)
     val host: StateFlow<CardHost?> = _host.asStateFlow()
@@ -851,7 +863,7 @@ class ProfileCardViewModel(
     }
 
     fun onSharePanelClosed() {
-        _uiState.update { it.copy(isSharePanelOpen = false) }
+        _uiState.update { it.copy(isSharePanelOpen = false, isSendPickerOpen = false) }
     }
 
     fun onCardOpened(audience: CardAudience) {
@@ -1434,37 +1446,64 @@ class ProfileCardViewModel(
         load()
     }
 
-    fun onShareClicked() {
-        exportPublicCard { bytes, fileName ->
-            val path = attempt("writing the card image") { source.writeShareImage(bytes) }
-            _events.tryEmit(if (path == null) ProfileCardEvent.ShareFailed else ProfileCardEvent.ShareImage(path, fileName))
-        }
+    // A picture shared outside the chat is of the public card, so a selected circle card is swapped out for it.
+    fun onShareClicked() = exportCard(swapToPublic = _uiState.value.isCircleSelected, failed = ProfileCardEvent.ShareFailed) { bytes ->
+        val path = attempt("writing the card image") { source.writeShareImage(bytes) }
+        _events.tryEmit(if (path == null) ProfileCardEvent.ShareFailed else ProfileCardEvent.ShareImage(path, cardFileName()))
     }
 
     val inAppDestinations: List<ShareDestination> get() = source.inAppDestinations
 
-    private var inAppShareJob: Job? = null
-
-    // Cancelled if the card is left first: the composer must not open over another screen.
-    fun onShareInApp(destination: ShareDestination) {
-        inAppShareJob = exportPublicCard { bytes, fileName -> shareInApp(destination, bytes, fileName) }
-    }
-
-    private suspend fun shareInApp(destination: ShareDestination, bytes: ByteArray, fileName: String) {
+    fun onShareInApp(destination: ShareDestination) = exportCard(swapToPublic = _uiState.value.isCircleSelected, failed = ProfileCardEvent.ShareFailed) { bytes ->
         val link = _uiState.value.cardLink.orEmpty()
-        val opened = attempt("opening $destination with the card") { source.openInApp(destination, bytes, fileName, link) }
+        val opened = attempt("opening $destination with the card") { source.openInApp(destination, bytes, cardFileName(), link) }
         if (opened != true) _events.tryEmit(ProfileCardEvent.ShareFailed)
     }
 
-    private fun exportPublicCard(deliver: suspend (png: ByteArray, fileName: String) -> Unit): Job? {
+    private fun cardFileName() = content?.odinId?.domainName?.let { "$it-card.png" } ?: "card.png"
+
+    /** Who the selected card may be sent to in chat; null while they're read. */
+    fun cardRecipients(): Flow<List<RecipientGroupModel>?> {
+        val sender = cardSender ?: return flowOf(emptyList())
+        val self = content?.odinId?.domainName ?: return flowOf(emptyList())
+        return sender.recipients((_uiState.value.selectedAudience as? CardAudience.Circle)?.id, self)
+    }
+
+    fun onSendInChatClicked() {
+        _uiState.update { it.copy(isSharePanelOpen = false, isSendPickerOpen = true) }
+    }
+
+    // A send under way carries on: its outcome is reported on the card.
+    fun onSendPickerClosed() {
+        _uiState.update { it.copy(isSendPickerOpen = false) }
+    }
+
+    // The selected card itself, a circle card included: that is the card its recipients are meant to see.
+    fun onSendInChat(recipients: List<RecipientModel>) {
+        val sender = cardSender ?: return
+        if (recipients.isEmpty() || _uiState.value.isSendingInChat || !_uiState.value.canShare) return
+        _uiState.update { it.copy(isSendingInChat = true) }
+        exportCard(swapToPublic = false, failed = ProfileCardEvent.CardSendFailed, after = { _uiState.update { it.copy(isSendingInChat = false) } }) { bytes ->
+            if (attempt("sending the card") { sender.send(recipients, bytes) } == null) {
+                _events.tryEmit(ProfileCardEvent.CardSendFailed)
+            } else {
+                _uiState.update { it.copy(isSendPickerOpen = false) }
+                _events.tryEmit(ProfileCardEvent.CardSent(recipients.size))
+            }
+        }
+    }
+
+    private fun exportCard(swapToPublic: Boolean, failed: ProfileCardEvent, after: () -> Unit = {}, deliver: suspend (ByteArray) -> Unit) {
         val host = _host.value
-        if (!_uiState.value.canShare || host == null) return null
+        if (!_uiState.value.canShare || host == null) {
+            after()
+            return
+        }
         _uiState.update { it.copy(isExporting = true) }
-        return viewModelScope.launch {
-            val publicPayload = if (_uiState.value.isCircleSelected) payloadFor(_uiState.value.savedDesign, CardAudience.Public) else null
+        viewModelScope.launch {
+            val publicPayload = if (swapToPublic) payloadFor(_uiState.value.savedDesign, CardAudience.Public) else null
             try {
                 val result = withTimeoutOrNull(EXPORT_TIMEOUT) {
-                    // Sharing always sends the public card, so a selected circle card is swapped out for the export only.
                     if (publicPayload != null) {
                         host.events.onSubscription { host.render(publicPayload) }.first { it is CardEvent.Ready }
                     }
@@ -1473,10 +1512,18 @@ class ProfileCardViewModel(
                         .first { it is CardEvent.Png || it is CardEvent.Error }
                 }
                 when (result) {
-                    is CardEvent.Png -> share(result, deliver)
+                    is CardEvent.Png -> {
+                        val bytes = withContext(Dispatchers.Default) { decodeCardPng(result.base64) }
+                        if (bytes == null) {
+                            Logger.w(tag = TAG) { "card export is not a PNG: ${result.base64.length} base64 chars, ${result.width}x${result.height}" }
+                            _events.tryEmit(failed)
+                        } else {
+                            deliver(bytes)
+                        }
+                    }
                     null -> {
                         Logger.w(tag = TAG) { "card export timed out after $EXPORT_TIMEOUT" }
-                        _events.tryEmit(ProfileCardEvent.ShareFailed)
+                        _events.tryEmit(failed)
                     }
                     // observeHost already reported it.
                     else -> Unit
@@ -1485,6 +1532,7 @@ class ProfileCardViewModel(
                 _uiState.update { it.copy(isExporting = false) }
                 if (publicPayload != null || renderDeferredByExport) lastRendered?.let(host::render)
                 renderDeferredByExport = false
+                after()
             }
         }
     }
@@ -1769,16 +1817,6 @@ class ProfileCardViewModel(
                     .also { if (it == null) failedImages += key }
             }
         }
-    }
-
-    private suspend fun share(png: CardEvent.Png, deliver: suspend (png: ByteArray, fileName: String) -> Unit) {
-        val bytes = withContext(Dispatchers.Default) { decodeCardPng(png.base64) }
-        if (bytes == null) {
-            Logger.w(tag = TAG) { "card export is not a PNG: ${png.base64.length} base64 chars, ${png.width}x${png.height}" }
-            _events.tryEmit(ProfileCardEvent.ShareFailed)
-            return
-        }
-        deliver(bytes, content?.odinId?.domainName?.let { "$it-card.png" } ?: "card.png")
     }
 
     private suspend fun <T> attempt(what: String, onFailure: (Exception) -> Unit = {}, block: suspend () -> T): T? = try {

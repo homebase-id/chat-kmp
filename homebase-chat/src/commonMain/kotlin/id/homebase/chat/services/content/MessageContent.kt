@@ -6,6 +6,7 @@ import id.homebase.chat.agentui.AgentUiTreeResult
 import id.homebase.chat.calling.CallEventDescriptor
 import id.homebase.chat.calling.CallOutcome
 import id.homebase.chat.contactcard.ContactCardDescriptor
+import id.homebase.chat.profilecard.ProfileCardDescriptor
 import id.homebase.chat.fileshare.FileShareDescriptor
 import id.homebase.chat.dice.DiceRollDescriptor
 import id.homebase.chat.event.EventDescriptor
@@ -172,6 +173,23 @@ sealed interface MessageContent {
         override val notificationLabel: String get() = UNPARSEABLE_CONTACT_LABEL
 
         // A card's photo is the subject's avatar, not a picture shared into the conversation.
+        override val payloadsAreConversationMedia: Boolean get() = false
+    }
+
+    /** The sender's profile card: its picture as a payload, and an action that opens their live card. */
+    data class ProfileCard(val descriptor: ProfileCardDescriptor?) : MessageContent {
+        override val actions: ActionPolicy = ActionPolicy(
+            allowEdit = false,
+            allowReply = true,
+            // A circle card may only reach that circle; a forward would carry it past the audience its sender chose.
+            allowForward = false,
+            allowShare = false,
+            allowInlineReactions = true,
+            allowReactionDetails = true,
+        )
+        override val displayLabel: String get() = ProfileCardDescriptor.LABEL
+
+        // The picture is the card itself, not media shared into the conversation.
         override val payloadsAreConversationMedia: Boolean get() = false
     }
 

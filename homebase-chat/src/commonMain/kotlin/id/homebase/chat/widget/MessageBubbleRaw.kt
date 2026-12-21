@@ -75,6 +75,7 @@ import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.chat.contactcard.ContactCardBubble
 import id.homebase.chat.contactcard.contactCardPhotoData
 import id.homebase.chat.contactcard.ContactCardDescriptor
+import id.homebase.chat.profilecard.ProfileCardBubble
 import id.homebase.chat.fileshare.FileShareBubble
 import id.homebase.chat.fileshare.FileShareDescriptor
 import id.homebase.chat.conversationlist.DecryptedFileKey
@@ -136,6 +137,9 @@ import kotlin.uuid.Uuid
  * layout) — it is never used as an array index or loop bound.
  */
 private const val CollapsedBodyMaxLines = 10
+
+// The card export's shape, for a picture whose preview carries no size.
+private const val PROFILE_CARD_ASPECT = 0.6f
 
 /**
  * Per-message "Read more" expanded flag, owned ABOVE the LazyColumn (in
@@ -323,6 +327,41 @@ fun MessageBubbleRaw(
                         deliveryStatus = message.messageAppData.deliveryStatus,
                         pendingSince = message.userDate,
                         modifier = Modifier.padding(start = 8.dp),
+                    )
+                },
+            )
+            return
+        }
+        is MessageContent.ProfileCard -> {
+            val picture = remember(message.fileId, message.payloads, message.keyHeader) {
+                contactCardPhotoData(
+                    payloads = message.payloads,
+                    driveId = chatTargetDrive.alias,
+                    fileId = message.fileId,
+                    keyHeader = message.keyHeader,
+                    previewThumbnail = message.previewThumbnail,
+                )
+            }
+            val infoText = formatMessageTimestamp(message.userDate)
+            ProfileCardBubble(
+                descriptor = content.descriptor,
+                picture = picture,
+                aspectRatio = picture?.previewThumbnail?.let { it.pixelWidth.toFloat() / it.pixelHeight }?.takeIf { it.isFinite() && it > 0f } ?: PROFILE_CARD_ASPECT,
+                // The card is its sender's: an outgoing message carries no originalAuthor.
+                authorOdinId = if (sentByYou) currentOdinId.ifBlank { null } else message.originalAuthor?.domainName,
+                canOpen = !displayOnly,
+                onLongClick = onLongClick,
+                modifier = modifier,
+                footer = {
+                    MessageTimestampFooter(
+                        visible = showMessageFooter,
+                        infoText = infoText,
+                        contentColor = LocalContentColor.current,
+                        showDeliveryStatus = sentByYou && !message.isDeleted,
+                        isPendingSend = isPendingSend,
+                        deliveryStatus = message.messageAppData.deliveryStatus,
+                        pendingSince = message.userDate,
+                        modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 4.dp),
                     )
                 },
             )

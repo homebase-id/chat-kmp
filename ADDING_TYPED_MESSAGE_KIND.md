@@ -511,7 +511,7 @@ Make `summaryLine()` (or whatever you named it) good and you're done.
 ## Payload-bearing typed kinds
 
 `sendNewTypedMessage(..., payloadBundle = bundle)` lets a typed kind carry media.
-Four kinds do:
+Five kinds do:
 
 - **Event cover photo** (`event/EventComposerSheet.kt`): an optional image under
   `chat_web0`, rendered above the card.
@@ -521,6 +521,10 @@ Four kinds do:
   under `chat_web0..9`; see `AGENT_UI.md`. It has no composer or attachment entry.
 - **Moment** (`dataType = 221`, `moments/`): a moment shared as one carries its photos and videos
   under `chat_web0..n`, as a media message does; see "Moment" below.
+- **ProfileCard** (`dataType = 222`, `profilecard/`): the sender's profile card, its picture
+  (the card export, the circle card for a circle share) under `chat_web0`; the descriptor holds
+  only `schemaVersion`. "Open card" opens `profileCardUrl(sender)`. Not forwardable: a circle card
+  must not leave the circle it was sent to.
 
 A kind whose content is usually small but can outgrow the header (AgentUi) can carry it either
 way: an optional field in the descriptor when the encrypted descriptor still fits

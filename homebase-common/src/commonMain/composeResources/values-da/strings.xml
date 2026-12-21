@@ -1955,7 +1955,14 @@
     <string name="profile_card_share_qr_description">QR-kode til %1$s</string>
     <string name="profile_card_share_other_apps">Andre apps…</string>
     <string name="profile_card_share_save_picture">Gem billede</string>
-    <string name="profile_card_share_circle_note">Kun personer i %1$s ser dette kort. Alle andre, der åbner dit link, ser dit offentlige kort, og billedet viser dit offentlige kort.</string>
+    <string name="profile_card_share_circle_note">Kun personer i %1$s ser dette kort. Alle andre, der åbner dit link, ser dit offentlige kort, og det gør et billede, du deler uden for appen, også.</string>
+    <string name="profile_card_share_in_chat">Chats</string>
+    <string name="profile_card_share_in_chat_subtitle">Send det i en chat</string>
+    <string name="profile_card_send_title">Send dit kort til</string>
+    <string name="profile_card_send_circle_note">Kun personer i %1$s kan få dette kort, så kun chats med dem vises.</string>
+    <string name="profile_card_send_no_chats">Ingen chats at sende kortet til.</string>
+    <string name="profile_card_sending">Sender…</string>
+    <string name="profile_card_send_failed">Kortet kunne ikke sendes. Prøv igen.</string>
     <string name="profile_card_design_poster">Plakat</string>
     <string name="profile_card_design_board">Tavle</string>
     <string name="profile_card_design_collage">Collage</string>
@@ -2742,6 +2749,9 @@
     <string name="chat_file_share_until">%1$s indtil %2$s</string>
     <string name="chat_file_share_group">Delt med gruppen %1$s</string>
     <string name="chat_file_share_unparseable">Kan ikke vise disse delte filer. Opdatér venligst appen.</string>
+    <string name="chat_profile_card_open">Åbn kort</string>
+    <string name="chat_profile_card_picture">Profilkort</string>
+    <string name="chat_profile_card_unparseable">Kan ikke vise dette kort. Opdatér venligst appen.</string>
     <string name="chat_contact_unparseable">Kan ikke vise denne kontakt. Opdatér venligst appen.</string>
     <string name="chat_contact_share">Kontakt</string>
     <string name="chat_contact_share_title">Send en kontakt</string>

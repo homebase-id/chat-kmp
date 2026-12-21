@@ -32,7 +32,7 @@ object ChatProtocol {
     /**
      * Rich-content message kinds that ride on the message header (no payload fetch
      * on scroll). The full JSON object lives in `appData.content`; receivers branch
-     * off `appData.dataType` to choose a renderer. ViewOnce is 216, CallEvent 217, FileShare 218, AgentUi 219 and AgentUiAction 220;
+     * off `appData.dataType` to choose a renderer. ViewOnce is 216, CallEvent 217, FileShare 218, AgentUi 219, AgentUiAction 220, Moment 221 and ProfileCard 222;
      * pick the next free integer when adding one.
      */
     const val ChatEventMessageDataType = 210
@@ -102,6 +102,9 @@ object ChatProtocol {
 
     /** A moment: photos shared as one, or a pointer to an earlier message's. See [id.homebase.chat.moments.MomentDescriptor]. */
     const val ChatMomentMessageDataType = 221
+
+    /** The sender's profile card: its picture under [PAYLOAD_KEY_MESSAGE_WEB]`0`. See [id.homebase.chat.profilecard.ProfileCardDescriptor]. */
+    const val ChatProfileCardMessageDataType = 222
 
     const val MessageFileType = 7878
 

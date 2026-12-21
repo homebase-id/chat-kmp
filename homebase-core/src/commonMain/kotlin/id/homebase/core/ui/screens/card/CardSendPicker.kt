@@ -1,0 +1,85 @@
+package id.homebase.core.ui.screens.card
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import id.homebase.chat.conversationlist.RecipientGroupModel
+import id.homebase.chat.conversationlist.RecipientModel
+import id.homebase.chat.conversationlist.matching
+import id.homebase.chat.widget.RecipientPicker
+import id.homebase.core.widget.AdaptiveSheet
+import id.homebase.resources.MR
+import id.homebase.resources.profile_card_send_circle_note
+import id.homebase.resources.profile_card_send_no_chats
+import id.homebase.resources.profile_card_send_title
+import id.homebase.resources.profile_card_sending
+import id.homebase.resources.send
+import id.homebase.resources.you
+import org.jetbrains.compose.resources.stringResource
+
+// Nothing is chosen up front: each recipient is picked on purpose.
+@Composable
+internal fun CardSendPicker(
+    recipients: List<RecipientGroupModel>?,
+    circleLabel: String?,
+    sending: Boolean,
+    onSend: (List<RecipientModel>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val youLabel = stringResource(MR.string.you)
+    val search = rememberTextFieldState()
+    val chosen = remember { mutableStateListOf<RecipientModel>() }
+    val shown = remember(search.text, recipients) { recipients?.matching(search.text.toString(), youLabel).orEmpty() }
+    AdaptiveSheet(onDismiss = onDismiss, dismissible = !sending, expandFully = true) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            circleLabel?.let {
+                Text(
+                    stringResource(MR.string.profile_card_send_circle_note, it),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
+                )
+            }
+            when {
+                recipients == null -> CircularProgressIndicator(Modifier.padding(24.dp))
+                recipients.isEmpty() -> Text(stringResource(MR.string.profile_card_send_no_chats), Modifier.padding(24.dp))
+            }
+            RecipientPicker(
+                title = stringResource(MR.string.profile_card_send_title),
+                search = search,
+                recipientGroups = shown,
+                selectedRecipients = chosen,
+                listModifier = Modifier.weight(1f, fill = false),
+                onRecipientSelected = { if (!sending && !chosen.remove(it)) chosen.add(it) },
+            )
+            Button(
+                onClick = { onSend(chosen.toList()) },
+                enabled = chosen.isNotEmpty() && !sending,
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+            ) {
+                if (sending) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(MR.string.profile_card_sending))
+                } else {
+                    Text(stringResource(MR.string.send))
+                }
+            }
+        }
+    }
+}

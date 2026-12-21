@@ -372,7 +372,7 @@ private fun ProfileCardEditor(
                     onNavigateToCropper(event.requestId, false)
                 }
                 is ProfileCardEvent.OwnPhotoFailed -> launch { snackbarHostState.showSnackbar(ownPhotoFailure(event)) }
-                is ProfileCardEvent.ShareImage, ProfileCardEvent.ShareFailed, ProfileCardEvent.CircleDeleteFailed -> Unit
+                is ProfileCardEvent.ShareImage, ProfileCardEvent.ShareFailed, ProfileCardEvent.CircleDeleteFailed, is ProfileCardEvent.CardSent, ProfileCardEvent.CardSendFailed -> Unit
             }
         }
     }

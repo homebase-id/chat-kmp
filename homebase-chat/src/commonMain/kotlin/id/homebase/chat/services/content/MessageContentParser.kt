@@ -10,6 +10,7 @@ import id.homebase.chat.agentui.AgentUiTree
 import id.homebase.chat.agentui.agentUiImageKeys
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.chat.contactcard.ContactCardDescriptor
+import id.homebase.chat.profilecard.ProfileCardDescriptor
 import id.homebase.chat.fileshare.FileShareDescriptor
 import id.homebase.chat.dice.DiceRollDescriptor
 import id.homebase.chat.event.EventDescriptor
@@ -62,6 +63,7 @@ object MessageContentParser {
             ChatProtocol.ChatPollMessageDataType -> parsePoll(content)
             ChatProtocol.ChatCallEventMessageDataType -> parseCallEvent(content)
             ChatProtocol.ChatContactCardMessageDataType -> parseContactCard(content)
+            ChatProtocol.ChatProfileCardMessageDataType -> parseProfileCard(content)
             ChatProtocol.ChatViewOnceMessageDataType -> parseViewOnce(content)
             ChatProtocol.ChatFileShareMessageDataType -> parseFileShare(content)
             ChatProtocol.ChatAgentUiMessageDataType -> parseAgentUi(content)
@@ -206,6 +208,19 @@ object MessageContentParser {
         MessageContent.ContactCard(null)
     }
 
+    private fun parseProfileCard(content: String): MessageContent.ProfileCard = try {
+        val descriptor = OdinSystemSerializer.deserialize<ProfileCardDescriptor>(content)
+        if (descriptor.isValid()) {
+            MessageContent.ProfileCard(descriptor)
+        } else {
+            Logger.w(tag = TAG) { "ProfileCard descriptor failed validation; schemaVersion=${descriptor.schemaVersion}" }
+            MessageContent.ProfileCard(null)
+        }
+    } catch (e: Exception) {
+        Logger.w(tag = TAG, throwable = e) { "ProfileCard parse failed; rendering chip" }
+        MessageContent.ProfileCard(null)
+    }
+
     private fun parseViewOnce(content: String): MessageContent.ViewOnce = try {
         val descriptor = OdinSystemSerializer.deserialize<ViewOnceDescriptor>(content)
         if (descriptor.isValid()) {
@@ -300,6 +315,10 @@ object MessageContentParser {
             OdinSystemSerializer.serialize(
                 requireNotNull(content.descriptor) { "ContactCard descriptor must be non-null on send" }
             )
+        is MessageContent.ProfileCard ->
+            OdinSystemSerializer.serialize(
+                requireNotNull(content.descriptor) { "ProfileCard descriptor must be non-null on send" }
+            )
         is MessageContent.ViewOnce ->
             OdinSystemSerializer.serialize(
                 requireNotNull(content.descriptor) { "ViewOnce descriptor must be non-null on send" }
@@ -334,6 +353,7 @@ object MessageContentParser {
         is MessageContent.Groodle -> ChatProtocol.ChatGroodleMessageDataType
         is MessageContent.Poll -> ChatProtocol.ChatPollMessageDataType
         is MessageContent.ContactCard -> ChatProtocol.ChatContactCardMessageDataType
+        is MessageContent.ProfileCard -> ChatProtocol.ChatProfileCardMessageDataType
         is MessageContent.CallEvent -> ChatProtocol.ChatCallEventMessageDataType
         is MessageContent.ViewOnce -> ChatProtocol.ChatViewOnceMessageDataType
         is MessageContent.FileShare -> ChatProtocol.ChatFileShareMessageDataType
@@ -363,6 +383,7 @@ object MessageContentParser {
         is MessageContent.Poll,
         is MessageContent.CallEvent,
         is MessageContent.ContactCard,
+        is MessageContent.ProfileCard,
         is MessageContent.ViewOnce,
         is MessageContent.FileShare,
         is MessageContent.AgentUi,

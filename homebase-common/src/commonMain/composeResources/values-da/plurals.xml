@@ -124,4 +124,8 @@
         <item quantity="one">%1$d bliver i mappen: %2$s</item>
         <item quantity="other">%1$d bliver i mappen: %2$s</item>
     </plurals>
+    <plurals name="profile_card_sent">
+        <item quantity="one">Kort sendt til %1$d chat</item>
+        <item quantity="other">Kort sendt til %1$d chats</item>
+    </plurals>
 </resources>
