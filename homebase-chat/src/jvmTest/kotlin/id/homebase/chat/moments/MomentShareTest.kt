@@ -319,7 +319,6 @@ class MomentShareTest {
         loaded: List<MessageUiModel>,
         shareId: Uuid = Uuid.random(),
         sendShare: ShareSender = { it() },
-        onSending: suspend (Uuid) -> Unit = {},
         onNothingToShare: () -> Unit = {},
         mark: suspend (MomentPointer, String?) -> MomentMarkResult,
     ) = shareOrMarkMoment(
@@ -336,7 +335,6 @@ class MomentShareTest {
         samePicture = { _, _ -> true },
         shareId = shareId,
         sendShare = sendShare,
-        onSending = onSending,
         onNothingToShare = onNothingToShare,
     )
 
@@ -392,18 +390,15 @@ class MomentShareTest {
         ChatMessageSenderServiceTestFixture().use { fixture ->
             val service = fixture.build(scope = this)
             val shareId = Uuid.random()
-            val sending = mutableListOf<Uuid>()
             var wrapped = 0
             val outcome = service.shareOrMark(
                 listOf(picked(byteArrayOf(9, 9, 9))),
                 emptyList(),
                 shareId = shareId,
                 sendShare = { send -> wrapped++; send() },
-                onSending = { sending += it },
             ) { _, _ -> MomentMarkResult.Sent }
             assertIs<MomentShareOutcome.Failed>(outcome)
             assertEquals(1, wrapped)
-            assertEquals(listOf(shareId), sending)
         }
     }
 
