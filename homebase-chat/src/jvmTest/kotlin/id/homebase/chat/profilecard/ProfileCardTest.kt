@@ -27,6 +27,16 @@ class ProfileCardTest {
     }
 
     @Test
+    fun aCircleCardNamesItsCircleAndACardSentBeforeThatIsThePublicCard() {
+        val circle = MessageContent.ProfileCard(ProfileCardDescriptor(circleId = "bb2683fa402aff866e771a6495765a15"))
+        assertEquals(circle, MessageContentParser.parse(ChatProtocol.ChatProfileCardMessageDataType, MessageContentParser.serialize(circle)))
+
+        val older = assertIs<MessageContent.ProfileCard>(MessageContentParser.parse(ChatProtocol.ChatProfileCardMessageDataType, """{"schemaVersion":1}"""))
+        assertNull(older.descriptor?.circleId)
+        assertEquals(1, older.descriptor?.schemaVersion)
+    }
+
+    @Test
     fun aCardItCannotReadStillRendersAsACardWithNoDescriptor() {
         for (json in listOf("""{"schemaVersion":0}""", "not json")) {
             val parsed = assertIs<MessageContent.ProfileCard>(MessageContentParser.parse(ChatProtocol.ChatProfileCardMessageDataType, json))

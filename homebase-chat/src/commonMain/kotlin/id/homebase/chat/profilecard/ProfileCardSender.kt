@@ -83,7 +83,7 @@ class ProfileCardSender(
                     sender.sendNewTypedMessage(
                         messageUniqueId = Uuid.random(),
                         conversationId = chat,
-                        content = MessageContent.ProfileCard(ProfileCardDescriptor()),
+                        content = MessageContent.ProfileCard(ProfileCardDescriptor(circleId = circleId)),
                         previousMessageUniqueId = null,
                         payloadBundle = MessageAttachmentBuilder.buildSingle(
                             attachment = AttachmentInput(filePath = path, contentType = contentTypeFromBytes(png)),
