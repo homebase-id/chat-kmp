@@ -1143,12 +1143,8 @@ class ProfileCardViewModel(
     /** Reloads so the new circle's card exists, then lands on it and saves it with only the photo and name showing. */
     fun onCircleCreated(id: String) {
         viewModelScope.launch {
-            // A read a public save landed during is dropped, which would leave the new circle unlisted.
-            do {
-                val saves = publicSaves
-                load(force = true)
-                loadJob?.join()
-            } while (saves != publicSaves)
+            load(force = true)
+            loadJob?.join()
             val listed = _uiState.value.cards.firstOrNull { it.audience.isSameAs(CardAudience.Circle(id, "")) }
                 ?: return@launch
             // Unsaved, it borrows the public card; a card created here starts from the plain default instead.
@@ -1260,7 +1256,7 @@ class ProfileCardViewModel(
                 // The edit was left while this ran, which kept its uploads for the save.
                 if (edit != editGeneration) dropEditPhotos(kept = null)
                 _uiState.update { it.copy(isSavingDesign = false) }
-                _events.tryEmit(if (refused) ProfileCardEvent.NeedsPermission else ProfileCardEvent.DesignSaveFailed)
+                _events.tryEmit(if (refused && permission != null) ProfileCardEvent.NeedsPermission else ProfileCardEvent.DesignSaveFailed)
                 return@launch
             }
             dropEditPhotos(kept = state.overrides.ownPhoto)
@@ -1513,7 +1509,7 @@ class ProfileCardViewModel(
                 val stored = async { attempt("saved card design") { source.savedDesign() } }
                 val circleList = async { attempt("card circles") { source.circles() } }
                 val attributes = attempt("profile attributes") { source.attributes() }
-                val circlesLoaded = circleList.await()?.also { circles = it } != null
+                val circlesLoaded = circleList.await()?.takeIf { savesAtRead == publicSaves }?.also { circles = it } != null
                 if (attributes == null) {
                     _uiState.update { it.copy(loadFailed = content == null) }
                 } else if (savesAtRead == publicSaves) {
