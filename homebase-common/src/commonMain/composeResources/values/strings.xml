@@ -1618,6 +1618,7 @@
     <string name="vault_image_delete">Delete Image</string>
 
     <string name="vault_section_empty_hint">Tap + to add your first %1$s</string>
+    <string name="vault_unsorted">Unsorted</string>
 
     <!-- Vault Gallery -->
     <string name="vault_gallery_page_counter">%1$d / %2$d</string>
@@ -3637,7 +3638,6 @@
     <string name="filesync_sign_in_again_body">Drive is now private, and this device needs one more sign-in to get its key. Nothing on this device is deleted.</string>
     <string name="settings_filesync_icon_desc">Show Drive in the navigation bar</string>
     <string name="vault_save_to">Save to Vault</string>
-    <string name="vault_saved">Saved to Vault</string>
     <string name="vault_save_failed">Couldn't save to Vault</string>
     <string name="email_locked_title">Email is locked</string>
     <string name="email_locked_unlock">Unlock</string>

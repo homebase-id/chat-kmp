@@ -1200,6 +1200,7 @@
     <string name="vault_image_delete">Slet billede</string>
 
     <string name="vault_section_empty_hint">Tryk på + for at tilføje den første under %1$s</string>
+    <string name="vault_unsorted">Usorteret</string>
 
     <!-- Vault Gallery -->
     <string name="vault_gallery_page_counter">%1$d / %2$d</string>
@@ -2172,7 +2173,6 @@
     <string name="chat_view_once_intro_row_protected">Det kan ikke deles, videresendes, kopieres eller gemmes</string>
     <string name="cd_view_once_intro">Vis én gang. Det forlader chatten, når det er lukket, og kan ikke deles, videresendes eller gemmes fra appen.</string>
     <string name="vault_save_to">Gem i Vault</string>
-    <string name="vault_saved">Gemt i Vault</string>
     <string name="vault_save_failed">Kunne ikke gemme i Vault</string>
     <string name="email_biometric_prompt_title">Lås E-mail op</string>
     <string name="email_biometric_prompt_subtitle">Godkend for at se dine mailadgangskoder og nøgler</string>

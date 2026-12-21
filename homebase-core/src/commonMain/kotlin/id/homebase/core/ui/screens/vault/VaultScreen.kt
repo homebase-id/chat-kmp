@@ -337,7 +337,7 @@ fun VaultScreen(
             },
             floatingActionButton = {
                 AnimatedVisibility(
-                    visible = uiState.sections.isNotEmpty() && showGridChrome,
+                    visible = (uiState.sections.isNotEmpty() || uiState.unsortedEntries.isNotEmpty()) && showGridChrome,
                     enter = fadeIn(motion.defaultEffectsSpec()),
                     exit = fadeOut(motion.defaultEffectsSpec()),
                 ) {
@@ -369,6 +369,7 @@ fun VaultScreen(
                             )
                             VaultContent(
                                 sections = uiState.sections,
+                                unsortedEntries = uiState.unsortedEntries,
                                 isLoading = uiState.isLoading,
                                 isSyncing = uiState.isSyncing,
                                 localAttachmentStore = localAttachmentStore,

@@ -13,6 +13,7 @@ data class VaultUiState(
     val isLoading: Boolean = true,
     val isSyncing: Boolean = false,
     val sections: List<VaultSection> = emptyList(),
+    val unsortedEntries: List<VaultEntry> = emptyList(),
     val fullScreenOverlay: VaultOverlay? = null,
     /**
      * Payload keys currently downloading/decrypting for a share or save. Drives the

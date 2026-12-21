@@ -174,7 +174,7 @@ class VaultViewModel(
      */
     private fun buildUiState(
         sections: List<VaultSection>,
-        entriesBySection: Map<Uuid, List<VaultEntry>>,
+        entriesBySection: Map<Uuid?, List<VaultEntry>>,
         isLoaded: Boolean,
         overlay: VaultOverlay?,
         pendingEditor: VaultPendingEditor?,
@@ -190,12 +190,14 @@ class VaultViewModel(
                 isLast = index == sections.size - 1,
             )
         }
+        val unsorted = unsortedEntries(sections, entriesBySection)
         val refreshedOverlay = (overlay as? VaultOverlay.Gallery)?.let { gallery ->
-            val freshFile = sectionModels.flatMap { it.entries }.find { it.uniqueId == gallery.file.uniqueId }
+            val freshFile = (unsorted + sectionModels.flatMap { it.entries }).find { it.uniqueId == gallery.file.uniqueId }
             if (freshFile != null) gallery.copy(file = freshFile) else gallery
         }
         return VaultUiState(
             sections = sectionModels,
+            unsortedEntries = unsorted,
             isLoading = !isLoaded,
             isSyncing = syncing,
             fullScreenOverlay = refreshedOverlay ?: overlay,

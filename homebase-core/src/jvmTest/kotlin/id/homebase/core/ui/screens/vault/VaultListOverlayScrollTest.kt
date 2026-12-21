@@ -44,6 +44,7 @@ class VaultListOverlayScrollTest {
                     } else {
                         VaultContent(
                             sections = sections,
+                            unsortedEntries = emptyList(),
                             isLoading = false,
                             isSyncing = false,
                             localAttachmentStore = store,

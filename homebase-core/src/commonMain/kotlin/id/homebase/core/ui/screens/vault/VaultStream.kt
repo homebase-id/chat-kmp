@@ -54,8 +54,9 @@ class VaultStream(
     private val _sections = MutableStateFlow<List<VaultSection>>(emptyList())
     val sections: StateFlow<List<VaultSection>> = _sections.asStateFlow()
 
-    private val _entriesBySection = MutableStateFlow<Map<Uuid, List<VaultEntry>>>(emptyMap())
-    val entriesBySection: StateFlow<Map<Uuid, List<VaultEntry>>> = _entriesBySection.asStateFlow()
+    // Keyed by the entry's groupId; null holds the entries saved with no section.
+    private val _entriesBySection = MutableStateFlow<Map<Uuid?, List<VaultEntry>>>(emptyMap())
+    val entriesBySection: StateFlow<Map<Uuid?, List<VaultEntry>>> = _entriesBySection.asStateFlow()
 
     private val _isLoaded = MutableStateFlow(false)
     val isLoaded: StateFlow<Boolean> = _isLoaded.asStateFlow()
@@ -128,7 +129,7 @@ class VaultStream(
 
             // Map file records to VaultEntry
             val allEntries = fileRecords.mapNotNull { it.toVaultEntry() }
-            val groupedEntries = allEntries.filter { it.groupId != null }.groupBy { it.groupId!! }
+            val groupedEntries = allEntries.groupBy { it.groupId }
 
             val sortedPairs = sectionPairs
                 .filter { (file, _) ->
@@ -271,7 +272,7 @@ class VaultStream(
 
     private fun upsertEntry(file: HomebaseFile) {
         val entry = file.toVaultEntry() ?: return
-        val sectionId = entry.groupId ?: return
+        val sectionId = entry.groupId
         if (entry.uniqueId in deletedEntryIds) return
         if (sectionId in deletedSectionIds) return
 
@@ -364,7 +365,7 @@ class VaultStream(
      * or metadata changes before the outbox round-trips.
      */
     fun updateOptimisticEntry(entry: VaultEntry) {
-        val sectionId = entry.groupId ?: return
+        val sectionId = entry.groupId
 
         _entriesBySection.update { current ->
             val list = current[sectionId]?.toMutableList() ?: return@update current
@@ -447,4 +448,10 @@ class VaultStream(
     }
 
     // endregion
+}
+
+/** Entries with no section, or one that no longer exists: Vault lists them under "Unsorted" so none is hidden. */
+internal fun unsortedEntries(sections: List<VaultSection>, entriesBySection: Map<out Uuid?, List<VaultEntry>>): List<VaultEntry> {
+    val sectionIds = sections.mapTo(HashSet()) { it.sectionId }
+    return entriesBySection.filterKeys { it !in sectionIds }.values.flatten()
 }

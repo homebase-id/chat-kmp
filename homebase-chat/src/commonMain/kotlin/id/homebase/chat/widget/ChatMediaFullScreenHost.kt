@@ -53,7 +53,6 @@ import id.homebase.resources.chat_image_copied
 import id.homebase.resources.error_unknown
 import id.homebase.resources.file_share_failed
 import id.homebase.resources.vault_save_failed
-import id.homebase.resources.vault_saved
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
@@ -201,7 +200,7 @@ private fun SharedMediaViewer(
     }
     val saveToVault: () -> Unit = {
         scope.launch {
-            val saved = try {
+            val handedOver = try {
                 val iv = item.payload.iv?.bytes
                 val contentType = item.payload.playableContentType
                 val path = if (iv != null && contentType != null) {
@@ -209,7 +208,7 @@ private fun SharedMediaViewer(
                         item.fileId, item.payload, KeyHeader(iv, item.keyHeader.aesKey), "vault_", ".$ext"
                     )
                 } else null
-                path != null && vaultFileSaver.save(
+                path != null && vaultFileSaver.openInVault(
                     path,
                     contentType!!,
                     saveFileName(item.payload.playableFileName(item.payload.filename()), contentType, item.date.toEpochMilliseconds()),
@@ -219,9 +218,7 @@ private fun SharedMediaViewer(
             } catch (_: Exception) {
                 false
             }
-            snackbarHostState.showSnackbar(
-                TranslationUtil.getString(if (saved) MR.string.vault_saved else MR.string.vault_save_failed)
-            )
+            if (!handedOver) snackbarHostState.showSnackbar(TranslationUtil.getString(MR.string.vault_save_failed))
         }
     }
     val goToMessage = onNavigateToMessage?.let { cb -> { cb(item.messageId) } }

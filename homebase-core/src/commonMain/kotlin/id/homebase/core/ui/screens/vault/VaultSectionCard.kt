@@ -71,6 +71,7 @@ fun VaultSectionCard(
     onDeleteSection: () -> Unit,
     onFilesDropped: (List<PlatformFile>) -> Unit,
     modifier: Modifier = Modifier,
+    editable: Boolean = true,
     // Hoisted by the caller so the row's horizontal scroll survives the
     // full-screen overlay open/close; defaults to a local state for previews.
     rowState: LazyListState = rememberLazyListState(),
@@ -85,7 +86,7 @@ fun VaultSectionCard(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
     ) {
-        FileDropZone(enabled = true, wording = VaultDropWording, onFilesDropped = onFilesDropped) {
+        FileDropZone(enabled = editable, wording = VaultDropWording, onFilesDropped = onFilesDropped) {
             Column(
                 modifier = Modifier
                     .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
@@ -95,6 +96,7 @@ fun VaultSectionCard(
                 // Header row: title + add button + 3-dot menu
                 SectionHeader(
                     title = section.title,
+                    editable = editable,
                     isFirst = section.isFirst,
                     isLast = section.isLast,
                     onAddEntry = onAddEntry,
@@ -144,6 +146,7 @@ private val VaultDropWording = FileDropWording(MR.string.vault_drop_title, MR.st
 @Composable
 private fun SectionHeader(
     title: String,
+    editable: Boolean,
     isFirst: Boolean,
     isLast: Boolean,
     onAddEntry: () -> Unit,
@@ -165,6 +168,7 @@ private fun SectionHeader(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
+        if (!editable) return@Row
 
         IconButton(onClick = onAddEntry) {
             Icon(

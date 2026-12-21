@@ -137,6 +137,11 @@ class ShareRouter(
             Logger.w(tag = TAG) { "Vault share: no pending files, or they are for a conversation" }
             return navigator.navigateToSharePicker()
         }
+        openVault(descriptor)
+    }
+
+    /** Opens Vault's add flow for a share already claimed, or staged in the app: Vault asks for the section. */
+    fun openVault(descriptor: SharedContentDescriptor) {
         val files = descriptor.fileNames.zip(descriptor.mimeTypes) { name, mime ->
             VaultSharedFile(platformFileFromPath(shareContentProcessor.resolveFilePath(name)), mime.startsWith("image/"))
         }
