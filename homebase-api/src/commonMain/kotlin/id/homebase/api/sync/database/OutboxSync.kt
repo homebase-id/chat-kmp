@@ -240,17 +240,18 @@ class OutboxSync(
             return false
         }
 
-        // ATOMIC and NonCancellable: a worker cancelled before it counted itself in must still reach the finally, and only once counted.
+        // Counted before it's launched, else Completed and clearCheckout's idle wait pass while it waits to start.
+        withContext(NonCancellable) {
+            counterMutex.withLock {
+                if (activeThreads.incrementAndGet() == 1) {
+                    backgroundAssertion = beginBackgroundAssertion()
+                    eventBus.emit(BackendEvent.OutboxEvent.Started)
+                }
+            }
+        }
+        // ATOMIC: a worker cancelled before it starts must still reach the finally that counts it out.
         scope.launch(start = CoroutineStart.ATOMIC) {
             try {
-                withContext(NonCancellable) {
-                    counterMutex.withLock {
-                        if (activeThreads.incrementAndGet() == 1) {
-                            backgroundAssertion = beginBackgroundAssertion()
-                            eventBus.emit(BackendEvent.OutboxEvent.Started)
-                        }
-                    }
-                }
                 outboxSend()
             } finally {
                 // After loop, check if this is the final thread
