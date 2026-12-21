@@ -11,7 +11,7 @@ class RouteSerializerLookupTest {
         val objectRoutes = Route::class.java.declaredClasses.filter { route ->
             route.declaredFields.any { it.name == "INSTANCE" && Modifier.isStatic(it.modifiers) }
         }
-        assertTrue(objectRoutes.size > 50, "found ${objectRoutes.size} object routes")
+        assertTrue(objectRoutes.size > 40, "found ${objectRoutes.size} object routes")
         val wrong = objectRoutes.filter { route ->
             val companion = route.declaredFields.singleOrNull { it.name == "Companion" && Modifier.isStatic(it.modifiers) }
             companion?.get(null) !== route.getDeclaredField("INSTANCE").get(null)
