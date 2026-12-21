@@ -116,7 +116,7 @@ class FilesyncPeerSendsTest {
         var resealed = 0
         var settled = 0
         val send = replaced()
-        sends.track(send, onKeyHeaderRefused = { resealed++ }, onSettled = { settled++ })
+        sends.track(send, resendOn = TransferStatus.RecipientIdentityReturnedInvalidKeyHeader, resend = { resealed++ }, onSettled = { settled++ })
 
         sends.heard(result(send, TransferStatus.RecipientIdentityReturnedInvalidKeyHeader))
 
@@ -142,7 +142,7 @@ class FilesyncPeerSendsTest {
         var sentAgain = 0
         var settled = 0
         val send = added()
-        sends.track(send, onSealedToOldKey = { sentAgain++ }, onSettled = { settled++ })
+        sends.track(send, resendOn = TransferStatus.RecipientIdentityReturnedSealedToUnknownKey, resend = { sentAgain++ }, onSettled = { settled++ })
 
         sends.heard(result(send, TransferStatus.RecipientIdentityReturnedSealedToUnknownKey))
 
