@@ -1243,6 +1243,7 @@ class ProfileCardViewModel(
             var refused = false
             val saved = attempt("saving the public card $design", onFailure = { refused = it.isRecoverablePermissionFailure() }) {
                 val card = source.savePublicCard(design, overrides, storedCards())
+                publicSaves++
                 // Null is a server without the card type, where the local design is the only copy.
                 if (card == null) {
                     source.saveDesign(design)
@@ -1272,8 +1273,6 @@ class ProfileCardViewModel(
                 )
             }
             state.savedOverrides.ownPhoto?.takeIf { it != state.overrides.ownPhoto }?.let { discardUnlessShared(it, CardAudience.Public) }
-            publicSaves++
-            loadJob?.takeIf { it.isActive }?.let { stale -> viewModelScope.launch { stale.join(); load() } }
             clearSteps()
             render()
             _events.tryEmit(ProfileCardEvent.DesignSaved)
@@ -1498,24 +1497,30 @@ class ProfileCardViewModel(
         }
         _uiState.update { it.copy(loadFailed = false) }
         loadJob = viewModelScope.launch {
-            // A public save landing during the read makes its answer stale; others join this read, so the save reads again after it.
-            val savesAtRead = publicSaves
             val odinId = source.odinId()
             loadPosts(odinId)
-            coroutineScope {
-                val defaults = async {
-                    siteDefaults ?: attempt("site defaults") { source.siteDefaults(odinId) }?.also { siteDefaults = it }
+            // A public card written during the read makes its answer stale; it reads again in this job, which others join.
+            do {
+                val savesAtRead = publicSaves
+                coroutineScope {
+                    val defaults = async {
+                        siteDefaults ?: attempt("site defaults") { source.siteDefaults(odinId) }?.also { siteDefaults = it }
+                    }
+                    val stored = async { attempt("saved card design") { source.savedDesign() } }
+                    val circleList = async { attempt("card circles") { source.circles() } }
+                    val attributes = attempt("profile attributes") { source.attributes() }
+                    val loadedCircles = circleList.await()
+                    val storedDesign = stored.await()
+                    val loadedDefaults = defaults.await() ?: CardSiteDefaults()
+                    if (savesAtRead != publicSaves) return@coroutineScope
+                    val circlesLoaded = loadedCircles?.also { circles = it } != null
+                    if (attributes == null) {
+                        _uiState.update { it.copy(loadFailed = content == null) }
+                    } else {
+                        onLoaded(odinId, attributes, loadedDefaults, storedDesign, circlesLoaded)
+                    }
                 }
-                val stored = async { attempt("saved card design") { source.savedDesign() } }
-                val circleList = async { attempt("card circles") { source.circles() } }
-                val attributes = attempt("profile attributes") { source.attributes() }
-                val circlesLoaded = circleList.await()?.takeIf { savesAtRead == publicSaves }?.also { circles = it } != null
-                if (attributes == null) {
-                    _uiState.update { it.copy(loadFailed = content == null) }
-                } else if (savesAtRead == publicSaves) {
-                    onLoaded(odinId, attributes, defaults.await() ?: CardSiteDefaults(), stored.await(), circlesLoaded)
-                }
-            }
+            } while (savesAtRead != publicSaves)
         }
     }
 
