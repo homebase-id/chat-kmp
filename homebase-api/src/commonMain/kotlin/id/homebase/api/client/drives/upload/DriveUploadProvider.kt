@@ -625,10 +625,10 @@ class DriveUploadProvider(
     }
 
 
-    suspend fun sendFile(driveId: Uuid, fileId: Uuid, request: SendFileRequest): SendFileResult {
+    suspend fun sendFile(driveId: Uuid, fileId: Uuid, request: SendFileRequest, fileSystemType: FileSystemType? = null): SendFileResult {
         val creds = requireCreds()
         val response = encryptedPostJson(
-            url = apiUrl(creds.domain, "/drives/$driveId/files/$fileId/send"),
+            url = apiUrl(creds.domain, "/drives/$driveId/files/$fileId/send" + fileSystemType.xfstQuery),
             token = creds.accessToken,
             jsonBody = OdinSystemSerializer.serialize(request),
             secret = creds.secret,

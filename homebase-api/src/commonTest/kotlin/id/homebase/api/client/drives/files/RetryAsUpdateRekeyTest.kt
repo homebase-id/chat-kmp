@@ -4,6 +4,10 @@ import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.upload.UploadAppFileMetaData
 import id.homebase.api.client.drives.upload.UploadFileMetadata
 import id.homebase.api.client.drives.upload.UploadFileRequest
+import id.homebase.api.client.drives.upload.TransitOptions
+import id.homebase.api.common.OdinId
+import id.homebase.api.crypto.EncryptedKeyHeader
+import id.homebase.api.crypto.EncryptionType
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.test.Test
@@ -198,4 +202,20 @@ class RetryAsUpdateRekeyTest {
             "no transitOptions on the original → no recipients on the update",
         )
     }
+
+    @Test
+    fun aSameKeyUpdateKeepsTheRecipientsSealedKeyHeaders() = runTest {
+        val clientKey = KeyHeader.newRandom16()
+        val sam = OdinId("sam.dotyou.cloud")
+        val sealed = EncryptedKeyHeader(type = EncryptionType.Sealed, iv = clientKey.iv, encryptedAesKey = ByteArray(8))
+        val original = encryptedHeaderOnlyRequest(clientKey)
+            .copy(transitOptions = TransitOptions(recipients = listOf(sam), recipientKeyHeaders = mapOf(sam to sealed)))
+
+        val update = sameKeyUpdateForExistingServerFile(original, uniqueId, serverVersionTag)
+
+        assertEquals(listOf(sam), update.instructions.recipients)
+        assertEquals(mapOf(sam to sealed), update.instructions.recipientKeyHeaders)
+        assertEquals(serverVersionTag, update.metadata.versionTag)
+    }
+
 }
