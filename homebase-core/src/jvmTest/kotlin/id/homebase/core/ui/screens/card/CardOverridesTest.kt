@@ -107,6 +107,17 @@ class CardOverridesTest {
     }
 
     @Test
+    fun aThemeAndAnUnknownDesignKeepTheStoredExtrasButANewCircleStartsWithoutThem() {
+        val stored = CardOverrides.fromJson(cardJson.parseToJsonElement("""{"featuredLink":1,"fields":{"items":[1]}}""").jsonObject)
+        assertEquals(stored.extra, stored.prunedFor("hologram").extra)
+        assertEquals(stored.fields, stored.prunedFor("hologram").fields)
+        val theme = CARD_THEMES.first()
+        assertEquals(stored.extra, stored.withTheme(theme, theme.design).extra)
+        assertEquals(stored.fields!!.extra, stored.withTheme(theme, theme.design).fields!!.extra)
+        assertTrue(stored.fields.startingBlank(emptyList())?.extra.orEmpty().isEmpty())
+    }
+
+    @Test
     fun oneUndecodableValueDropsOnlyItselfAndASaveKeepsTheSiblings() = runTest {
         val stored = cardJson.parseToJsonElement(
             """{"palette":"x","socials":"bar","portraits":[{"shape":"circle","tilt":2.5,"tape":"true","mono":"false"},"junk"],""" +

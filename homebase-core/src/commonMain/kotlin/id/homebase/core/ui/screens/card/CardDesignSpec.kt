@@ -280,7 +280,7 @@ object CardDesignSpecs {
         ground?.let { g -> specs.values.firstNotNullOfOrNull { spec -> spec.schemes.firstOrNull { it.ground.equals(g, ignoreCase = true) } } }
 }
 
-/** Keeps only what [design] exposes; an unknown design keeps nothing but [CardOverrides.fields], which are not part of a design. */
+/** Keeps only what [design] exposes; an unknown design keeps nothing but [CardOverrides.fields], [CardOverrides.ownPhoto] and [CardOverrides.extra], which are not part of a design. */
 /** [prunedFor] after an edit of [before]: a ready-made gradient is swapped for a readable one only if the ink or accent changed. */
 internal fun CardOverrides.prunedAfter(before: CardOverrides, design: String): CardOverrides {
     val ink = pickedColours(design).ink.equals(before.pickedColours(design).ink, ignoreCase = true)

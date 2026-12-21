@@ -30,7 +30,7 @@ data class CardOverrides(
     val buttons: CardButtons? = null,
     val header: CardHeader? = null,
     val ownPhoto: CardOwnPhoto? = null,
-    /** Stored keys this app doesn't know, written back unchanged so a save never drops what a newer client added. */
+    /** Stored top-level keys this app doesn't know, written back unchanged; unknown keys inside a known object (palette, buttons...) are not kept. */
     @Transient val extra: JsonObject = JsonObject(emptyMap()),
 ) {
     fun isEmpty(): Boolean = this == EMPTY
