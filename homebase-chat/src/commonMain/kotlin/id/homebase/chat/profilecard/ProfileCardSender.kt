@@ -41,16 +41,16 @@ class ProfileCardSender(
     private val scope: CoroutineScope,
 ) {
     /** Who the card may go to: anyone for the public card ([circleId] null), else only that circle; null while read. */
-    fun recipients(circleId: String?, self: String): Flow<List<RecipientGroupModel>?> = flow {
-        // Circles never loaded get one read; if it fails too, the picker ends at "no chats" rather than spinning.
+    fun recipients(circleId: String?, self: String): Flow<CardRecipients?> = flow {
+        // Circles never loaded get one read; if it fails too, the picker says so rather than spinning.
         if (circleId != null && !connectionService.circles.value.isLoaded) connectionService.refresh()
         emitAll(
             combine(chatRecipients.groups(RecipientOrder.RecentChats), connectionService.circles) { groups, circles ->
                 when {
                     groups == null -> null
-                    circleId == null -> groups
-                    !circles.isLoaded -> emptyList()
-                    else -> groups.withinCircle(circles.membersOf(circleId), self)
+                    circleId == null -> CardRecipients.Listed(groups)
+                    !circles.isLoaded -> CardRecipients.CircleUnavailable
+                    else -> CardRecipients.Listed(groups.withinCircle(circles.membersOf(circleId), self))
                 }
             },
         )
@@ -117,6 +117,13 @@ class ProfileCardSender(
 }
 
 data class CardSendOutcome(val sent: Int, val failed: Int)
+
+sealed interface CardRecipients {
+    data class Listed(val groups: List<RecipientGroupModel>) : CardRecipients
+
+    /** A circle card's members couldn't be read (offline, nothing cached), so no chat can be checked against them. */
+    data object CircleUnavailable : CardRecipients
+}
 
 fun List<RecipientGroupModel>.withinCircle(members: Set<String>, self: String): List<RecipientGroupModel> {
     val me = self.lowercase()

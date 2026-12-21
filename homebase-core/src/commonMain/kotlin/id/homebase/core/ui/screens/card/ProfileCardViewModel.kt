@@ -7,7 +7,7 @@ import id.homebase.api.client.FailureKind
 import id.homebase.api.client.isRecoverablePermissionFailure
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
-import id.homebase.chat.conversationlist.RecipientGroupModel
+import id.homebase.chat.profilecard.CardRecipients
 import id.homebase.chat.conversationlist.RecipientModel
 import id.homebase.chat.profilecard.ProfileCardSender
 import id.homebase.api.client.serverReason
@@ -1462,9 +1462,10 @@ class ProfileCardViewModel(
 
     private fun cardFileName() = content?.odinId?.domainName?.let { "$it-card.png" } ?: "card.png"
 
-    fun cardRecipients(circleId: String?): Flow<List<RecipientGroupModel>?> {
-        val self = content?.odinId?.domainName ?: return flowOf(emptyList())
-        return cardSender?.recipients(circleId, self) ?: flowOf(emptyList())
+    fun cardRecipients(circleId: String?): Flow<CardRecipients?> {
+        val none = flowOf(CardRecipients.Listed(emptyList()))
+        val self = content?.odinId?.domainName ?: return none
+        return cardSender?.recipients(circleId, self) ?: none
     }
 
     fun onSendInChatClicked() {

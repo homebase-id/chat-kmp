@@ -1961,6 +1961,7 @@
     <string name="profile_card_send_title">Send dit kort til</string>
     <string name="profile_card_send_circle_note">Kun personer i %1$s kan få dette kort, så kun chats med dem vises.</string>
     <string name="profile_card_send_no_chats">Ingen chats at sende kortet til.</string>
+    <string name="profile_card_send_circle_unavailable">Kunne ikke hente din cirkel. Prøv igen, når du er online.</string>
     <string name="profile_card_sending">Sender…</string>
     <string name="profile_card_send_failed">Kortet kunne ikke sendes. Prøv igen.</string>
     <string name="profile_card_design_poster">Plakat</string>

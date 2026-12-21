@@ -2639,6 +2639,7 @@
     <string name="profile_card_send_title">Send your card to</string>
     <string name="profile_card_send_circle_note">Only people in %1$s can get this card, so only chats with them are listed.</string>
     <string name="profile_card_send_no_chats">No chats to send this card to.</string>
+    <string name="profile_card_send_circle_unavailable">Couldn't load your circle. Try again when you're online.</string>
     <string name="profile_card_sending">Sending…</string>
     <string name="profile_card_send_failed">Couldn't send your card. Try again.</string>
     <string name="profile_card_design_poster">Poster</string>

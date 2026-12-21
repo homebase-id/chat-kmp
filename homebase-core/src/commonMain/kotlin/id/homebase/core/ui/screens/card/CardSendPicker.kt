@@ -18,13 +18,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import id.homebase.chat.conversationlist.RecipientGroupModel
 import id.homebase.chat.conversationlist.RecipientModel
+import id.homebase.chat.profilecard.CardRecipients
 import id.homebase.chat.conversationlist.matching
 import id.homebase.chat.widget.RecipientPicker
 import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.resources.MR
 import id.homebase.resources.profile_card_send_circle_note
+import id.homebase.resources.profile_card_send_circle_unavailable
 import id.homebase.resources.profile_card_send_no_chats
 import id.homebase.resources.profile_card_send_title
 import id.homebase.resources.profile_card_sending
@@ -35,20 +36,21 @@ import org.jetbrains.compose.resources.stringResource
 // Nothing is chosen up front: each recipient is picked on purpose.
 @Composable
 internal fun CardSendPicker(
-    recipients: List<RecipientGroupModel>?,
+    recipients: CardRecipients?,
     circleLabel: String?,
     sending: Boolean,
     canSend: Boolean,
     onSend: (List<RecipientModel>) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val groups = (recipients as? CardRecipients.Listed)?.groups
     val youLabel = stringResource(MR.string.you)
     val search = rememberTextFieldState()
     // By key: the live list rebuilds a chat's model whenever it changes, which would drop a tick held by value.
     val chosenKeys = remember { mutableStateListOf<String>() }
-    val shown = remember(search.text, recipients) { recipients?.matching(search.text.toString(), youLabel).orEmpty() }
-    val chosen = remember(recipients, chosenKeys.toList()) {
-        recipients.orEmpty().flatMap { it.recipients }.filter { it.key in chosenKeys }.distinctBy { it.key }
+    val shown = remember(search.text, groups) { groups?.matching(search.text.toString(), youLabel).orEmpty() }
+    val chosen = remember(groups, chosenKeys.toList()) {
+        groups.orEmpty().flatMap { it.recipients }.filter { it.key in chosenKeys }.distinctBy { it.key }
     }
     AdaptiveSheet(onDismiss = onDismiss, dismissible = !sending, expandFully = true) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -62,7 +64,8 @@ internal fun CardSendPicker(
             }
             when {
                 recipients == null -> CircularProgressIndicator(Modifier.padding(24.dp))
-                recipients.isEmpty() -> Text(stringResource(MR.string.profile_card_send_no_chats), Modifier.padding(24.dp))
+                recipients is CardRecipients.CircleUnavailable -> Text(stringResource(MR.string.profile_card_send_circle_unavailable), Modifier.padding(24.dp))
+                groups.isNullOrEmpty() -> Text(stringResource(MR.string.profile_card_send_no_chats), Modifier.padding(24.dp))
             }
             RecipientPicker(
                 title = stringResource(MR.string.profile_card_send_title),
