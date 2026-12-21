@@ -93,7 +93,6 @@ fun buildCardPayload(
     )
 }
 
-// Only the image or icon the style draws is sent; [thumbSrcs] is keyed by the thumbnail's file id.
 private fun cardLinks(links: List<ProfileAttribute>, featured: String?, thumbSrcs: Map<String, String>): List<CardLink> =
     links
         .mapNotNull { link ->

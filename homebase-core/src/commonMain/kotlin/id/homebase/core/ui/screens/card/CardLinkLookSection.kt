@@ -77,7 +77,7 @@ internal fun LinkLookSection(
     onIcon: (String) -> Unit,
     onThumb: (LinkThumbEdit) -> Unit,
 ) {
-    val shown = style?.takeIf { it in CardLinkLook.STYLES } ?: CardLinkLook.AUTO
+    val shown = CardLinkLook.styleOf(style)
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(

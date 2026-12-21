@@ -105,7 +105,6 @@ data class CardData(
 @Serializable
 data class CardImage(val src: String)
 
-/** [style], [icon] and [thumb] as on the link attribute (see [CardLinkLook]); [featured] marks the card's featured link. */
 @Serializable
 data class CardLink(
     val id: String,

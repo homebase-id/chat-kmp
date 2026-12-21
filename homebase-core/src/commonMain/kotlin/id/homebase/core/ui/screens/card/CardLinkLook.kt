@@ -33,10 +33,7 @@ import androidx.compose.material.icons.outlined.Work
 import androidx.compose.ui.graphics.vector.ImageVector
 import id.homebase.api.client.profile.ProfileAttribute
 import id.homebase.api.client.profile.ProfileAttributeTypes
-import id.homebase.api.util.strictString
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import id.homebase.resources.MR
 import org.jetbrains.compose.resources.StringResource
 import id.homebase.resources.profile_card_link_icon_globe
@@ -69,7 +66,7 @@ import id.homebase.resources.profile_card_link_icon_game
 import id.homebase.resources.profile_card_link_icon_coffee
 import id.homebase.resources.profile_card_link_icon_bookmark
 
-/** How a link is drawn on a card, from the link attribute's `link_style`, `link_icon` and `link_thumb`; mirrors odin-js `cards/parts/linkMark.ts`. */
+// Mirrors odin-js cards/parts/linkMark.ts.
 object CardLinkLook {
     const val AUTO = "auto"
     const val THUMB = "thumb"
@@ -79,7 +76,6 @@ object CardLinkLook {
 
     class LinkIcon(val name: String, val vector: ImageVector, val label: StringResource)
 
-    /** The web's LINK_ICONS, in its order; the app draws each with the closest Material icon. */
     val ICONS: List<LinkIcon> = listOf(
         LinkIcon("globe", Icons.Outlined.Public, MR.string.profile_card_link_icon_globe),
         LinkIcon("link", Icons.Outlined.Link, MR.string.profile_card_link_icon_link),
@@ -114,22 +110,16 @@ object CardLinkLook {
 
     private val iconNames = ICONS.map { it.name }.toSet()
 
-    fun styleOf(link: ProfileAttribute): String = link.string(ProfileAttributeTypes.KEY_LINK_STYLE)?.takeIf { it in STYLES } ?: AUTO
+    fun styleOf(link: ProfileAttribute): String = styleOf(link.string(ProfileAttributeTypes.KEY_LINK_STYLE))
+
+    fun styleOf(raw: String?): String = raw?.takeIf { it in STYLES } ?: AUTO
 
     fun iconOf(link: ProfileAttribute): String? = link.string(ProfileAttributeTypes.KEY_LINK_ICON)?.takeIf { it in iconNames }
 
-    fun thumbOf(data: JsonObject): CardOwnPhoto? = (data[ProfileAttributeTypes.KEY_LINK_THUMB] as? JsonObject)?.let { o ->
-        o.strictString("fileId")?.let { id -> o.strictString("key")?.let { CardOwnPhoto(id, it) } }
-    }
+    fun thumbOf(data: JsonObject): CardOwnPhoto? = (data[ProfileAttributeTypes.KEY_LINK_THUMB] as? JsonObject)?.let(CardOwnPhoto::of)
 
-    /** [data] pointing at [thumb], or at no thumbnail when null; every other key stays. */
     fun withThumb(data: JsonObject, thumb: CardOwnPhoto?): JsonObject {
         val rest = data - ProfileAttributeTypes.KEY_LINK_THUMB
-        return if (thumb == null) JsonObject(rest) else JsonObject(rest + (ProfileAttributeTypes.KEY_LINK_THUMB to thumbJson(thumb)))
-    }
-
-    private fun thumbJson(thumb: CardOwnPhoto) = buildJsonObject {
-        put("fileId", thumb.fileId)
-        put("key", thumb.key)
+        return if (thumb == null) JsonObject(rest) else JsonObject(rest + (ProfileAttributeTypes.KEY_LINK_THUMB to cardJson.encodeToJsonElement(CardOwnPhoto.serializer(), thumb)))
     }
 }

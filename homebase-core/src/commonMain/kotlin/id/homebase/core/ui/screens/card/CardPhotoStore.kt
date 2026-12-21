@@ -28,7 +28,6 @@ import kotlinx.coroutines.coroutineScope
 /** A card's own photo and a link's thumbnail (UPLOADS.md section 5): one file on the profile drive per upload, with its card's or link's access rules. */
 interface CardPhotoStore {
     suspend fun upload(bytes: ByteArray, audience: CardAudience): CardOwnPhoto
-    /** [acl] is the link attribute's. */
     suspend fun uploadLinkThumb(bytes: ByteArray, acl: AccessControlList): CardOwnPhoto
     suspend fun image(photo: CardOwnPhoto): HomebaseImageData?
     suspend fun bytes(photo: CardOwnPhoto): ByteArray?
@@ -40,7 +39,7 @@ internal const val CARD_PHOTO_KEY = "crd_pht0"
 internal const val LINK_THUMB_FILE_TYPE = 7712
 internal const val LINK_THUMB_KEY = "lnk_thm0"
 
-internal data class CardPhotoAccess(val acl: AccessControlList, val encrypted: Boolean)
+internal class CardPhotoAccess(val acl: AccessControlList, val encrypted: Boolean)
 
 internal fun cardPhotoAccess(audience: CardAudience): CardPhotoAccess =
     CardPhotoAccess(audience.newItemAudience().toAcl(), encrypted = audience is CardAudience.Circle)
@@ -48,7 +47,6 @@ internal fun cardPhotoAccess(audience: CardAudience): CardPhotoAccess =
 internal fun linkThumbAccess(acl: AccessControlList): CardPhotoAccess =
     CardPhotoAccess(acl, encrypted = acl.requiredSecurityGroup != ProfileVisibility.ANONYMOUS.wireValue)
 
-/** Whether a thumbnail stored under [from] must be uploaded again for a link now under [to]. */
 internal fun linkThumbAccessChanged(from: AccessControlList, to: AccessControlList): Boolean {
     fun AccessControlList.key() = requiredSecurityGroup?.lowercase() to circleIdList.orEmpty().map { it.lowercase().replace("-", "") }.toSet()
     return from.key() != to.key()

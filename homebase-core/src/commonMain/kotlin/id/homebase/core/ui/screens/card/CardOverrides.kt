@@ -110,7 +110,7 @@ data class CardOverrides(
                     )
                 }?.orNull(),
                 header = json.field("header") { o -> CardHeader.of(o.strictString("layout"), o.strictString("source")) },
-                ownPhoto = json.field("ownPhoto") { o -> o.strictString("fileId")?.let { id -> o.strictString("key")?.let { CardOwnPhoto(id, it) } } },
+                ownPhoto = json.field("ownPhoto", CardOwnPhoto::of),
             )
 
         // The web's colour(): anything but #RRGGBB is dropped, and the app's hexToArgb would throw on it.
@@ -206,9 +206,12 @@ object CardHeaders {
     val SOURCES = listOf(NONE, PHOTO, COVER, OWN)
 }
 
-/** An image file on the profile drive: a card's own photo, with the card's access rules, or a link's thumbnail, with the link's; see [CardPhotoStore]. */
 @Serializable
-data class CardOwnPhoto(val fileId: String, val key: String)
+data class CardOwnPhoto(val fileId: String, val key: String) {
+    companion object {
+        fun of(o: JsonObject): CardOwnPhoto? = o.strictString("fileId")?.let { id -> o.strictString("key")?.let { CardOwnPhoto(id, it) } }
+    }
+}
 
 @Serializable
 data class CardFields(
