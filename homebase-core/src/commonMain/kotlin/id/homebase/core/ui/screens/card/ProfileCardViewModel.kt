@@ -60,6 +60,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -100,6 +101,7 @@ private val STEP_JOIN_WINDOW = 1.seconds
 private const val MAX_UNDO_STEPS = 100
 private val COVER_SHOWN_TIMEOUT = 0.5.seconds
 private val INTRO_READY_TIMEOUT = 5.seconds
+private val THUMB_DELETE_RETRIES = listOf(1.seconds, 5.seconds, 30.seconds)
 
 class CardCover(val design: String, val image: ImageBitmap)
 
@@ -1259,7 +1261,17 @@ class ProfileCardViewModel(
 
     private fun discardLinkThumb(thumb: CardOwnPhoto) {
         val photos = photos ?: return
-        ownPhotoCleanup.launch { attempt("deleting the link thumbnail ${thumb.fileId}") { photos.delete(thumb) } }
+        ownPhotoCleanup.launch {
+            // A public thumbnail that outlives its link stays readable by anyone, so a failed delete is retried.
+            val retries = THUMB_DELETE_RETRIES.iterator()
+            while (attempt("deleting the link thumbnail ${thumb.fileId}") { photos.delete(thumb) } == null) {
+                if (!retries.hasNext()) {
+                    Logger.e(tag = TAG) { "link thumbnail ${thumb.fileId} could not be deleted and stays on the drive" }
+                    return@launch
+                }
+                delay(retries.next())
+            }
+        }
     }
 
     // A restore that fails keeps the attribute as the server has it, so the list never shows an access that was not written.

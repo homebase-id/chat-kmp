@@ -90,7 +90,7 @@ internal fun CardFields?.withOrder(ids: List<String>, known: Set<String>): CardF
 // A new circle's card starts with only the photo and name on the front; the rest starts on the back.
 internal fun CardFields?.startingBlank(items: List<CardContentItem>): CardFields? {
     val off = items.filter { it.onCard && it.type != ProfileAttributeTypes.NAME }.map { it.id.toString() }
-    return (this ?: CardFields()).copy(hidden = (hiddenIds() + off).toList().takeIf { it.isNotEmpty() }, extra = JsonObject(emptyMap())).orNull()
+    return (this ?: CardFields()).copy(hidden = (hiddenIds() + off).toList().takeIf { it.isNotEmpty() }, extra = JsonObject(emptyMap()), featured = null).orNull()
 }
 
 internal fun CardFields?.withFeatured(id: String, featured: Boolean): CardFields? {
