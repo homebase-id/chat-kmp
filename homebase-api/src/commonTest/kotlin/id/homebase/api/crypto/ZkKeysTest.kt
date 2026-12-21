@@ -12,6 +12,14 @@ import kotlin.test.assertFailsWith
 /** The vectors odin-core (ClientLockedKeyHeaderVectorTests) and odin-js (ZeroKnowledgeKeys.test.ts) check. */
 class ZkKeysTest {
 
+    @Test
+    fun aPointOffTheCurveIsRefusedAsZkSealExceptionOnEveryPlatform() = runTest {
+        val offCurve = byteArrayOf(0x04) + ByteArray(96) { 1 }
+        assertFailsWith<ZkSealException> { ZkSeal.seal(byteArrayOf(0), offCurve) }
+        assertFailsWith<ZkSealException> { ZkSeal.seal(byteArrayOf(0), ByteArray(3)) }
+    }
+
+
     private fun b64(s: String) = Base64.decode(s)
 
     private fun point(jwk: String): ByteArray {

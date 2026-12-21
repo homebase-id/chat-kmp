@@ -8,6 +8,9 @@ import kotlin.coroutines.cancellation.CancellationException
 /** A locked or sealed value that doesn't open with the key given, or isn't one. Thrown alike on every platform. */
 class ZkOpenException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
+/** A recipient point that can't be sealed to: not on P-384, or not a point. Thrown alike on every platform. */
+class ZkSealException(cause: Throwable) : Exception("Can't seal to this point", cause)
+
 // WebCrypto rejects a bad tag or key as a kotlin.Throwable, not an Exception, so callers catching Exception miss it.
 internal inline fun <T> opening(open: () -> T): T =
     try {
@@ -64,9 +67,15 @@ object ZkSeal {
 
     /** `version ‖ key id ‖ throwaway point`, and the AES key it agrees with [recipientPoint]. */
     internal suspend fun agree(version: Byte, recipientPoint: ByteArray): Pair<ByteArray, ByteArray> {
-        val recipient = ecdh.publicKeyDecoder(EC.Curve.P384).decodeFromByteArray(EC.PublicKey.Format.RAW.Uncompressed, recipientPoint)
         val throwaway = ecdh.keyPairGenerator(EC.Curve.P384).generateKey()
-        val secret = throwaway.privateKey.sharedSecretGenerator().generateSharedSecretToByteArray(recipient)
+        val secret = try {
+            val recipient = ecdh.publicKeyDecoder(EC.Curve.P384).decodeFromByteArray(EC.PublicKey.Format.RAW.Uncompressed, recipientPoint)
+            throwaway.privateKey.sharedSecretGenerator().generateSharedSecretToByteArray(recipient)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            throw ZkSealException(e)
+        }
         val head = byteArrayOf(version) + ByteArrayUtil.uInt32ToBytes(keyId(recipientPoint)) +
             throwaway.publicKey.encodeToByteArray(EC.PublicKey.Format.RAW.Uncompressed)
         return head to key(secret)
