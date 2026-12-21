@@ -30,7 +30,7 @@ sealed class Route {
 
     @Serializable
     @SerialName("profile-card")
-    data object ProfileCard : Route() { @JvmField internal val Companion = this }
+    data class ProfileCard(val openPublicCard: Boolean = false) : Route()
 
     @Serializable
     @SerialName("profile-card-editor")

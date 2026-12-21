@@ -1234,7 +1234,8 @@ fun AppNavHost(
                     val openProfileCard: (String) -> Unit = remember(navController, ownOdinId, profileCardEnabled) {
                         { odinId ->
                             // Your own card is read from your own drive, which the owner's card screen does.
-                            navController.navigate(if (odinId == ownOdinId && profileCardEnabled) Route.ProfileCard else Route.ProfileCardViewer(odinId))
+                            // A sent card doesn't say which circle it was for, so yours opens on the public one.
+                            navController.navigate(if (odinId == ownOdinId && profileCardEnabled) Route.ProfileCard(openPublicCard = true) else Route.ProfileCardViewer(odinId))
                         }
                     }
                     SharedTransitionHost(navController, modifier = Modifier.weight(1f), gateOf = miniAppGateOf, openProfileCard = openProfileCard) {
@@ -1419,7 +1420,7 @@ fun AppNavHost(
                                                 SettingsPaneRequest.openProfileCard()
                                                 navController.navigate(Route.Settings)
                                             } else {
-                                                navController.navigate(Route.ProfileCard)
+                                                navController.navigate(Route.ProfileCard())
                                             }
                                         }.takeIf { profileCardEnabled },
                                     )
@@ -2017,7 +2018,7 @@ fun AppNavHost(
                                                 navController.navigate(Route.ProfileAvatarEdit)
                                             },
                                             onProfileCard = {
-                                                navController.navigate(Route.ProfileCard)
+                                                navController.navigate(Route.ProfileCard())
                                             }.takeIf { profileCardEnabled },
                                         ),
                                     )
@@ -2033,6 +2034,7 @@ fun AppNavHost(
                                         onBack = { navController.popBackStack() },
                                         onEdit = { navController.navigate(Route.ProfileCardEditor()) },
                                         onChangeDesign = { navController.navigate(Route.ProfileCardEditor(design = true)) },
+                                        openPublicCard = entry.toRoute<Route.ProfileCard>().openPublicCard,
                                     )
                                 }
                             }

@@ -35,7 +35,7 @@ class ProfileCardOverviewFlowTest {
         val system = DirectNavigationEventInput()
     }
 
-    private fun ComposeUiTest.screen(returningFromEditor: Boolean = false, sheeted: Boolean = false): Rig {
+    private fun ComposeUiTest.screen(returningFromEditor: Boolean = false, sheeted: Boolean = false, openPublicCard: Boolean = false): Rig {
         val fixtures = ProfileCardViewModelTest()
         val wire = CardWireHarness()
         val repository = runBlocking { wire.profileRepository() }
@@ -66,6 +66,7 @@ class ProfileCardOverviewFlowTest {
                         fullWindow = false,
                         onToggleFullWindow = null,
                         sheeted = sheeted,
+                        openPublicCard = openPublicCard,
                     )
                 }
             }
@@ -138,6 +139,27 @@ class ProfileCardOverviewFlowTest {
         waitUntil(timeoutMillis = 10_000) { !hasText("Edit") }
         assertTrue(hasText("Open Friends card"))
         assertEquals(0, rig.backs)
+
+        runOnIdle { rig.system.backCompleted() }
+        waitUntil(timeoutMillis = 10_000) { rig.backs == 1 }
+    }
+
+    @Test
+    fun yourCardOpenedFromAChatIsThePublicCardAndBackGoesBackToTheChat() = runDesktopComposeUiTest(width = 824, height = 1784) {
+        val rig = screen(openPublicCard = true)
+        waitUntil(timeoutMillis = 10_000) { hasText("Edit") }
+        onAllNodesWithContentDescription("Open Friends card").assertCountEquals(0)
+        assertEquals(CardAudience.Public, rig.viewModel.uiState.value.selectedAudience)
+
+        runOnIdle { rig.system.backCompleted() }
+        waitUntil(timeoutMillis = 10_000) { rig.backs == 1 }
+    }
+
+    @Test
+    fun onAPhoneYourCardOpenedFromAChatIsTheOpenSheetAndClosingItGoesBackToTheChat() = runDesktopComposeUiTest(width = 824, height = 1784) {
+        val rig = screen(sheeted = true, openPublicCard = true)
+        waitUntil(timeoutMillis = 10_000) { hasText("Edit") }
+        assertEquals(CardAudience.Public, rig.viewModel.uiState.value.selectedAudience)
 
         runOnIdle { rig.system.backCompleted() }
         waitUntil(timeoutMillis = 10_000) { rig.backs == 1 }
