@@ -4,8 +4,9 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.EncryptedKeyHeader
 import id.homebase.api.crypto.EncryptionType
 import id.homebase.api.serialization.OdinSystemSerializer
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -17,25 +18,11 @@ class RecipientKeyHeadersTest {
     private val frodo = OdinId("Frodo.DotYou.Cloud")
     private val sealed = EncryptedKeyHeader(type = EncryptionType.Sealed, iv = ByteArray(16) { 1 }, encryptedAesKey = ByteArray(8) { 2 })
 
-    private fun JsonObject.keyHeadersOf(): JsonObject = getValue("recipientKeyHeaders").jsonObject
-
-    private inline fun <reified T> json(value: T): JsonObject = Json.parseToJsonElement(OdinSystemSerializer.json.encodeToString(value)).jsonObject
+    private inline fun <reified T> json(value: T): JsonObject = OdinSystemSerializer.json.encodeToJsonElement(value).jsonObject
 
     @Test
-    fun transitOptionsSendEachRecipientsSealedHeaderByLowerCaseDomain() {
-        val options = json(TransitOptions(recipients = listOf(frodo), recipientKeyHeaders = mapOf(frodo to sealed)))
-        assertEquals(setOf("frodo.dotyou.cloud"), options.keyHeadersOf().keys)
-        assertEquals(json(sealed), options.keyHeadersOf().getValue("frodo.dotyou.cloud").jsonObject)
-    }
-
-    @Test
-    fun withoutSealedHeadersNothingIsSent() {
-        assertFalse("recipientKeyHeaders" in json(TransitOptions(recipients = listOf(frodo))))
-        assertFalse("recipientKeyHeaders" in json(SendFileRequest(recipients = listOf(frodo))))
-    }
-
-    @Test
-    fun anUpdateAndASendCarryThemTheSameWay() {
+    fun theSendOptionsAnUpdateAndASendEachCarryTheSealedHeaderByLowerCaseDomain() {
+        val expected = buildJsonObject { put("frodo.dotyou.cloud", json(sealed)) }
         val update = FileUpdateInstructionSet(
             transferIv = ByteArray(16),
             locale = UpdateLocale.Local,
@@ -43,8 +30,19 @@ class RecipientKeyHeadersTest {
             manifest = UpdateManifest(),
             recipientKeyHeaders = mapOf(frodo to sealed),
         )
-        val send = SendFileRequest(recipients = listOf(frodo), recipientKeyHeaders = mapOf(frodo to sealed))
-        assertEquals(json(update).keyHeadersOf(), json(send).keyHeadersOf())
+        for (sent in listOf(
+            json(TransitOptions(recipients = listOf(frodo), recipientKeyHeaders = mapOf(frodo to sealed))),
+            json(update),
+            json(SendFileRequest(recipients = listOf(frodo), recipientKeyHeaders = mapOf(frodo to sealed))),
+        )) {
+            assertEquals(expected, sent.getValue("recipientKeyHeaders"))
+        }
+    }
+
+    @Test
+    fun withoutSealedHeadersNothingIsSent() {
+        assertFalse("recipientKeyHeaders" in json(TransitOptions(recipients = listOf(frodo))))
+        assertFalse("recipientKeyHeaders" in json(SendFileRequest(recipients = listOf(frodo))))
     }
 
     @Test

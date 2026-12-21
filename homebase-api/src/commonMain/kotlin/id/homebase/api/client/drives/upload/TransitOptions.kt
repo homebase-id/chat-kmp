@@ -23,7 +23,10 @@ data class TransitOptions(
     /** App notification options, required when useAppNotification is true. */
         val appNotificationOptions: PushNotificationOptions? = null,
 
-    /** The file's key sealed to each recipient's drive key ([id.homebase.api.client.drives.sealKeyHeader]), sent to each in place of one the server locks; required from a Private drive. */
+    /**
+     * The file's key sealed to each recipient's drive key ([id.homebase.api.client.drives.sealKeyHeader]), sent to each
+     * in place of one the server locks; required from a Private drive.
+     */
     val recipientKeyHeaders: Map<OdinId, EncryptedKeyHeader>? = null,
 ) {
     companion object {

@@ -630,11 +630,11 @@ class DriveUploadProvider(
         val response = encryptedPostJson(
             url = apiUrl(creds.domain, "/drives/$driveId/files/$fileId/send"),
             token = creds.accessToken,
-            jsonBody = OdinSystemSerializer.json.encodeToString(SendFileRequest.serializer(), request),
+            jsonBody = OdinSystemSerializer.serialize(request),
             secret = creds.secret,
         )
         throwForFailure(response)
-        return OdinSystemSerializer.deserialize(response.body)
+        return deserialize(response.body)
     }
 
     /** UPLOADS.md section 3.9. Throws what a retry may get past: the network, the server's own failure, a full drive. */
