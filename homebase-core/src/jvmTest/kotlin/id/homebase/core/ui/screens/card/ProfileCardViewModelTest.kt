@@ -772,27 +772,31 @@ class ProfileCardViewModelTest {
     }
 
     @Test
-    fun aFailedCardWriteDoesNotRevertTheLocallySavedDesignOnReload() = runTest(dispatcher) {
-        val existing = cardAttribute(CardDesign.BOARD)
-        val store = FakeCardStore(listOf(existing)).apply { failWith = RuntimeException("offline") }
-        val source = FakeSource(profile + existing, cardRepository = CardRepository(store))
-        val vm = viewModel(FakeHost(), source)
+    fun anOfflinePublicSaveIsReportedKeepsTheEditAndLandsWhenSavedAgain() = runTest(dispatcher) {
+        val store = FakeCardStore(listOf(cardAttribute(CardDesign.BOARD)), keepWrites = true).apply { failWith = RuntimeException("offline") }
+        fun openCard() = viewModel(FakeHost(), FakeSource(profile, cardRepository = CardRepository(store)).apply { liveCards = { store.attributes } })
+        val vm = openCard()
         vm.onDesignSelected(CardDesign.COLLAGE)
 
-        val event = async { vm.events.first() }
+        val failed = async { vm.events.first() }
         vm.onSaveDesign()
-        assertEquals(ProfileCardEvent.DesignSaved, event.await())
-        vm.onRetry()
 
-        assertEquals(CardDesign.COLLAGE, vm.uiState.value.savedDesign)
+        assertEquals(ProfileCardEvent.DesignSaveFailed, failed.await())
+        assertEquals(CardDesign.COLLAGE, vm.uiState.value.design)
+        assertEquals(CardDesign.BOARD, vm.uiState.value.savedDesign)
+        assertTrue(vm.uiState.value.canSaveDesign)
+        assertEquals(CardDesign.BOARD, openCard().uiState.value.savedDesign)
+
         store.failWith = null
-        vm.onRetry()
-        assertEquals(CardDesign.COLLAGE, vm.uiState.value.savedDesign)
-        assertEquals(JsonPrimitive("collage"), store.writes.single().data["design"])
+        val saved = async { vm.events.first() }
+        vm.onSaveDesign()
+
+        assertEquals(ProfileCardEvent.DesignSaved, saved.await())
+        assertEquals(CardDesign.COLLAGE, openCard().uiState.value.savedDesign)
     }
 
     @Test
-    fun theCardWriteDoesNotBlockTheLocalSave() = runTest(dispatcher) {
+    fun aPublicSaveWaitsForTheCardWrite() = runTest(dispatcher) {
         val store = FakeCardStore().apply { gate = CompletableDeferred() }
         val source = FakeSource(profile, cardRepository = CardRepository(store))
         val vm = viewModel(FakeHost(), source)
@@ -801,11 +805,13 @@ class ProfileCardViewModelTest {
         val event = async { vm.events.first() }
         vm.onSaveDesign()
 
+        assertTrue(vm.uiState.value.isSavingDesign)
+        assertFalse(event.isCompleted)
+        assertTrue(source.savedDesigns.isEmpty())
+        store.gate!!.complete(Unit)
         assertEquals(ProfileCardEvent.DesignSaved, event.await())
         assertFalse(vm.uiState.value.isSavingDesign)
         assertEquals(CardDesign.COLLAGE, vm.uiState.value.savedDesign)
-        assertTrue(store.writes.isEmpty())
-        store.gate!!.complete(Unit)
         assertEquals(1, store.writes.size)
     }
 
@@ -2993,7 +2999,7 @@ class ProfileCardViewModelTest {
     private val missingPermissionKey = ForbiddenException(ProblemDetails(status = 403, title = "Does not have permission", rawErrorCode = JsonPrimitive("missingPermissionKey")))
 
     @Test
-    fun aCardWriteRefusedAfterTheEditorClosedAsksForContactsPermissionAndLandsOnceGranted() = runTest(dispatcher) {
+    fun aPublicSaveRefusedForPermissionKeepsTheEditAsksForContactsPermissionAndLandsWhenSavedOnceGranted() = runTest(dispatcher) {
         val refused = CardWireHarness.Reply.Problem(403, """{"title":"Does not have permission","status":403,"errorCode":"missingPermissionKey"}""")
         val bus = EventBus()
         val wire = CardWireHarness(eventBus = bus) { put -> if (put == 1) refused else CardWireHarness.Reply.Ok }
@@ -3009,12 +3015,17 @@ class ProfileCardViewModelTest {
         grant.reachable = true
         vm.onSaveDesign()
 
-        assertEquals(ProfileCardEvent.DesignSaved, events.receive())
+        assertEquals(ProfileCardEvent.DesignSaveFailed, events.receive())
+        assertEquals(CardDesign.COLLAGE, vm.uiState.value.design)
         assertIs<ExtendPermissionUiState.ShowDialog>(permission.uiState.awaitReal { it is ExtendPermissionUiState.ShowDialog })
 
         grant.granted = true
         permission.recheckPermissions()
-        awaitReal { wire.puts >= 2 }
+        permission.permissionsGranted.awaitReal { it }
+        vm.onSaveDesign()
+
+        assertEquals(ProfileCardEvent.DesignSaved, events.receive())
+        assertEquals(2, wire.puts)
         assertEquals(JsonPrimitive("collage"), wire.storedBodies.single()["data"]!!.jsonObject["design"])
     }
 
