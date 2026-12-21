@@ -385,7 +385,7 @@ internal fun ContentSheet(
                 .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // The body scrolls and Save stays below it, above the keyboard.
+            // Only the body scrolls, so Save stays above the keyboard.
             Column(
                 modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp),

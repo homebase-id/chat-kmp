@@ -453,8 +453,7 @@ class ProfileCardViewModel(
     private var postsFresh = false
     private var unsavedCard: UnsavedCard? = null
     private val refusedFields = mutableSetOf<CardAudience>()
-    // Per card, the last fields edit and the last one a finished write carried: a read only knows edits written before it.
-    private var fieldsEdits = 0
+    // A read only knows the fields edits whose write finished before it started.
     private val fieldsEdited = mutableMapOf<String, Int>()
     private val fieldsWritten = mutableMapOf<String, Int>()
     private var cardJob: Job? = null
@@ -965,7 +964,7 @@ class ProfileCardViewModel(
                 previewOverrides = it.previewOverrides?.copy(fields = fields),
             )
         }
-        fieldsEdited[audienceKey(audience)] = ++fieldsEdits
+        audienceKey(audience).let { fieldsEdited[it] = (fieldsEdited[it] ?: 0) + 1 }
         render()
         viewModelScope.launch { fieldsLock.withLock { writeFields(audience) } }
     }
@@ -1340,7 +1339,10 @@ class ProfileCardViewModel(
 
     private fun dropRefusedWrites() {
         if (refusedFields.isEmpty()) return
-        refusedFields.forEach { audienceKey(it).let { key -> fieldsWritten[key] = fieldsEdited[key] ?: 0 } }
+        for (audience in refusedFields) {
+            val key = audienceKey(audience)
+            fieldsWritten[key] = fieldsEdited[key] ?: 0
+        }
         refusedFields.clear()
         load(force = true)
     }
