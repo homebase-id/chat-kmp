@@ -90,7 +90,7 @@ object LinkPreviewPayloadBuilder {
             hasImage = hasImage,
             imageWidth = if (hasImage) linkPreview.imageWidth else null,
             imageHeight = if (hasImage) linkPreview.imageHeight else null,
-            description = linkPreview.description.orEmpty().truncateToCodePoints(maxTextLen),
+            description = linkPreview.description.truncateToCodePoints(maxTextLen),
             title = linkPreview.title.truncateToCodePoints(maxTextLen),
         )
         return OdinSystemSerializer.serialize(listOf(descriptor))

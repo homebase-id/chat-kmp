@@ -50,10 +50,10 @@ open class LinkPreviewProvider(
 
         private fun LinkPreview.sanitize(): LinkPreview {
             val cleanTitle = title.sanitizePreviewText().truncateToCodePoints(MAX_FIELD_LENGTH)
-            val cleanDesc = description?.sanitizePreviewText()?.truncateToCodePoints(MAX_FIELD_LENGTH)
+            val cleanDesc = description.sanitizePreviewText().truncateToCodePoints(MAX_FIELD_LENGTH)
             return copy(
                 title = cleanTitle,
-                description = cleanDesc?.takeUnless { it.equals(cleanTitle, ignoreCase = true) },
+                description = if (cleanDesc.equals(cleanTitle, ignoreCase = true)) "" else cleanDesc,
             )
         }
     }

@@ -206,7 +206,7 @@ fun LinkPreviewCard(
             Column(modifier = Modifier.weight(1f).padding(12.dp)) {
                 LinkPreviewTextContent(
                     title = linkPreview.title,
-                    description = linkPreview.description.orEmpty(),
+                    description = linkPreview.description,
                     domain = domain,
                     maxTitleLines = 1,
                     maxDescriptionLines = 1,
@@ -274,7 +274,7 @@ fun LinkPreviewCard(
                 Column(modifier = Modifier.padding(12.dp)) {
                     LinkPreviewTextContent(
                         title = linkPreview.title,
-                        description = linkPreview.description.orEmpty(),
+                        description = linkPreview.description,
                         domain = domain,
                     )
                 }

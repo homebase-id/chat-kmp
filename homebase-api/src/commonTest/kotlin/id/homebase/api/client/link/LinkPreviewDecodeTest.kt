@@ -14,7 +14,7 @@ class LinkPreviewDecodeTest {
         val preview = OdinSystemSerializer.deserialize<LinkPreview>(json)
 
         assertEquals("Example Domain", preview.title)
-        assertNull(preview.description)
+        assertEquals("", preview.description)
         assertNull(preview.imageUrl)
     }
 }
