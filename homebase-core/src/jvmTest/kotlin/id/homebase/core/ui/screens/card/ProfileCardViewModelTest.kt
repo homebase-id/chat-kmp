@@ -580,14 +580,24 @@ class ProfileCardViewModelTest {
         private var uploads = 0
         override suspend fun upload(bytes: ByteArray, audience: CardAudience) = CardOwnPhoto("photo-${++uploads}", "key")
         val linkThumbAcls = mutableListOf<AccessControlList>()
+        var failDeletes = 0
+        val uploadStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var uploadGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         override suspend fun uploadLinkThumb(bytes: ByteArray, acl: AccessControlList): CardOwnPhoto {
             linkThumbAcls += acl
+            uploadGate?.let { uploadStarted.complete(Unit); it.await() }
             return CardOwnPhoto("thumb-${++uploads}", LINK_THUMB_KEY)
         }
         override suspend fun bytes(photo: CardOwnPhoto) = byteArrayOf(1)
         override suspend fun image(photo: CardOwnPhoto) =
             HomebaseImageData(driveId = Uuid.random(), fileId = Uuid.random(), payloadKey = photo.fileId, keyHeader = KeyHeader.empty())
-        override suspend fun delete(photo: CardOwnPhoto) = deleted.update { it + photo }
+        override suspend fun delete(photo: CardOwnPhoto) {
+            if (failDeletes > 0) {
+                failDeletes--
+                error("delete failed")
+            }
+            deleted.update { it + photo }
+        }
     }
 
     // The picked file is read on IO. An unconfined Main would carry the ViewModel on there, rendering from two threads at once.

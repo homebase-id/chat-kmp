@@ -27,7 +27,12 @@ import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -1069,6 +1074,39 @@ class CardContentTest {
         missing.await()
         assertFalse(rig.vm.uiState.value.isContentBusy)
         assertEquals(0, wire.puts)
+    }
+
+    @Test
+    fun aThumbnailDeleteThatFailsIsRetriedUntilTheFileIsGone() = runTest(dispatcher) {
+        val wire = CardWireHarness()
+        val id = wire.seedLink()
+        val photos = ProfileCardViewModelTest.FakePhotoStore().apply { failDeletes = 1 }
+        val rig = rig(wire, photos = photos)
+        rig.open(CardAudience.Public)
+
+        rig.vm.onContentDeleted(id)
+
+        val deleted = withContext(Dispatchers.Default) { withTimeout(15_000) { photos.deleted.first { it.isNotEmpty() } } }
+        assertEquals(listOf(storedThumb), deleted)
+    }
+
+    @Test
+    fun aSaveCancelledWhileTheImageUploadsDeletesTheUploadedFile() = runTest(dispatcher) {
+        val wire = CardWireHarness()
+        val id = wire.seedLink()
+        val gate = CompletableDeferred<Unit>()
+        val photos = ProfileCardViewModelTest.FakePhotoStore().apply { uploadGate = gate }
+        val rig = rig(wire, photos = photos)
+        rig.open(CardAudience.Public)
+        val item = rig.vm.uiState.value.contentItems.single { it.id == id }
+
+        rig.vm.onContentEdited(id, item.data, item.audience, LinkThumbEdit.Picked { byteArrayOf(1) })
+        photos.uploadStarted.await()
+        rig.vm.viewModelScope.cancel()
+        gate.complete(Unit)
+
+        val deleted = withContext(Dispatchers.Default) { withTimeout(15_000) { photos.deleted.first { it.isNotEmpty() } } }
+        assertEquals(listOf(CardOwnPhoto("thumb-1", LINK_THUMB_KEY)), deleted)
     }
 
     @Test
