@@ -17,14 +17,14 @@ class CardShareSheetTest {
     private val picked = mutableListOf<ShareDestination>()
     private var otherApps = 0
 
-    private fun ComposeUiTest.sheet(circleLabel: String? = null, offerFeed: Boolean = true, saveInsteadOfShare: Boolean = false) {
+    private fun ComposeUiTest.sheet(circleLabel: String? = null, inApp: List<ShareDestination> = listOf(ShareDestination.Moments, ShareDestination.Feed), saveInsteadOfShare: Boolean = false) {
         setContent {
             HomebaseTheme {
                 CardShareSheet(
                     link = "https://frodo.dotyou.cloud/card",
                     circleLabel = circleLabel,
                     canExport = true,
-                    offerFeed = offerFeed,
+                    inAppDestinations = inApp,
                     saveInsteadOfShare = saveInsteadOfShare,
                     onShareInApp = { picked += it },
                     onCopyLink = {},
@@ -45,10 +45,10 @@ class CardShareSheetTest {
     }
 
     @Test
-    fun noPostIsOfferedWhileFeedIsOff() = runDesktopComposeUiTest(width = 411, height = 900) {
-        sheet(offerFeed = false)
-        onAllNodesWithText("New Moment").assertCountEquals(1)
-        onAllNodesWithText("New post").assertCountEquals(0)
+    fun onlyTheAppsTurnedOnAreOffered() = runDesktopComposeUiTest(width = 411, height = 900) {
+        sheet(inApp = listOf(ShareDestination.Feed))
+        onAllNodesWithText("New Moment").assertCountEquals(0)
+        onAllNodesWithText("New post").assertCountEquals(1)
     }
 
     @Test

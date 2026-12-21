@@ -226,7 +226,7 @@ class ProfileCardViewModelTest {
             return "/cache/share_outbound/share_1.png"
         }
 
-        override val feedEnabled = true
+        override val inAppDestinations = listOf(ShareDestination.Moments, ShareDestination.Feed)
         val openedInApp = mutableListOf<OpenedInApp>()
         var opensInApp = true
         override suspend fun openInApp(destination: ShareDestination, png: ByteArray, fileName: String, text: String): Boolean {

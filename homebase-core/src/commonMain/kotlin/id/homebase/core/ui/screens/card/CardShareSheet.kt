@@ -60,7 +60,7 @@ internal fun CardShareSheet(
     link: String,
     circleLabel: String?,
     canExport: Boolean,
-    offerFeed: Boolean,
+    inAppDestinations: List<ShareDestination>,
     saveInsteadOfShare: Boolean,
     onShareInApp: (ShareDestination) -> Unit,
     onCopyLink: () -> Unit,
@@ -68,11 +68,7 @@ internal fun CardShareSheet(
     onOtherApps: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val inApp = when {
-        circleLabel != null -> emptyList()
-        offerFeed -> listOf(ShareDestination.Moments, ShareDestination.Feed)
-        else -> listOf(ShareDestination.Moments)
-    }
+    val inApp = if (circleLabel == null) inAppDestinations else emptyList()
     val rows = inApp.map { shareDestinationRow(it, enabled = canExport) { onShareInApp(it) } } + listOf(
         ShareSheetRow(Icons.Outlined.ContentCopy, stringResource(MR.string.profile_card_share_copy_link), inTap = true, onClick = onCopyLink),
         ShareSheetRow(Icons.Outlined.QrCode2, stringResource(MR.string.profile_card_share_qr), onClick = onShowQr),

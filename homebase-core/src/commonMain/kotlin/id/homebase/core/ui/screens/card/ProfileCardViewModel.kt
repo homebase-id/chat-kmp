@@ -31,7 +31,9 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.util.compareStringUuId
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.util.safeFileName
+import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.feed.FeedPreferences
+import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.share.InAppShare
 import id.homebase.core.share.ShareDestination
 import id.homebase.core.image.HomebaseImageData
@@ -239,7 +241,8 @@ interface ProfileCardSource {
     suspend fun posts(odinId: OdinId): List<CardPostEntry>
     suspend fun imageSrc(image: HomebaseImageData, maxEdge: Int): String?
     suspend fun writeShareImage(png: ByteArray): String
-    val feedEnabled: Boolean
+    /** The apps that can take the card picture: those turned on. */
+    val inAppDestinations: List<ShareDestination>
     /** Opens [destination]'s composer with the card picture and [text], staged as a share of its own; false when it can't take them. */
     suspend fun openInApp(destination: ShareDestination, png: ByteArray, fileName: String, text: String): Boolean
     suspend fun storedTiles(owner: String): Map<String, StoredTile>
@@ -277,6 +280,7 @@ class DefaultProfileCardSource(
     private val tileStore: CardTileStore,
     private val inAppShare: InAppShare,
     private val feedPreferences: FeedPreferences,
+    private val driveActivation: OptionalDriveActivation,
 ) : ProfileCardSource {
     override suspend fun odinId(): OdinId = ownerSessionRepository.user.filterNotNull().first().odinId
 
@@ -307,7 +311,11 @@ class DefaultProfileCardSource(
     override suspend fun writeShareImage(png: ByteArray): String =
         fileOperations.writeBytesToShareOutboundFile(png, ".png")
 
-    override val feedEnabled: Boolean get() = feedPreferences.iconVisible.value
+    override val inAppDestinations: List<ShareDestination>
+        get() = listOfNotNull(
+            ShareDestination.Moments.takeIf { driveActivation.isActivated(momentsLabeledDrive) },
+            ShareDestination.Feed.takeIf { feedPreferences.iconVisible.value },
+        )
 
     override suspend fun openInApp(destination: ShareDestination, png: ByteArray, fileName: String, text: String): Boolean =
         inAppShare.open(destination, writeShareImage(png), "image/png", safeFileName(fileName), text)
@@ -1433,7 +1441,7 @@ class ProfileCardViewModel(
         }
     }
 
-    val offersFeed: Boolean get() = source.feedEnabled
+    val inAppDestinations: List<ShareDestination> get() = source.inAppDestinations
 
     private var inAppShareJob: Job? = null
 

@@ -619,7 +619,7 @@ internal fun ProfileCardPager(
                 link = link,
                 circleLabel = (uiState.selectedAudience as? CardAudience.Circle)?.let { audienceLabel(it) },
                 canExport = uiState.canShare,
-                offerFeed = viewModel.offersFeed,
+                inAppDestinations = viewModel.inAppDestinations,
                 saveInsteadOfShare = saveInsteadOfShare,
                 onShareInApp = viewModel::onShareInApp,
                 onCopyLink = { copyToClipboard(link) },
