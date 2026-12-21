@@ -211,11 +211,10 @@ class RetryAsUpdateRekeyTest {
         val original = encryptedHeaderOnlyRequest(clientKey)
             .copy(transitOptions = TransitOptions(recipients = listOf(sam), recipientKeyHeaders = mapOf(sam to sealed)))
 
-        val update = sameKeyUpdateForExistingServerFile(original, uniqueId, serverVersionTag)
+        val instructions = sameKeyUpdateInstructions(original)
 
-        assertEquals(listOf(sam), update.instructions.recipients)
-        assertEquals(mapOf(sam to sealed), update.instructions.recipientKeyHeaders)
-        assertEquals(serverVersionTag, update.metadata.versionTag)
+        assertEquals(listOf(sam), instructions.recipients)
+        assertEquals(mapOf(sam to sealed), instructions.recipientKeyHeaders)
     }
 
 }

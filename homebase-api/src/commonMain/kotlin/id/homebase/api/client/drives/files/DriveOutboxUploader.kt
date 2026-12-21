@@ -395,7 +395,19 @@ class DriveOutboxUploader(
             throw ZkKeyMismatchException(uniqueId)
         }
 
-        val updateRequest = rekeyed ?: sameKeyUpdateForExistingServerFile(original, uniqueId, versionTag)
+        // Standard path: original.metadata is already encrypted (encryptContent
+        // was called before the request was serialized into the outbox). Just
+        // stamp the versionTag.
+        val updateRequest = rekeyed ?: UpdateFileByUniqueIdRequest(
+            driveId = original.driveId,
+            uniqueId = uniqueId,
+            keyHeader = original.keyHeader,
+            instructions = sameKeyUpdateInstructions(original),
+            metadata = original.metadata.copy(versionTag = versionTag),
+            payloads = original.payloads,
+            thumbnails = original.thumbnails,
+            sealDescriptorContent = original.sealDescriptorContent,
+        )
 
         Logger.d("$TAG retryAsUpdate: sending update for uniqueId=$uniqueId versionTag=$versionTag")
         // Whole-percent throttle — see uploadNewFile above.
@@ -762,31 +774,21 @@ class KeyHeaderTransformRefused(cause: Throwable) : Exception("key header transf
  */
 @OptIn(ExperimentalEncodingApi::class)
 /**
- * The update a create that met its own file on the server is sent as, under the same key and IV: its metadata is already
- * encrypted, so only the version tag is stamped. Its recipients' sealed key headers still fit, being under that IV.
+ * How a create that met its own file on the server is sent as an update under the same key and IV: its recipients'
+ * sealed key headers still fit, being under that IV.
  */
-internal fun sameKeyUpdateForExistingServerFile(original: UploadFileRequest, uniqueId: Uuid, serverVersionTag: Uuid?) =
-    UpdateFileByUniqueIdRequest(
-        driveId = original.driveId,
-        uniqueId = uniqueId,
-        keyHeader = original.keyHeader,
-        instructions = FileUpdateInstructionSet(
-            transferIv = ByteArrayUtil.getRndByteArray(16),
-            locale = UpdateLocale.Local,
-            recipients = original.transitOptions?.recipients ?: emptyList(),
-            manifest = UpdateManifest.build(
-                payloads = original.payloads,
-                toDeletePayloads = null,
-                thumbnails = original.thumbnails,
-                generatePayloadIv = false
-            ),
-            recipientKeyHeaders = original.transitOptions?.recipientKeyHeaders,
-        ),
-        metadata = original.metadata.copy(versionTag = serverVersionTag),
+internal fun sameKeyUpdateInstructions(original: UploadFileRequest) = FileUpdateInstructionSet(
+    transferIv = ByteArrayUtil.getRndByteArray(16),
+    locale = UpdateLocale.Local,
+    recipients = original.transitOptions?.recipients ?: emptyList(),
+    manifest = UpdateManifest.build(
         payloads = original.payloads,
+        toDeletePayloads = null,
         thumbnails = original.thumbnails,
-        sealDescriptorContent = original.sealDescriptorContent,
-    )
+        generatePayloadIv = false
+    ),
+    recipientKeyHeaders = original.transitOptions?.recipientKeyHeaders,
+)
 
 internal suspend fun rekeyedUpdateForExistingServerFile(
     original: UploadFileRequest,
