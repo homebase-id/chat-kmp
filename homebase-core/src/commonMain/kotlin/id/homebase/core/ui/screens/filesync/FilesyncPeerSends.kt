@@ -49,12 +49,15 @@ class FilesyncPeerSends internal constructor(
     private val versionsOn: suspend (OdinId, List<Uuid>) -> Map<Uuid, Uuid?>,
     /** Whether this identity's server still holds the send; it throws when it can't say. */
     private val stillPending: suspend (FilesyncPeerSend) -> Boolean,
+    /** Drops [OdinId]'s drive key kept here, so the next write fetches it again. */
+    private val forgetDriveKey: suspend (OdinId) -> Unit,
     private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
     constructor(eventBus: EventBus, sharing: FilesyncSharing, peer: PeerDriveQueryProvider) : this(
         eventBus,
         versionsOn = { owner, ids -> sharing.sharedByGlobalTransitId(owner, ids).mapNotNull { (_, h) -> h.globalTransitId?.let { it to h.versionTag } }.toMap() },
         stillPending = { send -> peer.sendStatus(send.owner, FilesyncProtocol.DriveAlias, send.globalTransitId, send.sentVersionTag).pending },
+        forgetDriveKey = sharing::forgetOwnersDriveKey,
     )
 
     private class Pending(
@@ -123,6 +126,10 @@ class FilesyncPeerSends internal constructor(
                 lock.withLock { pending.remove(entry) }
                 Logger.i(tag = TAG) { "${entry.send.globalTransitId} is still sealed at ${entry.send.owner}; sending it sealed" }
                 entry.onKeyHeaderRefused.invoke()
+            }
+            result.status == TransferStatus.RecipientIdentityReturnedSealedToUnknownKey -> {
+                forgetDriveKey(entry.send.owner)
+                settle(entry, FilesyncPeerOutcome.Refused(entry.send, result.status))
             }
             else -> settle(entry, FilesyncPeerOutcome.Refused(entry.send, result.status))
         }

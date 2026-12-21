@@ -853,6 +853,10 @@ class FilesyncSharing(
         ownersDriveKeys.getOrPut(owner) { ShareKeys.pointOfJwk(peer.drivePublicKey(owner, FilesyncProtocol.App.slug, FilesyncProtocol.DriveSlug).publicKeyJwk) }
     }
 
+    internal suspend fun forgetOwnersDriveKey(owner: OdinId) {
+        keys.withLock { ownersDriveKeys.remove(owner) }
+    }
+
     private suspend fun sharedBy(owner: OdinId, params: FileQueryParams): List<Pair<FilesyncNode, FilesyncHandle>> {
         val self = requireNotNull(session.credentials.getActiveCredentials()).domain
         // A circle whose key won't open leaves its files out of the page; why is kept here, asked once per circle.

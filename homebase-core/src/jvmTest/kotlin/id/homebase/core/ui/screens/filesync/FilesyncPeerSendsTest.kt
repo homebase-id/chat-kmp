@@ -26,11 +26,13 @@ class FilesyncPeerSendsTest {
     private var versions: Map<Uuid, Uuid?> = emptyMap()
     private var stillPending: (FilesyncPeerSend) -> Boolean = { false }
     private val asked = mutableListOf<String>()
+    private val forgotten = mutableListOf<OdinId>()
     private val time = TestTimeSource()
     private val sends = FilesyncPeerSends(
         EventBus(replay = 0),
         versionsOn = { _, _ -> asked += "drive"; versions },
         stillPending = { asked += "outbox"; stillPending(it) },
+        forgetDriveKey = { forgotten += it },
         timeSource = time,
     )
 
@@ -132,6 +134,18 @@ class FilesyncPeerSendsTest {
         sends.heard(result(send, TransferStatus.RecipientIdentityReturnedVersionTagMismatch))
 
         assertEquals(listOf<FilesyncPeerOutcome>(FilesyncPeerOutcome.Refused(send, TransferStatus.RecipientIdentityReturnedVersionTagMismatch)), outcomes)
+    }
+
+    @Test
+    fun aSealToAnOutOfDateKeyIsRefusedAndTheKeyFetchedAgainNextTime() = runTest {
+        val outcomes = collected()
+        val send = added()
+        sends.track(send)
+
+        sends.heard(result(send, TransferStatus.RecipientIdentityReturnedSealedToUnknownKey))
+
+        assertEquals(listOf(frodo), forgotten)
+        assertEquals(listOf<FilesyncPeerOutcome>(FilesyncPeerOutcome.Refused(send, TransferStatus.RecipientIdentityReturnedSealedToUnknownKey)), outcomes)
     }
 
     @Test
