@@ -14,6 +14,7 @@ import androidx.core.telecom.CallAttributesCompat
 import androidx.core.telecom.CallControlResult
 import androidx.core.telecom.CallControlScope
 import androidx.core.telecom.CallEndpointCompat
+import androidx.core.telecom.CallException
 import androidx.core.telecom.CallsManager
 import co.touchlab.kermit.Logger
 import id.homebase.chat.services.calling.AudioRoute
@@ -28,6 +29,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Gives the OS each call through core-telecom while the app keeps its own UI; main thread only. */
@@ -38,7 +40,8 @@ internal class TelecomCalls(
     private val scope: CoroutineScope,
 ) {
     private val context = context.applicationContext
-    private val manager = CallsManager(this.context)
+    // Lazy: CallsManager throws on a device without Telecom, and register() runs guarded.
+    private val manager by lazy { CallsManager(context) }
     private val calls = HashMap<String, TelecomCall>()
     private val wanted = HashMap<String, Pair<AudioRoute, Boolean>>()
     val labels = ConcurrentHashMap<String, String>()
@@ -87,7 +90,7 @@ internal class TelecomCalls(
         val current = if (incoming) stillRinging(callId) else state.callId == callId && state.isActive
         if (!current) {
             Logger.i(tag = TAG) { "telecom call=$callId cancelled: no longer ${if (incoming) "ringing" else "active"}" }
-            launch { disconnect(DisconnectCause(DisconnectCause.CANCELED)) }
+            launch { disconnect(DisconnectCause(DisconnectCause.LOCAL)) }
             return
         }
         val call = TelecomCall(callId, incoming, video, this)
@@ -119,14 +122,16 @@ internal class TelecomCalls(
     private fun stillRinging(callId: String) = callService.state.value.isRingingFor(callId)
 
     // Background activity launches are blocked on Android 10+, so answer in place whenever the mic is already allowed.
-    private fun answer(callId: String) {
+    // core-telecom makes the call active when this returns, so it returns once the app has left the ring.
+    private suspend fun answer(callId: String) {
         Logger.i(tag = TAG) { "telecom onAnswer call=$callId" }
         if (!stillRinging(callId)) return
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             context.startActivity(IncomingCallNotifier.openIntent(context, callId, accept = true))
-            return
+        } else {
+            callService.acceptRinging(context)
         }
-        callService.acceptRinging(context)
+        callService.state.first { it.callId != callId || it.phase != CallPhase.Incoming }
     }
 
     // No route is sent with it: Telecom routes the call when it goes active, and a request sent alongside can land before that.
@@ -191,7 +196,15 @@ internal class TelecomCalls(
 
         private fun ask(what: String, onRefused: () -> Unit = {}, op: suspend () -> CallControlResult) {
             control.launch {
-                val result = op()
+                // A throw here would cancel the call's addCall without disconnecting it.
+                val result = try {
+                    op()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(e, tag = TAG) { "telecom failed $what call=$callId" }
+                    CallControlResult.Error(CallException.ERROR_UNKNOWN)
+                }
                 if (result is CallControlResult.Error) {
                     Logger.w(tag = TAG) { "telecom refused $what call=$callId code=${result.errorCode}" }
                     onRefused()
@@ -207,11 +220,11 @@ internal class TelecomCalls(
 
 private fun callType(video: Boolean) = if (video) CallAttributesCompat.CALL_TYPE_VIDEO_CALL else CallAttributesCompat.CALL_TYPE_AUDIO_CALL
 
+// Android 14+'s CallControl.disconnect throws for any cause but these four.
 internal fun CallEndReason.disconnectCause(): Int = when (this) {
     is CallEndReason.Hangup -> if (remote) DisconnectCause.REMOTE else DisconnectCause.LOCAL
-    CallEndReason.Declined -> DisconnectCause.REJECTED
+    CallEndReason.Declined, CallEndReason.DeclinedElsewhere -> DisconnectCause.REJECTED
     CallEndReason.Missed, CallEndReason.Cancelled -> DisconnectCause.MISSED
-    CallEndReason.Busy -> DisconnectCause.BUSY
-    is CallEndReason.Failed -> DisconnectCause.ERROR
-    CallEndReason.AnsweredElsewhere, CallEndReason.DeclinedElsewhere -> DisconnectCause.ANSWERED_ELSEWHERE
+    CallEndReason.Busy, CallEndReason.AnsweredElsewhere -> DisconnectCause.REMOTE
+    is CallEndReason.Failed -> DisconnectCause.LOCAL
 }
