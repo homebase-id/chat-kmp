@@ -93,6 +93,7 @@ class ExtendPermissionViewModel(
     private var lastMissingResult: MissingPermissionsResult? = null
 
     private var checkGeneration = 0
+    private val checksRunning = MutableStateFlow(0)
 
     private val grant = MiniAppGrant(securityContextProvider, credentialsManager, eventBus, config)
 
@@ -129,8 +130,6 @@ class ExtendPermissionViewModel(
             }
         }
     }
-
-    private val checksRunning = MutableStateFlow(0)
 
     /** Returns once no check is running, so the verdict is the latest one; a superseded check's end says nothing. */
     suspend fun awaitVerdict() {
