@@ -25,7 +25,6 @@ import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.core.avatars.ConversationAvatarModel
 import id.homebase.core.config.chatLabeledDrive
 import id.homebase.core.config.chatTargetDrive
-import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.image.HomebaseImageLoader
 import id.homebase.core.image.ImageSize
 import id.homebase.core.share.ShareCacheStorage
@@ -1421,7 +1420,6 @@ class ConversationStream(
                     _conversations,
                     contactService.contacts,
                     shareCacheWriter.activatedDestinations,
-                    optionalDriveActivation.isActivatedFlow(momentsLabeledDrive).distinctUntilChanged(),
                     ::ShareCacheInputs,
                 )
                     .debounce(500) // Avoid rapid writes during initial load
@@ -1562,7 +1560,6 @@ class ConversationStream(
         val convos: ConversationsData,
         val contacts: List<id.homebase.core.contacts.ContactUiModel>,
         val destinations: List<ShareDestination>,
-        val momentsActivated: Boolean,
     )
 
     private suspend fun updateShareCache(inputs: ShareCacheInputs) {
@@ -1602,7 +1599,6 @@ class ConversationStream(
             shareCacheWriter.updateCache(
                 shareable,
                 domain,
-                inputs.momentsActivated,
                 inputs.destinations,
                 ownerDisplayName = ownerSessionRepository.user.value?.ownName,
             )

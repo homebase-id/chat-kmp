@@ -84,7 +84,6 @@ import id.homebase.imageeditor.ui.DrawEditorUiEvent
 import id.homebase.imageeditor.ui.DrawEditorViewModel
 import id.homebase.imageeditor.ui.DrawResultBus
 import id.homebase.imageeditor.ui.DrawScreen
-import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.config.webDropLabeledDrive
 import id.homebase.core.feed.FeedPreferences
@@ -230,7 +229,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
         }
         Logger.d(tag = COLD_TAG) { "initShareFlow: contactShare=${sharedContactDescriptor != null}" }
         // The contact card carries everything the vCard held, so the picker previews the name
-        // instead of the raw file and must not offer the media editor / "New Moment" path.
+        // instead of the raw file and must not offer the media editor.
         val sharedContent = sharedContact
             ?.let { SharedContent(text = it.displayName) }
             ?: rawContent
@@ -276,7 +275,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
         }
 
         val entry = ShareEntry.of(intent.component)
-        val entryDestination = entry.destinationFor(sharedContent)
+        val entryDestination = entry.destination
         if (entryDestination != null && entryDestination != ShareDestination.Chat && sharedContact == null && directShareConvoId == null) {
             Logger.d(tag = COLD_TAG) { "initShareFlow: entry=$entry skips the picker" }
             if (!sharedContent.hasFiles && entryDestination != ShareDestination.Feed) {
@@ -288,7 +287,6 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
             }
             showHandOffProgress()
             when (entryDestination) {
-                ShareDestination.Moments -> startNewMoment(sharedContent)
                 ShareDestination.WebDrop -> startNewWebDrop(sharedContent)
                 else -> startApp(entryDestination, sharedContent)
             }
@@ -298,9 +296,6 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
         Logger.d(tag = COLD_TAG) { "initShareFlow: reached setContent (picker path)" }
         setContent {
             val prefState by userPreferences.preferenceState.collectAsStateWithLifecycle()
-            val momentsActivatedFlow = remember { optionalDriveActivation.isActivatedFlow(momentsLabeledDrive) }
-            val momentsActivated by momentsActivatedFlow
-                .collectAsStateWithLifecycle(optionalDriveActivation.isActivated(momentsLabeledDrive))
             val webDropActivatedFlow = remember { optionalDriveActivation.isActivatedFlow(webDropLabeledDrive) }
             val webDropActivated by webDropActivatedFlow
                 .collectAsStateWithLifecycle(optionalDriveActivation.isActivated(webDropLabeledDrive))
@@ -346,8 +341,6 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                             sharedContent = sharedContent,
                             hasFiles = sharedContent.hasFiles,
                             isSending = isSending,
-                            showNewMomentOption = !chatOnly && sharedContent.hasFiles &&
-                                sharedContent.filesAreAllMedia && momentsActivated,
                             // Same rule for WebDrop: a drop IS its files.
                             showNewWebDropOption = !chatOnly && sharedContent.hasFiles &&
                                 webDropActivated,
@@ -358,8 +351,6 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                                 when (target) {
                                     is ShareTarget.Conversations ->
                                         onConversationsPicked(target.ids, sharedContent)
-                                    ShareTarget.NewMoment ->
-                                        startNewMoment(sharedContent)
                                     ShareTarget.NewWebDrop ->
                                         startNewWebDrop(sharedContent)
                                     ShareTarget.NewPost ->
@@ -574,9 +565,6 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
             handOffText(conversationIds, content)
         }
     }
-
-    private fun startNewMoment(content: SharedContent) =
-        if (content.hasFiles) startApp(ShareDestination.Moments, content) else finish()
 
     private fun startNewWebDrop(content: SharedContent) =
         if (content.hasFiles) startApp(ShareDestination.WebDrop, content) else finish()

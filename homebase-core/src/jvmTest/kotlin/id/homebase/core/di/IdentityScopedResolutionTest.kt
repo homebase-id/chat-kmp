@@ -1,7 +1,7 @@
 package id.homebase.core.di
 
-import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.session.IdentitySessionScope
+import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
 import org.koin.core.Koin
 import org.koin.core.error.NoDefinitionFoundException
 import org.koin.dsl.koinApplication
@@ -19,7 +19,7 @@ import kotlin.test.assertSame
  *
  * This pins the graph, not the call site: it passed before #1584 and after it, because the
  * registration was never the bug. It exists so the next reader of AppModule's
- * `scope(IdentitySessionQualifier) { scoped { MomentCreateFlowState() } }` can see, rather than
+ * `scope(IdentitySessionQualifier) { scoped { PostComposeShareFlowState() } }` can see, rather than
  * assume, that root resolution is not a supported path. The rule that catches the mistake itself
  * is ArchitectureTest's `IdentityScoped types are never injected from the root scope`.
  */
@@ -30,7 +30,6 @@ class IdentityScopedResolutionTest {
 
     @BeforeTest
     fun setUp() {
-        // createEagerInstances = false for the same reason as MomentDraftSurvivesLogoutTest.
         koin = koinApplication(createEagerInstances = false) { modules(allModules) }.koin
         session = IdentitySessionScope(koin)
     }
@@ -45,7 +44,7 @@ class IdentityScopedResolutionTest {
         assertFailsWith<NoDefinitionFoundException>(
             "root resolution must fail loudly — a silent fallback would hand every identity the same draft",
         ) {
-            koin.get<MomentCreateFlowState>()
+            koin.get<PostComposeShareFlowState>()
         }
     }
 
@@ -53,12 +52,12 @@ class IdentityScopedResolutionTest {
     fun `an identity-scoped definition resolves from the identity scope`() {
         session.open("frodo.dotyou.cloud")
 
-        val first = session.requireScope().get<MomentCreateFlowState>()
+        val first = session.requireScope().get<PostComposeShareFlowState>()
         assertNotNull(first)
         assertSame(
             first,
-            session.requireScope().get<MomentCreateFlowState>(),
-            "the draft must be one instance per identity, or the composer and the audience picker hold different ones",
+            session.requireScope().get<PostComposeShareFlowState>(),
+            "the draft must be one instance per identity",
         )
     }
 }

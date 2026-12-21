@@ -114,7 +114,7 @@ class AppsEverywhereScreenshotTest {
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
                 routes.forEach {
-                    RailItem(it, it == tab, showMomentsBadge = false, showCallsBadge = false, showEmailBadge = false, showLocationBadge = false, onClick = {})
+                    RailItem(it, it == tab, showCallsBadge = false, showEmailBadge = false, showLocationBadge = false, onClick = {})
                 }
             }
             VerticalDivider()
@@ -127,7 +127,7 @@ class AppsEverywhereScreenshotTest {
             ShortNavigationBar {
                 listOf(TopLevelRoute.Chat, TopLevelRoute.Feed, TopLevelRoute.Vault, TopLevelRoute.Apps).forEach { route ->
                     ShortNavigationBarItem(
-                        icon = { TopLevelNavIcon(route, selected = route == selected, showMomentsBadge = false, showCallsBadge = false) },
+                        icon = { TopLevelNavIcon(route, selected = route == selected, showCallsBadge = false) },
                         label = { Text(stringResource(route.labelRes)) },
                         selected = route == selected,
                         onClick = {},

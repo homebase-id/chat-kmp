@@ -793,23 +793,11 @@ class NotificationService(
             val connectionRequestTap =
                 buildConnectionRequestTapEvent(appId, typeId, notification.senderId)
             when {
-                // Moments posts/comments ride on the chat appId but are routed to the
-                // moments detail (reels) screen, not ChatList. A post carries
-                // typeId == tagId; a comment carries the sentinel tagId (and opens with
-                // comments expanded). A chat message has distinct conversationId/
-                // messageId, so this can't shadow a real chat tap. Checked first since
-                // it's a stricter chat-appId case.
-                momentsTap != null -> {
-                    Logger.i(tag = "NotificationService") {
-                        "Moments tap — opening moment=${momentsTap.momentId} " +
-                                "openComments=${momentsTap.openComments}"
-                    }
-                    emitNavigationEvent(
-                        NotificationNavigationEvent.OpenMoment(
-                            momentId = momentsTap.momentId,
-                            openComments = momentsTap.openComments,
-                        )
-                    )
+                // The old Moments app's posts and comments ride on the chat appId (a post has
+                // typeId == tagId, a comment the sentinel tagId). That app is gone, so the tap
+                // only opens the app; caught first so it isn't read as a chat tap.
+                momentsTap != null -> Logger.i(tag = "NotificationService") {
+                    "Old Moments tap for moment=${momentsTap.momentId}: the app is retired, nothing to open"
                 }
 
                 appId == AppConfig.APP.id.toString() -> {
@@ -897,11 +885,6 @@ class NotificationService(
         source: NotificationNavigationEvent.OpenConversation.Source,
     ) {
         emitNavigationEvent(NotificationNavigationEvent.OpenConversation(conversationId, source))
-    }
-
-    /** Navigate to the moments composer (used for the "New Moment" share deep link). */
-    override fun navigateToMomentCompose() {
-        emitNavigationEvent(NotificationNavigationEvent.OpenMomentCompose)
     }
 
     /** Navigate to the WebDrop composer (used for the "New WebDrop" share deep link). */

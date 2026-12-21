@@ -10,12 +10,8 @@ class MomentsPreferences(private val databaseManager: DatabaseManager) {
 
     private val keyValue get() = databaseManager.keyValue
 
-    // Activation is no longer a local preference flag — it's derived from the mounted
-    // drive (see MomentsViewModel.isActivated), which reflects the cross-device
-    // DriveRegistry. The old 0a0201 key is abandoned (no migration needed).
-
-    private val _iconVisible = MutableStateFlow(readBoolean(ICON_VISIBLE_KEY, default = false))
-    val iconVisible: StateFlow<Boolean> = _iconVisible.asStateFlow()
+    private val _movedNoticeShown = MutableStateFlow(readBoolean(MOVED_NOTICE_SHOWN_KEY, default = false))
+    val movedNoticeShown: StateFlow<Boolean> = _movedNoticeShown.asStateFlow()
 
     private val _viewMode = MutableStateFlow(readViewMode())
     val viewMode: StateFlow<MomentsViewMode> = _viewMode.asStateFlow()
@@ -24,10 +20,10 @@ class MomentsPreferences(private val databaseManager: DatabaseManager) {
     private val _feedPaneWidthDp = MutableStateFlow(readFeedPaneWidthDp())
     val feedPaneWidthDp: StateFlow<Float?> = _feedPaneWidthDp.asStateFlow()
 
-    suspend fun setIconVisible(value: Boolean) {
-        if (_iconVisible.value == value) return
-        keyValue.upsertValue(ICON_VISIBLE_KEY, encode(value))
-        _iconVisible.value = value
+    suspend fun setMovedNoticeShown() {
+        if (_movedNoticeShown.value) return
+        keyValue.upsertValue(MOVED_NOTICE_SHOWN_KEY, encode(true))
+        _movedNoticeShown.value = true
     }
 
     suspend fun setViewMode(value: MomentsViewMode) {
@@ -70,10 +66,10 @@ class MomentsPreferences(private val databaseManager: DatabaseManager) {
 
     companion object {
         // Stable namespace for Moments. Vault owns 0a01xx; Moments is the next free slot.
-        // 0a0201 (former ACTIVATED_KEY) is retired — activation now derives from the drive.
-        val ICON_VISIBLE_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0202")
+        // Retired, never reuse: 0a0201 (activated), 0a0202 (the Moments app's bar icon). 0a0205 is OldMomentsToPhotos'.
         val VIEW_MODE_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0203")
         val FEED_PANE_WIDTH_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0204")
+        val MOVED_NOTICE_SHOWN_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0206")
     }
 }
 

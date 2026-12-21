@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Redeem
 import androidx.compose.material3.Icon
@@ -40,8 +39,6 @@ import id.homebase.resources.share_picker_add_to_vault
 import id.homebase.resources.share_picker_add_to_vault_subtitle
 import id.homebase.resources.share_picker_filesync
 import id.homebase.resources.share_picker_filesync_subtitle
-import id.homebase.resources.share_picker_new_moment
-import id.homebase.resources.share_picker_new_moment_subtitle
 import id.homebase.resources.share_picker_new_post
 import id.homebase.resources.share_picker_new_post_subtitle
 import id.homebase.resources.share_picker_new_webdrop
@@ -58,7 +55,6 @@ private class PickerRow(
 )
 
 private val pickerRows = listOf(
-    PickerRow(ShareDestination.Moments, Icons.Outlined.AutoAwesome, MR.string.share_picker_new_moment, MR.string.share_picker_new_moment_subtitle),
     PickerRow(ShareDestination.WebDrop, Icons.Outlined.Redeem, MR.string.share_picker_new_webdrop, MR.string.share_picker_new_webdrop_subtitle),
 )
 

@@ -39,7 +39,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Redeem
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -94,8 +93,6 @@ import id.homebase.resources.groups
 import id.homebase.resources.number_of_members
 import id.homebase.resources.recents
 import id.homebase.resources.sending_to_conversations
-import id.homebase.resources.share_picker_new_moment
-import id.homebase.resources.share_picker_new_moment_subtitle
 import id.homebase.resources.share_picker_new_post
 import id.homebase.resources.share_picker_new_post_subtitle
 import id.homebase.resources.share_picker_new_webdrop
@@ -122,7 +119,6 @@ fun SharePickerScreen(
     sharedContent: SharedContent,
     hasFiles: Boolean,
     isSending: Boolean,
-    showNewMomentOption: Boolean,
     showNewWebDropOption: Boolean,
     showNewPostOption: Boolean,
     onTargetSelected: (ShareTarget) -> Unit,
@@ -148,8 +144,7 @@ fun SharePickerScreen(
     // .load() runs last in the auth bootstrap (after connect + driveRegistry), so
     // ownerSession is null for a window — or indefinitely if connect stalls.
     // Gating on `ownerSession != null` left the conversation list empty while the
-    // New Moment row (which only needs dataReady) still showed: the user could
-    // share to a moment but not to a conversation.
+    // app rows (which only need dataReady) still showed.
     val effectiveSession by remember {
         derivedStateOf { synthesizeOwnerSession(ownerSession, credentials) }
     }
@@ -291,13 +286,6 @@ fun SharePickerScreen(
                 title = MR.string.share_picker_new_webdrop,
                 subtitle = MR.string.share_picker_new_webdrop_subtitle,
                 onClick = { onTargetSelected(ShareTarget.NewWebDrop) },
-            )
-            NewTargetOption(
-                visible = showNewMomentOption && !isSending && conversationsData.dataReady,
-                icon = Icons.Outlined.AutoAwesome,
-                title = MR.string.share_picker_new_moment,
-                subtitle = MR.string.share_picker_new_moment_subtitle,
-                onClick = { onTargetSelected(ShareTarget.NewMoment) },
             )
             NewTargetOption(
                 visible = showNewPostOption && !isSending && conversationsData.dataReady,

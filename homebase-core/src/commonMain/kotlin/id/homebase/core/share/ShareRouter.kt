@@ -2,7 +2,6 @@ package id.homebase.core.share
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.file.systemFileSystem
-import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.notifications.AppNavigator
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversation.Source
 import id.homebase.core.session.IdentitySessionScope
@@ -40,7 +39,6 @@ class ShareRouter(
         when (destination) {
             null -> navigator.navigateToSharePicker()
             ShareDestination.Chat -> chat(conversationIds)
-            ShareDestination.Moments -> scope.launch { moments() }
             ShareDestination.WebDrop -> scope.launch { webDrop() }
             ShareDestination.Feed -> feed()
             ShareDestination.Filesync -> scope.launch { filesync() }
@@ -51,19 +49,6 @@ class ShareRouter(
     private fun chat(conversationIds: List<String>) {
         val first = conversationIds.firstOrNull() ?: return navigator.navigateToSharePicker()
         navigator.navigateToConversation(first, Source.ShareIntent)
-    }
-
-    private suspend fun moments() {
-        val descriptor = shareContentProcessor.claimPendingContent(::isAppShare)
-        if (descriptor == null) {
-            Logger.w(tag = TAG) { "Moment share: no pending media to compose" }
-            return
-        }
-        val draft = MomentCreateFlowState.Draft(attachments = sharedAttachments(descriptor), description = descriptor.text ?: "", share = descriptor)
-        whenSessionOpen<MomentCreateFlowState> {
-            it.setDraft(draft)
-            navigator.navigateToMomentCompose()
-        }
     }
 
     private fun feed() {
@@ -92,11 +77,6 @@ class ShareRouter(
             descriptor.resolveMessageBody(),
             descriptor.fileNames.zip(descriptor.mimeTypes).map { (name, mime) -> shareContentProcessor.resolveFilePath(name) to mime },
         )
-
-    private fun sharedAttachments(descriptor: SharedContentDescriptor) =
-        descriptor.fileNames.zip(descriptor.mimeTypes).map { (name, mime) ->
-            sharedMediaAttachment(shareContentProcessor.resolveFilePath(name), mime)
-        }
 
     private var waitingForSession: Job? = null
 

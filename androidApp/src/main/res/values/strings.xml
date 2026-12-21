@@ -5,7 +5,6 @@
     <string name="share_label_chat">Homebase Chat</string>
     <string name="share_label_filesync">Homebase Drive</string>
     <string name="share_label_vault">Homebase Vault</string>
-    <string name="share_label_moments">Homebase Moments</string>
     <string name="share_label_feed">Homebase Feed</string>
     <string name="share_label_webdrop">Homebase WebDrop</string>
     <string name="share_auth_required">Please open Homebase Chat and sign in first</string>

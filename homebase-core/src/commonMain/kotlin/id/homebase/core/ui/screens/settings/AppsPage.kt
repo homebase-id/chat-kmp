@@ -13,7 +13,6 @@ import id.homebase.core.ui.screens.feed.settings.FeedSettingsScreen
 import id.homebase.core.ui.screens.filesync.settings.FilesyncSettingsScreen
 import id.homebase.core.ui.screens.location.LocationSettingsScreen
 import id.homebase.core.ui.screens.location.LocationViewModel
-import id.homebase.core.ui.screens.moments.MomentsSettingsScreen
 import id.homebase.core.ui.screens.vault.settings.VaultSettingsScreen
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -26,7 +25,6 @@ internal enum class AppsPage(val appRoute: Route) {
     Filesync(Route.Filesync),
     Location(Route.Location),
     Email(Route.Email),
-    Moments(Route.Moments),
     Calls(Route.ContactBook),
     Contacts(Route.ContactBook),
     WebDrop(Route.WebDrop);
@@ -72,12 +70,6 @@ internal fun AppsPageContent(
         AppsPage.Chat -> ChatSettingsScreen(viewModel = koinViewModel(), onBack = onBack, onOpenChat = open)
 
         AppsPage.Feed -> FeedSettingsScreen(viewModel = koinViewModel(), onBackClick = onBack, onOpenFeed = open)
-
-        AppsPage.Moments -> MomentsSettingsScreen(
-            viewModel = koinViewModel(),
-            onBackClick = onBack,
-            onOpenMoments = open,
-        )
 
         AppsPage.Vault -> VaultSettingsScreen(
             viewModel = koinViewModel(),

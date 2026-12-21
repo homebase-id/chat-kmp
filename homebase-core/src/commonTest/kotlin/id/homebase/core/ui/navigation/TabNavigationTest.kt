@@ -26,8 +26,6 @@ class TabNavigationTest {
             NavHost(nav, startDestination = Route.ChatList) {
                 composable<Route.ChatList> { Text("chats") }
                 composable<Route.Feed> { Text("feed") }
-                composable<Route.Moments> { Text("moments") }
-                composable<Route.MomentDetail> { Text("moment") }
                 composable<Route.Vault> { Text("vault") }
                 composable<Route.AppSettings> { Text("app settings") }
                 composable<Route.Location> { Text("location") }
@@ -58,26 +56,26 @@ class TabNavigationTest {
     @Test
     fun settings_is_not_restored_when_its_tab_is_reselected() = runComposeUiTest {
         val nav = host()
-        act { nav.openApp(Route.Moments) }
+        act { nav.openApp(Route.Feed) }
         act { nav.navigate(Route.Settings) }
         act { nav.openApp(Route.Location) }
         assertEquals(listOf("conversation", "location"), nav.stack())
 
-        act { nav.openApp(Route.Moments) }
-        assertEquals(listOf("conversation", "moments"), nav.stack())
+        act { nav.openApp(Route.Feed) }
+        assertEquals(listOf("conversation", "feed"), nav.stack())
     }
 
     // C1 / desktop N3: the Settings pane is a dialog there, and must not come back either.
     @Test
     fun settings_pane_is_not_restored_when_its_tab_is_reselected() = runComposeUiTest {
         val nav = host(settingsAsDialog = true)
-        act { nav.openApp(Route.Moments) }
+        act { nav.openApp(Route.Feed) }
         act { nav.navigate(Route.Settings) }
         act { nav.openApp(Route.Vault) }
         assertEquals(listOf("conversation", "vault"), nav.stack())
 
-        act { nav.openApp(Route.Moments) }
-        assertEquals(listOf("conversation", "moments"), nav.stack())
+        act { nav.openApp(Route.Feed) }
+        assertEquals(listOf("conversation", "feed"), nav.stack())
     }
 
     // An app without a bar item is a tab too: Back from it goes to Chats.
@@ -126,7 +124,7 @@ class TabNavigationTest {
     fun a_tab_keeps_its_root_across_switches() = runComposeUiTest {
         val nav = host()
         act { nav.openApp(Route.Vault) }
-        act { nav.openApp(Route.Moments) }
+        act { nav.openApp(Route.Feed) }
         act { nav.openApp(Route.Vault) }
         assertEquals(listOf("conversation", "vault"), nav.stack())
     }
@@ -142,21 +140,5 @@ class TabNavigationTest {
 
         act { nav.openApp(Route.Vault) }
         assertEquals(listOf("conversation", "vault"), nav.stack())
-    }
-
-    // Notification into a moment: Moments under the detail, whatever tab was showing.
-    @Test
-    fun moment_notification_lands_on_moments_under_the_detail() = runComposeUiTest {
-        val nav = host()
-        act { nav.openApp(Route.Home) }
-        act { nav.openApp(Route.WebDrop) }
-        act {
-            nav.openApp(Route.Moments)
-            nav.navigate(Route.MomentDetail(momentId = "m"))
-        }
-        assertEquals(listOf("conversation", "moments", "moment-detail"), nav.stack())
-
-        act { nav.openApp(Route.Home) }
-        assertEquals(listOf("conversation", "home"), nav.stack())
     }
 }

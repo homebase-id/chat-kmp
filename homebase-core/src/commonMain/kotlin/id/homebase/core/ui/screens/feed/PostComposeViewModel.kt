@@ -25,7 +25,6 @@ import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.feed.services.PostAudience
 import id.homebase.core.feed.services.postAcl
 import id.homebase.core.localization.TranslationUtil
-import id.homebase.core.ui.screens.moments.toAttachmentInput
 import id.homebase.core.session.IdentitySessionScope
 import id.homebase.core.share.ShareContentProcessor
 import id.homebase.core.share.SharedContentDescriptor

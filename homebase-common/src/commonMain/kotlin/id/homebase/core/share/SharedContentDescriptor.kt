@@ -82,7 +82,6 @@ enum class ShareDestination {
     Chat,
     Filesync,
     Vault,
-    Moments,
     Feed,
     WebDrop,
 }

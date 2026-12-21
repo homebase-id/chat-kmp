@@ -3,7 +3,6 @@ package id.homebase.core.share
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.core.di.allModules
-import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.notifications.AppNavigator
 import id.homebase.core.notifications.NotificationNavigationEvent
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversation.Source
@@ -36,9 +35,6 @@ class IncomingLinksTest {
         val events = Channel<NotificationNavigationEvent>(Channel.BUFFERED)
         override fun navigateToConversation(conversationId: String, source: Source) {
             events.trySend(NotificationNavigationEvent.OpenConversation(conversationId, source))
-        }
-        override fun navigateToMomentCompose() {
-            events.trySend(NotificationNavigationEvent.OpenMomentCompose)
         }
         override fun navigateToWebDropCompose() {
             events.trySend(NotificationNavigationEvent.OpenWebDropCompose)
@@ -83,19 +79,6 @@ class IncomingLinksTest {
     private suspend fun next() = navigator.events.receiveAsFlow().first()
     private suspend fun nothingMore() = withTimeoutOrNull(100) { navigator.events.receive() }
 
-    private fun stageMoment() {
-        val relative = "s1/0/photo.jpg"
-        java.io.File(processor.resolveFilePath(relative)).apply { parentFile.mkdirs() }.writeText("x")
-        processor.writeContent(
-            SharedContentDescriptor(
-                contentType = SharedContentType.FILE,
-                text = "holiday",
-                fileNames = listOf(relative),
-                mimeTypes = listOf("image/jpeg"),
-            )
-        )
-    }
-
     @Test
     fun shareLinkHandledBeforeAnyCollectorOpensTheConversationOnce() = runBlocking<Unit> {
         assertTrue(links.handle("homebase-share://send?conversationIds=$a"))
@@ -122,44 +105,6 @@ class IncomingLinksTest {
     fun multiChatShareOpensTheFirstConversation() = runBlocking<Unit> {
         links.handle("homebase-share-dev://send?conversationIds=$a,$b")
         assertEquals(NotificationNavigationEvent.OpenConversation(a, Source.ShareIntent), next())
-        assertNull(nothingMore())
-    }
-
-    @Test
-    fun momentShareWithOpenSessionSeedsTheDraftAndQueuesOneCompose() = runBlocking<Unit> {
-        session.open("frodo.dotyou.cloud")
-        stageMoment()
-
-        links.handle("homebase-share://moment")
-
-        val draft = session.get<MomentCreateFlowState>().draft.value
-        assertNotNull(draft)
-        assertEquals(1, draft.attachments.size)
-        assertEquals("holiday", draft.description)
-        assertEquals(NotificationNavigationEvent.OpenMomentCompose, next())
-        assertNull(nothingMore())
-    }
-
-    @Test
-    fun momentShareBeforeTheSessionOpensWaitsForIt() = runBlocking<Unit> {
-        stageMoment()
-
-        links.handle("homebase-share://moment")
-        assertNull(nothingMore())
-
-        session.open("frodo.dotyou.cloud")
-
-        assertNotNull(session.get<MomentCreateFlowState>().draft.value)
-        assertEquals(NotificationNavigationEvent.OpenMomentCompose, next())
-    }
-
-    @Test
-    fun momentShareWithoutMediaQueuesNothing() = runBlocking<Unit> {
-        session.open("frodo.dotyou.cloud")
-        processor.writeContent(SharedContentDescriptor(contentType = SharedContentType.TEXT, text = "hi"))
-
-        links.handle("homebase-share://moment")
-
         assertNull(nothingMore())
     }
 
@@ -205,8 +150,7 @@ class IncomingLinksTest {
 
     @Test
     fun destinationLinksParseToTheirDestination() {
-        assertEquals(IncomingLink.ShareTo(ShareDestination.Moments), IncomingLinks.parse("homebase-share://moment"))
-        assertEquals(IncomingLink.ShareTo(ShareDestination.Moments), IncomingLinks.parse("homebase-share://moments"))
+        assertNull(IncomingLinks.parse("homebase-share://moment"), "the Moments app is retired")
         assertEquals(IncomingLink.ShareTo(ShareDestination.Filesync), IncomingLinks.parse("homebase-share-dev://filesync"))
         assertEquals(IncomingLink.ShareTo(ShareDestination.Vault), IncomingLinks.parse("homebase-share://vault"))
         assertEquals(IncomingLink.ShareTo(ShareDestination.Feed), IncomingLinks.parse("homebase-share://feed"))
