@@ -118,6 +118,11 @@ class CardOverridesTest {
     }
 
     @Test
+    fun aNewCircleCardStartsWithNoFeaturedLink() {
+        assertNull(CardFields(featured = "5b0e8a3c-9d41-4f3a-8c6e-2a7d1f9b4e10").startingBlank(emptyList()))
+    }
+
+    @Test
     fun oneUndecodableValueDropsOnlyItselfAndASaveKeepsTheSiblings() = runTest {
         val stored = cardJson.parseToJsonElement(
             """{"palette":"x","socials":"bar","portraits":[{"shape":"circle","tilt":2.5,"tape":"true","mono":"false"},"junk"],""" +

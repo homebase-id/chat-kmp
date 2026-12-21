@@ -7,6 +7,7 @@ import id.homebase.api.client.profile.ProfileAttribute
 import id.homebase.api.client.profile.ProfileAttributeTypes
 import id.homebase.api.client.profile.ProfileVisibility
 import id.homebase.api.file.contentTypeFromBytes
+import id.homebase.api.util.compareStringUuId
 import id.homebase.api.image.ImageFormat
 import id.homebase.api.image.ImageUtils
 import id.homebase.core.image.CachedImage
@@ -51,6 +52,7 @@ fun buildCardPayload(
     headerSrc: String?,
     tagLine: String?,
     ownSrc: String? = null,
+    linkThumbSrcs: Map<String, String> = emptyMap(),
     posts: List<CardPost> = emptyList(),
     audience: CardAudience = CardAudience.Public,
     overrides: CardOverrides = CardOverrides.EMPTY,
@@ -82,7 +84,7 @@ fun buildCardPayload(
             photo = photoSrc?.ifBlank { null }?.let(::CardImage),
             header = headerSrc?.ifBlank { null }?.let(::CardImage),
             own = ownSrc?.ifBlank { null }?.let(::CardImage),
-            links = cardLinks(onCard.visibleLinks(viewer).inCardOrder(fields) { it.id.toString() }),
+            links = cardLinks(onCard.visibleLinks(viewer).inCardOrder(fields) { it.id.toString() }, fields?.featured, linkThumbSrcs),
             socials = cardSocialFields.mapNotNull { (type, social) ->
                 text(social.field)?.let { socialUsername(type, it) }?.let { CardSocial(type = type, username = it) }
             }.inCardOrder(fields) { socialIds[it.type].orEmpty() },
@@ -91,14 +93,25 @@ fun buildCardPayload(
     )
 }
 
-private fun cardLinks(links: List<ProfileAttribute>): List<CardLink> =
+private fun cardLinks(links: List<ProfileAttribute>, featured: String?, thumbSrcs: Map<String, String>): List<CardLink> =
     links
         .mapNotNull { link ->
             val target = link.string(ProfileAttributeTypes.KEY_LINK_TARGET)?.trim()?.takeIf(::isWebUrl)
                 ?: return@mapNotNull null
-            (link.string(ProfileAttributeTypes.KEY_LINK_TEXT)?.trim()?.ifEmpty { null } ?: target) to target
+            Triple(link, link.string(ProfileAttributeTypes.KEY_LINK_TEXT)?.trim()?.ifEmpty { null } ?: target, target)
         }
-        .mapIndexed { index, (text, target) -> CardLink(id = "${index + 1}", text = text, target = target) }
+        .mapIndexed { index, (link, text, target) ->
+            val style = CardLinkLook.styleOf(link)
+            CardLink(
+                id = "${index + 1}",
+                text = text,
+                target = target,
+                style = style.takeUnless { it == CardLinkLook.AUTO },
+                icon = CardLinkLook.iconOf(link).takeIf { style == CardLinkLook.ICON },
+                thumb = CardLinkLook.thumbOf(link.data)?.let { thumbSrcs[it.fileId] }?.takeIf { style == CardLinkLook.THUMB }?.let(::CardImage),
+                featured = true.takeIf { compareStringUuId(featured, link.id.toString()) },
+            )
+        }
 
 internal fun isWebUrl(url: String): Boolean {
     val scheme = url.substringBefore("://", missingDelimiterValue = "").lowercase()
