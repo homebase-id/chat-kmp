@@ -866,6 +866,12 @@ class ProfileCardViewModel(
         _uiState.update { it.copy(isSharePanelOpen = false, isSendPickerOpen = false) }
     }
 
+    // A circle card deleted since it was sent falls back to the public card.
+    fun onSentCardOpened(circleId: String?) {
+        val circle = circleId?.let { CardAudience.Circle(it, label = "") }?.takeIf { c -> _uiState.value.cards.any { it.audience.isSameAs(c) } }
+        onCardOpened(circle ?: CardAudience.Public)
+    }
+
     fun onCardOpened(audience: CardAudience) {
         val state = _uiState.value
         val card = state.cards.firstOrNull { it.audience.isSameAs(audience) }

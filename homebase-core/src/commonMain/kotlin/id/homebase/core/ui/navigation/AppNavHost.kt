@@ -218,6 +218,7 @@ import id.homebase.core.ui.screens.card.CardViewerScreen
 import id.homebase.core.ui.screens.card.ProfileCardEditorScreen
 import id.homebase.core.ui.screens.card.ProfileCardScreen
 import id.homebase.core.ui.screens.card.ProfileCardViewModel
+import id.homebase.core.ui.screens.card.SentCard
 import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.ui.screens.card.StartCardHostWhenSettled
 import id.homebase.core.ui.screens.profile.ProfileAvatarEditScreen
@@ -1231,17 +1232,16 @@ fun AppNavHost(
                     }
 
                     val ownOdinId = railOwner?.odinId?.domainName
-                    val openProfileCard: (String) -> Unit = remember(navController, ownOdinId, profileCardEnabled) {
-                        { odinId ->
-                            // Your own card is read from your own drive, which the owner's card screen does.
-                            // A sent card doesn't say which circle it was for, so yours opens on the public one.
+                    val openProfileCard: (String, String?) -> Unit = remember(navController, ownOdinId, profileCardEnabled) {
+                        { odinId, circleId ->
+                            // Your own card is read from your own drive, which the owner's card screen does; others see what their access allows.
                             when {
                                 odinId != ownOdinId || !profileCardEnabled -> navController.navigate(Route.ProfileCardViewer(odinId))
                                 isDesktopOrWeb() -> {
-                                    SettingsPaneRequest.openProfileCard(publicCard = true)
+                                    SettingsPaneRequest.openProfileCard(SentCard(circleId))
                                     navController.navigate(Route.Settings)
                                 }
-                                else -> navController.navigate(Route.ProfileCard(openPublicCard = true))
+                                else -> navController.navigate(Route.ProfileCard(sentCard = true, sentCircleId = circleId))
                             }
                         }
                     }
@@ -2041,7 +2041,7 @@ fun AppNavHost(
                                         onBack = { navController.popBackStack() },
                                         onEdit = { navController.navigate(Route.ProfileCardEditor()) },
                                         onChangeDesign = { navController.navigate(Route.ProfileCardEditor(design = true)) },
-                                        openPublicCard = entry.toRoute<Route.ProfileCard>().openPublicCard,
+                                        sentCard = entry.toRoute<Route.ProfileCard>().let { r -> SentCard(r.sentCircleId).takeIf { r.sentCard } },
                                     )
                                 }
                             }

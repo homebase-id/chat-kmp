@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.settings
 
+import id.homebase.core.ui.screens.card.SentCard
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
@@ -78,7 +79,7 @@ internal data class SettingsPaneTarget(
     val category: SettingsCategory,
     val appsPage: AppsPage? = null,
     val profileCard: Boolean = false,
-    val publicCard: Boolean = false,
+    val sentCard: SentCard? = null,
     // Opened over [appsPage]'s own app, whose Open row would only lead back.
     val fromApp: Boolean = false,
 )
@@ -94,8 +95,8 @@ internal object SettingsPaneRequest {
         pending = SettingsPaneTarget(category, appsPage, fromApp = fromApp)
     }
 
-    fun openProfileCard(publicCard: Boolean = false) {
-        pending = SettingsPaneTarget(SettingsCategory.General, profileCard = true, publicCard = publicCard)
+    fun openProfileCard(sentCard: SentCard? = null) {
+        pending = SettingsPaneTarget(SettingsCategory.General, profileCard = true, sentCard = sentCard)
     }
 
     fun take(): SettingsPaneTarget? = pending.also { pending = null }

@@ -2,6 +2,7 @@
 
 package id.homebase.core.ui.screens.settings
 
+import id.homebase.core.ui.screens.card.SentCard
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -172,12 +173,12 @@ internal fun SettingsPaneHost(
                             ProfilePage.Card -> cardViewModel?.let {
                                 ProfileCardScreen(
                                     viewModel = it,
-                                    onBack = if (requested?.publicCard == true) onDismiss else ({ profilePage = null }),
+                                    onBack = if (requested?.sentCard != null) onDismiss else ({ profilePage = null }),
                                     onEdit = { openEditor(true, false) },
                                     onChangeDesign = { openEditor(true, true) },
                                     fullWindow = cardExpanded,
                                     onToggleFullWindow = { cardExpanded = !cardExpanded }.takeIf { paneFullWindow != null },
-                                    openPublicCard = requested?.publicCard == true,
+                                    sentCard = requested?.sentCard,
                                 )
                             }
 

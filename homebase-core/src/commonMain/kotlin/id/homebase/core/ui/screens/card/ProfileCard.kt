@@ -46,6 +46,9 @@ sealed interface CardAudience {
     data class Circle(val id: String, val label: String) : CardAudience
 }
 
+/** A card the person sent in a chat, opened from its message: [circleId] null is the public card. */
+data class SentCard(val circleId: String?)
+
 // The server may spell a circle id differently from the circle list it came from.
 internal fun CardAudience.isSameAs(other: CardAudience): Boolean =
     this == other || (this is CardAudience.Circle && other is CardAudience.Circle && compareStringUuId(id, other.id))

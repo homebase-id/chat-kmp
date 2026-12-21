@@ -17,4 +17,4 @@ data class ProfileCardDescriptor(val schemaVersion: Int = 1, val circleId: Strin
 fun profileCardUrl(odinId: String): String = "https://$odinId/card"
 
 /** Opens a person's card in the app; null outside the app's navigation, where the card opens in the browser. */
-val LocalOpenProfileCard = staticCompositionLocalOf<((odinId: String) -> Unit)?> { null }
+val LocalOpenProfileCard = staticCompositionLocalOf<((odinId: String, circleId: String?) -> Unit)?> { null }

@@ -51,7 +51,7 @@ fun ProfileCardBubble(
     val uriHandler = LocalUriHandler.current
     val openInApp = LocalOpenProfileCard.current
     val aspect = remember(picture) { picture?.uprightAspect() ?: CARD_ASPECT }
-    val open = authorOdinId?.let { { openInApp?.invoke(it) ?: uriHandler.openUri(profileCardUrl(it)) } }
+    val open = authorOdinId?.let { { openInApp?.invoke(it, descriptor?.circleId) ?: uriHandler.openUri(profileCardUrl(it)) } }
     Surface(
         modifier = modifier.width(260.dp),
         shape = MaterialTheme.shapes.large,

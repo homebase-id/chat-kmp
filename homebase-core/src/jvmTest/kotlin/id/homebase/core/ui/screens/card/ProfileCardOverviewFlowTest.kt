@@ -35,7 +35,7 @@ class ProfileCardOverviewFlowTest {
         val system = DirectNavigationEventInput()
     }
 
-    private fun ComposeUiTest.screen(returningFromEditor: Boolean = false, sheeted: Boolean = false, openPublicCard: Boolean = false): Rig {
+    private fun ComposeUiTest.screen(returningFromEditor: Boolean = false, sheeted: Boolean = false, sentCard: SentCard? = null): Rig {
         val fixtures = ProfileCardViewModelTest()
         val wire = CardWireHarness()
         val repository = runBlocking { wire.profileRepository() }
@@ -66,7 +66,7 @@ class ProfileCardOverviewFlowTest {
                         fullWindow = false,
                         onToggleFullWindow = null,
                         sheeted = sheeted,
-                        openPublicCard = openPublicCard,
+                        sentCard = sentCard,
                     )
                 }
             }
@@ -145,8 +145,8 @@ class ProfileCardOverviewFlowTest {
     }
 
     @Test
-    fun yourCardOpenedFromAChatIsThePublicCardAndBackGoesBackToTheChat() = runDesktopComposeUiTest(width = 824, height = 1784) {
-        val rig = screen(openPublicCard = true)
+    fun yourPublicCardOpenedFromAChatIsThePublicCardAndBackGoesBackToTheChat() = runDesktopComposeUiTest(width = 824, height = 1784) {
+        val rig = screen(sentCard = SentCard(circleId = null))
         waitUntil(timeoutMillis = 10_000) { hasText("Edit") }
         onAllNodesWithContentDescription("Open Friends card").assertCountEquals(0)
         assertEquals(CardAudience.Public, rig.viewModel.uiState.value.selectedAudience)
@@ -157,12 +157,26 @@ class ProfileCardOverviewFlowTest {
 
     @Test
     fun onAPhoneYourCardOpenedFromAChatIsTheOpenSheetAndClosingItGoesBackToTheChat() = runDesktopComposeUiTest(width = 824, height = 1784) {
-        val rig = screen(sheeted = true, openPublicCard = true)
+        val rig = screen(sheeted = true, sentCard = SentCard(circleId = null))
         waitUntil(timeoutMillis = 10_000) { hasText("Edit") }
         assertEquals(CardAudience.Public, rig.viewModel.uiState.value.selectedAudience)
 
         runOnIdle { rig.system.backCompleted() }
         waitUntil(timeoutMillis = 10_000) { rig.backs == 1 }
+    }
+
+    @Test
+    fun yourCircleCardOpenedFromAChatIsThatCircleCard() = runDesktopComposeUiTest(width = 824, height = 1784) {
+        val rig = screen(sentCard = SentCard(FRIENDS_CIRCLE_ID))
+        waitUntil(timeoutMillis = 10_000) { rig.viewModel.uiState.value.selectedAudience == friends }
+        onAllNodesWithContentDescription("Open Friends card").assertCountEquals(0)
+    }
+
+    @Test
+    fun aSentCircleCardSinceDeletedOpensThePublicCard() = runDesktopComposeUiTest(width = 824, height = 1784) {
+        val rig = screen(sentCard = SentCard("0f0e0d0c0b0a09080706050403020100"))
+        waitUntil(timeoutMillis = 10_000) { hasText("Edit") }
+        assertEquals(CardAudience.Public, rig.viewModel.uiState.value.selectedAudience)
     }
 
     @Test

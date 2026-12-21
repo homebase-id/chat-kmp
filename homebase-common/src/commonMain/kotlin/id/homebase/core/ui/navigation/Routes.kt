@@ -30,7 +30,7 @@ sealed class Route {
 
     @Serializable
     @SerialName("profile-card")
-    data class ProfileCard(val openPublicCard: Boolean = false) : Route()
+    data class ProfileCard(val sentCard: Boolean = false, val sentCircleId: String? = null) : Route()
 
     @Serializable
     @SerialName("profile-card-editor")

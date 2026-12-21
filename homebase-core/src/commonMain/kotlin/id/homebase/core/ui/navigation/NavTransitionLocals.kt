@@ -16,7 +16,7 @@ internal fun SharedTransitionHost(
     navController: NavController,
     modifier: Modifier = Modifier,
     gateOf: (NavBackStackEntry) -> MiniAppGate? = { null },
-    openProfileCard: ((odinId: String) -> Unit)? = null,
+    openProfileCard: ((odinId: String, circleId: String?) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     MiniAppScreens(navController, gateOf) {
