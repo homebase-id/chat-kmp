@@ -2,6 +2,7 @@
 
 package id.homebase.core.ui.screens.card
 
+import id.homebase.core.image.HomebaseImageData
 import id.homebase.resources.circle_new
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
