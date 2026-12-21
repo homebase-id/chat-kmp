@@ -28,6 +28,7 @@ import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.api.serialization.Base64Bytes
 import id.homebase.core.auth.ServerOnlineQualifier
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,6 +41,7 @@ import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import java.io.File
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -193,6 +195,29 @@ class HomebaseImageTinyFirstTest {
             photo(tiny()),
             serverOnline = online,
         )
+        awaitCentre(thumbColor)
+    }
+
+    @Test
+    fun aThumbnailWhoseLoadSpannedADropAndReconnectLoadsWithoutAnotherReconnect() = runSkikoComposeUiTest {
+        val online = MutableStateFlow(true)
+        val fetches = AtomicInteger()
+        val failFirst = CompletableDeferred<Unit>()
+        show(
+            loader {
+                if (fetches.getAndIncrement() > 0) return@loader solid(thumbColor)
+                failFirst.await()
+                error("offline")
+            },
+            photo(tiny()),
+            serverOnline = online,
+        )
+        waitUntil(timeoutMillis = 5_000) { fetches.get() == 1 }
+        online.value = false
+        waitForIdle()
+        online.value = true
+        waitForIdle()
+        failFirst.complete(Unit)
         awaitCentre(thumbColor)
     }
 
