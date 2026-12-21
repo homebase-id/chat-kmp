@@ -3995,6 +3995,7 @@
     <string name="profile_card_link_image_from_page">Sidens billede hentes og tilføjes, når du gemmer.</string>
     <string name="profile_card_link_image_removed">Billedet fjernes, når du gemmer.</string>
     <string name="profile_card_link_image_set">Dette link har et billede.</string>
+    <string name="profile_card_link_image_preview">Vist billede af dette link</string>
     <string name="profile_card_link_image_none">Intet billede endnu. Indtil det får et, ser linket ud som med Auto.</string>
     <string name="profile_card_link_feature">Fremhæv dette link</string>
     <string name="profile_card_link_unfeature">Fremhæv ikke længere dette link</string>

@@ -198,6 +198,7 @@ internal class CardPhotoUi(
     val own: Boolean,
     val canChange: Boolean,
     val busy: Boolean,
+    val linkThumbs: Map<String, HomebaseImageData> = emptyMap(),
 )
 
 @Composable
@@ -480,6 +481,7 @@ internal fun CardContentEditor(
             card = card,
             circles = circles,
             editing = item,
+            thumbImage = item.thumbId?.let(photo.linkThumbs::get),
             onEdit = { updates, audience, thumb ->
                 pendingId = item.id
                 onEdit(item.id, updates, audience, thumb)

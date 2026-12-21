@@ -439,6 +439,7 @@ private fun ProfileCardEditor(
         own = cardPhoto != null && cardPhoto.id == uiState.attributes.ownPhotoFor(card)?.id,
         canChange = circle == null || avatarState.circlePhotosSupported,
         busy = avatarState.isLoading || photoSlot.isUploading || photoSlot.isDeleting || photoSlot.pendingCroppedAvatar != null,
+        linkThumbs = uiState.ownPhotoImages,
     )
 
     CardExpressiveTheme {

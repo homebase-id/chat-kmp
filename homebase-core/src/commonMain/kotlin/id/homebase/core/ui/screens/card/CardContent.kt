@@ -33,8 +33,9 @@ internal data class CardContentItem(
     val data: Map<String, String> = emptyMap(),
     // Older records of the same type with other data; the editor shows them so the user can remove them.
     val conflicts: List<ProfileAttribute> = emptyList(),
-    val hasThumb: Boolean = false,
+    val thumbId: String? = null,
 ) {
+    val hasThumb: Boolean get() = thumbId != null
     val renderable: Boolean get() = type in CARD_RENDERED_TYPES
     val orderable: Boolean get() = isOrderableType(type)
     val onCard: Boolean get() = shown && renderable && !hidden
@@ -181,7 +182,7 @@ internal fun cardContentItems(
         val audience = attribute.audience(circles)
         return CardContentItem(
             data = dataOf(attribute),
-            hasThumb = CardLinkLook.thumbOf(attribute.data) != null,
+            thumbId = CardLinkLook.thumbOf(attribute.data)?.fileId,
             conflicts = if (attribute.type in REPEATABLE_TYPES) emptyList() else loaded.conflicts[attribute.type].orEmpty(),
             id = attribute.id,
             type = attribute.type,

@@ -4149,6 +4149,7 @@
     <string name="profile_card_link_image_from_page">The page's image is fetched and added when you save.</string>
     <string name="profile_card_link_image_removed">The image is removed when you save.</string>
     <string name="profile_card_link_image_set">This link has an image.</string>
+    <string name="profile_card_link_image_preview">Preview of this link's image</string>
     <string name="profile_card_link_image_none">No image yet. Until it has one, the link looks as it does on Auto.</string>
     <string name="profile_card_link_feature">Feature this link</string>
     <string name="profile_card_link_unfeature">Stop featuring this link</string>
