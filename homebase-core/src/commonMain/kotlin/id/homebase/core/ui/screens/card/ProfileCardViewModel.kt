@@ -5,6 +5,7 @@ import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.client.FailureKind
 import id.homebase.api.client.ForbiddenException
+import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.api.client.serverReason
 import kotlinx.coroutines.flow.firstOrNull
@@ -907,9 +908,13 @@ class ProfileCardViewModel(
 
     // Saved at once, like a content change: it belongs to the card, not to the design being tried out.
     private fun editFields(edit: (CardFields?) -> CardFields?) {
+        if (!refusedForPermission()) applyFields(edit)
+    }
+
+    private fun applyFields(edit: (CardFields?) -> CardFields?) {
         val state = _uiState.value
         val card = state.selectedCard ?: return
-        if (state.isCircleReadOnly || state.isCardBusy || refusedForPermission()) return
+        if (state.isCircleReadOnly || state.isCardBusy) return
         val fields = edit(card.overrides.fields)
         if (fields == card.overrides.fields) return
         val audience = card.audience
@@ -1018,7 +1023,7 @@ class ProfileCardViewModel(
     fun onContentEditorShown() {
         load()
         // Checked before writing: a grant older than Contacts' permission list refuses every profile write.
-        if (permission?.permissionsGranted?.value == false) permission.recheckPermissions()
+        if (permission?.permissionsGranted?.value == false) askUnlessAsked()
     }
 
     fun onContentEdited(id: Uuid, updates: Map<String, String>, audience: ProfileAudience) {
@@ -1136,7 +1141,7 @@ class ProfileCardViewModel(
                 return@launch
             }
             selectAudience(listed.audience)
-            if (listed.isDefault && !_uiState.value.isCircleReadOnly) editFields { it.startingBlank(_uiState.value.contentItems) }
+            if (listed.isDefault && !_uiState.value.isCircleReadOnly) applyFields { it.startingBlank(_uiState.value.contentItems) }
         }
     }
 
@@ -1188,6 +1193,11 @@ class ProfileCardViewModel(
         if (_uiState.value.previewDesign == null && _uiState.value.previewOverrides == null) return
         _uiState.update { it.copy(previewDesign = null, previewOverrides = null, shuffled = false, replacedBackdrop = null) }
         render()
+    }
+
+    // Not while the dialog shows or after the user said no to it: only a save they tap asks again.
+    private fun askUnlessAsked() {
+        permission?.takeIf { it.uiState.value == ExtendPermissionUiState.Idle }?.recheckPermissions()
     }
 
     private fun refusedForPermission(): Boolean {
@@ -1659,7 +1669,7 @@ class ProfileCardViewModel(
         throw e
     } catch (e: Exception) {
         Logger.w(tag = TAG, throwable = e) { "$what failed" }
-        if (e is ForbiddenException) permission?.recheckPermissions()
+        if (e is ForbiddenException) askUnlessAsked()
         null
     }
 }
