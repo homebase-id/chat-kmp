@@ -1,17 +1,19 @@
 # FFmpeg compressVideo — notes & baseline benchmarks
 
-Reference notes for `FFmpegUtils.compressVideo` across the live platforms
-(Android, iOS, Desktop JVM). Pairs with the
+Reference notes for `FFmpegUtils.compressVideo` on the platforms that ship ffmpeg:
+desktop (JVM) and web (ffmpeg.wasm). Android compresses with Media3 Transformer and
+iOS with AVFoundation; neither phone has ffmpeg (THUMBNAILS.md, "Video";
+MEDIA_BENCHMARKS.md). Pairs with the
 `FfmpegCompressPlanner` in
-`homebase-api/src/commonMain/kotlin/id/homebase/api/video/FfmpegCompressPlanner.kt`
+`homebase-api/src/ffmpegMain/kotlin/id/homebase/api/video/FfmpegCompressPlanner.kt`
 and the manual benchmark test at
 `homebase-chat/src/jvmTest/kotlin/id/homebase/api/video/FFmpegCompressBaselineJvmTest.kt`.
 
 ## Architecture (post-planner refactor)
 
 ```
-                FfmpegCompressPlanner (commonMain)
-                ─────────────────────────────────
+                FfmpegCompressPlanner (ffmpegMain)
+                ──────────────────────────────────
                   - QualityTargets per VideoQuality
                   - isAlreadyOptimal predicate
                   - computeOutputDims (down-scale)
@@ -20,17 +22,16 @@ and the manual benchmark test at
                               │
                               │ pure function — no I/O, no platform deps
                               │
-        ┌─────────────────────┼──────────────────────┐
-        │                     │                      │
-   Android actual         iOS actual            JVM actual
-   MediaExtractor          Swift bridge          ffprobe
-   probe → FFmpegKit       probe → FFmpegKit     probe → ProcessBuilder
-   `executeWithArgumentsAsync`  HW(h264_videotoolbox)→SW(libx264) fallback
+              ┌───────────────┴───────────────┐
+              │                               │
+         JVM actual                      Web actual
+         ffprobe                         FFmpegBridge.probe
+         probe → ProcessBuilder          probe → ffmpeg.wasm
 ```
 
 Each platform actual is a thin probe-and-invoke wrapper. All
 quality-mapping, already-optimal predicate, output-dim math, and arg-list
-assembly lives in commonMain — one source of truth.
+assembly lives in ffmpegMain — one source of truth.
 
 ## VideoQuality → target mapping
 
@@ -40,8 +41,7 @@ assembly lives in commonMain — one source of truth.
 | STANDARD | 720 px  | 2.5 Mbps  | 128 kbps |
 | HIGH     | 1080 px | 5.0 Mbps  | 192 kbps |
 
-All platforms use `libx264 -preset veryfast` (iOS additionally tries
-`h264_videotoolbox` first; that encoder ignores `-preset`).
+Both platforms use `libx264 -preset veryfast`.
 
 ## Baseline benchmarks — Desktop JVM, Windows
 
@@ -129,31 +129,8 @@ its own subprocess, which matches production usage (one
   preset/bitrate, suspect a default change in encoder tuning
   (`-tune`, `-x264-params`) and re-pin those explicitly if needed.
 
-## Android instrumented baselines
-
-The Android side has parallel `compressVideo_baselineLow / Standard / High`
-methods in
-`homebase-api/src/androidDeviceTest/kotlin/id/homebase/api/video/CompressVideoAndroidInstrumentedTest.kt`.
-They're affected by the same FFmpegKit `libx264` same-process re-entry
-limitation — back-to-back baseline runs in a single test process may
-crash. Run one quality at a time with `--tests "*baselineStandard*"` if
-needed.
-
 ## Known constraints
 
-- **FFmpegKit `libx264` same-process re-entry**: invoking `libx264`
-  multiple times in the same JVM process (Android instrumented or JVM
-  tests) can crash on the second invocation. `executeWithArgumentsAsync`
-  helps but doesn't fully resolve it. JVM Desktop uses subprocess
-  isolation (each call spawns a fresh ffmpeg binary), so it doesn't hit
-  this on the production path.
-- **iOS `h264_videotoolbox` preset**: the hardware encoder ignores
-  `-preset`. The planner emits `-preset` only for `libx264`.
-- **iOS `executeFFmpeg(String)` quoting**: takes a single string and
-  pseudo-shell-quotes. The planner emits no special characters in any
-  arg today (paths are cacheDir-controlled, numbers, simple flags).
-  Naive `if (' ' in it) "\"$it\""` handles spaces. Anything with quotes
-  or `$` would break — same risk as before this refactor.
 - **No HEVC encoder by default**: planner targets `libx264` everywhere
   for cross-platform decode compatibility. Adding HEVC means writing a
   separate planner path (HEVC bitrate budget is ~30% lower for the same
