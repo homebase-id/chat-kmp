@@ -24,6 +24,8 @@ fun TransferStatus.toErrorDetailRes(): StringResource? = when (this) {
     TransferStatus.RecipientIdentityReturnedAccessDenied -> MR.string.error_access_denied
     TransferStatus.SendingServerTooManyAttempts -> MR.string.error_too_many_attempts
     TransferStatus.RecipientIdentityOutOfStorage -> MR.string.error_recipient_storage_full
+    // Said even while a send is retried, so a status this app doesn't know gives no reason.
+    TransferStatus.Unknown -> null
     else -> if (isFailed) MR.string.error_delivery_failed else null
 }
 

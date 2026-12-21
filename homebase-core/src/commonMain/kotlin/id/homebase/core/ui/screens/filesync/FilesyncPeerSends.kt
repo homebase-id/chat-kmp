@@ -131,7 +131,8 @@ class FilesyncPeerSends internal constructor(
             else -> {
                 if (result.status == TransferStatus.RecipientIdentityReturnedSealedToUnknownKey) forgetDriveKey(entry.send.owner)
                 if (result.status == entry.resendOn) {
-                    lock.withLock { pending.remove(entry) }
+                    // Gone when the session ended meanwhile: its sign-out already settled it.
+                    if (!lock.withLock { pending.remove(entry) }) return
                     Logger.i(tag = TAG) { "${entry.send.globalTransitId} refused at ${entry.send.owner} with ${result.status}; sending it again" }
                     entry.resend()
                 } else {

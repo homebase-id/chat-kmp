@@ -80,6 +80,8 @@ class FilesyncUploadQueue(
 
     // A batch lists each target folder once; names given out are added so later files in the batch avoid them.
     private val namingLock = Mutex()
+    // A resend comes from FilesyncPeerSends' own collector, which can run after this one's sign-out reset.
+    private val resetLock = Mutex()
     private val batchTakenKeys = mutableMapOf<Uuid, MutableSet<String>>()
 
     init {
@@ -150,7 +152,7 @@ class FilesyncUploadQueue(
     }
 
     /** Drops every upload at sign-out: they belong to the identity that picked them. */
-    private suspend fun reset() {
+    private suspend fun reset() = resetLock.withLock {
         work.coroutineContext.job.cancelAndJoin()
         work = newWork()
         _uploads.value.forEach { if (it.file.ownedCopy) repository.discard(it.file.path) }
@@ -225,10 +227,19 @@ class FilesyncUploadQueue(
         }
         remove(upload.id)
         val again = upload.copy(name = name, progress = null)
+        val session = work
         peerSends.track(
             sent,
             resendOn = resendOn,
-            resend = { if (resealed != null) enqueue(again, resealed) else enqueue(again.copy(sealedAgain = true), target) },
+            resend = {
+                resetLock.withLock {
+                    when {
+                        work !== session -> discardCopy(upload)
+                        resealed != null -> enqueue(again, resealed)
+                        else -> enqueue(again.copy(sealedAgain = true), target)
+                    }
+                }
+            },
             onSettled = { discardCopy(upload) },
         )
     }
