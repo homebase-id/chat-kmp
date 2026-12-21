@@ -419,6 +419,7 @@ class ProfileCardViewModel(
     private var posts: List<CardPost> = emptyList()
     private var postsFresh = false
     private val refusedFields = mutableSetOf<CardAudience>()
+    private var publicSaves = 0
     private var circles: List<CardCircle> = emptyList()
     private var audienceUndo: ProfileAttribute? = null
     private val templateLock = Mutex()
@@ -1270,7 +1271,7 @@ class ProfileCardViewModel(
                 )
             }
             state.savedOverrides.ownPhoto?.takeIf { it != state.overrides.ownPhoto }?.let { discardUnlessShared(it, CardAudience.Public) }
-            // A read sent before the write landed can answer with the old card; others join that read, so it isn't cancelled.
+            publicSaves++
             loadJob?.takeIf { it.isActive }?.let { stale -> viewModelScope.launch { stale.join(); load() } }
             clearSteps()
             render()
@@ -1496,6 +1497,8 @@ class ProfileCardViewModel(
         }
         _uiState.update { it.copy(loadFailed = false) }
         loadJob = viewModelScope.launch {
+            // A public save landing during the read makes its answer stale; others join this read, so the save reads again after it.
+            val savesAtRead = publicSaves
             val odinId = source.odinId()
             loadPosts(odinId)
             coroutineScope {
@@ -1508,7 +1511,7 @@ class ProfileCardViewModel(
                 val circlesLoaded = circleList.await()?.also { circles = it } != null
                 if (attributes == null) {
                     _uiState.update { it.copy(loadFailed = content == null) }
-                } else {
+                } else if (savesAtRead == publicSaves) {
                     onLoaded(odinId, attributes, defaults.await() ?: CardSiteDefaults(), stored.await(), circlesLoaded)
                 }
             }

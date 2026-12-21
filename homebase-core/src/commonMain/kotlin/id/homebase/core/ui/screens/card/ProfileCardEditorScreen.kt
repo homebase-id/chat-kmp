@@ -321,8 +321,10 @@ private fun ProfileCardEditor(
     val closeDesign = if (openDesign) leave else backToContent
     val requestBack = {
         when {
+            // Leaving would drop the edit a failed save keeps.
+            uiState.isSavingDesign -> Unit
             mode == EditorMode.Content -> leave()
-            uiState.hasUnsavedChanges && !uiState.isSavingDesign -> confirmDiscard = true
+            uiState.hasUnsavedChanges -> confirmDiscard = true
             else -> closeDesign()
         }
     }
