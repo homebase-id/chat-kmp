@@ -803,12 +803,31 @@ class ProfileCardViewModel(
     }
 
     private var sheetOpenOnReturn = false
+    private var editorShown = false
+    private var savedInEditor = false
 
     fun onLeftForEditor() {
         sheetOpenOnReturn = true
+        savedInEditor = false
     }
 
-    fun takeSheetOpenOnReturn(): Boolean = sheetOpenOnReturn.also { sheetOpenOnReturn = false }
+    // Only an editor opened from the card returns to it, and the share sheet follows one that saved to the server.
+    fun takeSheetOpenOnReturn(): Boolean {
+        if (sheetOpenOnReturn && savedInEditor) onShareCardClicked()
+        savedInEditor = false
+        return sheetOpenOnReturn.also { sheetOpenOnReturn = false }
+    }
+
+    // The card takes its return before this runs: an editor left for anywhere else must not open the sheet later.
+    fun onEditorLeft() {
+        if (cropping) return
+        editorShown = false
+        savedInEditor = false
+    }
+
+    private fun onServerSave() {
+        if (editorShown) savedInEditor = true
+    }
 
     fun onShareCardClicked() {
         _uiState.update { it.copy(isSharePanelOpen = true) }
@@ -816,11 +835,6 @@ class ProfileCardViewModel(
 
     fun onSharePanelClosed() {
         _uiState.update { it.copy(isSharePanelOpen = false) }
-    }
-
-    // Only an editor opened from the card returns to it; one opened from settings has no card to show the panel over.
-    private fun openSharePanelOnReturn() {
-        if (sheetOpenOnReturn) onShareCardClicked()
     }
 
     fun onCardOpened(audience: CardAudience) {
@@ -987,6 +1001,7 @@ class ProfileCardViewModel(
             return
         }
         keepWritten(stored)
+        onServerSave()
     }
 
     fun onContentAudienceChosen(id: Uuid, audience: ProfileAudience) {
@@ -1065,6 +1080,7 @@ class ProfileCardViewModel(
 
     // The editor can open long after the card was loaded, and the profile may have changed since.
     fun onContentEditorShown() {
+        editorShown = true
         load()
         // Checked before writing: a grant older than Contacts' permission list refuses every profile write.
         permission?.takeIf { !it.permissionsGranted.value && it.uiState.value == ExtendPermissionUiState.Idle }?.recheckPermissions()
@@ -1213,6 +1229,7 @@ class ProfileCardViewModel(
     private fun applyAttributes(changed: List<ProfileAttribute>, saved: Boolean, removed: Set<Uuid> = emptySet(), failed: Boolean = false) {
         val ids = changed.map { it.id }.toSet() + removed
         content = content?.let { c -> c.copy(attributes = c.attributes.filterNot { it.id in ids } + changed) }
+        if (saved) onServerSave()
         _uiState.update {
             it.copy(
                 isContentBusy = false,
@@ -1310,7 +1327,7 @@ class ProfileCardViewModel(
             state.savedOverrides.ownPhoto?.takeIf { it != state.overrides.ownPhoto }?.let { discardUnlessShared(it, CardAudience.Public) }
             clearSteps()
             render()
-            openSharePanelOnReturn()
+            onServerSave()
             _events.tryEmit(ProfileCardEvent.DesignSaved)
         }
     }
@@ -1341,7 +1358,7 @@ class ProfileCardViewModel(
                 dropEditPhotos(kept = stored.overrides.ownPhoto)
                 clearSteps()
                 render()
-                openSharePanelOnReturn()
+                onServerSave()
             }
             val event = when {
                 stored != null -> ProfileCardEvent.DesignSaved
