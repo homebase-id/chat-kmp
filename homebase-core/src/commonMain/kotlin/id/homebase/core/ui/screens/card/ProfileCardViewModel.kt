@@ -446,9 +446,9 @@ class ProfileCardViewModel(
     private var editGeneration = 0
 
     init {
-        permission?.let {
-            addCloseable(it)
-            viewModelScope.launch { it.permissionsGranted.filter { granted -> granted }.collect { retryRefusedWrites() } }
+        if (permission != null) {
+            addCloseable(permission)
+            viewModelScope.launch { permission.permissionsGranted.filter { it }.collect { retryRefusedWrites() } }
         }
         load()
         storedTilesJob = viewModelScope.launch {
