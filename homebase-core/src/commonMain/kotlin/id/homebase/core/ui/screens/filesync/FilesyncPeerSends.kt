@@ -49,17 +49,21 @@ class FilesyncPeerSends internal constructor(
     private val versionsOn: suspend (OdinId, List<Uuid>) -> Map<Uuid, Uuid?>,
     /** Whether this identity's server still holds the send; it throws when it can't say. */
     private val stillPending: suspend (FilesyncPeerSend) -> Boolean,
+    /** Drops [OdinId]'s drive key kept here, so the next write fetches it again. */
+    private val forgetDriveKey: suspend (OdinId) -> Unit,
     private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
     constructor(eventBus: EventBus, sharing: FilesyncSharing, peer: PeerDriveQueryProvider) : this(
         eventBus,
         versionsOn = { owner, ids -> sharing.sharedByGlobalTransitId(owner, ids).mapNotNull { (_, h) -> h.globalTransitId?.let { it to h.versionTag } }.toMap() },
         stillPending = { send -> peer.sendStatus(send.owner, FilesyncProtocol.DriveAlias, send.globalTransitId, send.sentVersionTag).pending },
+        forgetDriveKey = sharing::forgetOwnersDriveKey,
     )
 
     private class Pending(
         val send: FilesyncPeerSend,
-        val onKeyHeaderRefused: (suspend () -> Unit)?,
+        val resendOn: TransferStatus?,
+        val resend: suspend () -> Unit,
         val onSettled: () -> Unit,
         val since: TimeMark,
         var lastStatus: TransferStatus? = null,
@@ -91,12 +95,17 @@ class FilesyncPeerSends internal constructor(
     }
 
     /**
-     * Waits for [send]'s result. [onKeyHeaderRefused] sends an edit again sealed, for a file its owner's device hasn't
-     * taken in yet; [onSettled] runs once nothing more will be done with it.
+     * Waits for [send]'s result. Refused with [resendOn], [resend] sends it again instead of telling it; [onSettled]
+     * runs once nothing more will be done with it.
      */
-    suspend fun track(send: FilesyncPeerSend, onKeyHeaderRefused: (suspend () -> Unit)? = null, onSettled: () -> Unit = {}) {
+    suspend fun track(
+        send: FilesyncPeerSend,
+        resendOn: TransferStatus? = null,
+        resend: suspend () -> Unit = {},
+        onSettled: () -> Unit = {},
+    ) {
         val early = lock.withLock {
-            pending += Pending(send, onKeyHeaderRefused, onSettled, timeSource.markNow())
+            pending += Pending(send, resendOn, resend, onSettled, timeSource.markNow())
             unclaimed.filter { send.answeredBy(it) }.also { unclaimed.removeAll(it) }
         }
         early.forEach { heard(it) }
@@ -119,12 +128,17 @@ class FilesyncPeerSends internal constructor(
                 if (entry.lastStatus != result.status) _outcomes.emit(FilesyncPeerOutcome.Retrying(entry.send, result.status))
                 entry.lastStatus = result.status
             }
-            result.status == TransferStatus.RecipientIdentityReturnedInvalidKeyHeader && entry.onKeyHeaderRefused != null -> {
-                lock.withLock { pending.remove(entry) }
-                Logger.i(tag = TAG) { "${entry.send.globalTransitId} is still sealed at ${entry.send.owner}; sending it sealed" }
-                entry.onKeyHeaderRefused.invoke()
+            else -> {
+                if (result.status == TransferStatus.RecipientIdentityReturnedSealedToUnknownKey) forgetDriveKey(entry.send.owner)
+                if (result.status == entry.resendOn) {
+                    // Gone when the session ended meanwhile: its sign-out already settled it.
+                    if (!lock.withLock { pending.remove(entry) }) return
+                    Logger.i(tag = TAG) { "${entry.send.globalTransitId} refused at ${entry.send.owner} with ${result.status}; sending it again" }
+                    entry.resend()
+                } else {
+                    settle(entry, FilesyncPeerOutcome.Refused(entry.send, result.status))
+                }
             }
-            else -> settle(entry, FilesyncPeerOutcome.Refused(entry.send, result.status))
         }
     }
 

@@ -33,11 +33,19 @@ class RecipientDeliveryStatusTest {
             TransferStatus.RecipientIdentityReturnedServerError,
             TransferStatus.RecipientIdentityReturnedVersionTagMismatch,
             TransferStatus.RecipientIdentityReturnedInvalidKeyHeader,
+            TransferStatus.RecipientIdentityReturnedSealedToUnknownKey,
         )) {
             val entry = entry(status, isInOutbox = false)
             assertEquals(ChatDeliveryStatus.Failed, entry.toChatDeliveryStatus(), "$status")
             assertEquals(MR.string.error_delivery_failed, entry.latestTransferStatus.toErrorDetailRes(), "$status")
         }
+    }
+
+    @Test
+    fun aStatusFromANewerServer_isFailedOutOfTheOutboxAndSendingInIt_withNoReason() {
+        assertEquals(ChatDeliveryStatus.Failed, entry(TransferStatus.Unknown, isInOutbox = false).toChatDeliveryStatus())
+        assertEquals(ChatDeliveryStatus.Sending, entry(TransferStatus.Unknown, isInOutbox = true).toChatDeliveryStatus())
+        assertEquals(null, TransferStatus.Unknown.toErrorDetailRes())
     }
 
     private fun entry(status: TransferStatus, isInOutbox: Boolean) = RecipientTransferHistoryEntry(

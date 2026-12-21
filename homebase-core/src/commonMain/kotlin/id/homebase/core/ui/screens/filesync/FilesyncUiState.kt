@@ -45,6 +45,8 @@ data class FilesyncUpload(
     val failed: Boolean = false,
     /** Whose folder it goes to, when not this identity's own. */
     val owner: OdinId? = null,
+    /** Sent once more already, sealed to its owner's new drive key: a second refusal is a failure. */
+    val sealedAgain: Boolean = false,
 )
 
 @Immutable
