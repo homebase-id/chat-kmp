@@ -850,7 +850,7 @@ class FilesyncSharing(
 
     /** [owner]'s Filesync drive's write-only key: what this identity adds there is sealed to it. */
     internal suspend fun ownersDriveKey(owner: OdinId): ByteArray = keys.withLock {
-        ownersDriveKeys.getOrPut(owner) { ShareKeys.pointOfJwk(peer.drivePublicKey(owner, FilesyncProtocol.App.slug, FilesyncProtocol.DriveSlug).publicKeyJwk) }
+        ownersDriveKeys.getOrPut(owner) { peer.drivePoint(owner, FilesyncProtocol.App.slug, FilesyncProtocol.DriveSlug) }
     }
 
     internal suspend fun forgetOwnersDriveKey(owner: OdinId) {

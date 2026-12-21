@@ -7,7 +7,6 @@ import id.homebase.api.client.drives.sealKeyHeader
 import id.homebase.api.client.peer.PeerDriveQueryProvider
 import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.EncryptedKeyHeader
-import id.homebase.api.crypto.ShareKeys
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -17,48 +16,39 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.uuid.Uuid
 
 /**
- * Seals a file's key to each recipient's own copy of the drive it is sent from, so their server takes it as a deposit
- * it can't have locked for them. A recipient whose drive key can't be fetched is left out of the send.
+ * Seals a Chat file's key to each recipient's own Chat drive key, so their server takes it as a deposit it can't have
+ * locked for them. A recipient whose drive key can't be fetched is left out of the send.
  */
-class RecipientSeals(
-    private val driveKey: suspend (OdinId, appSlug: String, driveSlug: String) -> ByteArray,
-    private val enabled: Boolean = ENABLED,
-) {
+class RecipientSeals(private val driveKey: suspend (OdinId) -> ByteArray) {
 
-    constructor(peer: PeerDriveQueryProvider) : this({ recipient, app, drive ->
-        ShareKeys.pointOfJwk(peer.drivePublicKey(recipient, app, drive).publicKeyJwk)
-    })
-
-    private class Address(val appSlug: String, val driveSlug: String)
+    constructor(peer: PeerDriveQueryProvider) : this({ recipient -> peer.drivePoint(recipient, APP_SLUG, DRIVE_SLUG) })
 
     private val lock = Mutex()
     // Public keys, kept for the app's life; a recipient's changed key is refused as 93 and shown failed.
-    private val keys = mutableMapOf<Pair<Uuid, OdinId>, ByteArray>()
+    private val keys = mutableMapOf<OdinId, ByteArray>()
 
     /**
      * [keyHeader] sealed for each recipient, in their order: the send goes to these alone, since odin-core takes a
-     * Server Share drive's send without one and would lock the key for the rest itself. Null when sends from [driveId]
-     * aren't sealed.
+     * Server Share drive's send without one and would lock the key for the rest itself. Null for a send from another drive.
      */
     suspend fun seal(driveId: Uuid, recipients: List<OdinId>, keyHeader: KeyHeader): Map<OdinId, EncryptedKeyHeader>? {
-        if (!enabled || recipients.isEmpty()) return null
-        val address = addresses[driveId] ?: return null
-        val sealed = coroutineScope {
-            recipients.distinct().map { recipient -> async { recipient to keyOf(driveId, address, recipient)?.let { sealKeyHeader(keyHeader, it) } } }.awaitAll()
-        }
-        return sealed.mapNotNull { (recipient, header) -> header?.let { recipient to it } }.toMap()
+        if (driveId != SystemDriveConstants.chatDrive.alias || recipients.isEmpty()) return null
+        val wanted = recipients.distinct()
+        val kept = lock.withLock { wanted.mapNotNull { recipient -> keys[recipient]?.let { recipient to it } }.toMap() }
+        val fetched = coroutineScope {
+            (wanted - kept.keys).chunked(PARALLEL).flatMap { chunk -> chunk.map { async { it to fetch(it) } }.awaitAll() }
+        }.mapNotNull { (recipient, key) -> key?.let { recipient to it } }.toMap()
+        if (fetched.isNotEmpty()) lock.withLock { keys += fetched }
+        return wanted.mapNotNull { recipient -> (kept[recipient] ?: fetched[recipient])?.let { recipient to sealKeyHeader(keyHeader, it) } }.toMap()
     }
 
-    private suspend fun keyOf(driveId: Uuid, address: Address, recipient: OdinId): ByteArray? {
-        lock.withLock { keys[driveId to recipient] }?.let { return it }
-        return try {
-            driveKey(recipient, address.appSlug, address.driveSlug).also { key -> lock.withLock { keys[driveId to recipient] = key } }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.w(e, TAG) { "$recipient's ${address.appSlug}/${address.driveSlug} key wasn't fetched: left out of the send" }
-            null
-        }
+    private suspend fun fetch(recipient: OdinId): ByteArray? = try {
+        driveKey(recipient)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Logger.w(e, TAG) { "$recipient's Chat drive key wasn't fetched: left out of the send" }
+        null
     }
 
     companion object {
@@ -66,6 +56,8 @@ class RecipientSeals(
         const val ENABLED = false
 
         private const val TAG = "RecipientSeals"
-        private val addresses = mapOf(SystemDriveConstants.chatDrive.alias to Address(appSlug = "chat", driveSlug = "chat"))
+        private const val APP_SLUG = "chat"
+        private const val DRIVE_SLUG = "chat"
+        private const val PARALLEL = 8
     }
 }

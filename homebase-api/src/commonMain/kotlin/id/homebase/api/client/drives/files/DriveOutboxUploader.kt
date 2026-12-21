@@ -189,12 +189,13 @@ class DriveOutboxUploader(
     }
 
     private suspend fun uploadNewFile(outboxRecord: Outbox, eventBus: EventBus) {
-        val request = OutboxSerializer.decode<UploadFileRequest>(outboxRecord).sealedForRecipients()
+        val unsealed = OutboxSerializer.decode<UploadFileRequest>(outboxRecord)
         // Pre-flight: catch oversize thumbs / payload-key typos / etc.
         // before the network call so the row drops on attempt 1 via the
         // existing isPermanentFailure path instead of after a wasted
         // round-trip. See UploadValidation.kt.
-        request.validateForUpload()
+        unsealed.validateForUpload()
+        val request = unsealed.sealedForRecipients(seals)
         Logger.d("$TAG uploadNewFile: uniqueId=${request.metadata.appData.uniqueId} fileType=${request.metadata.appData.fileType} driveId=${request.driveId}")
         try {
             // Throttle to whole-percent steps via WholePercentProgressGate: the HTTP client
@@ -408,7 +409,7 @@ class DriveOutboxUploader(
             payloads = original.payloads,
             thumbnails = original.thumbnails,
             sealDescriptorContent = original.sealDescriptorContent,
-        )).sealedForRecipients()
+        )).sealedForRecipients(seals)
 
         Logger.d("$TAG retryAsUpdate: sending update for uniqueId=$uniqueId versionTag=$versionTag")
         // Whole-percent throttle — see uploadNewFile above.
@@ -437,9 +438,10 @@ class DriveOutboxUploader(
     // endregion
 
     private suspend fun updateFile(outboxRecord: Outbox, eventBus: EventBus) {
-        val request = OutboxSerializer.decode<UpdateFileByUniqueIdRequest>(outboxRecord).sealedForRecipients()
+        val unsealed = OutboxSerializer.decode<UpdateFileByUniqueIdRequest>(outboxRecord)
         // Pre-flight: same gate as uploadNewFile — see UploadValidation.kt.
-        request.validateForUpload()
+        unsealed.validateForUpload()
+        val request = unsealed.sealedForRecipients(seals)
         // Whole-percent throttle — see uploadNewFile above.
         val gate = WholePercentProgressGate()
         val result = senderOf(request.app, request.driveId).send { uploads.updateFileByUniqueId(request, onProgress = { sent, total ->
@@ -461,11 +463,6 @@ class DriveOutboxUploader(
             )
         }
     }
-
-    // Sealed at each attempt, under the key header it sends: an update's IV is new.
-    private suspend fun UploadFileRequest.sealedForRecipients() = sealedForRecipients(seals)
-
-    private suspend fun UpdateFileByUniqueIdRequest.sealedForRecipients() = sealedForRecipients(seals)
 
     // Over-peer rows go on the app they name: their drive is the other identity's.
     private suspend fun updateFileOverPeer(outboxRecord: Outbox) {
@@ -920,16 +917,18 @@ internal suspend fun serverFileIsOurLandedHeaderOnlyCreate(
 class ZkKeyMismatchException(uniqueId: Uuid) :
     IllegalStateException("The AES key must match the existing file's: uniqueId=$uniqueId is on a zero-knowledge drive")
 
+// Sealed at each attempt, under the key header it sends: an update's IV is new. A send sealed to one drive already
+// (sealedTo) or carrying its seals (a create retried under the same IV) is left as it is.
 internal suspend fun UploadFileRequest.sealedForRecipients(seals: RecipientSeals?): UploadFileRequest {
     val options = transitOptions ?: return this
-    if (!metadata.isEncrypted || sealedTo != null) return this
+    if (!metadata.isEncrypted || sealedTo != null || options.recipientKeyHeaders != null) return this
     val sealed = seals?.seal(options.remoteTargetDrive?.alias ?: driveId, options.recipients.orEmpty(), keyHeader) ?: return this
     return copy(transitOptions = options.copy(recipients = sealed.keys.toList(), recipientKeyHeaders = sealed))
 }
 
 internal suspend fun UpdateFileByUniqueIdRequest.sealedForRecipients(seals: RecipientSeals?): UpdateFileByUniqueIdRequest {
     val key = keyHeader ?: return this
-    if (!metadata.isEncrypted) return this
+    if (!metadata.isEncrypted || instructions.recipientKeyHeaders != null) return this
     val sealed = seals?.seal(driveId, instructions.recipients, key) ?: return this
     return copy(instructions = instructions.copy(recipients = sealed.keys.toList(), recipientKeyHeaders = sealed))
 }

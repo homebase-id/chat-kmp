@@ -19,7 +19,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.uuid.Uuid
 
-/** A Chat send seals its key to each recipient's own Chat drive; one whose key can't be had is left out. */
 class RecipientSealsTest {
 
     private val chat = SystemDriveConstants.chatDrive.alias
@@ -37,11 +36,11 @@ class RecipientSealsTest {
             sam to samKeys.publicKey.encodeToByteArray(EC.PublicKey.Format.RAW),
             merry to merryKeys.publicKey.encodeToByteArray(EC.PublicKey.Format.RAW),
         )
-        val asked = mutableListOf<String>()
-        val seals = RecipientSeals(driveKey = { recipient, app, drive ->
-            asked += "$recipient $app/$drive"
+        val asked = mutableListOf<OdinId>()
+        val seals = RecipientSeals { recipient ->
+            asked += recipient
             points[recipient] ?: error("$recipient has no drive key")
-        }, enabled = true)
+        }
         val fileKey = KeyHeader.newRandom16()
 
         val sealed = seals.seal(chat, listOf(sam, merry, pippin, sam), fileKey)!!
@@ -52,23 +51,21 @@ class RecipientSealsTest {
         assertContentEquals(fileKey.iv, samHeader.iv)
         val opened = ZkSeal.open(samHeader.encryptedAesKey, samKeys.privateKey.encodeToByteArray(EC.PrivateKey.Format.DER.Generic))
         assertContentEquals(fileKey.iv + fileKey.aesKey.toByteArray(), opened)
-        assertEquals(setOf("sam.dotyou.cloud chat/chat", "merry.dotyou.cloud chat/chat", "pippin.dotyou.cloud chat/chat"), asked.toSet())
+        assertEquals(setOf(sam, merry, pippin), asked.toSet())
 
         seals.seal(chat, listOf(sam, merry), KeyHeader.newRandom16())
         assertEquals(3, asked.size, "a key fetched once is kept")
     }
 
     @Test
-    fun offOrFromAnotherDriveNothingIsSealed() = runTest {
-        val never = { _: OdinId, _: String, _: String -> error("not asked") }
-        assertNull(RecipientSeals(driveKey = { r, a, d -> never(r, a, d) }, enabled = false).seal(chat, listOf(sam), KeyHeader.newRandom16()))
-        assertNull(RecipientSeals(driveKey = { r, a, d -> never(r, a, d) }, enabled = true).seal(Uuid.random(), listOf(sam), KeyHeader.newRandom16()))
+    fun aSendFromAnotherDriveIsNotSealed() = runTest {
+        assertNull(RecipientSeals { error("not asked") }.seal(Uuid.random(), listOf(sam), KeyHeader.newRandom16()))
     }
 
     @Test
     fun anUploadSendsOnlyToWhoItSealedFor() = runTest {
         val point = keyPair().publicKey.encodeToByteArray(EC.PublicKey.Format.RAW)
-        val seals = RecipientSeals(driveKey = { recipient, _, _ -> if (recipient == sam) point else error("no key") }, enabled = true)
+        val seals = RecipientSeals { recipient -> if (recipient == sam) point else error("no key") }
         val request = UploadFileRequest(
             driveId = chat,
             keyHeader = KeyHeader.newRandom16(),
