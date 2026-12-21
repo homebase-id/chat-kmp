@@ -87,8 +87,8 @@ class FilesyncUploadQueue(
     private val batchTakenKeys = mutableMapOf<Uuid, MutableSet<String>>()
     // So each upload confirms its folders in one query. The worker's own, and reset's once the worker has stopped.
     private val liveChains = mutableMapOf<Uuid, List<Uuid>>()
-    // Its other files in the batch fail at once, not each after a walk; a restore's Retry works once the queue is idle.
-    private val deadFolders = mutableSetOf<Uuid>()
+    // Uploads already waiting for a folder found dead fail at once, not each after a walk; one queued or retried later asks again.
+    private val deadBatchMates = mutableSetOf<Uuid>()
 
     init {
         scope.launch {
@@ -194,7 +194,7 @@ class FilesyncUploadQueue(
         peerTargets.value = emptyMap()
         batchTakenKeys.clear()
         liveChains.clear()
-        deadFolders.clear()
+        deadBatchMates.clear()
         namingLock.withLock { peerNamesSent.clear() }
         pending = Channel(Channel.UNLIMITED)
         startWorker()
@@ -212,7 +212,7 @@ class FilesyncUploadQueue(
                 if (queue.isEmpty) {
                     namingLock.withLock { batchTakenKeys.clear() }
                     liveChains.clear()
-                    deadFolders.clear()
+                    deadBatchMates.clear()
                 }
             }
         }
@@ -220,7 +220,7 @@ class FilesyncUploadQueue(
 
     private suspend fun upload(upload: FilesyncUpload) {
         peerTargets.value[upload.id]?.let { return sendToPeer(upload, it) }
-        checkInTree(upload.parentId)
+        checkInTree(upload)
         val name = upload.name ?: namingLock.withLock {
             val taken = batchTakenKeys.getOrPut(upload.parentId) {
                 // A failed upload's name never reached the server, but its retry will still use it.
@@ -240,11 +240,12 @@ class FilesyncUploadQueue(
     }
 
     // The server takes any groupId, and a file in a removed folder shows neither in the tree nor in Recently deleted.
-    private suspend fun checkInTree(folderId: Uuid) {
-        if (folderId in deadFolders) throw FolderDeletedException(folderId)
+    private suspend fun checkInTree(upload: FilesyncUpload) {
+        val folderId = upload.parentId
+        if (deadBatchMates.remove(upload.id)) throw FolderDeletedException(folderId)
         val chain = repository.liveChain(folderId, liveChains.remove(folderId))
         if (chain == null) {
-            deadFolders += folderId
+            deadBatchMates += _uploads.value.filter { it.parentId == folderId && it.owner == null && !it.failed && it.id != upload.id }.map { it.id }
             throw FolderDeletedException(folderId)
         }
         liveChains[folderId] = chain

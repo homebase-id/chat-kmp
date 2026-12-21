@@ -34,6 +34,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -57,6 +58,8 @@ class FilesyncUploadQueueTest {
     private val folders = mutableListOf<Folder>()
     private val sent = mutableListOf<UploadFileRequest>()
     private var uploadGate: CompletableDeferred<Unit>? = null
+    // One upload goes up per element sent, so the queue can be kept busy.
+    private var uploadTurns: Channel<Unit>? = null
     // Left out of the next query, as the server leaves out what changed in its last second.
     private val hiddenOnce = mutableSetOf<Uuid>()
     private val dir = TestTempDirs.dir("filesync-queue").toString()
@@ -81,7 +84,7 @@ class FilesyncUploadQueueTest {
         val fileOps = OkioFileOperationsProvider(FileSystem.SYSTEM, dir)
         FilesyncUploadQueue(
             testFilesyncRepository(http, credentials),
-            FilesyncUploader({ request, _ -> uploadGate?.await(); sent += request }, fileOps, kotlin.time.Clock.System),
+            FilesyncUploader({ request, _ -> uploadGate?.await(); uploadTurns?.receive(); sent += request }, fileOps, kotlin.time.Clock.System),
             fileOps,
             EventBus(replay = 0),
             inheritShares = { _, _, _ -> false },
@@ -177,6 +180,27 @@ class FilesyncUploadQueueTest {
         assertEquals(FilesyncError.FolderDeleted, withTimeout(5_000) { error.await() })
         withTimeout(5_000) { queue.uploads.first { list -> list.size == 2 && list.all { it.failed } } }
         assertEquals(1, sent.size, "only the file checked before the delete went up")
+    }
+
+    @Test
+    fun aFolderRestoredWhileTheQueueIsStillBusyTakesNewFiles() = runBlocking {
+        val restored = folder()
+        val other = folder()
+        val turns = Channel<Unit>(Channel.UNLIMITED).also { uploadTurns = it }
+        assertEquals(1, queue.add(other.nodeId, listOf(file("first.txt"))).await())
+        assertEquals(1, queue.add(restored.nodeId, listOf(file("second.txt"))).await())
+        assertEquals(1, queue.add(other.nodeId, listOf(file("third.txt"))).await())
+        val error = firstError()
+
+        restored.removed = true
+        turns.send(Unit)
+        assertEquals(FilesyncError.FolderDeleted, withTimeout(5_000) { error.await() })
+        restored.removed = false
+        assertEquals(1, queue.add(restored.nodeId, listOf(file("fourth.txt"))).await())
+        repeat(2) { turns.send(Unit) }
+
+        withTimeout(5_000) { queue.uploads.first { list -> list.size == 1 && list.single().failed } }
+        assertEquals(listOf(other.nodeId, other.nodeId, restored.nodeId), sent.map { it.metadata.appData.groupId })
     }
 
     @Test
