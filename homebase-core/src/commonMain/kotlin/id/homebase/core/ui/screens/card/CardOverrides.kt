@@ -8,6 +8,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonArray
@@ -46,7 +47,7 @@ data class CardOverrides(
         // Mirrors the web's applyOverrides: an undecodable value drops only itself, never its siblings.
         fun fromJson(json: JsonObject): CardOverrides =
             CardOverrides(
-                extra = json.unknownKeys(serializer().descriptor.elementNames.toSet()),
+                extra = json.unknownKeys(serializer().descriptor),
                 palette = json.field("palette") { o ->
                     CardPalette(
                         ground = o.colour("ground"), ink = o.colour("ink"), muted = o.colour("muted"),
@@ -77,7 +78,7 @@ data class CardOverrides(
                 fields = json.field("fields") { o ->
                     CardFields(
                         order = o.texts("order"), hidden = o.texts("hidden"), hiddenSections = o.texts("hiddenSections"),
-                        extra = o.unknownKeys(CardFields.serializer().descriptor.elementNames.toSet()),
+                        extra = o.unknownKeys(CardFields.serializer().descriptor),
                     )
                 },
                 background = CardBackgrounds.known(json.strictString("background")),
@@ -115,7 +116,7 @@ data class CardOverrides(
 
         internal val HEX_COLOUR = Regex("^#[0-9a-fA-F]{6}$")
 
-        private fun JsonObject.unknownKeys(known: Set<String>) = JsonObject(filterKeys { it !in known })
+        private fun JsonObject.unknownKeys(known: SerialDescriptor) = JsonObject(filterKeys { it !in known.elementNames })
 
         private fun <T> JsonObject.field(key: String, read: (JsonObject) -> T): T? =
             (this[key] as? JsonObject)?.let(read)
