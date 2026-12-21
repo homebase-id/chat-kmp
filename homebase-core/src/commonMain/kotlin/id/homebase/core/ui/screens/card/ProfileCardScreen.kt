@@ -368,10 +368,13 @@ internal fun ProfileCardPager(
                         fileSystemHandler.shareFile(Path(event.path), viewModel.uiState.value.cardLink, onError)
                     }
                 }
-                ProfileCardEvent.CardFailed -> launch { snackbarHostState.showSnackbar(errCard) }
+                ProfileCardEvent.CardFailed -> {
+                    viewModel.onSendPickerClosed()
+                    launch { snackbarHostState.showSnackbar(errCard) }
+                }
                 ProfileCardEvent.ShareFailed -> launch { snackbarHostState.showSnackbar(errShare) }
                 ProfileCardEvent.CardSendFailed -> {
-                    // The full-height picker would cover the snackbar.
+                    // The full-height picker would cover the snackbar (CardFailed's too).
                     viewModel.onSendPickerClosed()
                     launch { snackbarHostState.showSnackbar(errSend) }
                 }
