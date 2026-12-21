@@ -1107,19 +1107,52 @@ class CardContentTest {
     }
 
     @Test
-    fun aPageWithNoImageSaysSoAndWritesNothing() = runTest(dispatcher) {
+    fun aPageWithNoImageSaysSoAndStillSavesTheLink() = runTest(dispatcher) {
         val wire = CardWireHarness()
-        val id = wire.seedLink()
         val rig = rig(wire, photos = ProfileCardViewModelTest.FakePhotoStore())
         rig.open(CardAudience.Public)
-        val item = rig.vm.uiState.value.contentItems.single { it.id == id }
         val missing = async { rig.vm.events.first { it == ProfileCardEvent.LinkPageImageMissing } }
 
-        rig.vm.onContentEdited(id, item.data, item.audience, LinkThumbEdit.FromPage)
+        rig.write {
+            rig.vm.onContentAdded(
+                ProfileAttributeTypes.LINK,
+                mapOf(
+                    ProfileAttributeTypes.KEY_LINK_TEXT to "Shire Weekly",
+                    ProfileAttributeTypes.KEY_LINK_TARGET to "https://shire.example/weekly",
+                    ProfileAttributeTypes.KEY_LINK_STYLE to CardLinkLook.THUMB,
+                ),
+                LinkThumbEdit.FromPage,
+            )
+            if (rig.vm.uiState.value.pendingPublic != null) rig.vm.onPublicConfirmed()
+        }
 
         missing.await()
+        val put = wire.putBodies.last().jsonObject
+        assertEquals("Shire Weekly", put.str("data", ProfileAttributeTypes.KEY_LINK_TEXT))
+        assertEquals("https://shire.example/weekly", put.str("data", ProfileAttributeTypes.KEY_LINK_TARGET))
+        assertEquals(CardLinkLook.THUMB, put.str("data", ProfileAttributeTypes.KEY_LINK_STYLE))
+        assertNull(put["data"]!!.jsonObject[ProfileAttributeTypes.KEY_LINK_THUMB])
         assertFalse(rig.vm.uiState.value.isContentBusy)
-        assertEquals(0, wire.puts)
+    }
+
+    @Test
+    fun aSaveCancelledWhileTheLinkWriteIsOutKeepsBothImages() = runTest(dispatcher) {
+        val wire = CardWireHarness()
+        val id = wire.seedLink()
+        val photos = ProfileCardViewModelTest.FakePhotoStore()
+        val rig = rig(wire, photos = photos)
+        rig.open(CardAudience.Public)
+        val item = rig.vm.uiState.value.contentItems.single { it.id == id }
+        val sent = CompletableDeferred<Unit>()
+        wire.putGate = { sent.complete(Unit); kotlinx.coroutines.awaitCancellation() }
+
+        rig.vm.onContentEdited(id, item.data, item.audience, LinkThumbEdit.Picked { byteArrayOf(1) })
+        sent.await()
+        rig.vm.viewModelScope.cancel()
+
+        // The server may have stored the link with the new image, so neither file may go.
+        val deleted = withContext(Dispatchers.Default) { kotlinx.coroutines.withTimeoutOrNull(2_000) { photos.deleted.first { it.isNotEmpty() } } }
+        assertNull(deleted)
     }
 
     @Test

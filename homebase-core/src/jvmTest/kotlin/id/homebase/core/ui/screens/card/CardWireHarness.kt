@@ -141,10 +141,14 @@ class CardWireHarness(
 
     private val secret = SecureByteArray("0123456789abcdef".encodeToByteArray())
 
+    // Runs as each attribute PUT reaches the server, before it is stored: a test can hold the write in flight.
+    var putGate: (suspend () -> Unit)? = null
+
     private val engine = MockEngine { request ->
         val json = headersOf("Content-Type" to listOf(ContentType.Application.Json.toString()))
         when {
             request.method == HttpMethod.Put && request.url.encodedPath.endsWith("/profile/attributes") -> {
+                putGate?.invoke()
                 val plain = CryptoHelper.decryptContentAsString((request.body as TextContent).text, secret.unsafeBytes)
                 val body = OdinSystemSerializer.json.parseToJsonElement(plain)
                 recorded += body
