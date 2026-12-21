@@ -1277,7 +1277,7 @@ val appModule = module {
     singleOf(::VaultStream)
     singleOf(::VaultService)
     singleOf(::VaultUploaderService)
-    single<VaultFileSaver> { VaultShareFileSaver(get(), get(), get<FileOperationsProvider>()) }
+    singleOf(::VaultShareFileSaver) bind VaultFileSaver::class
 
     singleOf(::WebDropStream)
     single { FilesyncPreferences(get()) }

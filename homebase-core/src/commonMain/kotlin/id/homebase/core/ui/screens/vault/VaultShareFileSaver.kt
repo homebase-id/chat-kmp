@@ -1,14 +1,13 @@
 package id.homebase.core.ui.screens.vault
 
 import id.homebase.api.file.FileOperationsProvider
-import id.homebase.api.file.systemFileSystem
 import id.homebase.core.share.ShareContentProcessor
 import id.homebase.core.share.ShareDestination
 import id.homebase.core.share.ShareRouter
 import id.homebase.core.share.SharedContentDescriptor
 import id.homebase.core.share.SharedContentType
+import id.homebase.core.util.deleteQuietly
 import id.homebase.core.vault.VaultFileSaver
-import okio.Path.Companion.toPath
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -24,9 +23,10 @@ class VaultShareFileSaver(
         try {
             // Staged as a share of its own, so Vault cleans it up as it does any share once the add ends.
             val fileName = "${Uuid.random()}/$entryName"
-            val target = shareContentProcessor.resolveFilePath(fileName).toPath()
-            systemFileSystem.createDirectories(target.parent!!)
-            systemFileSystem.copy(localPath.toPath(), target)
+            val target = shareContentProcessor.resolveFilePath(fileName)
+            if (!fileOperationsProvider.moveFile(localPath, target)) {
+                fileOperationsProvider.writeStream(target, fileOperationsProvider.readFileAsFlow(localPath, COPY_CHUNK))
+            }
             shareRouter.openVault(
                 SharedContentDescriptor(
                     contentType = SharedContentType.FILE,
@@ -41,7 +41,9 @@ class VaultShareFileSaver(
         } catch (_: Exception) {
             return false
         } finally {
-            try { fileOperationsProvider.deleteTempFile(localPath) } catch (_: Exception) { }
+            fileOperationsProvider.deleteQuietly(localPath)
         }
     }
 }
+
+private const val COPY_CHUNK = 256 * 1024

@@ -192,7 +192,7 @@ class VaultViewModel(
         }
         val unsorted = unsortedEntries(sections, entriesBySection)
         val refreshedOverlay = (overlay as? VaultOverlay.Gallery)?.let { gallery ->
-            val freshFile = (unsorted + sectionModels.flatMap { it.entries }).find { it.uniqueId == gallery.file.uniqueId }
+            val freshFile = entriesBySection.values.asSequence().flatten().find { it.uniqueId == gallery.file.uniqueId }
             if (freshFile != null) gallery.copy(file = freshFile) else gallery
         }
         return VaultUiState(

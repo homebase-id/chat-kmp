@@ -39,7 +39,7 @@ private const val TAG = "VaultStream"
  *
  * State is exposed via two [StateFlow]s:
  * - [sections] — all vault sections sorted by sortOrder (without entries)
- * - [entriesBySection] — entries grouped by their section's uniqueId
+ * - [entriesBySection] — entries grouped by their section's uniqueId (null: no section)
  *
  * The ViewModel combines these two flows to produce the full UI state.
  */
@@ -54,7 +54,6 @@ class VaultStream(
     private val _sections = MutableStateFlow<List<VaultSection>>(emptyList())
     val sections: StateFlow<List<VaultSection>> = _sections.asStateFlow()
 
-    // Keyed by the entry's groupId; null holds the entries saved with no section.
     private val _entriesBySection = MutableStateFlow<Map<Uuid?, List<VaultEntry>>>(emptyMap())
     val entriesBySection: StateFlow<Map<Uuid?, List<VaultEntry>>> = _entriesBySection.asStateFlow()
 
@@ -450,8 +449,8 @@ class VaultStream(
     // endregion
 }
 
-/** Entries with no section, or one that no longer exists: Vault lists them under "Unsorted" so none is hidden. */
-internal fun unsortedEntries(sections: List<VaultSection>, entriesBySection: Map<out Uuid?, List<VaultEntry>>): List<VaultEntry> {
+// Entries whose section is missing are listed under Unsorted, so no entry is ever hidden.
+internal fun unsortedEntries(sections: List<VaultSection>, entriesBySection: Map<Uuid?, List<VaultEntry>>): List<VaultEntry> {
     val sectionIds = sections.mapTo(HashSet()) { it.sectionId }
     return entriesBySection.filterKeys { it !in sectionIds }.values.flatten()
 }

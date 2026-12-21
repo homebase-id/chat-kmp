@@ -28,7 +28,6 @@ import kotlin.test.assertEquals
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
-/** An entry with no section, or with a section that no longer exists, must still be listed in Vault. */
 class VaultUnsortedTest {
     private val vaultDrive = vaultLabeledDrive.drive.alias
 

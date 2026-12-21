@@ -12,8 +12,7 @@ import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
 import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
 import id.homebase.core.ui.screens.vault.VaultShareFileSaver
 import id.homebase.core.ui.screens.vault.VaultShareFlowState
-import id.homebase.api.file.FileOperationsProvider
-import java.lang.reflect.Proxy
+import id.homebase.api.file.JvmFileOperationsProvider
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.session.get
 import kotlinx.coroutines.CoroutineScope
@@ -528,21 +527,15 @@ class ShareRouterTest {
     @Test
     fun saveToVaultFromChatOpensVaultsAddFlowSoItAsksForTheSection() = runBlocking<Unit> {
         val export = File.createTempFile("vault_", ".jpg").apply { writeText("photo bytes") }
-        val deleted = mutableListOf<String>()
-        val fileOps = Proxy.newProxyInstance(FileOperationsProvider::class.java.classLoader, arrayOf(FileOperationsProvider::class.java)) { _, method, args ->
-            check(method.name == "deleteTempFile")
-            deleted += args[0] as String
-            File(args[0] as String).delete()
-        } as FileOperationsProvider
 
-        assertTrue(VaultShareFileSaver(processor, router, fileOps).openInVault(export.path, "image/jpeg", "IMG_1.jpg"))
+        assertTrue(VaultShareFileSaver(processor, router, JvmFileOperationsProvider()).openInVault(export.path, "image/jpeg", "IMG_1.jpg"))
 
         assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())
         val seeded = assertNotNull(vaultFlow.pending.value)
         assertEquals(listOf("IMG_1.jpg" to true), seeded.files.map { it.file.name to it.isImage })
         val staged = File(processor.resolveFilePath(seeded.share!!.fileNames.single()))
         assertEquals("photo bytes", staged.readText())
-        assertEquals(listOf(export.path), deleted)
+        assertFalse(export.exists())
         vaultFlow.clear()
         assertFalse(staged.exists(), "dismissing Vault's section picker cleans up the staged copy")
     }
