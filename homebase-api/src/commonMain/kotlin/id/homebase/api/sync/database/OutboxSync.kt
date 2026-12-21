@@ -240,12 +240,15 @@ class OutboxSync(
             return false
         }
 
-        // ATOMIC and NonCancellable: a worker cancelled before it counted itself in must still reach the finally, and only once counted.
+        // Counted with its permit, not once it runs: a worker waiting to start must keep the pass from reading as Completed.
+        activeThreads.incrementAndGet()
+        // ATOMIC and NonCancellable: a worker cancelled before it starts must still reach the finally that counts it out.
         scope.launch(start = CoroutineStart.ATOMIC) {
             try {
+                // Every worker, not only the one that counted from 0: none may upload before the pass holds its assertion.
                 withContext(NonCancellable) {
                     counterMutex.withLock {
-                        if (activeThreads.incrementAndGet() == 1) {
+                        if (backgroundAssertion == null) {
                             backgroundAssertion = beginBackgroundAssertion()
                             eventBus.emit(BackendEvent.OutboxEvent.Started)
                         }
