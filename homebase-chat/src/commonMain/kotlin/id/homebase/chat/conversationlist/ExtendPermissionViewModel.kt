@@ -21,7 +21,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -128,8 +130,24 @@ class ExtendPermissionViewModel(
         }
     }
 
-    // The latest check wins: a slow one finishing last must not replace a newer verdict or bring a dismissed dialog back.
+    private val checksRunning = MutableStateFlow(0)
+
+    /** Returns once no check is running, so the verdict is the latest one; a superseded check's end says nothing. */
+    suspend fun awaitVerdict() {
+        checksRunning.first { it == 0 }
+    }
+
     private suspend fun checkPermissions() {
+        checksRunning.update { it + 1 }
+        try {
+            runCheck()
+        } finally {
+            checksRunning.update { it - 1 }
+        }
+    }
+
+    // The latest check wins: a slow one finishing last must not replace a newer verdict or bring a dismissed dialog back.
+    private suspend fun runCheck() {
         if (_uiState.value is ExtendPermissionUiState.Dismissed) return
         val generation = ++checkGeneration
         fun stale() = generation != checkGeneration

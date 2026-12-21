@@ -952,6 +952,7 @@ class ProfileCardViewModel(
                 val check = permission.recheckPermissions()
                 viewModelScope.launch {
                     check.join()
+                    permission.awaitVerdict()
                     if (!permission.permissionsChecked.value || permission.permissionsGranted.value) dropRefusedWrites()
                 }
             } else {
