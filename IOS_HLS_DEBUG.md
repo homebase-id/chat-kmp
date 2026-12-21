@@ -15,15 +15,16 @@ doc first, then walk the log against the **Triage Order** at the bottom.
 `homebase-api/.../video/VideoPayloadProcessor.kt`:
 - Compresses the video. If `compressedSize >= 5 MB`, segments+encrypts it as HLS;
   otherwise uploads as a single encrypted MP4.
-- HLS uses FFmpeg with `-hls_time 6 -hls_list_size 0 -hls_flags single_file
-  -hls_key_info_file …` — i.e. **all segments concatenated into one `index.ts`**,
-  with the `.m3u8` referencing them via `#EXT-X-BYTERANGE`.
+- HLS is cut by our own segmenter on Android and iOS (`video/hls/HlsSegmenter.kt`) and by
+  ffmpeg (`-hls_time 6 -hls_list_size 0 -hls_flags single_file`) on desktop and web.
+  Either way **all segments are concatenated into one `index.ts`**, with the `.m3u8`
+  referencing them via `#EXT-X-BYTERANGE`.
 - Each segment is independently AES-CBC encrypted with `keyHeader.aesKey` and
   `keyHeader.iv` (same IV for every segment), with PKCS7 padding to round up to
   the next 16-byte boundary.
 - `metadata.fileSize` is `getFileSize(finalVideoPath)` — the size of the **encrypted**
   `index.ts` on disk, including all per-segment PKCS7 pad blocks.
-- `metadata.hlsPlaylist` is the FFmpeg-emitted `.m3u8` text. It is embedded in the
+- `metadata.hlsPlaylist` is the emitted `.m3u8` text. It is embedded in the
   payload descriptor when small enough; otherwise stored as a separate payload
   (`isDescriptorContentComplete=false`).
 
