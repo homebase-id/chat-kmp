@@ -240,18 +240,17 @@ class OutboxSync(
             return false
         }
 
-        // Counted before it's launched, else Completed and clearCheckout's idle wait pass while it waits to start.
-        withContext(NonCancellable) {
-            counterMutex.withLock {
-                if (activeThreads.incrementAndGet() == 1) {
-                    backgroundAssertion = beginBackgroundAssertion()
-                    eventBus.emit(BackendEvent.OutboxEvent.Started)
-                }
-            }
-        }
-        // ATOMIC: a worker cancelled before it starts must still reach the finally that counts it out.
+        // Counted with its permit, not once it runs: a worker waiting to start must keep the pass from reading as Completed.
+        val startsPass = activeThreads.incrementAndGet() == 1
+        // ATOMIC and NonCancellable: a worker cancelled before it starts must still reach the finally that counts it out.
         scope.launch(start = CoroutineStart.ATOMIC) {
             try {
+                if (startsPass) withContext(NonCancellable) {
+                    counterMutex.withLock {
+                        backgroundAssertion = beginBackgroundAssertion()
+                        eventBus.emit(BackendEvent.OutboxEvent.Started)
+                    }
+                }
                 outboxSend()
             } finally {
                 // After loop, check if this is the final thread
