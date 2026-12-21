@@ -227,7 +227,7 @@ sealed interface ProfileCardEvent {
     data class OpenLink(val url: String) : ProfileCardEvent
     data object CardFailed : ProfileCardEvent
     data object ShareFailed : ProfileCardEvent
-    data class CardSent(val recipients: Int) : ProfileCardEvent
+    data class CardSent(val chats: Int, val failed: Int) : ProfileCardEvent
     data object CardSendFailed : ProfileCardEvent
     data object DesignSaved : ProfileCardEvent
     data object DesignSaveFailed : ProfileCardEvent
@@ -1480,11 +1480,14 @@ class ProfileCardViewModel(
     fun onSendInChat(recipients: List<RecipientModel>) {
         val sender = cardSender ?: return
         exportCard(swapToPublic = false, failed = ProfileCardEvent.CardSendFailed) { bytes ->
-            if (attempt("sending the card") { sender.send(recipients, bytes) } == null) {
-                _events.tryEmit(ProfileCardEvent.CardSendFailed)
-            } else {
-                _uiState.update { it.copy(isSendPickerOpen = false) }
-                _events.tryEmit(ProfileCardEvent.CardSent(recipients.size))
+            val outcome = attempt("sending the card") { sender.send(recipients, bytes) }
+            when {
+                outcome == null || outcome.sent == 0 -> _events.tryEmit(ProfileCardEvent.CardSendFailed)
+                else -> {
+                    // Closed even when some chats failed: sending again would repeat the card in the ones that got it.
+                    _uiState.update { it.copy(isSendPickerOpen = false) }
+                    _events.tryEmit(ProfileCardEvent.CardSent(outcome.sent, outcome.failed))
+                }
             }
         }
     }

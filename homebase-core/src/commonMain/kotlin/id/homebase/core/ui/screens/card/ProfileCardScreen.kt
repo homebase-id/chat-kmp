@@ -176,6 +176,7 @@ import id.homebase.core.util.isExpandedLayout
 import id.homebase.resources.MR
 import id.homebase.resources.profile_card_send_failed
 import id.homebase.resources.profile_card_sent
+import id.homebase.resources.profile_card_send_some_failed
 import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.resources.profile_edit_load_failed
 import id.homebase.resources.profile_edit_retry
@@ -370,7 +371,11 @@ internal fun ProfileCardPager(
                 ProfileCardEvent.CardFailed -> launch { snackbarHostState.showSnackbar(errCard) }
                 ProfileCardEvent.ShareFailed -> launch { snackbarHostState.showSnackbar(errShare) }
                 ProfileCardEvent.CardSendFailed -> launch { snackbarHostState.showSnackbar(errSend) }
-                is ProfileCardEvent.CardSent -> launch { snackbarHostState.showSnackbar(getPluralString(MR.plurals.profile_card_sent, event.recipients, event.recipients)) }
+                is ProfileCardEvent.CardSent -> launch {
+                    val sent = getPluralString(MR.plurals.profile_card_sent, event.chats, event.chats)
+                    val failed = if (event.failed > 0) " " + getPluralString(MR.plurals.profile_card_send_some_failed, event.failed, event.failed) else ""
+                    snackbarHostState.showSnackbar(sent + failed)
+                }
                 ProfileCardEvent.CircleCardsUnsupported -> launch { snackbarHostState.showSnackbar(errCircleUnsupported) }
                 ProfileCardEvent.CircleDeleteFailed -> launch { snackbarHostState.showSnackbar(errCircleDelete) }
                 ProfileCardEvent.DesignSaved, ProfileCardEvent.DesignSaveFailed, ProfileCardEvent.ContentSaveFailed, ProfileCardEvent.NeedsPermission, ProfileCardEvent.ImportUndoExpired, is ProfileCardEvent.AudienceChanged, ProfileCardEvent.ContentRemovedFromCard,

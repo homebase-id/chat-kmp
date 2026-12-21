@@ -81,4 +81,14 @@ class ProfileCardTest {
             kept,
         )
     }
+
+    @Test
+    fun aChatWhoseMembersHaveNotLoadedIsNotOfferedForACircleCard() {
+        val placeholder = RecipientModel.Conversation(
+            EnrichedConversationUiModel(testConversation(Uuid.random(), "me.test", listOf("ben.test")).copy(participants = emptyList()), emptyList(), emptyList()),
+        )
+        val groups = listOf(RecipientGroupModel(RecipientType.Recents, listOf(placeholder)))
+
+        assertEquals(emptyList(), groups.withinCircle(members = setOf("anna.test"), self = "me.test"))
+    }
 }

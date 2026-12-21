@@ -14,7 +14,11 @@ import id.homebase.chat.services.builder.MessageAttachmentBuilder
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.core.contacts.ConnectionService
+import co.touchlab.kermit.Logger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.combine
@@ -26,6 +30,8 @@ class ProfileCardSender(
     private val sender: ChatMessageSenderService,
     private val conversationService: ConversationService,
     private val fileOperationsProvider: FileOperationsProvider,
+    /** The app's: a send the person started finishes even if they leave the card. */
+    private val scope: CoroutineScope,
 ) {
     /** Who the card may go to: anyone for the public card ([circleId] null), else only that circle; null while read. */
     fun recipients(circleId: String?, self: String): Flow<List<RecipientGroupModel>?> =
@@ -38,29 +44,48 @@ class ProfileCardSender(
             }
         }.flowOn(Dispatchers.Default)
 
-    // A bundle each: the outbox consumes a built bundle's files once its message is sent.
-    suspend fun send(recipients: List<RecipientModel>, png: ByteArray) {
+    /** Once per chat, however many of [recipients] stand for it; one chat failing doesn't stop the rest. */
+    suspend fun send(recipients: List<RecipientModel>, png: ByteArray): CardSendOutcome = scope.async {
         val path = fileOperationsProvider.writeBytesToTempFile(bytes = png, prefix = "profile-card", suffix = ".png")
+        var failed = 0
         try {
-            recipients.forEach { recipient ->
-                sender.sendNewTypedMessage(
-                    messageUniqueId = Uuid.random(),
-                    conversationId = conversationService.conversationIdFor(recipient),
-                    content = MessageContent.ProfileCard(ProfileCardDescriptor()),
-                    previousMessageUniqueId = null,
-                    payloadBundle = MessageAttachmentBuilder.buildSingle(
-                        attachment = AttachmentInput(filePath = path, contentType = contentTypeFromBytes(png)),
-                        fileOperationsProvider = fileOperationsProvider,
-                        payloadKey = ChatProtocol.PAYLOAD_KEY_MESSAGE_WEB + "0",
-                    ),
-                )
+            val chats = recipients.mapNotNull { recipient ->
+                attempt { conversationService.conversationIdFor(recipient) }.also { if (it == null) failed++ }
+            }.distinct()
+            // A bundle each: the outbox consumes a built bundle's files once its message is sent.
+            val sent = chats.count { chat ->
+                attempt {
+                    sender.sendNewTypedMessage(
+                        messageUniqueId = Uuid.random(),
+                        conversationId = chat,
+                        content = MessageContent.ProfileCard(ProfileCardDescriptor()),
+                        previousMessageUniqueId = null,
+                        payloadBundle = MessageAttachmentBuilder.buildSingle(
+                            attachment = AttachmentInput(filePath = path, contentType = contentTypeFromBytes(png)),
+                            fileOperationsProvider = fileOperationsProvider,
+                            payloadKey = ChatProtocol.PAYLOAD_KEY_MESSAGE_WEB + "0",
+                        ),
+                    )
+                } != null
             }
+            CardSendOutcome(sent = sent, failed = failed + chats.size - sent)
         } finally {
             // Each send has encrypted its own copy by the time it returns.
             fileOperationsProvider.deleteTempFile(path)
         }
+    }.await()
+
+    private suspend fun <T> attempt(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Logger.w(tag = "ProfileCardSender", throwable = e) { "card not sent to a chat" }
+        null
     }
 }
+
+data class CardSendOutcome(val sent: Int, val failed: Int)
 
 fun List<RecipientGroupModel>.withinCircle(members: Set<String>, self: String): List<RecipientGroupModel> {
     val me = self.lowercase()
@@ -69,7 +94,10 @@ fun List<RecipientGroupModel>.withinCircle(members: Set<String>, self: String): 
         val kept = group.recipients.filter { recipient ->
             when (recipient) {
                 is RecipientModel.Contact -> inCircle(recipient.contact.odinId.domainName)
-                is RecipientModel.Conversation -> recipient.conversation.conversation.participants.all { inCircle(it.domainName) }
+                // A chat whose members haven't loaded yet would pass vacuously, then send to whoever they turn out to be.
+                is RecipientModel.Conversation -> recipient.conversation.conversation.let { chat ->
+                    (chat.isWithSelf || chat.participants.isNotEmpty()) && chat.participants.all { inCircle(it.domainName) }
+                }
             }
         }
         if (kept.isEmpty()) null else group.copy(recipients = kept)

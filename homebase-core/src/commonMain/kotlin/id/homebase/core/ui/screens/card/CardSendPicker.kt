@@ -43,8 +43,12 @@ internal fun CardSendPicker(
 ) {
     val youLabel = stringResource(MR.string.you)
     val search = rememberTextFieldState()
-    val chosen = remember { mutableStateListOf<RecipientModel>() }
+    // By key: the live list rebuilds a chat's model whenever it changes, which would drop a tick held by value.
+    val chosenKeys = remember { mutableStateListOf<String>() }
     val shown = remember(search.text, recipients) { recipients?.matching(search.text.toString(), youLabel).orEmpty() }
+    val chosen = remember(recipients, chosenKeys.toList()) {
+        recipients.orEmpty().flatMap { it.recipients }.filter { it.key in chosenKeys }.distinctBy { it.key }
+    }
     AdaptiveSheet(onDismiss = onDismiss, dismissible = !sending, expandFully = true) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             circleLabel?.let {
@@ -65,10 +69,10 @@ internal fun CardSendPicker(
                 recipientGroups = shown,
                 selectedRecipients = chosen,
                 listModifier = Modifier.weight(1f, fill = false),
-                onRecipientSelected = { if (!sending && !chosen.remove(it)) chosen.add(it) },
+                onRecipientSelected = { if (!sending && !chosenKeys.remove(it.key)) chosenKeys.add(it.key) },
             )
             Button(
-                onClick = { onSend(chosen.toList()) },
+                onClick = { onSend(chosen) },
                 enabled = chosen.isNotEmpty() && !sending,
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
             ) {
@@ -83,3 +87,9 @@ internal fun CardSendPicker(
         }
     }
 }
+
+private val RecipientModel.key: String
+    get() = when (this) {
+        is RecipientModel.Conversation -> conversation.conversation.id.toString()
+        is RecipientModel.Contact -> contact.odinId.domainName
+    }
