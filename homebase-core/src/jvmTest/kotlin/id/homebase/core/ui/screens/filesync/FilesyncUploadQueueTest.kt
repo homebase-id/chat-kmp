@@ -57,6 +57,8 @@ class FilesyncUploadQueueTest {
     private val folders = mutableListOf<Folder>()
     private val sent = mutableListOf<UploadFileRequest>()
     private var uploadGate: CompletableDeferred<Unit>? = null
+    // Left out of the next query, as the server leaves out what changed in its last second.
+    private val hiddenOnce = mutableSetOf<Uuid>()
     private val dir = TestTempDirs.dir("filesync-queue").toString()
 
     private val queue = run {
@@ -64,11 +66,11 @@ class FilesyncUploadQueueTest {
         runBlocking { credentials.setActiveCredentials(ApiCredentials.create(OdinId("pippin.dotyou.cloud"), "token", SecureByteArray(secret.copyOf()))) }
         val http = HttpClient(MockEngine { request ->
             val params = OdinSystemSerializer.deserialize<QueryBatchRequest>(CryptoHelper.decryptContentAsString(request.body.toByteArray().decodeToString(), secret)).queryParams
-            val live = params.archivalStatus?.contains(ArchivalStatus.Removed.value) != true
             val found = folders.filter { folder ->
-                folder.removed != live &&
+                (params.archivalStatus == null || (if (folder.removed) 2 else 0) in params.archivalStatus!!) &&
                     (params.groupId == null || folder.parent in params.groupId!!) &&
-                    (params.clientUniqueIdAtLeastOne == null || folder.nodeId in params.clientUniqueIdAtLeastOne!!)
+                    (params.clientUniqueIdAtLeastOne == null || folder.nodeId in params.clientUniqueIdAtLeastOne!!) &&
+                    !hiddenOnce.remove(folder.nodeId)
             }
             respond(
                 """{"searchResults":[${found.joinToString(",") { serverFile(it) }}],"hasMoreRows":false,"queryTime":1}""",
@@ -158,6 +160,27 @@ class FilesyncUploadQueueTest {
         val failed = withTimeout(5_000) { queue.uploads.first { list -> list.any { it.failed } } }.single()
         assertEquals(target.nodeId, failed.parentId)
         assertEquals(listOf(FilesyncProtocol.RootNodeId), sent.map { it.metadata.appData.groupId })
+    }
+
+    @Test
+    fun aFolderJustWrittenThatTheFirstQueryLeavesOutStillTakesTheFile() = runBlocking {
+        val target = folder(parent = folder().nodeId)
+        hiddenOnce += target.nodeId
+
+        assertEquals(1, queue.add(target.nodeId, listOf(file())).await())
+
+        withTimeout(5_000) { queue.uploads.first { it.isEmpty() } }
+        assertEquals(listOf(target.nodeId), sent.map { it.metadata.appData.groupId })
+    }
+
+    @Test
+    fun aFolderGoneForGoodRefusesTheFile() = runBlocking {
+        val error = firstError()
+
+        assertEquals(0, queue.add(Uuid.random(), listOf(file())).await())
+
+        assertEquals(FilesyncError.FolderDeleted, withTimeout(5_000) { error.await() })
+        assertTrue(sent.isEmpty())
     }
 
     @Test

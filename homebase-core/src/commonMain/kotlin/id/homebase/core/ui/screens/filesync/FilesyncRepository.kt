@@ -160,10 +160,16 @@ class FilesyncRepository(
         var id = folderId
         while (id != FilesyncProtocol.RootNodeId) {
             if (!seen.add(id)) return false
-            id = findNodes(listOf(id), FilesyncStatus.Live).nodes[id]?.takeIf { it.isFolder }?.parentId ?: return false
+            // Not found may only be a write in the last second, which queries leave out; asked again past it, it's gone.
+            val folder = folder(id) ?: run { delay(QUERY_HOLD_BACK); folder(id) } ?: return false
+            if (folder.removed) return false
+            id = folder.parentId
         }
         return true
     }
+
+    private suspend fun folder(id: Uuid): FilesyncNode? =
+        findNodes(listOf(id), FilesyncStatus.Live, FilesyncStatus.Removed).nodes[id]?.takeIf { it.isFolder }
 
     private suspend fun queryChunked(
         ids: List<Uuid>,
