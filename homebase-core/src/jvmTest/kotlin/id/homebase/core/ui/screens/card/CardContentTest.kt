@@ -972,6 +972,52 @@ class CardContentTest {
     }
 
     @Test
+    fun aLinkStarredInTheEditorIsTheFeaturedLinkOnTheCardScreenWithoutARestart() = runTest(dispatcher) {
+        val wire = CardWireHarness()
+        val test = wire.seed(ProfileAttributeTypes.LINK, "anonymous", JsonObject(mapOf(
+            ProfileAttributeTypes.KEY_LINK_TARGET to JsonPrimitive("https://shire.example/test"),
+            ProfileAttributeTypes.KEY_LINK_TEXT to JsonPrimitive("test"),
+        )))
+        val stored = ProfileCard(Uuid.NIL, Uuid.NIL, CardAudience.Public, CardDesign.LINKS, CardOverrides(fields = CardFields(featured = test.toString())))
+        wire.seed(Uuid.random(), Uuid.random(), ProfileAttributeTypes.PROFILE_CARD, "anonymous", stored.toData(), PUBLIC_CARD_PRIORITY, null)
+        val rig = rig(wire, withCards = true)
+        rig.host.onRender = { rig.host.send(CardEvent.Ready(layout = it.design, ms = 1)) }
+        rig.host.onPaintRequest = { rig.host.send(CardEvent.Painted) }
+        rig.open(CardAudience.Public)
+        fun featured(payload: CardPayload) = payload.data.links.singleOrNull { it.featured == true }?.text
+        fun storedFeatured() = rig.cardPuts().lastOrNull()?.str("data", "overrides", "fields", "featured")
+
+        assertEquals("test", featured(rig.host.rendered.last()))
+        rig.vm.onContentEditorShown()
+        rig.write {
+            rig.vm.onContentAdded(ProfileAttributeTypes.LINK, mapOf(
+                ProfileAttributeTypes.KEY_LINK_TEXT to "GitHub",
+                ProfileAttributeTypes.KEY_LINK_TARGET to "https://github.com/frodo",
+            ))
+            if (rig.vm.uiState.value.pendingPublic != null) rig.vm.onPublicConfirmed()
+        }
+        val github = rig.vm.uiState.value.attributes.single { it.string(ProfileAttributeTypes.KEY_LINK_TEXT) == "GitHub" }.id
+        rig.vm.captureEditorTiles()
+
+        rig.vm.onLinkFeatured(github, true)
+        settle { storedFeatured() == github.toString() }
+        assertEquals("GitHub", featured(rig.rendered { featured(it) == "GitHub" }))
+        val afterStar = rig.host.rendered.size
+        rig.vm.captureEditorTiles()
+
+        rig.vm.onEditorClosed()
+        rig.vm.onPreviewDiscarded()
+        val loads = rig.source.attributeLoads
+        rig.vm.onScreenShown()
+        settle { rig.source.attributeLoads > loads }
+        rig.vm.captureEditorTiles()
+
+        assertEquals("GitHub", featured(rig.host.rendered.last()))
+        val since = rig.host.rendered.drop(afterStar).filter { it.data.links.size == 2 }
+        assertEquals(emptyList(), since.filter { featured(it) == "test" }.map { it.audience?.kind })
+    }
+
+    @Test
     fun theNameStatusAndBioHaveNoOrderOfTheirOwn() = runTest(dispatcher) {
         val wire = CardWireHarness()
         val bio = wire.seed(ProfileAttributeTypes.BIO_SUMMARY, "anonymous", data(ProfileAttributeTypes.KEY_SHORT_BIO, "Second breakfast"))
