@@ -38,6 +38,7 @@ internal fun CardSendPicker(
     recipients: List<RecipientGroupModel>?,
     circleLabel: String?,
     sending: Boolean,
+    canSend: Boolean,
     onSend: (List<RecipientModel>) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -73,7 +74,7 @@ internal fun CardSendPicker(
             )
             Button(
                 onClick = { onSend(chosen) },
-                enabled = chosen.isNotEmpty() && !sending,
+                enabled = chosen.isNotEmpty() && !sending && canSend,
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
             ) {
                 if (sending) {

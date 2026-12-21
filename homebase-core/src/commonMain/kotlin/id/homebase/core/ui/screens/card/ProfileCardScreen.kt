@@ -648,6 +648,7 @@ internal fun ProfileCardPager(
                 recipients = recipients,
                 circleLabel = circle?.let { audienceLabel(it) },
                 sending = uiState.isSendingInChat,
+                canSend = uiState.canShare,
                 onSend = viewModel::onSendInChat,
                 onDismiss = viewModel::onSendPickerClosed,
             )

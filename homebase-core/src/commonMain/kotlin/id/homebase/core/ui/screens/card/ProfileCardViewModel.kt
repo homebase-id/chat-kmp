@@ -76,7 +76,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.update
@@ -1463,8 +1463,8 @@ class ProfileCardViewModel(
     private fun cardFileName() = content?.odinId?.domainName?.let { "$it-card.png" } ?: "card.png"
 
     fun cardRecipients(circleId: String?): Flow<List<RecipientGroupModel>?> {
-        val self = content?.odinId?.domainName ?: return emptyFlow()
-        return cardSender?.recipients(circleId, self) ?: emptyFlow()
+        val self = content?.odinId?.domainName ?: return flowOf(emptyList())
+        return cardSender?.recipients(circleId, self) ?: flowOf(emptyList())
     }
 
     fun onSendInChatClicked() {

@@ -58,7 +58,9 @@ class ProfileCardTest {
 
     @Test
     fun aCircleCardGoesOnlyToItsMembersAndGroupsMadeOfThem() {
-        val noteToSelf = chat()
+        val noteToSelf = RecipientModel.Conversation(
+            EnrichedConversationUiModel(testConversation(ChatProtocol.ConversationWithYourselfId, "me.test", emptyList()), emptyList(), emptyList()),
+        )
         val annaChat = chat("anna.test")
         val benChat = chat("ben.test")
         val circleGroup = chat("anna.test", "cleo.test")
@@ -88,6 +90,16 @@ class ProfileCardTest {
             EnrichedConversationUiModel(testConversation(Uuid.random(), "me.test", listOf("ben.test")).copy(participants = emptyList()), emptyList(), emptyList()),
         )
         val groups = listOf(RecipientGroupModel(RecipientType.Recents, listOf(placeholder)))
+
+        assertEquals(emptyList(), groups.withinCircle(members = setOf("anna.test"), self = "me.test"))
+    }
+
+    @Test
+    fun aChatWithOnlyYouInItIsNotOfferedForACircleCard() {
+        val legacySelf = RecipientModel.Conversation(
+            EnrichedConversationUiModel(testConversation(Uuid.random(), "me.test", emptyList()), emptyList(), emptyList()),
+        )
+        val groups = listOf(RecipientGroupModel(RecipientType.Recents, listOf(legacySelf)))
 
         assertEquals(emptyList(), groups.withinCircle(members = setOf("anna.test"), self = "me.test"))
     }

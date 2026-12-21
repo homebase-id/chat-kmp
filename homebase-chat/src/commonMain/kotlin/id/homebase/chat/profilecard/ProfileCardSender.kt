@@ -23,6 +23,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlin.uuid.Uuid
 
 class ProfileCardSender(
@@ -36,26 +38,35 @@ class ProfileCardSender(
     private val scope: CoroutineScope,
 ) {
     /** Who the card may go to: anyone for the public card ([circleId] null), else only that circle; null while read. */
-    fun recipients(circleId: String?, self: String): Flow<List<RecipientGroupModel>?> =
-        combine(chatRecipients.groups(RecipientOrder.RecentChats), connectionService.circles) { groups, circles ->
-            when {
-                groups == null -> null
-                circleId == null -> groups
-                !circles.isLoaded -> null
-                else -> groups.withinCircle(circles.membersOf(circleId), self)
-            }
-        }.flowOn(Dispatchers.Default)
+    fun recipients(circleId: String?, self: String): Flow<List<RecipientGroupModel>?> = flow {
+        // Circles never loaded get one read; if it fails too, the picker ends at "no chats" rather than spinning.
+        if (circleId != null && !connectionService.circles.value.isLoaded) connectionService.refresh()
+        emitAll(
+            combine(chatRecipients.groups(RecipientOrder.RecentChats), connectionService.circles) { groups, circles ->
+                when {
+                    groups == null -> null
+                    circleId == null -> groups
+                    !circles.isLoaded -> emptyList()
+                    else -> groups.withinCircle(circles.membersOf(circleId), self)
+                }
+            },
+        )
+    }.flowOn(Dispatchers.Default)
 
     /** Once per chat, however many of [recipients] stand for it; one chat failing doesn't stop the rest. */
     suspend fun send(recipients: List<RecipientModel>, png: ByteArray, circleId: String?): CardSendOutcome = scope.async {
         val path = fileOperationsProvider.writeBytesToTempFile(bytes = png, prefix = "profile-card", suffix = ".png")
         var failed = 0
         try {
-            val chats = recipients.mapNotNull { recipient ->
+            val members = circleId?.let { connectionService.circles.value.membersOf(it) }
+            // Before its chat is resolved: resolving a contact's creates a chat with them.
+            val allowed = recipients.filter { members == null || it !is RecipientModel.Contact || it.contact.odinId.domainName.lowercase() in members }
+            failed += recipients.size - allowed.size
+            val chats = allowed.mapNotNull { recipient ->
                 attempt { conversationService.conversationIdFor(recipient) }.also { if (it == null) failed++ }
             }.distinct().filter { chat ->
                 // Checked again here against whom the send will reach: the picker's list can be stale.
-                (circleId == null || reachesOnlyCircle(chat, connectionService.circles.value.membersOf(circleId))).also { if (!it) failed++ }
+                (members == null || reachesOnlyCircle(chat, members)).also { if (!it) failed++ }
             }
             // A bundle each: the outbox consumes a built bundle's files once its message is sent.
             val sent = chats.count { chat ->
@@ -107,7 +118,7 @@ fun List<RecipientGroupModel>.withinCircle(members: Set<String>, self: String): 
                 is RecipientModel.Contact -> inCircle(recipient.contact.odinId.domainName)
                 // A chat whose members haven't loaded yet would pass vacuously, then send to whoever they turn out to be.
                 is RecipientModel.Conversation -> recipient.conversation.conversation.let { chat ->
-                    (chat.isWithSelf || chat.participants.isNotEmpty()) && chat.participants.all { inCircle(it.domainName) }
+                    (chat.isWithSelf || chat.participants.any { it.domainName.lowercase() != me }) && chat.participants.all { inCircle(it.domainName) }
                 }
             }
         }
