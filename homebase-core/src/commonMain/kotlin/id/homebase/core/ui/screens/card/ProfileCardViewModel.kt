@@ -808,14 +808,15 @@ class ProfileCardViewModel(
 
     fun onLeftForEditor() {
         sheetOpenOnReturn = true
-        savedInEditor = false
     }
 
     // Only an editor opened from the card returns to it, and the share sheet follows one that saved to the server.
     fun takeSheetOpenOnReturn(): Boolean {
-        if (sheetOpenOnReturn && savedInEditor) onShareCardClicked()
+        val returning = sheetOpenOnReturn
+        if (returning && savedInEditor) onShareCardClicked()
+        sheetOpenOnReturn = false
         savedInEditor = false
-        return sheetOpenOnReturn.also { sheetOpenOnReturn = false }
+        return returning
     }
 
     // The card takes its return before this runs: an editor left for anywhere else must not open the sheet later.
@@ -1001,7 +1002,6 @@ class ProfileCardViewModel(
             return
         }
         keepWritten(stored)
-        onServerSave()
     }
 
     fun onContentAudienceChosen(id: Uuid, audience: ProfileAudience) {
@@ -1722,6 +1722,7 @@ class ProfileCardViewModel(
     }
 
     private fun keepWritten(written: ProfileCard) {
+        onServerSave()
         _uiState.update { state ->
             state.copy(cards = state.cards.map { c -> if (c.audience.isSameAs(written.audience)) c.copy(id = written.id, versionTag = written.versionTag) else c })
         }
