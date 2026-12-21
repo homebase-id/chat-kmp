@@ -1479,8 +1479,9 @@ class ProfileCardViewModel(
     // The selected card itself, a circle card included: that is the card its recipients are meant to see.
     fun onSendInChat(recipients: List<RecipientModel>) {
         val sender = cardSender ?: return
+        val circleId = (_uiState.value.selectedAudience as? CardAudience.Circle)?.id
         exportCard(swapToPublic = false, failed = ProfileCardEvent.CardSendFailed) { bytes ->
-            val outcome = attempt("sending the card") { sender.send(recipients, bytes) }
+            val outcome = attempt("sending the card") { sender.send(recipients, bytes, circleId) }
             when {
                 outcome == null || outcome.sent == 0 -> _events.tryEmit(ProfileCardEvent.CardSendFailed)
                 else -> {

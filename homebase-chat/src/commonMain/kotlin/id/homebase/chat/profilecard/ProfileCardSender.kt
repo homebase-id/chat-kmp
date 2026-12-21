@@ -13,6 +13,7 @@ import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.chat.services.builder.MessageAttachmentBuilder
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.convo.ConversationService
+import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.core.contacts.ConnectionService
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.CancellationException
@@ -29,6 +30,7 @@ class ProfileCardSender(
     private val connectionService: ConnectionService,
     private val sender: ChatMessageSenderService,
     private val conversationService: ConversationService,
+    private val conversationStream: ConversationStream,
     private val fileOperationsProvider: FileOperationsProvider,
     /** The app's: a send the person started finishes even if they leave the card. */
     private val scope: CoroutineScope,
@@ -45,13 +47,16 @@ class ProfileCardSender(
         }.flowOn(Dispatchers.Default)
 
     /** Once per chat, however many of [recipients] stand for it; one chat failing doesn't stop the rest. */
-    suspend fun send(recipients: List<RecipientModel>, png: ByteArray): CardSendOutcome = scope.async {
+    suspend fun send(recipients: List<RecipientModel>, png: ByteArray, circleId: String?): CardSendOutcome = scope.async {
         val path = fileOperationsProvider.writeBytesToTempFile(bytes = png, prefix = "profile-card", suffix = ".png")
         var failed = 0
         try {
             val chats = recipients.mapNotNull { recipient ->
                 attempt { conversationService.conversationIdFor(recipient) }.also { if (it == null) failed++ }
-            }.distinct()
+            }.distinct().filter { chat ->
+                // Checked again here against whom the send will reach: the picker's list can be stale.
+                (circleId == null || reachesOnlyCircle(chat, connectionService.circles.value.membersOf(circleId))).also { if (!it) failed++ }
+            }
             // A bundle each: the outbox consumes a built bundle's files once its message is sent.
             val sent = chats.count { chat ->
                 attempt {
@@ -74,6 +79,12 @@ class ProfileCardSender(
             fileOperationsProvider.deleteTempFile(path)
         }
     }.await()
+
+    private suspend fun reachesOnlyCircle(chat: Uuid, members: Set<String>): Boolean {
+        if (chat == ChatProtocol.ConversationWithYourselfId) return true
+        val reached = attempt { conversationStream.getRecipients(chat, emptyList(), null) }.orEmpty()
+        return reached.isNotEmpty() && reached.all { it.domainName.lowercase() in members }
+    }
 
     private suspend fun <T> attempt(block: suspend () -> T): T? = try {
         block()
