@@ -83,4 +83,28 @@ class DayPlaybackMapDayStepTest {
 
         onNodeWithText(time(tracesB.single().segments.single().last().t)).assertExists()
     }
+
+    // Stepping back before the other day loads: the reloaded traces equal the ones already shown.
+    @Test
+    fun steppingAwayAndBackBeforeTheOtherDayLoadsPlaysTheDay() = runComposeUiTest {
+        val tracesA = day(dayA, fromHour = 9)
+        var dayStartMs by mutableStateOf(dayA)
+        var traces by mutableStateOf(tracesA)
+        var isLoading by mutableStateOf(false)
+        setContent {
+            DayPlaybackMap(traces = traces, dayStartMs = dayStartMs, showMapTiles = false, isLoading = isLoading)
+        }
+        waitForIdle()
+
+        dayStartMs = dayB
+        isLoading = true
+        waitForIdle()
+        dayStartMs = dayA
+        waitForIdle()
+        traces = day(dayA, fromHour = 9)
+        isLoading = false
+        waitForIdle()
+
+        onNodeWithText(time(tracesA.single().segments.single().last().t)).assertExists()
+    }
 }

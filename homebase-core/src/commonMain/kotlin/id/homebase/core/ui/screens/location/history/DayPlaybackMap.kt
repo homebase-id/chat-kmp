@@ -28,7 +28,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +52,7 @@ import org.koin.compose.koinInject
 import kotlin.math.roundToInt
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.flow.first
 
 // Releasing the scrubber within this fraction of the left edge counts as a
 // "rewind to start" and replays the animated sweep.
@@ -96,10 +99,13 @@ fun DayPlaybackMap(
     // Bumped to replay the sweep (rewind-to-start gesture); part of the effect key.
     var replayToken by remember(dayStartMs) { mutableIntStateOf(0) }
 
+    val loading by rememberUpdatedState(isLoading)
+
     // Auto-play once per day (and again on each replay): a warped sweep.
-    // While loading, `traces` may still be the previous day's, so playing them would spend this day's autoplay.
     LaunchedEffect(dayStartMs, playback, replayToken) {
-        if (playback == null || isLoading || autoPlayed || isScrubbing) return@LaunchedEffect
+        if (playback == null || autoPlayed || isScrubbing) return@LaunchedEffect
+        // While loading, `traces` may still be the previous day's: the new day's arrival relaunches this effect.
+        snapshotFlow { loading }.first { !it }
         autoPlayed = true
         clockMs = playback.firstFixMs
         val total = playback.totalAnimMillis.toLong().coerceAtLeast(1L)
