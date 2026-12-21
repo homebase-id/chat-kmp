@@ -1243,11 +1243,12 @@ class ProfileCardViewModel(
             var refused = false
             val saved = attempt("saving the public card $design", onFailure = { refused = it.isRecoverablePermissionFailure() }) {
                 val card = source.savePublicCard(design, overrides, storedCards())
-                publicSaves++
                 // Null is a server without the card type, where the local design is the only copy.
                 if (card == null) {
                     source.saveDesign(design)
+                    publicSaves++
                 } else {
+                    publicSaves++
                     keepWritten(card)
                     attempt("keeping the card design $design locally") { source.saveDesign(design) }
                     Unit
