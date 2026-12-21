@@ -150,7 +150,7 @@ class IncomingLinksTest {
 
     @Test
     fun destinationLinksParseToTheirDestination() {
-        assertNull(IncomingLinks.parse("homebase-share://moment"), "the Moments app is retired")
+        assertEquals(IncomingLink.ShareTo(null), IncomingLinks.parse("homebase-share://moment"), "a Moments share from before the update")
         assertEquals(IncomingLink.ShareTo(ShareDestination.Filesync), IncomingLinks.parse("homebase-share-dev://filesync"))
         assertEquals(IncomingLink.ShareTo(ShareDestination.Vault), IncomingLinks.parse("homebase-share://vault"))
         assertEquals(IncomingLink.ShareTo(ShareDestination.Feed), IncomingLinks.parse("homebase-share://feed"))
