@@ -116,7 +116,7 @@ object CardLinkLook {
 
     fun iconOf(link: ProfileAttribute): String? = link.string(ProfileAttributeTypes.KEY_LINK_ICON)?.takeIf { it in iconNames }
 
-    fun thumbEditSaved(edit: LinkThumbEdit?, style: String): LinkThumbEdit? = edit.takeIf { style == THUMB }
+    fun thumbEditSaved(edit: LinkThumbEdit?, style: String): LinkThumbEdit? = edit.takeIf { it == LinkThumbEdit.Removed || style == THUMB }
 
     fun thumbOf(data: JsonObject): CardOwnPhoto? = (data[ProfileAttributeTypes.KEY_LINK_THUMB] as? JsonObject)?.let(CardOwnPhoto::of)
 
