@@ -57,7 +57,7 @@ fun MomentMediaGallery(
     // Set while the host card is shrunk for the comments sheet.
     fitToContent: Boolean = false,
     // Null = Moments. The feed passes FeedMinMediaAspect: very tall portraits are clamped, the carousel takes the first
-    // item's frame in black, and photos get no inline zoom.
+    // item's frame in black.
     minAspect: Float? = null,
     // A followed post's media is read from the author's drive; no default, so no caller can drop it.
     peer: PeerFileRef?,
@@ -197,8 +197,6 @@ private fun SingleImageLayout(
             messageId = messageId,
             isUploading = isUploading,
             peer = peer,
-            // Feed uses the non-zoom Fit path (loads a thumbnail, not the full payload); Moments keeps pinch-zoom.
-            enableZoom = minAspect == null,
         )
     }
 }
