@@ -6,7 +6,6 @@ import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalFloatingToolbar
 import id.homebase.core.util.showSavedTo
 import id.homebase.core.clipboard.rememberCopyToClipboard
-import id.homebase.core.ui.screens.feed.widget.rememberShareLink
 import id.homebase.resources.profile_card_intro_title
 import id.homebase.resources.profile_card_edit_design
 import androidx.compose.ui.semantics.heading
@@ -336,9 +335,9 @@ internal fun ProfileCardPager(
     val errCircleUnsupported = stringResource(MR.string.profile_card_circle_unsupported)
     val errCircleDelete = stringResource(MR.string.circle_delete_failed)
     var confirmDeleteCircle by remember { mutableStateOf(false) }
-    // Outside the panel: their snackbars outlive it.
-    val shareLink = rememberShareLink(snackbarHostState)
+    // Outside the sheet: its snackbar outlives it.
     val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
+    var showQr by rememberSaveable { mutableStateOf(false) }
     // A panel left open must not greet the next visit, which the view model outlives.
     DisposableEffect(viewModel) { onDispose { viewModel.onSharePanelClosed() } }
     viewModel.permission?.let { ExtendPermissionDialog(viewModel = it) }
@@ -361,7 +360,7 @@ internal fun ProfileCardPager(
                             onError = onError,
                         )
                     } else {
-                        fileSystemHandler.shareFile(Path(event.path), onError)
+                        fileSystemHandler.shareFile(Path(event.path), viewModel.uiState.value.cardLink, onError)
                     }
                 }
                 ProfileCardEvent.CardFailed -> launch { snackbarHostState.showSnackbar(errCard) }
@@ -616,17 +615,20 @@ internal fun ProfileCardPager(
         }
         val link = uiState.cardLink
         if (uiState.isSharePanelOpen && link != null) {
-            CardSharePanel(
+            CardShareSheet(
                 link = link,
                 circleLabel = (uiState.selectedAudience as? CardAudience.Circle)?.let { audienceLabel(it) },
-                canSharePicture = uiState.canShare,
+                canExport = uiState.canShare,
+                offerFeed = viewModel.offersFeed,
                 saveInsteadOfShare = saveInsteadOfShare,
-                onShareLink = { shareLink(link) },
+                onShareInApp = viewModel::onShareInApp,
                 onCopyLink = { copyToClipboard(link) },
-                onSharePicture = viewModel::onShareClicked,
+                onShowQr = { showQr = true },
+                onOtherApps = viewModel::onShareClicked,
                 onDismiss = viewModel::onSharePanelClosed,
             )
         }
+        if (showQr && link != null) CardQrSheet(link = link, onDismiss = { showQr = false })
         val deletable = uiState.deletableCircle
         if (confirmDeleteCircle && deletable != null) {
             ReportOverlay()

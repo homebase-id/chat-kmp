@@ -30,6 +30,13 @@ import id.homebase.api.client.profile.ProfileRepository
 import id.homebase.api.common.OdinId
 import id.homebase.api.util.compareStringUuId
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.util.safeFileName
+import id.homebase.core.share.ShareContentProcessor
+import id.homebase.core.share.ShareDestination
+import id.homebase.core.share.ShareRouter
+import id.homebase.core.share.SharedContentDescriptor
+import id.homebase.core.share.SharedContentType
+import id.homebase.core.util.moveOrCopy
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.HomebaseImageLoader
 import id.homebase.core.ui.screens.contactbook.UserCircleService
@@ -232,6 +239,9 @@ interface ProfileCardSource {
     suspend fun posts(odinId: OdinId): List<CardPostEntry>
     suspend fun imageSrc(image: HomebaseImageData, maxEdge: Int): String?
     suspend fun writeShareImage(png: ByteArray): String
+    val feedEnabled: Boolean
+    /** Opens [destination]'s composer with the card picture and [text], staged as a share of its own; false when it can't take them. */
+    suspend fun openInApp(destination: ShareDestination, png: ByteArray, fileName: String, text: String): Boolean
     suspend fun storedTiles(owner: String): Map<String, StoredTile>
     suspend fun storeTile(owner: String, key: String, payloadHash: String, image: ImageBitmap)
     suspend fun retainTiles(owner: String, keys: Set<String>)
@@ -265,6 +275,8 @@ class DefaultProfileCardSource(
     private val connectionService: ConnectionService,
     private val userCircles: UserCircleService,
     private val tileStore: CardTileStore,
+    private val shareContentProcessor: ShareContentProcessor,
+    private val shareRouter: ShareRouter,
 ) : ProfileCardSource {
     override suspend fun odinId(): OdinId = ownerSessionRepository.user.filterNotNull().first().odinId
 
@@ -294,6 +306,19 @@ class DefaultProfileCardSource(
 
     override suspend fun writeShareImage(png: ByteArray): String =
         fileOperations.writeBytesToShareOutboundFile(png, ".png")
+
+    override val feedEnabled: Boolean get() = shareRouter.feedEnabled.value
+
+    override suspend fun openInApp(destination: ShareDestination, png: ByteArray, fileName: String, text: String): Boolean {
+        val name = "${Uuid.random()}/${safeFileName(fileName)}"
+        fileOperations.moveOrCopy(writeShareImage(png), shareContentProcessor.resolveFilePath(name))
+        val share = SharedContentDescriptor(SharedContentType.IMAGE, text = text, fileNames = listOf(name), mimeTypes = listOf("image/png"), destination = destination)
+        return when (destination) {
+            ShareDestination.Moments -> true.also { shareRouter.openMoment(share) }
+            ShareDestination.Feed -> shareRouter.openPost(share)
+            else -> false.also { shareContentProcessor.cleanup(share) }
+        }
+    }
 
     override suspend fun storedTiles(owner: String) = tileStore.read(owner)
 
@@ -1386,7 +1411,20 @@ class ProfileCardViewModel(
         load()
     }
 
-    fun onShareClicked() {
+    fun onShareClicked() = exportPublicCard { bytes, fileName ->
+        val path = attempt("writing the card image") { source.writeShareImage(bytes) }
+        _events.tryEmit(if (path == null) ProfileCardEvent.ShareFailed else ProfileCardEvent.ShareImage(path, fileName))
+    }
+
+    val offersFeed: Boolean get() = source.feedEnabled
+
+    fun onShareInApp(destination: ShareDestination) = exportPublicCard { bytes, fileName ->
+        val link = _uiState.value.cardLink.orEmpty()
+        val opened = attempt("opening $destination with the card") { source.openInApp(destination, bytes, fileName, link) }
+        if (opened != true) _events.tryEmit(ProfileCardEvent.ShareFailed)
+    }
+
+    private fun exportPublicCard(deliver: suspend (png: ByteArray, fileName: String) -> Unit) {
         val host = _host.value
         if (!_uiState.value.canShare || host == null) return
         _uiState.update { it.copy(isExporting = true) }
@@ -1403,7 +1441,7 @@ class ProfileCardViewModel(
                         .first { it is CardEvent.Png || it is CardEvent.Error }
                 }
                 when (result) {
-                    is CardEvent.Png -> share(result)
+                    is CardEvent.Png -> share(result, deliver)
                     null -> {
                         Logger.w(tag = TAG) { "card export timed out after $EXPORT_TIMEOUT" }
                         _events.tryEmit(ProfileCardEvent.ShareFailed)
@@ -1701,16 +1739,14 @@ class ProfileCardViewModel(
         }
     }
 
-    private suspend fun share(png: CardEvent.Png) {
+    private suspend fun share(png: CardEvent.Png, deliver: suspend (png: ByteArray, fileName: String) -> Unit) {
         val bytes = withContext(Dispatchers.Default) { decodeCardPng(png.base64) }
         if (bytes == null) {
             Logger.w(tag = TAG) { "card export is not a PNG: ${png.base64.length} base64 chars, ${png.width}x${png.height}" }
             _events.tryEmit(ProfileCardEvent.ShareFailed)
             return
         }
-        val path = attempt("writing the card image") { source.writeShareImage(bytes) }
-        val fileName = content?.odinId?.domainName?.let { "$it-card.png" } ?: "card.png"
-        _events.tryEmit(if (path == null) ProfileCardEvent.ShareFailed else ProfileCardEvent.ShareImage(path, fileName))
+        deliver(bytes, content?.odinId?.domainName?.let { "$it-card.png" } ?: "card.png")
     }
 
     private suspend fun <T> attempt(what: String, onFailure: (Exception) -> Unit = {}, block: suspend () -> T): T? = try {

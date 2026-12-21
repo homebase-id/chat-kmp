@@ -2624,12 +2624,11 @@
     <string name="profile_card_open">Open profile card</string>
     <string name="profile_card_share">Share card</string>
     <string name="profile_card_share_title">Share your card</string>
-    <string name="profile_card_share_link">Share link</string>
     <string name="profile_card_share_copy_link">Copy link</string>
     <string name="profile_card_share_qr">Show QR code</string>
     <string name="profile_card_share_qr_title">Scan to open your card</string>
     <string name="profile_card_share_qr_description">QR code for %1$s</string>
-    <string name="profile_card_share_picture">Share picture</string>
+    <string name="profile_card_share_other_apps">Other apps…</string>
     <string name="profile_card_share_save_picture">Save picture</string>
     <string name="profile_card_share_circle_note">Only people in %1$s see this card. Everyone else who opens your link sees your public card, and the picture shows your public card.</string>
     <string name="profile_card_design_poster">Poster</string>

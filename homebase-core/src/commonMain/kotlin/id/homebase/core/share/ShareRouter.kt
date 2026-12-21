@@ -30,7 +30,7 @@ class ShareRouter(
     private val webDropShareFlowState: WebDropShareFlowState,
     private val filesyncShareFlowState: FilesyncShareFlowState,
     private val vaultShareFlowState: VaultShareFlowState,
-    private val feedEnabled: StateFlow<Boolean>,
+    val feedEnabled: StateFlow<Boolean>,
     private val identitySession: IdentitySessionScope,
     private val scope: CoroutineScope,
 ) {
@@ -59,11 +59,26 @@ class ShareRouter(
             Logger.w(tag = TAG) { "Moment share: no pending media to compose" }
             return
         }
+        openMoment(descriptor)
+    }
+
+    /** Opens the moment composer for a share already claimed, or staged in the app. */
+    fun openMoment(descriptor: SharedContentDescriptor) {
         val draft = MomentCreateFlowState.Draft(attachments = sharedAttachments(descriptor), description = descriptor.text ?: "", share = descriptor)
         whenSessionOpen<MomentCreateFlowState> {
             it.setDraft(draft)
             navigator.navigateToMomentCompose()
         }
+    }
+
+    /** Opens the post composer for a share staged in the app; false, with the share cleaned up, when Feed can't post it. */
+    fun openPost(descriptor: SharedContentDescriptor): Boolean {
+        val draft = feedDraft(descriptor) ?: return false.also { shareContentProcessor.cleanup(descriptor) }
+        whenSessionOpen<PostComposeShareFlowState> { state ->
+            state.setDraft(draft.copy(share = descriptor))
+            navigator.navigateToPostCompose()
+        }
+        return true
     }
 
     private fun feed() {

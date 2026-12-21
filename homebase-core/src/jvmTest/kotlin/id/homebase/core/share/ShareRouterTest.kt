@@ -597,4 +597,53 @@ class ShareRouterTest {
         assertNull(postDraft())
         assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
     }
+
+    private fun stagedCard(destination: ShareDestination): SharedContentDescriptor {
+        val relative = "card1/frodo.dotyou.cloud-card.png"
+        File(processor.resolveFilePath(relative)).apply { parentFile.mkdirs() }.writeText("x")
+        return SharedContentDescriptor(
+            SharedContentType.IMAGE,
+            text = "https://frodo.dotyou.cloud/card",
+            fileNames = listOf(relative),
+            mimeTypes = listOf("image/png"),
+            destination = destination,
+        )
+    }
+
+    @Test
+    fun aShareStagedInTheAppOpensTheMomentComposerWithItsPictureAndText() = runBlocking<Unit> {
+        session.open("frodo.dotyou.cloud")
+
+        router.openMoment(stagedCard(ShareDestination.Moments))
+
+        val draft = assertNotNull(session.get<MomentCreateFlowState>().draft.value)
+        assertEquals("https://frodo.dotyou.cloud/card", draft.description)
+        assertEquals(1, draft.attachments.size)
+        assertEquals(NotificationNavigationEvent.OpenMomentCompose, next())
+    }
+
+    @Test
+    fun aShareStagedInTheAppOpensThePostComposerWithItsPictureAndText() = runBlocking<Unit> {
+        session.open("frodo.dotyou.cloud")
+
+        assertTrue(router.openPost(stagedCard(ShareDestination.Feed)))
+
+        val seeded = postDraft()
+        assertEquals("https://frodo.dotyou.cloud/card", seeded?.text)
+        assertEquals(1, seeded?.attachments?.size)
+        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+    }
+
+    @Test
+    fun aShareStagedInTheAppWhileFeedIsOffOpensNothingAndIsCleanedUp() = runBlocking<Unit> {
+        session.open("frodo.dotyou.cloud")
+        feedEnabled.value = false
+        val share = stagedCard(ShareDestination.Feed)
+
+        assertFalse(router.openPost(share))
+
+        assertNull(postDraft())
+        assertFalse(File(processor.resolveFilePath(share.fileNames.single())).exists())
+        assertNull(nothingMore())
+    }
 }

@@ -1949,12 +1949,11 @@
     <string name="profile_card_open">Åbn profilkort</string>
     <string name="profile_card_share">Del kort</string>
     <string name="profile_card_share_title">Del dit kort</string>
-    <string name="profile_card_share_link">Del link</string>
     <string name="profile_card_share_copy_link">Kopiér link</string>
     <string name="profile_card_share_qr">Vis QR-kode</string>
     <string name="profile_card_share_qr_title">Scan for at åbne dit kort</string>
     <string name="profile_card_share_qr_description">QR-kode til %1$s</string>
-    <string name="profile_card_share_picture">Del billede</string>
+    <string name="profile_card_share_other_apps">Andre apps…</string>
     <string name="profile_card_share_save_picture">Gem billede</string>
     <string name="profile_card_share_circle_note">Kun personer i %1$s ser dette kort. Alle andre, der åbner dit link, ser dit offentlige kort, og billedet viser dit offentlige kort.</string>
     <string name="profile_card_design_poster">Plakat</string>
