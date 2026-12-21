@@ -1244,12 +1244,17 @@ class ProfileCardViewModel(
                 source.savePublicCard(design, overrides, storedCards())?.let(::keepWritten)
                 source.saveDesign(design)
             } != null
-            // The edit was left while this ran, which kept its uploads for the save.
-            if (!saved && edit != editGeneration) dropEditPhotos(kept = null)
-            if (saved) dropEditPhotos(kept = state.overrides.ownPhoto)
+            if (!saved) {
+                // The edit was left while this ran, which kept its uploads for the save.
+                if (edit != editGeneration) dropEditPhotos(kept = null)
+                _uiState.update { it.copy(isSavingDesign = false) }
+                _events.tryEmit(ProfileCardEvent.DesignSaveFailed)
+                return@launch
+            }
+            dropEditPhotos(kept = state.overrides.ownPhoto)
             _uiState.update {
                 val newerPick = it.previewDesign?.takeIf { p -> p != design }
-                if (saved) it.copy(
+                it.copy(
                     isSavingDesign = false,
                     savedDesign = design,
                     hasLocalPublicDesign = true,
@@ -1257,16 +1262,13 @@ class ProfileCardViewModel(
                     previewOverrides = it.previewOverrides.takeIf { newerPick != null },
                     cards = it.cards.withPublicSaved(design, overrides),
                 )
-                else it.copy(isSavingDesign = false)
             }
-            if (saved) {
-                state.savedOverrides.ownPhoto?.takeIf { it != state.overrides.ownPhoto }?.let { discardUnlessShared(it, CardAudience.Public) }
-                // A read sent before the write landed can answer with the old card.
-                if (loadJob?.isActive == true) load(force = true)
-                clearSteps()
-                render()
-            }
-            if (!saved) _events.tryEmit(ProfileCardEvent.DesignSaveFailed) else _events.tryEmit(ProfileCardEvent.DesignSaved)
+            state.savedOverrides.ownPhoto?.takeIf { it != state.overrides.ownPhoto }?.let { discardUnlessShared(it, CardAudience.Public) }
+            // A read sent before the write landed can answer with the old card.
+            if (loadJob?.isActive == true) load(force = true)
+            clearSteps()
+            render()
+            _events.tryEmit(ProfileCardEvent.DesignSaved)
         }
     }
 

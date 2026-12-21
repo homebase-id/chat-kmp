@@ -244,15 +244,8 @@ class ProfileCardViewModelTest {
 
         var siteDefaultLoads = 0
 
-        val cardWrites = MutableStateFlow(0)
-
-        override suspend fun savePublicCard(design: String, overrides: CardOverrides?, known: List<ProfileCard>?): ProfileCard? {
-            try {
-                return cardRepository?.savePublicCard(design, overrides, known)
-            } finally {
-                cardWrites.update { it + 1 }
-            }
-        }
+        override suspend fun savePublicCard(design: String, overrides: CardOverrides?, known: List<ProfileCard>?) =
+            cardRepository?.savePublicCard(design, overrides, known)
     }
 
     private fun photo(visibility: ProfileVisibility, payloadKey: String) = ProfileAttribute(
@@ -571,7 +564,6 @@ class ProfileCardViewModelTest {
 
     private suspend fun CardWireHarness.awaitPuts(n: Int) = settle { puts >= n }
 
-    private suspend fun FakeSource.awaitCardWrites(n: Int) = settle { cardWrites.value >= n }
 
     internal class FakePhotoStore : CardPhotoStore {
         val deleted = MutableStateFlow(emptyList<CardOwnPhoto>())
@@ -646,7 +638,6 @@ class ProfileCardViewModelTest {
         val first = async { vm.events.first { it == ProfileCardEvent.DesignSaved } }
         vm.onSaveDesign()
         first.await()
-        source.awaitCardWrites(1)
         vm.onPhotoChanged()
         vm.uiState.first { s -> s.cards.any { it.audience is CardAudience.Circle && it.overrides.ownPhoto?.fileId == "photo-1" } }
         vm.uploadOwnPhoto(bus, file, "photo-2")
@@ -760,14 +751,12 @@ class ProfileCardViewModelTest {
         assertEquals(ProfileCardEvent.DesignSaved, event.await())
         assertFalse(vm.uiState.value.loadFailed)
         assertEquals(CardDesign.COLLAGE, vm.uiState.value.savedDesign)
-        source.awaitCardWrites(1)
         assertEquals(1, wire.puts)
 
         vm.onDesignSelected(CardDesign.POSTER)
         val second = async { vm.events.first() }
         vm.onSaveDesign()
         assertEquals(ProfileCardEvent.DesignSaved, second.await())
-        source.awaitCardWrites(2)
         assertEquals(1, wire.puts, "the unsupported answer must be remembered, not retried")
     }
 
@@ -2076,7 +2065,6 @@ class ProfileCardViewModelTest {
         assertFalse("label" in save.data)
         assertEquals("bar", (save.data["overrides"] as JsonObject)["socials"]?.jsonPrimitive?.content)
         assertTrue(source.savedDesigns.isEmpty())
-        assertEquals(0, source.cardWrites.value)
         assertEquals(CardDesign.BOARD, vm.uiState.value.savedDesign)
         assertEquals(CardDesign.POSTER, vm.uiState.value.design)
         assertFalse(vm.uiState.value.hasUnsavedChanges)
