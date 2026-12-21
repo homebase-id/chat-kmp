@@ -1068,8 +1068,9 @@ class ProfileCardViewModelTest {
     }
 
     @Test
-    fun theSharePanelStaysShutAfterAFailedSave() = runTest(dispatcher) {
-        val source = FakeSource(profile, cardRepository = CardRepository(FakeCardStore())).apply { onSaveDesign = { throw IllegalStateException("offline") } }
+    fun theSharePanelStaysShutAfterAFailedSaveOnAServerWithoutTheCardType() = runTest(dispatcher) {
+        // Without the card type the local design is the only copy, so its failure fails the save.
+        val source = FakeSource(profile).apply { onSaveDesign = { throw IllegalStateException("disk full") } }
         val vm = viewModel(FakeHost(), source)
         vm.onLeftForEditor()
 
