@@ -429,6 +429,7 @@ import id.homebase.core.config.CONTACTS_MINI_APP
 import id.homebase.core.config.LOCATION_MINI_APP
 import id.homebase.core.config.getFeedAppPermissionExtensionConfig
 import id.homebase.core.config.getContactsAppPermissionExtensionConfig
+import id.homebase.core.config.getProfileWritePermissionExtensionConfig
 import id.homebase.core.config.CONTACTS_APP
 import id.homebase.core.config.MINI_APPS
 import id.homebase.core.config.contactsDrivesChatStillHolds
@@ -1900,7 +1901,7 @@ val appModule = module {
         val cards = get<ProfileCardSource>()
         ProfileAvatarEditViewModel(OwnerSessionAvatar(get()), get(), get(), get(), storageQuota = get()) { cards.circles() }
     }
-    viewModel { ProfileCardViewModel(get(), get(), get(), ::createCardHost) }
+    viewModel { ProfileCardViewModel(get(), get(), get(), ownPermissionCheck(CONTACTS_APP, getProfileWritePermissionExtensionConfig(), recheckOnAuthorizationFailure = false), ::createCardHost) }
     viewModelOf(::NotificationSettingsViewModel)
     viewModelOf(::DeveloperMenuViewModel)
     viewModelOf(::EnrollmentCandidatesViewModel)

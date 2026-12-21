@@ -11,6 +11,26 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import id.homebase.api.client.ClientException
+import id.homebase.api.client.ForbiddenException
+import id.homebase.api.client.auth.ApiCredentials
+import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.common.SecureByteArray
+import id.homebase.api.youauth.AppPermissionType
+import id.homebase.api.youauth.PermissionExtensionConfig
+import id.homebase.api.youauth.SecurityContextProvider
+import id.homebase.chat.conversationlist.ExtendPermissionUiState
+import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import id.homebase.api.client.connections.CircleWithMembers
 import id.homebase.api.client.connections.RedactedCircleDefinition
 import id.homebase.core.config.CONTACTS_APP_ID
@@ -2933,6 +2953,208 @@ class ProfileCardViewModelTest {
     @Test
     fun everyDesignTheEditorListsHasASpecSoStepTwoNeverRendersBlank() {
         CardDesign.all.forEach { assertNotNull(CardDesignSpecs.of(it), it) }
+    }
+
+    private class ContactsGrant(var granted: Boolean = false, var reachable: Boolean = true, val eventBus: EventBus = EventBus(), private val token: String = "contacts-token") {
+        var gate: CompletableDeferred<Unit>? = null
+        private val engine = MockEngine {
+            gate?.await()
+            if (!reachable) return@MockEngine respond("", HttpStatusCode.ServiceUnavailable)
+            val keys = if (granted) "${AppPermissionType.ManageProfile.value}" else ""
+            respond(
+                """{ "caller": { "odinId": "frodo.dotyou.cloud", "securityLevel": "app" }, "permissionContext": { "permissionGroups": [ { "driveGrants": [], "permissionSet": { "keys": [ $keys ] } } ] } }""",
+                HttpStatusCode.OK,
+                headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }
+
+        suspend fun viewModel(): ExtendPermissionViewModel {
+            val credentials = CredentialsManager().apply {
+                setActiveCredentials(ApiCredentials.create(OdinId("frodo.dotyou.cloud"), token, SecureByteArray(ByteArray(16) { 1 })))
+            }
+            val config = PermissionExtensionConfig(
+                appId = CONTACTS_APP_ID,
+                appName = "Homebase - Contacts",
+                drives = emptyList(),
+                permissions = listOf(AppPermissionType.ManageProfile),
+                returnUrl = { "https://return.example.com" },
+                requester = "contacts-app",
+            )
+            return ExtendPermissionViewModel(SecurityContextProvider(HttpClient(engine), credentials), credentials, eventBus, config, autoCheck = false, recheckOnAuthorizationFailure = false)
+        }
+    }
+
+    private suspend fun <T> StateFlow<T>.awaitReal(predicate: (T) -> Boolean) =
+        withContext(Dispatchers.Default) { withTimeout(5.seconds) { first(predicate) } }
+
+    private suspend fun awaitReal(condition: () -> Boolean) =
+        withContext(Dispatchers.Default) { withTimeout(5.seconds) { while (!condition()) kotlinx.coroutines.delay(20) } }
+
+    private val missingPermissionKey = ForbiddenException(ProblemDetails(status = 403, title = "Does not have permission", rawErrorCode = JsonPrimitive("missingPermissionKey")))
+
+    @Test
+    fun aCardWriteRefusedAfterTheEditorClosedAsksForContactsPermissionAndLandsOnceGranted() = runTest(dispatcher) {
+        val refused = CardWireHarness.Reply.Problem(403, """{"title":"Does not have permission","status":403,"errorCode":"missingPermissionKey"}""")
+        val bus = EventBus()
+        val wire = CardWireHarness(eventBus = bus) { put -> if (put == 1) refused else CardWireHarness.Reply.Ok }
+        val grant = ContactsGrant(reachable = false, eventBus = bus, token = "test-token")
+        val permission = grant.viewModel()
+        val vm = ProfileCardViewModel(FakeSource(profile, cardRepository = wire.cardRepository()), permission = permission) { FakeHost() }.also { it.startHost() }
+        val events = Channel<ProfileCardEvent>(Channel.UNLIMITED)
+        backgroundScope.launch { vm.events.collect { events.send(it) } }
+        vm.onContentEditorShown()
+        permission.checkFailed.awaitReal { it }
+        vm.onDesignSelected(CardDesign.COLLAGE)
+
+        grant.reachable = true
+        vm.onSaveDesign()
+
+        assertEquals(ProfileCardEvent.DesignSaved, events.receive())
+        assertIs<ExtendPermissionUiState.ShowDialog>(permission.uiState.awaitReal { it is ExtendPermissionUiState.ShowDialog })
+
+        grant.granted = true
+        permission.recheckPermissions()
+        awaitReal { wire.puts >= 2 }
+        assertEquals(JsonPrimitive("collage"), wire.storedBodies.single()["data"]!!.jsonObject["design"])
+    }
+
+    @Test
+    fun aFieldsWriteRefusedBeforeTheCheckAnsweredKeepsTheEditAndLandsOnceGranted() = runTest(dispatcher) {
+        val store = FakeCardStore().apply { failWith = missingPermissionKey }
+        val grant = ContactsGrant()
+        val permission = grant.viewModel()
+        val vm = ProfileCardViewModel(FakeSource(profile, cardRepository = CardRepository(store)), permission = permission) { FakeHost() }.also { it.startHost() }
+
+        val failed = async { vm.events.first() }
+        vm.onSectionShown(CARD_SECTION_POSTS, false)
+
+        assertEquals(ProfileCardEvent.DesignSaveFailed, failed.await())
+        assertEquals(listOf(CARD_SECTION_POSTS), vm.uiState.value.selectedCard!!.overrides.fields?.hiddenSections)
+        permission.uiState.awaitReal { it is ExtendPermissionUiState.ShowDialog }
+
+        store.failWith = null
+        grant.granted = true
+        permission.recheckPermissions()
+        permission.permissionsGranted.awaitReal { it }
+        awaitReal { store.writes.isNotEmpty() }
+        assertEquals(listOf(CARD_SECTION_POSTS), vm.uiState.value.selectedCard!!.overrides.fields?.hiddenSections)
+    }
+
+    @Test
+    fun aFieldsWriteRefusedWhileContactsHasItsGrantIsUndone() = runTest(dispatcher) {
+        val store = FakeCardStore()
+        val grant = ContactsGrant(granted = true)
+        val permission = grant.viewModel()
+        val vm = ProfileCardViewModel(FakeSource(profile, cardRepository = CardRepository(store)), permission = permission) { FakeHost() }.also { it.startHost() }
+        permission.recheckPermissions()
+        permission.permissionsGranted.awaitReal { it }
+        store.failWith = missingPermissionKey
+
+        val failed = async { vm.events.first() }
+        vm.onSectionShown(CARD_SECTION_POSTS, false)
+
+        assertEquals(ProfileCardEvent.DesignSaveFailed, failed.await())
+        awaitReal { vm.uiState.value.selectedCard!!.overrides.fields?.hiddenSections.isNullOrEmpty() }
+    }
+
+    @Test
+    fun aFieldsWriteRefusedWhenTheGrantCheckCantAnswerIsUndone() = runTest(dispatcher) {
+        val store = FakeCardStore().apply { failWith = missingPermissionKey }
+        val vm = ProfileCardViewModel(FakeSource(profile, cardRepository = CardRepository(store)), permission = ContactsGrant(reachable = false).viewModel()) { FakeHost() }.also { it.startHost() }
+
+        vm.onSectionShown(CARD_SECTION_POSTS, false)
+
+        awaitReal { vm.uiState.value.selectedCard!!.overrides.fields?.hiddenSections.isNullOrEmpty() }
+    }
+
+    @Test
+    fun aKeptFieldsEditIsUndoneWhenThePermissionIsDeclined() = runTest(dispatcher) {
+        val store = FakeCardStore().apply { failWith = missingPermissionKey }
+        val permission = ContactsGrant().viewModel()
+        val vm = ProfileCardViewModel(FakeSource(profile, cardRepository = CardRepository(store)), permission = permission) { FakeHost() }.also { it.startHost() }
+        vm.onSectionShown(CARD_SECTION_POSTS, false)
+        permission.uiState.awaitReal { it is ExtendPermissionUiState.ShowDialog }
+
+        permission.cancelDialog()
+
+        awaitReal { vm.uiState.value.selectedCard!!.overrides.fields?.hiddenSections.isNullOrEmpty() }
+    }
+
+    @Test
+    fun aFieldsWriteRefusedAfterTheGrantWasRevokedKeepsTheEditAndLandsOnceGrantedAgain() = runTest(dispatcher) {
+        val store = FakeCardStore()
+        val grant = ContactsGrant(granted = true)
+        val permission = grant.viewModel()
+        val vm = ProfileCardViewModel(FakeSource(profile, cardRepository = CardRepository(store)), permission = permission) { FakeHost() }.also { it.startHost() }
+        permission.recheckPermissions()
+        permission.permissionsGranted.awaitReal { it }
+        grant.granted = false
+        store.failWith = missingPermissionKey
+
+        vm.onSectionShown(CARD_SECTION_POSTS, false)
+        permission.uiState.awaitReal { it is ExtendPermissionUiState.ShowDialog }
+        assertEquals(listOf(CARD_SECTION_POSTS), vm.uiState.value.selectedCard!!.overrides.fields?.hiddenSections)
+
+        store.failWith = null
+        grant.granted = true
+        permission.recheckPermissions()
+        awaitReal { store.writes.isNotEmpty() }
+    }
+
+    @Test
+    fun fieldsWritesRefusedOnTwoCardsBothLandOnceGranted() = runTest(dispatcher) {
+        val store = FakeCardStore().apply { failWith = missingPermissionKey }
+        val grant = ContactsGrant().apply { gate = CompletableDeferred() }
+        val permission = grant.viewModel()
+        val source = FakeSource(profile + publicCardAttribute + circleCardAttribute(FRIENDS_CIRCLE_ID, "Friends", CardDesign.DOSSIER, 0), cardRepository = CardRepository(store))
+        val vm = ProfileCardViewModel(source, permission = permission) { FakeHost() }.also { it.startHost() }
+        val events = Channel<ProfileCardEvent>(Channel.UNLIMITED)
+        backgroundScope.launch { vm.events.collect { events.send(it) } }
+
+        vm.onSectionShown(CARD_SECTION_POSTS, false)
+        assertEquals(ProfileCardEvent.DesignSaveFailed, events.receive())
+        vm.onCardOpened(friends)
+        vm.onSectionShown(CARD_SECTION_POSTS, false)
+        assertEquals(ProfileCardEvent.DesignSaveFailed, events.receive())
+        grant.gate!!.complete(Unit)
+        permission.uiState.awaitReal { it is ExtendPermissionUiState.ShowDialog }
+
+        store.failWith = null
+        grant.granted = true
+        permission.recheckPermissions()
+        permission.permissionsGranted.awaitReal { it }
+        awaitReal { store.writes.size >= 2 }
+        assertEquals(setOf(emptyList(), listOf(FRIENDS_CIRCLE_ID)), store.writes.map { it.circleIds }.toSet())
+    }
+
+    @Test
+    fun savingWhileContactsLacksAPermissionKeepsTheEditSaysWhyAndSavesOnceGranted() = runTest(dispatcher) {
+        val grant = ContactsGrant()
+        val permission = grant.viewModel()
+        val source = FakeSource(profile)
+        val vm = ProfileCardViewModel(source, permission = permission) { FakeHost() }.also { it.startHost() }
+        // Subscribed before the real-time waits: a collector started after one is queued, and would miss the event.
+        val events = Channel<ProfileCardEvent>(Channel.UNLIMITED)
+        backgroundScope.launch { vm.events.collect { events.send(it) } }
+        vm.onContentEditorShown()
+        permission.permissionsChecked.awaitReal { it }
+        assertIs<ExtendPermissionUiState.ShowDialog>(permission.uiState.value)
+        vm.onDesignSelected(CardDesign.COLLAGE)
+
+        vm.onSaveDesign()
+
+        assertEquals(ProfileCardEvent.NeedsPermission, events.receive())
+        assertEquals(CardDesign.COLLAGE, vm.uiState.value.design)
+        assertEquals(CardDesign.LINKS, vm.uiState.value.savedDesign)
+        assertTrue(source.savedDesigns.isEmpty())
+
+        grant.granted = true
+        permission.recheckPermissions()
+        permission.permissionsGranted.awaitReal { it }
+        vm.onSaveDesign()
+
+        assertEquals(ProfileCardEvent.DesignSaved, events.receive())
+        assertEquals(listOf(CardDesign.COLLAGE), source.savedDesigns)
     }
 }
 

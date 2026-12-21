@@ -830,6 +830,14 @@ fun getFeedAppPermissionExtensionConfig(): PermissionExtensionConfig =
 fun getContactsAppPermissionExtensionConfig(): PermissionExtensionConfig =
     CONTACTS_MINI_APP.permissionExtensionConfig(requester = "contacts-app")
 
+// Only what a profile write uses: the card editor refuses a save on this verdict.
+fun getProfileWritePermissionExtensionConfig(): PermissionExtensionConfig =
+    CONTACTS_MINI_APP.permissionExtensionConfig(
+        requester = "contacts-app-profile",
+        drives = contactsAppRegistration.drives.filter { it.alias == profileDriveRequest.alias }.map { it.copy(grantOnly = true) },
+        permissions = listOf(AppPermissionType.ManageProfile),
+    )
+
 fun getLocationPermissionExtensionConfig(): PermissionExtensionConfig =
     // Location's drive request, not a grant: the owner page may make a missing drive.
     LOCATION_MINI_APP.permissionExtensionConfig(requester = "location", drives = locationTargetDriveAccessRequest)

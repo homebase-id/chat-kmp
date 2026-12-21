@@ -12,6 +12,7 @@ import id.homebase.api.youauth.missingPermissions
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.chat.miniapp.MiniAppGrant
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -19,6 +20,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -88,6 +93,7 @@ class ExtendPermissionViewModel(
     private var lastMissingResult: MissingPermissionsResult? = null
 
     private var checkGeneration = 0
+    private val checksRunning = MutableStateFlow(0)
 
     private val grant = MiniAppGrant(securityContextProvider, credentialsManager, eventBus, config)
 
@@ -96,9 +102,11 @@ class ExtendPermissionViewModel(
             viewModelScope.launch { checkPermissions() }
         }
 
-        if (recheckOnAuthorizationFailure) {
-            // Every drive of a revoked grant 403s in the same round: one check answers them all.
-            viewModelScope.launch { grant.authorizationFailures.conflate().collect { checkPermissions() } }
+        // Inert until first asked when on demand, so a background 403 doesn't pop its dialog.
+        val refused = grant.refusals.filter { autoCheck || boundToken != null }
+        // Every drive of a revoked grant 403s in the same round: one check answers them all.
+        viewModelScope.launch {
+            (if (recheckOnAuthorizationFailure) merge(refused, grant.authorizationFailures) else refused).conflate().collect { checkPermissions() }
         }
 
         viewModelScope.launch {
@@ -123,8 +131,22 @@ class ExtendPermissionViewModel(
         }
     }
 
-    // The latest check wins: a slow one finishing last must not replace a newer verdict or bring a dismissed dialog back.
+    /** Returns once no check is running, so the verdict is the latest one; a superseded check's end says nothing. */
+    suspend fun awaitVerdict() {
+        checksRunning.first { it == 0 }
+    }
+
     private suspend fun checkPermissions() {
+        checksRunning.update { it + 1 }
+        try {
+            runCheck()
+        } finally {
+            checksRunning.update { it - 1 }
+        }
+    }
+
+    // The latest check wins: a slow one finishing last must not replace a newer verdict or bring a dismissed dialog back.
+    private suspend fun runCheck() {
         if (_uiState.value is ExtendPermissionUiState.Dismissed) return
         val generation = ++checkGeneration
         fun stale() = generation != checkGeneration
@@ -200,14 +222,14 @@ class ExtendPermissionViewModel(
         }
     }
 
-    fun recheckPermissions() {
+    fun recheckPermissions(): Job {
         _uiState.value = ExtendPermissionUiState.Idle
         // Note: we deliberately do NOT reset _permissionsChecked here. Once a check has
         // completed against the current credentials, callers (e.g. the feed webview
         // gate) should keep seeing a stable verdict. Resetting it here would make
         // every ON_RESUME / event-bus-triggered recheck unmount any UI gated on
         // "permissions checked" and reload from scratch.
-        viewModelScope.launch { checkPermissions() }
+        return viewModelScope.launch { checkPermissions() }
     }
 
     fun cancelDialog() {

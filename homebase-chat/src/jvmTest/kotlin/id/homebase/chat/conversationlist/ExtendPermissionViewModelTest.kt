@@ -84,7 +84,7 @@ class ExtendPermissionViewModelTest {
 
     private fun jsonEngine(body: String) = MockEngine { respondJson(body) }
 
-    private suspend fun viewModel(engine: MockEngine, eventBus: EventBus = EventBus(), autoCheck: Boolean = true): ExtendPermissionViewModel {
+    private suspend fun viewModel(engine: MockEngine, eventBus: EventBus = EventBus(), autoCheck: Boolean = true, recheckOnAuthorizationFailure: Boolean = true): ExtendPermissionViewModel {
         val credentials = CredentialsManager()
         credentials.setActiveCredentials(
             ApiCredentials.create(
@@ -99,6 +99,7 @@ class ExtendPermissionViewModelTest {
             eventBus = eventBus,
             config = config,
             autoCheck = autoCheck,
+            recheckOnAuthorizationFailure = recheckOnAuthorizationFailure,
         )
     }
 
@@ -186,6 +187,32 @@ class ExtendPermissionViewModelTest {
 
         assertNull(withTimeoutOrNull(1.seconds) { vm.uiState.first { it is ExtendPermissionUiState.ShowDialog } })
         assertEquals(ExtendPermissionUiState.Dismissed, vm.uiState.value)
+    }
+
+    @Test
+    fun aRefusalOfItsOwnSignInMakesItCheckAgainAndAnotherAppsDoesNot() = runBlocking<Unit> {
+        val engine = jsonEngine(contextJson(""))
+        val eventBus = EventBus()
+        val vm = viewModel(engine, eventBus, recheckOnAuthorizationFailure = false)
+        withTimeout(10.seconds) { vm.permissionsChecked.first { it } }
+        val before = engine.requestHistory.size
+
+        eventBus.emit(BackendEvent.PermissionRefused("another-apps-token"))
+        assertNull(withTimeoutOrNull(1.seconds) { while (engine.requestHistory.size == before) delay(20) })
+
+        eventBus.emit(BackendEvent.PermissionRefused("test-token"))
+        withTimeout(10.seconds) { while (engine.requestHistory.size == before) delay(20) }
+    }
+
+    @Test
+    fun anOnDemandCheckNotYetAskedForIgnoresARefusal() = runBlocking<Unit> {
+        val engine = jsonEngine(contextJson(""))
+        val eventBus = EventBus()
+        viewModel(engine, eventBus, autoCheck = false)
+
+        eventBus.emit(BackendEvent.PermissionRefused("test-token"))
+
+        assertNull(withTimeoutOrNull(1.seconds) { while (engine.requestHistory.isEmpty()) delay(20) })
     }
 
     @Test

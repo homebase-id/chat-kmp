@@ -4,6 +4,9 @@ import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.client.FailureKind
+import id.homebase.api.client.isRecoverablePermissionFailure
+import id.homebase.chat.conversationlist.ExtendPermissionUiState
+import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.api.client.serverReason
 import kotlinx.coroutines.flow.firstOrNull
 import id.homebase.imageeditor.ui.CropResultBus
@@ -69,6 +72,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import id.homebase.resources.MR
@@ -208,6 +212,7 @@ sealed interface ProfileCardEvent {
     data object DesignSaveFailed : ProfileCardEvent
     data object CircleCardsUnsupported : ProfileCardEvent
     data object ContentSaveFailed : ProfileCardEvent
+    data object NeedsPermission : ProfileCardEvent
     data object CircleDeleteFailed : ProfileCardEvent
     data object ImportUndoExpired : ProfileCardEvent
     data class AudienceChanged(val itemLabel: String, val nowPublic: Boolean) : ProfileCardEvent
@@ -371,6 +376,7 @@ class ProfileCardViewModel(
     private val source: ProfileCardSource,
     private val photos: CardPhotoStore? = null,
     private val cropResultBus: CropResultBus? = null,
+    val permission: ExtendPermissionViewModel? = null,
     private val hostFactory: (odinId: String) -> CardHost,
 ) : ViewModel() {
 
@@ -415,6 +421,7 @@ class ProfileCardViewModel(
     private var posts: List<CardPost> = emptyList()
     private var postsFresh = false
     private var unsavedCard: UnsavedCard? = null
+    private val refusedFields = mutableSetOf<CardAudience>()
     private var cardJob: Job? = null
     private var circles: List<CardCircle> = emptyList()
     private var audienceUndo: ProfileAttribute? = null
@@ -439,6 +446,11 @@ class ProfileCardViewModel(
     private var editGeneration = 0
 
     init {
+        if (permission != null) {
+            addCloseable(permission)
+            viewModelScope.launch { permission.permissionsGranted.filter { it }.collect { retryRefusedWrites() } }
+            viewModelScope.launch { permission.cancelled.collect { dropRefusedWrites() } }
+        }
         load()
         storedTilesJob = viewModelScope.launch {
             val stored = attempt("reading the stored tiles") { source.storedTiles(source.odinId().domainName) }.orEmpty()
@@ -902,6 +914,10 @@ class ProfileCardViewModel(
 
     // Saved at once, like a content change: it belongs to the card, not to the design being tried out.
     private fun editFields(edit: (CardFields?) -> CardFields?) {
+        if (!refusedForPermission()) applyFields(edit)
+    }
+
+    private fun applyFields(edit: (CardFields?) -> CardFields?) {
         val state = _uiState.value
         val card = state.selectedCard ?: return
         if (state.isCircleReadOnly || state.isCardBusy) return
@@ -921,7 +937,8 @@ class ProfileCardViewModel(
     private suspend fun writeFields(audience: CardAudience) {
         if (audience is CardAudience.Circle) persistTemplateIfUnsaved(audience)
         val card = _uiState.value.cards.firstOrNull { it.audience == audience } ?: return
-        val stored = attempt("saving the fields of the ${audience.logName()} card") {
+        var refused = false
+        val stored = attempt("saving the fields of the ${audience.logName()} card", onFailure = { refused = it.isRecoverablePermissionFailure() }) {
             when (audience) {
                 CardAudience.Public -> source.savePublicCard(card.design, card.overrides, storedCards()) ?: card
                 is CardAudience.Circle -> source.saveCircleCard(card)
@@ -929,7 +946,18 @@ class ProfileCardViewModel(
         }
         if (stored == null) {
             _events.tryEmit(if (audience is CardAudience.Circle && !source.supportsCircleCards) ProfileCardEvent.CircleCardsUnsupported else ProfileCardEvent.DesignSaveFailed)
-            load(force = true)
+            // A refusal keeps the edit while the check runs: Missing asks and a grant writes it, any other answer undoes it.
+            if (refused && permission != null) {
+                refusedFields += audience
+                val check = permission.recheckPermissions()
+                viewModelScope.launch {
+                    check.join()
+                    permission.awaitVerdict()
+                    if (!permission.permissionsChecked.value || permission.permissionsGranted.value) dropRefusedWrites()
+                }
+            } else {
+                load(force = true)
+            }
             return
         }
         keepWritten(stored)
@@ -1010,7 +1038,11 @@ class ProfileCardViewModel(
     }
 
     // The editor can open long after the card was loaded, and the profile may have changed since.
-    fun onContentEditorShown() = load()
+    fun onContentEditorShown() {
+        load()
+        // Checked before writing: a grant older than Contacts' permission list refuses every profile write.
+        permission?.takeIf { !it.permissionsGranted.value && it.uiState.value == ExtendPermissionUiState.Idle }?.recheckPermissions()
+    }
 
     fun onContentEdited(id: Uuid, updates: Map<String, String>, audience: ProfileAudience) {
         val state = _uiState.value
@@ -1025,7 +1057,7 @@ class ProfileCardViewModel(
 
     fun onContentDeleted(id: Uuid) {
         val state = _uiState.value
-        if (state.isContentBusy) return
+        if (state.isContentBusy || refusedForPermission()) return
         val attribute = state.attributes.firstOrNull { it.id == id } ?: return
         dropUndo()
         _uiState.update { it.copy(isContentBusy = true) }
@@ -1042,6 +1074,7 @@ class ProfileCardViewModel(
     }
 
     private fun writeContent(write: ContentWrite) {
+        if (refusedForPermission()) return
         val (type, data, audience, existing, itemLabel, announce, removal) = write
         dropUndo()
         val card = _uiState.value.selectedAudience
@@ -1127,7 +1160,7 @@ class ProfileCardViewModel(
                 return@launch
             }
             selectAudience(listed.audience)
-            if (listed.isDefault && !_uiState.value.isCircleReadOnly) editFields { it.startingBlank(_uiState.value.contentItems) }
+            if (listed.isDefault && !_uiState.value.isCircleReadOnly) applyFields { it.startingBlank(_uiState.value.contentItems) }
         }
     }
 
@@ -1181,9 +1214,30 @@ class ProfileCardViewModel(
         render()
     }
 
+    private fun dropRefusedWrites() {
+        if (refusedFields.isEmpty()) return
+        refusedFields.clear()
+        load(force = true)
+    }
+
+    private fun retryRefusedWrites() {
+        unsavedCard?.takeIf { cardJob?.isActive != true }?.let(::writeCard)
+        val audiences = refusedFields.toList()
+        refusedFields.clear()
+        if (audiences.isNotEmpty()) viewModelScope.launch { fieldsLock.withLock { audiences.forEach { writeFields(it) } } }
+    }
+
+    private fun refusedForPermission(): Boolean {
+        val permission = permission ?: return false
+        if (!permission.permissionsChecked.value || permission.permissionsGranted.value) return false
+        permission.recheckPermissions()
+        _events.tryEmit(ProfileCardEvent.NeedsPermission)
+        return true
+    }
+
     fun onSaveDesign() {
         val state = _uiState.value
-        if (!state.canSaveDesign) return
+        if (!state.canSaveDesign || refusedForPermission()) return
         if (state.isCircleSelected) return saveCircleCard(state)
         val design = state.design
         val overrides = state.overrides.takeIf { state.previewOverrides != null }
@@ -1636,12 +1690,13 @@ class ProfileCardViewModel(
         _events.tryEmit(if (path == null) ProfileCardEvent.ShareFailed else ProfileCardEvent.ShareImage(path, fileName))
     }
 
-    private suspend fun <T> attempt(what: String, block: suspend () -> T): T? = try {
+    private suspend fun <T> attempt(what: String, onFailure: (Exception) -> Unit = {}, block: suspend () -> T): T? = try {
         block()
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         Logger.w(tag = TAG, throwable = e) { "$what failed" }
+        onFailure(e)
         null
     }
 }

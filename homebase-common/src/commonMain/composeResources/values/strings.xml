@@ -2735,6 +2735,7 @@
     <string name="profile_card_save_public_message">Your %1$s card is only shown to people in %1$s when they visit your home page. Saving gives you your public card.</string>
     <string name="profile_card_editor_title">Card design</string>
     <string name="profile_card_design_save_failed">Couldn't save the card design.</string>
+    <string name="profile_card_save_needs_permission">Couldn't save your card: Contacts needs more access to your profile. Allow it, then save again.</string>
     <string name="profile_card_option_accent">Accent colour</string>
     <string name="profile_card_option_background">Background pattern</string>
     <string name="profile_card_tool_background">Background</string>

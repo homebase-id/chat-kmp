@@ -216,6 +216,8 @@ import id.homebase.core.haptics.rememberHaptics
 import id.homebase.core.ui.screens.card.CardTapShareDriver
 import id.homebase.core.ui.screens.card.ProfileCardEditorScreen
 import id.homebase.core.ui.screens.card.ProfileCardScreen
+import id.homebase.core.ui.screens.card.ProfileCardViewModel
+import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.ui.screens.card.StartCardHostWhenSettled
 import id.homebase.core.ui.screens.profile.ProfileAvatarEditScreen
 import id.homebase.core.ui.screens.account.AccountSettingsScreen
@@ -1970,7 +1972,12 @@ fun AppNavHost(
                             ) {
                                 if (isAuthenticated) {
                                     // Pre-warms the card page; its host lives as long as this entry.
-                                    if (profileCardEnabled) StartCardHostWhenSettled(koinViewModel())
+                                    if (profileCardEnabled) {
+                                        val cardViewModel: ProfileCardViewModel = koinViewModel()
+                                        StartCardHostWhenSettled(cardViewModel)
+                                        // The card's write runs on after the editor closed: a refusal asks here.
+                                        cardViewModel.permission?.let { ExtendPermissionDialog(viewModel = it) }
+                                    }
                                     SettingsScreen(
                                         viewModel = koinViewModel(),
                                         actions = SettingsActions(

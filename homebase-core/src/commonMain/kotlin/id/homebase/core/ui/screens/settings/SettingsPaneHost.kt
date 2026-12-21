@@ -29,6 +29,7 @@ import id.homebase.core.ui.screens.appearance.AppearanceSettingsScreen
 import id.homebase.core.ui.screens.card.ProfileCardEditorScreen
 import id.homebase.core.ui.screens.card.ProfileCardScreen
 import id.homebase.core.ui.screens.card.ProfileCardViewModel
+import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.ui.screens.card.StartCardHostWhenSettled
 import id.homebase.core.ui.screens.help.HelpScreen
 import id.homebase.core.ui.screens.keyboard.KeyboardSettingsScreen
@@ -86,6 +87,8 @@ internal fun SettingsPaneHost(
     // Pre-warms the card page; its host lives as long as the Settings entry.
     val cardViewModel = if (profileCardEnabled) koinViewModel<ProfileCardViewModel>() else null
     cardViewModel?.let { StartCardHostWhenSettled(it) }
+    // The card and its editor show the dialog themselves while open.
+    if (profilePage == null) cardViewModel?.permission?.let { ExtendPermissionDialog(viewModel = it) }
 
     // A viewed card takes the whole dialog and its expand button the window; the editors always take the window.
     val viewerOpen = profilePage == ProfilePage.Card
