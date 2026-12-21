@@ -2955,7 +2955,6 @@ class ProfileCardViewModelTest {
         CardDesign.all.forEach { assertNotNull(CardDesignSpecs.of(it), it) }
     }
 
-    // Contacts' grant as the server reads it: with ManageProfile once [granted].
     private class ContactsGrant(var granted: Boolean = false) {
         private val engine = MockEngine {
             val keys = if (granted) "${AppPermissionType.ManageProfile.value}" else ""
@@ -2966,7 +2965,7 @@ class ProfileCardViewModelTest {
             )
         }
 
-        suspend fun check(): ExtendPermissionViewModel {
+        suspend fun viewModel(): ExtendPermissionViewModel {
             val credentials = CredentialsManager().apply {
                 setActiveCredentials(ApiCredentials.create(OdinId("frodo.dotyou.cloud"), "contacts-token", SecureByteArray(ByteArray(16) { 1 })))
             }
@@ -2990,7 +2989,7 @@ class ProfileCardViewModelTest {
     @Test
     fun aProfileWriteRefusedForAMissingPermissionAsksForContactsMissingPermissions() = runTest(dispatcher) {
         val store = FakeCardStore().apply { failWith = missingPermissionKey }
-        val permission = ContactsGrant().check()
+        val permission = ContactsGrant().viewModel()
         val vm = ProfileCardViewModel(FakeSource(profile, cardRepository = CardRepository(store)), permission = permission) { FakeHost() }.also { it.startHost() }
 
         vm.onSectionShown(CARD_SECTION_POSTS, false)
@@ -3001,13 +3000,13 @@ class ProfileCardViewModelTest {
     @Test
     fun savingWhileContactsLacksAPermissionKeepsTheEditSaysWhyAndSavesOnceGranted() = runTest(dispatcher) {
         val grant = ContactsGrant()
-        val permission = grant.check()
+        val permission = grant.viewModel()
         val source = FakeSource(profile)
         val vm = ProfileCardViewModel(source, permission = permission) { FakeHost() }.also { it.startHost() }
         // Subscribed before the real-time waits: a collector started after one is queued, and would miss the event.
         val events = Channel<ProfileCardEvent>(Channel.UNLIMITED)
         backgroundScope.launch { vm.events.collect { events.send(it) } }
-        vm.onEditorOpened()
+        vm.onContentEditorShown()
         permission.permissionsChecked.awaitReal { it }
         assertIs<ExtendPermissionUiState.ShowDialog>(permission.uiState.value)
         vm.onDesignSelected(CardDesign.COLLAGE)

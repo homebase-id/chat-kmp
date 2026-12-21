@@ -291,7 +291,6 @@ private fun ProfileCardEditor(
     LaunchedEffect(viewModel) {
         if (cardsEnabled) viewModel.startHost()
         viewModel.onContentEditorShown()
-        viewModel.onEditorOpened()
     }
     DisposableEffect(viewModel) {
         onDispose {

@@ -1015,7 +1015,11 @@ class ProfileCardViewModel(
     }
 
     // The editor can open long after the card was loaded, and the profile may have changed since.
-    fun onContentEditorShown() = load()
+    fun onContentEditorShown() {
+        load()
+        // Checked before writing: a grant older than Contacts' permission list refuses every profile write.
+        if (permission?.permissionsGranted?.value == false) permission.recheckPermissions()
+    }
 
     fun onContentEdited(id: Uuid, updates: Map<String, String>, audience: ProfileAudience) {
         val state = _uiState.value
@@ -1184,11 +1188,6 @@ class ProfileCardViewModel(
         if (_uiState.value.previewDesign == null && _uiState.value.previewOverrides == null) return
         _uiState.update { it.copy(previewDesign = null, previewOverrides = null, shuffled = false, replacedBackdrop = null) }
         render()
-    }
-
-    // Checked before writing: a grant older than Contacts' permission list refuses every profile write.
-    fun onEditorOpened() {
-        if (permission?.permissionsGranted?.value == false) permission.recheckPermissions()
     }
 
     private fun refusedForPermission(): Boolean {
