@@ -50,7 +50,7 @@ class CardContentSheetSaveTest {
                     circles = circles,
                     editing = item,
                     onDismiss = {},
-                    onEdit = { updates, audience -> saved.updates = updates; saved.audience = audience },
+                    onEdit = { updates, audience, _ -> saved.updates = updates; saved.audience = audience },
                 )
             }
         }

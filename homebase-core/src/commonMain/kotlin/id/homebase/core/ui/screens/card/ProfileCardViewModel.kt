@@ -7,6 +7,7 @@ import id.homebase.api.client.FailureKind
 import id.homebase.api.client.isRecoverablePermissionFailure
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.api.client.serverAnswer
 import id.homebase.api.client.serverReason
 import kotlinx.coroutines.flow.firstOrNull
 import id.homebase.imageeditor.ui.CropResultBus
@@ -27,8 +28,11 @@ import id.homebase.api.client.identity.PublicIdentityRepository
 import id.homebase.api.client.profile.ProfileAttribute
 import id.homebase.api.client.profile.ProfileAttributeTypes
 import id.homebase.api.client.profile.ProfileRepository
+import id.homebase.api.client.link.LinkPreviewProvider
+import id.homebase.api.client.drives.AccessControlList
 import id.homebase.api.common.OdinId
 import id.homebase.api.util.compareStringUuId
+import id.homebase.api.util.strictString
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.HomebaseImageLoader
@@ -57,6 +61,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -84,6 +91,8 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.decodeToImageBitmap
 import id.homebase.core.ui.screens.profile.computeAttributeEdit
+import id.homebase.core.ui.screens.profile.AttributeEdit
+import id.homebase.core.ui.screens.profile.toAcl
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
@@ -95,6 +104,7 @@ private val STEP_JOIN_WINDOW = 1.seconds
 private const val MAX_UNDO_STEPS = 100
 private val COVER_SHOWN_TIMEOUT = 0.5.seconds
 private val INTRO_READY_TIMEOUT = 5.seconds
+private val THUMB_DELETE_RETRIES = listOf(1.seconds, 5.seconds, 30.seconds)
 
 class CardCover(val design: String, val image: ImageBitmap)
 
@@ -192,7 +202,15 @@ data class ContentWrite(
     val itemLabel: String,
     val announce: Boolean = false,
     val removal: Boolean = false,
+    val thumb: LinkThumbEdit? = null,
 )
+
+// Null on a write keeps the stored thumbnail.
+sealed interface LinkThumbEdit {
+    class Picked(val read: suspend () -> ByteArray) : LinkThumbEdit
+    data object FromPage : LinkThumbEdit
+    data object Removed : LinkThumbEdit
+}
 
 data class ReplacedBackdrop(val kind: String, val byPalette: Boolean) {
     fun note(): StringResource = when {
@@ -219,6 +237,8 @@ sealed interface ProfileCardEvent {
     data object ContentRemovedFromCard : ProfileCardEvent
     data class NavigateToCropper(val requestId: Uuid) : ProfileCardEvent
     data class OwnPhotoFailed(val kind: FailureKind, val reason: String?) : ProfileCardEvent
+    data class LinkImageFailed(val kind: FailureKind, val reason: String?) : ProfileCardEvent
+    data object LinkPageImageMissing : ProfileCardEvent
 }
 
 enum class OwnPhotoUse { BACKGROUND, BANNER }
@@ -247,6 +267,7 @@ interface ProfileCardSource {
     /** Puts [previous]'s exact ACL back on [current], which is the same attribute after a later write. */
     suspend fun restoreProfileAttribute(current: ProfileAttribute, previous: ProfileAttribute): ProfileAttribute
     suspend fun deleteProfileAttribute(attribute: ProfileAttribute): Boolean
+    suspend fun pageImage(url: String): ByteArray?
 }
 
 class DefaultProfileCardSource(
@@ -263,6 +284,7 @@ class DefaultProfileCardSource(
     private val connectionService: ConnectionService,
     private val userCircles: UserCircleService,
     private val tileStore: CardTileStore,
+    private val linkPreviewProvider: LinkPreviewProvider,
 ) : ProfileCardSource {
     override suspend fun odinId(): OdinId = ownerSessionRepository.user.filterNotNull().first().odinId
 
@@ -333,7 +355,19 @@ class DefaultProfileCardSource(
     override suspend fun deleteProfileAttribute(attribute: ProfileAttribute) =
         profileRepository.delete(attribute.id, attribute.versionTag)
 
+    override suspend fun pageImage(url: String): ByteArray? =
+        withContext(Dispatchers.Default) { linkPreviewProvider.getLinkPreview(url)?.imageUrl?.let(::dataUriBytes) }
 }
+
+@OptIn(ExperimentalEncodingApi::class)
+internal fun dataUriBytes(uri: String): ByteArray? =
+    uri.takeIf { it.startsWith("data:") && ";base64," in it }?.substringAfter(";base64,")?.let {
+        try {
+            Base64.decode(it).takeIf { bytes -> bytes.isNotEmpty() }
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+    }
 
 internal fun contactsCircles(circles: List<CircleWithMembers>, changesHere: (RedactedCircleDefinition) -> Boolean): List<CardCircle> =
     circles
@@ -419,6 +453,9 @@ class ProfileCardViewModel(
     private var posts: List<CardPost> = emptyList()
     private var postsFresh = false
     private val refusedFields = mutableSetOf<CardAudience>()
+    // A read only knows the fields edits whose write finished before it started.
+    private val fieldsEdited = mutableMapOf<String, Int>()
+    private val fieldsWritten = mutableMapOf<String, Int>()
     private var publicSaves = 0
     private var circles: List<CardCircle> = emptyList()
     private var audienceUndo: ProfileAttribute? = null
@@ -927,6 +964,7 @@ class ProfileCardViewModel(
                 previewOverrides = it.previewOverrides?.copy(fields = fields),
             )
         }
+        audienceKey(audience).let { fieldsEdited[it] = (fieldsEdited[it] ?: 0) + 1 }
         render()
         viewModelScope.launch { fieldsLock.withLock { writeFields(audience) } }
     }
@@ -934,6 +972,8 @@ class ProfileCardViewModel(
     private suspend fun writeFields(audience: CardAudience) {
         if (audience is CardAudience.Circle) persistTemplateIfUnsaved(audience)
         val card = _uiState.value.cards.firstOrNull { it.audience == audience } ?: return
+        val key = audienceKey(audience)
+        val edit = fieldsEdited[key] ?: 0
         var refused = false
         val stored = attempt("saving the fields of the ${audience.logName()} card", onFailure = { refused = it.isRecoverablePermissionFailure() }) {
             when (audience) {
@@ -953,10 +993,12 @@ class ProfileCardViewModel(
                     if (!permission.permissionsChecked.value || permission.permissionsGranted.value) dropRefusedWrites()
                 }
             } else {
+                fieldsWritten[key] = maxOf(fieldsWritten[key] ?: 0, edit)
                 load(force = true)
             }
             return
         }
+        fieldsWritten[key] = maxOf(fieldsWritten[key] ?: 0, edit)
         keepWritten(stored)
     }
 
@@ -1002,7 +1044,7 @@ class ProfileCardViewModel(
         writeContent(write)
     }
 
-    fun onContentAdded(type: String, updates: Map<String, String>) {
+    fun onContentAdded(type: String, updates: Map<String, String>, thumb: LinkThumbEdit? = null) {
         val state = _uiState.value
         if (state.isContentBusy) return
         // A repeatable type only refills a blank record; one with a value stays and the add is a new record.
@@ -1011,7 +1053,7 @@ class ProfileCardViewModel(
         val existingAudience = existing?.audience(state.circles)
         val audience = existingAudience?.let { it.shownOn(state.selectedAudience, true, null) ?: it } ?: state.selectedAudience.newItemAudience()
         val edit = computeAttributeEdit(existing, type, updates, audience, existingAudience) ?: return
-        requestWrite(ContentWrite(edit.type, edit.data, edit.audience, existing, labelOf(state, existing?.id, updates)))
+        requestWrite(ContentWrite(edit.type, edit.data, edit.audience, existing, labelOf(state, existing?.id, updates), thumb = thumb))
     }
 
     fun onCardSelected(audience: CardAudience) = selectAudience(audience)
@@ -1041,16 +1083,20 @@ class ProfileCardViewModel(
         permission?.takeIf { !it.permissionsGranted.value && it.uiState.value == ExtendPermissionUiState.Idle }?.recheckPermissions()
     }
 
-    fun onContentEdited(id: Uuid, updates: Map<String, String>, audience: ProfileAudience) {
+    fun onContentEdited(id: Uuid, updates: Map<String, String>, audience: ProfileAudience, thumb: LinkThumbEdit? = null) {
         val state = _uiState.value
         if (state.isContentBusy || !audience.isSavableWith(state.circles)) return
         val attribute = state.attributes.firstOrNull { it.id == id } ?: return
-        val edit = computeAttributeEdit(attribute, attribute.type, updates, audience, attribute.audience(state.circles)) ?: return
-        requestWrite(ContentWrite(edit.type, edit.data, edit.audience, attribute, labelOf(state, id, updates)))
+        val edit = computeAttributeEdit(attribute, attribute.type, updates, audience, attribute.audience(state.circles))
+            ?: AttributeEdit(attribute.type, attribute.data, audience).takeIf { thumb != null }
+            ?: return
+        requestWrite(ContentWrite(edit.type, edit.data, edit.audience, attribute, labelOf(state, id, updates), thumb = thumb))
     }
 
+    fun onLinkFeatured(id: Uuid, featured: Boolean) = editFields { it.withFeatured(id.toString(), featured) }
+
     private fun labelOf(state: ProfileCardUiState, id: Uuid?, updates: Map<String, String>): String =
-        updates.values.filter { it.isNotBlank() }.joinToString(", ").ifBlank { state.contentItems.firstOrNull { it.id == id }?.text.orEmpty() }
+        updates.filterKeys { it != ProfileAttributeTypes.KEY_LINK_STYLE && it != ProfileAttributeTypes.KEY_LINK_ICON }.values.filter { it.isNotBlank() }.joinToString(", ").ifBlank { state.contentItems.firstOrNull { it.id == id }?.text.orEmpty() }
 
     fun onContentDeleted(id: Uuid) {
         val state = _uiState.value
@@ -1060,7 +1106,12 @@ class ProfileCardViewModel(
         _uiState.update { it.copy(isContentBusy = true) }
         viewModelScope.launch {
             val deleted = attempt("deleting profile content ${attribute.type}") { source.deleteProfileAttribute(attribute) } == true
-            if (deleted) applyAttributes(emptyList(), saved = true, removed = setOf(id)) else contentSaveFailed()
+            if (deleted) {
+                CardLinkLook.thumbOf(attribute.data)?.let(::discardLinkThumb)
+                applyAttributes(emptyList(), saved = true, removed = setOf(id))
+            } else {
+                contentSaveFailed()
+            }
         }
     }
 
@@ -1079,7 +1130,13 @@ class ProfileCardViewModel(
         viewModelScope.launch {
             persistTemplateIfUnsaved(card)
             val kept = existingCircles(audience.circleIds)
-            val saved = attempt("saving profile content $type") { source.saveProfileAttribute(type, data, audience.keepingOtherCircles(kept), existing) }
+            val target = audience.keepingOtherCircles(kept)
+            val before = existing?.data?.let(CardLinkLook::thumbOf)
+            val after = if (type == ProfileAttributeTypes.LINK) linkThumbFor(write, target.toAcl()) ?: return@launch else null
+            val toSave = if (after == null) data else CardLinkLook.withThumb(data, after.thumb)
+            val saved = writingThumb("saving profile content $type", before, after?.thumb, replaced = after != null && after.thumb != before) {
+                source.saveProfileAttribute(type, toSave, target, existing)
+            }
             if (saved == null) {
                 contentSaveFailed()
                 return@launch
@@ -1171,12 +1228,85 @@ class ProfileCardViewModel(
 
     private class Restored(val attributes: List<ProfileAttribute>, val failed: List<ProfileAttribute>)
 
+    private class ThumbChoice(val thumb: CardOwnPhoto?)
+
+    // Null when the write can't go ahead, having said why.
+    private suspend fun linkThumbFor(write: ContentWrite, acl: AccessControlList): ThumbChoice? {
+        val existing = write.existing
+        val current = existing?.let { CardLinkLook.thumbOf(it.data) }
+        val photos = photos ?: return ThumbChoice(current)
+        suspend fun keepCurrent() = ThumbChoice(if (existing == null || current == null) null else thumbUnder(current, existing.acl, acl))
+        return try {
+            val bytes = when (val edit = write.thumb) {
+                is LinkThumbEdit.Picked -> edit.read()
+                LinkThumbEdit.FromPage -> write.data.strictString(ProfileAttributeTypes.KEY_LINK_TARGET)?.let { source.pageImage(it) }
+                    ?: run { _events.tryEmit(ProfileCardEvent.LinkPageImageMissing); return keepCurrent() }
+                LinkThumbEdit.Removed -> return ThumbChoice(null)
+                null -> return keepCurrent()
+            }
+            ThumbChoice(withContext(NonCancellable) { photos.uploadLinkThumb(bytes, acl) })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(tag = TAG, throwable = e) { "preparing the thumbnail of a link failed" }
+            contentSaveFailed(ProfileCardEvent.LinkImageFailed(FailureKind.of(e), e.serverReason()))
+            null
+        }
+    }
+
+    // The thumbnail carries its link's ACL, so a link that changes readers gets a copy under theirs; null when the old file is gone.
+    private suspend fun thumbUnder(thumb: CardOwnPhoto, from: AccessControlList, to: AccessControlList): CardOwnPhoto? {
+        val photos = photos ?: return thumb
+        if (!linkThumbAccessChanged(from, to)) return thumb
+        val bytes = photos.bytes(thumb) ?: return null
+        return withContext(NonCancellable) { photos.uploadLinkThumb(bytes, to) }
+    }
+
+    // Deletes the image the write left unused; a cancel or an unanswered write may have stored the new one, so both stay.
+    private suspend fun <T> writingThumb(what: String, before: CardOwnPhoto?, new: CardOwnPhoto?, replaced: Boolean, write: suspend () -> T): T? {
+        if (!replaced) return attempt(what, block = write)
+        if (!currentCoroutineContext().isActive) {
+            new?.let(::discardLinkThumb)
+            throw CancellationException("cancelled before $what")
+        }
+        var refused = false
+        val written = attempt(what, onFailure = { refused = it.serverAnswer()?.status in 400..499 }, block = write)
+        (if (written != null) before else new?.takeIf { refused })?.let(::discardLinkThumb)
+        return written
+    }
+
+    private fun discardLinkThumb(thumb: CardOwnPhoto) {
+        val photos = photos ?: return
+        ownPhotoCleanup.launch {
+            // A public thumbnail that outlives its link stays readable by anyone, so a failed delete is retried.
+            val retries = THUMB_DELETE_RETRIES.iterator()
+            while (attempt("deleting the link thumbnail ${thumb.fileId}") { photos.delete(thumb) } == null) {
+                if (!retries.hasNext()) {
+                    Logger.e(tag = TAG) { "link thumbnail ${thumb.fileId} could not be deleted and stays on the drive" }
+                    return@launch
+                }
+                delay(retries.next())
+            }
+        }
+    }
+
     // A restore that fails keeps the attribute as the server has it, so the list never shows an access that was not written.
     private suspend fun restoreAcls(pairs: List<Pair<ProfileAttribute, ProfileAttribute>>, kept: (String) -> Boolean): Restored {
         val failed = mutableListOf<ProfileAttribute>()
         val attributes = pairs.map { (previous, current) ->
-            attempt("restoring the access of ${previous.type}") { source.restoreProfileAttribute(current, previous.keepingCircles(kept)) }
-                ?: current.also { failed += previous }
+            val restoring = previous.keepingCircles(kept)
+            val before = CardLinkLook.thumbOf(current.data)
+            val after = if (before == null) null else {
+                attempt("copying the thumbnail of link ${current.id}") { ThumbChoice(thumbUnder(before, current.acl, restoring.acl)) }
+                    ?: return@map current.also { failed += previous }
+            }
+            val replaced = after != null && after.thumb != before
+            val written = if (replaced) current.copy(data = CardLinkLook.withThumb(current.data, after.thumb)) else current
+            val restored = writingThumb("restoring the access of ${previous.type}", before, after?.thumb, replaced) {
+                source.restoreProfileAttribute(written, restoring)
+            }
+            if (restored == null) failed += previous
+            restored ?: current
         }
         return Restored(attributes, failed)
     }
@@ -1195,9 +1325,9 @@ class ProfileCardViewModel(
         render()
     }
 
-    private fun contentSaveFailed() {
+    private fun contentSaveFailed(event: ProfileCardEvent = ProfileCardEvent.ContentSaveFailed) {
         _uiState.update { it.copy(isContentBusy = false, contentFailures = it.contentFailures + 1) }
-        _events.tryEmit(ProfileCardEvent.ContentSaveFailed)
+        _events.tryEmit(event)
     }
 
     fun onPreviewDiscarded() {
@@ -1213,6 +1343,10 @@ class ProfileCardViewModel(
 
     private fun dropRefusedWrites() {
         if (refusedFields.isEmpty()) return
+        for (audience in refusedFields) {
+            val key = audienceKey(audience)
+            fieldsWritten[key] = fieldsEdited[key] ?: 0
+        }
         refusedFields.clear()
         load(force = true)
     }
@@ -1508,6 +1642,7 @@ class ProfileCardViewModel(
             // A public card written during the read makes its answer stale; it reads again in this job, which others join.
             do {
                 val savesAtRead = publicSaves
+                val writtenAtRead = fieldsWritten.toMap()
                 coroutineScope {
                     val defaults = async {
                         siteDefaults ?: attempt("site defaults") { source.siteDefaults(odinId) }?.also { siteDefaults = it }
@@ -1523,7 +1658,7 @@ class ProfileCardViewModel(
                     if (attributes == null) {
                         _uiState.update { it.copy(loadFailed = content == null) }
                     } else {
-                        onLoaded(odinId, attributes, loadedDefaults, storedDesign, circlesLoaded)
+                        onLoaded(odinId, attributes, loadedDefaults, storedDesign, circlesLoaded, writtenAtRead)
                     }
                 }
             } while (savesAtRead != publicSaves)
@@ -1536,6 +1671,7 @@ class ProfileCardViewModel(
         defaults: CardSiteDefaults,
         storedDesign: String?,
         circlesLoaded: Boolean,
+        fieldsWrittenAtRead: Map<String, Int>,
     ) {
         val photo = attributes.photoFor(CardAudience.Public)?.photoImageData()
         content = CardContent(odinId, attributes, defaults, photo)
@@ -1550,7 +1686,15 @@ class ProfileCardViewModel(
             Uuid.NIL, Uuid.NIL, CardAudience.Public, saved,
             if (useTemplate) NEW_CARD_TEMPLATE.overrides else CardOverrides.EMPTY,
         )
-        val cards = (listOf(publicCard) + circleCards(stored, publicCard)).sortedCards()
+        val held = _uiState.value.cards.associateBy { audienceKey(it.audience) }
+        // The read can predate a fields write still out or landed since: the card shown keeps that edit.
+        fun ProfileCard.keepingUnreadFields(): ProfileCard {
+            val key = audienceKey(audience)
+            val kept = held[key]?.takeIf { (fieldsWrittenAtRead[key] ?: 0) < (fieldsEdited[key] ?: 0) } ?: return this
+            return copy(overrides = overrides.copy(fields = kept.overrides.fields))
+        }
+        val shownPublic = publicCard.keepingUnreadFields()
+        val cards = (listOf(shownPublic) + circleCards(stored, shownPublic).map { it.keepingUnreadFields() }).sortedCards()
         circlesRead = circlesLoaded
         // A failed circles read leaves only the public card, which must not prune the circle tiles.
         if (circlesLoaded) viewModelScope.launch { attempt("pruning the stored tiles") { source.retainTiles(odinId.domainName, cards.mapTo(mutableSetOf()) { audienceKey(it.audience) }) } }
@@ -1628,6 +1772,7 @@ class ProfileCardViewModel(
             headerSrc = content.siteDefaults.header?.let { imageSrcAsync(it, CARD_IMAGE_MAX_EDGE).await() },
             tagLine = content.siteDefaults.tagLine,
             ownSrc = overrides.ownPhoto?.let { ownPhotoImage(it) }?.let { imageSrcAsync(it, CARD_IMAGE_MAX_EDGE).await() },
+            linkThumbSrcs = linkThumbSrcs(content.attributes),
             posts = posts,
             audience = audience,
             overrides = overrides,
@@ -1664,6 +1809,14 @@ class ProfileCardViewModel(
             state.copy(cards = state.cards.map { c -> if (c.audience.isSameAs(written.audience)) c.copy(id = written.id, versionTag = written.versionTag) else c })
         }
     }
+
+    private suspend fun linkThumbSrcs(attributes: List<ProfileAttribute>): Map<String, String> =
+        attributes
+            .filter { it.type == ProfileAttributeTypes.LINK && CardLinkLook.styleOf(it) == CardLinkLook.THUMB }
+            .mapNotNull { CardLinkLook.thumbOf(it.data) }
+            .mapNotNull { thumb -> ownPhotoImage(thumb)?.let { thumb.fileId to imageSrcAsync(it, CARD_IMAGE_MAX_EDGE) } }
+            .mapNotNull { (fileId, src) -> src.await()?.let { fileId to it } }
+            .toMap()
 
     private suspend fun ownPhotoImage(photo: CardOwnPhoto): HomebaseImageData? {
         _uiState.value.ownPhotoImages[photo.fileId]?.let { return it }

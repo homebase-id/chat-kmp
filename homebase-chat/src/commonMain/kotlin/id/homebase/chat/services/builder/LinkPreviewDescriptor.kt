@@ -10,8 +10,8 @@ data class LinkPreviewDescriptor(
         val hasImage: Boolean,
         val imageWidth: Int?,
         val imageHeight: Int?,
-        val description: String,
-        val title: String
+        val description: String = "",
+        val title: String = ""
 )
 
 fun PayloadDescriptor.linkPreviews(): List<LinkPreviewDescriptor>? =

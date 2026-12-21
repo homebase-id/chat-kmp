@@ -79,6 +79,7 @@ data class CardOverrides(
                 fields = json.field("fields") { o ->
                     CardFields(
                         order = o.texts("order"), hidden = o.texts("hidden"), hiddenSections = o.texts("hiddenSections"),
+                        featured = o.strictString("featured"),
                         extra = o.unknownKeys(CardFields.serializer().descriptor),
                     )
                 },
@@ -109,7 +110,7 @@ data class CardOverrides(
                     )
                 }?.orNull(),
                 header = json.field("header") { o -> CardHeader.of(o.strictString("layout"), o.strictString("source")) },
-                ownPhoto = json.field("ownPhoto") { o -> o.strictString("fileId")?.let { id -> o.strictString("key")?.let { CardOwnPhoto(id, it) } } },
+                ownPhoto = json.field("ownPhoto", CardOwnPhoto::of),
             )
 
         // The web's colour(): anything but #RRGGBB is dropped, and the app's hexToArgb would throw on it.
@@ -205,15 +206,20 @@ object CardHeaders {
     val SOURCES = listOf(NONE, PHOTO, COVER, OWN)
 }
 
-/** The card's own photo, a file on the profile drive with the card's access rules; see [CardPhotoStore]. */
 @Serializable
-data class CardOwnPhoto(val fileId: String, val key: String)
+data class CardOwnPhoto(val fileId: String, val key: String) {
+    companion object {
+        fun of(o: JsonObject): CardOwnPhoto? = o.strictString("fileId")?.let { id -> o.strictString("key")?.let { CardOwnPhoto(id, it) } }
+    }
+}
 
 @Serializable
 data class CardFields(
     val order: List<String>? = null,
     val hidden: List<String>? = null,
     val hiddenSections: List<String>? = null,
+    /** The link attribute id drawn as the design's featured link; unset, the first link is. */
+    val featured: String? = null,
     /** The web's `items` (header and text blocks) and any key a newer client adds; written back unchanged. */
     @Transient val extra: JsonObject = JsonObject(emptyMap()),
 )

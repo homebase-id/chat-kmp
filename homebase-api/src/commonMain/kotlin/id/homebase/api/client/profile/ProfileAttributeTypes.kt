@@ -100,6 +100,9 @@ object ProfileAttributeTypes {
 
     const val KEY_LINK_TEXT = "link_text"
     const val KEY_LINK_TARGET = "link_target"
+    const val KEY_LINK_STYLE = "link_style"
+    const val KEY_LINK_ICON = "link_icon"
+    const val KEY_LINK_THUMB = "link_thumb"
 
     /**
      * Default [ProfileVisibility] for a brand-new attribute of [type] (one the owner has not set
