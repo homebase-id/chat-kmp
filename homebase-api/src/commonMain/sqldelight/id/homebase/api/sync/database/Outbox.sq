@@ -138,6 +138,11 @@ FROM Outbox
 WHERE driveId = ? AND uploadType = ? AND checkOutStamp IS NULL AND checkOutCount = 0 AND nextRunTime = 0
 ORDER BY rowId;
 
+selectByDriveAndType:
+SELECT rowId,driveId,uniqueId,dependencyUniqueId,priority,lastAttempt,nextRunTime,checkOutCount,checkOutStamp,uploadType,json,files
+FROM Outbox
+WHERE driveId = ? AND uploadType = ?;
+
 -- Any row for the drive at or above a priority, by the (driveId, uniqueId) index.
 existsByDriveFromPriority:
 SELECT EXISTS(SELECT 1 FROM Outbox WHERE driveId = ? AND priority >= ?);

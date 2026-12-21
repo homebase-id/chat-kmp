@@ -6,11 +6,14 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.drives.files.DeleteFilesByGroupIdOutboxRequest
+import id.homebase.api.client.drives.files.DriveOutboxUploader
 import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.sync.database.DatabaseManager
+import id.homebase.api.serialization.OutboxSerializer
 import id.homebase.api.sync.database.QueryBatch
 import id.homebase.core.config.vaultLabeledDrive
 import id.homebase.core.ui.screens.vault.model.VAULT_FILE_TYPE
@@ -115,6 +118,10 @@ class VaultStream(
                 fileSystemType = FileSystemType.Standard.value,
                 filetypesAnyOf = listOf(VAULT_SECTION_TYPE, VAULT_FILE_TYPE),
             )
+
+            // A section deleted before a restart stays hidden, with its entries, while its delete is still queued.
+            deletedSectionIds += databaseManager.outbox.selectByDriveAndType(driveId, DriveOutboxUploader.DeleteFilesByGroupId)
+                .flatMap { OutboxSerializer.decode<DeleteFilesByGroupIdOutboxRequest>(it).groupIds }
 
             val (sectionRecords, fileRecords) = result.records.partition {
                 it.fileMetadata.appData.fileType == VAULT_SECTION_TYPE

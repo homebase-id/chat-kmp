@@ -567,8 +567,7 @@ class VaultViewModel(
         if (file.isPending || isUploading) return
 
         if (file.isNote) {
-            val sectionId = file.groupId ?: return
-            _events.tryEmit(VaultUiEvent.OpenNoteEditor(sectionId, file.uniqueId))
+            _events.tryEmit(VaultUiEvent.OpenNoteEditor(file.groupId, file.uniqueId))
         } else {
             _overlayState.update { VaultOverlay.Gallery(file) }
         }

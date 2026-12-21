@@ -58,6 +58,11 @@ class OutboxWrapper(
             delegate.selectUntriedByDriveAndType(driveId, uploadType).executeAsList()
         }
 
+    suspend fun selectByDriveAndType(driveId: Uuid, uploadType: Long): List<Outbox> =
+        databaseManager.readValue("outbox.selectByDriveAndType") {
+            delegate.selectByDriveAndType(driveId, uploadType).executeAsList()
+        }
+
     /** True when any outbox row still exists for [uniqueId] (across drives) —
      *  i.e. a dependency a queued message is waiting on hasn't drained yet. */
     suspend fun existsByUniqueId(uniqueId: Uuid): Boolean =

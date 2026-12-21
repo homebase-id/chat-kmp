@@ -2000,7 +2000,7 @@ val appModule = module {
     viewModelOf(::EmailModeSwitchViewModel)
     viewModel { params ->
         VaultNoteEditorViewModel(
-            sectionId = params[0],
+            sectionId = params.values[0] as? Uuid,
             editEntryId = params.values.getOrNull(1) as? Uuid,
             vaultStream = get(),
             vaultService = get(),

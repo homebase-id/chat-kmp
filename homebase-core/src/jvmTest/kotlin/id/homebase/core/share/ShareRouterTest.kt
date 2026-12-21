@@ -528,7 +528,7 @@ class ShareRouterTest {
     fun saveToVaultFromChatOpensVaultsAddFlowSoItAsksForTheSection() = runBlocking<Unit> {
         val export = File.createTempFile("vault_", ".jpg").apply { writeText("photo bytes") }
 
-        assertTrue(VaultShareFileSaver(processor, router, JvmFileOperationsProvider()).openInVault(export.path, "image/jpeg", "IMG_1.jpg"))
+        assertTrue(VaultShareFileSaver(processor, router, vaultFlow, JvmFileOperationsProvider()).openInVault(export.path, "image/jpeg", "IMG_1.jpg"))
 
         assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())
         val seeded = assertNotNull(vaultFlow.pending.value)
@@ -538,6 +538,26 @@ class ShareRouterTest {
         assertFalse(export.exists())
         vaultFlow.clear()
         assertFalse(staged.exists(), "dismissing Vault's section picker cleans up the staged copy")
+    }
+
+    @Test
+    fun saveToVaultFromChatKeepsAShareFromAnotherAppStillWaitingOnVault() = runBlocking<Unit> {
+        val waiting = File(processor.resolveFilePath("s1/0/report.pdf")).apply { parentFile.mkdirs(); writeText("report") }
+        processor.writeContent(SharedContentDescriptor(SharedContentType.FILE, fileNames = listOf("s1/0/report.pdf"), mimeTypes = listOf("application/pdf")))
+        router.route(ShareDestination.Vault)
+        assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())
+        val export = File.createTempFile("vault_", ".jpg").apply { writeText("photo bytes") }
+
+        assertTrue(VaultShareFileSaver(processor, router, vaultFlow, JvmFileOperationsProvider()).openInVault(export.path, "image/jpeg", "IMG_1.jpg"))
+
+        assertEquals(NotificationNavigationEvent.OpenVaultAdd, next())
+        val seeded = assertNotNull(vaultFlow.pending.value)
+        assertEquals(listOf("report.pdf" to false, "IMG_1.jpg" to true), seeded.files.map { it.file.name to it.isImage })
+        assertTrue(waiting.exists())
+        val staged = File(processor.resolveFilePath(seeded.share!!.fileNames.last()))
+        vaultFlow.clear()
+        assertFalse(waiting.exists(), "one section pick, or one dismiss, covers both")
+        assertFalse(staged.exists())
     }
 
     @Test

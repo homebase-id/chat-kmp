@@ -188,7 +188,7 @@ sealed interface VaultUiEvent {
 
     /** The WebDrop draft is seeded; the screen should navigate to the WebDrop composer. */
     data object OpenWebDrop : VaultUiEvent
-    data class OpenNoteEditor(val sectionId: Uuid, val entryId: Uuid? = null) : VaultUiEvent
+    data class OpenNoteEditor(val sectionId: Uuid?, val entryId: Uuid? = null) : VaultUiEvent
     data class NavigateToCropper(val requestId: Uuid) : VaultUiEvent
     data class NavigateToDrawer(val requestId: Uuid) : VaultUiEvent
     data class OpenOwnerConsole(val url: String) : VaultUiEvent
