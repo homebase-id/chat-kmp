@@ -1,6 +1,5 @@
 package id.homebase.core.ui.screens.settings
 
-import id.homebase.core.ui.screens.card.SentCard
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
@@ -43,6 +42,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import id.homebase.core.ui.assets.Apps
 import id.homebase.core.ui.assets.HomebaseIcons
+import id.homebase.core.ui.screens.card.SentCard
 import id.homebase.core.ui.theme.Dimens
 import id.homebase.core.ui.theme.NavigationIndicatorShape
 import id.homebase.resources.MR

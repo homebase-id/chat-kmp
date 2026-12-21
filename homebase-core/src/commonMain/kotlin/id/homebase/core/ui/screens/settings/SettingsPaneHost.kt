@@ -2,7 +2,6 @@
 
 package id.homebase.core.ui.screens.settings
 
-import id.homebase.core.ui.screens.card.SentCard
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -31,6 +30,7 @@ import id.homebase.core.ui.screens.card.ProfileCardEditorScreen
 import id.homebase.core.ui.screens.card.ProfileCardScreen
 import id.homebase.core.ui.screens.card.ProfileCardViewModel
 import id.homebase.chat.widget.ExtendPermissionDialog
+import id.homebase.core.ui.screens.card.SentCard
 import id.homebase.core.ui.screens.card.StartCardHostWhenSettled
 import id.homebase.core.ui.screens.help.HelpScreen
 import id.homebase.core.ui.screens.keyboard.KeyboardSettingsScreen

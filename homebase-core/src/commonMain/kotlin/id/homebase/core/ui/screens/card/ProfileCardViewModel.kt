@@ -868,8 +868,8 @@ class ProfileCardViewModel(
 
     // A circle card deleted since it was sent falls back to the public card.
     fun onSentCardOpened(circleId: String?) {
-        val circle = circleId?.let { CardAudience.Circle(it, label = "") }?.takeIf { c -> _uiState.value.cards.any { it.audience.isSameAs(c) } }
-        onCardOpened(circle ?: CardAudience.Public)
+        val sent = circleId?.let { id -> _uiState.value.cards.firstOrNull { (it.audience as? CardAudience.Circle)?.id?.let { c -> compareStringUuId(c, id) } == true } }
+        onCardOpened(sent?.audience ?: CardAudience.Public)
     }
 
     fun onCardOpened(audience: CardAudience) {
