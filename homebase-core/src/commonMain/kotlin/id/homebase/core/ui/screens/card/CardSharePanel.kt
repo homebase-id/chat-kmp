@@ -88,7 +88,8 @@ internal fun CardSharePanel(
         val actions = listOfNotNull(
             ShareAction(Icons.Outlined.Share, stringResource(MR.string.profile_card_share_link), onClick = leaveThen(onShareLink))
                 .takeUnless { saveInsteadOfShare },
-            ShareAction(Icons.Outlined.ContentCopy, stringResource(MR.string.profile_card_share_copy_link), onClick = leaveThen(onCopyLink)),
+            // In the tap itself: a browser allows a clipboard write only during the gesture.
+            ShareAction(Icons.Outlined.ContentCopy, stringResource(MR.string.profile_card_share_copy_link)) { onCopyLink(); dismiss() },
             ShareAction(Icons.Outlined.QrCode2, stringResource(MR.string.profile_card_share_qr), onClick = { showQr = true }),
             ShareAction(
                 icon = if (saveInsteadOfShare) Icons.Outlined.Download else Icons.Outlined.Image,

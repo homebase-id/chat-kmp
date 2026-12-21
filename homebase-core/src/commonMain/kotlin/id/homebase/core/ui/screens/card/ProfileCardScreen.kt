@@ -126,6 +126,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.State
@@ -335,6 +336,11 @@ internal fun ProfileCardPager(
     val errCircleUnsupported = stringResource(MR.string.profile_card_circle_unsupported)
     val errCircleDelete = stringResource(MR.string.circle_delete_failed)
     var confirmDeleteCircle by remember { mutableStateOf(false) }
+    // Outside the panel: their snackbars outlive it.
+    val shareLink = rememberShareLink(snackbarHostState)
+    val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
+    // A panel left open must not greet the next visit, which the view model outlives.
+    DisposableEffect(viewModel) { onDispose { viewModel.onSharePanelClosed() } }
     viewModel.permission?.let { ExtendPermissionDialog(viewModel = it) }
 
     LaunchedEffect(viewModel) {
@@ -610,8 +616,6 @@ internal fun ProfileCardPager(
         }
         val link = uiState.cardLink
         if (uiState.isSharePanelOpen && link != null) {
-            val shareLink = rememberShareLink(snackbarHostState)
-            val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
             CardSharePanel(
                 link = link,
                 circleLabel = (uiState.selectedAudience as? CardAudience.Circle)?.let { audienceLabel(it) },
