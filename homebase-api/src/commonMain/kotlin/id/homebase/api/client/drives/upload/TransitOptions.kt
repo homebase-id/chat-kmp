@@ -1,6 +1,7 @@
 package id.homebase.api.client.drives.upload
 
 import id.homebase.api.client.drives.TargetDrive
+import id.homebase.api.crypto.EncryptedKeyHeader
 import kotlinx.serialization.Serializable
 import id.homebase.api.common.OdinId
 
@@ -20,7 +21,10 @@ data class TransitOptions(
         val useAppNotification: Boolean? = null,
 
     /** App notification options, required when useAppNotification is true. */
-        val appNotificationOptions: PushNotificationOptions? = null
+        val appNotificationOptions: PushNotificationOptions? = null,
+
+    /** The file's key sealed to each recipient's drive key ([id.homebase.api.client.drives.sealKeyHeader]), sent to each in place of one the server locks; required from a Private drive. */
+    val recipientKeyHeaders: Map<OdinId, EncryptedKeyHeader>? = null,
 ) {
     companion object {
         /** Create transit options without notifications. */
