@@ -1,5 +1,10 @@
 package id.homebase.chat.createconversationgroup
 
+import co.touchlab.kermit.Logger
+import id.homebase.core.localization.TranslationUtil
+import id.homebase.core.util.failureText
+import id.homebase.resources.MR
+import id.homebase.resources.chat_error_create_conversation
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.SavedStateHandle
@@ -103,7 +108,8 @@ class CreateConversationGroupViewModel(
                         postCreateIntroductionPreflightBus.emit(conversationId)
                         sendEvent(CreateConversationGroupUiEvent.LoadConversation(conversationId))
                     } catch (e: Exception) {
-                        sendEvent(CreateConversationGroupUiEvent.ShowErrorMessage("Failed to create conversation: ${e.message}"))
+                        Logger.w(throwable = e, tag = "CreateConversationGroup") { "create group failed members=${uiState.value.contacts.size}" }
+                        sendEvent(CreateConversationGroupUiEvent.ShowErrorMessage(TranslationUtil.getString(MR.string.chat_error_create_conversation, e.failureText())))
                     }
                 }
             }

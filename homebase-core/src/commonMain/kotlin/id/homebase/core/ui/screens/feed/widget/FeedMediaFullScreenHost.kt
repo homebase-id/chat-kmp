@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.feed.widget
 
+import id.homebase.core.util.failureText
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
@@ -213,7 +214,7 @@ private fun FeedFilePreview(
                             is AlbumSaveResult.Saved -> snackbarHostState.showSavedTo(saved.location)
                             is AlbumSaveResult.Refused -> fileSystemHandler.offerRefused(
                                 saved,
-                                onError = { e -> scope.launch { snackbarHostState.showSaveFailed(e.message) } },
+                                onError = { e -> scope.launch { snackbarHostState.showSaveFailed(e.failureText()) } },
                             )
                             AlbumSaveResult.Cancelled -> Unit
                             AlbumSaveResult.WriteFailed -> snackbarHostState.showSaveFailed(null)
@@ -221,7 +222,7 @@ private fun FeedFilePreview(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        snackbarHostState.showSaveFailed(e.message)
+                        snackbarHostState.showSaveFailed(e.failureText())
                     } finally {
                         isSaving = false
                     }

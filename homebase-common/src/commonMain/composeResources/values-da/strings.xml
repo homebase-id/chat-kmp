@@ -1470,6 +1470,8 @@
     <string name="file_save_failed">Kunne ikke gemme: %1$s</string>
     <string name="file_share_failed">Kunne ikke dele: %1$s</string>
     <string name="error_unknown">Ukendt fejl</string>
+    <string name="error_unreachable">Kunne ikke nå din Homebase. Tjek din forbindelse, og prøv igen.</string>
+    <string name="error_server_busy">Serveren svarede ikke. Prøv igen om lidt.</string>
 
     <!-- Location add-on -->
     <string name="location_label">Lokation</string>
@@ -3213,6 +3215,8 @@
     <string name="profile_card_discard_keep">Fortsæt redigering</string>
     <string name="chat_error_toggle_pin">Kunne ikke fastgøre eller frigøre samtalen: %1$s</string>
     <string name="chat_error_no_ready_recipients">Ingen modtagere er klar til at modtage.</string>
+    <string name="chat_error_create_conversation">Kunne ikke oprette samtalen: %1$s</string>
+    <string name="chat_error_refresh_contacts">Kunne ikke opdatere dine kontakter: %1$s</string>
     <string name="chat_error_archive_conversation">Kunne ikke arkivere samtalen: %1$s</string>
     <string name="chat_error_unarchive_conversation">Kunne ikke gendanne samtalen: %1$s</string>
     <string name="chat_error_clear_conversation">Kunne ikke rydde samtalen: %1$s</string>
@@ -3224,7 +3228,6 @@
     <string name="chat_error_download_file">Kunne ikke downloade filen</string>
     <string name="chat_error_downloading_file">Fejl ved download af filen</string>
     <string name="chat_error_downloading_file_detail">Fejl ved download af filen: %1$s</string>
-    <string name="chat_error_downloading_unreachable">Kunne ikke nå din Homebase for at hente filen. Tjek din forbindelse, og prøv igen.</string>
     <string name="chat_error_convert_video">Kunne ikke konvertere videoen</string>
     <string name="chat_error_media_click">Kunne ikke åbne mediet: %1$s</string>
     <string name="chat_error_unattach_file">Kunne ikke fjerne den vedhæftede fil: %1$s</string>

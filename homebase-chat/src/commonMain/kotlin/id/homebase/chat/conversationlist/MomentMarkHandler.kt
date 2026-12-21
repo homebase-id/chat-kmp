@@ -136,7 +136,7 @@ internal class MomentMarkHandler(
                 throw e
             } catch (e: Exception) {
                 Logger.w(tag = TAG, throwable = e) { "Moment mark or remove failed for $messageId" }
-                sendEvent(ShowErrorMessage(failure, e.message ?: ""))
+                sendEvent(ShowErrorMessage(failure, e))
             } finally {
                 release(messageId)
             }
