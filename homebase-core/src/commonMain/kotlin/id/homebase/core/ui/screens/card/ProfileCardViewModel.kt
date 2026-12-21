@@ -1039,7 +1039,7 @@ class ProfileCardViewModel(
 
     fun onContentDeleted(id: Uuid) {
         val state = _uiState.value
-        if (state.isContentBusy) return
+        if (state.isContentBusy || refusedForPermission()) return
         val attribute = state.attributes.firstOrNull { it.id == id } ?: return
         dropUndo()
         _uiState.update { it.copy(isContentBusy = true) }
@@ -1056,6 +1056,7 @@ class ProfileCardViewModel(
     }
 
     private fun writeContent(write: ContentWrite) {
+        if (refusedForPermission()) return
         val (type, data, audience, existing, itemLabel, announce, removal) = write
         dropUndo()
         val card = _uiState.value.selectedAudience
