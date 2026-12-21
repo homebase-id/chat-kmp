@@ -3,8 +3,13 @@ package id.homebase.core.ui.screens.location.history
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import id.homebase.api.client.location.LocationPreviewProvider
 import id.homebase.api.sync.database.BufferedLocationPoint
@@ -19,6 +24,8 @@ import org.koin.dsl.module
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -106,5 +113,38 @@ class DayPlaybackMapDayStepTest {
         waitForIdle()
 
         onNodeWithText(time(tracesA.single().segments.single().last().t)).assertExists()
+    }
+
+    // A drag held through the load: the auto-play must not take the clock from under the finger.
+    @Test
+    fun scrubbingWhileTheDayReloadsKeepsTheScrubbedTime() = runComposeUiTest {
+        val tracesA = day(dayA, fromHour = 9)
+        var dayStartMs by mutableStateOf(dayA)
+        var traces by mutableStateOf(tracesA)
+        var isLoading by mutableStateOf(false)
+        setContent {
+            DayPlaybackMap(traces = traces, dayStartMs = dayStartMs, showMapTiles = false, isLoading = isLoading)
+        }
+        waitForIdle()
+
+        dayStartMs = dayB
+        isLoading = true
+        waitForIdle()
+        dayStartMs = dayA
+        waitForIdle()
+        val slider = onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+        slider.performTouchInput {
+            down(center)
+            moveTo(center + Offset(100f, 0f))
+        }
+        waitForIdle()
+        fun sliderValue() = slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+        val scrubbed = sliderValue()
+        assertTrue(scrubbed > 0f)
+        traces = day(dayA, fromHour = 9)
+        isLoading = false
+        waitForIdle()
+
+        assertEquals(scrubbed, sliderValue())
     }
 }

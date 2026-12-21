@@ -103,9 +103,9 @@ fun DayPlaybackMap(
 
     // Auto-play once per day (and again on each replay): a warped sweep.
     LaunchedEffect(dayStartMs, playback, replayToken) {
-        if (playback == null || autoPlayed || isScrubbing) return@LaunchedEffect
         // While loading, `traces` may still be the previous day's: the new day's arrival relaunches this effect.
         snapshotFlow { loading }.first { !it }
+        if (playback == null || autoPlayed || isScrubbing) return@LaunchedEffect
         autoPlayed = true
         clockMs = playback.firstFixMs
         val total = playback.totalAnimMillis.toLong().coerceAtLeast(1L)
