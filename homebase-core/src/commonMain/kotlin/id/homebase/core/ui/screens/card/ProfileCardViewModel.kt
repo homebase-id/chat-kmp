@@ -350,8 +350,6 @@ internal fun contactsCircles(circles: List<CircleWithMembers>, changesHere: (Red
         .distinctBy { it.id.lowercase() }
         .sortedBy { it.name.lowercase() }
 
-private data class UnsavedCard(val design: String, val overrides: CardOverrides?, val replaced: Set<CardOwnPhoto> = emptySet())
-
 private data class CardContent(
     val odinId: OdinId,
     val attributes: List<ProfileAttribute>,
@@ -420,9 +418,8 @@ class ProfileCardViewModel(
     private val failedImages = mutableSetOf<ImageKey>()
     private var posts: List<CardPost> = emptyList()
     private var postsFresh = false
-    private var unsavedCard: UnsavedCard? = null
     private val refusedFields = mutableSetOf<CardAudience>()
-    private var cardJob: Job? = null
+    private var publicSaves = 0
     private var circles: List<CardCircle> = emptyList()
     private var audienceUndo: ProfileAttribute? = null
     private val templateLock = Mutex()
@@ -1221,7 +1218,6 @@ class ProfileCardViewModel(
     }
 
     private fun retryRefusedWrites() {
-        unsavedCard?.takeIf { cardJob?.isActive != true }?.let(::writeCard)
         val audiences = refusedFields.toList()
         refusedFields.clear()
         if (audiences.isNotEmpty()) viewModelScope.launch { fieldsLock.withLock { audiences.forEach { writeFields(it) } } }
@@ -1244,17 +1240,36 @@ class ProfileCardViewModel(
         val edit = editGeneration
         _uiState.update { it.copy(isSavingDesign = true) }
         viewModelScope.launch {
-            val saved = attempt("saving card design $design") { source.saveDesign(design) } != null
-            // The edit was left while this ran, which kept its uploads for the save.
-            if (!saved && edit != editGeneration) dropEditPhotos(kept = null)
-            if (saved) {
-                val replaced = (unsavedCard?.replaced.orEmpty() + listOfNotNull(state.savedOverrides.ownPhoto)) - setOfNotNull(state.overrides.ownPhoto)
-                dropEditPhotos(kept = state.overrides.ownPhoto)
-                writeCard(UnsavedCard(design, overrides, replaced).also { unsavedCard = it })
+            var refused = false
+            val saved = attempt("saving the public card $design", onFailure = { refused = it.isRecoverablePermissionFailure() }) {
+                val card = source.savePublicCard(design, overrides, storedCards())
+                // Null is a server without the card type, where the local design is the only copy.
+                if (card == null) {
+                    source.saveDesign(design)
+                    publicSaves++
+                } else {
+                    publicSaves++
+                    keepWritten(card)
+                    attempt("keeping the card design $design locally") { source.saveDesign(design) }
+                    Unit
+                }
+            } != null
+            if (!saved) {
+                // The edit was left while this ran, which kept its uploads for the save.
+                if (edit != editGeneration) dropEditPhotos(kept = null)
+                _uiState.update { it.copy(isSavingDesign = false) }
+                if (refused && permission != null) {
+                    permission.recheckPermissions()
+                    _events.tryEmit(ProfileCardEvent.NeedsPermission)
+                } else {
+                    _events.tryEmit(ProfileCardEvent.DesignSaveFailed)
+                }
+                return@launch
             }
+            dropEditPhotos(kept = state.overrides.ownPhoto)
             _uiState.update {
                 val newerPick = it.previewDesign?.takeIf { p -> p != design }
-                if (saved) it.copy(
+                it.copy(
                     isSavingDesign = false,
                     savedDesign = design,
                     hasLocalPublicDesign = true,
@@ -1262,13 +1277,11 @@ class ProfileCardViewModel(
                     previewOverrides = it.previewOverrides.takeIf { newerPick != null },
                     cards = it.cards.withPublicSaved(design, overrides),
                 )
-                else it.copy(isSavingDesign = false)
             }
-            if (saved) {
-                clearSteps()
-                render()
-            }
-            if (!saved) _events.tryEmit(ProfileCardEvent.DesignSaveFailed) else _events.tryEmit(ProfileCardEvent.DesignSaved)
+            state.savedOverrides.ownPhoto?.takeIf { it != state.overrides.ownPhoto }?.let { discardUnlessShared(it, CardAudience.Public) }
+            clearSteps()
+            render()
+            _events.tryEmit(ProfileCardEvent.DesignSaved)
         }
     }
 
@@ -1305,16 +1318,6 @@ class ProfileCardViewModel(
                 else -> ProfileCardEvent.DesignSaveFailed
             }
             _events.tryEmit(event)
-        }
-    }
-
-    // Off the save path: offline it would hang the spinner. Until it lands the local design wins on reload, and a reload retries it.
-    private fun writeCard(card: UnsavedCard) {
-        cardJob?.cancel()
-        cardJob = viewModelScope.launch {
-            attempt("saving the public card ${card.design}") { source.savePublicCard(card.design, card.overrides, storedCards())?.let(::keepWritten); Unit } ?: return@launch
-            card.replaced.forEach { discardUnlessShared(it, CardAudience.Public) }
-            if (unsavedCard == card) unsavedCard = null
         }
     }
 
@@ -1500,24 +1503,30 @@ class ProfileCardViewModel(
         }
         _uiState.update { it.copy(loadFailed = false) }
         loadJob = viewModelScope.launch {
-            // A write that lands while the read is out clears unsavedCard, and the read can still answer with the old card.
-            val unsavedAtRead = unsavedCard
             val odinId = source.odinId()
             loadPosts(odinId)
-            coroutineScope {
-                val defaults = async {
-                    siteDefaults ?: attempt("site defaults") { source.siteDefaults(odinId) }?.also { siteDefaults = it }
+            // A public card written during the read makes its answer stale; it reads again in this job, which others join.
+            do {
+                val savesAtRead = publicSaves
+                coroutineScope {
+                    val defaults = async {
+                        siteDefaults ?: attempt("site defaults") { source.siteDefaults(odinId) }?.also { siteDefaults = it }
+                    }
+                    val stored = async { attempt("saved card design") { source.savedDesign() } }
+                    val circleList = async { attempt("card circles") { source.circles() } }
+                    val attributes = attempt("profile attributes") { source.attributes() }
+                    val loadedCircles = circleList.await()
+                    val storedDesign = stored.await()
+                    val loadedDefaults = defaults.await() ?: CardSiteDefaults()
+                    if (savesAtRead != publicSaves) return@coroutineScope
+                    val circlesLoaded = loadedCircles?.also { circles = it } != null
+                    if (attributes == null) {
+                        _uiState.update { it.copy(loadFailed = content == null) }
+                    } else {
+                        onLoaded(odinId, attributes, loadedDefaults, storedDesign, circlesLoaded)
+                    }
                 }
-                val stored = async { attempt("saved card design") { source.savedDesign() } }
-                val circleList = async { attempt("card circles") { source.circles() } }
-                val attributes = attempt("profile attributes") { source.attributes() }
-                val circlesLoaded = circleList.await()?.also { circles = it } != null
-                if (attributes == null) {
-                    _uiState.update { it.copy(loadFailed = content == null) }
-                } else {
-                    onLoaded(odinId, attributes, defaults.await() ?: CardSiteDefaults(), stored.await(), unsavedAtRead ?: unsavedCard, circlesLoaded)
-                }
-            }
+            } while (savesAtRead != publicSaves)
         }
     }
 
@@ -1526,7 +1535,6 @@ class ProfileCardViewModel(
         attributes: List<ProfileAttribute>,
         defaults: CardSiteDefaults,
         storedDesign: String?,
-        pending: UnsavedCard?,
         circlesLoaded: Boolean,
     ) {
         val photo = attributes.photoFor(CardAudience.Public)?.photoImageData()
@@ -1536,15 +1544,12 @@ class ProfileCardViewModel(
         val storedPublic = stored.publicCard()
         val cardDesign = storedPublic?.design?.takeIf { it in CardDesign.all }
         val siteDesign = defaults.design?.takeIf { it in CardDesign.all }
-        val useTemplate = storedDesign == null && pending == null && siteDesign == null
-        val saved = pending?.design ?: cardDesign ?: storedDesign ?: siteDesign ?: NEW_CARD_TEMPLATE.design
-        if (pending != null && pending == unsavedCard && cardJob?.isActive != true) writeCard(pending)
-        val pendingOverrides = pending?.overrides
-        val publicCard = (storedPublic ?: ProfileCard(
+        val useTemplate = storedDesign == null && siteDesign == null
+        val saved = cardDesign ?: storedDesign ?: siteDesign ?: NEW_CARD_TEMPLATE.design
+        val publicCard = storedPublic ?: ProfileCard(
             Uuid.NIL, Uuid.NIL, CardAudience.Public, saved,
             if (useTemplate) NEW_CARD_TEMPLATE.overrides else CardOverrides.EMPTY,
-        ))
-            .let { card -> if (pendingOverrides != null) card.copy(overrides = pendingOverrides) else card }
+        )
         val cards = (listOf(publicCard) + circleCards(stored, publicCard)).sortedCards()
         circlesRead = circlesLoaded
         // A failed circles read leaves only the public card, which must not prune the circle tiles.
@@ -1554,7 +1559,7 @@ class ProfileCardViewModel(
             it.copy(
                 loadFailed = false,
                 savedDesign = saved,
-                hasLocalPublicDesign = storedDesign != null || pending != null,
+                hasLocalPublicDesign = storedDesign != null,
                 attributes = attributes,
                 headerImage = defaults.header,
                 circles = circles,
