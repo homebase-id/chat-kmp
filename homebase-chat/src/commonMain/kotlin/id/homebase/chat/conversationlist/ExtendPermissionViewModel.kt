@@ -96,6 +96,9 @@ class ExtendPermissionViewModel(
             viewModelScope.launch { checkPermissions() }
         }
 
+        // A check asked for on demand doesn't start asking on a refusal before it was first asked.
+        viewModelScope.launch { grant.refusals.conflate().collect { if (autoCheck || boundToken != null) checkPermissions() } }
+
         if (recheckOnAuthorizationFailure) {
             // Every drive of a revoked grant 403s in the same round: one check answers them all.
             viewModelScope.launch { grant.authorizationFailures.conflate().collect { checkPermissions() } }

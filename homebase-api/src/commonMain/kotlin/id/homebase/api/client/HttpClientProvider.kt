@@ -1,6 +1,9 @@
 package id.homebase.api.client
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.eventbus.BackendEvent
+import id.homebase.api.client.eventbus.EventBus
+import io.ktor.http.HttpHeaders
 import id.homebase.api.serialization.OdinSystemSerializer
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
@@ -53,6 +56,22 @@ internal fun HttpClientConfig<*>.homebaseDefaults() {
     }
 }
 
+/** Every 403 on an app token's call goes on [eventBus], tagged with that token. */
+fun HttpClientConfig<*>.reportPermissionRefusals(eventBus: EventBus) = install(
+    createClientPlugin("PermissionRefusals") {
+        onResponse { response ->
+            val request = response.call.request
+            // The grant check's own refusal must not start another check.
+            if (response.status.value != 403 || request.url.encodedPath.endsWith("/auth/context")) return@onResponse
+            val token = request.headers[HttpHeaders.Authorization]?.takeIf { it.startsWith("Bearer ") }?.removePrefix("Bearer ") ?: return@onResponse
+            eventBus.tryEmit(BackendEvent.PermissionRefused(token))
+        }
+    },
+)
+
 object HttpClientProvider {
-    fun create(): HttpClient = createPlatformHttpClient { homebaseDefaults() }
+    fun create(eventBus: EventBus? = null): HttpClient = createPlatformHttpClient {
+        homebaseDefaults()
+        eventBus?.let { reportPermissionRefusals(it) }
+    }
 }

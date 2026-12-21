@@ -495,6 +495,22 @@ class MiniAppGateTest {
     }
 
     @Test
+    fun aRefusalOfTheAppsOwnSignInChecksAgainAndAnotherAppsDoesNot() = runBlocking<Unit> {
+        signIn(true)
+        val gate = gate()
+        gate.reaches { it.granted }
+        val before = checks
+
+        answer = Answer.Missing
+        eventBus.emit(BackendEvent.PermissionRefused("another-apps-token"))
+        delay(500)
+        assertEquals(before, checks)
+
+        eventBus.emit(BackendEvent.PermissionRefused("app-token"))
+        gate.reaches { it.asking }
+    }
+
+    @Test
     fun theScreenOffersTheDialogAgainOnlyWhileANoStandsAndAPermissionIsMissing() = runBlocking<Unit> {
         answer = Answer.Missing
         signIn(true)

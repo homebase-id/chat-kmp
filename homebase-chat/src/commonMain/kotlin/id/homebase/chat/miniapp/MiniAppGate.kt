@@ -227,7 +227,7 @@ class MiniAppGate(
         run.launch { grant.cancelled.collect { decline() } }
         run.launch { grant.returned.collect { back() } }
         // Every drive of a revoked grant 403s in the same round: one check answers them all.
-        run.launch { grant.authorizationFailures.conflate().collect { refreshNow() } }
+        run.launch { merge(grant.authorizationFailures, grant.refusals).conflate().collect { refreshNow() } }
         for (drive in mounts) {
             // Once per verdict: a mount the server 403s again waits for the next check.
             run.launch { drive.denied.distinctUntilChanged().filter { it }.collect { if (remounted.add(drive.drive)) reinstall() } }

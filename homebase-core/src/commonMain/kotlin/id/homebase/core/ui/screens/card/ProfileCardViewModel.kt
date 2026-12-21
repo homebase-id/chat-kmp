@@ -72,6 +72,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import id.homebase.resources.MR
@@ -420,6 +421,7 @@ class ProfileCardViewModel(
     private var posts: List<CardPost> = emptyList()
     private var postsFresh = false
     private var unsavedCard: UnsavedCard? = null
+    private var refusedFields: CardAudience? = null
     private var cardJob: Job? = null
     private var circles: List<CardCircle> = emptyList()
     private var audienceUndo: ProfileAttribute? = null
@@ -444,7 +446,10 @@ class ProfileCardViewModel(
     private var editGeneration = 0
 
     init {
-        permission?.let(::addCloseable)
+        permission?.let {
+            addCloseable(it)
+            viewModelScope.launch { it.permissionsGranted.filter { granted -> granted }.collect { retryRefusedWrites() } }
+        }
         load()
         storedTilesJob = viewModelScope.launch {
             val stored = attempt("reading the stored tiles") { source.storedTiles(source.odinId().domainName) }.orEmpty()
@@ -931,7 +936,8 @@ class ProfileCardViewModel(
     private suspend fun writeFields(audience: CardAudience) {
         if (audience is CardAudience.Circle) persistTemplateIfUnsaved(audience)
         val card = _uiState.value.cards.firstOrNull { it.audience == audience } ?: return
-        val stored = attempt("saving the fields of the ${audience.logName()} card") {
+        var refused = false
+        val stored = attempt("saving the fields of the ${audience.logName()} card", onFailure = { refused = it is ForbiddenException }) {
             when (audience) {
                 CardAudience.Public -> source.savePublicCard(card.design, card.overrides, storedCards()) ?: card
                 is CardAudience.Circle -> source.saveCircleCard(card)
@@ -939,7 +945,8 @@ class ProfileCardViewModel(
         }
         if (stored == null) {
             _events.tryEmit(if (audience is CardAudience.Circle && !source.supportsCircleCards) ProfileCardEvent.CircleCardsUnsupported else ProfileCardEvent.DesignSaveFailed)
-            load(force = true)
+            // A refusal keeps the edit on screen: the grant check asks, and a grant writes it.
+            if (refused) refusedFields = audience else load(force = true)
             return
         }
         keepWritten(stored)
@@ -1023,7 +1030,7 @@ class ProfileCardViewModel(
     fun onContentEditorShown() {
         load()
         // Checked before writing: a grant older than Contacts' permission list refuses every profile write.
-        if (permission?.permissionsGranted?.value == false) askUnlessAsked()
+        permission?.takeIf { !it.permissionsGranted.value && it.uiState.value == ExtendPermissionUiState.Idle }?.recheckPermissions()
     }
 
     fun onContentEdited(id: Uuid, updates: Map<String, String>, audience: ProfileAudience) {
@@ -1196,9 +1203,11 @@ class ProfileCardViewModel(
         render()
     }
 
-    // Not while the dialog shows or after the user said no to it: only a save they tap asks again.
-    private fun askUnlessAsked() {
-        permission?.takeIf { it.uiState.value == ExtendPermissionUiState.Idle }?.recheckPermissions()
+    private fun retryRefusedWrites() {
+        unsavedCard?.takeIf { cardJob?.isActive != true }?.let(::writeCard)
+        val audience = refusedFields ?: return
+        refusedFields = null
+        viewModelScope.launch { fieldsLock.withLock { writeFields(audience) } }
     }
 
     private fun refusedForPermission(): Boolean {
@@ -1664,13 +1673,13 @@ class ProfileCardViewModel(
         _events.tryEmit(if (path == null) ProfileCardEvent.ShareFailed else ProfileCardEvent.ShareImage(path, fileName))
     }
 
-    private suspend fun <T> attempt(what: String, block: suspend () -> T): T? = try {
+    private suspend fun <T> attempt(what: String, onFailure: (Exception) -> Unit = {}, block: suspend () -> T): T? = try {
         block()
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         Logger.w(tag = TAG, throwable = e) { "$what failed" }
-        if (e is ForbiddenException) askUnlessAsked()
+        onFailure(e)
         null
     }
 }

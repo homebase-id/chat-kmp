@@ -3,6 +3,8 @@ package id.homebase.core.ui.screens.card
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.ProblemDetails
+import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.client.reportPermissionRefusals
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.AccessControlList
@@ -53,6 +55,7 @@ class CardWireHarness(
     private val queryFailsAfterPhotoPut: Boolean = false,
     private val photoReply: Reply = Reply.Ok,
     private val circlesOnServer: Set<String>? = null,
+    private val eventBus: EventBus? = null,
     private val putReply: (Int) -> Reply = { Reply.Ok },
 ) {
     sealed interface Reply {
@@ -220,7 +223,7 @@ class CardWireHarness(
         )
         cm.storeCredentials(creds)
         cm.setActiveCredentials(creds)
-        val client = HttpClient(engine)
+        val client = HttpClient(engine) { eventBus?.let { reportPermissionRefusals(it) } }
         return ProfileRepository(DriveQueryProvider(client, cm), ProfileProvider(client, cm))
     }
 

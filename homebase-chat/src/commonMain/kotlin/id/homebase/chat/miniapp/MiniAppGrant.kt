@@ -40,6 +40,10 @@ class MiniAppGrant(
     /** No, in the owner console. */
     val cancelled: Flow<Unit> = eventBus.events.filterIsInstance<BackendEvent.PermissionsExtensionCanceled>().filter { answersMe(it.requester) }.map { }
 
+    /** A call on this app's own sign-in was refused: its grant may lack something. Another app's never counts. */
+    val refusals: Flow<Unit> = eventBus.events.filterIsInstance<BackendEvent.PermissionRefused>()
+        .filter { it.token == credentials.getActiveCredentials()?.clientAccessToken }.map { }
+
     /** A drive 403'd: the grant may have changed. */
     val authorizationFailures: Flow<Unit> = eventBus.events.filterIsInstance<BackendEvent.DriveAuthorizationFailed>().map { }
 

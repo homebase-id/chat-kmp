@@ -2955,8 +2955,9 @@ class ProfileCardViewModelTest {
         CardDesign.all.forEach { assertNotNull(CardDesignSpecs.of(it), it) }
     }
 
-    private class ContactsGrant(var granted: Boolean = false) {
+    private class ContactsGrant(var granted: Boolean = false, var reachable: Boolean = true, val eventBus: EventBus = EventBus(), private val token: String = "contacts-token") {
         private val engine = MockEngine {
+            if (!reachable) return@MockEngine respond("", HttpStatusCode.ServiceUnavailable)
             val keys = if (granted) "${AppPermissionType.ManageProfile.value}" else ""
             respond(
                 """{ "caller": { "odinId": "frodo.dotyou.cloud", "securityLevel": "app" }, "permissionContext": { "permissionGroups": [ { "driveGrants": [], "permissionSet": { "keys": [ $keys ] } } ] } }""",
@@ -2967,7 +2968,7 @@ class ProfileCardViewModelTest {
 
         suspend fun viewModel(): ExtendPermissionViewModel {
             val credentials = CredentialsManager().apply {
-                setActiveCredentials(ApiCredentials.create(OdinId("frodo.dotyou.cloud"), "contacts-token", SecureByteArray(ByteArray(16) { 1 })))
+                setActiveCredentials(ApiCredentials.create(OdinId("frodo.dotyou.cloud"), token, SecureByteArray(ByteArray(16) { 1 })))
             }
             val config = PermissionExtensionConfig(
                 appId = CONTACTS_APP_ID,
@@ -2977,7 +2978,7 @@ class ProfileCardViewModelTest {
                 returnUrl = { "https://return.example.com" },
                 requester = "contacts-app",
             )
-            return ExtendPermissionViewModel(SecurityContextProvider(HttpClient(engine), credentials), credentials, EventBus(), config, autoCheck = false, recheckOnAuthorizationFailure = false)
+            return ExtendPermissionViewModel(SecurityContextProvider(HttpClient(engine), credentials), credentials, eventBus, config, autoCheck = false, recheckOnAuthorizationFailure = false)
         }
     }
 
@@ -2987,14 +2988,50 @@ class ProfileCardViewModelTest {
     private val missingPermissionKey = ForbiddenException(ProblemDetails(status = 403, title = "Does not have permission", rawErrorCode = JsonPrimitive("missingPermissionKey")))
 
     @Test
-    fun aProfileWriteRefusedForAMissingPermissionAsksForContactsMissingPermissions() = runTest(dispatcher) {
+    fun aCardWriteRefusedAfterTheEditorClosedAsksForContactsPermissionAndLandsOnceGranted() = runTest(dispatcher) {
+        val refused = CardWireHarness.Reply.Problem(403, """{"title":"Does not have permission","status":403,"errorCode":"missingPermissionKey"}""")
+        val bus = EventBus()
+        val wire = CardWireHarness(eventBus = bus) { put -> if (put == 1) refused else CardWireHarness.Reply.Ok }
+        val grant = ContactsGrant(reachable = false, eventBus = bus, token = "test-token")
+        val permission = grant.viewModel()
+        val vm = ProfileCardViewModel(FakeSource(profile, cardRepository = wire.cardRepository()), permission = permission) { FakeHost() }.also { it.startHost() }
+        val events = Channel<ProfileCardEvent>(Channel.UNLIMITED)
+        backgroundScope.launch { vm.events.collect { events.send(it) } }
+        vm.onContentEditorShown()
+        permission.checkFailed.awaitReal { it }
+        vm.onDesignSelected(CardDesign.COLLAGE)
+
+        grant.reachable = true
+        vm.onSaveDesign()
+
+        assertEquals(ProfileCardEvent.DesignSaved, events.receive())
+        assertIs<ExtendPermissionUiState.ShowDialog>(permission.uiState.awaitReal { it is ExtendPermissionUiState.ShowDialog })
+
+        grant.granted = true
+        permission.recheckPermissions()
+        withContext(Dispatchers.Default) { withTimeout(5.seconds) { while (wire.puts < 2) kotlinx.coroutines.delay(20) } }
+        assertEquals(JsonPrimitive("collage"), wire.storedBodies.single()["data"]!!.jsonObject["design"])
+    }
+
+    @Test
+    fun aFieldsWriteRefusedBeforeTheCheckAnsweredKeepsTheEditAndLandsOnceGranted() = runTest(dispatcher) {
         val store = FakeCardStore().apply { failWith = missingPermissionKey }
-        val permission = ContactsGrant().viewModel()
+        val grant = ContactsGrant()
+        val permission = grant.viewModel()
         val vm = ProfileCardViewModel(FakeSource(profile, cardRepository = CardRepository(store)), permission = permission) { FakeHost() }.also { it.startHost() }
 
+        val failed = async { vm.events.first() }
         vm.onSectionShown(CARD_SECTION_POSTS, false)
 
-        assertIs<ExtendPermissionUiState.ShowDialog>(permission.uiState.awaitReal { it is ExtendPermissionUiState.ShowDialog })
+        assertEquals(ProfileCardEvent.DesignSaveFailed, failed.await())
+        assertEquals(listOf(CARD_SECTION_POSTS), vm.uiState.value.selectedCard!!.overrides.fields?.hiddenSections)
+
+        store.failWith = null
+        grant.granted = true
+        permission.recheckPermissions()
+        permission.permissionsGranted.awaitReal { it }
+        withContext(Dispatchers.Default) { withTimeout(5.seconds) { while (store.writes.isEmpty()) kotlinx.coroutines.delay(20) } }
+        assertEquals(listOf(CARD_SECTION_POSTS), vm.uiState.value.selectedCard!!.overrides.fields?.hiddenSections)
     }
 
     @Test

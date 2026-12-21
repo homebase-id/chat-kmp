@@ -89,7 +89,7 @@ val apiModule = module {
     }
 
     // this creates the HttpClient
-    single { HttpClientProvider.create() }
+    single { HttpClientProvider.create(get()) }
 
     // Constructed via the lambda DSL (not singleOf) so Kotlin's default values for
     // the compressor/probe params are honored — Koin's constructor DSL would instead
