@@ -824,7 +824,7 @@ class ProfileCardViewModel(
     // The card's arrival. Only an editor opened from the card returns to it, and the share sheet follows one whose save the server confirmed.
     fun takeSheetOpenOnReturn(): Boolean {
         val returning = sheetOpenOnReturn
-        if (returning && savedInEditor) onShareCardClicked()
+        if (savedInEditor) onShareCardClicked()
         sheetOpenOnReturn = false
         savedInEditor = false
         return returning

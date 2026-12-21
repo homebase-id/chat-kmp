@@ -958,9 +958,7 @@ fun AppNavHost(
                     // The share flow seeded MomentCreateFlowState before launching
                     // us; MomentComposeViewModel reads that draft on init. Gate on
                     // Moments being activated (the share picker only offers "New
-                    // Moment" when it is) and mirror the OpenMoment back-stack
-                    // handling: push Moments first so back-press from the composer
-                    // lands on the feed, then open the composer.
+                    // Moment" when it is).
                     if (activated) {
                         navController.awaitChatList()
                         navController.openComposer(Route.Moments, Route.MomentCompose, event.overCurrent)

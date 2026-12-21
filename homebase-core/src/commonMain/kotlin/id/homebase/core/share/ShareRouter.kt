@@ -62,7 +62,7 @@ class ShareRouter(
         openMoment(descriptor, overCurrent = false)
     }
 
-    /** Opens the app a share staged in the app is for, its composer over the screen it came from; false, with the share cleaned up, when that app can't take it. */
+    /** Opens the app a share staged in the app is for; false, with the share cleaned up, when that app can't take it. */
     fun openStaged(descriptor: SharedContentDescriptor): Boolean {
         when (descriptor.destination) {
             ShareDestination.Moments -> openMoment(descriptor, overCurrent = true)

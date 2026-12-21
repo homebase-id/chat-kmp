@@ -41,8 +41,7 @@ sealed class NotificationNavigationEvent {
      * Open the moments composer (`Route.MomentCompose`). Emitted when the user
      * shares media into "New Moment" from the OS share sheet: the share flow
      * has already seeded [MomentCreateFlowState] with the chosen attachments, so
-     * this event only steers the back stack into the composer. [overCurrent] opens it over the screen on top, for a
-     * share started in the app, so Back and posting return there; otherwise it opens over Moments.
+     * this event only steers the back stack into the composer.
      */
     data class OpenMomentCompose(val overCurrent: Boolean = false) : NotificationNavigationEvent()
 
@@ -54,7 +53,7 @@ sealed class NotificationNavigationEvent {
      */
     data object OpenWebDropCompose : NotificationNavigationEvent()
 
-    /** Open the post composer that a share into Feed has already seeded, over Feed or, with [overCurrent], over the screen on top. */
+    /** Open the post composer that a share into Feed has already seeded. */
     data class OpenPostCompose(val overCurrent: Boolean = false) : NotificationNavigationEvent()
 
     /** Open Filesync, whose screen asks which folder the seeded `FilesyncShareFlowState` files go to. */
