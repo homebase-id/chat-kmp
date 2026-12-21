@@ -46,6 +46,7 @@ import id.homebase.api.client.location.LocationPreviewProvider
 import id.homebase.api.client.notifications.PushNotificationApi
 import id.homebase.api.client.notifications.ScheduledPushNotificationProvider
 import id.homebase.api.client.peer.PeerDriveQueryProvider
+import id.homebase.api.client.drives.files.RecipientSeals
 import id.homebase.api.client.peer.PeerDriveUploadProvider
 import id.homebase.api.client.peer.PeerFileByGlobalTransitProvider
 import id.homebase.api.client.peer.PeerNotificationProvider
@@ -115,7 +116,8 @@ val apiModule = module {
     // Composite outbox uploader: drive transit + the scheduled-push shim (offline-durable
     // schedule/cancel of reminder pushes, reconciled against the server via tagId; see
     // ScheduledPushOutboxUploader).
-    single { DriveOutboxUploader(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { RecipientSeals(get<PeerDriveQueryProvider>()) }
+    single { DriveOutboxUploader(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { ScheduledPushOutboxUploader(get()) }
     single<OutboxUploader> { CompositeOutboxUploader(get(), get()) }
     // Explicit `single` (not `singleOf`) because the ctor's background-assertion factory is

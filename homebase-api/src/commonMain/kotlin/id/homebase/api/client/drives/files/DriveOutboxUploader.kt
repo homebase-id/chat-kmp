@@ -66,6 +66,7 @@ class DriveOutboxUploader(
     peerUploadProvider: PeerDriveUploadProvider,
     fileHttpProvider: DriveFileHttpProvider,
     private val apps: AppClients = AppClients(),
+    private val seals: RecipientSeals? = null,
 ) : OutboxUploader {
 
     private class Sender(
@@ -188,7 +189,7 @@ class DriveOutboxUploader(
     }
 
     private suspend fun uploadNewFile(outboxRecord: Outbox, eventBus: EventBus) {
-        val request = OutboxSerializer.decode<UploadFileRequest>(outboxRecord)
+        val request = OutboxSerializer.decode<UploadFileRequest>(outboxRecord).sealedForRecipients()
         // Pre-flight: catch oversize thumbs / payload-key typos / etc.
         // before the network call so the row drops on attempt 1 via the
         // existing isPermanentFailure path instead of after a wasted
@@ -398,7 +399,7 @@ class DriveOutboxUploader(
         // Standard path: original.metadata is already encrypted (encryptContent
         // was called before the request was serialized into the outbox). Just
         // stamp the versionTag.
-        val updateRequest = rekeyed ?: UpdateFileByUniqueIdRequest(
+        val updateRequest = (rekeyed ?: UpdateFileByUniqueIdRequest(
             driveId = original.driveId,
             uniqueId = uniqueId,
             keyHeader = original.keyHeader,
@@ -407,7 +408,7 @@ class DriveOutboxUploader(
             payloads = original.payloads,
             thumbnails = original.thumbnails,
             sealDescriptorContent = original.sealDescriptorContent,
-        )
+        )).sealedForRecipients()
 
         Logger.d("$TAG retryAsUpdate: sending update for uniqueId=$uniqueId versionTag=$versionTag")
         // Whole-percent throttle — see uploadNewFile above.
@@ -436,7 +437,7 @@ class DriveOutboxUploader(
     // endregion
 
     private suspend fun updateFile(outboxRecord: Outbox, eventBus: EventBus) {
-        val request = OutboxSerializer.decode<UpdateFileByUniqueIdRequest>(outboxRecord)
+        val request = OutboxSerializer.decode<UpdateFileByUniqueIdRequest>(outboxRecord).sealedForRecipients()
         // Pre-flight: same gate as uploadNewFile — see UploadValidation.kt.
         request.validateForUpload()
         // Whole-percent throttle — see uploadNewFile above.
@@ -460,6 +461,11 @@ class DriveOutboxUploader(
             )
         }
     }
+
+    // Sealed at each attempt, under the key header it sends: an update's IV is new.
+    private suspend fun UploadFileRequest.sealedForRecipients() = sealedForRecipients(seals)
+
+    private suspend fun UpdateFileByUniqueIdRequest.sealedForRecipients() = sealedForRecipients(seals)
 
     // Over-peer rows go on the app they name: their drive is the other identity's.
     private suspend fun updateFileOverPeer(outboxRecord: Outbox) {
@@ -913,3 +919,17 @@ internal suspend fun serverFileIsOurLandedHeaderOnlyCreate(
 /** A payload-carrying retry whose AES key differs from the file it would update on a zero-knowledge drive. */
 class ZkKeyMismatchException(uniqueId: Uuid) :
     IllegalStateException("The AES key must match the existing file's: uniqueId=$uniqueId is on a zero-knowledge drive")
+
+internal suspend fun UploadFileRequest.sealedForRecipients(seals: RecipientSeals?): UploadFileRequest {
+    val options = transitOptions ?: return this
+    if (!metadata.isEncrypted || sealedTo != null) return this
+    val sealed = seals?.seal(options.remoteTargetDrive?.alias ?: driveId, options.recipients.orEmpty(), keyHeader) ?: return this
+    return copy(transitOptions = options.copy(recipients = sealed.keys.toList(), recipientKeyHeaders = sealed))
+}
+
+internal suspend fun UpdateFileByUniqueIdRequest.sealedForRecipients(seals: RecipientSeals?): UpdateFileByUniqueIdRequest {
+    val key = keyHeader ?: return this
+    if (!metadata.isEncrypted) return this
+    val sealed = seals?.seal(driveId, instructions.recipients, key) ?: return this
+    return copy(instructions = instructions.copy(recipients = sealed.keys.toList(), recipientKeyHeaders = sealed))
+}
