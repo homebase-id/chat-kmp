@@ -45,7 +45,7 @@ internal fun cardPhotoAccess(audience: CardAudience): CardPhotoAccess =
     CardPhotoAccess(audience.newItemAudience().toAcl(), encrypted = audience is CardAudience.Circle)
 
 internal fun linkThumbAccess(acl: AccessControlList): CardPhotoAccess =
-    CardPhotoAccess(acl, encrypted = acl.requiredSecurityGroup != ProfileVisibility.ANONYMOUS.wireValue)
+    CardPhotoAccess(acl, encrypted = ProfileVisibility.fromWire(acl.requiredSecurityGroup) != ProfileVisibility.ANONYMOUS)
 
 internal fun linkThumbAccessChanged(from: AccessControlList, to: AccessControlList): Boolean {
     fun AccessControlList.key() = requiredSecurityGroup?.lowercase() to circleIdList.orEmpty().map { it.lowercase().replace("-", "") }.toSet()

@@ -202,7 +202,7 @@ data class ContentWrite(
 
 // Null on a write keeps the stored thumbnail.
 sealed interface LinkThumbEdit {
-    class Picked(val bytes: ByteArray) : LinkThumbEdit
+    class Picked(val read: suspend () -> ByteArray) : LinkThumbEdit
     data object FromPage : LinkThumbEdit
     data object Removed : LinkThumbEdit
 }
@@ -1124,8 +1124,13 @@ class ProfileCardViewModel(
             val before = existing?.data?.let(CardLinkLook::thumbOf)
             val after = if (type == ProfileAttributeTypes.LINK) linkThumbFor(write, target.toAcl()) ?: return@launch else null
             val toSave = if (after == null) data else CardLinkLook.withThumb(data, after.thumb)
-            val saved = attempt("saving profile content $type") { source.saveProfileAttribute(type, toSave, target, existing) }
             val replaced = after != null && after.thumb != before
+            val saved = try {
+                attempt("saving profile content $type") { source.saveProfileAttribute(type, toSave, target, existing) }
+            } catch (e: CancellationException) {
+                if (replaced) after.thumb?.let(::discardLinkThumb)
+                throw e
+            }
             if (saved == null) {
                 if (replaced) after.thumb?.let(::discardLinkThumb)
                 contentSaveFailed()
@@ -1228,7 +1233,7 @@ class ProfileCardViewModel(
         val photos = photos ?: return ThumbChoice(current)
         return try {
             val bytes = when (val edit = write.thumb) {
-                is LinkThumbEdit.Picked -> edit.bytes
+                is LinkThumbEdit.Picked -> edit.read()
                 LinkThumbEdit.FromPage -> write.data.strictString(ProfileAttributeTypes.KEY_LINK_TARGET)?.let { source.pageImage(it) }
                     ?: run { contentSaveFailed(ProfileCardEvent.LinkPageImageMissing); return null }
                 LinkThumbEdit.Removed -> return ThumbChoice(null)
@@ -1269,7 +1274,12 @@ class ProfileCardViewModel(
             }
             val replaced = after != null && after.thumb != before
             val written = if (replaced) current.copy(data = CardLinkLook.withThumb(current.data, after.thumb)) else current
-            val restored = attempt("restoring the access of ${previous.type}") { source.restoreProfileAttribute(written, restoring) }
+            val restored = try {
+                attempt("restoring the access of ${previous.type}") { source.restoreProfileAttribute(written, restoring) }
+            } catch (e: CancellationException) {
+                if (replaced) after.thumb?.let(::discardLinkThumb)
+                throw e
+            }
             if (restored == null) failed += previous
             if (replaced) (if (restored == null) after.thumb else before)?.let(::discardLinkThumb)
             restored ?: current

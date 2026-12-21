@@ -1029,7 +1029,7 @@ class CardContentTest {
         rig.open(CardAudience.Public)
         val item = rig.vm.uiState.value.contentItems.single { it.id == id }
 
-        rig.write { rig.vm.onContentEdited(id, item.data, item.audience, LinkThumbEdit.Picked(byteArrayOf(1))) }
+        rig.write { rig.vm.onContentEdited(id, item.data, item.audience, LinkThumbEdit.Picked { byteArrayOf(1) }) }
 
         val put = wire.putBodies.last().jsonObject
         assertEquals("thumb-1", put.str("data", ProfileAttributeTypes.KEY_LINK_THUMB, "fileId"))

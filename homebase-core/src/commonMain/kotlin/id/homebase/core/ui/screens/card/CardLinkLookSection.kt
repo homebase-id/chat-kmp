@@ -25,7 +25,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
@@ -54,7 +53,6 @@ import id.homebase.resources.profile_card_link_look_thumb_desc
 import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
 import io.github.vinceglb.filekit.readBytes
-import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
 
@@ -136,9 +134,8 @@ private fun IconGrid(selected: String?, onIcon: (String) -> Unit) {
 
 @Composable
 private fun ThumbControls(hasThumb: Boolean, thumb: LinkThumbEdit?, canUsePage: Boolean, onThumb: (LinkThumbEdit) -> Unit) {
-    val scope = rememberCoroutineScope()
     val picker = rememberFilePickerLauncher(type = FileKitType.Image) { file ->
-        if (file != null) scope.launch { onThumb(LinkThumbEdit.Picked(file.readBytes())) }
+        if (file != null) onThumb(LinkThumbEdit.Picked { file.readBytes() })
     }
     val status = when (thumb) {
         is LinkThumbEdit.Picked -> MR.string.profile_card_link_image_picked

@@ -4,6 +4,7 @@ package id.homebase.core.ui.screens.card
 
 import id.homebase.api.client.profile.ProfileAttribute
 import id.homebase.api.client.profile.ProfileAttributeTypes
+import id.homebase.api.util.compareStringUuId
 import id.homebase.core.ui.screens.contactbook.components.formatPhoneForDisplay
 import id.homebase.core.ui.screens.contactbook.components.normalizedPhone
 import id.homebase.core.ui.screens.profile.LoadedProfileAttributes
@@ -92,7 +93,7 @@ internal fun CardFields?.startingBlank(items: List<CardContentItem>): CardFields
 }
 
 internal fun CardFields?.withFeatured(id: String, featured: Boolean): CardFields? {
-    val next = if (featured) id else this?.featured?.takeUnless { it == id }
+    val next = if (featured) id else this?.featured?.takeUnless { compareStringUuId(it, id) }
     return (this ?: CardFields()).copy(featured = next).orNull()
 }
 

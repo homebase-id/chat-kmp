@@ -115,6 +115,7 @@ class CardLinkLookTest {
         assertEquals(a, first.withFeatured(b, false)?.featured)
         assertNull(first.withFeatured(a, false))
         assertEquals(CardFields(hidden = listOf(b)), CardFields(hidden = listOf(b), featured = a).withFeatured(a, false))
+        assertNull(CardFields(featured = a.uppercase().replace("-", "")).withFeatured(a, false))
     }
 
     @Test
