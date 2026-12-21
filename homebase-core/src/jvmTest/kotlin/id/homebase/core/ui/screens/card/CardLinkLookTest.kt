@@ -195,4 +195,18 @@ class CardLinkLookTest {
         assertNull(dataUriBytes("https://shire.example/og.png"))
         assertNull(dataUriBytes("data:image/png;base64,"))
     }
+
+    @Test
+    fun aRemovedImageSurvivesAnyLookChange() {
+        for (style in CardLinkLook.STYLES) assertEquals(LinkThumbEdit.Removed, CardLinkLook.thumbEditSaved(LinkThumbEdit.Removed, style))
+    }
+
+    @Test
+    fun aPendingImageIsSavedOnlyWhileTheLookIsImage() {
+        val picked = LinkThumbEdit.Picked { byteArrayOf(1) }
+        for (edit in listOf(picked, LinkThumbEdit.FromPage)) for (style in CardLinkLook.STYLES) {
+            assertEquals(if (style == CardLinkLook.THUMB) edit else null, CardLinkLook.thumbEditSaved(edit, style))
+        }
+        assertNull(CardLinkLook.thumbEditSaved(null, CardLinkLook.THUMB))
+    }
 }
