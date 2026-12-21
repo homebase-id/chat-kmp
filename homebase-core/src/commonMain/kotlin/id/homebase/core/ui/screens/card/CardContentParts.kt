@@ -425,7 +425,7 @@ internal fun ContentSheet(
                     onStyle = { data[ProfileAttributeTypes.KEY_LINK_STYLE] = if (it == CardLinkLook.AUTO) "" else it },
                     onIcon = { data[ProfileAttributeTypes.KEY_LINK_ICON] = it },
                     // Dropping a pick on a link with no stored image leaves nothing to remove.
-                    onThumb = { thumb = it.takeUnless { edit -> edit == LinkThumbEdit.Removed && editing?.hasThumb != true } },
+                    onThumb = { thumb = CardLinkLook.thumbEditAfter(thumb, it, editing?.hasThumb == true) },
                 )
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

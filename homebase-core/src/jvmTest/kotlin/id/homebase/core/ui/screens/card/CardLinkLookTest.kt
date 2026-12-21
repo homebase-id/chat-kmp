@@ -209,4 +209,16 @@ class CardLinkLookTest {
         }
         assertNull(CardLinkLook.thumbEditSaved(null, CardLinkLook.THUMB))
     }
+
+    @Test
+    fun removeAfterANewPickOnlyDropsThePickAndASecondRemoveRemovesTheStoredImage() {
+        val picked = LinkThumbEdit.Picked { byteArrayOf(1) }
+        for (pending in listOf(picked, LinkThumbEdit.FromPage)) {
+            assertNull(CardLinkLook.thumbEditAfter(pending, LinkThumbEdit.Removed, hasStored = true))
+            assertNull(CardLinkLook.thumbEditAfter(pending, LinkThumbEdit.Removed, hasStored = false))
+        }
+        assertEquals(LinkThumbEdit.Removed, CardLinkLook.thumbEditAfter(null, LinkThumbEdit.Removed, hasStored = true))
+        assertNull(CardLinkLook.thumbEditAfter(null, LinkThumbEdit.Removed, hasStored = false))
+        assertEquals(picked, CardLinkLook.thumbEditAfter(null, picked, hasStored = true))
+    }
 }
