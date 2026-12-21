@@ -29,7 +29,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Gives the OS each call through core-telecom while the app keeps its own UI; main thread only. */
@@ -104,6 +103,7 @@ internal class TelecomCalls(
             context.getSystemService(AudioManager::class.java).clearCommunicationDevice()
         }
         wanted[callId]?.let { (route, wantsVideo) -> call.want(route, wantsVideo) }
+        call.startFollowing()
         if (state.phase == CallPhase.Connected) call.connected()
     }
 
@@ -122,16 +122,15 @@ internal class TelecomCalls(
     private fun stillRinging(callId: String) = callService.state.value.isRingingFor(callId)
 
     // Background activity launches are blocked on Android 10+, so answer in place whenever the mic is already allowed.
-    // core-telecom makes the call active when this returns, so it returns once the app has left the ring.
-    private suspend fun answer(callId: String) {
+    // core-telecom makes the call active when this returns; a throw drops Telecom's call and the app's ring goes on.
+    private fun answer(callId: String) {
         Logger.i(tag = TAG) { "telecom onAnswer call=$callId" }
-        if (!stillRinging(callId)) return
+        if (!stillRinging(callId)) throw CallException(CallException.ERROR_CALL_IS_NOT_BEING_TRACKED)
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             context.startActivity(IncomingCallNotifier.openIntent(context, callId, accept = true))
-        } else {
-            callService.acceptRinging(context)
+            throw CallException(CallException.ERROR_CALL_NOT_PERMITTED_AT_PRESENT_TIME)
         }
-        callService.state.first { it.callId != callId || it.phase != CallPhase.Incoming }
+        callService.acceptRinging(context)
     }
 
     // No route is sent with it: Telecom routes the call when it goes active, and a request sent alongside can land before that.
@@ -168,13 +167,18 @@ internal class TelecomCalls(
         }
 
         // A child of the call's scope: the call's addCall returns only once it is cancelled.
-        private val following: Job = control.launch {
-            combine(control.currentCallEndpoint, control.availableEndpoints, ::Pair).collect { (current, available) ->
-                audio.onEndpoints(current, available)
+        private var following: Job? = null
+
+        // After the wanted route is applied: Telecom's endpoints are already queued, and a first report with no request would be shown.
+        fun startFollowing() {
+            following = control.launch {
+                combine(control.currentCallEndpoint, control.availableEndpoints, ::Pair).collect { (current, available) ->
+                    audio.onEndpoints(current, available)
+                }
             }
         }
 
-        fun stopFollowing() = following.cancel()
+        fun stopFollowing() = following?.cancel()
 
         // Telecom's default route for a call it holds is the speaker only when the call's type says video.
         fun want(route: AudioRoute, video: Boolean) {
