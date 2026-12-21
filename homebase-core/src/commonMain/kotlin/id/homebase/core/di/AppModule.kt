@@ -29,6 +29,7 @@ import id.homebase.api.coroutines.ioDispatcher
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.upload.DriveUploadProvider
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.CancellationException
@@ -167,6 +168,7 @@ import id.homebase.core.audio.ProximityAudioRouter
 import id.homebase.core.audio.VoiceNotePlayback
 import id.homebase.core.audio.getProximityAudioRouter
 import id.homebase.core.auth.AuthConnectionCoordinator
+import id.homebase.core.auth.ServerOnlineQualifier
 import id.homebase.core.auth.toConnectionStatus
 import id.homebase.core.avatars.OwnerAvatarStatus
 import id.homebase.core.util.PlatformInfo
@@ -1060,6 +1062,7 @@ val appModule = module {
             locationProfileLabel = { get<LocationTrackingCoordinator>().currentProfileLabel() },
         )
     }
+    single<StateFlow<Boolean>>(ServerOnlineQualifier) { get<AuthConnectionCoordinator>().isOnline }
     single {
         BackgroundSyncOrchestrator(
             credentialsManager = get(),

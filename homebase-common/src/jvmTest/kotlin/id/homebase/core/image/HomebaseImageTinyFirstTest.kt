@@ -27,7 +27,10 @@ import coil3.request.ImageRequest
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.api.serialization.Base64Bytes
+import id.homebase.core.auth.ServerOnlineQualifier
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.EncodedImageFormat
@@ -100,8 +103,14 @@ class HomebaseImageTinyFirstTest {
         data: HomebaseImageData,
         deferLoad: Boolean = false,
         standIn: String? = null,
+        serverOnline: StateFlow<Boolean> = MutableStateFlow(true),
     ) {
-        val koin = koinApplication { modules(module { single<ImageLoader> { loader } }) }
+        val koin = koinApplication {
+            modules(module {
+                single<ImageLoader> { loader }
+                single<StateFlow<Boolean>>(ServerOnlineQualifier) { serverOnline }
+            })
+        }
         setContent {
             KoinIsolatedContext(koin) {
                 MaterialTheme {
@@ -143,6 +152,29 @@ class HomebaseImageTinyFirstTest {
         show(loader { error("offline") }, photo(tiny()))
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("error")).fetchSemanticsNodes().isNotEmpty() }
         awaitCentre(tinyColor)
+    }
+
+    @Test
+    fun aThumbnailThatFailedOfflineLoadsOnceTheServerIsBack() = runSkikoComposeUiTest {
+        val online = MutableStateFlow(false)
+        show(loader { if (online.value) solid(thumbColor) else error("offline") }, photo(tiny()), serverOnline = online)
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("error")).fetchSemanticsNodes().isNotEmpty() }
+        online.value = true
+        awaitCentre(thumbColor)
+        onNodeWithTag("error").assertDoesNotExist()
+    }
+
+    @Test
+    fun aThumbnailThatFailedWhileStillMarkedOnlineLoadsAfterTheNextReconnect() = runSkikoComposeUiTest {
+        val online = MutableStateFlow(true)
+        var reachable = false
+        show(loader { if (reachable) solid(thumbColor) else error("offline") }, photo(tiny()), serverOnline = online)
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("error")).fetchSemanticsNodes().isNotEmpty() }
+        online.value = false
+        waitForIdle()
+        reachable = true
+        online.value = true
+        awaitCentre(thumbColor)
     }
 
     @Test

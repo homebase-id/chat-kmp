@@ -13,6 +13,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,12 +40,15 @@ import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import id.homebase.api.serialization.Base64Bytes
+import id.homebase.core.auth.ServerOnlineQualifier
 import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.core.ui.assets.Warning
 import id.homebase.core.media.subsample.FlightEnd
 import id.homebase.resources.MR
 import id.homebase.resources.error
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.decodeToImageBitmap
@@ -137,6 +142,16 @@ fun HomebaseImage(
         derivedStateOf { loadState.value is AsyncImagePainter.State.Error && !drawsImage.value }
     }
 
+    // Coil keeps an error until the request changes, so a load that failed offline is redone when the server is back.
+    var reloads by remember(imageData) { mutableIntStateOf(0) }
+    val serverOnline = remember { koin.getOrNull<StateFlow<Boolean>>(ServerOnlineQualifier) }
+    if (serverOnline != null && failed.value) {
+        LaunchedEffect(reloads) {
+            serverOnline.dropWhile { it }.first { it }
+            reloads++
+        }
+    }
+
     // A stand-in that can't be read (a swept temp file, a lapsed picker grant) gives way to the preview and error icon.
     var standInFailed by remember(standIn) { mutableStateOf(false) }
     val showsStandIn = standIn != null && !standInFailed
@@ -196,31 +211,33 @@ fun HomebaseImage(
                 // The image on top carries the description.
                 LocalFileImage(standIn, null, Modifier.fillMaxSize(), contentScale, alignment, colorFilter, onError = { standInFailed = true })
             }
-            AsyncImage(
-                model = model,
-                contentDescription = contentDescription,
-                imageLoader = imageLoader,
-                modifier = Modifier.fillMaxSize(),
-                // A reload or failed step-up keeps the sharp image already shown instead of dropping back to the tiny.
-                transform = { state ->
-                    when (state) {
-                        is AsyncImagePainter.State.Loading -> if (state.painter == null) state.copy(painter = lastSharpPainter.value ?: preview) else state
-                        is AsyncImagePainter.State.Error -> state.copy(painter = lastSharpPainter.value ?: preview)
-                        else -> state
-                    }
-                },
-                onState = { state ->
-                    loadState.value = state
-                    // Includes a thumbnail Coil drew from memory while loading, so a failure keeps it.
-                    if (state.painter.let { it != null && it !== preview }) lastSharpPainter.value = state.painter
-                    if (state is AsyncImagePainter.State.Error && !steppedUp) {
-                        Logger.w(tag = "HomebaseImage") { "Image failed to load: ${state.result.throwable.message}" }
-                    }
-                },
-                alignment = alignment,
-                contentScale = contentScale,
-                colorFilter = colorFilter,
-            )
+            key(reloads) {
+                AsyncImage(
+                    model = model,
+                    contentDescription = contentDescription,
+                    imageLoader = imageLoader,
+                    modifier = Modifier.fillMaxSize(),
+                    // A reload or failed step-up keeps the sharp image already shown instead of dropping back to the tiny.
+                    transform = { state ->
+                        when (state) {
+                            is AsyncImagePainter.State.Loading -> if (state.painter == null) state.copy(painter = lastSharpPainter.value ?: preview) else state
+                            is AsyncImagePainter.State.Error -> state.copy(painter = lastSharpPainter.value ?: preview)
+                            else -> state
+                        }
+                    },
+                    onState = { state ->
+                        loadState.value = state
+                        // Includes a thumbnail Coil drew from memory while loading, so a failure keeps it.
+                        if (state.painter.let { it != null && it !== preview }) lastSharpPainter.value = state.painter
+                        if (state is AsyncImagePainter.State.Error && !steppedUp) {
+                            Logger.w(tag = "HomebaseImage") { "Image failed to load: ${state.result.throwable.message}" }
+                        }
+                    },
+                    alignment = alignment,
+                    contentScale = contentScale,
+                    colorFilter = colorFilter,
+                )
+            }
         }
         if (!showsStandIn && failed.value) {
             Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
