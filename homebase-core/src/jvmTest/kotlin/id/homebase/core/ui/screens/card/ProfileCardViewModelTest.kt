@@ -2378,6 +2378,37 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aReloadReadBeforeTheFieldsWriteLandsKeepsTheStarredLink() = runTest(dispatcher) {
+        val links = listOf("test", "github").map { text ->
+            ProfileAttribute(
+                id = Uuid.random(),
+                type = ProfileAttributeTypes.LINK,
+                versionTag = Uuid.random(),
+                visibility = ProfileVisibility.ANONYMOUS,
+                data = JsonObject(mapOf(
+                    ProfileAttributeTypes.KEY_LINK_TEXT to JsonPrimitive(text),
+                    ProfileAttributeTypes.KEY_LINK_TARGET to JsonPrimitive("https://$text.example"),
+                )),
+            )
+        }
+        val store = FakeCardStore(keepWrites = true, attributes = listOf(publicCardAttribute))
+        val (vm, source, host) = circleVm(store) { attributes = profile + links }
+        advanceUntilIdle()
+        val write = CompletableDeferred<Unit>().also { store.gate = it }
+        val reply = CompletableDeferred<Unit>()
+        source.liveCards = { store.attributes.also { reply.await() } }
+
+        vm.onLinkFeatured(links[1].id, true)
+        vm.onScreenShown()
+        write.complete(Unit)
+        reply.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(links[1].id.toString(), vm.uiState.value.savedOverrides.fields?.featured)
+        assertEquals(listOf("github"), host.rendered.last().data.links.filter { it.featured == true }.map { it.text })
+    }
+
+    @Test
     fun aFailedCircleCardSaveKeepsThePreview() = runTest(dispatcher) {
         val store = FakeCardStore(keepWrites = true, attributes = listOf(publicCardAttribute, circleCardAttribute(FRIENDS_CIRCLE_ID, "Friends", CardDesign.BOARD, 0)))
         val (vm, _, _) = circleVm(store)
