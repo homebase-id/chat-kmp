@@ -785,6 +785,21 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aLocalWriteFailingAfterTheCardLandedStillSaves() = runTest(dispatcher) {
+        val store = FakeCardStore()
+        val source = FakeSource(profile, cardRepository = CardRepository(store)).apply { onSaveDesign = { error("disk full") } }
+        val vm = viewModel(FakeHost(), source)
+        vm.onDesignSelected(CardDesign.COLLAGE)
+
+        val event = async { vm.events.first() }
+        vm.onSaveDesign()
+
+        assertEquals(ProfileCardEvent.DesignSaved, event.await())
+        assertEquals(CardDesign.COLLAGE, vm.uiState.value.savedDesign)
+        assertEquals(1, store.writes.size)
+    }
+
+    @Test
     fun aPublicSaveWaitsForTheCardWrite() = runTest(dispatcher) {
         val store = FakeCardStore().apply { gate = CompletableDeferred() }
         val source = FakeSource(profile, cardRepository = CardRepository(store))

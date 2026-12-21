@@ -1239,10 +1239,16 @@ class ProfileCardViewModel(
         val edit = editGeneration
         _uiState.update { it.copy(isSavingDesign = true) }
         viewModelScope.launch {
-            // A null card is a server without the card type, where the local design is the only copy.
             val saved = attempt("saving the public card $design") {
-                source.savePublicCard(design, overrides, storedCards())?.let(::keepWritten)
-                source.saveDesign(design)
+                val card = source.savePublicCard(design, overrides, storedCards())
+                // Null is a server without the card type, where the local design is the only copy.
+                if (card == null) {
+                    source.saveDesign(design)
+                } else {
+                    keepWritten(card)
+                    attempt("keeping the card design $design locally") { source.saveDesign(design) }
+                    Unit
+                }
             } != null
             if (!saved) {
                 // The edit was left while this ran, which kept its uploads for the save.
@@ -1264,8 +1270,8 @@ class ProfileCardViewModel(
                 )
             }
             state.savedOverrides.ownPhoto?.takeIf { it != state.overrides.ownPhoto }?.let { discardUnlessShared(it, CardAudience.Public) }
-            // A read sent before the write landed can answer with the old card.
-            if (loadJob?.isActive == true) load(force = true)
+            // A read sent before the write landed can answer with the old card; others join that read, so it isn't cancelled.
+            loadJob?.takeIf { it.isActive }?.let { stale -> viewModelScope.launch { stale.join(); load() } }
             clearSteps()
             render()
             _events.tryEmit(ProfileCardEvent.DesignSaved)

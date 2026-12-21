@@ -340,6 +340,7 @@ internal fun ProfileCardPager(
     val errCard = stringResource(MR.string.profile_card_error)
     val errShare = stringResource(MR.string.profile_card_share_failed)
     val errCircleUnsupported = stringResource(MR.string.profile_card_circle_unsupported)
+    val errSave = stringResource(MR.string.profile_card_design_save_failed)
     val errCircleDelete = stringResource(MR.string.circle_delete_failed)
     var confirmDeleteCircle by remember { mutableStateOf(false) }
     viewModel.permission?.let { ExtendPermissionDialog(viewModel = it) }
@@ -369,7 +370,9 @@ internal fun ProfileCardPager(
                 ProfileCardEvent.ShareFailed -> launch { snackbarHostState.showSnackbar(errShare) }
                 ProfileCardEvent.CircleCardsUnsupported -> launch { snackbarHostState.showSnackbar(errCircleUnsupported) }
                 ProfileCardEvent.CircleDeleteFailed -> launch { snackbarHostState.showSnackbar(errCircleDelete) }
-                ProfileCardEvent.DesignSaved, ProfileCardEvent.DesignSaveFailed, ProfileCardEvent.ContentSaveFailed, ProfileCardEvent.NeedsPermission, ProfileCardEvent.ImportUndoExpired, is ProfileCardEvent.AudienceChanged, ProfileCardEvent.ContentRemovedFromCard,
+                // A save the editor was left during ends here.
+                ProfileCardEvent.DesignSaveFailed -> launch { snackbarHostState.showSnackbar(errSave) }
+                ProfileCardEvent.DesignSaved, ProfileCardEvent.ContentSaveFailed, ProfileCardEvent.NeedsPermission, ProfileCardEvent.ImportUndoExpired, is ProfileCardEvent.AudienceChanged, ProfileCardEvent.ContentRemovedFromCard,
                 is ProfileCardEvent.NavigateToCropper, is ProfileCardEvent.OwnPhotoFailed -> Unit
             }
         }
