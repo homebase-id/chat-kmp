@@ -137,7 +137,23 @@ class FilesyncPeerSendsTest {
     }
 
     @Test
-    fun aSealToAnOutOfDateKeyIsRefusedAndTheKeyFetchedAgainNextTime() = runTest {
+    fun aSealToAnOutOfDateKeyIsSentAgainWithTheKeyFetchedAgain() = runTest {
+        val outcomes = collected()
+        var sentAgain = 0
+        var settled = 0
+        val send = added()
+        sends.track(send, onSealedToOldKey = { sentAgain++ }, onSettled = { settled++ })
+
+        sends.heard(result(send, TransferStatus.RecipientIdentityReturnedSealedToUnknownKey))
+
+        assertEquals(listOf(frodo), forgotten)
+        assertEquals(1, sentAgain)
+        assertEquals(0, settled, "the second send uses the same copy")
+        assertTrue(outcomes.isEmpty())
+    }
+
+    @Test
+    fun aSealToAnOutOfDateKeyNotSentAgainIsRefused() = runTest {
         val outcomes = collected()
         val send = added()
         sends.track(send)

@@ -76,6 +76,8 @@ class FilesyncUploadQueue(
 
     // Kept out of the uploads shown: a target holds file keys.
     private val peerTargets = MutableStateFlow<Map<Uuid, FilesyncPeerTarget>>(emptyMap())
+    // Sent again once already for an owner's new drive key: a second refusal is a failure.
+    private val sealedAgain = MutableStateFlow<Set<Uuid>>(emptySet())
 
     // A batch lists each target folder once; names given out are added so later files in the batch avoid them.
     private val namingLock = Mutex()
@@ -155,6 +157,7 @@ class FilesyncUploadQueue(
         _uploads.value.forEach { if (it.file.ownedCopy) repository.discard(it.file.path) }
         _uploads.value = emptyList()
         peerTargets.value = emptyMap()
+        sealedAgain.value = emptySet()
         batchTakenKeys.clear()
         namingLock.withLock { peerNamesSent.clear() }
         pending = Channel(Channel.UNLIMITED)
@@ -209,18 +212,30 @@ class FilesyncUploadQueue(
         val sent = memberWrites.send(target, upload.file.path, name, upload.file.modifiedMs) { fraction ->
             updateUpload(upload.id) { it.copy(progress = fraction) }
         }
+        val again = upload.copy(name = name, progress = null)
         // A file its owner's device hasn't taken in yet refuses a kept key: the edit goes again sealed, from the same copy.
         val reseal = (target as? FilesyncPeerTarget.Replace)?.takeIf { !it.sealed }?.copy(sealed = true)
-        if (reseal == null) {
-            finish(upload)
-            peerSends.track(sent)
-        } else {
-            remove(upload.id)
-            peerSends.track(
-                sent,
-                onKeyHeaderRefused = { enqueue(upload.copy(name = name, progress = null), reseal) },
-                onSettled = { discardCopy(upload) },
-            )
+        when {
+            reseal != null -> {
+                remove(upload.id)
+                peerSends.track(sent, onKeyHeaderRefused = { enqueue(again, reseal) }, onSettled = { discardCopy(upload) })
+            }
+            // Sealed to the owner's drive key, which may have changed since it was fetched: sent again once, from the same copy.
+            upload.id !in sealedAgain.value -> {
+                remove(upload.id)
+                peerSends.track(
+                    sent,
+                    onSealedToOldKey = {
+                        sealedAgain.update { it + upload.id }
+                        enqueue(again, target)
+                    },
+                    onSettled = { discardCopy(upload) },
+                )
+            }
+            else -> {
+                finish(upload)
+                peerSends.track(sent)
+            }
         }
     }
 

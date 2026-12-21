@@ -63,6 +63,7 @@ class FilesyncPeerSends internal constructor(
     private class Pending(
         val send: FilesyncPeerSend,
         val onKeyHeaderRefused: (suspend () -> Unit)?,
+        val onSealedToOldKey: (suspend () -> Unit)?,
         val onSettled: () -> Unit,
         val since: TimeMark,
         var lastStatus: TransferStatus? = null,
@@ -95,11 +96,17 @@ class FilesyncPeerSends internal constructor(
 
     /**
      * Waits for [send]'s result. [onKeyHeaderRefused] sends an edit again sealed, for a file its owner's device hasn't
-     * taken in yet; [onSettled] runs once nothing more will be done with it.
+     * taken in yet; [onSealedToOldKey] sends it again sealed to its owner's current drive key; [onSettled] runs once
+     * nothing more will be done with it.
      */
-    suspend fun track(send: FilesyncPeerSend, onKeyHeaderRefused: (suspend () -> Unit)? = null, onSettled: () -> Unit = {}) {
+    suspend fun track(
+        send: FilesyncPeerSend,
+        onKeyHeaderRefused: (suspend () -> Unit)? = null,
+        onSealedToOldKey: (suspend () -> Unit)? = null,
+        onSettled: () -> Unit = {},
+    ) {
         val early = lock.withLock {
-            pending += Pending(send, onKeyHeaderRefused, onSettled, timeSource.markNow())
+            pending += Pending(send, onKeyHeaderRefused, onSealedToOldKey, onSettled, timeSource.markNow())
             unclaimed.filter { send.answeredBy(it) }.also { unclaimed.removeAll(it) }
         }
         early.forEach { heard(it) }
@@ -127,10 +134,18 @@ class FilesyncPeerSends internal constructor(
                 Logger.i(tag = TAG) { "${entry.send.globalTransitId} is still sealed at ${entry.send.owner}; sending it sealed" }
                 entry.onKeyHeaderRefused.invoke()
             }
-            else -> {
-                if (result.status == TransferStatus.RecipientIdentityReturnedSealedToUnknownKey) forgetDriveKey(entry.send.owner)
-                settle(entry, FilesyncPeerOutcome.Refused(entry.send, result.status))
+            result.status == TransferStatus.RecipientIdentityReturnedSealedToUnknownKey -> {
+                forgetDriveKey(entry.send.owner)
+                val again = entry.onSealedToOldKey
+                if (again == null) {
+                    settle(entry, FilesyncPeerOutcome.Refused(entry.send, result.status))
+                } else {
+                    lock.withLock { pending.remove(entry) }
+                    Logger.i(tag = TAG) { "${entry.send.globalTransitId} was sealed to ${entry.send.owner}'s old drive key; sealing it again" }
+                    again()
+                }
             }
+            else -> settle(entry, FilesyncPeerOutcome.Refused(entry.send, result.status))
         }
     }
 
