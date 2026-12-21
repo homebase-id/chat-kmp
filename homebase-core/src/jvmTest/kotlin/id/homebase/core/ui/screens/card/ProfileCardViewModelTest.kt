@@ -1301,6 +1301,19 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aCardErrorWithNoSendUnderWayKeepsTheChatPickerOpen() = runTest(dispatcher) {
+        val host = FakeHost()
+        val vm = viewModel(host, FakeSource(profile))
+        host.send(CardEvent.Ready(layout = CardDesign.POSTER, ms = 12))
+        vm.onSendInChatClicked()
+
+        host.send(CardEvent.Error("render failed"))
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.isSendPickerOpen)
+    }
+
+    @Test
     fun aCardErrorBecomesASnackbarEventAndMarksTheUnreadyCardFailed() = runTest(dispatcher) {
         val host = FakeHost()
         val vm = viewModel(host, FakeSource(profile))

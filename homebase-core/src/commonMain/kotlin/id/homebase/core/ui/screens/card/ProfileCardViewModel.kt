@@ -1530,8 +1530,8 @@ class ProfileCardViewModel(
                         Logger.w(tag = TAG) { "card export timed out after $EXPORT_TIMEOUT" }
                         _events.tryEmit(failed)
                     }
-                    // observeHost already reported it.
-                    else -> Unit
+                    // observeHost already reported it, and the full-height picker would cover its snackbar.
+                    else -> if (failed == ProfileCardEvent.CardSendFailed) onSendPickerClosed()
                 }
             } finally {
                 _uiState.update { it.copy(isExporting = false) }
