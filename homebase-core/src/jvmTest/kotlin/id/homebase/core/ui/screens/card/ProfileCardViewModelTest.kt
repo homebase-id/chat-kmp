@@ -3028,6 +3028,7 @@ class ProfileCardViewModelTest {
 
         assertEquals(ProfileCardEvent.DesignSaveFailed, failed.await())
         assertEquals(listOf(CARD_SECTION_POSTS), vm.uiState.value.selectedCard!!.overrides.fields?.hiddenSections)
+        permission.uiState.awaitReal { it is ExtendPermissionUiState.ShowDialog }
 
         store.failWith = null
         grant.granted = true
@@ -3035,6 +3036,48 @@ class ProfileCardViewModelTest {
         permission.permissionsGranted.awaitReal { it }
         awaitReal { store.writes.isNotEmpty() }
         assertEquals(listOf(CARD_SECTION_POSTS), vm.uiState.value.selectedCard!!.overrides.fields?.hiddenSections)
+    }
+
+    @Test
+    fun aFieldsWriteRefusedWhileContactsHasItsGrantIsUndone() = runTest(dispatcher) {
+        val store = FakeCardStore()
+        val grant = ContactsGrant(granted = true)
+        val permission = grant.viewModel()
+        val vm = ProfileCardViewModel(FakeSource(profile, cardRepository = CardRepository(store)), permission = permission) { FakeHost() }.also { it.startHost() }
+        permission.recheckPermissions()
+        permission.permissionsGranted.awaitReal { it }
+        store.failWith = missingPermissionKey
+
+        val failed = async { vm.events.first() }
+        vm.onSectionShown(CARD_SECTION_POSTS, false)
+
+        assertEquals(ProfileCardEvent.DesignSaveFailed, failed.await())
+        awaitReal { vm.uiState.value.selectedCard!!.overrides.fields?.hiddenSections.isNullOrEmpty() }
+    }
+
+    @Test
+    fun fieldsWritesRefusedOnTwoCardsBothLandOnceGranted() = runTest(dispatcher) {
+        val store = FakeCardStore().apply { failWith = missingPermissionKey }
+        val grant = ContactsGrant(reachable = false)
+        val permission = grant.viewModel()
+        val source = FakeSource(profile + publicCardAttribute + circleCardAttribute(FRIENDS_CIRCLE_ID, "Friends", CardDesign.DOSSIER, 0), cardRepository = CardRepository(store))
+        val vm = ProfileCardViewModel(source, permission = permission) { FakeHost() }.also { it.startHost() }
+        val events = Channel<ProfileCardEvent>(Channel.UNLIMITED)
+        backgroundScope.launch { vm.events.collect { events.send(it) } }
+
+        vm.onSectionShown(CARD_SECTION_POSTS, false)
+        assertEquals(ProfileCardEvent.DesignSaveFailed, events.receive())
+        vm.onCardOpened(friends)
+        vm.onSectionShown(CARD_SECTION_POSTS, false)
+        assertEquals(ProfileCardEvent.DesignSaveFailed, events.receive())
+
+        store.failWith = null
+        grant.reachable = true
+        grant.granted = true
+        permission.recheckPermissions()
+        permission.permissionsGranted.awaitReal { it }
+        awaitReal { store.writes.size >= 2 }
+        assertEquals(setOf(emptyList(), listOf(FRIENDS_CIRCLE_ID)), store.writes.map { it.circleIds }.toSet())
     }
 
     @Test

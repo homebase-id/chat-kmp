@@ -421,7 +421,7 @@ class ProfileCardViewModel(
     private var posts: List<CardPost> = emptyList()
     private var postsFresh = false
     private var unsavedCard: UnsavedCard? = null
-    private var refusedFields: CardAudience? = null
+    private val refusedFields = mutableSetOf<CardAudience>()
     private var cardJob: Job? = null
     private var circles: List<CardCircle> = emptyList()
     private var audienceUndo: ProfileAttribute? = null
@@ -937,7 +937,7 @@ class ProfileCardViewModel(
         if (audience is CardAudience.Circle) persistTemplateIfUnsaved(audience)
         val card = _uiState.value.cards.firstOrNull { it.audience == audience } ?: return
         var refused = false
-        val stored = attempt("saving the fields of the ${audience.logName()} card", onFailure = { refused = it.isRecoverablePermissionFailure() }) {
+        val stored = attempt("saving the fields of the ${audience.logName()} card", onFailure = { refused = it.isRecoverablePermissionFailure() && permission?.permissionsGranted?.value == false }) {
             when (audience) {
                 CardAudience.Public -> source.savePublicCard(card.design, card.overrides, storedCards()) ?: card
                 is CardAudience.Circle -> source.saveCircleCard(card)
@@ -946,7 +946,12 @@ class ProfileCardViewModel(
         if (stored == null) {
             _events.tryEmit(if (audience is CardAudience.Circle && !source.supportsCircleCards) ProfileCardEvent.CircleCardsUnsupported else ProfileCardEvent.DesignSaveFailed)
             // A refusal keeps the edit on screen: the grant check asks, and a grant writes it.
-            if (refused) refusedFields = audience else load(force = true)
+            if (refused) {
+                refusedFields += audience
+                permission?.recheckPermissions()
+            } else {
+                load(force = true)
+            }
             return
         }
         keepWritten(stored)
@@ -1205,9 +1210,9 @@ class ProfileCardViewModel(
 
     private fun retryRefusedWrites() {
         unsavedCard?.takeIf { cardJob?.isActive != true }?.let(::writeCard)
-        val audience = refusedFields ?: return
-        refusedFields = null
-        viewModelScope.launch { fieldsLock.withLock { writeFields(audience) } }
+        val audiences = refusedFields.toList()
+        refusedFields.clear()
+        if (audiences.isNotEmpty()) viewModelScope.launch { fieldsLock.withLock { audiences.forEach { writeFields(it) } } }
     }
 
     private fun refusedForPermission(): Boolean {
