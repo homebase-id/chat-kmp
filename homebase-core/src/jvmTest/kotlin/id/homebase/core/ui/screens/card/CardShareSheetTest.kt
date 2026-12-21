@@ -16,8 +16,9 @@ import kotlin.test.assertEquals
 class CardShareSheetTest {
     private val picked = mutableListOf<ShareDestination>()
     private var otherApps = 0
+    private var chats = 0
 
-    private fun ComposeUiTest.sheet(circleLabel: String? = null, inApp: List<ShareDestination> = listOf(ShareDestination.Moments, ShareDestination.Feed), saveInsteadOfShare: Boolean = false) {
+    private fun ComposeUiTest.sheet(circleLabel: String? = null, inApp: List<ShareDestination> = listOf(ShareDestination.Moments, ShareDestination.Feed), saveInsteadOfShare: Boolean = false, inChat: Boolean = true) {
         setContent {
             HomebaseTheme {
                 CardShareSheet(
@@ -30,6 +31,7 @@ class CardShareSheetTest {
                     onCopyLink = {},
                     onShowQr = {},
                     onOtherApps = { otherApps++ },
+                    onSendInChat = { chats += 1 }.takeIf { inChat },
                     onDismiss = {},
                 )
             }
@@ -40,7 +42,7 @@ class CardShareSheetTest {
     @Test
     fun thePublicCardOffersAMomentAPostTheLinkAndOtherApps() = runDesktopComposeUiTest(width = 411, height = 900) {
         sheet()
-        listOf("New Moment", "New post", "Copy link", "Show QR code", "Other apps…").forEach { onAllNodesWithText(it).assertCountEquals(1) }
+        listOf("Chats", "New Moment", "New post", "Copy link", "Show QR code", "Other apps…").forEach { onAllNodesWithText(it).assertCountEquals(1) }
         onAllNodesWithText("Save picture").assertCountEquals(0)
     }
 
@@ -52,8 +54,9 @@ class CardShareSheetTest {
     }
 
     @Test
-    fun aCircleCardOffersNoMomentOrPostAndSaysWhoSeesWhat() = runDesktopComposeUiTest(width = 411, height = 900) {
+    fun aCircleCardOffersChatsButNoMomentOrPostAndSaysWhoSeesWhat() = runDesktopComposeUiTest(width = 411, height = 900) {
         sheet(circleLabel = "Friends")
+        onAllNodesWithText("Chats").assertCountEquals(1)
         onAllNodesWithText("New Moment").assertCountEquals(0)
         onAllNodesWithText("New post").assertCountEquals(0)
         onAllNodesWithText("Copy link").assertCountEquals(1)
@@ -74,5 +77,20 @@ class CardShareSheetTest {
         waitUntil(timeoutMillis = 10_000) { picked.isNotEmpty() }
         assertEquals(listOf(ShareDestination.Moments), picked)
         assertEquals(0, otherApps)
+    }
+
+    @Test
+    fun withoutChatThereIsNoChatsRow() = runDesktopComposeUiTest(width = 411, height = 900) {
+        sheet(inChat = false)
+        onAllNodesWithText("Chats").assertCountEquals(0)
+        onAllNodesWithText("New Moment").assertCountEquals(1)
+    }
+
+    @Test
+    fun theChatsRowOpensTheRecipientList() = runDesktopComposeUiTest(width = 411, height = 900) {
+        sheet()
+        onNodeWithText("Chats").performClick()
+        waitUntil(timeoutMillis = 10_000) { chats > 0 }
+        assertEquals(emptyList(), picked)
     }
 }

@@ -174,6 +174,9 @@ import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.core.util.isExpandedLayout
 import id.homebase.resources.MR
+import id.homebase.resources.profile_card_send_failed
+import id.homebase.resources.profile_card_sent
+import id.homebase.resources.profile_card_send_some_failed
 import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.resources.profile_edit_load_failed
 import id.homebase.resources.profile_edit_retry
@@ -212,6 +215,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.io.files.Path
 import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getPluralString
 import org.jetbrains.compose.resources.stringResource
 import id.homebase.core.widget.WithTooltip
 import androidx.compose.ui.geometry.Rect
@@ -332,6 +336,7 @@ internal fun ProfileCardPager(
     val nfc = rememberCardNfc()
     val errCard = stringResource(MR.string.profile_card_error)
     val errShare = stringResource(MR.string.profile_card_share_failed)
+    val errSend = stringResource(MR.string.profile_card_send_failed)
     val errCircleUnsupported = stringResource(MR.string.profile_card_circle_unsupported)
     val errCircleDelete = stringResource(MR.string.circle_delete_failed)
     var confirmDeleteCircle by remember { mutableStateOf(false) }
@@ -364,7 +369,17 @@ internal fun ProfileCardPager(
                     }
                 }
                 ProfileCardEvent.CardFailed -> launch { snackbarHostState.showSnackbar(errCard) }
+                ProfileCardEvent.CardSendFailed -> {
+                    // The full-height picker would cover the snackbar.
+                    viewModel.onSendPickerClosed()
+                    launch { snackbarHostState.showSnackbar(errSend) }
+                }
                 ProfileCardEvent.ShareFailed -> launch { snackbarHostState.showSnackbar(errShare) }
+                is ProfileCardEvent.CardSent -> launch {
+                    val sent = getPluralString(MR.plurals.profile_card_sent, event.chats, event.chats)
+                    val failed = if (event.failed > 0) " " + getPluralString(MR.plurals.profile_card_send_some_failed, event.failed, event.failed) else ""
+                    snackbarHostState.showSnackbar(sent + failed)
+                }
                 ProfileCardEvent.CircleCardsUnsupported -> launch { snackbarHostState.showSnackbar(errCircleUnsupported) }
                 ProfileCardEvent.CircleDeleteFailed -> launch { snackbarHostState.showSnackbar(errCircleDelete) }
                 ProfileCardEvent.DesignSaved, ProfileCardEvent.DesignSaveFailed, ProfileCardEvent.ContentSaveFailed, ProfileCardEvent.NeedsPermission, ProfileCardEvent.ImportUndoExpired, is ProfileCardEvent.AudienceChanged, ProfileCardEvent.ContentRemovedFromCard,
@@ -626,10 +641,23 @@ internal fun ProfileCardPager(
                 onCopyLink = { copyToClipboard(link) },
                 onShowQr = { showQr = true },
                 onOtherApps = viewModel::onShareClicked,
+                onSendInChat = viewModel::onSendInChatClicked.takeIf { viewModel.canSendInChat },
                 onDismiss = viewModel::onSharePanelClosed,
             )
         }
         if (showQr && link != null) CardQrSheet(link = link, onDismiss = { showQr = false })
+        if (uiState.isSendPickerOpen) {
+            val circle = uiState.selectedAudience as? CardAudience.Circle
+            val recipients by remember(viewModel, circle?.id) { viewModel.cardRecipients(circle?.id) }.collectAsStateWithLifecycle(null)
+            CardSendPicker(
+                recipients = recipients,
+                circleLabel = circle?.let { audienceLabel(it) },
+                sending = uiState.isSendingInChat,
+                canSend = uiState.canShare,
+                onSend = viewModel::onSendInChat,
+                onDismiss = viewModel::onSendPickerClosed,
+            )
+        }
         val deletable = uiState.deletableCircle
         if (confirmDeleteCircle && deletable != null) {
             ReportOverlay()

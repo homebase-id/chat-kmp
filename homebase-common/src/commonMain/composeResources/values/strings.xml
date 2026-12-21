@@ -1068,6 +1068,9 @@
     <string name="chat_file_share_until">%1$s until %2$s</string>
     <string name="chat_file_share_group">Shared with the group %1$s</string>
     <string name="chat_file_share_unparseable">Unable to display these shared files. Please update the app.</string>
+    <string name="chat_profile_card_open">Open card</string>
+    <string name="chat_profile_card_picture">Profile card</string>
+    <string name="chat_profile_card_unparseable">Unable to display this card. Please update the app.</string>
     <string name="chat_contact_unparseable">Unable to display this contact. Please update the app.</string>
     <string name="chat_contact_share">Contact</string>
     <string name="chat_contact_share_title">Send a contact</string>
@@ -2629,7 +2632,15 @@
     <string name="profile_card_share_qr_description">QR code for %1$s</string>
     <string name="profile_card_share_other_apps">Other apps…</string>
     <string name="profile_card_share_save_picture">Save picture</string>
-    <string name="profile_card_share_circle_note">Only people in %1$s see this card. Everyone else who opens your link sees your public card, and the picture shows your public card.</string>
+    <string name="profile_card_share_circle_note">Only people in %1$s see this card. Everyone else who opens your link sees your public card, and so does a picture you share outside the app.</string>
+    <string name="profile_card_share_in_chat">Chats</string>
+    <string name="profile_card_share_in_chat_subtitle">Send it in a chat</string>
+    <string name="profile_card_send_title">Send your card to</string>
+    <string name="profile_card_send_circle_note">Only people in %1$s can get this card, so only chats with them are listed.</string>
+    <string name="profile_card_send_no_chats">No chats to send this card to.</string>
+    <string name="profile_card_send_circle_unavailable">Couldn't load your circle. Try again when you're online.</string>
+    <string name="profile_card_sending">Sending…</string>
+    <string name="profile_card_send_failed">Couldn't send your card. Try again.</string>
     <string name="profile_card_design_poster">Poster</string>
     <string name="profile_card_design_board">Board</string>
     <string name="profile_card_design_collage">Collage</string>

@@ -187,6 +187,7 @@ import id.homebase.core.ui.screens.card.DefaultProfileCardSource
 import id.homebase.core.ui.screens.card.DriveCardPhotoStore
 import id.homebase.core.ui.screens.card.ProfileCardSource
 import id.homebase.core.ui.screens.card.ProfileCardViewModel
+import id.homebase.chat.profilecard.ProfileCardSender
 import id.homebase.core.ui.screens.card.createCardHost
 import id.homebase.core.ui.screens.contactbook.CircleMemberPickerViewModel
 import id.homebase.core.ui.screens.contactbook.ContactBookViewModel
@@ -1184,6 +1185,7 @@ val appModule = module {
     single { MomentPhotoCopyService(getOrNull(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     singleOf(::MomentShareService)
     singleOf(::ChatRecipients)
+    singleOf(::ProfileCardSender)
     viewModel {
         MomentShareViewModel(
             recipients = get<ChatRecipients>().groups(RecipientOrder.RecentChats),
@@ -1901,7 +1903,7 @@ val appModule = module {
         val cards = get<ProfileCardSource>()
         ProfileAvatarEditViewModel(OwnerSessionAvatar(get()), get(), get(), get(), storageQuota = get()) { cards.circles() }
     }
-    viewModel { ProfileCardViewModel(get(), get(), get(), ownPermissionCheck(CONTACTS_APP, getProfileWritePermissionExtensionConfig(), recheckOnAuthorizationFailure = false), ::createCardHost) }
+    viewModel { ProfileCardViewModel(get(), get(), get(), ownPermissionCheck(CONTACTS_APP, getProfileWritePermissionExtensionConfig(), recheckOnAuthorizationFailure = false), get<ProfileCardSender>(), ::createCardHost) }
     viewModelOf(::NotificationSettingsViewModel)
     viewModelOf(::DeveloperMenuViewModel)
     viewModelOf(::EnrollmentCandidatesViewModel)

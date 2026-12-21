@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Groups
@@ -39,6 +40,8 @@ import id.homebase.resources.MR
 import id.homebase.resources.close
 import id.homebase.resources.profile_card_share_circle_note
 import id.homebase.resources.profile_card_share_copy_link
+import id.homebase.resources.profile_card_share_in_chat
+import id.homebase.resources.profile_card_share_in_chat_subtitle
 import id.homebase.resources.profile_card_share_other_apps
 import id.homebase.resources.profile_card_share_qr
 import id.homebase.resources.profile_card_share_qr_description
@@ -66,10 +69,22 @@ internal fun CardShareSheet(
     onCopyLink: () -> Unit,
     onShowQr: () -> Unit,
     onOtherApps: () -> Unit,
+    onSendInChat: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     val inApp = if (circleLabel == null) inAppDestinations else emptyList()
-    val rows = inApp.map { shareDestinationRow(it, enabled = canExport) { onShareInApp(it) } } + listOf(
+    val chats = listOfNotNull(
+        onSendInChat?.let {
+            ShareSheetRow(
+                Icons.AutoMirrored.Outlined.Chat,
+                stringResource(MR.string.profile_card_share_in_chat),
+                stringResource(MR.string.profile_card_share_in_chat_subtitle),
+                enabled = canExport,
+                onClick = it,
+            )
+        },
+    )
+    val rows = chats + inApp.map { shareDestinationRow(it, enabled = canExport) { onShareInApp(it) } } + listOf(
         ShareSheetRow(Icons.Outlined.ContentCopy, stringResource(MR.string.profile_card_share_copy_link), inTap = true, onClick = onCopyLink),
         ShareSheetRow(Icons.Outlined.QrCode2, stringResource(MR.string.profile_card_share_qr), onClick = onShowQr),
         ShareSheetRow(
