@@ -321,10 +321,6 @@ class ConversationListViewModel(
         dispatch = ::onAction,
     )
 
-    private val momentConfirmations = MomentSendConfirmations(viewModelScope, eventBus.events, chatTargetDrive.alias) {
-        sendEvent(ShowInfoMessage(it))
-    }
-
     // ensureThumbnail closes over `this`, resolving `attachmentHandler` at call time
     // — that's fine because attachmentHandler is initialized further down in the same
     // class body and the lambda is only invoked by user-action paths after both are
@@ -347,10 +343,9 @@ class ConversationListViewModel(
         sendEvent = ::sendEvent,
         dispatch = ::onAction,
         ensureThumbnail = { f -> attachmentHandler.ensureThumbnail(f) },
-        markMomentForShare = { pointer, description, moments, onSending ->
-            momentMarkHandler.markForShare(pointer, description, moments, onSending)
+        markMomentForShare = { pointer, description, moments ->
+            momentMarkHandler.markForShare(pointer, description, moments)
         },
-        momentConfirmations = momentConfirmations,
     )
 
     private val attachmentHandler: AttachmentHandler = AttachmentHandler(
@@ -379,7 +374,6 @@ class ConversationListViewModel(
         chatMessageActionService = chatMessageActionService,
         self = { credentialsManager.getActiveDomain() },
         sendEvent = ::sendEvent,
-        confirmations = momentConfirmations,
     )
 
     private val conversationLifecycleHandler = ConversationLifecycleHandler(
