@@ -120,8 +120,8 @@ class VaultStream(
             )
 
             // A section deleted before a restart stays hidden, with its entries, while its delete is still queued.
-            deletedSectionIds += databaseManager.outbox.selectByDriveAndType(driveId, DriveOutboxUploader.DeleteFilesByGroupId)
-                .flatMap { OutboxSerializer.decode<DeleteFilesByGroupIdOutboxRequest>(it).groupIds }
+            val hidden = deletedSectionIds + databaseManager.outbox.selectByDriveAndType(driveId, DriveOutboxUploader.DeleteFilesByGroupId)
+                .flatMap { row -> runCatching { OutboxSerializer.decode<DeleteFilesByGroupIdOutboxRequest>(row).groupIds }.getOrDefault(emptyList()) }
 
             val (sectionRecords, fileRecords) = result.records.partition {
                 it.fileMetadata.appData.fileType == VAULT_SECTION_TYPE
@@ -140,7 +140,7 @@ class VaultStream(
             val sortedPairs = sectionPairs
                 .filter { (file, _) ->
                     val id = file.fileMetadata.appData.uniqueId ?: file.fileId
-                    id !in deletedSectionIds
+                    id !in hidden
                 }
                 .sortedBy { it.second.sortOrder }
             val sectionModels = sortedPairs.mapIndexed { index, pair ->
@@ -151,7 +151,7 @@ class VaultStream(
             }
 
             val filteredEntries = groupedEntries
-                .filterKeys { it !in deletedSectionIds }
+                .filterKeys { it !in hidden }
                 .mapValues { (_, entries) ->
                     entries.filterNot { it.uniqueId in deletedEntryIds }
                 }
@@ -301,7 +301,8 @@ class VaultStream(
             } else {
                 list.add(entry)
             }
-            current + (sectionId to list.toList())
+            // Off any other key first: a move from another device arrives as an upsert under the new section.
+            current.mapValues { (_, entries) -> entries.filterNot { it.uniqueId == entry.uniqueId } } + (sectionId to list.toList())
         }
 
         if (pendingDeletes.isNotEmpty()) {

@@ -20,6 +20,7 @@ import id.homebase.api.client.drives.ServerMetadata
 import id.homebase.api.client.drives.files.AppFileMetaData
 import id.homebase.api.client.drives.files.FileMetadata
 import id.homebase.api.client.drives.files.DeleteFilesByGroupIdOutboxRequest
+import id.homebase.api.client.drives.files.DriveOutboxUploader
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.SecureByteArray
@@ -188,6 +189,40 @@ class VaultUnsortedTest {
 
         assertEquals(emptyList(), stream.sections.value)
         assertEquals(emptyList(), stream.unsortedIds())
+        env.close()
+    }
+
+    @Test
+    fun anUnreadableQueuedDeleteDoesNotEmptyTheVault() = runTest {
+        val env = FeedTestEnv(this)
+        env.login()
+        val saved = Uuid.random()
+        env.seed(vaultEntryFile(saved, groupId = null))
+        env.databaseManager.outbox.insert(vaultDrive, Uuid.random(), null, 100, DriveOutboxUploader.DeleteFilesByGroupId, "{}".encodeToByteArray(), null)
+        val stream = VaultStream(env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope)
+
+        stream.loadAll()
+        advanceUntilIdle()
+
+        assertEquals(listOf(saved), stream.unsortedIds())
+        env.close()
+    }
+
+    @Test
+    fun anEntryThatMovesIsListedOnceUnderItsNewSection() = runTest {
+        val env = FeedTestEnv(this)
+        env.login()
+        val stream = VaultStream(env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope)
+        advanceUntilIdle()
+        val moved = Uuid.random()
+        env.eventBus.emit(BackendEvent.DataEvent.BatchReceived(vaultDrive, listOf(vaultEntryFile(moved, groupId = null))))
+        runCurrent()
+        assertEquals(listOf(moved), stream.unsortedIds())
+
+        env.eventBus.emit(BackendEvent.DataEvent.BatchReceived(vaultDrive, listOf(vaultEntryFile(moved, groupId = Uuid.random()))))
+        runCurrent()
+
+        assertEquals(listOf(moved), stream.unsortedIds())
         env.close()
     }
 }
