@@ -31,7 +31,7 @@ class CardShareSheetTest {
                     onCopyLink = {},
                     onShowQr = {},
                     onOtherApps = { otherApps++ },
-                    onSendInChat = { chats++ }.takeIf { inChat },
+                    onSendInChat = { chats += 1 }.takeIf { inChat },
                     onDismiss = {},
                 )
             }
