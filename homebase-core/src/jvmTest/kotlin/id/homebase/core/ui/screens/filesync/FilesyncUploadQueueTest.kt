@@ -146,7 +146,7 @@ class FilesyncUploadQueueTest {
     }
 
     @Test
-    fun aFolderRemovedWhileTheFileWaitsGetsNoUploadAndNoRowToRetry() = runBlocking {
+    fun aFolderRemovedWhileTheFileWaitsGetsNoUploadAndTheRowFails() = runBlocking {
         val target = folder(parent = folder().nodeId)
         uploadGate = CompletableDeferred()
         assertEquals(1, queue.add(FilesyncProtocol.RootNodeId, listOf(file("first.txt"))).await())
@@ -157,7 +157,8 @@ class FilesyncUploadQueueTest {
         uploadGate!!.complete(Unit)
 
         assertEquals(FilesyncError.FolderDeleted, withTimeout(5_000) { error.await() })
-        withTimeout(5_000) { queue.uploads.first { it.isEmpty() } }
+        val failed = withTimeout(5_000) { queue.uploads.first { list -> list.any { it.failed } } }.single()
+        assertEquals(target.nodeId, failed.parentId)
         assertEquals(listOf(FilesyncProtocol.RootNodeId), sent.map { it.metadata.appData.groupId })
     }
 
@@ -174,7 +175,7 @@ class FilesyncUploadQueueTest {
         uploadGate!!.complete(Unit)
 
         assertEquals(FilesyncError.FolderDeleted, withTimeout(5_000) { error.await() })
-        withTimeout(5_000) { queue.uploads.first { it.isEmpty() } }
+        withTimeout(5_000) { queue.uploads.first { list -> list.size == 2 && list.all { it.failed } } }
         assertEquals(1, sent.size, "only the file checked before the delete went up")
     }
 

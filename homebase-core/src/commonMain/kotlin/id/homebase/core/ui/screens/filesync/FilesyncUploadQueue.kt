@@ -87,7 +87,7 @@ class FilesyncUploadQueue(
     private val batchTakenKeys = mutableMapOf<Uuid, MutableSet<String>>()
     // So each upload confirms its folders in one query. The worker's own, and reset's once the worker has stopped.
     private val liveChains = mutableMapOf<Uuid, List<Uuid>>()
-    // Its other files in the batch go at once, not each after a walk.
+    // Its other files in the batch fail at once, not each after a walk; a restore's Retry works once the queue is idle.
     private val deadFolders = mutableSetOf<Uuid>()
 
     init {
@@ -138,6 +138,7 @@ class FilesyncUploadQueue(
                 enqueue(upload, peer)
                 queued++
             }
+            deleted?.cancel()
             queued
         }
 
@@ -206,9 +207,7 @@ class FilesyncUploadQueue(
         work.launch {
             for (id in queue) {
                 val upload = _uploads.value.firstOrNull { it.id == id } ?: continue
-                // A retry can't help a deleted folder: that row goes, its message says why.
-                val onFailure = { e: Exception -> if (e is FolderDeletedException) finish(upload) else updateUpload(id) { it.copy(failed = true, progress = null) } }
-                reporting(FilesyncError.UploadFailed, "upload $id", onFailure) {
+                reporting(FilesyncError.UploadFailed, "upload $id", onFailure = { updateUpload(id) { it.copy(failed = true, progress = null) } }) {
                     upload(upload)
                 }
                 // An idle queue lists afresh next time: the desktop may have added files meanwhile.
@@ -313,14 +312,14 @@ class FilesyncUploadQueue(
         if (shared) _changedFolders.emit(parentId)
     }
 
-    private suspend fun reporting(error: FilesyncError, what: String, onFailure: (Exception) -> Unit = {}, block: suspend () -> Unit) {
+    private suspend fun reporting(error: FilesyncError, what: String, onFailure: () -> Unit = {}, block: suspend () -> Unit) {
         try {
             block()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Logger.e(e, TAG) { "$what failed" }
-            onFailure(e)
+            onFailure()
             _errors.tryEmit(
                 when {
                     e.isStorageFull() -> FilesyncUiEvent.Error(FilesyncError.StorageFull)
