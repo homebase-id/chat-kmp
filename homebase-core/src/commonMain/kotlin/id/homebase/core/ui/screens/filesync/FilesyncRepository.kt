@@ -157,9 +157,9 @@ class FilesyncRepository(
     /** [folderId] and the folders above it, nearest first, when every one is live, else null; a [known] chain still holding is confirmed in one query. */
     suspend fun liveChain(folderId: Uuid, known: List<Uuid>? = null): List<Uuid>? {
         if (known != null && known.firstOrNull() == folderId) {
-            val found = findNodes(known, FilesyncStatus.Live, FilesyncStatus.Removed).nodes
+            val found = findNodes(known, FilesyncStatus.Live).nodes
             val holds = known.withIndex().all { (i, id) ->
-                found[id]?.let { it.isFolder && !it.removed && it.parentId == (known.getOrNull(i + 1) ?: FilesyncProtocol.RootNodeId) } == true
+                found[id]?.let { it.isFolder && it.parentId == (known.getOrNull(i + 1) ?: FilesyncProtocol.RootNodeId) } == true
             }
             if (holds) return known
         }
