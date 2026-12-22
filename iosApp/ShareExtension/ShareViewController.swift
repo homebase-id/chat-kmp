@@ -34,24 +34,18 @@ class ShareViewController: UIViewController {
         }
 
         // 3. Load conversation cache from App Group
-        let (conversations, _, momentsActivated, ownerDomain, ownerDisplayName, activatedDestinations) =
+        let (conversations, _, ownerDomain, ownerDisplayName, activatedDestinations) =
             ShareConversationCacheReader.load()
-
-        let hasOnlyMedia = extensionContext.map { SharedContentSaver.hasOnlyMedia(in: $0) } ?? false
 
         let hasFiles = extensionContext.map { SharedContentSaver.hasFiles(in: $0) } ?? false
 
         // 4. Present SwiftUI picker
         let pickerView = SharePickerView(
             conversations: conversations,
-            showMomentOption: momentsActivated && hasOnlyMedia,
             ownerDisplayName: ownerDisplayName,
             ownerDomain: ownerDomain,
             onSelect: { [weak self] conversationIds in
                 self?.handleSelection(conversationIds: conversationIds)
-            },
-            onSelectMoment: { [weak self] in
-                self?.handleMomentSelection()
             },
             destinations: ShareDestinationRow.offered(activated: activatedDestinations, hasFiles: hasFiles),
             onSelectDestination: { [weak self] destination in
@@ -112,13 +106,8 @@ class ShareViewController: UIViewController {
         }
     }
 
-    /// The moments composer (audience, trim, description) lives in the main app.
-    private func handleMomentSelection() {
-        handleDestinationSelection("Moments", host: "moment")
-    }
-
     /// Stage the share for an app destination and hand off; the app picks its own folder or audience.
-    private func handleDestinationSelection(_ destination: String, host: String? = nil) {
+    private func handleDestinationSelection(_ destination: String) {
         guard let extensionContext = extensionContext else {
             cancelExtension()
             return
@@ -130,7 +119,7 @@ class ShareViewController: UIViewController {
             destination: destination
         ) { [weak self] success in
             if success {
-                self?.openMainApp(host ?? destination.lowercased())
+                self?.openMainApp(destination.lowercased())
             } else {
                 self?.showError(
                     title: "Error",

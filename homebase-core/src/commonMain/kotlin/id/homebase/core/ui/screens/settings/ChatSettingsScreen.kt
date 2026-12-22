@@ -19,6 +19,7 @@ import id.homebase.resources.chat_settings_show_icon
 import id.homebase.resources.nav_chats
 import id.homebase.resources.settings_media_autosave_unmetered
 import id.homebase.resources.settings_media_autosave_unmetered_description
+import id.homebase.resources.moments_settings_section
 import org.jetbrains.compose.resources.stringResource
 import id.homebase.core.widget.SettingsGroup
 
@@ -61,6 +62,9 @@ internal fun ChatSettingsUi(
         },
     ) {
         SettingsGroup { SendQualityRows(quality = uiState.quality, onChange = { onAction(ChatSettingsUiAction.SetQuality(it)) }) }
+        SettingsGroup(title = stringResource(MR.string.moments_settings_section)) {
+            SendQualityRows(quality = uiState.momentQuality, onChange = { onAction(ChatSettingsUiAction.SetMomentQuality(it)) }, testTagPrefix = "moment-")
+        }
         if (uiState.savesInBackground) {
             IncomingMediaSaveGroup(
                 checked = uiState.autoSaveIncomingMedia,

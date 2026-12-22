@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -63,6 +64,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.api.isIos
 import id.homebase.core.haptics.HapticEvent
 import id.homebase.core.haptics.Haptics
 import id.homebase.core.util.KeepScreenOn
@@ -155,6 +157,8 @@ internal fun CameraCaptureContent(
     onOpenGallery: (() -> Unit)? = null,
     galleryThumbnail: String? = null,
     onLensChange: (CameraLens) -> Unit = {},
+    // iOS Camera slides to lock toward the end edge; Android's camera apps toward the start.
+    lockAtEnd: Boolean = isIos(),
     preview: @Composable (Modifier) -> Unit = {
         CameraPreview(engine, it, onLongPressFocus = { haptics.perform(HapticEvent.Confirm) })
     },
@@ -656,7 +660,7 @@ internal fun CameraCaptureContent(
             if (rail) {
                 Offset(0f, (ShutterSize / 2 + RailGap + SideSlotSize / 2).toPx())
             } else {
-                Offset((shutterRowWidthPx / 2 - SideSlotSize.toPx() / 2) * if (isRtl) 1f else -1f, 0f)
+                Offset((shutterRowWidthPx / 2 - SideSlotSize.toPx() / 2) * if (isRtl != lockAtEnd) 1f else -1f, 0f)
             }
         }
         val lockVisible = looksRecording && heldRecording && !keyHoldStarted
@@ -713,7 +717,8 @@ internal fun CameraCaptureContent(
             )
         }
         val startSlot = @Composable {
-            Box(contentAlignment = Alignment.Center) {
+            // Fixed width: the gallery collapses while recording and the lock may sit at the end, and the shutter must stay centred.
+            Box(Modifier.size(SideSlotSize), contentAlignment = Alignment.Center) {
                 if (onOpenGallery != null) {
                     GalleryButton(
                         visible = !looksRecording,
@@ -726,7 +731,7 @@ internal fun CameraCaptureContent(
                         },
                     )
                 }
-                lockTarget()
+                if (rail || !lockAtEnd) lockTarget()
             }
         }
         val flip = @Composable {
@@ -798,7 +803,10 @@ internal fun CameraCaptureContent(
                     ) {
                         startSlot()
                         shutter()
-                        flip()
+                        Box(contentAlignment = Alignment.Center) {
+                            flip()
+                            if (lockAtEnd) lockTarget()
+                        }
                     }
                 }
             }
