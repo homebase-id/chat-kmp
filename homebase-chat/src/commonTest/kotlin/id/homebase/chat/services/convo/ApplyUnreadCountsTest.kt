@@ -26,7 +26,6 @@ class ApplyUnreadCountsTest {
 
     @Test
     fun lastReadMovedDuringRecount_keepsItsOwnCounts() {
-        // Read while the recount was suspended: the read already set the counts to 0.
         val convo = group(lastReadMs = 2_000L, unreadCount = 0)
 
         val result = applyUnreadCounts(

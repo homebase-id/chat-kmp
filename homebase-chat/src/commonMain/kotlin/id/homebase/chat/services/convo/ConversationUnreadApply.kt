@@ -5,13 +5,10 @@ import id.homebase.chat.data.ConversationUiModel
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-/**
- * Applies the unread counts of a full recount to [items], the list as it is now.
- *
- * [unreadMap] and [mentionMap] were counted against [lastReadAtQuery], each
- * conversation's lastRead when the recount started. A conversation whose
- * lastRead has moved since, or that wasn't in the list then, keeps its own counts.
- */
+internal fun ConversationUiModel.withUnreadCount(count: Int): ConversationUiModel =
+    copy(unreadCount = count, unreadMentionCount = if (count == 0) 0 else unreadMentionCount)
+
+/** A conversation whose lastRead moved since [lastReadAtQuery] was taken keeps its own counts. */
 internal fun applyUnreadCounts(
     items: List<ConversationUiModel>,
     lastReadAtQuery: Map<Uuid, Instant>,
@@ -27,15 +24,7 @@ internal fun applyUnreadCounts(
         return@map convo
     }
     val newCount = unreadMap[convo.id] ?: 0
-    // Diagnostic for the asymmetric-badge investigation (plan
-    // snazzy-frolicking-crown). Fires only when an in-memory unread
-    // count is about to be erased to zero — the exact "badge
-    // disappeared" symptom the user reported. We distinguish the
-    // two hypotheses by whether the convo appears in unreadMap:
-    //   - absent  ⇒ H2: the SQL filter excluded the row entirely
-    //                   (originalAuthor IS NULL / fileState / dataType).
-    //   - present ⇒ H1: the row is counted but lastReadTime is
-    //                   saturated past the message.
+    // rowAbsent tells a row the SQL filter dropped from one whose lastReadTime is past the message.
     if (convo.unreadCount > 0 && newCount == 0) {
         val rowAbsent = !unreadMap.containsKey(convo.id)
         Logger.w(tag = "UnreadDiag") {

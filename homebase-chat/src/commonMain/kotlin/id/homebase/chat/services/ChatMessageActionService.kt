@@ -173,16 +173,17 @@ class ChatMessageActionService(
         // into a fully-read conversation.
         val convo = participantLookup.getConversationById(conversationId)
         if (convo != null && convo.resolveLastReadAdvance(newReadTime) == null) {
-            val showsUnread = convo.unreadCount > 0 || convo.unreadMentionCount > 0
+            val staleUnread = convo.lastRead >= convo.latestMessageTimestamp &&
+                (convo.unreadCount > 0 || convo.unreadMentionCount > 0)
             Logger.d(tag = TAG) {
                 "convo=$conversationId resolveLastReadAdvance suppressed " +
                         "(currentMs=${convo.lastRead.toEpochMilliseconds()} " +
                         "latestMs=${convo.latestMessageTimestamp.toEpochMilliseconds()} " +
                         "newMs=${newReadTime.toEpochMilliseconds()}) — skipping upsert" +
-                        if (showsUnread) "; recounting unread=${convo.unreadCount}" else " + enrich"
+                        if (staleUnread) "; recounting unread=${convo.unreadCount}" else " + enrich"
             }
-            // lastRead hasn't moved, so no upsert; only a count left stale by a racing recount is repaired.
-            if (showsUnread) participantLookup.refreshUnreadCount(conversationId)
+            // lastRead is past every message yet the badge shows unread: repair the count, no upsert.
+            if (staleUnread) participantLookup.refreshUnreadCount(conversationId)
             return
         }
 

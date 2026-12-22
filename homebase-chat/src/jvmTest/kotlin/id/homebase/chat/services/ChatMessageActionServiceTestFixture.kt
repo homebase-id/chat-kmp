@@ -35,6 +35,7 @@ import id.homebase.chat.TestTempDirs
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.convo.LocalLastReadUpdater
+import id.homebase.chat.services.convo.withUnreadCount
 import id.homebase.chat.services.convo.FakeConversationLoader
 import id.homebase.chat.services.convo.FakeIntroductionSender
 import id.homebase.chat.services.convo.FakePayloadBundleEncryptor
@@ -220,10 +221,7 @@ class ChatMessageActionServiceTestFixture(
 
         messageLookup = FakeMessageLookup()
         localLastReadUpdater = FakeLocalLastReadUpdater(dbm)
-        participantLookup = FakeConversationParticipantLookup { id ->
-            val c = credentialsManager.requireActiveCredentials()
-            dbm.chatReadCount.selectUnreadCountForConversation(c.getIdentityId(), id, c.domain).toInt()
-        }
+        participantLookup = FakeConversationParticipantLookup()
 
         val optimisticWriter = OptimisticWriter(
             credentialsManager = credentialsManager,
@@ -662,9 +660,8 @@ class FakeLocalLastReadUpdater(
  * asserts. Tests that want to exercise the gate can stash a stub model via
  * [setLastRead] keyed by id.
  */
-class FakeConversationParticipantLookup(
-    private val unreadCountOf: suspend (Uuid) -> Int = { 0 },
-) : id.homebase.chat.services.convo.ConversationParticipantLookup {
+class FakeConversationParticipantLookup :
+    id.homebase.chat.services.convo.ConversationParticipantLookup {
     private val conversations = mutableMapOf<Uuid, id.homebase.chat.data.ConversationUiModel>()
     val refreshedUnread = mutableListOf<Uuid>()
 
@@ -710,14 +707,11 @@ class FakeConversationParticipantLookup(
         conversations[conversationId] = convo.advancedLastRead(candidate)
     }
 
+    /** No DB here: a fully read conversation's real recount is 0. */
     override suspend fun refreshUnreadCount(conversationId: Uuid) {
         refreshedUnread += conversationId
         val convo = conversations[conversationId] ?: return
-        val count = unreadCountOf(conversationId)
-        conversations[conversationId] = convo.copy(
-            unreadCount = count,
-            unreadMentionCount = if (count == 0) 0 else convo.unreadMentionCount,
-        )
+        conversations[conversationId] = convo.withUnreadCount(0)
     }
 
     override fun getConversationById(conversationId: Uuid):

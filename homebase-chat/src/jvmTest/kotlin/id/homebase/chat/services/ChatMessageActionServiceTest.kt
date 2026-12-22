@@ -341,9 +341,7 @@ class ChatMessageActionServiceTest {
     }
 
     @Test
-    fun markAsReadByFiles_fullyReadConversationShowingUnread_recountsFromChatReadCount() = runTest {
-        // A recount that raced a read left the badge at 1 with lastRead already at the
-        // latest message; reopening the conversation must repair it.
+    fun markAsReadByFiles_fullyReadConversationShowingUnread_recountsIt() = runTest {
         ChatMessageActionServiceTestFixture().use { fixture ->
             val service = fixture.build(scope = this)
             val convoId = Uuid.random()

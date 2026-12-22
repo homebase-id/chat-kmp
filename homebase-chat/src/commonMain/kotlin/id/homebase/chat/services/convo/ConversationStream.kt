@@ -1298,7 +1298,7 @@ class ConversationStream(
             val items = applyUnreadCounts(current.items, lastReadAtQuery, unreadMap, mentionMap, trigger)
             changed = items.indices.count { items[it] !== current.items[it] }
             current.copy(
-                items = if (changed > 0) items else current.items,
+                items = items,
                 enrichment = current.enrichment.copy(hasUnreadCounts = true),
             )
         }
@@ -1333,33 +1333,26 @@ class ConversationStream(
         // query.
         if (convo.advancedLastRead(candidate) === convo) return
 
-        val c = credentialsManager.requireActiveCredentials()
-        val newCount = dbm.chatReadCount
-            .selectUnreadCountForConversation(c.getIdentityId(), conversationId, c.domain)
-            .toInt()
+        val newCount = countUnread(conversationId)
 
         updateConversation(conversationId) { current ->
             val advanced = current.advancedLastRead(candidate)
             // Layer the freshly-computed unread on top of the advance (lastRead
             // + dirty). `unreadCount` needs the DB so the model can't own it.
-            if (advanced === current) current else advanced.copy(
-                unreadCount = newCount,
-                unreadMentionCount = if (newCount == 0) 0 else current.unreadMentionCount,
-            )
+            if (advanced === current) current else advanced.withUnreadCount(newCount)
         }
     }
 
     override suspend fun refreshUnreadCount(conversationId: Uuid) {
+        val newCount = countUnread(conversationId)
+        updateConversation(conversationId) { it.withUnreadCount(newCount) }
+    }
+
+    private suspend fun countUnread(conversationId: Uuid): Int {
         val c = credentialsManager.requireActiveCredentials()
-        val newCount = dbm.chatReadCount
+        return dbm.chatReadCount
             .selectUnreadCountForConversation(c.getIdentityId(), conversationId, c.domain)
             .toInt()
-        updateConversation(conversationId) { current ->
-            current.copy(
-                unreadCount = newCount,
-                unreadMentionCount = if (newCount == 0) 0 else current.unreadMentionCount,
-            )
-        }
     }
 
     // endregion
