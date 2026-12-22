@@ -17,7 +17,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.file.JvmFileOperationsProvider
+import id.homebase.api.client.link.LinkPreview
 import id.homebase.chat.services.builder.AttachmentInput
+import id.homebase.chat.services.builder.LinkPreviewDescriptor
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
@@ -160,6 +162,34 @@ class FeedPostSenderServiceTest {
                 env.close()
                 dir.deleteRecursively()
             }
+        }
+    }
+
+    @Test
+    fun createPost_withALinkPreview_writesTheLinksPayloadAsThePrimaryMediaFile() = runTest {
+        env = FeedTestEnv(this, fileOps = JvmFileOperationsProvider())
+        env.login()
+        advanceUntilIdle()
+        try {
+            val result = sender().createPost(
+                channelId = channelDrive,
+                caption = "read https://example.com",
+                attachments = emptyList(),
+                acl = postAcl(PostAudience.Public),
+                linkPreview = LinkPreview(title = "Example", url = "https://example.com", imageUrl = null, imageHeight = null, imageWidth = null),
+            )
+            advanceUntilIdle()
+
+            val request = readRequest(result.uniqueId)
+            val link = request.payloads.single { it.key == FeedProtocol.LinksPayloadKey }
+            val content = OdinSystemSerializer.deserialize<PostContent>(request.metadata.appData.content!!)
+            assertEquals(PrimaryMediaFile(fileKey = FeedProtocol.LinksPayloadKey, type = link.contentType), content.primaryMediaFile)
+            assertEquals(PostType.Tweet, content.type)
+            val descriptor = OdinSystemSerializer.deserialize<List<LinkPreviewDescriptor>>(link.descriptorContent!!).single()
+            assertEquals("https://example.com", descriptor.url)
+            assertEquals("Example", descriptor.title)
+        } finally {
+            env.close()
         }
     }
 
