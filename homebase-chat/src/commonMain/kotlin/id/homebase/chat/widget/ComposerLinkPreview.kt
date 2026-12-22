@@ -2,6 +2,7 @@ package id.homebase.chat.widget
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -21,33 +22,39 @@ import org.koin.compose.koinInject
 /** Stages a preview for the first link in a composer's text; a link the user dismissed isn't fetched again. */
 @Stable
 class ComposerLinkPreview internal constructor() {
-    internal var cancelledUrls by mutableStateOf<Set<String>>(emptySet())
-    internal var lastFetchedUrl by mutableStateOf<String?>(null)
+    internal var cancelledUrls: Set<String> = emptySet()
+    internal var lastFetchedUrl: String? = null
+    internal var staged: LinkPreview? = null
+    internal var onStagedChange: (LinkPreview?) -> Unit = {}
 
     var loadingUrl by mutableStateOf<String?>(null)
         internal set
 
-    fun dismiss(url: String) {
+    fun remove() {
+        val url = staged?.url ?: return
         cancelledUrls = cancelledUrls + url
+        onStagedChange(null)
     }
 
     fun cancelLoading() {
         val url = loadingUrl ?: return
-        dismiss(url)
+        cancelledUrls = cancelledUrls + url
         loadingUrl = null
     }
 }
 
 @Composable
 fun rememberComposerLinkPreview(
-    text: () -> String,
+    text: () -> CharSequence,
     staged: LinkPreview?,
     onStagedChange: (LinkPreview?) -> Unit,
 ): ComposerLinkPreview {
     val provider: LinkPreviewProvider = koinInject()
     val state = remember { ComposerLinkPreview() }
-    val currentStaged by rememberUpdatedState(staged)
-    val currentOnStagedChange by rememberUpdatedState(onStagedChange)
+    SideEffect {
+        state.staged = staged
+        state.onStagedChange = onStagedChange
+    }
     val currentText by rememberUpdatedState(text)
     val detectedUrl by remember {
         derivedStateOf { URL_REGEX.find(currentText())?.value?.let(::normalizeUrlScheme) }
@@ -57,13 +64,13 @@ fun rememberComposerLinkPreview(
     LaunchedEffect(detectedUrl) {
         val url = detectedUrl
         if (url == null) {
-            if (currentStaged != null) currentOnStagedChange(null)
+            if (state.staged != null) state.onStagedChange(null)
             state.cancelledUrls = emptySet()
             state.lastFetchedUrl = null
             return@LaunchedEffect
         }
 
-        if (currentStaged?.url?.let { it != url } == true) currentOnStagedChange(null)
+        if (state.staged?.url?.let { it != url } == true) state.onStagedChange(null)
         if (url in state.cancelledUrls || url == state.lastFetchedUrl) return@LaunchedEffect
 
         delay(250)
@@ -72,7 +79,7 @@ fun rememberComposerLinkPreview(
             val preview = provider.getLinkPreview(url)
             if (preview != null && url !in state.cancelledUrls) {
                 state.lastFetchedUrl = url
-                currentOnStagedChange(preview)
+                state.onStagedChange(preview)
             }
         } catch (e: CancellationException) {
             throw e

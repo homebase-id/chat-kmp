@@ -82,6 +82,7 @@ import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import id.homebase.api.video.VideoCompressionService
 import id.homebase.chat.conversationlist.AttachmentPendingFile
+import id.homebase.chat.widget.ComposerLinkPreview
 import id.homebase.chat.widget.LinkPreviewCard
 import id.homebase.chat.widget.LinkPreviewLoadingCard
 import id.homebase.chat.widget.rememberComposerLinkPreview
@@ -152,7 +153,7 @@ fun PostComposeScreen(
     }
 
     val linkPreview = rememberComposerLinkPreview(
-        text = { viewModel.caption.text.toString() },
+        text = { viewModel.caption.text },
         staged = uiState.linkPreview,
         onStagedChange = viewModel::setLinkPreview,
     )
@@ -185,12 +186,7 @@ fun PostComposeScreen(
         onAddPdf = { pdfLauncher.launch() },
         onCamera = if (cameraLauncher.supported) cameraLauncher::launch else null,
         onRemoveAttachment = viewModel::removeAttachment,
-        linkLoadingUrl = linkPreview.loadingUrl,
-        onCancelLinkLoading = linkPreview::cancelLoading,
-        onRemoveLinkPreview = {
-            uiState.linkPreview?.let { linkPreview.dismiss(it.url) }
-            viewModel.setLinkPreview(null)
-        },
+        linkPreview = linkPreview,
         dialog = dialog,
     )
 }
@@ -207,9 +203,7 @@ internal fun PostComposeContent(
     onAddPdf: () -> Unit,
     onCamera: (() -> Unit)?,
     onRemoveAttachment: (Uuid) -> Unit,
-    linkLoadingUrl: String? = null,
-    onCancelLinkLoading: () -> Unit = {},
-    onRemoveLinkPreview: () -> Unit = {},
+    linkPreview: ComposerLinkPreview? = null,
     dialog: Boolean = false,
 ) {
     var discardConfirmOpen by remember { mutableStateOf(false) }
@@ -259,9 +253,7 @@ internal fun PostComposeContent(
             state = state,
             caption = caption,
             onRemoveAttachment = onRemoveAttachment,
-            linkLoadingUrl = linkLoadingUrl,
-            onCancelLinkLoading = onCancelLinkLoading,
-            onRemoveLinkPreview = onRemoveLinkPreview,
+            linkPreview = linkPreview,
             emptyCaptionMinHeight = 360.dp,
             modifier = Modifier.weight(1f, fill = false),
         )
@@ -334,9 +326,7 @@ internal fun PostComposeContent(
                 state = state,
                 caption = caption,
                 onRemoveAttachment = onRemoveAttachment,
-                linkLoadingUrl = linkLoadingUrl,
-                onCancelLinkLoading = onCancelLinkLoading,
-                onRemoveLinkPreview = onRemoveLinkPreview,
+                linkPreview = linkPreview,
                 emptyCaptionMinHeight = 160.dp,
                 modifier = Modifier.widthIn(max = ComposerMaxWidth).fillMaxSize(),
             )
@@ -349,9 +339,7 @@ private fun ComposerBody(
     state: PostComposeUiState,
     caption: TextFieldState,
     onRemoveAttachment: (Uuid) -> Unit,
-    linkLoadingUrl: String?,
-    onCancelLinkLoading: () -> Unit,
-    onRemoveLinkPreview: () -> Unit,
+    linkPreview: ComposerLinkPreview?,
     emptyCaptionMinHeight: Dp,
     modifier: Modifier = Modifier,
 ) {
@@ -411,17 +399,19 @@ private fun ComposerBody(
             )
         }
 
-        val linkPreview = state.linkPreview.takeIf { state.attachments.isEmpty() }
-        val linkModifier = Modifier.padding(horizontal = 16.dp)
-        if (linkPreview != null) {
-            LinkPreviewCard(
-                linkPreview = linkPreview,
-                modifier = linkModifier,
-                isCompact = true,
-                onCancel = onRemoveLinkPreview.takeUnless { state.isPosting },
-            )
-        } else if (linkLoadingUrl != null && state.attachments.isEmpty()) {
-            LinkPreviewLoadingCard(url = linkLoadingUrl, onCancel = onCancelLinkLoading, modifier = linkModifier)
+        if (state.attachments.isEmpty() && linkPreview != null) {
+            val staged = state.linkPreview
+            val loadingUrl = linkPreview.loadingUrl
+            val linkModifier = Modifier.padding(horizontal = 16.dp)
+            when {
+                staged != null -> LinkPreviewCard(
+                    linkPreview = staged,
+                    modifier = linkModifier,
+                    isCompact = true,
+                    onCancel = linkPreview::remove.takeUnless { state.isPosting },
+                )
+                loadingUrl != null -> LinkPreviewLoadingCard(url = loadingUrl, onCancel = linkPreview::cancelLoading, modifier = linkModifier)
+            }
         }
 
         state.embeddedPost?.let { embedded ->

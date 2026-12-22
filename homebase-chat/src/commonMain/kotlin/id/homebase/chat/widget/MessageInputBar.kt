@@ -286,8 +286,7 @@ fun MessageInputBar(
 
     fun cancelRenderer(id: String) {
         val att = payloadRenderers.firstOrNull { it.id == id } ?: return
-        if (att is LinkPreviewRenderer) linkPreview.dismiss(att.preview.url)
-        onPayloadRenderersChange(payloadRenderers.filterNot { it.id == id })
+        if (att is LinkPreviewRenderer) linkPreview.remove() else onPayloadRenderersChange(payloadRenderers.filterNot { it.id == id })
     }
 
     fun sendMessage() {
