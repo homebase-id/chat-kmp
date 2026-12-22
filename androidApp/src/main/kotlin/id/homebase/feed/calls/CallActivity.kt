@@ -13,6 +13,7 @@ import id.homebase.chat.services.calling.CallService
 import id.homebase.core.CallOnlyApp
 import id.homebase.core.contacts.ContactService
 import id.homebase.feed.MainActivity
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -32,6 +33,7 @@ class CallActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        showing.value = true
         callHooks.restoreState(savedInstanceState)
         callHooks.onIntent(intent)
         ActivityProvider.initialize(this)
@@ -56,6 +58,11 @@ class CallActivity : AppCompatActivity() {
         callHooks.onIntent(intent)
     }
 
+    override fun onDestroy() {
+        showing.value = false
+        super.onDestroy()
+    }
+
     override fun onResume() {
         super.onResume()
         ActivityProvider.initialize(this)
@@ -63,5 +70,6 @@ class CallActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_MINIMIZED_CALL = "id.homebase.feed.MINIMIZED_CALL"
+        val showing = MutableStateFlow(false)
     }
 }

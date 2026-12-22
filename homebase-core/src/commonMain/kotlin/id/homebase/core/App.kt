@@ -41,6 +41,8 @@ fun App(
     onNavigatorReady: ((Route) -> Unit) -> Unit = {},
     topInset: Dp = 0.dp,
     hostCallOverlay: Boolean = true,
+    // False while another activity shows the call, so the app never draws a second call screen.
+    showCall: Boolean = true,
 ) {
     remember { StartupLogger.checkpoint("App() first composition") }
     val navController = rememberNavController()
@@ -61,7 +63,9 @@ fun App(
         CallChrome(
             callWindow = if (hostCallOverlay) null else koinInject<CallWindowModel>(),
             topInset = topInset,
-            callHost = { content -> CallHost(viewModel = koinViewModel(), modifier = Modifier.fillMaxSize(), content = content) },
+            callHost = { content ->
+                if (showCall) CallHost(viewModel = koinViewModel(), modifier = Modifier.fillMaxSize(), content = content) else content()
+            },
         ) { contentTopInset ->
             IdentityScopeProvider {
                 CompositionLocalProvider(LocalWindowTopInset provides topInset) {

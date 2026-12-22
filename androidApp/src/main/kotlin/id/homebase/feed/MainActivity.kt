@@ -35,7 +35,8 @@ import io.github.vinceglb.filekit.dialogs.init
 import io.github.vinceglb.filekit.manualFileKitCoreInitialization
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.chat.services.calling.CallPhase
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
@@ -91,7 +92,7 @@ class MainActivity : AppCompatActivity() {
         // setContent → "App() first composition" is the first-frame / composition cost.
         StartupLogger.checkpoint("setContent")
         // Theme-aware system bars are applied by HomebaseTheme (UpdateEdgeToEdge).
-        setContent { App() }
+        setContent { App(showCall = !CallActivity.showing.collectAsStateWithLifecycle().value) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -128,8 +129,8 @@ class MainActivity : AppCompatActivity() {
         if (!intent.getBooleanExtra(CallActivity.EXTRA_MINIMIZED_CALL, false)) return
         intent.removeExtra(CallActivity.EXTRA_MINIMIZED_CALL)
         lifecycleScope.launch {
-            withTimeoutOrNull(1_000) { callViewModel.uiState.first { it.inProgress } } ?: return@launch
-            callViewModel.minimize()
+            val ui = callViewModel.uiState.first { it.inProgress || it.phase is CallPhase.Ended }
+            if (ui.inProgress) callViewModel.minimize()
         }
     }
 
