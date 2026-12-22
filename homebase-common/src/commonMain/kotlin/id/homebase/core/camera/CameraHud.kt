@@ -156,6 +156,7 @@ internal fun CameraCaptureContent(
     acceptsInput: Boolean = true,
     onOpenGallery: (() -> Unit)? = null,
     galleryThumbnail: String? = null,
+    onLensChange: (CameraLens) -> Unit = {},
     // iOS Camera slides to lock toward the end edge; Android's camera apps toward the start.
     lockAtEnd: Boolean = isIos(),
     preview: @Composable (Modifier) -> Unit = {
@@ -364,7 +365,9 @@ internal fun CameraCaptureContent(
             delay(viewConfiguration.doubleTapTimeoutMillis * 2)
             focusGate = false
         }
-        engine.setLens(if (state.lens == CameraLens.Back) CameraLens.Front else CameraLens.Back)
+        val lens = if (state.lens == CameraLens.Back) CameraLens.Front else CameraLens.Back
+        engine.setLens(lens)
+        onLensChange(lens)
     }
 
     fun selectMode(mode: CaptureMode, haptic: Boolean = true): Boolean {

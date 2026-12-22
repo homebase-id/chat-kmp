@@ -6,10 +6,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 
 @Composable
-actual fun rememberCameraEngine(recordsVideo: Boolean, warm: CameraEngine?): CameraEngine = remember { UnavailableCameraEngine() }
+actual fun rememberCameraEngine(recordsVideo: Boolean, lens: CameraLens, warm: CameraEngine?): CameraEngine = remember { UnavailableCameraEngine() }
 
 @Composable
-actual fun rememberCameraWarmer(): CameraWarmer = remember { CameraWarmer { null } }
+actual fun rememberCameraWarmer(): CameraWarmer = remember { CameraWarmer { _, _ -> null } }
 
 @Composable
 actual fun CameraPreview(

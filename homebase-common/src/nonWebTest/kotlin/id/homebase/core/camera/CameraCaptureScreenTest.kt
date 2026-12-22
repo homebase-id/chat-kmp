@@ -76,6 +76,7 @@ class CameraCaptureScreenTest {
         deviceRotation: QuarterTurn = QuarterTurn.R0,
         onResult: (PlatformFile) -> Unit = {},
         onOpenGallery: (() -> Unit)? = null,
+        onLensChange: (CameraLens) -> Unit = {},
         lockAtEnd: Boolean = false,
         preview: @Composable (Modifier) -> Unit = { Box(it) },
     ) {
@@ -94,6 +95,7 @@ class CameraCaptureScreenTest {
                             onResult = onResult,
                             onDismiss = {},
                             onOpenGallery = onOpenGallery,
+                            onLensChange = onLensChange,
                             lockAtEnd = lockAtEnd,
                             preview = preview,
                         )
@@ -466,6 +468,17 @@ class CameraCaptureScreenTest {
         onNodeWithTag(PREVIEW_TAG).performTouchInput { doubleClick(center) }
         waitForIdle()
         assertEquals(CameraLens.Front, engine.uiState.value.lens)
+    }
+
+    @Test
+    fun eachFlipReportsTheLensItFlippedTo() = runComposeUiTest {
+        val reported = mutableListOf<CameraLens>()
+        showCamera(FakeCameraEngine(), onLensChange = { reported += it })
+        onNodeWithTag(FLIP_TAG).performClick()
+        waitForIdle()
+        onNodeWithTag(FLIP_TAG).performClick()
+        waitForIdle()
+        assertEquals(listOf(CameraLens.Front, CameraLens.Back), reported)
     }
 
     @Test

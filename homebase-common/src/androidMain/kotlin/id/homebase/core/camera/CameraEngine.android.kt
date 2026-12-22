@@ -84,12 +84,12 @@ import kotlin.time.Clock
 import kotlin.time.TimeSource
 
 @Composable
-actual fun rememberCameraEngine(recordsVideo: Boolean, warm: CameraEngine?): CameraEngine {
+actual fun rememberCameraEngine(recordsVideo: Boolean, lens: CameraLens, warm: CameraEngine?): CameraEngine {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val fileOps = koinInject<FileOperationsProvider>()
     val engine = remember(context, lifecycleOwner, warm) {
-        warm as? AndroidCameraEngine ?: AndroidCameraEngine(context, lifecycleOwner, File(fileOps.uploadTempDirectory()))
+        warm as? AndroidCameraEngine ?: AndroidCameraEngine(context, lifecycleOwner, File(fileOps.uploadTempDirectory()), lens)
     }
     DisposableEffect(engine) {
         engine.start()
@@ -105,11 +105,11 @@ actual fun rememberCameraWarmer(): CameraWarmer {
     val fileOps = koinInject<FileOperationsProvider>()
     LaunchedEffect(context) { withContext(Dispatchers.IO) { CameraCapability.anyCameraIsLegacy(context) } }
     return remember(context, lifecycleOwner, fileOps) {
-        CameraWarmer { _ ->
+        CameraWarmer { _, lens ->
             val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
                 PackageManager.PERMISSION_GRANTED
             if (granted) {
-                AndroidCameraEngine(context, lifecycleOwner, File(fileOps.uploadTempDirectory())).also { it.start() }
+                AndroidCameraEngine(context, lifecycleOwner, File(fileOps.uploadTempDirectory()), lens).also { it.start() }
             } else {
                 // Still worth starting: the provider's first init is most of a cold open, and it outlives the prompt.
                 ProcessCameraProvider.getInstance(context)
@@ -124,12 +124,13 @@ internal class AndroidCameraEngine(
     context: Context,
     private val lifecycleOwner: LifecycleOwner,
     private val outputDir: File,
+    initialLens: CameraLens,
 ) : CameraEngine {
     private val context = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainExecutor = ContextCompat.getMainExecutor(this.context)
 
-    private val _uiState = MutableStateFlow(CameraUiState())
+    private val _uiState = MutableStateFlow(CameraUiState(lens = initialLens))
     override val uiState: StateFlow<CameraUiState> = _uiState.asStateFlow()
 
     private val _errors = MutableSharedFlow<CameraError>(extraBufferCapacity = 8)
