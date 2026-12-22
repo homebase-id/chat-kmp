@@ -23,6 +23,7 @@ import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -3236,16 +3237,22 @@ class ProfileCardViewModelTest {
 
     private class ContactsGrant(var granted: Boolean = false, var reachable: Boolean = true, val eventBus: EventBus = EventBus(), private val token: String = "contacts-token") {
         var gate: CompletableDeferred<Unit>? = null
-        private val engine = MockEngine {
-            gate?.await()
-            if (!reachable) return@MockEngine respond("", HttpStatusCode.ServiceUnavailable)
-            val keys = if (granted) "${AppPermissionType.ManageProfile.value}" else ""
-            respond(
-                """{ "caller": { "odinId": "frodo.dotyou.cloud", "securityLevel": "app" }, "permissionContext": { "permissionGroups": [ { "driveGrants": [], "permissionSet": { "keys": [ $keys ] } } ] } }""",
-                HttpStatusCode.OK,
-                headersOf(HttpHeaders.ContentType, "application/json"),
-            )
-        }
+        // Ktor's IO pool would run the view models on its threads, racing the test; the app runs them on one main thread.
+        private val engine = MockEngine(
+            MockEngineConfig().apply {
+                dispatcher = Dispatchers.Unconfined
+                addHandler {
+                    gate?.await()
+                    if (!reachable) return@addHandler respond("", HttpStatusCode.ServiceUnavailable)
+                    val keys = if (granted) "${AppPermissionType.ManageProfile.value}" else ""
+                    respond(
+                        """{ "caller": { "odinId": "frodo.dotyou.cloud", "securityLevel": "app" }, "permissionContext": { "permissionGroups": [ { "driveGrants": [], "permissionSet": { "keys": [ $keys ] } } ] } }""",
+                        HttpStatusCode.OK,
+                        headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                }
+            },
+        )
 
         suspend fun viewModel(): ExtendPermissionViewModel {
             val credentials = CredentialsManager().apply {
