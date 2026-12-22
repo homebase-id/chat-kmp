@@ -75,6 +75,7 @@ class CameraCaptureScreenTest {
         deviceRotation: QuarterTurn = QuarterTurn.R0,
         onResult: (PlatformFile) -> Unit = {},
         onOpenGallery: (() -> Unit)? = null,
+        lockAtEnd: Boolean = false,
         preview: @Composable (Modifier) -> Unit = { Box(it) },
     ) {
         setContent {
@@ -92,6 +93,7 @@ class CameraCaptureScreenTest {
                             onResult = onResult,
                             onDismiss = {},
                             onOpenGallery = onOpenGallery,
+                            lockAtEnd = lockAtEnd,
                             preview = preview,
                         )
                     }
@@ -709,6 +711,26 @@ class CameraCaptureScreenTest {
             assertTrue(shutter.x - hint.right >= ring, "at $width the hint $hint overlaps the ring (r=$ring) around $shutter")
             assertTrue(hint.left >= lock.right, "at $width the hint $hint overlaps the lock $lock")
         }
+    }
+
+    @Test
+    fun theLockOnTheEndSideSitsPastTheFlipSideAndEngages() = runComposeUiTest {
+        val engine = FakeCameraEngine()
+        showCamera(engine, lockAtEnd = true)
+        holdShutter()
+        mainClock.advanceTimeBy(1_000)
+        val hint = onNodeWithTag(LOCK_HINT_TAG).fetchSemanticsNode().boundsInRoot
+        val shutter = onNodeWithTag(SHUTTER_TAG).fetchSemanticsNode().boundsInRoot.center
+        val lock = onNodeWithTag(LOCK_TAG).fetchSemanticsNode().boundsInRoot
+        val ring = with(density) { HeldRingOuterRadius.toPx() }
+        assertTrue(lock.center.x > shutter.x, "lock $lock on the end side of $shutter")
+        assertTrue(hint.left - shutter.x >= ring && hint.right <= lock.left, "hint $hint between ring and lock $lock")
+
+        slideTowardLock(0.95f)
+        onNodeWithTag(SHUTTER_TAG).performTouchInput { up() }
+        waitForIdle()
+        assertTrue(engine.uiState.value.isRecording)
+        assertTrue("stop" !in engine.calls, "${engine.calls}")
     }
 
     @Test
