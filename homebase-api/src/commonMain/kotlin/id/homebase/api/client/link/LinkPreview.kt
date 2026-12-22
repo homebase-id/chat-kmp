@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 @Immutable
 data class LinkPreview(
-    val title: String,
+    val title: String = "",
     val url: String,
     val description: String = "",
     val imageUrl: String?,

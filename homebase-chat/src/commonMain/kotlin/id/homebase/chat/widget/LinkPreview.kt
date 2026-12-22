@@ -22,6 +22,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,8 +43,11 @@ import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.api.client.link.LinkPreview
 import id.homebase.chat.services.builder.LinkPreviewDescriptor
+import id.homebase.chat.services.builder.imageBytes
+import id.homebase.chat.services.builder.linkPreviewInJsonPayload
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
+import id.homebase.core.image.HomebaseImageLoader
 import id.homebase.core.image.ImageSize
 import id.homebase.core.ui.theme.Dimens
 import id.homebase.resources.MR
@@ -53,6 +57,9 @@ import id.homebase.resources.cd_link_preview_loading
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.decodeToImageBitmap
 import org.jetbrains.compose.resources.stringResource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.koin.compose.koinInject
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.math.roundToInt
@@ -319,9 +326,29 @@ fun LinkPreviewCard(
     modifier: Modifier = Modifier,
     imageMaxHeight: Dp = ImageMaxHeight,
     onOpen: ((url: String) -> Unit)? = null,
+    payloadContentType: String? = null,
 ) {
     val uriHandler = LocalUriHandler.current
-    val domain = extractDomain(descriptor.url)
+    val imageData = remember(driveId, fileId, payloadKey) {
+        HomebaseImageData(
+            driveId = driveId,
+            fileId = fileId,
+            payloadKey = payloadKey,
+            previewThumbnail = previewThumbnail,
+            isEncrypted = true,
+            keyHeader = keyHeader,
+            loadFullPayload = true,
+        )
+    }
+    val jsonPreview = if (payloadContentType?.startsWith(JsonContentType) == true && !isUploading) {
+        jsonLinkPreview(imageData, descriptor.url)
+    } else {
+        null
+    }
+    val url = descriptor.url.ifEmpty { jsonPreview?.preview?.url.orEmpty() }
+    val title = descriptor.title.ifEmpty { jsonPreview?.preview?.title.orEmpty() }
+    val description = descriptor.description.ifEmpty { jsonPreview?.preview?.description.orEmpty() }
+    val domain = extractDomain(url)
 
     val imageModifier = Modifier
         .linkPreviewImageSize(previewThumbnail.aspectRatio(), imageMaxHeight)
@@ -345,7 +372,7 @@ fun LinkPreviewCard(
         modifier = modifier.fillMaxWidth()
             .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(Dimens.Message.cornerRadius))
             .clip(RoundedCornerShape(Dimens.Message.cornerRadius))
-            .clickable { onOpen?.invoke(descriptor.url) ?: uriHandler.openUri(descriptor.url) },
+            .clickable { onOpen?.invoke(url) ?: uriHandler.openUri(url) },
     ) {
         if (descriptor.hasImage) {
             if (pendingModel != null) {
@@ -357,19 +384,26 @@ fun LinkPreviewCard(
                     modifier = imageModifier,
                     contentScale = ContentScale.Crop,
                 )
-            } else {
-                val imageData = remember(driveId, fileId, payloadKey) {
-                    HomebaseImageData(
-                        driveId = driveId,
-                        fileId = fileId,
-                        payloadKey = payloadKey,
-                        previewThumbnail = previewThumbnail,
-                        isEncrypted = true,
-                        keyHeader = keyHeader,
-                        loadFullPayload = true,
-                    )
+            } else if (payloadContentType?.startsWith(JsonContentType) == true) {
+                Box(modifier = imageModifier) {
+                    previewThumbnail?.content?.bytes?.let {
+                        AsyncImage(
+                            model = it,
+                            contentDescription = null,
+                            modifier = Modifier.matchParentSize(),
+                            contentScale = ContentScale.Crop,
+                        )
+                    }
+                    jsonPreview?.image?.let {
+                        AsyncImage(
+                            model = it,
+                            contentDescription = title,
+                            modifier = Modifier.matchParentSize(),
+                            contentScale = ContentScale.Crop,
+                        )
+                    }
                 }
-
+            } else {
                 HomebaseImage(
                     imageData = imageData,
                     modifier = imageModifier,
@@ -381,12 +415,29 @@ fun LinkPreviewCard(
 
         Column(modifier = Modifier.padding(12.dp)) {
             LinkPreviewTextContent(
-                title = descriptor.title,
-                description = descriptor.description,
+                title = title,
+                description = description,
                 domain = domain,
             )
         }
     }
+}
+
+private const val JsonContentType = "application/json"
+
+private class JsonLinkPreview(val preview: LinkPreview, val image: ByteArray?)
+
+@Composable
+private fun jsonLinkPreview(imageData: HomebaseImageData, url: String): JsonLinkPreview? {
+    val loader = koinInject<HomebaseImageLoader>()
+    return produceState<JsonLinkPreview?>(null, imageData, url) {
+        value = loader.loadFullPayload(imageData)?.let { payload ->
+            withContext(Dispatchers.Default) {
+                linkPreviewInJsonPayload(payload.bytes.decodeToString(), url)
+                    ?.let { JsonLinkPreview(it, it.imageBytes()) }
+            }
+        }
+    }.value
 }
 
 // ─── Utility ─────────────────────────────────────────────────────────────────
