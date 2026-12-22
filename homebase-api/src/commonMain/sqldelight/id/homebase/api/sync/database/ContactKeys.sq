@@ -33,6 +33,10 @@ selectHeld:
 SELECT odinId FROM ContactKeySet
 WHERE identityId = ? AND odinId IN ?;
 
+selectAllHeld:
+SELECT odinId FROM ContactKeySet
+WHERE identityId = ?;
+
 selectVersionTags:
 SELECT odinId, fileVersionTag FROM ContactKeySet
 WHERE identityId = ? AND odinId IN ?;

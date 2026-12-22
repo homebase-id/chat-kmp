@@ -665,7 +665,11 @@ val appModule = module {
             emergencyShares = get(),
         )
     }
-    single { LocationEmergencyShares(get(), get(), get(), get(), get(), get<PrivateDriveOptIn>().signedInAgain) }
+    single {
+        // Location's own sign-in: the one an emergency wake has ready.
+        val keys = ContactKeys(get(), get<AppClients>().of(LOCATION_APP.slug).session.credentials, get<DatabaseManager>().contactKeys)
+        LocationEmergencyShares(get(), get(), get(), get(), keys, get<PrivateDriveOptIn>().signedInAgain)
+    }
     single { LocationAppPermissions(get(), get()) }
     single {
         LocationTrackingCoordinator(

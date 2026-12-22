@@ -21,6 +21,9 @@ class ContactKeysWrapper(
             delegate.selectHeld(identityId, odinIds).executeAsList().toSet()
         }
 
+    suspend fun allHeld(identityId: Uuid): List<String> =
+        databaseManager.readValue("contactKeys.allHeld") { delegate.selectAllHeld(identityId).executeAsList() }
+
     suspend fun versionTags(identityId: Uuid, odinIds: Collection<String>): Map<String, Uuid?> =
         databaseManager.readValue("contactKeys.versionTags") {
             delegate.selectVersionTags(identityId, odinIds).executeAsList()

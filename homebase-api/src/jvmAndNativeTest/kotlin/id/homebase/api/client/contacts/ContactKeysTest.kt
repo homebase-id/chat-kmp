@@ -13,6 +13,7 @@ import id.homebase.api.client.peer.DrivePublicKey
 import id.homebase.api.client.peer.PeerDriveKeys
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
+import id.homebase.api.crypto.Md5
 import id.homebase.api.crypto.ZkSeal
 import id.homebase.api.crypto.jwkOf
 import id.homebase.api.crypto.newP384Point as point
@@ -71,7 +72,11 @@ class ContactKeysTest {
         keyHeader = KeyHeader(iv = ByteArray(16), aesKey = SecureByteArray(ByteArray(16))),
         fileMetadata = FileMetadata(
             versionTag = versionTag,
-            appData = AppFileMetaData(uniqueId = Uuid.random(), fileType = fileType, content = """{"format":1,"odinId":"${owner.domainName}"}"""),
+            // As odin-core soft-deletes: the content emptied, the group id (the contact's id) kept.
+            appData = AppFileMetaData(
+                uniqueId = Uuid.random(), fileType = fileType, groupId = Md5.toGuidId(owner.domainName),
+                content = if (state == FileState.Deleted) "" else """{"format":1,"odinId":"${owner.domainName}"}""",
+            ),
         ),
         serverMetadata = ServerMetadata(),
     )
@@ -101,14 +106,20 @@ class ContactKeysTest {
             pippin to Friend(null, fails = true),
         )
         val jwk = jwkOf(samPoint)
-        val setup = setup(friends) { odinId -> if (odinId == sam) DrivePublicKey(jwk, isZeroKnowledge = true) else throw NotFoundException() }
+        val setup = setup(friends) { odinId ->
+            when (odinId) {
+                sam -> DrivePublicKey(jwk, isZeroKnowledge = true)
+                pippin -> throw IllegalStateException("offline")
+                else -> throw NotFoundException()
+            }
+        }
 
         val found = setup.keys.driveKeys(listOf(sam, merry, pippin, sam), PeerDrive.Chat)
 
         assertContentEquals(samPoint, assertIs<PeerKey.Ready>(found.getValue(sam)).key.bytes, "a drive their keys don't list")
         assertEquals(PeerKey.NoDrive, found.getValue(merry), "not connected: the drive's own answer")
-        assertIs<PeerKey.Unknown>(found.getValue(pippin), "our server out of reach, nothing held")
-        assertEquals(setOf(sam, merry), setup.askedDrive.toSet())
+        assertIs<PeerKey.Unknown>(found.getValue(pippin), "our server failed and so did theirs: nothing held")
+        assertEquals(setOf(sam, merry, pippin), setup.askedDrive.toSet(), "the keys route failing falls back to their drive")
         assertContentEquals(filesyncPoint, assertIs<PeerKey.Ready>(setup.keys.driveKey(sam, PeerDrive("filesync", "files"))).key.bytes)
     }
 
@@ -152,8 +163,11 @@ class ContactKeysTest {
 
         renewed.keys.forget(sam)
         renewed.keys.driveKey(sam, PeerDrive.Chat)
-        assertEquals(3, renewed.asked.size, "a forgotten friend's keys are asked for again")
+        assertEquals(2, renewed.asked.size, "a forgotten friend's stored file isn't asked for again")
+        assertEquals(listOf(sam), renewed.askedDrive, "their own server is asked instead")
 
+        renewed.keys.synced(listOf(keysFile(sam, Uuid.random())))
+        assertEquals(3, renewed.asked.size, "a new keys file is taken in")
         renewed.keys.synced(listOf(keysFile(sam, Uuid.random(), FileState.Deleted)))
         renewed.keys.driveKey(sam, PeerDrive.Chat)
         assertEquals(4, renewed.asked.size, "a deleted keys file drops what was held")

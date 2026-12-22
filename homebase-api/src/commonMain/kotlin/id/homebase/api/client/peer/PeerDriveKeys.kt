@@ -23,7 +23,8 @@ internal class PeerDriveKeys(private val publicKey: suspend (OdinId, appSlug: St
 
     /**
      * Only their own server's word that there's no such drive is [PeerKey.NoDrive], and a key that can't be sealed to
-     * [PeerKey.Unsupported]; anything else is [PeerKey.Unknown], ours or a proxy's answer included. A key is kept until [forget].
+     * [PeerKey.Unsupported]; anything else is [PeerKey.Unknown], ours or a proxy's answer included. A zero-knowledge
+     * drive's key is kept until [forget]; any other is asked for again, as it may become one.
      */
     suspend fun lookup(member: OdinId, drive: PeerDrive): PeerKey {
         lock.withLock { kept[member to drive] }?.let { return it }
@@ -43,7 +44,7 @@ internal class PeerDriveKeys(private val publicKey: suspend (OdinId, appSlug: St
             return PeerKey.Unsupported
         }
         val ready = PeerKey.Ready(PublicKey(P384, point, ZkSeal.driveKeyId(point)), answer.isZeroKnowledge, answer.sharingModel)
-        lock.withLock { kept[member to drive] = ready }
+        if (ready.isZeroKnowledge) lock.withLock { kept[member to drive] = ready }
         return ready
     }
 

@@ -12,6 +12,7 @@ import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.peer.PeerDriveKeys
 import id.homebase.api.client.peer.PeerDriveQueryProvider
 import id.homebase.api.common.OdinId
+import id.homebase.api.crypto.Md5
 import id.homebase.api.crypto.ZkSeal
 import id.homebase.api.sync.database.ContactKey
 import id.homebase.api.youauth.DriveSharingModel
@@ -89,20 +90,20 @@ class ContactKeys internal constructor(
     private val peer: PeerDriveKeys,
     private val now: () -> Long,
 ) {
-    // Not connected when last asked: their keys file is what says otherwise.
-    private val notConnected = MutableStateFlow<Set<OdinId>>(emptySet())
+    // Not connected when last asked, or refused a key from their file: their own server is asked until a new file comes.
+    private val askTheirServer = MutableStateFlow<Set<OdinId>>(emptySet())
 
     constructor(
         httpClient: HttpClient,
-        contactsCredentials: CredentialsManager,
+        credentials: CredentialsManager,
         store: ContactKeysWrapper,
         eventBus: EventBus? = null,
         scope: CoroutineScope? = null,
     ) : this(
         store,
-        identityId = { contactsCredentials.getActiveCredentials()?.getIdentityId() },
-        keysOf = ContactKeysProvider(httpClient, contactsCredentials)::keys,
-        peer = PeerDriveKeys(PeerDriveQueryProvider(httpClient, contactsCredentials)::drivePublicKey),
+        identityId = { credentials.getActiveCredentials()?.getIdentityId() },
+        keysOf = ContactKeysProvider(httpClient, credentials)::keys,
+        peer = PeerDriveKeys(PeerDriveQueryProvider(httpClient, credentials)::drivePublicKey),
         now = { Clock.System.now().toEpochMilliseconds() },
     ) {
         if (eventBus != null && scope != null) scope.launch { follow(eventBus, scope) }
@@ -117,9 +118,9 @@ class ContactKeys internal constructor(
         val local = held(me, wanted, drive)
         val rest = wanted.filter { it !in local }
         val heldSets = if (rest.isEmpty()) emptySet() else store.held(me, rest.map { it.domainName })
-        val unconnected = notConnected.value
+        val theirServer = askTheirServer.value
         val asked = inChunks(rest) { odinId ->
-            if (odinId.domainName in heldSets || odinId in unconnected) peer.lookup(odinId, drive) else fetched(me, odinId, drive)
+            if (odinId.domainName in heldSets || odinId in theirServer) peer.lookup(odinId, drive) else fetched(me, odinId, drive)
         }
         return wanted.associateWith { local[it] ?: asked.getValue(it) }
     }
@@ -128,10 +129,10 @@ class ContactKeys internal constructor(
     suspend fun requireDriveKey(odinId: OdinId, drive: PeerDrive): PeerKey.Ready =
         driveKey(odinId, drive).let { it as? PeerKey.Ready ?: throw it.failure(odinId, drive) }
 
-    /** After a refusal for a key their drive no longer holds: the next lookup asks this identity's server again. */
+    /** After a refusal for a key their drive no longer holds: lookups ask their server until a new keys file comes. */
     suspend fun forget(odinId: OdinId) {
         peer.forget(odinId)
-        notConnected.update { it - odinId }
+        askTheirServer.update { it + odinId }
         identityId()?.let { store.delete(it, odinId.domainName) }
     }
 
@@ -140,7 +141,7 @@ class ContactKeys internal constructor(
         eventBus.events.drop(eventBus.events.replayCache.size).collect { event ->
             when (event) {
                 is BackendEvent.SessionEnded -> {
-                    notConnected.value = emptySet()
+                    askTheirServer.value = emptySet()
                     peer.forgetAll()
                 }
                 // Off the collector: a first sync's keys files would hold every later event behind their calls.
@@ -154,17 +155,19 @@ class ContactKeys internal constructor(
     /** Takes in each keys file in [files] that changed since its keys were held. */
     internal suspend fun synced(files: List<HomebaseFile>) {
         val me = identityId() ?: return
-        val byOwner = files.filter { it.fileMetadata.appData.fileType == KEYS_FILE_TYPE }
-            .mapNotNull { file -> file.keysOwner()?.let { it to file } }.toMap()
+        val (deleted, live) = files.filter { it.fileMetadata.appData.fileType == KEYS_FILE_TYPE }.partition { it.fileState == FileState.Deleted }
+        // A deleted file's content is gone: its group id, the contact's id, names whose keys these were.
+        val gone = deleted.mapNotNull { it.fileMetadata.appData.groupId }.toSet()
+        if (gone.isNotEmpty()) store.allHeld(me).filter { Md5.toGuidId(it) in gone }.forEach { store.delete(me, it) }
+        val byOwner = live.mapNotNull { file -> file.keysOwner()?.let { it to file } }.toMap()
         if (byOwner.isEmpty()) return
-        notConnected.update { it - byOwner.keys }
+        askTheirServer.update { it - byOwner.keys }
         val held = store.versionTags(me, byOwner.keys.map { it.domainName })
         inChunks(byOwner.keys.toList()) { odinId -> takeIn(me, odinId, byOwner.getValue(odinId), held[odinId.domainName]) }
     }
 
     private suspend fun takeIn(me: Uuid, odinId: OdinId, file: HomebaseFile, heldVersionTag: Uuid?) {
         val versionTag = file.fileMetadata.versionTag
-        if (file.fileState == FileState.Deleted) return store.delete(me, odinId.domainName)
         if (versionTag != null && heldVersionTag == versionTag) return
         try {
             val answer = keysOf(odinId)
@@ -183,8 +186,8 @@ class ContactKeys internal constructor(
             throw e
         } catch (e: Exception) {
             Logger.w(e, TAG) { "$odinId's keys not read" }
-            return PeerKey.Unknown(e)
-        } ?: return peer.lookup(odinId, drive).also { notConnected.update { it + odinId } }
+            return peer.lookup(odinId, drive)
+        } ?: return peer.lookup(odinId, drive).also { askTheirServer.update { it + odinId } }
         val rows = keep(me, odinId, null, answer).filter { it.isKeyOf(drive) }
         return if (rows.isEmpty()) peer.lookup(odinId, drive) else rows.toPeerKey()
     }

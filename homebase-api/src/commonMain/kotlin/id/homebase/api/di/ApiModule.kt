@@ -201,7 +201,7 @@ val apiModule = module {
     }
     single { ContactsProvider(get(), get(ContactsCredentials), get()) }
     singleOf(::ContactRepository)
-    single { ContactKeys(get(), get(ContactsCredentials), get<DatabaseManager>().contactKeys, get(), get()) }
+    single { ContactKeys(get(), get(), get<DatabaseManager>().contactKeys, get(), get()) }
     single { AvatarResolver(get<ContactRepository>().contacts) }
     // Owner profile-attribute editor; needs ManageProfile and Read on the ProfileDrive.
     factory { ProfileProvider(get(), get(ContactsCredentials)) }
