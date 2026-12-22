@@ -50,6 +50,14 @@ class ShareClaimTest {
     }
 
     @Test
+    fun aShareStagedForTheRetiredMomentsAppIsClaimedForChat() = runBlocking<Unit> {
+        processor.writeContent(stage("a", "photo.jpg").copy(destination = ShareDestination.WebDrop))
+        storage.writeSharedContent(storage.readSharedContent()!!.replace("\"WebDrop\"", "\"Moments\""))
+
+        assertEquals(ShareDestination.Chat, assertNotNull(processor.claimPendingContent()).destination)
+    }
+
+    @Test
     fun aRefusedDescriptorStaysClaimable() = runBlocking<Unit> {
         stage("a", "report.pdf")
 

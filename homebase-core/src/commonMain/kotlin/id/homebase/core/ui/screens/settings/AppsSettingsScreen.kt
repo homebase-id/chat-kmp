@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LocationOn
@@ -44,7 +43,6 @@ import id.homebase.resources.email_settings_section
 import id.homebase.resources.filesync_home_subtitle
 import id.homebase.resources.filesync_label
 import id.homebase.resources.location_settings_section
-import id.homebase.resources.moments_settings_section
 import id.homebase.resources.nav_calls
 import id.homebase.resources.nav_feed
 import id.homebase.resources.settings_apps_section_pages
@@ -52,7 +50,6 @@ import id.homebase.resources.settings_contactbook_desc
 import id.homebase.resources.settings_email_desc
 import id.homebase.resources.settings_feed_desc
 import id.homebase.resources.settings_location_desc
-import id.homebase.resources.settings_moments_desc
 import id.homebase.resources.settings_section_apps
 import id.homebase.core.ui.assets.PhotosOutlined
 import id.homebase.resources.photobase_home_subtitle
@@ -76,7 +73,6 @@ private fun AppsPage.row(): AppsRow = when (this) {
     AppsPage.Filesync -> AppsRow(this, "filesyncSettingsButton", HomebaseIcons.FilesyncOutlined, MR.string.filesync_label, MR.string.filesync_home_subtitle)
     AppsPage.Location -> AppsRow(this, "locationSettingsButton", Icons.Outlined.LocationOn, MR.string.location_settings_section, MR.string.settings_location_desc)
     AppsPage.Email -> AppsRow(this, "emailSettingsButton", Icons.Outlined.MailOutline, MR.string.email_settings_section, MR.string.settings_email_desc)
-    AppsPage.Moments -> AppsRow(this, "momentsSettingsButton", Icons.Outlined.AutoAwesome, MR.string.moments_settings_section, MR.string.settings_moments_desc)
     AppsPage.Calls -> AppsRow(this, "callsSettingsButton", Icons.Outlined.Call, MR.string.nav_calls, MR.string.calls_home_subtitle)
     AppsPage.Contacts -> AppsRow(this, "contactBookSettingsButton", Icons.Outlined.People, MR.string.contactbook_settings_section, MR.string.settings_contactbook_desc)
     AppsPage.WebDrop -> AppsRow(this, "webDropButton", Icons.Outlined.Redeem, MR.string.webdrop_label, MR.string.webdrop_home_subtitle)

@@ -38,7 +38,7 @@ class HomeUiTest {
             .assertExists()
         onNodeWithTag("homeEmailCard").performSemanticsAction(SemanticsActions.OnClick)
         assertTrue(clicked)
-        listOf("Vault", "WebDrop", "Drive", "Photos", "Feed", "Moments", "Location", "Contacts", "Calls").forEach {
+        listOf("Vault", "WebDrop", "Drive", "Photos", "Feed", "Location", "Contacts", "Calls").forEach {
             onNodeWithText(it).assertExists()
         }
     }
@@ -47,7 +47,7 @@ class HomeUiTest {
     fun theCardsRunInTheOrderOfSettingsAppsAndTheNavigationBar() = runComposeUiTest {
         setTestLocale("en-US")
         setContent { MaterialTheme { HomeUi(uiState = HomeUiState(appVersion = "1"), onAction = {}, callsAvailable = true) } }
-        val titles = listOf("Photos", "Feed", "Vault", "Drive", "Location", "Email", "Moments", "Calls", "Contacts", "WebDrop")
+        val titles = listOf("Photos", "Feed", "Vault", "Drive", "Location", "Email", "Calls", "Contacts", "WebDrop")
         val tops = titles.map { onNodeWithText(it, useUnmergedTree = true).assertExists().fetchSemanticsNode().positionInRoot.y }
         assertEquals(tops.sorted(), tops, "cards in AppsPage's order")
     }

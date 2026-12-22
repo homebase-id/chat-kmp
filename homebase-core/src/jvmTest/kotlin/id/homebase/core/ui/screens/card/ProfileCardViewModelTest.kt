@@ -231,7 +231,7 @@ class ProfileCardViewModelTest {
             return "/cache/share_outbound/share_1.png"
         }
 
-        override val inAppDestinations = listOf(ShareDestination.Moments, ShareDestination.Feed)
+        override val inAppDestinations = listOf(ShareDestination.Feed)
         val openedInApp = mutableListOf<OpenedInApp>()
         var opensInApp = true
         override suspend fun openInApp(destination: ShareDestination, png: ByteArray, fileName: String, text: String): Boolean {
@@ -1241,7 +1241,7 @@ class ProfileCardViewModelTest {
     }
 
     @Test
-    fun aNewMomentGetsTheCardPictureAndLink() = runTest(dispatcher) {
+    fun aNewPostGetsTheCardPictureAndLink() = runTest(dispatcher) {
         val host = FakeHost()
         val source = FakeSource(profile)
         val vm = viewModel(host, source)
@@ -1249,11 +1249,11 @@ class ProfileCardViewModelTest {
         val png = pngBase64()
         host.onExport = { host.send(CardEvent.Png(png, 4, 6)) }
 
-        vm.onShareInApp(ShareDestination.Moments)
+        vm.onShareInApp(ShareDestination.Feed)
         vm.uiState.first { !it.isExporting }
 
         val opened = source.openedInApp.single()
-        assertEquals(ShareDestination.Moments, opened.destination)
+        assertEquals(ShareDestination.Feed, opened.destination)
         assertEquals("frodo.dotyou.cloud-card.png", opened.fileName)
         assertEquals("https://frodo.dotyou.cloud/card", opened.text)
         assertContentEquals(Base64.decode(png), opened.png)
@@ -1266,7 +1266,7 @@ class ProfileCardViewModelTest {
         val vm = viewModel(host, source)
         host.send(CardEvent.Ready(layout = CardDesign.POSTER, ms = 12))
 
-        vm.onShareInApp(ShareDestination.Moments)
+        vm.onShareInApp(ShareDestination.Feed)
         assertTrue(vm.uiState.value.isExporting)
         vm.onCardLeft()
         advanceUntilIdle()

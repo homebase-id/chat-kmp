@@ -38,9 +38,7 @@ import id.homebase.api.util.compareStringUuId
 import id.homebase.api.util.strictString
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.util.safeFileName
-import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.feed.FeedPreferences
-import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.share.InAppShare
 import id.homebase.core.share.ShareDestination
 import id.homebase.core.image.HomebaseImageData
@@ -312,7 +310,6 @@ class DefaultProfileCardSource(
     private val tileStore: CardTileStore,
     private val inAppShare: InAppShare,
     private val feedPreferences: FeedPreferences,
-    private val driveActivation: OptionalDriveActivation,
     private val linkPreviewProvider: LinkPreviewProvider,
 ) : ProfileCardSource {
     override suspend fun odinId(): OdinId = ownerSessionRepository.user.filterNotNull().first().odinId
@@ -346,7 +343,6 @@ class DefaultProfileCardSource(
 
     override val inAppDestinations: List<ShareDestination>
         get() = listOfNotNull(
-            ShareDestination.Moments.takeIf { driveActivation.isActivated(momentsLabeledDrive) },
             ShareDestination.Feed.takeIf { feedPreferences.iconVisible.value },
         )
 

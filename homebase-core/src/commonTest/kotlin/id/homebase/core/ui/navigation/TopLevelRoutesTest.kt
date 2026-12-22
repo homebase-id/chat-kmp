@@ -19,7 +19,6 @@ import kotlin.test.assertTrue
 
 class TopLevelRoutesTest {
     private fun routes() = topLevelRoutesFor(
-        momentsVisible = true,
         vaultVisible = false,
         locationVisible = false,
         contactBookVisible = false,
@@ -33,13 +32,13 @@ class TopLevelRoutesTest {
 
     @Test
     fun theBarHasNoCallsEntry() {
-        assertEquals(listOf(Route.ChatList, Route.Feed, Route.Moments, Route.Home), routes().map { it.route })
+        assertEquals(listOf(Route.ChatList, Route.Feed, Route.Home), routes().map { it.route })
     }
 
     @Test
     fun aWideRailShowsEveryAvailableAppWhateverTheSwitches() {
         fun rail(emailAvailable: Boolean) = topLevelRoutesFor(
-            momentsVisible = false, vaultVisible = false,
+            vaultVisible = false,
             locationVisible = false, contactBookVisible = false, emailVisible = false,
             filesyncVisible = false, photobaseVisible = false, feedVisible = false,
             everyApp = true, emailAvailable = emailAvailable,
@@ -51,7 +50,7 @@ class TopLevelRoutesTest {
     @Test
     fun theBarRunsInTheOrderOfSettingsAppsThenApps() {
         val every = topLevelRoutesFor(
-            momentsVisible = true, vaultVisible = true,
+            vaultVisible = true,
             locationVisible = true, contactBookVisible = true, emailVisible = true,
             filesyncVisible = true, photobaseVisible = true, feedVisible = true,
             everyApp = false,
@@ -64,7 +63,6 @@ class TopLevelRoutesTest {
     @Test
     fun feedFollowsItsSwitchWhileChatAndAppsAlwaysStay() {
         val routes = topLevelRoutesFor(
-            momentsVisible = false,
             vaultVisible = false,
             locationVisible = false,
             contactBookVisible = false,
@@ -88,7 +86,6 @@ class TopLevelRoutesTest {
             NavHost(nav, startDestination = Route.ChatList) {
                 composable<Route.ChatList> { Text("") }
                 composable<Route.Feed> { Text("") }
-                composable<Route.Moments> { Text("") }
                 composable<Route.Vault> { Text("") }
                 composable<Route.Filesync> { Text("") }
                 composable<Route.Photobase> { Text("") }
@@ -99,7 +96,6 @@ class TopLevelRoutesTest {
             }
         }
         val all = topLevelRoutesFor(
-            momentsVisible = true,
             vaultVisible = true,
             locationVisible = true,
             contactBookVisible = true,
@@ -129,7 +125,7 @@ class TopLevelRoutesTest {
     @Test
     fun everyTabHasAnUnselectedIconOfItsOwn() {
         val every = topLevelRoutesFor(
-            momentsVisible = true, vaultVisible = true, locationVisible = true, contactBookVisible = true,
+            vaultVisible = true, locationVisible = true, contactBookVisible = true,
             emailVisible = true, filesyncVisible = false,
         photobaseVisible = false,
         feedVisible = true,
