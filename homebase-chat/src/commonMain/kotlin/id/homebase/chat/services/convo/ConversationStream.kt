@@ -1302,6 +1302,11 @@ class ConversationStream(
                 enrichment = current.enrichment.copy(hasUnreadCounts = true),
             )
         }
+        // A peer read merged mid-recount was neither mirrored nor recounted: leave it for the next checkpoint.
+        for (convo in applied.items) {
+            val countedAt = lastReadAtQuery[convo.id]
+            if (countedAt != null && countedAt != convo.lastRead) markUnreadDirty(convo.id)
+        }
 
         Logger.i(tag = "ConvListPerf") {
             "enrichAllConversationsWithUnreadCounts=${Clock.System.now().toEpochMilliseconds() - startedAt}ms " +
@@ -1344,8 +1349,13 @@ class ConversationStream(
     }
 
     override suspend fun refreshUnreadCount(conversationId: Uuid) {
+        val before = getConversationById(conversationId) ?: return
         val newCount = countUnread(conversationId)
-        updateConversation(conversationId) { it.withUnreadCount(newCount) }
+        updateConversation(conversationId) {
+            val unchanged = it.lastRead == before.lastRead &&
+                it.latestMessageTimestamp == before.latestMessageTimestamp
+            if (unchanged) it.withUnreadCount(newCount) else it
+        }
     }
 
     private suspend fun countUnread(conversationId: Uuid): Int {
