@@ -28,8 +28,10 @@ class CallForegroundService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, getString(R.string.call_channel_ongoing), NotificationManager.IMPORTANCE_LOW))
         }
-        val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
-            android.app.PendingIntent.getActivity(this, 0, it, android.app.PendingIntent.FLAG_IMMUTABLE)
+        // CallActivity, not the app: only it shows over the lock screen.
+        val launch = callId?.let { IncomingCallNotifier.openIntent(this, it, accept = false) } ?: packageManager.getLaunchIntentForPackage(packageName)
+        val open = launch?.let {
+            android.app.PendingIntent.getActivity(this, 0, it, android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
         }
         val hangup = android.app.PendingIntent.getBroadcast(
             this,

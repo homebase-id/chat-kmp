@@ -38,9 +38,11 @@ class CallActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        // Back during a ring would hide the ring screen while the phone keeps ringing.
-        val keepRing = onBackPressedDispatcher.addCallback(this) {}
-        lifecycleScope.launch { callViewModel.uiState.collect { keepRing.isEnabled = it.phase == CallPhase.Incoming } }
+        // Finishing would leave a ringing or dialling call with no screen; in a call, CallOverlay's Back minimizes first.
+        val keepCall = onBackPressedDispatcher.addCallback(this) {
+            if (callViewModel.uiState.value.phase is CallPhase.Ended) callViewModel.close()
+        }
+        lifecycleScope.launch { callViewModel.uiState.collect { keepCall.isEnabled = it.visible } }
         callHooks.restoreState(savedInstanceState)
         callHooks.onIntent(intent)
         ActivityProvider.initialize(this)

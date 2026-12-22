@@ -129,9 +129,10 @@ class MainActivity : AppCompatActivity() {
     private fun takeMinimizedCalls() = lifecycleScope.launch {
         CallActivity.minimizedHandoff.collect { handedOff ->
             if (!handedOff) return@collect
-            CallActivity.minimizedHandoff.value = false
             val ui = withTimeoutOrNull(RING_WAIT_MS) { callViewModel.uiState.first { it.inProgress || it.phase is CallPhase.Ended } }
             if (ui?.inProgress == true) callViewModel.minimize()
+            // Cleared only once taken, so an instance recreated during the wait takes it instead.
+            CallActivity.minimizedHandoff.value = false
         }
     }
 
