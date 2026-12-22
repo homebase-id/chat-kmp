@@ -795,7 +795,6 @@ for src, dst in [(4032, 2048), (1080, 640), (3000, 2048), (2560, 2048)]:
 | Phone measurements of the native resamplers against the shared Kotlin Lanczos, recorded in `OPTIMIZE.md` (Android's are done) | #2383 |
 | Display shrinks that still alias: iOS JPEG and HEIC (ImageIO straight to the view's size, against rule 2), the zoom view's tiles, and the web's quarter-turn JPEGs | – |
 | iOS: peak memory of a 48 MP decode on a real iPhone, and whether ImageIO's own decoded copy can be skipped | #2273 |
-| Make the keep-or-strip metadata parameter required (`UploadOptions.metadata` defaults to strip; Photos and Vault pass keep) | – |
 | iOS: peak memory of 48 MP photos on a 4 GB iPhone with the 100 MP guard (none available; see the guard note under rule 2) | – |
 | Time, memory and battery measured on a real iPhone and Android phone | #2383, #2384 |
 | RAW: thumbnails from the embedded preview when it's large enough, rendering otherwise | – |

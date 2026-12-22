@@ -19,9 +19,10 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.fileSuffixFromBytes
 import id.homebase.api.image.ImageFormat
-import id.homebase.api.image.ImageUtils
 import id.homebase.api.image.ThumbnailInstruction
-import id.homebase.api.image.createImageThumbnail
+import id.homebase.api.image.renderImages
+import id.homebase.api.image.toOutput
+import id.homebase.api.image.toThumbnailFile
 import id.homebase.api.image.tinyThumbSize
 import id.homebase.api.client.drives.files.ThumbnailFile
 import id.homebase.api.media.MediaMetadataStripper
@@ -399,18 +400,18 @@ internal class AvatarPhoto(val contentType: String, val content: ByteArray, val 
 
 // Stripped although re-encoded, so a change of encoder can't bring the metadata back.
 internal suspend fun avatarPhoto(cropped: ByteArray): AvatarPhoto {
-    suspend fun rendition(key: String, instruction: ThumbnailInstruction, tiny: Boolean = false) =
-        createImageThumbnail(cropped, key, instruction, isTinyThumb = tiny).let {
-            it.copy(thumbnailBytes = MediaMetadataStripper.imageBytes(it.thumbnailBytes, it.contentType))
-        }
-    val fullSize = rendition("avatar_full", AVATAR_FULL_SIZE_INSTRUCTION)
+    val rendered = renderImages(cropped) { size ->
+        listOf(AVATAR_FULL_SIZE_INSTRUCTION.toOutput(size), AVATAR_THUMBNAIL_INSTRUCTION.toOutput(size), tinyThumbSize.toOutput(size, isTiny = true))
+    }
+    val (fullSize, thumbnail, tiny) = rendered.images.zip(listOf("avatar_full", "avatar_thumb", "avatar_tiny")) { image, key ->
+        image.toThumbnailFile(key).let { it.copy(thumbnailBytes = MediaMetadataStripper.imageBytes(it.thumbnailBytes, it.contentType)) }
+    }
     // The tiny is reported at the source's natural size, not its own ~20 px; see PreviewThumbnail.
-    val naturalSize = ImageUtils.getNaturalSize(cropped)
-    val tiny = rendition("avatar_tiny", tinyThumbSize, tiny = true)
+    val naturalSize = rendered.displayedSize
     return AvatarPhoto(
         contentType = fullSize.contentType,
         content = fullSize.thumbnailBytes,
-        thumbnails = listOf(rendition("avatar_thumb", AVATAR_THUMBNAIL_INSTRUCTION)),
+        thumbnails = listOf(thumbnail),
         tiny = PreviewThumbnail(bytes = tiny.thumbnailBytes, naturalPixelWidth = naturalSize.pixelWidth, naturalPixelHeight = naturalSize.pixelHeight),
     )
 }

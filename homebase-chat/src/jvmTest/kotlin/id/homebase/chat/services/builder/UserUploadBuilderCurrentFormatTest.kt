@@ -125,7 +125,7 @@ class UserUploadBuilderCurrentFormatTest {
     fun aNotesPreviewIsCutToFitOnceSealed() = runTest {
         suspend fun note(preview: String) = UserUploadBuilder.build(
             listOf(UploadSource(file("n.md", "# hi".encodeToByteArray()), "text/markdown", appContent = preview)),
-            UploadOptions(currentFormat = true),
+            UploadOptions(metadata = MetadataPolicy.STRIP, currentFormat = true),
             fileOps,
         ) { "vlt_pg_00" }.payloads.single().descriptorContent!!
 
@@ -179,12 +179,12 @@ class UserUploadBuilderCurrentFormatTest {
         assertEquals(DescriptorContentV1.Kind.APP, note.written().kind)
         assertEquals(DescriptorContent.NoteFile("# Groceries"), note.received().descriptorInfo())
 
-        val old = UserUploadBuilder.build(listOf(UploadSource(file("o.md", ByteArray(4)), "text/markdown", appContent = "# Old")), UploadOptions(currentFormat = false), fileOps) { "vlt_pg_00" }
+        val old = UserUploadBuilder.build(listOf(UploadSource(file("o.md", ByteArray(4)), "text/markdown", appContent = "# Old")), UploadOptions(metadata = MetadataPolicy.STRIP, currentFormat = false), fileOps) { "vlt_pg_00" }
         assertEquals("# Old", old.payloads.single().descriptorContent, "the old format keeps the preview as the whole string")
     }
 
     private suspend fun old(source: UploadSource) =
-        UserUploadBuilder.build(listOf(source), UploadOptions(quality = MediaQuality.ORIGINAL, currentFormat = false), fileOps) { "vlt_pg_00" }.payloads.single()
+        UserUploadBuilder.build(listOf(source), UploadOptions(quality = MediaQuality.ORIGINAL, metadata = MetadataPolicy.STRIP, currentFormat = false), fileOps) { "vlt_pg_00" }.payloads.single()
 
     @Test
     fun anUnnamedUnmeasuredAudioFileRecordsNothing() = runTest {
@@ -201,7 +201,7 @@ class UserUploadBuilderCurrentFormatTest {
     fun anAppMayKeepItsOwnVideoTier() = runTest {
         val clip = UserUploadBuilder.build(
             listOf(UploadSource(file("c.mp4", ByteArray(8)), "video/mp4")),
-            UploadOptions(quality = MediaQuality.ORIGINAL, videoQuality = id.homebase.api.video.VideoQuality.STANDARD),
+            UploadOptions(quality = MediaQuality.ORIGINAL, metadata = MetadataPolicy.STRIP, videoQuality = id.homebase.api.video.VideoQuality.STANDARD),
             fileOps,
         ) { "vlt_pg_00" }
         assertEquals(id.homebase.api.video.VideoQuality.STANDARD, clip.payloads.single().videoQuality)
@@ -211,7 +211,7 @@ class UserUploadBuilderCurrentFormatTest {
     fun aVideoThePlatformCantOpenIsSentAsAFile() = runTest {
         suspend fun sent(canRead: Boolean, libraryKind: LibraryKind? = null) = UserUploadBuilder.build(
             listOf(UploadSource(file("c.mkv", ByteArray(8)), "video/x-matroska", pickedName = "clip.mkv", libraryKind = libraryKind)),
-            UploadOptions(currentFormat = true),
+            UploadOptions(metadata = MetadataPolicy.STRIP, currentFormat = true),
             fileOps,
             canReadVideo = { canRead },
         ) { "chat_web0" }

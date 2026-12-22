@@ -201,14 +201,15 @@ suspend fun createImageThumbnail(
 ): ThumbnailFile = renderImages(imageBytes) { listOf(instruction.toOutput(it, isTinyThumb)) }
     .images.single().toThumbnailFile(payloadKey)
 
-private fun ThumbnailInstruction.toOutput(source: ImageSize, isTiny: Boolean): ImageOutput {
+/** [createImageThumbnail]'s output for [source], to render several in one [renderImages] call. */
+fun ThumbnailInstruction.toOutput(source: ImageSize, isTiny: Boolean = false): ImageOutput {
     val (width, height) = calculateTargetDimensions(source.pixelWidth, source.pixelHeight, maxPixelDimension, maxPixelDimension)
     return if (isTiny) tinyOutput(width, height) else ImageOutput(width, height, quality, maxBytes, type)
 }
 
 private fun RenderedImage.toEmbedded() = EmbeddedThumb(width, height, "image/webp", Base64Bytes(bytes))
 
-private fun RenderedImage.toThumbnailFile(payloadKey: String) = ThumbnailFile(
+fun RenderedImage.toThumbnailFile(payloadKey: String) = ThumbnailFile(
     pixelWidth = width,
     pixelHeight = height,
     thumbnailBytes = bytes,
