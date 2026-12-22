@@ -1344,10 +1344,13 @@ class ProfileCardViewModelTest {
         val started = CompletableDeferred<Unit>()
         val outcome = CompletableDeferred<CardSendOutcome>()
         override fun recipients(circleId: String?, self: String) = flowOf<CardRecipients?>(CardRecipients.Listed(emptyList()))
-        override fun send(recipients: List<RecipientModel>, png: ByteArray, circleId: String?, report: (CardSendOutcome?) -> Unit) {
+        override fun send(recipients: List<RecipientModel>, png: ByteArray, circleId: String?, report: (CardSendOutcome) -> Unit) {
             scope.launch { started.complete(Unit); report(outcome.await()) }
         }
     }
+
+    // The export decodes on Default, which virtual time would skip past.
+    private suspend fun <T> inRealTime(block: suspend () -> T): T = withContext(Dispatchers.Default) { withTimeout(5_000) { block() } }
 
     private fun sendingViewModel(host: FakeHost, sender: CardSending, store: ViewModelStore) = ViewModelProvider.create(
         store,
@@ -1363,11 +1366,11 @@ class ProfileCardViewModelTest {
         val outlived = async { OutlivedCardSends.outcomes.first() }
 
         vm.onSendInChat(emptyList())
-        withContext(Dispatchers.Default) { withTimeout(5_000) { sender.started.await() } }
+        inRealTime { sender.started.await() }
         vm.onCardLeft()
         sender.outcome.complete(CardSendOutcome(sent = 2, failed = 1))
 
-        assertEquals(CardSendEvent.Sent(chats = 2, failed = 1), withContext(Dispatchers.Default) { withTimeout(5_000) { outlived.await() } })
+        assertEquals(CardSendEvent.Sent(chats = 2, failed = 1), inRealTime { outlived.await() })
     }
 
     @Test
@@ -1380,10 +1383,10 @@ class ProfileCardViewModelTest {
         vm.onSendInChatClicked()
 
         vm.onSendInChat(emptyList())
-        withContext(Dispatchers.Default) { withTimeout(5_000) { sender.started.await() } }
+        inRealTime { sender.started.await() }
         sender.outcome.complete(CardSendOutcome(sent = 1, failed = 0))
 
-        assertEquals(CardSendEvent.Sent(chats = 1, failed = 0), withContext(Dispatchers.Default) { withTimeout(5_000) { shown.await() } })
+        assertEquals(CardSendEvent.Sent(chats = 1, failed = 0), inRealTime { shown.await() })
         assertFalse(vm.uiState.value.isSendPickerOpen)
     }
 
@@ -1398,7 +1401,7 @@ class ProfileCardViewModelTest {
         vm.onSendInChat(emptyList())
         store.clear()
 
-        assertEquals(CardSendEvent.Failed, withContext(Dispatchers.Default) { withTimeout(5_000) { outlived.await() } })
+        assertEquals(CardSendEvent.Failed, inRealTime { outlived.await() })
         assertFalse(sender.started.isCompleted)
     }
 

@@ -355,11 +355,7 @@ internal fun ProfileCardPager(
     viewModel.permission?.let { ExtendPermissionDialog(viewModel = it) }
 
     LaunchedEffect(viewModel) {
-        viewModel.sendEvents.collect { event ->
-            // The full-height picker would cover the snackbar.
-            if (event == CardSendEvent.Failed) viewModel.onSendPickerClosed()
-            launch { snackbarHostState.showSnackbar(event.message()) }
-        }
+        viewModel.sendEvents.collect { event -> launch { snackbarHostState.showSnackbar(event.message()) } }
     }
 
     LaunchedEffect(viewModel) {

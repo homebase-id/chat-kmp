@@ -32,8 +32,8 @@ import kotlin.uuid.Uuid
 interface CardSending {
     fun recipients(circleId: String?, self: String): Flow<CardRecipients?>
 
-    /** Runs in the app's scope, so [report] hears how it ended, null when it failed outright, after the card is left. */
-    fun send(recipients: List<RecipientModel>, png: ByteArray, circleId: String?, report: (CardSendOutcome?) -> Unit)
+    /** Runs in the app's scope, so [report] hears how it ended after the card is left. */
+    fun send(recipients: List<RecipientModel>, png: ByteArray, circleId: String?, report: (CardSendOutcome) -> Unit)
 }
 
 class ProfileCardSender(
@@ -63,8 +63,8 @@ class ProfileCardSender(
         )
     }.flowOn(Dispatchers.Default)
 
-    override fun send(recipients: List<RecipientModel>, png: ByteArray, circleId: String?, report: (CardSendOutcome?) -> Unit) {
-        scope.launch { report(attempt { sendNow(recipients, png, circleId) }) }
+    override fun send(recipients: List<RecipientModel>, png: ByteArray, circleId: String?, report: (CardSendOutcome) -> Unit) {
+        scope.launch { report(attempt { sendNow(recipients, png, circleId) } ?: CardSendOutcome(sent = 0, failed = recipients.size)) }
     }
 
     /** Once per chat, however many of [recipients] stand for it; one chat failing doesn't stop the rest. */

@@ -63,6 +63,7 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 import kotlinx.serialization.json.JsonObject
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.channels.Channel
 import kotlin.concurrent.Volatile
@@ -1610,7 +1611,7 @@ class ProfileCardViewModel(
 
     // A picture shared outside the chat is of the public card, so a selected circle card is swapped out for it.
     fun onShareClicked() {
-        exportCard(swapToPublic = _uiState.value.isCircleSelected, failed = { _events.tryEmit(ProfileCardEvent.ShareFailed) }) { bytes ->
+        exportCard(swapToPublic = _uiState.value.isCircleSelected) { bytes ->
             val path = attempt("writing the card image") { source.writeShareImage(bytes) }
             _events.tryEmit(if (path == null) ProfileCardEvent.ShareFailed else ProfileCardEvent.ShareImage(path, cardFileName()))
         }
@@ -1622,7 +1623,7 @@ class ProfileCardViewModel(
 
     // Cancelled if the card is left first: the composer must not open over another screen.
     fun onShareInApp(destination: ShareDestination) {
-        inAppShareJob = exportCard(swapToPublic = _uiState.value.isCircleSelected, failed = { _events.tryEmit(ProfileCardEvent.ShareFailed) }) { bytes ->
+        inAppShareJob = exportCard(swapToPublic = _uiState.value.isCircleSelected) { bytes ->
             val link = _uiState.value.cardLink.orEmpty()
             val opened = attempt("opening $destination with the card") { source.openInApp(destination, bytes, cardFileName(), link) }
             if (opened != true) _events.tryEmit(ProfileCardEvent.ShareFailed)
@@ -1653,24 +1654,28 @@ class ProfileCardViewModel(
         var handedOver = false
         exportCard(swapToPublic = false, failed = { reportSend(CardSendEvent.Failed) }, cardError = ::onSendPickerClosed) { bytes ->
             handedOver = true
+            // Waited on so the picker stays busy; the report comes from the app's scope either way.
+            val reported = CompletableDeferred<Unit>()
             sender.send(recipients, bytes, circleId) { outcome ->
-                if (outcome == null || outcome.sent == 0) {
-                    reportSend(CardSendEvent.Failed)
-                } else {
-                    // Closed even when some chats failed: sending again would repeat the card in the ones that got it.
-                    _uiState.update { it.copy(isSendPickerOpen = false) }
-                    reportSend(CardSendEvent.Sent(outcome.sent, outcome.failed))
-                }
+                reportSend(if (outcome.sent == 0) CardSendEvent.Failed else CardSendEvent.Sent(outcome.sent, outcome.failed))
+                reported.complete(Unit)
             }
+            reported.await()
         }?.invokeOnCompletion { if (it is CancellationException && !handedOver) reportSend(CardSendEvent.Failed) }
     }
 
-    // A cleared channel hands what it held to onUndeliveredElement; trySend on it doesn't, so this does.
+    // Closed even after a partial failure, as sending again would repeat the card; a cleared channel refuses trySend, so the app takes it.
     private fun reportSend(event: CardSendEvent) {
+        _uiState.update { it.copy(isSendPickerOpen = false) }
         if (!cardShown) OutlivedCardSends.offer(event) else _sendEvents.trySend(event).onFailure { OutlivedCardSends.offer(event) }
     }
 
-    private fun exportCard(swapToPublic: Boolean, failed: () -> Unit, cardError: () -> Unit = {}, deliver: suspend (ByteArray) -> Unit): Job? {
+    private fun exportCard(
+        swapToPublic: Boolean,
+        failed: () -> Unit = { _events.tryEmit(ProfileCardEvent.ShareFailed) },
+        cardError: () -> Unit = {},
+        deliver: suspend (ByteArray) -> Unit,
+    ): Job? {
         val host = _host.value
         if (!_uiState.value.canShare || host == null) return null
         _uiState.update { it.copy(isExporting = true) }
