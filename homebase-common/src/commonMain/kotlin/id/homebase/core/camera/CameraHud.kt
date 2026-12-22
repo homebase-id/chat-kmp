@@ -170,6 +170,9 @@ internal fun CameraCaptureContent(
     var stopping by remember { mutableStateOf(false) }
     var stopRequested by remember { mutableStateOf(false) }
     var heldRecording by remember { mutableStateOf(false) }
+    // A hold's recording starts before the hold is certain; until it is, the engine's isRecording isn't shown.
+    var primed by remember { mutableStateOf(false) }
+    var takeHidden by remember { mutableStateOf(false) }
     // Leads the engine: set on the frame a recording is asked for and cleared on the frame it's stopped, so every
     // control switches look together instead of waiting for the engine's start/stop callbacks.
     var recordingIntent by remember { mutableStateOf(false) }
@@ -287,8 +290,25 @@ internal fun CameraCaptureContent(
         }
     }
 
+    fun primeHold() {
+        val state = currentUi
+        if (busy || recordingIntent || state.isRecording || currentMic.needsAsking) return
+        if (CaptureButtonState.holdSwitchesToVideo(state.mode, state.supportsSimultaneousVideo)) return
+        primed = true
+        takeHidden = true
+        stopRequested = false
+        engine.startRecording(withAudio = currentMic.granted == true)
+    }
+
+    fun cancelPrime() {
+        if (!primed) return
+        primed = false
+        stopRequested = true
+        engine.discardRecording()
+    }
+
     fun startRecording(held: Boolean): Boolean {
-        if (busy || recordingIntent || currentUi.isRecording) return false
+        if (busy || recordingIntent || (currentUi.isRecording && !takeHidden)) return false
         if (currentMic.needsAsking) {
             onRequestMic()
             return false
@@ -304,7 +324,12 @@ internal fun CameraCaptureContent(
         lockProgress = 0f
         haptics.perform(HapticEvent.LongPress)
         announcement = recordingStartedText
-        engine.startRecording(withAudio = currentMic.granted == true)
+        takeHidden = false
+        if (primed) {
+            primed = false
+        } else {
+            engine.startRecording(withAudio = currentMic.granted == true)
+        }
         return true
     }
 
@@ -328,7 +353,7 @@ internal fun CameraCaptureContent(
     }
 
     // Composition passes the zoom-free ui: reading currentUi there would recompose on every zoom frame.
-    fun isRecordingNow(s: CameraUiState = currentUi) = recordingIntent || (s.isRecording && !stopping)
+    fun isRecordingNow(s: CameraUiState = currentUi) = recordingIntent || (s.isRecording && !stopping && !takeHidden)
 
     fun currentButtonState(s: CameraUiState = currentUi, mode: CaptureMode = s.mode) =
         CaptureButtonState.of(mode, isRecordingNow(s), isRecordingLocked = !heldRecording)
@@ -401,9 +426,12 @@ internal fun CameraCaptureContent(
         keyHoldStarted = false
         if (currentButtonState().longPressAction(holdEnabled) == null || !currentUi.isBound) return
         keyHoldJob = scope.launch {
-            delay(viewConfiguration.longPressTimeoutMillis)
+            delay(HOLD_PRIME_MS)
+            primeHold()
+            delay(viewConfiguration.longPressTimeoutMillis - HOLD_PRIME_MS)
             holdZoomBase = currentUi.zoomRatio
             keyHoldStarted = startRecording(held = true)
+            if (!keyHoldStarted) cancelPrime()
         }
     }
 
@@ -412,6 +440,7 @@ internal fun CameraCaptureContent(
         keyDown = false
         keyHoldJob?.cancel()
         keyHoldJob = null
+        cancelPrime()
         if (!currentAcceptsInput) return
         if (keyHoldStarted) {
             keyHoldStarted = false
@@ -692,6 +721,8 @@ internal fun CameraCaptureContent(
                     else -> null
                 },
                 onTap = ::shutterTap,
+                onHoldPrime = ::primeHold,
+                onHoldCancel = ::cancelPrime,
                 onHoldStart = {
                     holdZoomBase = currentUi.zoomRatio
                     startRecording(held = true)

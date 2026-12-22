@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -72,6 +73,8 @@ internal fun ShutterButton(
     stateLabel: String?,
     videoAmount: () -> Float,
     onTap: () -> Unit,
+    onHoldPrime: () -> Unit,
+    onHoldCancel: () -> Unit,
     onHoldStart: () -> Boolean,
     onHoldZoom: (Float) -> Unit,
     onHoldEnd: () -> Unit,
@@ -83,6 +86,8 @@ internal fun ShutterButton(
 ) {
     var pressed by remember { mutableStateOf(false) }
     val currentOnTap by rememberUpdatedState(onTap)
+    val currentOnHoldPrime by rememberUpdatedState(onHoldPrime)
+    val currentOnHoldCancel by rememberUpdatedState(onHoldCancel)
     val currentOnHoldStart by rememberUpdatedState(onHoldStart)
     val currentOnHoldZoom by rememberUpdatedState(onHoldZoom)
     val currentOnHoldEnd by rememberUpdatedState(onHoldEnd)
@@ -199,11 +204,19 @@ internal fun ShutterButton(
                     try {
                         val canHold = currentState.longPressAction(currentHoldEnabled) != null
                         var timedOut = false
+                        var primed = false
+                        suspend fun AwaitPointerEventScope.upWithin(ms: Long) = try {
+                            withTimeout(ms) { waitForUpOrCancellation() }
+                        } catch (_: PointerEventTimeoutCancellationException) {
+                            null.also { timedOut = true }
+                        }
                         val lifted = if (canHold) {
-                            try {
-                                withTimeout(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation() }
-                            } catch (_: PointerEventTimeoutCancellationException) {
-                                timedOut = true
+                            upWithin(HOLD_PRIME_MS) ?: if (timedOut) {
+                                timedOut = false
+                                primed = true
+                                currentOnHoldPrime()
+                                upWithin(viewConfiguration.longPressTimeoutMillis - HOLD_PRIME_MS)
+                            } else {
                                 null
                             }
                         } else {
@@ -211,10 +224,14 @@ internal fun ShutterButton(
                         }
                         if (lifted != null) {
                             lifted.consume()
+                            if (primed) currentOnHoldCancel()
                             currentOnTap()
                             return@awaitEachGesture
                         }
-                        if (!timedOut || !currentOnHoldStart()) return@awaitEachGesture
+                        if (!timedOut || !currentOnHoldStart()) {
+                            if (primed) currentOnHoldCancel()
+                            return@awaitEachGesture
+                        }
 
                         val zoomTravel = size.height * HOLD_ZOOM_TRAVEL_MULTIPLIER
                         followOffset = Offset.Zero
@@ -338,6 +355,8 @@ internal fun ShutterButton(
     }
 }
 
+// Past a tap's length: the hold's recording starts here, unseen, so the recorder's warm-up overlaps the long-press wait.
+internal const val HOLD_PRIME_MS = 150L
 internal val ShutterSize = 80.dp
 private val InnerSize = 64.dp
 private val RingStroke = 4.dp

@@ -589,7 +589,9 @@ internal class IosCameraEngine(private val outputDir: String, private val record
         val delegate = RecordingDelegate(
             onStarted = {
                 dispatch_async(dispatch_get_main_queue()) {
-                    _uiState.update { it.copy(isRecording = true, recordingStartedAtMs = Clock.System.now().toEpochMilliseconds()) }
+                    if (!result.isCompleted) {
+                        _uiState.update { it.copy(isRecording = true, recordingStartedAtMs = Clock.System.now().toEpochMilliseconds()) }
+                    }
                 }
             },
             onFinished = { fileUrl, usable, error -> onRecordingFinished(fileUrl, usable, error, result) },
@@ -626,6 +628,11 @@ internal class IosCameraEngine(private val outputDir: String, private val record
 
     private fun onRecordingFinished(url: NSURL, usable: Boolean, error: NSError?, result: CompletableDeferred<PlatformFile?>) {
         dispatch_async(dispatch_get_main_queue()) {
+            // Discarded: a take started since may own the recording state now.
+            if (result.isCompleted) {
+                NSFileManager.defaultManager.removeItemAtURL(url, null)
+                return@dispatch_async
+            }
             recordingDelegate = null
             _uiState.update { it.copy(isRecording = false, recordingStartedAtMs = null) }
             if (error != null) {
@@ -645,6 +652,15 @@ internal class IosCameraEngine(private val outputDir: String, private val record
         } finally {
             if (recordingResult === result) recordingResult = null
         }
+    }
+
+    override fun discardRecording() {
+        if (recordingDelegate == null) return
+        recordingDelegate = null
+        recordingResult?.complete(null)
+        recordingResult = null
+        _uiState.update { it.copy(isRecording = false, recordingStartedAtMs = null) }
+        onSessionQueue { if (movieOutput.recording) movieOutput.stopRecording() }
     }
 
     override fun release() {
