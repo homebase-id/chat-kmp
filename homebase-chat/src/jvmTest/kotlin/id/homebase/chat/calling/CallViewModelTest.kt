@@ -277,6 +277,25 @@ class CallViewModelTest {
     }
 
     @Test
+    fun aPressOnOneEndedScreenIsNotDismissedByAnotherScreensLinger() = rigTest { rig ->
+        val dismissal = CallDismissal()
+        val pressed = CallViewModel(rig.me, audioRoutes = flowOf(emptyList()), dismissal = dismissal)
+        val hidden = CallViewModel(rig.me, audioRoutes = flowOf(emptyList()), dismissal = dismissal)
+        try {
+            rig.me.startCall(sam, video = false)
+            settle()
+            settle(RING_TIMEOUT_MS + 1)
+            pressed.holdDismissal(true)
+            settle(ENDED_LINGER_MS * 3)
+            assertFalse(hidden.uiState.value.visible)
+            assertTrue(pressed.uiState.value.visible)
+        } finally {
+            pressed.viewModelScope.cancel()
+            hidden.viewModelScope.cancel()
+        }
+    }
+
+    @Test
     fun keyboardEndAsksOnceTheCallIsAnswered() = rigTest { rig ->
         val events = mutableListOf<CallUiEvent>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { rig.vm.events.toList(events) }

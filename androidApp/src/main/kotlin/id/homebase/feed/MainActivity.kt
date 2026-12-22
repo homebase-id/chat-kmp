@@ -75,7 +75,7 @@ class MainActivity : AppCompatActivity() {
         // Idempotent; safe across Activity recreation. See AuthCC.promoteToForeground.
         AppStartup.promoteToForeground()
 
-        takeMinimizedCall(intent)
+        takeMinimizedCalls()
         handleIntent(intent)
 
         ActivityProvider.initialize(this)
@@ -100,7 +100,6 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent) // Update the activity's intent
-        takeMinimizedCall(intent)
         handleIntent(intent)
 
         // Notify KMPNotifier of new intent
@@ -127,10 +126,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     // minimize() ignores a call the ViewModel hasn't seen yet.
-    private fun takeMinimizedCall(intent: Intent) {
-        if (!intent.getBooleanExtra(CallActivity.EXTRA_MINIMIZED_CALL, false) || isReplayedFromHistory(intent.flags)) return
-        intent.removeExtra(CallActivity.EXTRA_MINIMIZED_CALL)
-        lifecycleScope.launch {
+    private fun takeMinimizedCalls() = lifecycleScope.launch {
+        CallActivity.minimizedHandoff.collect { handedOff ->
+            if (!handedOff) return@collect
+            CallActivity.minimizedHandoff.value = false
             val ui = withTimeoutOrNull(RING_WAIT_MS) { callViewModel.uiState.first { it.inProgress || it.phase is CallPhase.Ended } }
             if (ui?.inProgress == true) callViewModel.minimize()
         }

@@ -186,7 +186,7 @@ class CallViewModel(
         lingerJob?.cancel()
         lingerJob = viewModelScope.launch {
             delay(ENDED_LINGER_MS)
-            dismiss(callId)
+            hide(callId)
         }
     }
 
@@ -226,14 +226,14 @@ class CallViewModel(
         current.peer?.let { session.startCall(it, withVideo) }
     }
 
+    // Only the user's close is shared: each screen's linger is held by a press on that screen alone.
     fun close() {
-        _uiState.value.callId?.let(::dismiss)
-    }
-
-    private fun dismiss(callId: String) {
-        _uiState.update { it.copy(dismissedCallId = callId) }
+        val callId = _uiState.value.callId ?: return
+        hide(callId)
         dismissal.callId.value = callId
     }
+
+    private fun hide(callId: String) = _uiState.update { it.copy(dismissedCallId = callId) }
 
     fun minimize() {
         _uiState.update { if (it.inProgress) it.copy(minimized = true) else it }

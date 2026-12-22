@@ -1,5 +1,7 @@
 package id.homebase.feed.calls
 
+import android.app.ActivityManager
+import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
@@ -18,9 +20,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
+import kotlin.coroutines.resume
 
 class CallActivity : AppCompatActivity() {
     private val callHooks = AndroidCallActivityHooks(this, inject<CallService>())
@@ -45,12 +49,38 @@ class CallActivity : AppCompatActivity() {
         lifecycleScope.launch {
             // A cold process may still be waiting for the ring's push.
             val shown = withTimeoutOrNull(RING_WAIT_MS) { callViewModel.uiState.first { it.visible } }
-            val left = shown?.let { callViewModel.uiState.first { !it.visible || it.minimized } }
-            if (left?.minimized == true) {
-                startActivity(Intent(this@CallActivity, MainActivity::class.java).putExtra(EXTRA_MINIMIZED_CALL, true))
+            while (shown != null) {
+                val left = callViewModel.uiState.first { !it.visible || it.minimized }
+                if (!left.minimized) break
+                // MainActivity doesn't show over the lock screen, so the call stays here until the user unlocks.
+                if (unlock()) {
+                    handOffMinimized()
+                    break
+                }
+                callViewModel.restore()
             }
             leave()
         }
+    }
+
+    private suspend fun unlock(): Boolean {
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        if (!keyguard.isKeyguardLocked) return true
+        return suspendCancellableCoroutine { result ->
+            keyguard.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+                override fun onDismissSucceeded() = result.resume(true)
+                override fun onDismissCancelled() = result.resume(false)
+                override fun onDismissError() = result.resume(false)
+            })
+        }
+    }
+
+    // Brought forward, not started: starting singleTask MainActivity would close whatever is open above it.
+    private fun handOffMinimized() {
+        minimizedHandoff.value = true
+        val mainTask = getSystemService(ActivityManager::class.java).appTasks
+            .firstOrNull { it.taskInfo?.baseActivity?.className == MainActivity::class.java.name }
+        if (mainTask != null) mainTask.moveToFront() else startActivity(Intent(this, MainActivity::class.java))
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -89,7 +119,7 @@ class CallActivity : AppCompatActivity() {
     }
 
     companion object {
-        const val EXTRA_MINIMIZED_CALL = "id.homebase.feed.MINIMIZED_CALL"
+        val minimizedHandoff = MutableStateFlow(false)
         val showing = MutableStateFlow(0)
     }
 }
