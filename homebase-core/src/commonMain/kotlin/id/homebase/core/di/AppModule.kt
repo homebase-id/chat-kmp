@@ -3,6 +3,7 @@
 package id.homebase.core.di
 
 import id.homebase.api.di.ContactsCredentials
+import id.homebase.api.client.contacts.ContactKeys
 import id.homebase.api.client.mail.MailProvider
 import id.homebase.api.client.drives.files.PayloadDownloadService
 import id.homebase.api.coroutines.backgroundCpuDispatcher
@@ -664,7 +665,7 @@ val appModule = module {
             emergencyShares = get(),
         )
     }
-    single { LocationEmergencyShares(get(), get(), get(), get(), get<PrivateDriveOptIn>().signedInAgain) }
+    single { LocationEmergencyShares(get(), get(), get(), get(), get(), get<PrivateDriveOptIn>().signedInAgain) }
     single { LocationAppPermissions(get(), get()) }
     single {
         LocationTrackingCoordinator(
@@ -988,6 +989,8 @@ val appModule = module {
                 get<OldMomentsToPhotos>().start()
                 // Likewise: it takes the sealed key headers files arrive with, so it's in place before the first sync.
                 get<KeyHeaderTransformQueue>()
+                // Likewise: it takes in friends' keys files as they sync, so a send seals with no network.
+                get<ContactKeys>()
 
                 // Let ChatMessageStream skip messages for left conversations
                 get<ChatMessageStream>().isConversationLeft = { conversationId ->

@@ -236,6 +236,7 @@ class FilesyncSharingTest {
             }
             revokesRefused && path.endsWith("/connections/circles/revoke") ->
                 return@MockEngine respond("""{"title":"refused","errorCode":"argumentError"}""", io.ktor.http.HttpStatusCode.BadRequest, json)
+            "/contacts/" in path && path.endsWith("/keys") -> return@MockEngine respond("""{"title":"Not found"}""", io.ktor.http.HttpStatusCode.NotFound, json)
             path.endsWith("/apps/filesync/drives/filesync/public-key") ->
                 if (!samGrantsWrite) return@MockEngine respond("""{"title":"Write access is required"}""", io.ktor.http.HttpStatusCode.Forbidden, json)
                 else if (!samHasFilesync) return@MockEngine respond("""{"title":"Not found"}""", io.ktor.http.HttpStatusCode.NotFound, json)

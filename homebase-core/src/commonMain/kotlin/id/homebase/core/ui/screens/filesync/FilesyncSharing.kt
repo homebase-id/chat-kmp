@@ -4,14 +4,18 @@ import id.homebase.api.client.auth.ApiCredentials
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.connections.AppCircleKeys
-import id.homebase.api.client.peer.MemberDriveKey
-import id.homebase.api.client.peer.PeerDriveKeys
+import id.homebase.api.client.contacts.ContactKeys
+import id.homebase.api.client.contacts.PeerDrive
+import id.homebase.api.client.contacts.PeerKey
+import id.homebase.api.client.contacts.failure
+import id.homebase.api.client.contacts.points
+import id.homebase.api.client.contacts.privateOnly
+import id.homebase.api.client.contacts.unsupported
 import id.homebase.api.client.connections.mySealedCircleKey
 import id.homebase.api.client.connections.newFileShareRow
-import id.homebase.api.client.peer.points
 import id.homebase.api.client.connections.shareRow
-import id.homebase.api.client.peer.unsupported
 import id.homebase.api.client.ForbiddenException
+import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.RetryConfig
@@ -55,7 +59,6 @@ import id.homebase.api.client.drives.upload.UploadAppFileMetaData
 import id.homebase.api.client.drives.upload.UploadFileMetadata
 import id.homebase.api.client.drives.upload.UploadFileRequest
 import id.homebase.api.client.isTransientNetworkFailure
-import id.homebase.api.client.peer.PeerDriveQueryProvider
 import id.homebase.api.client.withRetryResult
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.toSecureByteArray
@@ -194,7 +197,7 @@ class FilesyncSharing(
     private val session: AppSession,
     private val connections: ConnectionNetworkProvider,
     private val circleShareKeys: CircleShareKeyProvider,
-    private val peer: PeerDriveQueryProvider,
+    private val contactKeys: ContactKeys,
     private val query: DriveQueryProvider,
     private val uploads: DriveUploadProvider,
     private val driveKeys: DriveKeys,
@@ -213,7 +216,6 @@ class FilesyncSharing(
 
     private val circleKeys = AppCircleKeys(filesyncKeys) { session.appKey ?: throw FilesyncSharingException.NotSignedIn() }
     private val memberKeys = mutableMapOf<Pair<OdinId, Uuid>, ByteArray>()
-    private val peerDriveKeys = PeerDriveKeys(peer)
     private val keys = Mutex()
     private val editing = Mutex()
 
@@ -242,7 +244,6 @@ class FilesyncSharing(
     suspend fun forgetKeys() {
         circleKeys.forget()
         keys.withLock { memberKeys.clear() }
-        peerDriveKeys.forgetAll()
     }
 
     /**
@@ -280,7 +281,7 @@ class FilesyncSharing(
         circleKeys.seal(circleId, points)
 
         writeRows(files, audience, circleId, access, expiresAt)
-        return FilesyncShared(circleId, waiting = members.filter { keys[it] == MemberDriveKey.NoDrive })
+        return FilesyncShared(circleId, waiting = members.filter { keys[it] == PeerKey.NoDrive })
     }
 
     // One person gets Write from the editors circle; a group from its own circle, which the server requires anyway.
@@ -847,11 +848,9 @@ class FilesyncSharing(
     }
 
     /** [owner]'s Filesync drive's write-only key: what this identity adds there is sealed to it. */
-    internal suspend fun ownersDriveKey(owner: OdinId): ByteArray =
-        peerDriveKeys.keptPoint(owner, FilesyncProtocol.App.slug, FilesyncProtocol.DriveSlug)
+    internal suspend fun ownersDriveKey(owner: OdinId): ByteArray = contactKeys.requireDriveKey(owner, DRIVE).key.bytes
 
-    internal suspend fun forgetOwnersDriveKey(owner: OdinId) =
-        peerDriveKeys.forget(owner, FilesyncProtocol.App.slug, FilesyncProtocol.DriveSlug)
+    internal suspend fun forgetOwnersDriveKey(owner: OdinId) = contactKeys.forget(owner)
 
     private suspend fun sharedBy(owner: OdinId, params: FileQueryParams): List<Pair<FilesyncNode, FilesyncHandle>> {
         val self = requireNotNull(session.credentials.getActiveCredentials()).domain
@@ -900,9 +899,18 @@ class FilesyncSharing(
     private suspend fun shareRequest(fileId: Uuid, keyHeader: KeyHeader, row: ShareRow): ShareRequest =
         shareRequest(fileId, keyHeader, row.circleId, DrivePermission.combine(row.permissions.values), row.expiresAt)
 
-    /** Each of [recipients]' Filesync drive key, from their own server, a few at a time; [lenient] takes an unreachable one as unknown. */
-    private suspend fun keysOf(recipients: List<OdinId>, lenient: Boolean = false): Map<OdinId, MemberDriveKey> =
-        peerDriveKeys.keys(recipients, FilesyncProtocol.App.slug, FilesyncProtocol.DriveSlug, lenient)
+    /** Each of [recipients]' private Filesync drive key; unless [lenient], one that can't be told throws. */
+    private suspend fun keysOf(recipients: List<OdinId>, lenient: Boolean = false): Map<OdinId, PeerKey> {
+        val keys = contactKeys.driveKeys(recipients, DRIVE).mapValues { it.value.privateOnly().refusalAsNoDrive() }
+        if (!lenient) keys.entries.firstOrNull { it.value is PeerKey.Unknown }?.let { throw it.value.failure(it.key, DRIVE) }
+        return keys
+    }
+
+    // Their server's refusal leaves them waiting for a drive, as Drive took it before the keys came from contacts.
+    private fun PeerKey.refusalAsNoDrive(): PeerKey {
+        val cause = (this as? PeerKey.Unknown)?.cause
+        return if (cause is NotFoundException || cause is ForbiddenException || cause is ClientException) PeerKey.NoDrive else this
+    }
 
     private suspend fun unsealedMembersOrNone(circleId: Uuid): List<OdinId> =
         try {
@@ -1002,6 +1010,7 @@ class FilesyncSharing(
         private const val ADD_MANY_LIMIT = 500
         private const val PARALLEL = 8
         private const val STOP_PASSES = 3
+        private val DRIVE = PeerDrive(FilesyncProtocol.App.slug, FilesyncProtocol.DriveSlug)
         // Sorted by change date, a query leaves out what changed in its last instant: no order for one that says nothing is shared.
         private val BY_CREATION = QueryBatchResultOptionsRequest(sorting = QueryBatchSortField.CreatedDate)
         private val recipientsDeclared = filesyncAppRegistration.circles.single { it.slug == FilesyncProtocol.CircleSlug }
