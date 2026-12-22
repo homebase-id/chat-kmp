@@ -15,7 +15,6 @@ import id.homebase.api.client.connections.mySealedCircleKey
 import id.homebase.api.client.connections.newFileShareRow
 import id.homebase.api.client.connections.shareRow
 import id.homebase.api.client.ForbiddenException
-import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.RetryConfig
@@ -901,15 +900,9 @@ class FilesyncSharing(
 
     /** Each of [recipients]' private Filesync drive key; unless [lenient], one that can't be told throws. */
     private suspend fun keysOf(recipients: List<OdinId>, lenient: Boolean = false): Map<OdinId, PeerKey> {
-        val keys = contactKeys.driveKeys(recipients, DRIVE).mapValues { it.value.privateOnly().refusalAsNoDrive() }
+        val keys = contactKeys.driveKeys(recipients, DRIVE).mapValues { it.value.privateOnly() }
         if (!lenient) keys.entries.firstOrNull { it.value is PeerKey.Unknown }?.let { throw it.value.failure(it.key, DRIVE) }
         return keys
-    }
-
-    // A refusal leaves them waiting for a drive, not failing the share.
-    private fun PeerKey.refusalAsNoDrive(): PeerKey {
-        val cause = (this as? PeerKey.Unknown)?.cause
-        return if (cause is NotFoundException || cause is ForbiddenException || cause is ClientException) PeerKey.NoDrive else this
     }
 
     private suspend fun unsealedMembersOrNone(circleId: Uuid): List<OdinId> =

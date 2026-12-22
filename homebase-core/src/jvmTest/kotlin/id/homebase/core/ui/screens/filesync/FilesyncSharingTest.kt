@@ -3,6 +3,7 @@ package id.homebase.core.ui.screens.filesync
 import id.homebase.api.youauth.DriveKeys
 import id.homebase.api.youauth.AppSession
 import id.homebase.api.client.ClientException
+import id.homebase.api.client.ForbiddenException
 import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.ServerException
@@ -160,6 +161,9 @@ class FilesyncSharingTest {
     private var samReady = true
     private var notReady = emptySet<String>()
     private var samGrantsWrite = true
+    private var samUnreachable = false
+    // As our server answers for a friend with no such drive.
+    private val noSuchDrive = """{"title":"no such drive","errorCode":"invalidDrive"}"""
     private var samHasFilesync = true
     private var frodoReviewedUs = true
     private var downPeers = emptySet<String>()
@@ -239,11 +243,12 @@ class FilesyncSharingTest {
             "/contacts/" in path && path.endsWith("/keys") -> return@MockEngine respond("""{"title":"Not found"}""", io.ktor.http.HttpStatusCode.NotFound, json)
             path.endsWith("/apps/filesync/drives/filesync/public-key") ->
                 if (!samGrantsWrite) return@MockEngine respond("""{"title":"Write access is required"}""", io.ktor.http.HttpStatusCode.Forbidden, json)
-                else if (!samHasFilesync) return@MockEngine respond("""{"title":"Not found"}""", io.ktor.http.HttpStatusCode.NotFound, json)
+                else if (samUnreachable) return@MockEngine respond("""{"title":"Failed while calling remote identity"}""", io.ktor.http.HttpStatusCode.BadRequest, json)
+                else if (!samHasFilesync) return@MockEngine respond(noSuchDrive, io.ktor.http.HttpStatusCode.BadRequest, json)
                 else if (downPeers.any { "/peer/$it/" in path }) return@MockEngine respond("""{"title":"down"}""", io.ktor.http.HttpStatusCode.ServiceUnavailable, json)
                 else if (collaborative) """{"publicKeyJwk":${Json.encodeToString(samsJwk)},"publicKeyCrc32":0,"isZeroKnowledge":true,"sharingModel":"collaborative"}"""
                 else if (samReady && notReady.none { "/peer/$it/" in path }) """{"publicKeyJwk":${Json.encodeToString(samsJwk)},"publicKeyCrc32":0,"isZeroKnowledge":true,"sharingModel":"selectiveShare"}"""
-                else return@MockEngine respond("""{"title":"no such drive","errorCode":"invalidRequest"}""", io.ktor.http.HttpStatusCode.BadRequest, json)
+                else return@MockEngine respond(noSuchDrive, io.ktor.http.HttpStatusCode.BadRequest, json)
             path.endsWith("/connections/circles/create") ->
                 when (decrypted(call, filesyncSecret).jsonObject["slug"]!!.jsonPrimitive.content) {
                     FilesyncProtocol.CircleSlug -> "\"$recipientsCircle\""
@@ -806,12 +811,15 @@ class FilesyncSharingTest {
     }
 
     @Test
-    fun anOlderServersRefusalsAlsoMeanNoDriveYet() = runTest {
+    fun onlyNoSuchDriveLeavesThemWaiting_aRefusalOrAnUnreachableServerFailsTheShare() = runTest {
         samReady = false
         assertEquals(listOf(sam), sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null).waiting)
         samReady = true
         samGrantsWrite = false
-        assertEquals(listOf(sam), sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null).waiting)
+        assertFailsWith<ForbiddenException> { sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null) }
+        samGrantsWrite = true
+        samUnreachable = true
+        assertFailsWith<ClientException> { sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null) }
     }
 
     @Test
