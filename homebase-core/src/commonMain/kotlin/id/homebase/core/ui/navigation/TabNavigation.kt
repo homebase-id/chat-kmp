@@ -18,12 +18,16 @@ internal fun NavController.openApp(app: Route) {
     // Whatever was pushed over the app being left (Settings, a pane) is not part of its saved stack:
     // restoring it would bring it back the next time the app opens.
     currentBackStack.value.currentTabRoot()?.let { popBackStack(it.destination.id, inclusive = false) }
+    val below = currentBackStack.value
     navigate(app) {
         popUpTo(Route.ChatList) { saveState = true }
         launchSingleTop = true
         restoreState = true
     }
+    currentBackStackEntry?.takeIf { it in below }?.savedStateHandle?.set(OPENED_AS_APP, true)
 }
+
+internal const val OPENED_AS_APP = "openedAsApp"
 
 // A share from another app opens its composer over [app]; one started in the app, over the screen it came from.
 internal fun NavController.openComposer(app: Route, composer: Route, overCurrent: Boolean) {

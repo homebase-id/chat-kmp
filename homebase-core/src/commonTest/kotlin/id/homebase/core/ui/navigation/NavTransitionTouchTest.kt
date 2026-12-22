@@ -87,4 +87,14 @@ class NavTransitionTouchTest {
         tapChatBackWhile(nav) { openApp(Route.ChatList) }
         onNodeWithText("chats").assertExists()
     }
+
+    @Test
+    fun back_from_an_app_to_chats_is_a_back() = runComposeUiTest {
+        val nav = host()
+        runOnIdle { nav.openApp(Route.Feed) }
+        waitForIdle()
+
+        tapChatBackWhile(nav) { popBackStack() }
+        onNodeWithText("chat back").assertExists()
+    }
 }

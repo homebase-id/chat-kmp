@@ -45,11 +45,8 @@ private fun BlockTouchesWhileBackSlides(navController: NavController) {
     val before = remember { arrayOf(emptyList<NavBackStackEntry>()) }
     SideEffect { before[0] = stack }
     val top = stack.lastOrNull() ?: return
-    // One screen popped, and not a tab root: switching to Chats pops the app being left the same way.
-    val wentBack = remember(top) {
-        val last = before[0]
-        last.size >= 2 && last[last.lastIndex - 1] === top && !last.last().destination.isTopLevelRoute()
-    }
+    // Switching to Chats pops the app being left just as Back does; openApp marks it.
+    val wentBack = remember(top) { top.savedStateHandle.remove<Boolean>(OPENED_AS_APP) == null && top in before[0].dropLast(1) }
     if (!wentBack) return
     val host by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val screen by top.lifecycle.currentStateAsState()
