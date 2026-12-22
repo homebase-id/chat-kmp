@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -25,9 +26,7 @@ import kotlin.test.Test
 @OptIn(ExperimentalTestApi::class)
 class NavTransitionTouchTest {
 
-    // As on a phone: Back on a chat's settings, then the second tap lands on the chat's own Back as it slides in.
-    @Test
-    fun a_tap_during_the_slide_reaches_neither_screen() = runComposeUiTest {
+    private fun ComposeUiTest.host(): NavHostController {
         lateinit var nav: NavHostController
         setContent {
             nav = rememberNavController()
@@ -35,6 +34,8 @@ class NavTransitionTouchTest {
                 NavHost(
                     navController = nav,
                     startDestination = Route.ChatList,
+                    enterTransition = { fadeIn(tween(1000)) },
+                    exitTransition = { fadeOut(tween(1000)) },
                     popEnterTransition = { fadeIn(tween(1000)) },
                     popExitTransition = { fadeOut(tween(1000)) },
                 ) {
@@ -45,22 +46,45 @@ class NavTransitionTouchTest {
                         }
                     }
                     composable<Route.Settings> { Box(Modifier.fillMaxSize()) { Text("settings") } }
+                    composable<Route.Feed> { Box(Modifier.fillMaxSize()) { Text("feed") } }
                 }
             }
         }
-        runOnIdle { nav.navigate(Route.Settings) }
         waitForIdle()
+        return nav
+    }
 
+    private fun ComposeUiTest.tapChatBackWhile(nav: NavHostController, leave: NavHostController.() -> Unit) {
         mainClock.autoAdvance = false
-        runOnIdle { nav.popBackStack() }
+        runOnIdle { nav.leave() }
         mainClock.advanceTimeBy(300)
         onNodeWithText("chat back").performClick()
         mainClock.autoAdvance = true
         waitForIdle()
+    }
+
+    // As on a phone: Back on a chat's settings, then the second tap lands on the chat's own Back as it slides in.
+    @Test
+    fun a_tap_during_the_back_slide_reaches_neither_screen() = runComposeUiTest {
+        val nav = host()
+        runOnIdle { nav.navigate(Route.Settings) }
+        waitForIdle()
+
+        tapChatBackWhile(nav) { popBackStack() }
         onNodeWithText("chat back").assertExists()
 
         onNodeWithText("chat back").performClick()
         waitForIdle()
+        onNodeWithText("chats").assertExists()
+    }
+
+    @Test
+    fun switching_to_chats_from_another_app_is_not_a_back() = runComposeUiTest {
+        val nav = host()
+        runOnIdle { nav.openApp(Route.Feed) }
+        waitForIdle()
+
+        tapChatBackWhile(nav) { openApp(Route.ChatList) }
         onNodeWithText("chats").assertExists()
     }
 }
