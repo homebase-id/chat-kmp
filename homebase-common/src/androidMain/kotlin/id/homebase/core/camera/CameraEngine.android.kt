@@ -186,7 +186,7 @@ internal class AndroidCameraEngine(
         }
         lastCameraErrorCode = code
         _uiState.update { it.copy(isBound = state.type == CameraState.Type.OPEN) }
-        // CameraX drops a zoom set before the camera opens, and a replayed OPEN can be stale, so every OPEN applies the state's.
+        // CameraX drops a zoom set before OPEN, and a replayed OPEN can be stale.
         if (state.type == CameraState.Type.OPEN) setZoomRatio(_uiState.value.zoomRatio, animate = false)
     }
 
