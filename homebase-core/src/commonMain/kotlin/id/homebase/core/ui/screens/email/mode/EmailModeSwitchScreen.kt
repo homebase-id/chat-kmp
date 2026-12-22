@@ -36,13 +36,13 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -68,6 +68,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.mail.MailAppStatus
 import id.homebase.api.client.mail.MailboxMode
 import id.homebase.core.ui.screens.settings.AppsContentMaxWidth
+import id.homebase.core.widget.BusyLabel
 import id.homebase.core.widget.SettingsTopBar
 import id.homebase.resources.MR
 import id.homebase.resources.email_mode_acknowledge
@@ -138,7 +139,14 @@ fun EmailModeSwitchUi(
     Scaffold(
         topBar = { SettingsTopBar(title = stringResource(MR.string.email_mode_row_title), onBack = onBackClick) },
         bottomBar = {
-            if (target != null) ConfirmBar(target = target, address = address, uiState = uiState, onAction = onAction)
+            if (target != null) {
+                ConfirmBar(
+                    direction = target.direction(),
+                    busy = uiState.busy,
+                    enabled = !uiState.busy && canConfirmModeSwitch(uiState.acknowledged, uiState.typedAddress, address),
+                    onConfirm = { onAction(EmailModeSwitchUiAction.ConfirmClicked(target)) },
+                )
+            }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
@@ -156,13 +164,14 @@ fun EmailModeSwitchUi(
                     modifier = Modifier.align(Alignment.Center).padding(24.dp),
                 )
             } else {
-                SwitchForm(target = target, address = address, uiState = uiState, onAction = onAction)
+                SwitchForm(direction = target.direction(), address = address, uiState = uiState, onAction = onAction)
             }
         }
     }
 }
 
 private class Direction(
+    val risky: Boolean,
     val title: StringResource,
     val summary: StringResource,
     val icon: ImageVector,
@@ -171,6 +180,7 @@ private class Direction(
 )
 
 private val ToEncrypted = Direction(
+    risky = false,
     title = MR.string.email_mode_switch_to_encrypted_title,
     summary = MR.string.email_mode_to_encrypted_future,
     icon = Icons.Outlined.Lock,
@@ -184,6 +194,7 @@ private val ToEncrypted = Direction(
 )
 
 private val ToStandard = Direction(
+    risky = true,
     title = MR.string.email_mode_switch_to_standard_title,
     summary = MR.string.email_mode_to_standard_future,
     icon = Icons.Outlined.LockOpen,
@@ -204,14 +215,13 @@ private fun MailboxMode.direction(): Direction = when (this) {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SwitchForm(
-    target: MailboxMode,
+    direction: Direction,
     address: String,
     uiState: EmailModeSwitchUiState,
     onAction: (EmailModeSwitchUiAction) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val direction = target.direction()
-    val risky = target == MailboxMode.Standard
+    val risky = direction.risky
     val enabled = !uiState.busy
 
     Column(
@@ -261,12 +271,9 @@ private fun SwitchForm(
                     contentColor = if (risky) colors.onErrorContainer else colors.onSurface,
                 ),
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                ) {
-                    direction.consequences.forEach { (icon, text) ->
-                        Consequence(icon = icon, text = text, iconTint = if (risky) LocalContentColor.current else colors.primary)
-                    }
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    val iconTint = if (risky) LocalContentColor.current else colors.primary
+                    direction.consequences.forEach { (icon, text) -> Consequence(icon = icon, text = text, iconTint = iconTint) }
                 }
             }
             Spacer(modifier = Modifier.height(16.dp))
@@ -327,12 +334,7 @@ private fun Consequence(icon: ImageVector, text: StringResource, iconTint: Color
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ConfirmBar(
-    target: MailboxMode,
-    address: String,
-    uiState: EmailModeSwitchUiState,
-    onAction: (EmailModeSwitchUiAction) -> Unit,
-) {
+private fun ConfirmBar(direction: Direction, busy: Boolean, enabled: Boolean, onConfirm: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(color = colors.surface) {
         Box(
@@ -344,10 +346,10 @@ private fun ConfirmBar(
             contentAlignment = Alignment.Center,
         ) {
             Button(
-                onClick = { onAction(EmailModeSwitchUiAction.ConfirmClicked(target)) },
-                enabled = !uiState.busy && canConfirmModeSwitch(uiState.acknowledged, uiState.typedAddress, address),
+                onClick = onConfirm,
+                enabled = enabled,
                 shapes = ButtonDefaults.shapes(),
-                colors = if (target == MailboxMode.Standard) {
+                colors = if (direction.risky) {
                     ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError)
                 } else {
                     ButtonDefaults.buttonColors()
@@ -358,17 +360,8 @@ private fun ConfirmBar(
                     .fillMaxWidth()
                     .heightIn(min = ButtonDefaults.MediumContainerHeight),
             ) {
-                val textStyle = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight)
-                if (uiState.busy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = LocalContentColor.current,
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(stringResource(MR.string.email_mode_switching), style = textStyle)
-                } else {
-                    Text(stringResource(target.direction().confirm), style = textStyle)
+                ProvideTextStyle(ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight)) {
+                    BusyLabel(busy = busy, idle = direction.confirm, working = MR.string.email_mode_switching)
                 }
             }
         }
