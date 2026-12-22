@@ -49,13 +49,7 @@ fun App(
     LaunchedEffect(crashTrigger) { GhostProbe.enabled = crashTrigger.enabled }
     remember { StartupLogger.checkpoint("App() Koin injections done") }
 
-    val prefState by userPreferences.preferenceState.collectAsStateWithLifecycle()
-    val isDarkTheme = if (prefState.theme == ThemeState.System) isSystemInDarkTheme() else if (prefState.theme == ThemeState.Dark) true else false
-
-    HomebaseTheme(
-        darkTheme = isDarkTheme,
-        followsSystemTheme = prefState.theme == ThemeState.System,
-    ) {
+    AppTheme(userPreferences) {
         // Resolved OUTSIDE IdentityScopeProvider deliberately. AppViewModel is app-lifetime
         // (it owns credential watching and the auth coordinator, and exists before login), and
         // Koin does not include the scope in a ViewModel's store key — so resolving it inside a
@@ -87,4 +81,19 @@ fun App(
             onNavHostReady(navController)
         }
     }
+}
+
+/** The call screen alone, for an activity that opens onto a call without composing the app behind it. */
+@Composable
+fun CallOnlyApp() {
+    AppTheme(koinInject()) {
+        CallHost(viewModel = koinViewModel(), modifier = Modifier.fillMaxSize()) {}
+    }
+}
+
+@Composable
+private fun AppTheme(userPreferences: UserPreferences, content: @Composable () -> Unit) {
+    val prefState by userPreferences.preferenceState.collectAsStateWithLifecycle()
+    val isDarkTheme = if (prefState.theme == ThemeState.System) isSystemInDarkTheme() else if (prefState.theme == ThemeState.Dark) true else false
+    HomebaseTheme(darkTheme = isDarkTheme, followsSystemTheme = prefState.theme == ThemeState.System, content = content)
 }

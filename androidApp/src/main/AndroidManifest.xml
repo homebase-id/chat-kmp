@@ -87,6 +87,14 @@
         <meta-data
             android:name="firebase_sessions_enabled"
             android:value="false" />
+        <!-- No splash theme: the call opens straight onto the ring. Shown over the lock screen only while a call is live. -->
+        <activity
+            android:name=".calls.CallActivity"
+            android:exported="false"
+            android:supportsPictureInPicture="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:theme="@style/Theme.Material3.DayNight.NoActionBar"
+            android:launchMode="singleTop" />
         <activity
             android:exported="true"
             android:name=".MainActivity"

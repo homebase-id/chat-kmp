@@ -14,6 +14,7 @@ import com.mmk.kmpnotifier.extensions.onCreateOrOnNewIntent
 import com.mmk.kmpnotifier.notification.NotifierManager
 import id.homebase.api.ActivityProvider
 import id.homebase.api.youauth.YouAuthFlowManager
+import id.homebase.chat.calling.CallViewModel
 import id.homebase.chat.services.calling.CallService
 import id.homebase.core.App
 import id.homebase.core.AppStartup
@@ -28,13 +29,17 @@ import id.homebase.core.notifications.decideNotificationIntent
 import id.homebase.core.notifications.isReplayedFromHistory
 import id.homebase.core.util.CreatedIdentityRelay
 import id.homebase.feed.calls.AndroidCallActivityHooks
+import id.homebase.feed.calls.CallActivity
 import id.homebase.feed.crash.NativeCrashRecovery
 import id.homebase.feed.share.ShareShortcutPublisher
 import io.github.vinceglb.filekit.FileKit
 import io.github.vinceglb.filekit.dialogs.init
 import io.github.vinceglb.filekit.manualFileKitCoreInitialization
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.android.ext.android.inject
+import org.koin.androidx.viewmodel.ext.android.viewModel
 
 class MainActivity : AppCompatActivity() {
 
@@ -42,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     private val notificationEntry: NotificationEntry by inject()
     private val incomingLinks: IncomingLinks by inject()
     private val callHooks = AndroidCallActivityHooks(this, inject<CallService>())
+    private val callViewModel: CallViewModel by viewModel()
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -76,6 +82,7 @@ class MainActivity : AppCompatActivity() {
         AppStartup.promoteToForeground()
 
         callHooks.onIntent(intent)
+        takeMinimizedCall(intent)
         handleIntent(intent)
 
         ActivityProvider.initialize(this)
@@ -101,6 +108,7 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent) // Update the activity's intent
         callHooks.onIntent(intent)
+        takeMinimizedCall(intent)
         handleIntent(intent)
 
         // Notify KMPNotifier of new intent
@@ -123,6 +131,16 @@ class MainActivity : AppCompatActivity() {
 
             // If no callback arrived and we're still authenticating, the user likely cancelled
             youAuthFlowManager.onAppResumed()
+        }
+    }
+
+    // The call was minimized in CallActivity; this activity's call screen starts minimized too, once it has the call.
+    private fun takeMinimizedCall(intent: Intent) {
+        if (!intent.getBooleanExtra(CallActivity.EXTRA_MINIMIZED_CALL, false)) return
+        intent.removeExtra(CallActivity.EXTRA_MINIMIZED_CALL)
+        lifecycleScope.launch {
+            withTimeoutOrNull(1_000) { callViewModel.uiState.first { it.inProgress } } ?: return@launch
+            callViewModel.minimize()
         }
     }
 
