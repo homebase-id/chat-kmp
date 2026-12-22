@@ -78,14 +78,15 @@ class NavTransitionTouchTest {
         onNodeWithText("chats").assertExists()
     }
 
+    // Switching to Chats pops the app being left, which stays on top until the slide ends, as Back does.
     @Test
-    fun switching_to_chats_from_another_app_is_not_a_back() = runComposeUiTest {
+    fun a_tap_while_switching_to_chats_reaches_neither_screen() = runComposeUiTest {
         val nav = host()
         runOnIdle { nav.openApp(Route.Feed) }
         waitForIdle()
 
         tapChatBackWhile(nav) { openApp(Route.ChatList) }
-        onNodeWithText("chats").assertExists()
+        onNodeWithText("chat back").assertExists()
     }
 
     @Test

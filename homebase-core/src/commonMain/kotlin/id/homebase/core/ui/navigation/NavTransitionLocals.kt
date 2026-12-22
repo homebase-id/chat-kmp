@@ -38,15 +38,14 @@ internal fun SharedTransitionHost(
     }
 }
 
-// Both screens take taps while Back slides one out: a second tap on Back would also act on the one coming in.
+// While a screen below comes back (Back, or switching to Chats) both screens take taps, the leaving one on top.
 @Composable
 private fun BlockTouchesWhileBackSlides(navController: NavController) {
     val stack by navController.currentBackStack.collectAsStateWithLifecycle()
     val before = remember { arrayOf(emptyList<NavBackStackEntry>()) }
     SideEffect { before[0] = stack }
     val top = stack.lastOrNull() ?: return
-    // Switching to Chats pops the app being left just as Back does; openApp marks it.
-    val wentBack = remember(top) { top.savedStateHandle.remove<Boolean>(OPENED_AS_APP) == null && top in before[0].dropLast(1) }
+    val wentBack = remember(top) { top in before[0].dropLast(1) }
     if (!wentBack) return
     val host by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val screen by top.lifecycle.currentStateAsState()
