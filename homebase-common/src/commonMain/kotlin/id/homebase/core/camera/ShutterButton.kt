@@ -210,17 +210,12 @@ internal fun ShutterButton(
                         } catch (_: PointerEventTimeoutCancellationException) {
                             null.also { timedOut = true }
                         }
-                        val lifted = if (canHold) {
-                            upWithin(HOLD_PRIME_MS) ?: if (timedOut) {
-                                timedOut = false
-                                primed = true
-                                currentOnHoldPrime()
-                                upWithin(viewConfiguration.longPressTimeoutMillis - HOLD_PRIME_MS)
-                            } else {
-                                null
-                            }
-                        } else {
-                            waitForUpOrCancellation()
+                        var lifted = if (canHold) upWithin(HOLD_PRIME_MS) else waitForUpOrCancellation()
+                        if (timedOut) {
+                            timedOut = false
+                            primed = true
+                            currentOnHoldPrime()
+                            lifted = upWithin(viewConfiguration.longPressTimeoutMillis - HOLD_PRIME_MS)
                         }
                         if (lifted != null) {
                             lifted.consume()

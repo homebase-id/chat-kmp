@@ -325,11 +325,8 @@ internal fun CameraCaptureContent(
         haptics.perform(HapticEvent.LongPress)
         announcement = recordingStartedText
         takeHidden = false
-        if (primed) {
-            primed = false
-        } else {
-            engine.startRecording(withAudio = currentMic.granted == true)
-        }
+        if (!primed) engine.startRecording(withAudio = currentMic.granted == true)
+        primed = false
         return true
     }
 

@@ -41,7 +41,9 @@ interface CameraEngine {
 
     /**
      * Stops the current recording and deletes it, reporting no error and leaving [stopRecording] nothing to return:
-     * for a hold that turned out to be a tap. A [startRecording] right after it starts a new one.
+     * for a hold that turned out to be a tap. Works before the recorder has reported its start, clears
+     * [CameraUiState.isRecording] before it returns, and does nothing when no recording is running.
+     * A [startRecording] right after it starts a new one.
      */
     fun discardRecording()
 
