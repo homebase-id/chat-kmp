@@ -132,6 +132,9 @@ interface ConversationParticipantLookup {
      */
     suspend fun advancedLastRead(conversationId: Uuid, candidate: Instant)
 
+    /** Re-derive [conversationId]'s in-memory unread counts from ChatReadCount, leaving lastRead as it is. */
+    suspend fun refreshUnreadCount(conversationId: Uuid)
+
     /** Ids of conversations whose lastRead is dirty (owes a server push). */
     fun getDirtyConversationIds(): List<Uuid>
 
