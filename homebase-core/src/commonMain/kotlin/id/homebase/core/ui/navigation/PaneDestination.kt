@@ -164,7 +164,7 @@ internal fun FloatingPaneContainer(
     val focusRequester = remember { FocusRequester() }
     var dismissRequested by remember { mutableStateOf(false) }
     val close = remember { { dismissRequested = true } }
-    val requestDismiss = { if (!closeGuard.value()) close() }
+    val requestDismiss = { if (!dismissRequested && !closeGuard.value()) close() }
     val currentOnDismiss by rememberUpdatedState(onDismiss)
 
     LaunchedEffect(focusRequester) { focusRequester.requestFocus() }
@@ -244,6 +244,10 @@ internal fun FloatingPaneContainer(
                 ) {
                     Box(Modifier.padding(top = if (floating) 0.dp else LocalWindowTopInset.current)) {
                         if (windowExpanded) paneContent() else content()
+                        // Input during the exit would act on a pane already on its way out (post, navigate, then get popped).
+                        if (dismissRequested) {
+                            Spacer(Modifier.matchParentSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } })
+                        }
                     }
                 }
             }
