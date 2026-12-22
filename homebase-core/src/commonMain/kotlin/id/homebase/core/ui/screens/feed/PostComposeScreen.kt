@@ -156,6 +156,7 @@ fun PostComposeScreen(
         text = { viewModel.caption.text },
         staged = uiState.linkPreview,
         onStagedChange = viewModel::setLinkPreview,
+        state = viewModel.linkPreview,
     )
 
     val galleryLauncher = rememberFilePickerLauncher(

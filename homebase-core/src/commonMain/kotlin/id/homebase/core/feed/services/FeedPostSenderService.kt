@@ -71,9 +71,9 @@ class FeedPostSenderService(
             quality = userPreferences.sendQuality(SendQualityApp.Feed),
         ) { index, _ -> FeedProtocol.mediaPayloadKey(index) }
         // As on the web, a post with media carries no link preview.
-        val linkPayloads = linkPreview?.takeIf { attachments.isEmpty() }
-            ?.let { LinkPreviewPayloadBuilder.build(it, fileOps, FeedProtocol.LinksPayloadKey).payloads }
-            .orEmpty()
+        val linkBundle = linkPreview?.takeIf { attachments.isEmpty() }
+            ?.let { LinkPreviewPayloadBuilder.build(it, fileOps, FeedProtocol.LinksPayloadKey) }
+        val linkPayloads = linkBundle?.payloads.orEmpty()
 
         val cappedEmbed = embeddedPost?.let { ep ->
             ep.copy(
@@ -103,7 +103,10 @@ class FeedPostSenderService(
                 contentType = "text/plain",
             )
         }
-        val bundle = mediaBundle.copy(payloads = mediaBundle.payloads + linkPayloads + listOfNotNull(overflowPayload))
+        val bundle = mediaBundle.copy(
+            payloads = mediaBundle.payloads + linkPayloads + listOfNotNull(overflowPayload),
+            previewThumbs = mediaBundle.previewThumbs + linkBundle?.previewThumbs.orEmpty(),
+        )
 
         val metadata = UploadFileMetadata(
             allowDistribution = isPublic || group == SecurityGroupType.Connected,
@@ -116,7 +119,7 @@ class FeedPostSenderService(
                 dataType = type.toDataType(),
                 userDate = UnixTimeUtc.now().milliseconds,
                 content = descriptor,
-                previewThumbnail = mediaBundle.previewThumbs.minByOrNull { it.pixelWidth },
+                previewThumbnail = bundle.previewThumbs.minByOrNull { it.pixelWidth },
             ),
         )
         val transit = TransitOptions(

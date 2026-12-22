@@ -18,6 +18,7 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.video.VideoThumbnailService
 import id.homebase.core.ui.navigation.Route
 import id.homebase.chat.conversationlist.AttachmentPendingFile
+import id.homebase.chat.widget.ComposerLinkPreview
 import id.homebase.chat.conversationlist.revokePlayableUrl
 import id.homebase.chat.conversationlist.toPlayableUrl
 import id.homebase.core.feed.services.EmbeddedPost
@@ -75,6 +76,9 @@ class PostComposeViewModel(
     val events: SharedFlow<PostComposeEvent> = _events.asSharedFlow()
 
     val caption = TextFieldState()
+
+    // Here, not remembered: a link the user removed must stay removed when the screen moves between pane and dialog.
+    val linkPreview = ComposerLinkPreview()
 
     init {
         if (route.fromShare) identitySession.getOrNull<PostComposeShareFlowState>()?.consume()?.let { shared ->

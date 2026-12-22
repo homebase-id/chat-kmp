@@ -21,7 +21,7 @@ import org.koin.compose.koinInject
 
 /** Stages a preview for the first link in a composer's text; a link the user dismissed isn't fetched again. */
 @Stable
-class ComposerLinkPreview internal constructor() {
+class ComposerLinkPreview {
     internal var cancelledUrls: Set<String> = emptySet()
     internal var lastFetchedUrl: String? = null
     internal var staged: LinkPreview? = null
@@ -48,9 +48,9 @@ fun rememberComposerLinkPreview(
     text: () -> CharSequence,
     staged: LinkPreview?,
     onStagedChange: (LinkPreview?) -> Unit,
+    state: ComposerLinkPreview = remember { ComposerLinkPreview() },
 ): ComposerLinkPreview {
     val provider: LinkPreviewProvider = koinInject()
-    val state = remember { ComposerLinkPreview() }
     SideEffect {
         state.staged = staged
         state.onStagedChange = onStagedChange
