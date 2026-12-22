@@ -215,6 +215,8 @@ import id.homebase.core.ui.screens.notifications.NotificationSettingsScreen
 import id.homebase.core.haptics.HapticEvent
 import id.homebase.core.haptics.rememberHaptics
 import id.homebase.core.ui.screens.card.CardTapShareDriver
+import id.homebase.core.ui.screens.card.OutlivedCardSends
+import id.homebase.core.ui.screens.card.message
 import id.homebase.core.ui.screens.card.CardViewerScreen
 import id.homebase.core.ui.screens.card.ProfileCardEditorScreen
 import id.homebase.core.ui.screens.card.ProfileCardScreen
@@ -838,6 +840,10 @@ fun AppNavHost(
 
     LaunchedEffect(Unit) {
         OutlivedMomentShares.outcomes.collect { snackbarHostState.showSnackbar(it.message()) }
+    }
+
+    LaunchedEffect(Unit) {
+        OutlivedCardSends.outcomes.collect { snackbarHostState.showSnackbar(it.message()) }
     }
 
     val openUrlFailedMessage = stringResource(MR.string.feed_open_link_failed)

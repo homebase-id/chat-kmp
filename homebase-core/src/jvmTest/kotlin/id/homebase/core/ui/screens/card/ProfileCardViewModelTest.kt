@@ -21,6 +21,10 @@ import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.api.youauth.SecurityContextProvider
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.chat.conversationlist.RecipientModel
+import id.homebase.chat.profilecard.CardRecipients
+import id.homebase.chat.profilecard.CardSendOutcome
+import id.homebase.chat.profilecard.CardSending
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
@@ -81,6 +85,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -1333,6 +1338,68 @@ class ProfileCardViewModelTest {
 
         assertEquals(0, exports)
         assertFalse(vm.uiState.value.canShare)
+    }
+
+    private class FakeCardSending(private val scope: CoroutineScope) : CardSending {
+        val started = CompletableDeferred<Unit>()
+        val outcome = CompletableDeferred<CardSendOutcome>()
+        override fun recipients(circleId: String?, self: String) = flowOf<CardRecipients?>(CardRecipients.Listed(emptyList()))
+        override fun send(recipients: List<RecipientModel>, png: ByteArray, circleId: String?, report: (CardSendOutcome?) -> Unit) {
+            scope.launch { started.complete(Unit); report(outcome.await()) }
+        }
+    }
+
+    private fun sendingViewModel(host: FakeHost, sender: CardSending, store: ViewModelStore) = ViewModelProvider.create(
+        store,
+        viewModelFactory { initializer { ProfileCardViewModel(FakeSource(profile), cardSender = sender) { host }.also { it.startHost() } } },
+    )[ProfileCardViewModel::class].also { host.send(CardEvent.Ready(layout = CardDesign.POSTER, ms = 12)) }
+
+    @Test
+    fun aSendThatEndsAfterTheCardIsLeftIsReportedByTheApp() = runTest(dispatcher) {
+        val host = FakeHost().apply { onExport = { send(CardEvent.Png(pngBase64(), 4, 6)) } }
+        val sender = FakeCardSending(backgroundScope)
+        val vm = sendingViewModel(host, sender, ViewModelStore())
+        vm.onCardShown()
+        val outlived = async { OutlivedCardSends.outcomes.first() }
+
+        vm.onSendInChat(emptyList())
+        withContext(Dispatchers.Default) { withTimeout(5_000) { sender.started.await() } }
+        vm.onCardLeft()
+        sender.outcome.complete(CardSendOutcome(sent = 2, failed = 1))
+
+        assertEquals(CardSendEvent.Sent(chats = 2, failed = 1), withContext(Dispatchers.Default) { withTimeout(5_000) { outlived.await() } })
+    }
+
+    @Test
+    fun aSendThatEndsWithTheCardOpenIsReportedOnTheCardAndClosesThePicker() = runTest(dispatcher) {
+        val host = FakeHost().apply { onExport = { send(CardEvent.Png(pngBase64(), 4, 6)) } }
+        val sender = FakeCardSending(backgroundScope)
+        val vm = sendingViewModel(host, sender, ViewModelStore())
+        vm.onCardShown()
+        val shown = async { vm.sendEvents.first() }
+        vm.onSendInChatClicked()
+
+        vm.onSendInChat(emptyList())
+        withContext(Dispatchers.Default) { withTimeout(5_000) { sender.started.await() } }
+        sender.outcome.complete(CardSendOutcome(sent = 1, failed = 0))
+
+        assertEquals(CardSendEvent.Sent(chats = 1, failed = 0), withContext(Dispatchers.Default) { withTimeout(5_000) { shown.await() } })
+        assertFalse(vm.uiState.value.isSendPickerOpen)
+    }
+
+    @Test
+    fun aSendWhoseCardIsLeftBeforeItsPictureIsReadyIsReportedAsNotSent() = runTest(dispatcher) {
+        val sender = FakeCardSending(backgroundScope)
+        val store = ViewModelStore()
+        val vm = sendingViewModel(FakeHost(), sender, store)
+        vm.onCardShown()
+        val outlived = async { OutlivedCardSends.outcomes.first() }
+
+        vm.onSendInChat(emptyList())
+        store.clear()
+
+        assertEquals(CardSendEvent.Failed, withContext(Dispatchers.Default) { withTimeout(5_000) { outlived.await() } })
+        assertFalse(sender.started.isCompleted)
     }
 
     @Test

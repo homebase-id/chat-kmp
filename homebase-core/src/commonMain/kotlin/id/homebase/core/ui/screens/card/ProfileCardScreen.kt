@@ -216,6 +216,7 @@ import kotlinx.coroutines.launch
 import kotlinx.io.files.Path
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getPluralString
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import id.homebase.core.widget.WithTooltip
 import androidx.compose.ui.geometry.Rect
@@ -340,7 +341,6 @@ internal fun ProfileCardPager(
     val nfc = rememberCardNfc()
     val errCard = stringResource(MR.string.profile_card_error)
     val errShare = stringResource(MR.string.profile_card_share_failed)
-    val errSend = stringResource(MR.string.profile_card_send_failed)
     val errCircleUnsupported = stringResource(MR.string.profile_card_circle_unsupported)
     val errCircleDelete = stringResource(MR.string.circle_delete_failed)
     var confirmDeleteCircle by remember { mutableStateOf(false) }
@@ -348,8 +348,19 @@ internal fun ProfileCardPager(
     val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
     var showQr by rememberSaveable { mutableStateOf(false) }
     // A panel left open must not greet the next visit, which the view model outlives.
-    DisposableEffect(viewModel) { onDispose { viewModel.onCardLeft() } }
+    DisposableEffect(viewModel) {
+        viewModel.onCardShown()
+        onDispose { viewModel.onCardLeft() }
+    }
     viewModel.permission?.let { ExtendPermissionDialog(viewModel = it) }
+
+    LaunchedEffect(viewModel) {
+        viewModel.sendEvents.collect { event ->
+            // The full-height picker would cover the snackbar.
+            if (event == CardSendEvent.Failed) viewModel.onSendPickerClosed()
+            launch { snackbarHostState.showSnackbar(event.message()) }
+        }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -373,17 +384,7 @@ internal fun ProfileCardPager(
                     }
                 }
                 ProfileCardEvent.CardFailed -> launch { snackbarHostState.showSnackbar(errCard) }
-                ProfileCardEvent.CardSendFailed -> {
-                    // The full-height picker would cover the snackbar.
-                    viewModel.onSendPickerClosed()
-                    launch { snackbarHostState.showSnackbar(errSend) }
-                }
                 ProfileCardEvent.ShareFailed -> launch { snackbarHostState.showSnackbar(errShare) }
-                is ProfileCardEvent.CardSent -> launch {
-                    val sent = getPluralString(MR.plurals.profile_card_sent, event.chats, event.chats)
-                    val failed = if (event.failed > 0) " " + getPluralString(MR.plurals.profile_card_send_some_failed, event.failed, event.failed) else ""
-                    snackbarHostState.showSnackbar(sent + failed)
-                }
                 ProfileCardEvent.CircleCardsUnsupported -> launch { snackbarHostState.showSnackbar(errCircleUnsupported) }
                 ProfileCardEvent.CircleDeleteFailed -> launch { snackbarHostState.showSnackbar(errCircleDelete) }
                 ProfileCardEvent.DesignSaved, ProfileCardEvent.DesignSaveFailed, ProfileCardEvent.ContentSaveFailed, ProfileCardEvent.NeedsPermission, ProfileCardEvent.ImportUndoExpired, is ProfileCardEvent.AudienceChanged, ProfileCardEvent.ContentRemovedFromCard,
@@ -1417,4 +1418,10 @@ internal fun CardErrorPlate(message: StringResource, onRetry: () -> Unit, modifi
             }
         }
     }
+}
+
+internal suspend fun CardSendEvent.message(): String = when (this) {
+    CardSendEvent.Failed -> getString(MR.string.profile_card_send_failed)
+    is CardSendEvent.Sent -> getPluralString(MR.plurals.profile_card_sent, chats, chats) +
+        if (failed > 0) " " + getPluralString(MR.plurals.profile_card_send_some_failed, failed, failed) else ""
 }
