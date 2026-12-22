@@ -1940,6 +1940,9 @@
     <string name="error_unknown">Unknown error</string>
     <string name="error_unreachable">Couldn't reach your Homebase. Check your connection and try again.</string>
     <string name="error_server_busy">The server didn't answer. Try again in a moment.</string>
+    <string name="error_sign_in_again">Sign in again to reach your Homebase.</string>
+    <string name="error_no_access">This app no longer has access. Allow it again in your Homebase settings.</string>
+    <string name="error_storage_full">Your Homebase storage is full. Free up space and try again.</string>
 
     <!-- Location add-on -->
     <string name="location_label">Location</string>

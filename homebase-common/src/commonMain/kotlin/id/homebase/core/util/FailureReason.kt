@@ -1,12 +1,17 @@
 package id.homebase.core.util
 
 import id.homebase.api.client.FailureKind
+import id.homebase.api.client.OdinApiException
+import id.homebase.api.client.causes
 import id.homebase.api.client.lostConnection
 import id.homebase.api.client.serverAnswer
 import id.homebase.api.client.serverReason
 import id.homebase.core.localization.TranslationUtil
 import id.homebase.resources.MR
+import id.homebase.resources.error_no_access
 import id.homebase.resources.error_server_busy
+import id.homebase.resources.error_sign_in_again
+import id.homebase.resources.error_storage_full
 import id.homebase.resources.error_unknown
 import id.homebase.resources.error_unreachable
 import org.jetbrains.compose.resources.StringResource
@@ -20,11 +25,17 @@ sealed interface FailureReason {
 fun Throwable.failureReason(): FailureReason {
     if (lostConnection()) return FailureReason.Known(MR.string.error_unreachable)
     serverReason()?.let { return FailureReason.Quoted(it) }
-    return when {
-        FailureKind.of(this) == FailureKind.Server -> FailureReason.Known(MR.string.error_server_busy)
-        serverAnswer() != null -> FailureReason.Known(MR.string.error_unknown)
-        else -> message?.takeIf { it.isNotBlank() }?.let { FailureReason.Quoted(it) } ?: FailureReason.Known(MR.string.error_unknown)
+    when (FailureKind.of(this)) {
+        FailureKind.Server -> return FailureReason.Known(MR.string.error_server_busy)
+        FailureKind.SessionExpired, FailureKind.NoDriveKey -> return FailureReason.Known(MR.string.error_sign_in_again)
+        FailureKind.PermissionDenied -> return FailureReason.Known(MR.string.error_no_access)
+        FailureKind.StorageFull -> return FailureReason.Known(MR.string.error_storage_full)
+        else -> Unit
     }
+    if (serverAnswer() != null) return FailureReason.Known(MR.string.error_unknown)
+    // An OdinApiException's message carries its status and code; its title doesn't.
+    val own = causes().firstNotNullOfOrNull { (it as? OdinApiException)?.problem?.title } ?: message
+    return own?.takeIf { it.isNotBlank() }?.let { FailureReason.Quoted(it) } ?: FailureReason.Known(MR.string.error_unknown)
 }
 
 suspend fun FailureReason.text(): String = when (this) {

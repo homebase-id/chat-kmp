@@ -1472,6 +1472,9 @@
     <string name="error_unknown">Ukendt fejl</string>
     <string name="error_unreachable">Kunne ikke nå din Homebase. Tjek din forbindelse, og prøv igen.</string>
     <string name="error_server_busy">Serveren svarede ikke. Prøv igen om lidt.</string>
+    <string name="error_sign_in_again">Log ind igen for at nå din Homebase.</string>
+    <string name="error_no_access">Appen har ikke længere adgang. Giv den adgang igen i dine Homebase-indstillinger.</string>
+    <string name="error_storage_full">Din Homebase-lagerplads er fuld. Frigør plads, og prøv igen.</string>
 
     <!-- Location add-on -->
     <string name="location_label">Lokation</string>
