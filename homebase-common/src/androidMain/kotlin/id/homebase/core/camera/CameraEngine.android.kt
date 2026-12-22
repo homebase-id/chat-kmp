@@ -147,8 +147,7 @@ internal class AndroidCameraEngine(
     private var anyCameraIsLegacy = true
 
     private var recording: Recording? = null
-    // A zoom set before the camera opens is dropped, so a flip's zoom waits for OPEN.
-    private var pendingZoom: Float? = null
+    private var carryZoom = false
     private var recordingResult: CompletableDeferred<PlatformFile?>? = null
 
     private var captureRotation = QuarterTurn.R0
@@ -187,11 +186,8 @@ internal class AndroidCameraEngine(
         }
         lastCameraErrorCode = code
         _uiState.update { it.copy(isBound = state.type == CameraState.Type.OPEN) }
-        if (state.type == CameraState.Type.OPEN) {
-            val zoom = pendingZoom ?: return@Observer
-            pendingZoom = null
-            setZoomRatio(zoom, animate = false)
-        }
+        // CameraX drops a zoom set before the camera opens, and a replayed OPEN can be stale, so every OPEN applies the state's.
+        if (state.type == CameraState.Type.OPEN) setZoomRatio(_uiState.value.zoomRatio, animate = false)
     }
 
     private val displayManager = this.context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
@@ -326,7 +322,7 @@ internal class AndroidCameraEngine(
                 hasPhotoFlash = hasFlash,
                 hasTorch = hasFlash,
                 supportsSimultaneousVideo = useCases.size == 3,
-                zoomRatio = pendingZoom ?: zoom?.zoomRatio ?: 1f,
+                zoomRatio = if (carryZoom) it.zoomRatio else zoom?.zoomRatio ?: 1f,
                 minZoom = zoom?.minZoomRatio ?: 1f,
                 maxZoom = zoom?.maxZoomRatio ?: 1f,
                 focusPoint = null,
@@ -337,6 +333,7 @@ internal class AndroidCameraEngine(
                 exposureBias = 0f,
             ).let { s -> s.copy(zoomRatio = s.clampZoom(s.zoomRatio)) }
         }
+        carryZoom = false
         // A fresh ImageCapture defaults to FLASH_MODE_OFF, so every rebind re-seeds flash from state.
         imageCapture?.flashMode = FlashPolicy.effectivePhotoFlash(_uiState.value.flashMode, hasFlash).cameraXMode
         applyTorch()
@@ -450,7 +447,7 @@ internal class AndroidCameraEngine(
     override fun setLens(lens: CameraLens) {
         val state = _uiState.value
         if (state.lens == lens || recording != null || !state.hasLens(lens)) return
-        pendingZoom = state.zoomRatio
+        carryZoom = true
         _uiState.update { it.copy(lens = lens, focusPoint = null, focusLocked = false, awaitingFirstFrame = true) }
         rebindOrReport()
     }
