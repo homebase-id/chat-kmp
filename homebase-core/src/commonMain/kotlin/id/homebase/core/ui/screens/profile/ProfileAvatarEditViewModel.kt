@@ -400,18 +400,16 @@ internal class AvatarPhoto(val contentType: String, val content: ByteArray, val 
 
 // Stripped although re-encoded, so a change of encoder can't bring the metadata back.
 internal suspend fun avatarPhoto(cropped: ByteArray): AvatarPhoto {
-    val rendered = renderImages(cropped) { size ->
-        listOf(AVATAR_FULL_SIZE_INSTRUCTION.toOutput(size), AVATAR_THUMBNAIL_INSTRUCTION.toOutput(size), tinyThumbSize.toOutput(size, isTiny = true))
-    }
-    val (fullSize, thumbnail, tiny) = rendered.images.zip(listOf("avatar_full", "avatar_thumb", "avatar_tiny")) { image, key ->
+    val renditions = listOf("avatar_full" to AVATAR_FULL_SIZE_INSTRUCTION, "avatar_thumb" to AVATAR_THUMBNAIL_INSTRUCTION, "avatar_tiny" to tinyThumbSize)
+    val rendered = renderImages(cropped) { size -> renditions.map { (_, instruction) -> instruction.toOutput(size, isTiny = instruction === tinyThumbSize) } }
+    val (fullSize, thumbnail, tiny) = rendered.images.zip(renditions) { image, (key, _) ->
         image.toThumbnailFile(key).let { it.copy(thumbnailBytes = MediaMetadataStripper.imageBytes(it.thumbnailBytes, it.contentType)) }
     }
     // The tiny is reported at the source's natural size, not its own ~20 px; see PreviewThumbnail.
-    val naturalSize = rendered.displayedSize
     return AvatarPhoto(
         contentType = fullSize.contentType,
         content = fullSize.thumbnailBytes,
         thumbnails = listOf(thumbnail),
-        tiny = PreviewThumbnail(bytes = tiny.thumbnailBytes, naturalPixelWidth = naturalSize.pixelWidth, naturalPixelHeight = naturalSize.pixelHeight),
+        tiny = PreviewThumbnail(bytes = tiny.thumbnailBytes, naturalPixelWidth = rendered.displayedSize.pixelWidth, naturalPixelHeight = rendered.displayedSize.pixelHeight),
     )
 }

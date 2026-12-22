@@ -193,15 +193,6 @@ suspend fun createTinyPreview(imageBytes: ByteArray): EmbeddedThumb = withContex
  * One image outside the media table, fitting inside maxPixelDimension on both axes and within
  * maxBytes: profile avatars, which keep their own sizes.
  */
-suspend fun createImageThumbnail(
-    imageBytes: ByteArray,
-    payloadKey: String,
-    instruction: ThumbnailInstruction,
-    isTinyThumb: Boolean = false
-): ThumbnailFile = renderImages(imageBytes) { listOf(instruction.toOutput(it, isTinyThumb)) }
-    .images.single().toThumbnailFile(payloadKey)
-
-/** [createImageThumbnail]'s output for [source], to render several in one [renderImages] call. */
 fun ThumbnailInstruction.toOutput(source: ImageSize, isTiny: Boolean = false): ImageOutput {
     val (width, height) = calculateTargetDimensions(source.pixelWidth, source.pixelHeight, maxPixelDimension, maxPixelDimension)
     return if (isTiny) tinyOutput(width, height) else ImageOutput(width, height, quality, maxBytes, type)

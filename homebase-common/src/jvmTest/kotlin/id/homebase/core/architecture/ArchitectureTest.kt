@@ -117,7 +117,7 @@ class ArchitectureTest {
             "UploadImages", "VideoPayloadProcessor", "ContactsProvider",
             "LinkPreviewPayloadBuilder", "LocationPreviewPayloadBuilder", "MediaBenchmarks",
         )
-        val pipeline = Regex("""\b(createMediaImages|createThumbnails|createImageThumbnail|createTinyPreview)\s*\(""")
+        val pipeline = Regex("""\b(createMediaImages|createThumbnails|createTinyPreview)\s*\(""")
         productionFiles
             .filter { it.name !in allowed }
             .filter { !it.path.replace('\\', '/').contains("/id/homebase/api/image/") }
