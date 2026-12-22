@@ -655,10 +655,11 @@ private fun PostLinkPreview(
 
     // Warming contacts the linked site before any tap; a private post's link must not leak that way.
     if (!post.isEncrypted) WarmLinkWhileShown(descriptor.url)
+    val source = post.mediaSource()
     LinkPreviewCard(
         descriptor = descriptor,
         fileId = post.fileId,
-        driveId = post.driveId,
+        driveId = source.driveId,
         payloadKey = payload.key,
         keyHeader = keyHeader,
         previewThumbnail = payload.previewThumbnail?.toEmbeddedThumb(),
@@ -666,6 +667,7 @@ private fun PostLinkPreview(
         imageMaxHeight = feedMediaMaxHeight(),
         onOpen = { url -> LinkBrowser.open(url) { OpenUrlFailures.report() } },
         payloadContentType = payload.contentType,
+        peer = source.peer,
     )
 }
 

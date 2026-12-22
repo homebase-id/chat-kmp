@@ -43,6 +43,7 @@ import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.api.client.link.LinkPreview
 import id.homebase.api.client.link.imageBytes
+import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.api.file.CONTENT_TYPE_JSON
 import id.homebase.chat.services.builder.LinkPreviewDescriptor
 import id.homebase.chat.services.builder.linkPreviewInJsonPayload
@@ -328,9 +329,10 @@ fun LinkPreviewCard(
     imageMaxHeight: Dp = ImageMaxHeight,
     onOpen: ((url: String) -> Unit)? = null,
     payloadContentType: String? = null,
+    peer: PeerFileRef? = null,
 ) {
     val uriHandler = LocalUriHandler.current
-    val imageData = remember(driveId, fileId, payloadKey) {
+    val imageData = remember(driveId, fileId, payloadKey, peer) {
         HomebaseImageData(
             driveId = driveId,
             fileId = fileId,
@@ -339,6 +341,7 @@ fun LinkPreviewCard(
             isEncrypted = true,
             keyHeader = keyHeader,
             loadFullPayload = true,
+            peer = peer,
         )
     }
     val isJsonPayload = payloadContentType?.startsWith(CONTENT_TYPE_JSON) == true
