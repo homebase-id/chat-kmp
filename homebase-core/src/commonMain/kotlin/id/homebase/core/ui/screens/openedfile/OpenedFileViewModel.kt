@@ -34,6 +34,9 @@ interface OpenedFileGateway {
     suspend fun remember(path: List<FilesyncCrumb>)
     suspend fun listFolders(parent: Uuid): List<FilesyncNode>
 
+    /** The folders among [ids] that are live now; one removed or gone for good is left out. */
+    suspend fun liveFolders(ids: List<Uuid>): Map<Uuid, FilesyncNode>
+
     /** Queues the file; true once the queue has its own copy, false when it couldn't take it (the queue reports why on [errors]). */
     suspend fun enqueue(folderId: Uuid, path: String): Boolean
     fun waitForSignIn(request: OpenedFileRequest)
@@ -152,12 +155,25 @@ class OpenedFileViewModel(
                         _events.send(OpenedFileEvent.OpenFilesyncSetup)
                     }
                 } else {
-                    showFolder(gateway.rememberedFolder()?.takeIf { it.isNotEmpty() } ?: listOf(root), fallbackToRoot = true)
+                    showFolder(gateway.rememberedFolder()?.takeIf { it.isNotEmpty() }?.let { livePart(it) } ?: listOf(root), fallbackToRoot = true)
                 }
             } finally {
                 _uiState.update { it.copy(checking = false) }
             }
         }
+    }
+
+    // Listing a removed folder doesn't fail, it just shows nothing in it, so the path is checked first.
+    private suspend fun livePart(path: List<FilesyncCrumb>): List<FilesyncCrumb> = try {
+        val live = gateway.liveFolders(path.drop(1).map { it.nodeId })
+        val kept = path.take(1) + path.zipWithNext().takeWhile { (parent, crumb) -> live[crumb.nodeId]?.parentId == parent.nodeId }.map { it.second }
+        if (kept.size < path.size) gateway.remember(kept)
+        kept
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Logger.w(e, TAG) { "checking the folder last saved to failed" }
+        listOf(root)
     }
 
     private fun showFolder(path: List<FilesyncCrumb>, fallbackToRoot: Boolean = false) {
