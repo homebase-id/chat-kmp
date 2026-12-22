@@ -35,7 +35,7 @@ class PeerDriveKeysTest {
     private suspend fun jwkAndPoint(): Pair<String, ByteArray> = newP384Point().let { jwkOf(it) to it }
 
     @Test
-    fun lookupTellsNoDriveAndABadKeyFromAServerThatDidNotAnswer_andKeepsOnlyWhatItGot() = runTest {
+    fun lookupTellsNoDriveAndABadKeyFromAServerThatDidNotAnswer_andKeepsNothing() = runTest {
         val (jwk, point) = jwkAndPoint()
         val asked = mutableListOf<OdinId>()
         val keys = PeerDriveKeys { member, _, _ ->
@@ -66,12 +66,8 @@ class PeerDriveKeysTest {
         assertIs<PeerKey.Unknown>(found.getValue(bilbo), "our server's 400 for a peer it can't reach")
         assertEquals(PeerKey.Unsupported, found.getValue(ted), "a point off the curve")
 
-        everyone.forEach { keys.lookup(it, PeerDrive.Chat) }
-        assertEquals(everyone + (everyone - sam), asked, "only sam's key is kept")
-
-        keys.forget(sam)
         keys.lookup(sam, PeerDrive.Chat)
-        assertEquals(sam, asked.last(), "a forgotten key is asked for again")
+        assertEquals(everyone + sam, asked, "nothing is kept: each lookup asks")
     }
 
     @Test

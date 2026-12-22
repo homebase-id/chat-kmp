@@ -36,7 +36,7 @@ class ContactKeysTest {
     private val pippin = OdinId("pippin.dotyou.cloud")
     private val offline = IllegalStateException("offline")
 
-    private class Friend(val answer: ContactKeysAnswer?, var fails: Boolean = false)
+    private class Friend(var answer: ContactKeysAnswer?, var fails: Boolean = false)
 
     private data class Setup(val keys: ContactKeys, val asked: MutableList<OdinId>, val askedDrive: MutableList<OdinId>)
 
@@ -117,9 +117,9 @@ class ContactKeysTest {
         val found = setup.keys.driveKeys(listOf(sam, merry, pippin, sam), PeerDrive.Chat)
 
         assertContentEquals(samPoint, assertIs<PeerKey.Ready>(found.getValue(sam)).key.bytes, "a drive their keys don't list")
-        assertEquals(PeerKey.NoDrive, found.getValue(merry), "not connected: the drive's own answer")
+        assertEquals(PeerKey.NoDrive, found.getValue(merry), "not connected")
         assertIs<PeerKey.Unknown>(found.getValue(pippin), "our server failed and so did theirs: nothing held")
-        assertEquals(setOf(sam, merry, pippin), setup.askedDrive.toSet(), "the keys route failing falls back to their drive")
+        assertEquals(setOf(sam, pippin), setup.askedDrive.toSet(), "the keys route failing falls back to their drive")
         assertContentEquals(filesyncPoint, assertIs<PeerKey.Ready>(setup.keys.driveKey(sam, PeerDrive("filesync", "files"))).key.bytes)
     }
 
@@ -163,13 +163,45 @@ class ContactKeysTest {
 
         renewed.keys.forget(sam)
         renewed.keys.driveKey(sam, PeerDrive.Chat)
-        assertEquals(2, renewed.asked.size, "a forgotten friend's stored file isn't asked for again")
-        assertEquals(listOf(sam), renewed.askedDrive, "their own server is asked instead")
+        assertEquals(3, renewed.asked.size, "a forgotten friend's keys file is read again")
+        assertEquals(emptyList(), renewed.askedDrive)
 
         renewed.keys.synced(listOf(keysFile(sam, Uuid.random())))
-        assertEquals(3, renewed.asked.size, "a new keys file is taken in")
+        assertEquals(4, renewed.asked.size, "a new keys file is taken in")
         renewed.keys.synced(listOf(keysFile(sam, Uuid.random(), FileState.Deleted)))
         renewed.keys.driveKey(sam, PeerDrive.Chat)
-        assertEquals(4, renewed.asked.size, "a deleted keys file drops what was held")
+        assertEquals(5, renewed.asked.size, "a deleted keys file drops what was held")
+    }
+
+    @Test
+    fun aKeysFileInAFormatThisAppDoesNotKnowIsNotKept() = runBlocking {
+        val samPoint = point()
+        val samFriend = Friend(ContactKeysAnswer(2, listOf(driveKey(point()))))
+        val setup = setup(mapOf(sam to samFriend)) { DrivePublicKey(jwkOf(samPoint), isZeroKnowledge = true) }
+
+        repeat(2) { assertContentEquals(samPoint, assertIs<PeerKey.Ready>(setup.keys.driveKey(sam, PeerDrive.Chat)).key.bytes) }
+
+        assertEquals(listOf(sam, sam), setup.asked, "nothing stored: their keys file is read each time")
+        assertEquals(listOf(sam, sam), setup.askedDrive, "their drive is asked instead")
+        setup.keys.synced(listOf(keysFile(sam, Uuid.random())))
+        setup.keys.driveKey(sam, PeerDrive.Chat)
+        assertEquals(4, setup.asked.size, "nor kept when it syncs")
+    }
+
+    @Test
+    fun aChangedKeysFileThatCanNotBeReadDropsTheOldKeys_andTheNextLookupReadsItAgain() = runBlocking {
+        val first = point()
+        val second = point()
+        val samFriend = Friend(ContactKeysAnswer(1, listOf(driveKey(first))))
+        val setup = setup(mapOf(sam to samFriend))
+        setup.keys.synced(listOf(keysFile(sam, Uuid.random())))
+
+        samFriend.fails = true
+        setup.keys.synced(listOf(keysFile(sam, Uuid.random())))
+        samFriend.fails = false
+        samFriend.answer = ContactKeysAnswer(1, listOf(driveKey(second)))
+
+        assertContentEquals(second, assertIs<PeerKey.Ready>(setup.keys.driveKey(sam, PeerDrive.Chat)).key.bytes)
+        assertEquals(listOf(sam, sam, sam), setup.asked)
     }
 }

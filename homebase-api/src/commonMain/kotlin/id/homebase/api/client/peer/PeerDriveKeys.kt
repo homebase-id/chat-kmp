@@ -12,22 +12,15 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.ShareKeys
 import id.homebase.api.crypto.ZkSeal
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 /** One drive's key asked of this identity's server, for what the device holds no keys of: [ContactKeys]' fallback. */
 internal class PeerDriveKeys(private val publicKey: suspend (OdinId, appSlug: String, driveSlug: String) -> DrivePublicKey) {
 
-    private val lock = Mutex()
-    private val kept = mutableMapOf<Pair<OdinId, PeerDrive>, PeerKey.Ready>()
-
     /**
      * Only their own server's word that there's no such drive is [PeerKey.NoDrive], and a key that can't be sealed to
-     * [PeerKey.Unsupported]; anything else is [PeerKey.Unknown], ours or a proxy's answer included. A zero-knowledge
-     * drive's key is kept until [forget]; any other is asked for again, as it may become one.
+     * [PeerKey.Unsupported]; anything else is [PeerKey.Unknown], ours or a proxy's answer included.
      */
     suspend fun lookup(member: OdinId, drive: PeerDrive): PeerKey {
-        lock.withLock { kept[member to drive] }?.let { return it }
         val answer = try {
             publicKey(member, drive.appSlug, drive.driveSlug)
         } catch (e: CancellationException) {
@@ -43,17 +36,7 @@ internal class PeerDriveKeys(private val publicKey: suspend (OdinId, appSlug: St
             Logger.w(tag = TAG) { "$member's drive key can't be sealed to" }
             return PeerKey.Unsupported
         }
-        val ready = PeerKey.Ready(PublicKey(P384, point, ZkSeal.driveKeyId(point)), answer.isZeroKnowledge, answer.sharingModel)
-        if (ready.isZeroKnowledge) lock.withLock { kept[member to drive] = ready }
-        return ready
-    }
-
-    suspend fun forget(member: OdinId) {
-        lock.withLock { kept.keys.removeAll { it.first == member } }
-    }
-
-    suspend fun forgetAll() {
-        lock.withLock { kept.clear() }
+        return PeerKey.Ready(PublicKey(P384, point, ZkSeal.driveKeyId(point)), answer.isZeroKnowledge, answer.sharingModel)
     }
 
     private companion object {

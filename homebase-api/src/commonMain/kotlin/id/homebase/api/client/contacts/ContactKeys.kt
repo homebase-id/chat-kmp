@@ -3,10 +3,12 @@ package id.homebase.api.client.contacts
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.OdinApiProviderBase
+import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.SystemDriveConstants
+import id.homebase.api.client.errorCodeEnum
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.peer.PeerDriveKeys
@@ -23,9 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -51,7 +51,7 @@ class PublicKey(val alg: String, val bytes: ByteArray, val keyId: String)
 sealed interface PeerKey {
     class Ready(val key: PublicKey, val isZeroKnowledge: Boolean, val sharingModel: String?) : PeerKey
 
-    /** Their own server says there's no such drive, or none this identity may write to. */
+    /** Their own server says there's no such drive, or none this identity may write to; or they aren't connected. */
     data object NoDrive : PeerKey
 
     /** A key that can't be sealed to: not a well-formed key, or one in an algorithm this app doesn't know. */
@@ -80,8 +80,8 @@ fun PeerKey.failure(odinId: OdinId, drive: PeerDrive): Throwable = (this as? Pee
 
 /**
  * The one way to get a friend's public key to seal to. A connected friend's keys are held on the device, from their
- * keys file on the Contacts drive (odin-core docs/contact-keys.md), so a send seals with no network; anyone else's,
- * and a drive their keys don't list, are asked of this identity's server.
+ * keys file on the Contacts drive (odin-core docs/contact-keys.md), so a send seals with no network; a drive their
+ * keys don't list is asked of their server each time.
  */
 class ContactKeys internal constructor(
     private val store: ContactKeysWrapper,
@@ -90,9 +90,6 @@ class ContactKeys internal constructor(
     private val peer: PeerDriveKeys,
     private val now: () -> Long,
 ) {
-    // Not connected when last asked, or refused a key from their file: their own server is asked until a new file comes.
-    private val askTheirServer = MutableStateFlow<Set<OdinId>>(emptySet())
-
     constructor(
         httpClient: HttpClient,
         credentials: CredentialsManager,
@@ -118,9 +115,8 @@ class ContactKeys internal constructor(
         val local = held(me, wanted, drive)
         val rest = wanted.filter { it !in local }
         val heldSets = if (rest.isEmpty()) emptySet() else store.held(me, rest.map { it.domainName })
-        val theirServer = askTheirServer.value
         val asked = inChunks(rest) { odinId ->
-            if (odinId.domainName in heldSets || odinId in theirServer) peer.lookup(odinId, drive) else fetched(me, odinId, drive)
+            if (odinId.domainName in heldSets) peer.lookup(odinId, drive) else fetched(me, odinId, drive)
         }
         return wanted.associateWith { local[it] ?: asked.getValue(it) }
     }
@@ -129,25 +125,17 @@ class ContactKeys internal constructor(
     suspend fun requireDriveKey(odinId: OdinId, drive: PeerDrive): PeerKey.Ready =
         driveKey(odinId, drive).let { it as? PeerKey.Ready ?: throw it.failure(odinId, drive) }
 
-    /** After a refusal for a key their drive no longer holds: lookups ask their server until a new keys file comes. */
+    /** After a refusal for a key their drive no longer holds: our server renewed their keys file first, so it's read again. */
     suspend fun forget(odinId: OdinId) {
-        peer.forget(odinId)
-        askTheirServer.update { it + odinId }
         identityId()?.let { store.delete(it, odinId.domainName) }
     }
 
     private suspend fun follow(eventBus: EventBus, scope: CoroutineScope) {
         // Its last event is replayed to every new subscriber: act on live ones only.
         eventBus.events.drop(eventBus.events.replayCache.size).collect { event ->
-            when (event) {
-                is BackendEvent.SessionEnded -> {
-                    askTheirServer.value = emptySet()
-                    peer.forgetAll()
-                }
-                // Off the collector: a first sync's keys files would hold every later event behind their calls.
-                is BackendEvent.DataEvent.BatchReceived ->
-                    if (event.driveId == SystemDriveConstants.contactDrive.alias) scope.launch { synced(event.batchData) }
-                else -> {}
+            // Off the collector: a first sync's keys files would hold every later event behind their calls.
+            if (event is BackendEvent.DataEvent.BatchReceived && event.driveId == SystemDriveConstants.contactDrive.alias) {
+                scope.launch { synced(event.batchData) }
             }
         }
     }
@@ -161,7 +149,6 @@ class ContactKeys internal constructor(
         if (gone.isNotEmpty()) store.allHeld(me).filter { Md5.toGuidId(it) in gone }.forEach { store.delete(me, it) }
         val byOwner = live.mapNotNull { file -> file.keysOwner()?.let { it to file } }.toMap()
         if (byOwner.isEmpty()) return
-        askTheirServer.update { it - byOwner.keys }
         val held = store.versionTags(me, byOwner.keys.map { it.domainName })
         inChunks(byOwner.keys.toList()) { odinId -> takeIn(me, odinId, byOwner.getValue(odinId), held[odinId.domainName]) }
     }
@@ -170,11 +157,13 @@ class ContactKeys internal constructor(
         val versionTag = file.fileMetadata.versionTag
         if (versionTag != null && heldVersionTag == versionTag) return
         try {
-            val answer = keysOf(odinId)
+            val answer = keysOf(odinId)?.takeIf { it.format == FORMAT }
             if (answer == null) store.delete(me, odinId.domainName) else keep(me, odinId, versionTag, answer)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // Dropped, not kept stale: the next lookup reads them again.
+            store.delete(me, odinId.domainName)
             Logger.w(e, TAG) { "$odinId's keys not read after their keys file changed" }
         }
     }
@@ -187,7 +176,8 @@ class ContactKeys internal constructor(
         } catch (e: Exception) {
             Logger.w(e, TAG) { "$odinId's keys not read" }
             return peer.lookup(odinId, drive)
-        } ?: return peer.lookup(odinId, drive).also { askTheirServer.update { it + odinId } }
+        } ?: return PeerKey.NoDrive
+        if (answer.format != FORMAT) return peer.lookup(odinId, drive)
         val rows = keep(me, odinId, null, answer).filter { it.isKeyOf(drive) }
         return if (rows.isEmpty()) peer.lookup(odinId, drive) else rows.toPeerKey()
     }
@@ -244,6 +234,7 @@ class ContactKeys internal constructor(
         const val KEYS_FILE_TYPE = 101
         private const val TAG = "ContactKeys"
         private const val PARALLEL = 8
+        private const val FORMAT = 1
         private const val DRIVE_WRITE_ONLY = "driveWriteOnly"
     }
 }
@@ -271,10 +262,10 @@ internal data class WireKey(
 internal class ContactKeysProvider(httpClient: HttpClient, credentialsManager: CredentialsManager) :
     OdinApiProviderBase(httpClient, credentialsManager) {
 
-    /** Null when not connected, or nothing could be had. */
+    /** Null when they aren't connected; any other failure is thrown. */
     suspend fun keys(odinId: OdinId): ContactKeysAnswer? = try {
         deserialize<ContactKeysAnswer>(getChecked("/contacts/${odinId.domainName}/keys"))
     } catch (e: NotFoundException) {
-        null
+        if (e.problem?.errorCodeEnum() == OdinClientErrorCode.NotAConnectedIdentity) null else throw e
     }
 }
