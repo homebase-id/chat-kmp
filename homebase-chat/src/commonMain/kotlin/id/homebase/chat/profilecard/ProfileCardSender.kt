@@ -64,7 +64,15 @@ class ProfileCardSender(
     }.flowOn(Dispatchers.Default)
 
     override fun send(recipients: List<RecipientModel>, png: ByteArray, circleId: String?, report: (CardSendOutcome) -> Unit) {
-        scope.launch { report(attempt { sendNow(recipients, png, circleId) } ?: CardSendOutcome(sent = 0, failed = recipients.size)) }
+        scope.launch {
+            var outcome: CardSendOutcome? = null
+            // In finally, as a stray CancellationException would otherwise leave the card waiting on a report forever.
+            try {
+                outcome = attempt { sendNow(recipients, png, circleId) }
+            } finally {
+                report(outcome ?: CardSendOutcome(sent = 0, failed = recipients.size))
+            }
+        }
     }
 
     /** Once per chat, however many of [recipients] stand for it; one chat failing doesn't stop the rest. */

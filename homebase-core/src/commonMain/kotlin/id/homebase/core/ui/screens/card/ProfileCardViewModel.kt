@@ -901,7 +901,7 @@ class ProfileCardViewModel(
 
     fun onCardLeft() {
         cardShown = false
-        generateSequence { _sendEvents.tryReceive().getOrNull() }.forEach(OutlivedCardSends::offer)
+        sendEventsToApp()
         inAppShareJob?.cancel()
         onSharePanelClosed()
     }
@@ -1652,7 +1652,12 @@ class ProfileCardViewModel(
         val sender = cardSender ?: return
         val circleId = (_uiState.value.selectedAudience as? CardAudience.Circle)?.id
         var handedOver = false
-        exportCard(swapToPublic = false, failed = { reportSend(CardSendEvent.Failed) }, cardError = ::onSendPickerClosed) { bytes ->
+        exportCard(
+            swapToPublic = false,
+            failed = { reportSend(CardSendEvent.Failed) },
+            // The card says why it failed only while it shows.
+            cardError = { if (cardShown) onSendPickerClosed() else reportSend(CardSendEvent.Failed) },
+        ) { bytes ->
             handedOver = true
             // Waited on so the picker stays busy; the report comes from the app's scope either way.
             val reported = CompletableDeferred<Unit>()
@@ -1668,7 +1673,11 @@ class ProfileCardViewModel(
     private fun reportSend(event: CardSendEvent) {
         _uiState.update { it.copy(isSendPickerOpen = false) }
         if (!cardShown) OutlivedCardSends.offer(event) else _sendEvents.trySend(event).onFailure { OutlivedCardSends.offer(event) }
+        // The card may have been left between the check and the send; both drains take each event once.
+        if (!cardShown) sendEventsToApp()
     }
+
+    private fun sendEventsToApp() = generateSequence { _sendEvents.tryReceive().getOrNull() }.forEach(OutlivedCardSends::offer)
 
     private fun exportCard(
         swapToPublic: Boolean,

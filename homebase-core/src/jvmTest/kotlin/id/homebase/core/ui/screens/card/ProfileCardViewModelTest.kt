@@ -1391,6 +1391,21 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aSendWhosePictureFailsAfterTheCardIsLeftIsReportedByTheApp() = runTest(dispatcher) {
+        val host = FakeHost()
+        val sender = FakeCardSending(backgroundScope)
+        val vm = sendingViewModel(host, sender, ViewModelStore())
+        vm.onCardShown()
+        host.onExport = { vm.onCardLeft(); host.send(CardEvent.Error("render failed")) }
+        val outlived = async { OutlivedCardSends.outcomes.first() }
+
+        vm.onSendInChat(emptyList())
+
+        assertEquals(CardSendEvent.Failed, inRealTime { outlived.await() })
+        assertFalse(sender.started.isCompleted)
+    }
+
+    @Test
     fun aSendWhoseCardIsLeftBeforeItsPictureIsReadyIsReportedAsNotSent() = runTest(dispatcher) {
         val sender = FakeCardSending(backgroundScope)
         val store = ViewModelStore()
