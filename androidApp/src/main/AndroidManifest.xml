@@ -92,6 +92,7 @@
             android:name=".calls.CallActivity"
             android:exported="false"
             android:taskAffinity=""
+            android:excludeFromRecents="true"
             android:supportsPictureInPicture="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:theme="@style/Theme.Material3.DayNight.NoActionBar"

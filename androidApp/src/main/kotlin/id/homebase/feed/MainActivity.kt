@@ -37,6 +37,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.chat.services.calling.CallPhase
+import id.homebase.feed.calls.RING_WAIT_MS
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
@@ -92,7 +94,7 @@ class MainActivity : AppCompatActivity() {
         // setContent → "App() first composition" is the first-frame / composition cost.
         StartupLogger.checkpoint("setContent")
         // Theme-aware system bars are applied by HomebaseTheme (UpdateEdgeToEdge).
-        setContent { App(showCall = !CallActivity.showing.collectAsStateWithLifecycle().value) }
+        setContent { App(showCall = CallActivity.showing.collectAsStateWithLifecycle().value == 0) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -126,11 +128,11 @@ class MainActivity : AppCompatActivity() {
 
     // minimize() ignores a call the ViewModel hasn't seen yet.
     private fun takeMinimizedCall(intent: Intent) {
-        if (!intent.getBooleanExtra(CallActivity.EXTRA_MINIMIZED_CALL, false)) return
+        if (!intent.getBooleanExtra(CallActivity.EXTRA_MINIMIZED_CALL, false) || isReplayedFromHistory(intent.flags)) return
         intent.removeExtra(CallActivity.EXTRA_MINIMIZED_CALL)
         lifecycleScope.launch {
-            val ui = callViewModel.uiState.first { it.inProgress || it.phase is CallPhase.Ended }
-            if (ui.inProgress) callViewModel.minimize()
+            val ui = withTimeoutOrNull(RING_WAIT_MS) { callViewModel.uiState.first { it.inProgress || it.phase is CallPhase.Ended } }
+            if (ui?.inProgress == true) callViewModel.minimize()
         }
     }
 

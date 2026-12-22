@@ -63,9 +63,7 @@ fun App(
         CallChrome(
             callWindow = if (hostCallOverlay) null else koinInject<CallWindowModel>(),
             topInset = topInset,
-            callHost = { content ->
-                if (showCall) CallHost(viewModel = koinViewModel(), modifier = Modifier.fillMaxSize(), content = content) else content()
-            },
+            callHost = { content -> CallHost(viewModel = koinViewModel(), modifier = Modifier.fillMaxSize(), showCall = showCall, content = content) },
         ) { contentTopInset ->
             IdentityScopeProvider {
                 CompositionLocalProvider(LocalWindowTopInset provides topInset) {

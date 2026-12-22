@@ -72,9 +72,9 @@ import org.koin.compose.koinInject
 
 /** Lays the call overlay over [content], hiding [content] from screen readers while the call screen covers it. */
 @Composable
-fun CallHost(viewModel: CallViewModel, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun CallHost(viewModel: CallViewModel, modifier: Modifier = Modifier, showCall: Boolean = true, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalCallPermissionGate provides rememberCallPermissionGate()) {
-        if (!koinInject<CallService>().available) {
+        if (!showCall || !koinInject<CallService>().available) {
             Box(modifier) { content() }
             return@CompositionLocalProvider
         }
