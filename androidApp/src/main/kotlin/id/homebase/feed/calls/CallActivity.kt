@@ -20,7 +20,6 @@ import org.koin.android.ext.android.get
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
-/** Opens straight onto the call, with no splash and without composing the app, so a cold start shows the ring at once. */
 class CallActivity : AppCompatActivity() {
     private val callHooks = AndroidCallActivityHooks(this, inject<CallService>())
     private val callViewModel: CallViewModel by viewModel()
@@ -38,7 +37,7 @@ class CallActivity : AppCompatActivity() {
         ActivityProvider.initialize(this)
         // A push-woken process defers the post-auth bootstrap to MainActivity, so load the names the call screen shows.
         get<ContactService>().start()
-        lifecycleScope.launch { get<ContactRepository>().ensureLoaded() }
+        get<ContactRepository>().start()
         setContent { CallOnlyApp() }
         lifecycleScope.launch {
             // A cold process may still be waiting for the ring's push.
@@ -64,6 +63,5 @@ class CallActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_MINIMIZED_CALL = "id.homebase.feed.MINIMIZED_CALL"
-        private const val RING_WAIT_MS = 10_000L
     }
 }

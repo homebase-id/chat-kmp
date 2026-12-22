@@ -15,7 +15,6 @@ import com.mmk.kmpnotifier.notification.NotifierManager
 import id.homebase.api.ActivityProvider
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.chat.calling.CallViewModel
-import id.homebase.chat.services.calling.CallService
 import id.homebase.core.App
 import id.homebase.core.AppStartup
 import id.homebase.core.share.IncomingLinks
@@ -28,7 +27,6 @@ import id.homebase.core.notifications.RichNotificationDisplayer
 import id.homebase.core.notifications.decideNotificationIntent
 import id.homebase.core.notifications.isReplayedFromHistory
 import id.homebase.core.util.CreatedIdentityRelay
-import id.homebase.feed.calls.AndroidCallActivityHooks
 import id.homebase.feed.calls.CallActivity
 import id.homebase.feed.crash.NativeCrashRecovery
 import id.homebase.feed.share.ShareShortcutPublisher
@@ -46,13 +44,7 @@ class MainActivity : AppCompatActivity() {
     val youAuthFlowManager: YouAuthFlowManager by inject()
     private val notificationEntry: NotificationEntry by inject()
     private val incomingLinks: IncomingLinks by inject()
-    private val callHooks = AndroidCallActivityHooks(this, inject<CallService>())
     private val callViewModel: CallViewModel by viewModel()
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        callHooks.saveState(outState)
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Must run before super.onCreate — swaps Theme.Homebase.Splash for the real app
@@ -60,7 +52,6 @@ class MainActivity : AppCompatActivity() {
         installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        callHooks.restoreState(savedInstanceState)
 
         // If the previous run died in a *native* crash (an NDK signal — e.g. a SQLCipher
         // SIGSEGV — that the JVM GlobalCrashHandler can never see), surface the recovery
@@ -81,7 +72,6 @@ class MainActivity : AppCompatActivity() {
         // Idempotent; safe across Activity recreation. See AuthCC.promoteToForeground.
         AppStartup.promoteToForeground()
 
-        callHooks.onIntent(intent)
         takeMinimizedCall(intent)
         handleIntent(intent)
 
@@ -107,7 +97,6 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent) // Update the activity's intent
-        callHooks.onIntent(intent)
         takeMinimizedCall(intent)
         handleIntent(intent)
 
@@ -134,7 +123,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // The call was minimized in CallActivity; this activity's call screen starts minimized too, once it has the call.
+    // minimize() ignores a call the ViewModel hasn't seen yet.
     private fun takeMinimizedCall(intent: Intent) {
         if (!intent.getBooleanExtra(CallActivity.EXTRA_MINIMIZED_CALL, false)) return
         intent.removeExtra(CallActivity.EXTRA_MINIMIZED_CALL)

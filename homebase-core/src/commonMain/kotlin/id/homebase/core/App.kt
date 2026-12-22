@@ -26,6 +26,7 @@ import id.homebase.core.ui.navigation.AppNavHost
 import id.homebase.core.ui.navigation.AppViewModel
 import id.homebase.core.ui.navigation.Route
 import id.homebase.core.ui.theme.HomebaseTheme
+import id.homebase.core.ui.screens.feed.resolveIsDark
 import id.homebase.core.session.IdentityScopeProvider
 import org.koin.compose.koinInject
 import androidx.compose.runtime.CompositionLocalProvider
@@ -44,12 +45,11 @@ fun App(
     remember { StartupLogger.checkpoint("App() first composition") }
     val navController = rememberNavController()
     val youAuthFlowManager: YouAuthFlowManager = koinInject()
-    val userPreferences: UserPreferences = koinInject()
     val crashTrigger: DiagnosticsCrashTrigger = koinInject()
     LaunchedEffect(crashTrigger) { GhostProbe.enabled = crashTrigger.enabled }
     remember { StartupLogger.checkpoint("App() Koin injections done") }
 
-    AppTheme(userPreferences) {
+    AppTheme {
         // Resolved OUTSIDE IdentityScopeProvider deliberately. AppViewModel is app-lifetime
         // (it owns credential watching and the auth coordinator, and exists before login), and
         // Koin does not include the scope in a ViewModel's store key — so resolving it inside a
@@ -83,17 +83,19 @@ fun App(
     }
 }
 
-/** The call screen alone, for an activity that opens onto a call without composing the app behind it. */
 @Composable
 fun CallOnlyApp() {
-    AppTheme(koinInject()) {
+    AppTheme {
         CallHost(viewModel = koinViewModel(), modifier = Modifier.fillMaxSize()) {}
     }
 }
 
 @Composable
-private fun AppTheme(userPreferences: UserPreferences, content: @Composable () -> Unit) {
-    val prefState by userPreferences.preferenceState.collectAsStateWithLifecycle()
-    val isDarkTheme = if (prefState.theme == ThemeState.System) isSystemInDarkTheme() else if (prefState.theme == ThemeState.Dark) true else false
-    HomebaseTheme(darkTheme = isDarkTheme, followsSystemTheme = prefState.theme == ThemeState.System, content = content)
+private fun AppTheme(content: @Composable () -> Unit) {
+    val theme = koinInject<UserPreferences>().preferenceState.collectAsStateWithLifecycle().value.theme
+    HomebaseTheme(
+        darkTheme = resolveIsDark(theme, isSystemInDarkTheme()),
+        followsSystemTheme = theme == ThemeState.System,
+        content = content,
+    )
 }
