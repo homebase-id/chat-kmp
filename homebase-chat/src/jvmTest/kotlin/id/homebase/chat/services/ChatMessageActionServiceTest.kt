@@ -340,6 +340,48 @@ class ChatMessageActionServiceTest {
         }
     }
 
+    @Test
+    fun markAsReadByFiles_fullyReadConversationShowingUnread_recountsFromChatReadCount() = runTest {
+        // A recount that raced a read left the badge at 1 with lastRead already at the
+        // latest message; reopening the conversation must repair it.
+        ChatMessageActionServiceTestFixture().use { fixture ->
+            val service = fixture.build(scope = this)
+            val convoId = Uuid.random()
+            val read = fixture.seedMessage(
+                conversationId = convoId, senderDomain = "alice.test", userDateMs = 200L, alreadyRead = true,
+            )
+            fixture.participantLookup.setLastRead(
+                convoId, kotlin.time.Instant.fromEpochMilliseconds(200L), unreadCount = 1,
+            )
+
+            service.markAsReadByFiles(convoId, listOf(read))
+
+            assertEquals(0, fixture.participantLookup.getConversationById(convoId)?.unreadCount)
+            assertEquals(listOf(convoId), fixture.participantLookup.refreshedUnread)
+            assertNull(fixture.dbm.chatReadCount.selectLastReadTimeMs(convoId))
+            assertTrue(fixture.localLastReadUpdater.calls.isEmpty())
+            assertEquals(false, fixture.participantLookup.getConversationById(convoId)?.dirty)
+        }
+    }
+
+    @Test
+    fun markAsReadByFiles_fullyReadConversationShowingNoUnread_skipsUpsertAndRecount() = runTest {
+        ChatMessageActionServiceTestFixture().use { fixture ->
+            val service = fixture.build(scope = this)
+            val convoId = Uuid.random()
+            val read = fixture.seedMessage(
+                conversationId = convoId, senderDomain = "alice.test", userDateMs = 200L, alreadyRead = true,
+            )
+            fixture.participantLookup.setLastRead(convoId, kotlin.time.Instant.fromEpochMilliseconds(200L))
+
+            service.markAsReadByFiles(convoId, listOf(read))
+
+            assertTrue(fixture.participantLookup.refreshedUnread.isEmpty())
+            assertNull(fixture.dbm.chatReadCount.selectLastReadTimeMs(convoId))
+            assertTrue(fixture.localLastReadUpdater.calls.isEmpty())
+        }
+    }
+
     // ----- deleteMessage propagation contract -----
     //
     // Pins what `deleteMessage` puts on the outbox so that "Delete for everyone"

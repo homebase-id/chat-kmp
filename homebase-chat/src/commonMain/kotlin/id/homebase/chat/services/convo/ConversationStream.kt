@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
@@ -1261,6 +1262,8 @@ class ConversationStream(
         // checkpoint — preferred over a lost-wakeup race.
         clearDirtyUnread()
         val c = credentialsManager.requireActiveCredentials()
+        // Taken before the query: a read landing after it must keep its own count.
+        val lastReadAtQuery = _conversations.value.items.associate { it.id to it.lastRead }
         var unread = dbm.chatReadCount.selectAllUnreadCount(c.getIdentityId(), c.domain)
 
         // Mirror: only consider conversations that appear in the unread
@@ -1268,12 +1271,9 @@ class ConversationStream(
         // unread under the current stored value, which means the badge is
         // already correct on this device — no mirror needed even if the
         // file's lastReadTime is ahead. Self-corrects on next markAsRead.
-        val modelByConvo = _conversations.value.items.associate {
-            it.id to it.lastRead.toEpochMilliseconds()
-        }
         val toUpsert = mutableListOf<Pair<Uuid, UnixTimeUtc>>()
         for (row in unread) {
-            val modelMs = modelByConvo[row.conversationId] ?: continue
+            val modelMs = lastReadAtQuery[row.conversationId]?.toEpochMilliseconds() ?: continue
             val storedMs = row.lastReadTime ?: 0L
             if (modelMs > storedMs) {
                 toUpsert.add(row.conversationId to UnixTimeUtc(modelMs))
@@ -1294,46 +1294,18 @@ class ConversationStream(
         }
 
         var changed = 0
-        val current = _conversations.value
-        val updated = current.items.map { convo ->
-            val newCount = unreadMap[convo.id] ?: 0
-            // Diagnostic for the asymmetric-badge investigation (plan
-            // snazzy-frolicking-crown). Fires only when an in-memory unread
-            // count is about to be erased to zero — the exact "badge
-            // disappeared" symptom the user reported. We distinguish the
-            // two hypotheses by whether the convo appears in unreadMap:
-            //   - absent  ⇒ H2: the SQL filter excluded the row entirely
-            //                   (originalAuthor IS NULL / fileState / dataType).
-            //   - present ⇒ H1: the row is counted but lastReadTime is
-            //                   saturated past the message.
-            if (convo.unreadCount > 0 && newCount == 0) {
-                val rowAbsent = !unreadMap.containsKey(convo.id)
-                Logger.w(tag = "UnreadDiag") {
-                    "badge-disappeared convo=${convo.id} oldCount=${convo.unreadCount} " +
-                        "newCount=0 rowAbsentFromSqlMap=$rowAbsent " +
-                        "lastReadMs=${convo.lastRead.toEpochMilliseconds()} " +
-                        "latestMessageMs=${convo.latestMessageTimestamp.toEpochMilliseconds()} " +
-                        "dirty=${convo.dirty} trigger=$trigger"
-                }
-            }
-            val newMentions = if (convo.isGroup && newCount > 0) mentionMap[convo.id] ?: 0 else 0
-            if (newCount != convo.unreadCount || newMentions != convo.unreadMentionCount) {
-                changed++
-                Logger.d("ConversationStream: unreadSync convo=${convo.id} ${convo.unreadCount}->${newCount} mentions=${newMentions}")
-                convo.copy(unreadCount = newCount, unreadMentionCount = newMentions)
-            } else {
-                convo
-            }
+        val applied = _conversations.updateAndGet { current ->
+            val items = applyUnreadCounts(current.items, lastReadAtQuery, unreadMap, mentionMap, trigger)
+            changed = items.indices.count { items[it] !== current.items[it] }
+            current.copy(
+                items = if (changed > 0) items else current.items,
+                enrichment = current.enrichment.copy(hasUnreadCounts = true),
+            )
         }
-
-        _conversations.value = current.copy(
-            items = if (changed > 0) updated else current.items,
-            enrichment = current.enrichment.copy(hasUnreadCounts = true),
-        )
 
         Logger.i(tag = "ConvListPerf") {
             "enrichAllConversationsWithUnreadCounts=${Clock.System.now().toEpochMilliseconds() - startedAt}ms " +
-                    "trigger=$trigger mirrored=$mirroredCount changedRows=$changed totalRows=${current.items.size}"
+                    "trigger=$trigger mirrored=$mirroredCount changedRows=$changed totalRows=${applied.items.size}"
         }
     }
 
@@ -1371,6 +1343,19 @@ class ConversationStream(
             // Layer the freshly-computed unread on top of the advance (lastRead
             // + dirty). `unreadCount` needs the DB so the model can't own it.
             if (advanced === current) current else advanced.copy(
+                unreadCount = newCount,
+                unreadMentionCount = if (newCount == 0) 0 else current.unreadMentionCount,
+            )
+        }
+    }
+
+    override suspend fun refreshUnreadCount(conversationId: Uuid) {
+        val c = credentialsManager.requireActiveCredentials()
+        val newCount = dbm.chatReadCount
+            .selectUnreadCountForConversation(c.getIdentityId(), conversationId, c.domain)
+            .toInt()
+        updateConversation(conversationId) { current ->
+            current.copy(
                 unreadCount = newCount,
                 unreadMentionCount = if (newCount == 0) 0 else current.unreadMentionCount,
             )

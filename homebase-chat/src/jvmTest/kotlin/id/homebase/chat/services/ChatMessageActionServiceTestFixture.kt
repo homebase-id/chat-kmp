@@ -220,7 +220,10 @@ class ChatMessageActionServiceTestFixture(
 
         messageLookup = FakeMessageLookup()
         localLastReadUpdater = FakeLocalLastReadUpdater(dbm)
-        participantLookup = FakeConversationParticipantLookup()
+        participantLookup = FakeConversationParticipantLookup { id ->
+            val c = credentialsManager.requireActiveCredentials()
+            dbm.chatReadCount.selectUnreadCountForConversation(c.getIdentityId(), id, c.domain).toInt()
+        }
 
         val optimisticWriter = OptimisticWriter(
             credentialsManager = credentialsManager,
@@ -659,9 +662,11 @@ class FakeLocalLastReadUpdater(
  * asserts. Tests that want to exercise the gate can stash a stub model via
  * [setLastRead] keyed by id.
  */
-class FakeConversationParticipantLookup :
-    id.homebase.chat.services.convo.ConversationParticipantLookup {
+class FakeConversationParticipantLookup(
+    private val unreadCountOf: suspend (Uuid) -> Int = { 0 },
+) : id.homebase.chat.services.convo.ConversationParticipantLookup {
     private val conversations = mutableMapOf<Uuid, id.homebase.chat.data.ConversationUiModel>()
+    val refreshedUnread = mutableListOf<Uuid>()
 
     /**
      * Stash a stub conversation whose `lastRead` and `latestMessageTimestamp`
@@ -674,6 +679,7 @@ class FakeConversationParticipantLookup :
         lastRead: kotlin.time.Instant,
         latestMessageTimestamp: kotlin.time.Instant = lastRead,
         dirty: Boolean = false,
+        unreadCount: Int = 0,
     ) {
         conversations[conversationId] = id.homebase.chat.data.ConversationUiModel(
             id = conversationId,
@@ -684,6 +690,7 @@ class FakeConversationParticipantLookup :
             avatarTiny = null,
             lastRead = lastRead,
             dirty = dirty,
+            unreadCount = unreadCount,
             avatarModel = id.homebase.core.avatars.ConversationAvatarModel(
                 type = id.homebase.core.avatars.ConversationAvatarModel.Type.GroupFallback
             ),
@@ -701,6 +708,16 @@ class FakeConversationParticipantLookup :
     override suspend fun advancedLastRead(conversationId: Uuid, candidate: kotlin.time.Instant) {
         val convo = conversations[conversationId] ?: return
         conversations[conversationId] = convo.advancedLastRead(candidate)
+    }
+
+    override suspend fun refreshUnreadCount(conversationId: Uuid) {
+        refreshedUnread += conversationId
+        val convo = conversations[conversationId] ?: return
+        val count = unreadCountOf(conversationId)
+        conversations[conversationId] = convo.copy(
+            unreadCount = count,
+            unreadMentionCount = if (count == 0) 0 else convo.unreadMentionCount,
+        )
     }
 
     override fun getConversationById(conversationId: Uuid):

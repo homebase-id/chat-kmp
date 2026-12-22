@@ -173,12 +173,16 @@ class ChatMessageActionService(
         // into a fully-read conversation.
         val convo = participantLookup.getConversationById(conversationId)
         if (convo != null && convo.resolveLastReadAdvance(newReadTime) == null) {
+            val showsUnread = convo.unreadCount > 0 || convo.unreadMentionCount > 0
             Logger.d(tag = TAG) {
                 "convo=$conversationId resolveLastReadAdvance suppressed " +
                         "(currentMs=${convo.lastRead.toEpochMilliseconds()} " +
                         "latestMs=${convo.latestMessageTimestamp.toEpochMilliseconds()} " +
-                        "newMs=${newReadTime.toEpochMilliseconds()}) — skipping upsert + enrich"
+                        "newMs=${newReadTime.toEpochMilliseconds()}) — skipping upsert" +
+                        if (showsUnread) "; recounting unread=${convo.unreadCount}" else " + enrich"
             }
+            // lastRead hasn't moved, so no upsert; only a count left stale by a racing recount is repaired.
+            if (showsUnread) participantLookup.refreshUnreadCount(conversationId)
             return
         }
 
