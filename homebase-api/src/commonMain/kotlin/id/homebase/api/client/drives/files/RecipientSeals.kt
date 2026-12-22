@@ -4,8 +4,9 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.client.drives.sealKeyHeader
-import id.homebase.api.client.peer.MemberDriveKey
-import id.homebase.api.client.peer.PeerDriveKeys
+import id.homebase.api.client.contacts.ContactKeys
+import id.homebase.api.client.contacts.PeerDrive
+import id.homebase.api.client.contacts.PeerKey
 import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.EncryptedKeyHeader
 import kotlin.uuid.Uuid
@@ -14,9 +15,9 @@ import kotlin.uuid.Uuid
  * Seals a Chat file's key to each recipient's own Chat drive key, so their server takes it as a deposit it can't have
  * locked for them. A recipient without a key is left out of the send.
  */
-class RecipientSeals(private val keysOf: suspend (List<OdinId>) -> Map<OdinId, MemberDriveKey>) {
+class RecipientSeals(private val keysOf: suspend (List<OdinId>) -> Map<OdinId, PeerKey>) {
 
-    constructor(driveKeys: PeerDriveKeys) : this({ driveKeys.keptKeys(it, APP_SLUG, DRIVE_SLUG) })
+    constructor(contactKeys: ContactKeys) : this({ contactKeys.driveKeys(it, PeerDrive.Chat) })
 
     /**
      * [keyHeader] sealed for each recipient, in their order: the send goes to these alone, since odin-core takes a
@@ -26,11 +27,11 @@ class RecipientSeals(private val keysOf: suspend (List<OdinId>) -> Map<OdinId, M
     suspend fun seal(driveId: Uuid, recipients: List<OdinId>, keyHeader: KeyHeader): Map<OdinId, EncryptedKeyHeader>? {
         if (driveId != SystemDriveConstants.chatDrive.alias || recipients.isEmpty()) return null
         val keys = keysOf(recipients.distinct())
-        val sealed = keys.mapNotNull { (recipient, key) -> (key as? MemberDriveKey.Ready)?.let { recipient to sealKeyHeader(keyHeader, it.point) } }.toMap()
-        val left = keys.filterValues { it !is MemberDriveKey.Ready }
+        val sealed = keys.mapNotNull { (recipient, key) -> (key as? PeerKey.Ready)?.let { recipient to sealKeyHeader(keyHeader, it.key.bytes) } }.toMap()
+        val left = keys.filterValues { it !is PeerKey.Ready }
         if (left.isEmpty()) return sealed
         Logger.w(tag = TAG) { "Left out of the send, no Chat drive key: ${left.entries.joinToString { "${it.key} (${it.value})" }}" }
-        if (sealed.isEmpty() && MemberDriveKey.Unknown in left.values) throw RecipientKeysUnreachable(left.keys)
+        if (sealed.isEmpty() && left.values.any { it is PeerKey.Unknown }) throw RecipientKeysUnreachable(left.keys)
         return sealed
     }
 
@@ -39,8 +40,6 @@ class RecipientSeals(private val keysOf: suspend (List<OdinId>) -> Map<OdinId, M
         const val ENABLED = false
 
         private const val TAG = "RecipientSeals"
-        private const val APP_SLUG = "chat"
-        private const val DRIVE_SLUG = "chat"
     }
 }
 

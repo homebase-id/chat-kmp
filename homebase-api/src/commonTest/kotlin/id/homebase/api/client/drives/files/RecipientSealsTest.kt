@@ -9,7 +9,8 @@ import id.homebase.api.client.drives.upload.TransitOptions
 import id.homebase.api.client.drives.upload.UploadAppFileMetaData
 import id.homebase.api.client.drives.upload.UploadFileMetadata
 import id.homebase.api.client.drives.upload.UploadFileRequest
-import id.homebase.api.client.peer.MemberDriveKey
+import id.homebase.api.client.contacts.PeerKey
+import id.homebase.api.client.contacts.PublicKey
 import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.EncryptionType
 import id.homebase.api.crypto.ZkSeal
@@ -38,9 +39,9 @@ class RecipientSealsTest {
         val seals = RecipientSeals { recipients ->
             asked += recipients
             mapOf(
-                sam to MemberDriveKey.Ready(samKeys.publicKey.encodeToByteArray(EC.PublicKey.Format.RAW)),
-                merry to MemberDriveKey.Ready(merryPoint),
-                pippin to MemberDriveKey.Unknown,
+                sam to PeerKey.Ready(PublicKey("P-384", samKeys.publicKey.encodeToByteArray(EC.PublicKey.Format.RAW), ""), isZeroKnowledge = false, sharingModel = null),
+                merry to PeerKey.Ready(PublicKey("P-384", merryPoint, ""), isZeroKnowledge = false, sharingModel = null),
+                pippin to PeerKey.Unknown(null),
             )
         }
         val fileKey = KeyHeader.newRandom16()
@@ -58,10 +59,10 @@ class RecipientSealsTest {
 
     @Test
     fun withNobodySealedForTheSendIsTriedAgainOnlyIfAServerDidNotAnswer() = runTest {
-        val unreachable = RecipientSeals { mapOf(sam to MemberDriveKey.NoDrive, merry to MemberDriveKey.Unknown) }
+        val unreachable = RecipientSeals { mapOf(sam to PeerKey.NoDrive, merry to PeerKey.Unknown(null)) }
         assertFailsWith<RecipientKeysUnreachable> { unreachable.seal(chat, listOf(sam, merry), KeyHeader.newRandom16()) }
 
-        val noDrives = RecipientSeals { mapOf(sam to MemberDriveKey.NoDrive, merry to MemberDriveKey.Unsupported) }
+        val noDrives = RecipientSeals { mapOf(sam to PeerKey.NoDrive, merry to PeerKey.Unsupported) }
         assertEquals(emptyMap(), noDrives.seal(chat, listOf(sam, merry), KeyHeader.newRandom16()))
     }
 
@@ -73,7 +74,7 @@ class RecipientSealsTest {
     @Test
     fun anUploadSendsOnlyToWhoItSealedFor() = runTest {
         val point = keyPair().publicKey.encodeToByteArray(EC.PublicKey.Format.RAW)
-        val seals = RecipientSeals { mapOf(sam to MemberDriveKey.Ready(point), pippin to MemberDriveKey.NoDrive) }
+        val seals = RecipientSeals { mapOf(sam to PeerKey.Ready(PublicKey("P-384", point, ""), isZeroKnowledge = false, sharingModel = null), pippin to PeerKey.NoDrive) }
         val request = UploadFileRequest(
             driveId = chat,
             keyHeader = KeyHeader.newRandom16(),

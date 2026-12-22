@@ -55,6 +55,10 @@ object TestDatabaseFactory {
 
     private val connectionCacheAdapter = ConnectionCache.Adapter(identityIdAdapter = UuidAdapter)
 
+    private val contactKeyAdapter = ContactKey.Adapter(identityIdAdapter = UuidAdapter)
+
+    private val contactKeySetAdapter = ContactKeySet.Adapter(identityIdAdapter = UuidAdapter, fileVersionTagAdapter = UuidAdapter)
+
     private val locationPointAdapter = LocationPoint.Adapter(flushedFileUidAdapter = UuidAdapter)
 
     /**
@@ -73,6 +77,8 @@ object TestDatabaseFactory {
             chatMentionIndexAdapter,
             chatReadCountAdapter,
             connectionCacheAdapter,
+            contactKeyAdapter,
+            contactKeySetAdapter,
             driveLocalTagIndexAdapter,
             driveMainIndexAdapter,
             driveTagIndexAdapter,

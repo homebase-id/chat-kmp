@@ -18,6 +18,7 @@ import id.homebase.api.client.connections.IntroductionSender
 import id.homebase.api.client.contacts.AvatarResolver
 import id.homebase.api.client.contacts.ContactHeaderReader
 import id.homebase.api.client.contacts.ContactInfoGateway
+import id.homebase.api.client.contacts.ContactKeys
 import id.homebase.api.client.contacts.ContactPayloadReader
 import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.api.client.contacts.ContactsProvider
@@ -46,7 +47,6 @@ import id.homebase.api.client.link.LinkPreviewProvider
 import id.homebase.api.client.location.LocationPreviewProvider
 import id.homebase.api.client.notifications.PushNotificationApi
 import id.homebase.api.client.notifications.ScheduledPushNotificationProvider
-import id.homebase.api.client.peer.PeerDriveKeys
 import id.homebase.api.client.peer.PeerDriveQueryProvider
 import id.homebase.api.client.peer.PeerDriveUploadProvider
 import id.homebase.api.client.peer.PeerFileByGlobalTransitProvider
@@ -117,7 +117,7 @@ val apiModule = module {
     // Composite outbox uploader: drive transit + the scheduled-push shim (offline-durable
     // schedule/cancel of reminder pushes, reconciled against the server via tagId; see
     // ScheduledPushOutboxUploader).
-    single { DriveOutboxUploader(get(), get(), get(), get(), get(), get(), get(), get(), get(), RecipientSeals(PeerDriveKeys(get<PeerDriveQueryProvider>())).takeIf { RecipientSeals.ENABLED }) }
+    single { DriveOutboxUploader(get(), get(), get(), get(), get(), get(), get(), get(), get(), RecipientSeals(get<ContactKeys>()).takeIf { RecipientSeals.ENABLED }) }
     single { ScheduledPushOutboxUploader(get()) }
     single<OutboxUploader> { CompositeOutboxUploader(get(), get()) }
     // Explicit `single` (not `singleOf`) because the ctor's background-assertion factory is
@@ -201,6 +201,7 @@ val apiModule = module {
     }
     single { ContactsProvider(get(), get(ContactsCredentials), get()) }
     singleOf(::ContactRepository)
+    single { ContactKeys(get(), get(ContactsCredentials), get<DatabaseManager>().contactKeys, get(), get()) }
     single { AvatarResolver(get<ContactRepository>().contacts) }
     // Owner profile-attribute editor; needs ManageProfile and Read on the ProfileDrive.
     factory { ProfileProvider(get(), get(ContactsCredentials)) }

@@ -1,0 +1,168 @@
+package id.homebase.api.client.contacts
+
+import dev.whyoleg.cryptography.CryptographyProvider
+import dev.whyoleg.cryptography.algorithms.EC
+import dev.whyoleg.cryptography.algorithms.ECDH
+import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.NotFoundException
+import id.homebase.api.client.drives.FileState
+import id.homebase.api.client.drives.FileSystemType
+import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.drives.ServerMetadata
+import id.homebase.api.client.drives.SystemDriveConstants
+import id.homebase.api.client.drives.files.AppFileMetaData
+import id.homebase.api.client.drives.files.FileMetadata
+import id.homebase.api.client.peer.DrivePublicKey
+import id.homebase.api.client.peer.PeerDriveKeys
+import id.homebase.api.common.OdinId
+import id.homebase.api.common.SecureByteArray
+import id.homebase.api.crypto.ZkSeal
+import id.homebase.api.sync.database.DatabaseManager
+import id.homebase.api.sync.database.createRawInMemoryDriver
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonPrimitive
+import kotlin.io.encoding.Base64
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.uuid.Uuid
+
+class ContactKeysTest {
+
+    private val me = Uuid.random()
+    private val sam = OdinId("sam.dotyou.cloud")
+    private val merry = OdinId("merry.dotyou.cloud")
+    private val pippin = OdinId("pippin.dotyou.cloud")
+    private val offline = IllegalStateException("offline")
+
+    private class Friend(val answer: ContactKeysAnswer?, var fails: Boolean = false)
+
+    private class Setup(val keys: ContactKeys, val asked: MutableList<OdinId>, val askedDrive: MutableList<OdinId>)
+
+    private fun setup(friends: Map<OdinId, Friend>, driveAnswer: (OdinId) -> DrivePublicKey = { throw NotFoundException() }): Setup {
+        val asked = mutableListOf<OdinId>()
+        val askedDrive = mutableListOf<OdinId>()
+        val keys = ContactKeys(
+            store = DatabaseManager({ createRawInMemoryDriver() }).contactKeys,
+            identityId = { me },
+            keysOf = { odinId ->
+                asked += odinId
+                val friend = friends[odinId] ?: return@ContactKeys null
+                if (friend.fails) throw offline
+                friend.answer
+            },
+            peer = PeerDriveKeys { odinId, _, _ -> askedDrive += odinId; driveAnswer(odinId) },
+            now = { 0L },
+        )
+        return Setup(keys, asked, askedDrive)
+    }
+
+    private suspend fun point(): ByteArray =
+        CryptographyProvider.Default.get(ECDH).keyPairGenerator(EC.Curve.P384).generateKey().publicKey.encodeToByteArray(EC.PublicKey.Format.RAW)
+
+    private fun driveKey(point: ByteArray, drive: PeerDrive = PeerDrive.Chat, keyId: String = "zkseal1:${ZkSeal.keyId(point)}", alg: String = "P-384") =
+        WireKey(
+            kind = "driveWriteOnly", alg = alg, key = Base64.encode(point), keyId = keyId,
+            appSlug = drive.appSlug, driveSlug = drive.driveSlug, isZeroKnowledge = true, sharingModel = JsonPrimitive("private"), callerMayWrite = true,
+        )
+
+    private fun keysFile(owner: OdinId, versionTag: Uuid, state: FileState = FileState.Active, fileType: Int = ContactKeys.KEYS_FILE_TYPE) = HomebaseFile(
+        fileId = Uuid.random(),
+        driveId = SystemDriveConstants.contactDrive.alias,
+        fileState = state,
+        fileSystemType = FileSystemType.Standard,
+        keyHeader = KeyHeader(iv = ByteArray(16), aesKey = SecureByteArray(ByteArray(16))),
+        fileMetadata = FileMetadata(
+            versionTag = versionTag,
+            appData = AppFileMetaData(uniqueId = Uuid.random(), fileType = fileType, content = """{"format":1,"odinId":"${owner.domainName}"}"""),
+        ),
+        serverMetadata = ServerMetadata(),
+    )
+
+    @Test
+    fun aFriendsKeysAreAskedForOnceAndThenSealedToWithNoNetwork() = runBlocking {
+        val samPoint = point()
+        val samFriend = Friend(ContactKeysAnswer(1, listOf(driveKey(samPoint))))
+        val (keys, asked) = setup(mapOf(sam to samFriend)).let { it.keys to it.asked }
+
+        assertContentEquals(samPoint, assertIs<PeerKey.Ready>(keys.driveKey(sam, PeerDrive.Chat)).key.bytes)
+        samFriend.fails = true
+        val again = assertIs<PeerKey.Ready>(keys.driveKey(sam, PeerDrive.Chat))
+
+        assertContentEquals(samPoint, again.key.bytes)
+        assertEquals(true, again.isZeroKnowledge)
+        assertEquals("private", again.sharingModel)
+        assertEquals(listOf(sam), asked, "the second lookup reads the device's copy")
+    }
+
+    @Test
+    fun withoutTheirKeysFileTheDriveIsAskedForAndOfflineNothingIsKnown() = runBlocking {
+        val samPoint = point()
+        val filesyncPoint = point()
+        val friends = mapOf(
+            sam to Friend(ContactKeysAnswer(1, listOf(driveKey(filesyncPoint, PeerDrive("filesync", "files"))))),
+            pippin to Friend(null, fails = true),
+        )
+        val jwk = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).let {
+            """{"kty":"EC","crv":"P-384","x":"${it.encode(samPoint.copyOfRange(1, 49))}","y":"${it.encode(samPoint.copyOfRange(49, 97))}"}"""
+        }
+        val setup = setup(friends) { odinId -> if (odinId == sam) DrivePublicKey(jwk, isZeroKnowledge = true) else throw NotFoundException() }
+
+        val found = setup.keys.driveKeys(listOf(sam, merry, pippin, sam), PeerDrive.Chat)
+
+        assertContentEquals(samPoint, assertIs<PeerKey.Ready>(found.getValue(sam)).key.bytes, "a drive their keys don't list")
+        assertEquals(PeerKey.NoDrive, found.getValue(merry), "not connected: the drive's own answer")
+        assertIs<PeerKey.Unknown>(found.getValue(pippin), "our server out of reach, nothing held")
+        assertEquals(setOf(sam, merry), setup.askedDrive.toSet())
+        assertContentEquals(filesyncPoint, assertIs<PeerKey.Ready>(setup.keys.driveKey(sam, PeerDrive("filesync", "files"))).key.bytes)
+    }
+
+    @Test
+    fun onlyACurrentWellFormedKeyIsKept_andAnAlgorithmThisAppDoesNotKnowIsUnsupported() = runBlocking {
+        val good = point()
+        val friends = mapOf(
+            sam to Friend(ContactKeysAnswer(1, listOf(driveKey(good).copy(retired = JsonPrimitive(1L)), driveKey(good, keyId = "zkseal1:1")))),
+            merry to Friend(ContactKeysAnswer(1, listOf(driveKey(good, alg = "ML-KEM-768")))),
+            pippin to Friend(ContactKeysAnswer(1, listOf(driveKey(good, alg = "ML-KEM-768"), driveKey(good)))),
+        )
+        val setup = setup(friends)
+
+        val found = setup.keys.driveKeys(listOf(sam, merry, pippin), PeerDrive.Chat)
+
+        assertEquals(PeerKey.NoDrive, found.getValue(sam), "a retired key and one whose id isn't its own are dropped; the drive is then asked for")
+        assertEquals(PeerKey.Unsupported, found.getValue(merry))
+        assertEquals("P-384", assertIs<PeerKey.Ready>(found.getValue(pippin)).key.alg)
+    }
+
+    @Test
+    fun aKeysFileThatSyncsIsTakenInOncePerVersion_andForgetAsksAgain() = runBlocking {
+        val first = point()
+        val second = point()
+        val samFriend = Friend(ContactKeysAnswer(1, listOf(driveKey(first))))
+        val setup = setup(mapOf(sam to samFriend))
+        val v1 = Uuid.random()
+
+        setup.keys.synced(listOf(keysFile(sam, v1), keysFile(merry, v1, fileType = ContactsProvider.CONTACT_FILE_TYPE)))
+        setup.keys.synced(listOf(keysFile(sam, v1)))
+        assertEquals(listOf(sam), setup.asked, "the same version again isn't asked for; a contact file isn't a keys file")
+
+        samFriend.fails = true
+        assertContentEquals(first, assertIs<PeerKey.Ready>(setup.keys.driveKey(sam, PeerDrive.Chat)).key.bytes)
+
+        samFriend.fails = false
+        val samWithNewKey = Friend(ContactKeysAnswer(1, listOf(driveKey(second))))
+        val renewed = setup(mapOf(sam to samWithNewKey))
+        renewed.keys.synced(listOf(keysFile(sam, v1)))
+        renewed.keys.synced(listOf(keysFile(sam, Uuid.random())))
+        assertEquals(listOf(sam, sam), renewed.asked, "a new version is asked for again")
+
+        renewed.keys.forget(sam)
+        renewed.keys.driveKey(sam, PeerDrive.Chat)
+        assertEquals(3, renewed.asked.size, "a forgotten friend's keys are asked for again")
+
+        renewed.keys.synced(listOf(keysFile(sam, Uuid.random(), FileState.Deleted)))
+        renewed.keys.driveKey(sam, PeerDrive.Chat)
+        assertEquals(4, renewed.asked.size, "a deleted keys file drops what was held")
+    }
+}
