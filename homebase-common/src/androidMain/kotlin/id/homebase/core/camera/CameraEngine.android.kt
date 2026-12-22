@@ -187,7 +187,8 @@ internal class AndroidCameraEngine(
         lastCameraErrorCode = code
         _uiState.update { it.copy(isBound = state.type == CameraState.Type.OPEN) }
         // CameraX drops a zoom set before OPEN, and a replayed OPEN can be stale.
-        if (state.type == CameraState.Type.OPEN) setZoomRatio(_uiState.value.zoomRatio, animate = false)
+        // A running preset ramp reaches its own target; re-applying its mid-frame value would cut it short.
+        if (state.type == CameraState.Type.OPEN && zoomAnimation?.isActive != true) setZoomRatio(_uiState.value.zoomRatio, animate = false)
     }
 
     private val displayManager = this.context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager

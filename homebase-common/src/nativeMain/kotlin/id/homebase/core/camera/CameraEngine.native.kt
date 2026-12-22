@@ -409,7 +409,8 @@ internal class IosCameraEngine(private val outputDir: String, private val record
         _uiState.update { it.copy(lens = lens, focusPoint = null, focusLocked = false) }
         onSessionQueue {
             session.beginConfiguration()
-            val ok = attachVideoInput(lens, state.zoomRatio.toDouble())
+            // Read here, not at the tap: a pinch queued after the flip has already moved it.
+            val ok = attachVideoInput(lens, _uiState.value.zoomRatio.toDouble())
             attachGrantedMic()
             session.commitConfiguration()
             if (ok) configureOutputsForDevice() else _errors.tryEmit(CameraError.BindFailed)
