@@ -38,7 +38,6 @@ class InAppCameraLauncher internal constructor() : PlatformCameraManager {
     internal var warmer: CameraWarmer? = null
     internal var warmEngine: CameraEngine? = null
     internal var lastLens: () -> CameraLens = { CameraLens.Back }
-    internal var openLens = CameraLens.Back
     internal var recordsVideo = false
     internal var origin: Rect? = null
     internal var collapsing by mutableStateOf(false)
@@ -50,8 +49,7 @@ class InAppCameraLauncher internal constructor() : PlatformCameraManager {
     private fun open(origin: Rect?) {
         if (isOpen) return
         this.origin = origin
-        openLens = lastLens()
-        warmEngine = warmer?.warm(recordsVideo, openLens)
+        warmEngine = warmer?.warm(recordsVideo, lastLens())
         isOpen = true
     }
 
@@ -121,7 +119,7 @@ fun rememberInAppCameraManager(
         CameraCaptureDialog(
             allowedModes = allowedModes,
             mirrorFront = rememberMirrorFrontCamera(),
-            lens = launcher.openLens,
+            lens = launcher.lastLens(),
             onLensChange = { preferences.cameraLens = it },
             warmEngine = launcher.warmEngine,
             handingOff = epoch != null || launcher.collapsing,

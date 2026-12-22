@@ -164,7 +164,7 @@ actual fun rememberCameraWarmer(): CameraWarmer {
 internal class IosCameraEngine(
     private val outputDir: String,
     private val recordsVideo: Boolean,
-    private val initialLens: CameraLens,
+    initialLens: CameraLens,
 ) : CameraEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val sessionQueue = dispatch_queue_create("id.homebase.camera.session", null)
@@ -217,7 +217,7 @@ internal class IosCameraEngine(
                 _errors.tryEmit(CameraError.NoCamera)
                 return@onSessionQueue
             }
-            val lens = if (initialLens == CameraLens.Front && hasFront || !hasBack) CameraLens.Front else CameraLens.Back
+            val lens = if (_uiState.value.lens == CameraLens.Front && hasFront || !hasBack) CameraLens.Front else CameraLens.Back
             _uiState.update { it.copy(hasBackLens = hasBack, hasFrontLens = hasFront, lens = lens) }
 
             session.beginConfiguration()
