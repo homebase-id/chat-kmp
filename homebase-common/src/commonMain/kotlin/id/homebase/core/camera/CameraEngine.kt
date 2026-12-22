@@ -9,6 +9,7 @@ interface CameraEngine {
     val uiState: StateFlow<CameraUiState>
     val errors: SharedFlow<CameraError>
 
+    /** Keeps the current zoom ratio, clamped to the new lens's range. */
     fun setLens(lens: CameraLens)
 
     /** [ratio] is the displayed ratio (1 = main wide lens), so ultra-wide sits below 1. */

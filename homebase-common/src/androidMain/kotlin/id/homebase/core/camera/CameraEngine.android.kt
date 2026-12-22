@@ -147,6 +147,8 @@ internal class AndroidCameraEngine(
     private var anyCameraIsLegacy = true
 
     private var recording: Recording? = null
+    // A zoom set before the camera opens is dropped, so a flip's zoom waits for OPEN.
+    private var pendingZoom: Float? = null
     private var recordingResult: CompletableDeferred<PlatformFile?>? = null
 
     private var captureRotation = QuarterTurn.R0
@@ -185,6 +187,11 @@ internal class AndroidCameraEngine(
         }
         lastCameraErrorCode = code
         _uiState.update { it.copy(isBound = state.type == CameraState.Type.OPEN) }
+        if (state.type == CameraState.Type.OPEN) {
+            val zoom = pendingZoom ?: return@Observer
+            pendingZoom = null
+            camera?.let { applyZoom(it, _uiState.value.clampZoom(zoom)) }
+        }
     }
 
     private val displayManager = this.context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
@@ -319,7 +326,7 @@ internal class AndroidCameraEngine(
                 hasPhotoFlash = hasFlash,
                 hasTorch = hasFlash,
                 supportsSimultaneousVideo = useCases.size == 3,
-                zoomRatio = zoom?.zoomRatio ?: 1f,
+                zoomRatio = pendingZoom?.coerceIn(zoom?.minZoomRatio ?: 1f, zoom?.maxZoomRatio ?: 1f) ?: zoom?.zoomRatio ?: 1f,
                 minZoom = zoom?.minZoomRatio ?: 1f,
                 maxZoom = zoom?.maxZoomRatio ?: 1f,
                 focusPoint = null,
@@ -443,6 +450,7 @@ internal class AndroidCameraEngine(
     override fun setLens(lens: CameraLens) {
         val state = _uiState.value
         if (state.lens == lens || recording != null || !state.hasLens(lens)) return
+        pendingZoom = state.zoomRatio
         _uiState.update { it.copy(lens = lens, focusPoint = null, focusLocked = false, awaitingFirstFrame = true) }
         rebindOrReport()
     }
