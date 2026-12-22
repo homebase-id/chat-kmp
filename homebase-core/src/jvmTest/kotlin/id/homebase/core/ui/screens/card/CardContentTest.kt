@@ -1182,6 +1182,24 @@ class CardContentTest {
     }
 
     @Test
+    fun aNewImageThatFailsWithNothingElseChangedSavesNothing() = runTest(dispatcher) {
+        val wire = CardWireHarness()
+        val id = wire.seedLink()
+        val rig = rig(wire, photos = ProfileCardViewModelTest.FakePhotoStore())
+        rig.open(CardAudience.Public)
+        val item = rig.vm.uiState.value.contentItems.single { it.id == id }
+        val failed = async { rig.vm.events.first { it is ProfileCardEvent.LinkImageFailed } }
+        val before = wire.puts
+
+        rig.vm.onContentEdited(id, item.data, item.audience, LinkThumbEdit.Picked { error("unreadable") })
+
+        failed.await()
+        rig.vm.await { !it.isContentBusy }
+        assertEquals(before, wire.puts)
+        assertEquals(1, rig.vm.uiState.value.contentFailures)
+    }
+
+    @Test
     fun aLinkWhoseStoredImageCantFollowItToNewReadersIsNotSaved() = runTest(dispatcher) {
         val wire = CardWireHarness()
         val id = wire.seedLink()

@@ -1308,10 +1308,8 @@ class ProfileCardViewModel(
         val current = existing?.let { CardLinkLook.thumbOf(it.data) }
         val photos = photos ?: return ThumbChoice(current)
         if (write.thumb == LinkThumbEdit.Removed) return ThumbChoice(null)
-        val uploaded = attempt(
-            "preparing the thumbnail of a link",
-            onFailure = { _events.tryEmit(ProfileCardEvent.LinkImageFailed(FailureKind.of(it), it.serverReason())) },
-        ) {
+        var failure: Exception? = null
+        val uploaded = attempt("preparing the thumbnail of a link", onFailure = { failure = it }) {
             when (val edit = write.thumb) {
                 is LinkThumbEdit.Picked -> edit.read()
                 LinkThumbEdit.FromPage -> write.data.strictString(ProfileAttributeTypes.KEY_LINK_TARGET)?.let { source.pageImage(it) }
@@ -1320,6 +1318,12 @@ class ProfileCardViewModel(
             }?.let { bytes -> withContext(NonCancellable) { photos.uploadLinkThumb(bytes, acl) } }
         }
         if (uploaded != null) return ThumbChoice(uploaded)
+        failure?.let { e ->
+            val event = ProfileCardEvent.LinkImageFailed(FailureKind.of(e), e.serverReason())
+            // With only the image changed, saving would report an edit that didn't happen.
+            if (existing != null && write.data == existing.data && acl == existing.acl) return null.also { contentSaveFailed(event) }
+            _events.tryEmit(event)
+        }
         // The stored image can't stay with readers its link no longer has, so a failed copy stops the write.
         return attempt(
             "copying the thumbnail of a link to its new readers",
