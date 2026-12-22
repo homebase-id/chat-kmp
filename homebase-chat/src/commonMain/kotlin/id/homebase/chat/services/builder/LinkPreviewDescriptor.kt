@@ -4,7 +4,6 @@ import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.link.LinkPreview
 import id.homebase.api.serialization.OdinSystemSerializer
 import kotlinx.serialization.Serializable
-import kotlin.io.encoding.Base64
 
 @Serializable
 data class LinkPreviewDescriptor(
@@ -26,7 +25,3 @@ fun PayloadDescriptor.locationPreviews(): List<LocationPreviewDescriptor>? =
 fun linkPreviewInJsonPayload(json: String, url: String): LinkPreview? =
     runCatching { OdinSystemSerializer.deserialize<List<LinkPreview>>(json) }.getOrNull()
         ?.let { previews -> previews.firstOrNull { it.url == url } ?: previews.firstOrNull() }
-
-fun LinkPreview.imageBytes(): ByteArray? =
-    imageUrl?.substringAfter(";base64,", "")?.takeIf { it.isNotEmpty() }
-        ?.let { runCatching { Base64.decode(it) }.getOrNull() }

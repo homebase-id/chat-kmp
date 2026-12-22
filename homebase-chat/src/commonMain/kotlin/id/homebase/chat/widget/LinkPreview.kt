@@ -42,8 +42,9 @@ import coil3.compose.AsyncImage
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.api.client.link.LinkPreview
+import id.homebase.api.client.link.imageBytes
+import id.homebase.api.file.CONTENT_TYPE_JSON
 import id.homebase.chat.services.builder.LinkPreviewDescriptor
-import id.homebase.chat.services.builder.imageBytes
 import id.homebase.chat.services.builder.linkPreviewInJsonPayload
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
@@ -340,14 +341,16 @@ fun LinkPreviewCard(
             loadFullPayload = true,
         )
     }
-    val jsonPreview = if (payloadContentType?.startsWith(JsonContentType) == true && !isUploading) {
+    val isJsonPayload = payloadContentType?.startsWith(CONTENT_TYPE_JSON) == true
+    val jsonPreview = if (isJsonPayload && !isUploading && (descriptor.hasImage || descriptor.title.isEmpty())) {
         jsonLinkPreview(imageData, descriptor.url)
     } else {
         null
     }
-    val url = descriptor.url.ifEmpty { jsonPreview?.preview?.url.orEmpty() }
-    val title = descriptor.title.ifEmpty { jsonPreview?.preview?.title.orEmpty() }
-    val description = descriptor.description.ifEmpty { jsonPreview?.preview?.description.orEmpty() }
+    val webPreview = jsonPreview?.preview
+    val url = descriptor.url.ifEmpty { webPreview?.url.orEmpty() }
+    val title = descriptor.title.ifEmpty { webPreview?.title.orEmpty() }
+    val description = descriptor.description.ifEmpty { webPreview?.description.orEmpty() }
     val domain = extractDomain(url)
 
     val imageModifier = Modifier
@@ -380,11 +383,11 @@ fun LinkPreviewCard(
                 // file's `.dat` suffix is irrelevant.
                 AsyncImage(
                     model = pendingModel,
-                    contentDescription = descriptor.title,
+                    contentDescription = title,
                     modifier = imageModifier,
                     contentScale = ContentScale.Crop,
                 )
-            } else if (payloadContentType?.startsWith(JsonContentType) == true) {
+            } else if (isJsonPayload) {
                 Box(modifier = imageModifier) {
                     previewThumbnail?.content?.bytes?.let {
                         AsyncImage(
@@ -408,7 +411,7 @@ fun LinkPreviewCard(
                     imageData = imageData,
                     modifier = imageModifier,
                     contentScale = ContentScale.Crop,
-                    contentDescription = descriptor.title,
+                    contentDescription = title,
                 )
             }
         }
@@ -422,8 +425,6 @@ fun LinkPreviewCard(
         }
     }
 }
-
-private const val JsonContentType = "application/json"
 
 private class JsonLinkPreview(val preview: LinkPreview, val image: ByteArray?)
 
