@@ -1,17 +1,18 @@
 package id.homebase.core.notifications
 
 import co.touchlab.kermit.Logger
+import dev.nucleusframework.notification.common.NotificationHandle
+import dev.nucleusframework.notification.common.NotificationManager
+import dev.nucleusframework.notification.common.NotificationResult
+import dev.nucleusframework.notification.common.notification
 import id.homebase.api.browser.DesktopAppFocusManager
 import id.homebase.api.file.JvmFileSystemUtil
 import id.homebase.core.util.hostOs
-import io.github.kdroidfilter.nucleus.notification.common.NotificationHandle
-import io.github.kdroidfilter.nucleus.notification.common.NotificationManager
-import io.github.kdroidfilter.nucleus.notification.common.NotificationResult
-import io.github.kdroidfilter.nucleus.notification.common.notification
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 /**
  * JVM-only adapter that wraps the Nucleus cross-platform notification API
@@ -29,7 +30,16 @@ internal class NucleusNotificationAdapter private constructor() {
         if (!exists()) mkdirs()
     }
 
-    fun show(data: RichNotificationData) {
+    fun show(data: RichNotificationData) = poster.execute { showNow(data) }
+
+    fun showCall(notificationId: Int, title: String, body: String, actions: CallNotificationActions) =
+        poster.execute { showCallNow(notificationId, title, body, actions) }
+
+    fun dismiss(notificationId: Int) = poster.execute {
+        runCatching { posted.remove(notificationId)?.dismiss() }
+    }
+
+    private fun showNow(data: RichNotificationData) {
         try {
             Logger.i(tag = "NucleusNotificationAdapter") {
                 "posting notification ${data.notificationId}"
@@ -77,7 +87,7 @@ internal class NucleusNotificationAdapter private constructor() {
         }
     }
 
-    fun showCall(notificationId: Int, title: String, body: String, actions: CallNotificationActions) {
+    private fun showCallNow(notificationId: Int, title: String, body: String, actions: CallNotificationActions) {
         try {
             posted.remove(notificationId)?.dismiss()
             val result = notification(
@@ -98,10 +108,6 @@ internal class NucleusNotificationAdapter private constructor() {
         } catch (e: Exception) {
             Logger.e(tag = "NucleusNotificationAdapter") { "Failed to show call notification: ${e.message}" }
         }
-    }
-
-    fun dismiss(notificationId: Int) {
-        runCatching { posted.remove(notificationId)?.dismiss() }
     }
 
     private fun cachedAvatarPath(bytes: ByteArray, circle: Boolean): String? {
@@ -141,6 +147,9 @@ internal class NucleusNotificationAdapter private constructor() {
 
     companion object {
         private const val PHOTO_TTL_MS = 24 * 60 * 60 * 1000L
+
+        // Nucleus's first post dispatch_syncs onto the AppKit thread, which may itself be waiting on the EDT.
+        private val poster = Executors.newSingleThreadExecutor { Thread(it, "NotificationPoster").apply { isDaemon = true } }
 
         /**
          * Attempts to construct the adapter and eagerly initialise Nucleus.
