@@ -83,7 +83,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -130,7 +129,6 @@ import com.mohamedrejeb.richeditor.model.HeadingStyle
 import com.mohamedrejeb.richeditor.model.RichTextState
 import com.mohamedrejeb.richeditor.ui.material3.RichTextEditor
 import com.mohamedrejeb.richeditor.ui.material3.RichTextEditorDefaults
-import id.homebase.api.client.link.LinkPreviewProvider
 import id.homebase.chat.conversationlist.RecordingData
 import id.homebase.chat.conversationlist.shouldSendComposerMessage
 import id.homebase.core.contacts.ContactUiModel
@@ -191,8 +189,6 @@ import id.homebase.resources.chat_markdown_link_dialog_cancel
 import id.homebase.resources.chat_markdown_link_dialog_edit_title
 import id.homebase.resources.chat_markdown_link_dialog_remove
 import id.homebase.resources.chat_markdown_link_dialog_save
-import id.homebase.api.util.normalizeUrlScheme
-import id.homebase.core.util.URL_REGEX
 import id.homebase.core.util.LinkAtSelection
 import id.homebase.core.util.addLinkReplacingSelection
 import id.homebase.core.util.linkAtSelection
@@ -215,14 +211,12 @@ import id.homebase.resources.collapse
 import id.homebase.resources.expand
 import id.homebase.resources.slide_to_cancel
 import kotlinx.collections.immutable.ImmutableList
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
-import org.koin.compose.koinInject
 import kotlin.math.roundToInt
 
 internal const val COMPOSER_EXPAND_TOGGLE_TAG = "composer_expand_toggle"
@@ -281,73 +275,19 @@ fun MessageInputBar(
 
     EmojiShortcodeEffect(textFieldState)
 
-    // URL-detector private state. Lives here (not in the parent) because it's an
-    // implementation detail of how LinkPreviewRenderer gets produced from typed text:
-    //  - cancelledUrls: URLs the user explicitly dismissed; don't auto-refetch.
-    val linkPreviewProvider: LinkPreviewProvider = koinInject()
-    var cancelledUrls by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var lastFetchedUrl by remember { mutableStateOf<String?>(null) }
-    var loadingLinkUrl by remember { mutableStateOf<String?>(null) }
-    val currentPayloadRenderers by rememberUpdatedState(payloadRenderers)
-    val currentOnPayloadRenderersChange by rememberUpdatedState(onPayloadRenderersChange)
-    val detectedUrl by remember(textFieldState) {
-        derivedStateOf { URL_REGEX.find(textFieldState.annotatedString.text)?.value?.let(::normalizeUrlScheme) }
-    }
+    val linkPreview = rememberComposerLinkPreview(
+        text = { textFieldState.annotatedString.text },
+        staged = payloadRenderers.firstNotNullOfOrNull { (it as? LinkPreviewRenderer)?.preview },
+        onStagedChange = { preview ->
+            val withoutLink = payloadRenderers.filterNot { it is LinkPreviewRenderer }
+            onPayloadRenderersChange(if (preview == null) withoutLink else withoutLink + LinkPreviewRenderer(preview))
+        },
+    )
 
-    // Keyed on the URL, not the text: typing around the link must not cancel an in-flight fetch.
-    LaunchedEffect(detectedUrl) {
-        val url = detectedUrl
-        val withoutLink = { currentPayloadRenderers.filterNot { it is LinkPreviewRenderer } }
-
-        if (url == null) {
-            if (currentPayloadRenderers.any { it is LinkPreviewRenderer }) {
-                currentOnPayloadRenderersChange(withoutLink())
-            }
-            cancelledUrls = emptySet()
-            lastFetchedUrl = null
-            return@LaunchedEffect
-        }
-
-        val existingLink = currentPayloadRenderers.filterIsInstance<LinkPreviewRenderer>().firstOrNull()
-        if (existingLink != null && existingLink.preview.url != url) {
-            currentOnPayloadRenderersChange(withoutLink())
-        }
-        if (url in cancelledUrls || url == lastFetchedUrl) return@LaunchedEffect
-
-        delay(250)
-        loadingLinkUrl = url
-        try {
-            val preview = linkPreviewProvider.getLinkPreview(url)
-            if (preview != null && url !in cancelledUrls) {
-                lastFetchedUrl = url
-                currentOnPayloadRenderersChange(withoutLink() + LinkPreviewRenderer(preview))
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.w(e) { "Link preview fetch failed" }
-        } finally {
-            if (loadingLinkUrl == url) loadingLinkUrl = null
-        }
-    }
-
-    /**
-     * Cancel-X button on a staged attachment card. For link previews, also remembers the URL so
-     * the URL-detector won't re-stage it on the next keystroke (preserves the original behaviour
-     * of `cancelledUrls`).
-     */
     fun cancelRenderer(id: String) {
         val att = payloadRenderers.firstOrNull { it.id == id } ?: return
-        if (att is LinkPreviewRenderer) {
-            cancelledUrls = cancelledUrls + att.preview.url
-        }
+        if (att is LinkPreviewRenderer) linkPreview.dismiss(att.preview.url)
         onPayloadRenderersChange(payloadRenderers.filterNot { it.id == id })
-    }
-
-    fun cancelLoadingLink() {
-        val url = loadingLinkUrl ?: return
-        cancelledUrls = cancelledUrls + url
-        loadingLinkUrl = null
     }
 
     fun sendMessage() {
@@ -380,8 +320,8 @@ fun MessageInputBar(
                 mentionTargets = mentionTargets,
                 payloadRenderers = payloadRenderers,
                 onCancelAttachment = ::cancelRenderer,
-                loadingLinkUrl = loadingLinkUrl,
-                onCancelLoadingLink = ::cancelLoadingLink,
+                loadingLinkUrl = linkPreview.loadingUrl,
+                onCancelLoadingLink = linkPreview::cancelLoading,
                 editExistingMode = editExistingMode,
                 onFocused = onFocused,
                 onEmojiClick = onEmojiClick,
@@ -410,8 +350,8 @@ fun MessageInputBar(
                 payloadRenderers = payloadRenderers,
                 recordingData = recordingData,
                 onCancelAttachment = ::cancelRenderer,
-                loadingLinkUrl = loadingLinkUrl,
-                onCancelLoadingLink = ::cancelLoadingLink,
+                loadingLinkUrl = linkPreview.loadingUrl,
+                onCancelLoadingLink = linkPreview::cancelLoading,
                 showingEmojiSheet = showingEmojiSheet,
                 onFocused = onFocused,
                 onEmojiClick = onEmojiClick,

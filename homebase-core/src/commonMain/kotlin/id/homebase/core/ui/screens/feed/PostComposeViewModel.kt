@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.link.LinkPreview
 import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.common.OdinId
 import id.homebase.core.contacts.ContactService
@@ -129,6 +130,8 @@ class PostComposeViewModel(
         }
     }
 
+    fun setLinkPreview(preview: LinkPreview?) = _uiState.update { it.copy(linkPreview = preview) }
+
     fun removeAttachment(attachmentId: Uuid) = _uiState.update { state ->
         state.copy(attachments = state.attachments.filterNot { it.attachmentId == attachmentId })
     }
@@ -156,6 +159,7 @@ class PostComposeViewModel(
                     attachments = state.attachments.map { it.toAttachmentInput(fileOperationsProvider) },
                     acl = postAcl(PostAudience.Public),
                     embeddedPost = embeddedPost,
+                    linkPreview = state.linkPreview,
                 )
                 releaseShare()
                 _events.tryEmit(PostComposeEvent.Dismiss)

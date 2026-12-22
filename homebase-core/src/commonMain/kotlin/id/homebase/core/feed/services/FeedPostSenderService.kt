@@ -18,7 +18,9 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.util.codePointCount
 import id.homebase.api.util.truncateToCodePoints
+import id.homebase.api.client.link.LinkPreview
 import id.homebase.chat.services.builder.AttachmentInput
+import id.homebase.chat.services.builder.LinkPreviewPayloadBuilder
 import id.homebase.chat.services.builder.MessageAttachmentBuilder
 import id.homebase.chat.services.outbox.MutationOutcome
 import id.homebase.chat.services.outbox.OptimisticWriter
@@ -51,6 +53,7 @@ class FeedPostSenderService(
         reactAccess: ReactAccess = ReactAccess.All,
         slug: String = uniqueSlug(caption),
         embeddedPost: EmbeddedPost? = null,
+        linkPreview: LinkPreview? = null,
     ): CreatePostResult {
         val text = caption.trim()
         require(text.isNotEmpty() || attachments.isNotEmpty() || embeddedPost != null) { "a post needs text, media, or an embedded post" }
@@ -67,6 +70,10 @@ class FeedPostSenderService(
             fileOperationsProvider = fileOps,
             quality = userPreferences.sendQuality(SendQualityApp.Feed),
         ) { index, _ -> FeedProtocol.mediaPayloadKey(index) }
+        // As on the web, a post with media carries no link preview.
+        val linkPayloads = linkPreview?.takeIf { attachments.isEmpty() }
+            ?.let { LinkPreviewPayloadBuilder.build(it, fileOps, FeedProtocol.LinksPayloadKey).payloads }
+            .orEmpty()
 
         val cappedEmbed = embeddedPost?.let { ep ->
             ep.copy(
@@ -85,7 +92,7 @@ class FeedPostSenderService(
             caption = text,
             slug = slug,
             reactAccess = reactAccess,
-            primaryMedia = mediaBundle.payloads.firstOrNull()?.let { PrimaryMediaFile(it.key, type = it.contentType) },
+            primaryMedia = (mediaBundle.payloads + linkPayloads).firstOrNull()?.let { PrimaryMediaFile(it.key, type = it.contentType) },
             embeddedPost = cappedEmbed,
             isEncrypted = isEncrypted,
         )
@@ -96,7 +103,7 @@ class FeedPostSenderService(
                 contentType = "text/plain",
             )
         }
-        val bundle = overflowPayload?.let { mediaBundle.copy(payloads = mediaBundle.payloads + it) } ?: mediaBundle
+        val bundle = mediaBundle.copy(payloads = mediaBundle.payloads + linkPayloads + listOfNotNull(overflowPayload))
 
         val metadata = UploadFileMetadata(
             allowDistribution = isPublic || group == SecurityGroupType.Connected,
