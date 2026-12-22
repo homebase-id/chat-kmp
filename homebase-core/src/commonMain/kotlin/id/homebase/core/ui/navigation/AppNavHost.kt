@@ -1334,7 +1334,7 @@ fun AppNavHost(
                                 dialogWidth = PostComposeDialogWidth,
                                 paneContent = {
                                     if (isAuthenticated) {
-                                        PostComposeScreen(onClose = { navController.popBackStack() }, dialog = true)
+                                        PostComposeScreen(onClose = LocalPaneClose.current, dialog = true)
                                     }
                                 },
                                 enterTransition = { slideInVertically(initialOffsetY = { it }) },
@@ -1343,7 +1343,7 @@ fun AppNavHost(
                                 if (isAuthenticated) {
                                     PostComposeScreen(
                                         viewModel = koinViewModel(),
-                                        onClose = { navController.popBackStack() },
+                                        onClose = LocalPaneClose.current,
                                     )
                                 }
                             }
@@ -1480,10 +1480,11 @@ fun AppNavHost(
 
                             paneDestination<Route.ContactBookDetail>(onDismiss = { navController.popBackStack() }) {
                                 if (isAuthenticated) {
+                                    val close = LocalPaneClose.current
                                     ContactDetailScreen(
                                         viewModel = koinViewModel(),
                                         connectRequestViewModel = koinViewModel(),
-                                        onBack = { navController.popBackStack() },
+                                        onBack = close,
                                         onDeleted = {
                                             // The deleted contact may have been the search's only
                                             // match — clear the query so the contact book shows the
@@ -1491,7 +1492,7 @@ fun AppNavHost(
                                             contactBookViewModel?.onAction(
                                                 ContactBookUiAction.SearchChanged("")
                                             )
-                                            navController.popBackStack()
+                                            close()
                                         },
                                         onOpenConversation = { conversationId ->
                                             navController.selectConversationOnChatList(conversationId)
@@ -1783,7 +1784,7 @@ fun AppNavHost(
                                 if (isAuthenticated) {
                                     CreateConversationGroupScreen(
                                         viewModel = koinViewModel(),
-                                        onNavigateBack = { navController.popBackStack() },
+                                        onNavigateBack = LocalPaneClose.current,
                                         onShowConversation = { conversationId ->
                                             navController.selectConversationOnChatList(
                                                 conversationId
@@ -1864,7 +1865,7 @@ fun AppNavHost(
                                 if (isAuthenticated) {
                                     ConversationSettingsScreen(
                                         viewModel = koinViewModel(),
-                                        onNavigateBack = { navController.popBackStack() },
+                                        onNavigateBack = LocalPaneClose.current,
                                         onSeeAllMedia = { conversationId ->
                                             navController.navigate(Route.ConversationMedia(conversationId))
                                         },
@@ -1903,7 +1904,7 @@ fun AppNavHost(
                                 if (isAuthenticated) {
                                     GroupSettingsScreen(
                                         viewModel = koinViewModel(),
-                                        onNavigateBack = { navController.popBackStack() },
+                                        onNavigateBack = LocalPaneClose.current,
                                         onShowContactInfo = {
                                             // 1:1 contact info is the full contact-detail screen
                                             // (keyed by the contact uniqueId = md5(odinId)).
@@ -1959,7 +1960,7 @@ fun AppNavHost(
                                 paneContent = {
                                     if (isAuthenticated) {
                                         SettingsPaneHost(
-                                            onDismiss = { navController.popBackStack() },
+                                            onDismiss = LocalPaneClose.current,
                                             actions = SettingsPaneActions(
                                                 appsPageLinks = appsPageLinks,
                                                 onNavigateToCropper = { requestId, square ->
@@ -1994,7 +1995,7 @@ fun AppNavHost(
                                     SettingsScreen(
                                         viewModel = koinViewModel(),
                                         actions = SettingsActions(
-                                            onBack = { navController.popBackStack() },
+                                            onBack = LocalPaneClose.current,
                                             onApps = {
                                                 navController.navigate(Route.AppsSettings)
                                             },

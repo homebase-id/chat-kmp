@@ -30,13 +30,16 @@ class FloatingPaneContainerExitTest {
     private fun SkikoComposeUiTest.showPane(
         confirmsClose: Boolean = false,
         contentTakesClose: Boolean = false,
+        onClose: (() -> Unit) -> Unit = {},
         onDismiss: () -> Unit,
     ) {
         setContent {
             MaterialTheme {
                 val pane: @Composable () -> Unit = {
                     val closeGuard = LocalPaneCloseGuard.current
+                    val close = LocalPaneClose.current
                     SideEffect { closeGuard?.value = { contentTakesClose } }
+                    SideEffect { onClose(close) }
                     Box(Modifier.testTag(body))
                 }
                 FloatingPaneContainer(
@@ -62,6 +65,27 @@ class FloatingPaneContainerExitTest {
 
             mainClock.autoAdvance = false
             pressEsc()
+            mainClock.advanceTimeByFrame()
+            mainClock.advanceTimeBy(30)
+
+            onNodeWithTag(body).assertExists()
+            assertEquals(0, dismissals)
+
+            mainClock.autoAdvance = true
+            waitForIdle()
+
+            assertEquals(1, dismissals)
+        }
+
+    @Test
+    fun `a close from the content runs the exit, past a guard that would take Escape`() =
+        runSkikoComposeUiTest(size = desktop) {
+            var dismissals = 0
+            var close: () -> Unit = {}
+            showPane(confirmsClose = true, contentTakesClose = true, onClose = { close = it }) { dismissals++ }
+
+            mainClock.autoAdvance = false
+            close()
             mainClock.advanceTimeByFrame()
             mainClock.advanceTimeBy(30)
 
