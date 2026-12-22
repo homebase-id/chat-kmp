@@ -1302,37 +1302,29 @@ class ProfileCardViewModel(
 
     private class ThumbChoice(val thumb: CardOwnPhoto?)
 
-    // Null when the write can't go ahead, having said why. A new image that fails keeps the stored one, so the rest of the edit saves.
+    // A new image that fails keeps the stored one, so the rest of the edit saves.
     private suspend fun linkThumbFor(write: ContentWrite, acl: AccessControlList): ThumbChoice? {
         val existing = write.existing
         val current = existing?.let { CardLinkLook.thumbOf(it.data) }
         val photos = photos ?: return ThumbChoice(current)
-        val uploaded = try {
+        if (write.thumb == LinkThumbEdit.Removed) return ThumbChoice(null)
+        val uploaded = attempt(
+            "preparing the thumbnail of a link",
+            onFailure = { _events.tryEmit(ProfileCardEvent.LinkImageFailed(FailureKind.of(it), it.serverReason())) },
+        ) {
             when (val edit = write.thumb) {
                 is LinkThumbEdit.Picked -> edit.read()
                 LinkThumbEdit.FromPage -> write.data.strictString(ProfileAttributeTypes.KEY_LINK_TARGET)?.let { source.pageImage(it) }
                     ?: run { _events.tryEmit(ProfileCardEvent.LinkPageImageMissing); null }
-                LinkThumbEdit.Removed -> return ThumbChoice(null)
-                null -> null
+                LinkThumbEdit.Removed, null -> null
             }?.let { bytes -> withContext(NonCancellable) { photos.uploadLinkThumb(bytes, acl) } }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.w(tag = TAG, throwable = e) { "preparing the thumbnail of a link failed" }
-            _events.tryEmit(ProfileCardEvent.LinkImageFailed(FailureKind.of(e), e.serverReason()))
-            null
         }
         if (uploaded != null) return ThumbChoice(uploaded)
         // The stored image can't stay with readers its link no longer has, so a failed copy stops the write.
-        return try {
-            ThumbChoice(if (existing == null || current == null) null else thumbUnder(current, existing.acl, acl))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.w(tag = TAG, throwable = e) { "copying the thumbnail of a link to its new readers failed" }
-            contentSaveFailed(ProfileCardEvent.LinkImageFailed(FailureKind.of(e), e.serverReason()))
-            null
-        }
+        return attempt(
+            "copying the thumbnail of a link to its new readers",
+            onFailure = { contentSaveFailed(ProfileCardEvent.LinkImageFailed(FailureKind.of(it), it.serverReason())) },
+        ) { ThumbChoice(if (existing == null || current == null) null else thumbUnder(current, existing.acl, acl)) }
     }
 
     // The thumbnail carries its link's ACL, so a link that changes readers gets a copy under theirs; null when the old file is gone.
