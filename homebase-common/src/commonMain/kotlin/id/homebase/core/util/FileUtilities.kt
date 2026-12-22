@@ -104,8 +104,8 @@ interface FileSystemHandler {
         file: Path,
         suggestedName: String,
         deleteAfter: Boolean,
-        onSuccess: (String) -> Unit = {},
-        onError: (Throwable) -> Unit = {},
+        onSuccess: (String) -> Unit,
+        onError: (Throwable) -> Unit,
     )
 
     /**

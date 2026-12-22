@@ -3596,7 +3596,6 @@
     <string name="filesync_folder_failed">Kunne ikke oprette mappen.</string>
     <string name="filesync_dismiss">Luk</string>
     <string name="filesync_open_failed">Ingen app på denne enhed kan åbne filen.</string>
-    <string name="filesync_save_failed">Kunne ikke gemme filen.</string>
     <string name="filesync_show_deleted">Vis slettede filer</string>
     <string name="filesync_trash">Papirkurv</string>
     <string name="filesync_recent">Seneste</string>
