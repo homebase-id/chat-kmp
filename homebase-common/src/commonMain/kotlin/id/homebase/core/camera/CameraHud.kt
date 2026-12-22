@@ -224,7 +224,7 @@ internal fun CameraCaptureContent(
     LaunchedEffect(engine) {
         engine.errors.collect { error ->
             // A hidden take failing is not the user's error: the long press, if it comes, starts a fresh take.
-            if (error is CameraError.RecordingFailed && takeHidden) {
+            if (takeHidden && (error is CameraError.RecordingFailed || error is CameraError.InsufficientStorage)) {
                 primed = false
                 return@collect
             }

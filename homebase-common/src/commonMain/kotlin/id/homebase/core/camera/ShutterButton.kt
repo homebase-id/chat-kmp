@@ -201,10 +201,10 @@ internal fun ShutterButton(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (!currentEnabled) return@awaitEachGesture
                     pressed = true
+                    var primed = false
                     try {
                         val canHold = currentState.longPressAction(currentHoldEnabled) != null
                         var timedOut = false
-                        var primed = false
                         suspend fun AwaitPointerEventScope.upWithin(ms: Long) = try {
                             withTimeout(ms) { waitForUpOrCancellation() }
                         } catch (_: PointerEventTimeoutCancellationException) {
@@ -220,13 +220,12 @@ internal fun ShutterButton(
                         if (lifted != null) {
                             lifted.consume()
                             if (primed) currentOnHoldCancel()
+                            primed = false
                             currentOnTap()
                             return@awaitEachGesture
                         }
-                        if (!timedOut || !currentOnHoldStart()) {
-                            if (primed) currentOnHoldCancel()
-                            return@awaitEachGesture
-                        }
+                        if (!timedOut || !currentOnHoldStart()) return@awaitEachGesture
+                        primed = false
 
                         val zoomTravel = size.height * HOLD_ZOOM_TRAVEL_MULTIPLIER
                         followOffset = Offset.Zero
@@ -297,6 +296,8 @@ internal fun ShutterButton(
                         }
                     } finally {
                         pressed = false
+                        // Also when the gesture is cancelled, e.g. the shutter leaves composition on a layout change.
+                        if (primed) currentOnHoldCancel()
                     }
                 }
             },

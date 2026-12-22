@@ -655,6 +655,14 @@ internal class IosCameraEngine(private val outputDir: String, private val record
 
     override suspend fun stopRecording(): PlatformFile? {
         val result = recordingResult ?: return null
+        if (startAfterDiscard != null) {
+            // Stopped while still waiting on a discarded take: it never begins.
+            startAfterDiscard = null
+            recordingDelegate = null
+            recordingResult = null
+            result.complete(null)
+            return null
+        }
         onSessionQueue { if (movieOutput.recording) movieOutput.stopRecording() }
         return try {
             result.await()
