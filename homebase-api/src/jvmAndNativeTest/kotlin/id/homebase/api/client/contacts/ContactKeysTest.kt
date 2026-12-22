@@ -1,8 +1,5 @@
 package id.homebase.api.client.contacts
 
-import dev.whyoleg.cryptography.CryptographyProvider
-import dev.whyoleg.cryptography.algorithms.EC
-import dev.whyoleg.cryptography.algorithms.ECDH
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.drives.FileState
@@ -17,6 +14,8 @@ import id.homebase.api.client.peer.PeerDriveKeys
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.ZkSeal
+import id.homebase.api.crypto.jwkOf
+import id.homebase.api.crypto.newP384Point as point
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.createRawInMemoryDriver
 import kotlinx.coroutines.runBlocking
@@ -38,7 +37,7 @@ class ContactKeysTest {
 
     private class Friend(val answer: ContactKeysAnswer?, var fails: Boolean = false)
 
-    private class Setup(val keys: ContactKeys, val asked: MutableList<OdinId>, val askedDrive: MutableList<OdinId>)
+    private data class Setup(val keys: ContactKeys, val asked: MutableList<OdinId>, val askedDrive: MutableList<OdinId>)
 
     private fun setup(friends: Map<OdinId, Friend>, driveAnswer: (OdinId) -> DrivePublicKey = { throw NotFoundException() }): Setup {
         val asked = mutableListOf<OdinId>()
@@ -58,10 +57,7 @@ class ContactKeysTest {
         return Setup(keys, asked, askedDrive)
     }
 
-    private suspend fun point(): ByteArray =
-        CryptographyProvider.Default.get(ECDH).keyPairGenerator(EC.Curve.P384).generateKey().publicKey.encodeToByteArray(EC.PublicKey.Format.RAW)
-
-    private fun driveKey(point: ByteArray, drive: PeerDrive = PeerDrive.Chat, keyId: String = "zkseal1:${ZkSeal.keyId(point)}", alg: String = "P-384") =
+    private fun driveKey(point: ByteArray, drive: PeerDrive = PeerDrive.Chat, keyId: String = ZkSeal.driveKeyId(point), alg: String = "P-384") =
         WireKey(
             kind = "driveWriteOnly", alg = alg, key = Base64.encode(point), keyId = keyId,
             appSlug = drive.appSlug, driveSlug = drive.driveSlug, isZeroKnowledge = true, sharingModel = JsonPrimitive("private"), callerMayWrite = true,
@@ -84,7 +80,7 @@ class ContactKeysTest {
     fun aFriendsKeysAreAskedForOnceAndThenSealedToWithNoNetwork() = runBlocking {
         val samPoint = point()
         val samFriend = Friend(ContactKeysAnswer(1, listOf(driveKey(samPoint))))
-        val (keys, asked) = setup(mapOf(sam to samFriend)).let { it.keys to it.asked }
+        val (keys, asked) = setup(mapOf(sam to samFriend))
 
         assertContentEquals(samPoint, assertIs<PeerKey.Ready>(keys.driveKey(sam, PeerDrive.Chat)).key.bytes)
         samFriend.fails = true
@@ -104,9 +100,7 @@ class ContactKeysTest {
             sam to Friend(ContactKeysAnswer(1, listOf(driveKey(filesyncPoint, PeerDrive("filesync", "files"))))),
             pippin to Friend(null, fails = true),
         )
-        val jwk = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).let {
-            """{"kty":"EC","crv":"P-384","x":"${it.encode(samPoint.copyOfRange(1, 49))}","y":"${it.encode(samPoint.copyOfRange(49, 97))}"}"""
-        }
+        val jwk = jwkOf(samPoint)
         val setup = setup(friends) { odinId -> if (odinId == sam) DrivePublicKey(jwk, isZeroKnowledge = true) else throw NotFoundException() }
 
         val found = setup.keys.driveKeys(listOf(sam, merry, pippin, sam), PeerDrive.Chat)
@@ -150,7 +144,6 @@ class ContactKeysTest {
         samFriend.fails = true
         assertContentEquals(first, assertIs<PeerKey.Ready>(setup.keys.driveKey(sam, PeerDrive.Chat)).key.bytes)
 
-        samFriend.fails = false
         val samWithNewKey = Friend(ContactKeysAnswer(1, listOf(driveKey(second))))
         val renewed = setup(mapOf(sam to samWithNewKey))
         renewed.keys.synced(listOf(keysFile(sam, v1)))

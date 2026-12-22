@@ -10,7 +10,8 @@ import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.upload.DriveUploadProvider
 import id.homebase.api.client.contacts.ContactKeys
-import id.homebase.core.MemoryContactKeyStore
+import id.homebase.api.sync.database.DatabaseManager
+import id.homebase.core.feed.newInMemoryJdbcDriver
 import id.homebase.api.crypto.AesCbc
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.storage.KeyValueStore
@@ -51,7 +52,7 @@ internal fun filesyncSharing(
     FilesyncSharing(
         http, session,
         ConnectionNetworkProvider(http, credentials), CircleShareKeyProvider(http, credentials),
-        ContactKeys(http, credentials, MemoryContactKeyStore()), DriveQueryProvider(http, session.credentials, driveKeys),
+        ContactKeys(http, credentials, DatabaseManager({ newInMemoryJdbcDriver() }).contactKeys), DriveQueryProvider(http, session.credentials, driveKeys),
         upload, driveKeys, DriveQueryProvider(http, credentials),
     )
 

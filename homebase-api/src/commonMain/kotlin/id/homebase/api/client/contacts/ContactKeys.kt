@@ -14,6 +14,7 @@ import id.homebase.api.client.peer.PeerDriveQueryProvider
 import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.ZkSeal
 import id.homebase.api.sync.database.ContactKey
+import id.homebase.api.youauth.DriveSharingModel
 import id.homebase.api.sync.database.ContactKeysWrapper
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
@@ -21,7 +22,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -61,7 +64,7 @@ sealed interface PeerKey {
 
 /** [PeerKey.Unsupported] unless only its owner holds the drive's key: sealing to one others hold shares with them too. */
 fun PeerKey.privateOnly(): PeerKey =
-    if (this is PeerKey.Ready && (!isZeroKnowledge || sharingModel == COLLABORATIVE)) PeerKey.Unsupported else this
+    if (this is PeerKey.Ready && (!isZeroKnowledge || sharingModel == DriveSharingModel.Collaborative.wire)) PeerKey.Unsupported else this
 
 fun Map<OdinId, PeerKey>.points(): Map<OdinId, ByteArray> =
     mapNotNull { (id, key) -> (key as? PeerKey.Ready)?.let { id to it.key.bytes } }.toMap()
@@ -74,31 +77,25 @@ class PeerKeyUnavailable(val odinId: OdinId, val drive: PeerDrive, val key: Peer
 /** What to throw for a key that isn't [PeerKey.Ready]: what kept it from being read, when something did. */
 fun PeerKey.failure(odinId: OdinId, drive: PeerDrive): Throwable = (this as? PeerKey.Unknown)?.cause ?: PeerKeyUnavailable(odinId, drive, this)
 
-/** What a keys store holds: [ContactKeysWrapper] on the device's database. */
-interface ContactKeyStore {
-    suspend fun driveKeys(identityId: Uuid, odinIds: Collection<String>, appSlug: String, driveSlug: String): List<ContactKey>
-    suspend fun held(identityId: Uuid, odinIds: Collection<String>): Set<String>
-    suspend fun versionTag(identityId: Uuid, odinId: String): Uuid?
-    suspend fun replace(identityId: Uuid, odinId: String, fileVersionTag: Uuid?, fetched: Long, keys: List<ContactKey>)
-    suspend fun delete(identityId: Uuid, odinId: String)
-}
-
 /**
  * The one way to get a friend's public key to seal to. A connected friend's keys are held on the device, from their
  * keys file on the Contacts drive (odin-core docs/contact-keys.md), so a send seals with no network; anyone else's,
  * and a drive their keys don't list, are asked of this identity's server.
  */
 class ContactKeys internal constructor(
-    private val store: ContactKeyStore,
+    private val store: ContactKeysWrapper,
     private val identityId: suspend () -> Uuid?,
     private val keysOf: suspend (OdinId) -> ContactKeysAnswer?,
     private val peer: PeerDriveKeys,
     private val now: () -> Long,
 ) {
+    // Not connected when last asked: their keys file is what says otherwise.
+    private val notConnected = MutableStateFlow<Set<OdinId>>(emptySet())
+
     constructor(
         httpClient: HttpClient,
         contactsCredentials: CredentialsManager,
-        store: ContactKeyStore,
+        store: ContactKeysWrapper,
         eventBus: EventBus? = null,
         scope: CoroutineScope? = null,
     ) : this(
@@ -108,7 +105,7 @@ class ContactKeys internal constructor(
         peer = PeerDriveKeys(PeerDriveQueryProvider(httpClient, contactsCredentials)::drivePublicKey),
         now = { Clock.System.now().toEpochMilliseconds() },
     ) {
-        if (eventBus != null && scope != null) scope.launch { follow(eventBus) }
+        if (eventBus != null && scope != null) scope.launch { follow(eventBus, scope) }
     }
 
     suspend fun driveKey(odinId: OdinId, drive: PeerDrive): PeerKey = driveKeys(listOf(odinId), drive).getValue(odinId)
@@ -120,8 +117,9 @@ class ContactKeys internal constructor(
         val local = held(me, wanted, drive)
         val rest = wanted.filter { it !in local }
         val heldSets = if (rest.isEmpty()) emptySet() else store.held(me, rest.map { it.domainName })
+        val unconnected = notConnected.value
         val asked = inChunks(rest) { odinId ->
-            if (odinId.domainName in heldSets) peer.lookup(odinId, drive) else fetched(me, odinId, drive)
+            if (odinId.domainName in heldSets || odinId in unconnected) peer.lookup(odinId, drive) else fetched(me, odinId, drive)
         }
         return wanted.associateWith { local[it] ?: asked.getValue(it) }
     }
@@ -133,16 +131,21 @@ class ContactKeys internal constructor(
     /** After a refusal for a key their drive no longer holds: the next lookup asks this identity's server again. */
     suspend fun forget(odinId: OdinId) {
         peer.forget(odinId)
+        notConnected.update { it - odinId }
         identityId()?.let { store.delete(it, odinId.domainName) }
     }
 
-    internal suspend fun follow(eventBus: EventBus) {
+    private suspend fun follow(eventBus: EventBus, scope: CoroutineScope) {
         // Its last event is replayed to every new subscriber: act on live ones only.
         eventBus.events.drop(eventBus.events.replayCache.size).collect { event ->
             when (event) {
-                is BackendEvent.SessionEnded -> peer.forgetAll()
+                is BackendEvent.SessionEnded -> {
+                    notConnected.value = emptySet()
+                    peer.forgetAll()
+                }
+                // Off the collector: a first sync's keys files would hold every later event behind their calls.
                 is BackendEvent.DataEvent.BatchReceived ->
-                    if (event.driveId == SystemDriveConstants.contactDrive.alias) synced(event.batchData)
+                    if (event.driveId == SystemDriveConstants.contactDrive.alias) scope.launch { synced(event.batchData) }
                 else -> {}
             }
         }
@@ -153,13 +156,16 @@ class ContactKeys internal constructor(
         val me = identityId() ?: return
         val byOwner = files.filter { it.fileMetadata.appData.fileType == KEYS_FILE_TYPE }
             .mapNotNull { file -> file.keysOwner()?.let { it to file } }.toMap()
-        inChunks(byOwner.keys.toList()) { odinId -> takeIn(me, odinId, byOwner.getValue(odinId)) }
+        if (byOwner.isEmpty()) return
+        notConnected.update { it - byOwner.keys }
+        val held = store.versionTags(me, byOwner.keys.map { it.domainName })
+        inChunks(byOwner.keys.toList()) { odinId -> takeIn(me, odinId, byOwner.getValue(odinId), held[odinId.domainName]) }
     }
 
-    private suspend fun takeIn(me: Uuid, odinId: OdinId, file: HomebaseFile) {
+    private suspend fun takeIn(me: Uuid, odinId: OdinId, file: HomebaseFile, heldVersionTag: Uuid?) {
         val versionTag = file.fileMetadata.versionTag
         if (file.fileState == FileState.Deleted) return store.delete(me, odinId.domainName)
-        if (versionTag != null && store.versionTag(me, odinId.domainName) == versionTag) return
+        if (versionTag != null && heldVersionTag == versionTag) return
         try {
             val answer = keysOf(odinId)
             if (answer == null) store.delete(me, odinId.domainName) else keep(me, odinId, versionTag, answer)
@@ -178,30 +184,33 @@ class ContactKeys internal constructor(
         } catch (e: Exception) {
             Logger.w(e, TAG) { "$odinId's keys not read" }
             return PeerKey.Unknown(e)
-        } ?: return peer.lookup(odinId, drive)
-        keep(me, odinId, null, answer)
-        return held(me, listOf(odinId), drive)[odinId] ?: peer.lookup(odinId, drive)
+        } ?: return peer.lookup(odinId, drive).also { notConnected.update { it + odinId } }
+        val rows = keep(me, odinId, null, answer).filter { it.isKeyOf(drive) }
+        return if (rows.isEmpty()) peer.lookup(odinId, drive) else rows.toPeerKey()
     }
 
     private suspend fun held(me: Uuid, odinIds: List<OdinId>, drive: PeerDrive): Map<OdinId, PeerKey> =
         store.driveKeys(me, odinIds.map { it.domainName }, drive.appSlug, drive.driveSlug)
             .groupBy { OdinId(it.odinId) }
-            .mapValues { (_, rows) ->
-                rows.firstOrNull { it.alg == P384 }
-                    ?.let { PeerKey.Ready(PublicKey(it.alg, it.key, it.keyId), it.isZeroKnowledge, it.sharingModel) }
-                    ?: PeerKey.Unsupported
-            }
+            .mapValues { (_, rows) -> rows.toPeerKey() }
 
-    private suspend fun keep(me: Uuid, odinId: OdinId, fileVersionTag: Uuid?, answer: ContactKeysAnswer) {
+    private fun ContactKey.isKeyOf(drive: PeerDrive) = kind == DRIVE_WRITE_ONLY && appSlug == drive.appSlug && driveSlug == drive.driveSlug
+
+    private fun List<ContactKey>.toPeerKey(): PeerKey =
+        firstOrNull { it.alg == P384 }?.let { PeerKey.Ready(PublicKey(it.alg, it.key, it.keyId), it.isZeroKnowledge, it.sharingModel) }
+            ?: PeerKey.Unsupported
+
+    private suspend fun keep(me: Uuid, odinId: OdinId, fileVersionTag: Uuid?, answer: ContactKeysAnswer): List<ContactKey> {
         val rows = answer.keys.mapNotNull { it.row(me, odinId) }
         store.replace(me, odinId.domainName, fileVersionTag, now(), rows)
+        return rows
     }
 
     private suspend fun WireKey.row(me: Uuid, odinId: OdinId): ContactKey? {
         if (retired != null || callerMayWrite == false) return null
         val bytes = runCatching { Base64.decode(key) }.getOrNull() ?: return null
-        val isDriveKey = kind == DRIVE_WRITE_ONLY
-        if (alg == P384 && !isP384Key(bytes, if (isDriveKey) keyId else null)) {
+        val idMatches = kind != DRIVE_WRITE_ONLY || keyId == ZkSeal.driveKeyId(bytes)
+        if (alg == P384 && !(idMatches && ZkSeal.canSealTo(bytes))) {
             Logger.w(tag = TAG) { "$odinId's $kind key ${appSlug.orEmpty()}/${driveSlug.orEmpty()} isn't one to seal to; not kept" }
             return null
         }
@@ -219,20 +228,6 @@ class ContactKeys internal constructor(
         )
     }
 
-    // A drive key's id is the one a value sealed to it carries.
-    private suspend fun isP384Key(bytes: ByteArray, driveKeyId: String?): Boolean {
-        if (bytes.size != P384_POINT_BYTES || bytes[0] != 0x04.toByte()) return false
-        if (driveKeyId != null && driveKeyId != "zkseal1:${ZkSeal.keyId(bytes)}") return false
-        return try {
-            ZkSeal.seal(byteArrayOf(0), bytes)
-            true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            false
-        }
-    }
-
     private fun HomebaseFile.keysOwner(): OdinId? = runCatching {
         OdinId(Json.parseToJsonElement(fileMetadata.appData.content!!).jsonObject.getValue("odinId").jsonPrimitive.content)
     }.getOrNull()
@@ -246,13 +241,11 @@ class ContactKeys internal constructor(
         const val KEYS_FILE_TYPE = 101
         private const val TAG = "ContactKeys"
         private const val PARALLEL = 8
-        private const val P384 = "P-384"
-        private const val P384_POINT_BYTES = 97
         private const val DRIVE_WRITE_ONLY = "driveWriteOnly"
     }
 }
 
-internal const val COLLABORATIVE = "collaborative"
+internal const val P384 = "P-384"
 
 @Serializable
 internal data class ContactKeysAnswer(val format: Int = 0, val keys: List<WireKey> = emptyList())

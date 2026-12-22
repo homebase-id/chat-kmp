@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.OdinClientErrorCode
+import id.homebase.api.client.contacts.P384
 import id.homebase.api.client.contacts.PeerDrive
 import id.homebase.api.client.contacts.PeerKey
 import id.homebase.api.client.contacts.PublicKey
@@ -36,15 +37,12 @@ internal class PeerDriveKeys(private val publicKey: suspend (OdinId, appSlug: St
             Logger.w(e, TAG) { "$member's drive key not read" }
             return PeerKey.Unknown(e)
         }
-        val point = try {
-            ShareKeys.pointOfJwk(answer.publicKeyJwk).also { ZkSeal.seal(byteArrayOf(0), it) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.w(e, TAG) { "$member's drive key can't be sealed to" }
+        val point = runCatching { ShareKeys.pointOfJwk(answer.publicKeyJwk) }.getOrNull()
+        if (point == null || !ZkSeal.canSealTo(point)) {
+            Logger.w(tag = TAG) { "$member's drive key can't be sealed to" }
             return PeerKey.Unsupported
         }
-        val ready = PeerKey.Ready(PublicKey(P384, point, "zkseal1:${ZkSeal.keyId(point)}"), answer.isZeroKnowledge, answer.sharingModel)
+        val ready = PeerKey.Ready(PublicKey(P384, point, ZkSeal.driveKeyId(point)), answer.isZeroKnowledge, answer.sharingModel)
         lock.withLock { kept[member to drive] = ready }
         return ready
     }
@@ -59,6 +57,5 @@ internal class PeerDriveKeys(private val publicKey: suspend (OdinId, appSlug: St
 
     private companion object {
         const val TAG = "PeerDriveKeys"
-        const val P384 = "P-384"
     }
 }

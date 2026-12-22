@@ -1,7 +1,6 @@
 package id.homebase.api.sync.database
 
 import app.cash.sqldelight.db.SqlDriver
-import id.homebase.api.client.contacts.ContactKeyStore
 import kotlin.uuid.Uuid
 
 class ContactKeysWrapper(
@@ -9,25 +8,25 @@ class ContactKeysWrapper(
     contactKeySetAdapter: ContactKeySet.Adapter,
     contactKeyAdapter: ContactKey.Adapter,
     private val databaseManager: DatabaseManager,
-) : ContactKeyStore {
+) {
     private val delegate = ContactKeysQueries(driver, contactKeyAdapter, contactKeySetAdapter)
 
-    override suspend fun driveKeys(identityId: Uuid, odinIds: Collection<String>, appSlug: String, driveSlug: String): List<ContactKey> =
+    suspend fun driveKeys(identityId: Uuid, odinIds: Collection<String>, appSlug: String, driveSlug: String): List<ContactKey> =
         databaseManager.readValue("contactKeys.driveKeys") {
             delegate.selectDriveKeys(identityId, odinIds, appSlug, driveSlug).executeAsList()
         }
 
-    override suspend fun held(identityId: Uuid, odinIds: Collection<String>): Set<String> =
+    suspend fun held(identityId: Uuid, odinIds: Collection<String>): Set<String> =
         databaseManager.readValue("contactKeys.held") {
             delegate.selectHeld(identityId, odinIds).executeAsList().toSet()
         }
 
-    override suspend fun versionTag(identityId: Uuid, odinId: String): Uuid? =
-        databaseManager.readValue("contactKeys.versionTag") {
-            delegate.selectVersionTag(identityId, odinId).executeAsOneOrNull()?.fileVersionTag
-        }
+    suspend fun versionTags(identityId: Uuid, odinIds: Collection<String>): Map<String, Uuid?> =
+        databaseManager.readValue("contactKeys.versionTags") {
+            delegate.selectVersionTags(identityId, odinIds).executeAsList()
+        }.associate { it.odinId to it.fileVersionTag }
 
-    override suspend fun replace(identityId: Uuid, odinId: String, fileVersionTag: Uuid?, fetched: Long, keys: List<ContactKey>) {
+    suspend fun replace(identityId: Uuid, odinId: String, fileVersionTag: Uuid?, fetched: Long, keys: List<ContactKey>) {
         databaseManager.withWriteTransaction {
             delegate.deleteKeys(identityId, odinId)
             keys.forEach { delegate.insertKey(it) }
@@ -35,7 +34,7 @@ class ContactKeysWrapper(
         }
     }
 
-    override suspend fun delete(identityId: Uuid, odinId: String) {
+    suspend fun delete(identityId: Uuid, odinId: String) {
         databaseManager.withWriteTransaction {
             delegate.deleteKeys(identityId, odinId)
             delegate.deleteSet(identityId, odinId)

@@ -53,6 +53,20 @@ object ZkSeal {
 
     fun keyId(recipientPoint: ByteArray): UInt = Crc32c.calculateCrc32c(0u, recipientPoint)
 
+    /** The id odin-core names a drive key by: the one a value sealed to it carries. */
+    fun driveKeyId(recipientPoint: ByteArray): String = "zkseal1:${keyId(recipientPoint)}"
+
+    /** Whether [point] is an uncompressed P-384 point a value can be sealed to, on every platform. */
+    suspend fun canSealTo(point: ByteArray): Boolean {
+        if (point.size != POINT_LENGTH || point[0] != 0x04.toByte()) return false
+        return try {
+            seal(byteArrayOf(0), point)
+            true
+        } catch (e: ZkSealException) {
+            false
+        }
+    }
+
     suspend fun seal(data: ByteArray, recipientPoint: ByteArray): ByteArray {
         val (head, key) = agree(VERSION, recipientPoint)
         return head + ZkLock.lock(data, key)

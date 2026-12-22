@@ -1,8 +1,8 @@
 package id.homebase.core.location
 
 import id.homebase.api.client.contacts.ContactKeys
-import id.homebase.core.MemoryContactKeyStore
-
+import id.homebase.api.sync.database.DatabaseManager
+import id.homebase.core.feed.newInMemoryJdbcDriver
 import id.homebase.core.config.LOCATION_APP
 import id.homebase.api.youauth.AppSession
 import id.homebase.api.client.CryptoHelper
@@ -167,11 +167,13 @@ class LocationEmergencySharesTest {
     }
 
     private val json = headersOf(HttpHeaders.ContentType, "application/json")
+
+    private fun contactKeys() = ContactKeys(http, chat, DatabaseManager({ newInMemoryJdbcDriver() }).contactKeys)
     private val chat = CredentialsManager()
     private val http = HttpClient(engine)
     private val location = AppSession(LOCATION_APP)
     private val apps = AppClients(mapOf("location" to AppClient(location, http, NoFiles, DriveFileProviderCached(http, chat, NoFiles))))
-    private val shares = LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), ContactKeys(http, chat, MemoryContactKeyStore()), store = keyStore, now = { now })
+    private val shares = LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), contactKeys(), store = keyStore, now = { now })
 
     private fun grant(): String {
         val copy = if (zeroKnowledge && hasCopy) runBlocking {
@@ -381,7 +383,7 @@ class LocationEmergencySharesTest {
         signIn()
         hours = listOf(file(LOCATION_TRACK_FILE_TYPE, KeyHeader.newRandom16(), userDate = now - 2.hours.inWholeMilliseconds))
         val signedInAgain = MutableSharedFlow<Unit>()
-        LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), ContactKeys(http, chat, MemoryContactKeyStore()), signedInAgain, store = keyStore, now = { now })
+        LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), contactKeys(), signedInAgain, store = keyStore, now = { now })
 
         withContext(Dispatchers.Default) {
             withTimeout(10_000) {
@@ -444,7 +446,7 @@ class LocationEmergencySharesTest {
         assertEquals(LocationFileSharing(app = "location"), shares.forNewFile(Uuid.random(), KeyHeader.newRandom16()))
 
         grantDown = true
-        assertEquals(LocationFileSharing(app = "location"), LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), ContactKeys(http, chat, MemoryContactKeyStore()), store = keyStore, now = { now }).forNewFile(Uuid.random(), KeyHeader.newRandom16()))
+        assertEquals(LocationFileSharing(app = "location"), LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), contactKeys(), store = keyStore, now = { now }).forNewFile(Uuid.random(), KeyHeader.newRandom16()))
     }
 
     @Test
@@ -503,14 +505,14 @@ class LocationEmergencySharesTest {
     fun aProcessWokenInTheBackgroundStillSharesWithTheKeptCircleKey() = runTest {
         signIn()
         shares.upkeep()
-        val woken = LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), ContactKeys(http, chat, MemoryContactKeyStore()), store = keyStore, now = { now })
+        val woken = LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), contactKeys(), store = keyStore, now = { now })
         calls.clear()
 
         assertEquals(circle, woken.forNewFile(Uuid.random(), KeyHeader.newRandom16()).shares!!.single().circleId)
         assertTrue(calls.none { it.path.endsWith("/with-members") || "/share-key" in it.path }, "no setup on a wake")
 
         woken.forgetAll()
-        assertNull(LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), ContactKeys(http, chat, MemoryContactKeyStore()), store = keyStore, now = { now })
+        assertNull(LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), contactKeys(), store = keyStore, now = { now })
             .forNewFile(Uuid.random(), KeyHeader.newRandom16()).shares, "gone with the sign-out")
     }
 

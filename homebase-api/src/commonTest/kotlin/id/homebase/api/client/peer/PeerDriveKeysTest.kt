@@ -1,8 +1,5 @@
 package id.homebase.api.client.peer
 
-import dev.whyoleg.cryptography.CryptographyProvider
-import dev.whyoleg.cryptography.algorithms.EC
-import dev.whyoleg.cryptography.algorithms.ECDH
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.OdinClientErrorCode
@@ -13,6 +10,8 @@ import id.homebase.api.client.contacts.PeerKey
 import id.homebase.api.client.contacts.privateOnly
 import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.ZkSeal
+import id.homebase.api.crypto.jwkOf
+import id.homebase.api.crypto.newP384Point
 import kotlinx.coroutines.test.runTest
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
@@ -33,14 +32,7 @@ class PeerDriveKeysTest {
         """{"kty":"EC","crv":"P-384","x":"$it","y":"$it"}"""
     }
 
-    private suspend fun jwkAndPoint(): Pair<String, ByteArray> {
-        val point = CryptographyProvider.Default.get(ECDH).keyPairGenerator(EC.Curve.P384).generateKey()
-            .publicKey.encodeToByteArray(EC.PublicKey.Format.RAW)
-        val url = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
-        val x = url.encode(point.copyOfRange(1, 49))
-        val y = url.encode(point.copyOfRange(49, 97))
-        return """{"kty":"EC","crv":"P-384","x":"$x","y":"$y"}""" to point
-    }
+    private suspend fun jwkAndPoint(): Pair<String, ByteArray> = newP384Point().let { jwkOf(it) to it }
 
     @Test
     fun lookupTellsNoDriveAndABadKeyFromAServerThatDidNotAnswer_andKeepsOnlyWhatItGot() = runTest {
@@ -64,7 +56,7 @@ class PeerDriveKeysTest {
 
         val ready = assertIs<PeerKey.Ready>(found.getValue(sam))
         assertContentEquals(point, ready.key.bytes)
-        assertEquals("zkseal1:${ZkSeal.keyId(point)}", ready.key.keyId)
+        assertEquals(ZkSeal.driveKeyId(point), ready.key.keyId)
         assertEquals(true, ready.isZeroKnowledge)
         assertEquals("collaborative", ready.sharingModel)
         assertEquals(PeerKey.NoDrive, found.getValue(merry), "their own server says there's no drive")

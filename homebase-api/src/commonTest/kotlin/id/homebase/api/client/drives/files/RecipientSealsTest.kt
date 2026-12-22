@@ -31,6 +31,8 @@ class RecipientSealsTest {
 
     private suspend fun keyPair() = CryptographyProvider.Default.get(ECDH).keyPairGenerator(EC.Curve.P384).generateKey()
 
+    private fun ready(point: ByteArray) = PeerKey.Ready(PublicKey("P-384", point, ""), isZeroKnowledge = false, sharingModel = null)
+
     @Test
     fun eachRecipientGetsTheKeySealedToTheirDrive_andOneWithoutAKeyIsLeftOut() = runTest {
         val samKeys = keyPair()
@@ -39,8 +41,8 @@ class RecipientSealsTest {
         val seals = RecipientSeals { recipients ->
             asked += recipients
             mapOf(
-                sam to PeerKey.Ready(PublicKey("P-384", samKeys.publicKey.encodeToByteArray(EC.PublicKey.Format.RAW), ""), isZeroKnowledge = false, sharingModel = null),
-                merry to PeerKey.Ready(PublicKey("P-384", merryPoint, ""), isZeroKnowledge = false, sharingModel = null),
+                sam to ready(samKeys.publicKey.encodeToByteArray(EC.PublicKey.Format.RAW)),
+                merry to ready(merryPoint),
                 pippin to PeerKey.Unknown(null),
             )
         }
@@ -74,7 +76,7 @@ class RecipientSealsTest {
     @Test
     fun anUploadSendsOnlyToWhoItSealedFor() = runTest {
         val point = keyPair().publicKey.encodeToByteArray(EC.PublicKey.Format.RAW)
-        val seals = RecipientSeals { mapOf(sam to PeerKey.Ready(PublicKey("P-384", point, ""), isZeroKnowledge = false, sharingModel = null), pippin to PeerKey.NoDrive) }
+        val seals = RecipientSeals { mapOf(sam to ready(point), pippin to PeerKey.NoDrive) }
         val request = UploadFileRequest(
             driveId = chat,
             keyHeader = KeyHeader.newRandom16(),

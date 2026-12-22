@@ -33,9 +33,9 @@ selectHeld:
 SELECT odinId FROM ContactKeySet
 WHERE identityId = ? AND odinId IN ?;
 
-selectVersionTag:
-SELECT fileVersionTag FROM ContactKeySet
-WHERE identityId = ? AND odinId = ?;
+selectVersionTags:
+SELECT odinId, fileVersionTag FROM ContactKeySet
+WHERE identityId = ? AND odinId IN ?;
 
 upsertSet:
 INSERT INTO ContactKeySet(identityId, odinId, fileVersionTag, fetched)

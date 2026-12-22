@@ -906,7 +906,7 @@ class FilesyncSharing(
         return keys
     }
 
-    // Their server's refusal leaves them waiting for a drive, as Drive took it before the keys came from contacts.
+    // A refusal leaves them waiting for a drive, not failing the share.
     private fun PeerKey.refusalAsNoDrive(): PeerKey {
         val cause = (this as? PeerKey.Unknown)?.cause
         return if (cause is NotFoundException || cause is ForbiddenException || cause is ClientException) PeerKey.NoDrive else this
