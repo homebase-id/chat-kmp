@@ -665,6 +665,7 @@ private fun PostLinkPreview(
         modifier = modifier,
         imageMaxHeight = feedMediaMaxHeight(),
         onOpen = { url -> LinkBrowser.open(url) { OpenUrlFailures.report() } },
+        payloadContentType = payload.contentType,
     )
 }
 

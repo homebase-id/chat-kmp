@@ -57,6 +57,7 @@ import id.homebase.core.ui.screens.profile.audience
 import id.homebase.core.ui.screens.profile.photoImageData
 import id.homebase.core.ui.screens.profile.saveWithAudience
 import kotlin.coroutines.cancellation.CancellationException
+import id.homebase.api.client.link.imageBytes
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.time.Duration.Companion.seconds
@@ -393,18 +394,8 @@ class DefaultProfileCardSource(
         profileRepository.delete(attribute.id, attribute.versionTag)
 
     override suspend fun pageImage(url: String): ByteArray? =
-        withContext(Dispatchers.Default) { linkPreviewProvider.getLinkPreview(url)?.imageUrl?.let(::dataUriBytes) }
+        withContext(Dispatchers.Default) { linkPreviewProvider.getLinkPreview(url)?.imageBytes() }
 }
-
-@OptIn(ExperimentalEncodingApi::class)
-internal fun dataUriBytes(uri: String): ByteArray? =
-    uri.takeIf { it.startsWith("data:") && ";base64," in it }?.substringAfter(";base64,")?.let {
-        try {
-            Base64.decode(it).takeIf { bytes -> bytes.isNotEmpty() }
-        } catch (e: IllegalArgumentException) {
-            null
-        }
-    }
 
 internal fun contactsCircles(circles: List<CircleWithMembers>, changesHere: (RedactedCircleDefinition) -> Boolean): List<CardCircle> =
     circles
