@@ -1234,7 +1234,7 @@ class ConversationListViewModel(
             } catch (e: Exception) {
                 Logger.w(throwable = e, tag = "ConversationListViewModel") { "couldn't send ${file.name} to a chat" }
                 discardSentFile(file.path)
-                sendEvent(ShowErrorMessage(MR.string.chat_error_send_file, e.message ?: ""))
+                sendEvent(ShowErrorMessage(MR.string.chat_error_send_file, e))
             }
         }
     }
@@ -1526,10 +1526,10 @@ class ConversationListViewModel(
                         try {
                             jumpCoordinator.jumpToMessage(conversationId, action.messageId)
                         } catch (e: Exception) {
-                            Logger.e(throwable = e, tag = TAG) {
+                            Logger.w(throwable = e, tag = TAG) {
                                 "jump-to-message failed id=$conversationId message=${action.messageId}: ${e.message}"
                             }
-                            sendEvent(ShowErrorMessage(MR.string.chat_error_scroll_to_message, e.message ?: ""))
+                            sendEvent(ShowErrorMessage(MR.string.chat_error_scroll_to_message, e))
                         }
                     }
                 }
@@ -1554,10 +1554,10 @@ class ConversationListViewModel(
                     try {
                         chatMessageStream.loadOlderMessagesFromServer(action.conversationId)
                     } catch (e: Exception) {
-                        Logger.e(throwable = e, tag = TAG) {
+                        Logger.w(throwable = e, tag = TAG) {
                             "load older from server failed id=${action.conversationId}: ${e.message}"
                         }
-                        sendEvent(ShowErrorMessage(MR.string.chat_error_load_older_messages, e.message ?: ""))
+                        sendEvent(ShowErrorMessage(MR.string.chat_error_load_older_messages, e))
                     }
                 }
             }
@@ -1953,7 +1953,8 @@ class ConversationListViewModel(
                     }
                 }
             } catch (e: Exception) {
-                sendEvent(ShowErrorMessage(MR.string.chat_error_load_conversations, e.message ?: ""))
+                Logger.w(throwable = e, tag = TAG) { "load conversations failed" }
+                sendEvent(ShowErrorMessage(MR.string.chat_error_load_conversations, e))
             }
         }
     }
@@ -2355,10 +2356,10 @@ class ConversationListViewModel(
                 // Previously snackbar-only (invisible in homebase.log) AND the spinner
                 // was never cleared — a failed load (DB error, deserialization, …) left
                 // the detail pane spinning forever (the reported "infinity spinner").
-                Logger.e(throwable = e, tag = "ConversationListViewModel") {
+                Logger.w(throwable = e, tag = "ConversationListViewModel") {
                     "loadMessagesForConversation failed id=$conversationId trigger=$trigger: ${e.message}"
                 }
-                sendEvent(ShowErrorMessage(MR.string.chat_error_load_messages, e.message ?: ""))
+                sendEvent(ShowErrorMessage(MR.string.chat_error_load_messages, e))
             } finally {
                 watchdog.cancel()
                 // Backstop so the detail pane can never spin forever: the success path

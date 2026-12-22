@@ -70,7 +70,7 @@ fun App(
             callHost = { content -> CallHost(viewModel = koinViewModel(), modifier = Modifier.fillMaxSize(), content = content) },
         ) { contentTopInset ->
             IdentityScopeProvider {
-                CompositionLocalProvider(LocalWindowTopInset provides contentTopInset) {
+                CompositionLocalProvider(LocalWindowTopInset provides topInset) {
                 AppNavHost(
                     // koinViewModel(), not koinInject(): the factory resolved outside a ViewModelStore leaks
                     // orphans whose collectors steal events from the single-consumer navigation channel.

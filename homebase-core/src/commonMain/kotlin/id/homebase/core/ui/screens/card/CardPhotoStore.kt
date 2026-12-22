@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.card
 
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.AccessControlList
+import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.core.ui.screens.profile.toAcl
 import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.client.drives.files.DriveFileProvider
@@ -109,11 +110,7 @@ class DriveCardPhotoStore(
     }
 
     override suspend fun image(photo: CardOwnPhoto): HomebaseImageData? {
-        val file = driveFileProvider.getFileHeader(driveId, Uuid.parse(photo.fileId)) ?: return null
-        val descriptor = file.fileMetadata.getPayloadDescriptor(photo.key) ?: return null
-        // A public photo isn't encrypted; the payload read skips decryption by the server's own header.
-        val keyHeader = if (file.serverFileIsEncrypted) KeyHeader(descriptor.iv?.bytes ?: return null, file.keyHeader.aesKey) else KeyHeader.empty()
-        return HomebaseImageData.from(driveId, file.fileId, descriptor, keyHeader, isEncrypted = file.serverFileIsEncrypted)
+        return driveFileProvider.getFileHeader(driveId, Uuid.parse(photo.fileId))?.cardPhotoImage(photo.key)
     }
 
     override suspend fun bytes(photo: CardOwnPhoto): ByteArray? =
@@ -122,4 +119,11 @@ class DriveCardPhotoStore(
     override suspend fun delete(photo: CardOwnPhoto) {
         driveFileProvider.hardDeleteFile(driveId, Uuid.parse(photo.fileId))
     }
+}
+
+internal fun HomebaseFile.cardPhotoImage(key: String): HomebaseImageData? {
+    val descriptor = fileMetadata.getPayloadDescriptor(key) ?: return null
+    // A public photo isn't encrypted; the payload read skips decryption by the server's own header.
+    val photoKey = if (serverFileIsEncrypted) KeyHeader(descriptor.iv?.bytes ?: return null, keyHeader.aesKey) else KeyHeader.empty()
+    return HomebaseImageData.from(SystemDriveConstants.profileDrive.alias, fileId, descriptor, photoKey, isEncrypted = serverFileIsEncrypted)
 }

@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.moments
 
+import id.homebase.core.util.failureText
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
@@ -676,7 +677,7 @@ private fun MomentPage(
                     fileSystemHandler.shareFile(Path(event.filePath), event.caption)
                 is MomentDetailUiEvent.MediaSaveRefused -> fileSystemHandler.offerRefused(
                     event.refused,
-                    onError = { error -> scope.launch { snackbarHostState.showSaveFailed(error.message) } },
+                    onError = { error -> scope.launch { snackbarHostState.showSaveFailed(error.failureText()) } },
                 )
                 is MomentDetailUiEvent.MediaSaved -> scope.launch { snackbarHostState.showSavedTo(event.location) }
                 is MomentDetailUiEvent.MediaSaveFailed -> scope.launch { snackbarHostState.showSaveFailed(event.message) }

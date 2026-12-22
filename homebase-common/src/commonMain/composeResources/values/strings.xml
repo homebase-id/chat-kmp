@@ -1044,6 +1044,17 @@
     <string name="chat_file_share_until">%1$s until %2$s</string>
     <string name="chat_file_share_group">Shared with the group %1$s</string>
     <string name="chat_file_share_unparseable">Unable to display these shared files. Please update the app.</string>
+    <string name="chat_profile_card_open">Open card</string>
+    <string name="chat_profile_card_picture">Profile card</string>
+    <string name="chat_profile_card_unparseable">Unable to display this card. Please update the app.</string>
+    <string name="profile_card_viewer_loading">Loading card…</string>
+    <string name="profile_card_viewer_offline">Couldn't reach Homebase. Check your connection and try again.</string>
+    <string name="profile_card_viewer_server_down">%1$s's Homebase isn't answering right now. Try again later.</string>
+    <string name="profile_card_viewer_failed">Couldn't load %1$s's card.</string>
+    <string name="profile_card_viewer_failed_reason">Couldn't load %1$s's card: %2$s</string>
+    <string name="profile_card_viewer_unsupported">%1$s's Homebase can't show their card in the app yet. Open it in the browser instead.</string>
+    <string name="profile_card_viewer_page_failed">Couldn't open %1$s's card page. Check your connection and try again.</string>
+    <string name="profile_card_viewer_open_browser">Open in browser</string>
     <string name="chat_contact_unparseable">Unable to display this contact. Please update the app.</string>
     <string name="chat_contact_share">Contact</string>
     <string name="chat_contact_share_title">Send a contact</string>
@@ -1283,17 +1294,18 @@
     <string name="email_mode_to_standard_existing">Mail already stored stays encrypted, and standard mail apps cannot open it. To read it, export your key from Email secrets and use an OpenPGP mail app such as Thunderbird.</string>
     <string name="email_mode_to_standard_key">Your email encryption key will no longer be published, so senders can no longer encrypt mail to you.</string>
     <string name="email_mode_to_standard_back">Switching back later encrypts new mail only.</string>
+    <string name="email_mode_to_encrypted_future">All future mail will be encrypted with your key before it's stored on your server.</string>
     <string name="email_mode_to_encrypted_apps">Ordinary mail apps such as Apple Mail, Gmail and Outlook will only see encrypted new messages.</string>
     <string name="email_mode_to_encrypted_shared">Anyone you share this mailbox with will need an OpenPGP mail app and your key.</string>
     <string name="email_mode_to_encrypted_key">A new encryption key is made for you and kept on your email drive.</string>
     <string name="email_mode_to_encrypted_existing">Mail already stored stays unencrypted.</string>
     <string name="email_mode_acknowledge">I understand what changes</string>
-    <string name="email_mode_type_address">Type %1$s to confirm</string>
+    <string name="email_mode_type_address">Type your address to confirm</string>
     <string name="email_mode_confirm_to_standard">Switch to standard</string>
     <string name="email_mode_confirm_to_encrypted">Switch to encrypted</string>
     <string name="email_mode_switching">Switching…</string>
     <string name="email_mode_load_failed">Could not read your mailbox settings.</string>
-    <string name="email_mode_failed">The switch did not complete. Try again.</string>
+    <string name="email_mode_failed">Couldn't switch your mailbox: %1$s</string>
     <string name="email_biometric_prompt_title">Unlock Email</string>
     <string name="email_biometric_prompt_subtitle">Authenticate to access your mail keys</string>
     <string name="settings_email_desc">Your address, keys and mail app passwords</string>
@@ -1913,6 +1925,11 @@
     <string name="file_save_failed">Failed to save: %1$s</string>
     <string name="file_share_failed">Failed to share: %1$s</string>
     <string name="error_unknown">Unknown error</string>
+    <string name="error_unreachable">Couldn't reach your Homebase. Check your connection and try again.</string>
+    <string name="error_server_busy">The server didn't answer. Try again in a moment.</string>
+    <string name="error_sign_in_again">Sign in again to reach your Homebase.</string>
+    <string name="error_no_access">This app no longer has access. Allow it again in your Homebase settings.</string>
+    <string name="error_storage_full">Your Homebase storage is full. Free up space and try again.</string>
 
     <!-- Location add-on -->
     <string name="location_label">Location</string>
@@ -2597,7 +2614,22 @@
     <string name="profile_card_title">Profile card</string>
     <string name="profile_card_open">Open profile card</string>
     <string name="profile_card_share">Share card</string>
-    <string name="profile_card_save">Save card image</string>
+    <string name="profile_card_share_title">Share your card</string>
+    <string name="profile_card_share_copy_link">Copy link</string>
+    <string name="profile_card_share_qr">Show QR code</string>
+    <string name="profile_card_share_qr_title">Scan to open your card</string>
+    <string name="profile_card_share_qr_description">QR code for %1$s</string>
+    <string name="profile_card_share_other_apps">Other apps…</string>
+    <string name="profile_card_share_save_picture">Save picture</string>
+    <string name="profile_card_share_circle_note">Only people in %1$s see this card. Everyone else who opens your link sees your public card, and so does a picture you share outside the app.</string>
+    <string name="profile_card_share_in_chat">Chats</string>
+    <string name="profile_card_share_in_chat_subtitle">Send it in a chat</string>
+    <string name="profile_card_send_title">Send your card to</string>
+    <string name="profile_card_send_circle_note">Only people in %1$s can get this card, so only chats with them are listed.</string>
+    <string name="profile_card_send_no_chats">No chats to send this card to.</string>
+    <string name="profile_card_send_circle_unavailable">Couldn't load your circle. Try again when you're online.</string>
+    <string name="profile_card_sending">Sending…</string>
+    <string name="profile_card_send_failed">Couldn't send your card. Try again.</string>
     <string name="profile_card_design_poster">Poster</string>
     <string name="profile_card_design_board">Board</string>
     <string name="profile_card_design_collage">Collage</string>
@@ -2701,12 +2733,6 @@
     <string name="profile_card_content_add_title">Add content</string>
     <string name="profile_card_content_add_visible">Shown on the %1$s card</string>
     <string name="profile_card_content_save_failed">Couldn't save that change.</string>
-    <string name="profile_card_share_public">Share public card</string>
-    <string name="profile_card_save_public">Save public card</string>
-    <string name="profile_card_share_public_title">Share your public card?</string>
-    <string name="profile_card_save_public_title">Save your public card?</string>
-    <string name="profile_card_share_public_message">Your %1$s card is only shown to people in %1$s when they visit your home page. Sharing sends your public card.</string>
-    <string name="profile_card_save_public_message">Your %1$s card is only shown to people in %1$s when they visit your home page. Saving gives you your public card.</string>
     <string name="profile_card_editor_title">Card design</string>
     <string name="profile_card_design_save_failed">Couldn't save the card design.</string>
     <string name="profile_card_save_needs_permission">Couldn't save your card: Contacts needs more access to your profile. Allow it, then save again.</string>
@@ -2990,6 +3016,8 @@
 
     <string name="chat_error_toggle_pin">Failed to toggle pinned conversation: %1$s</string>
     <string name="chat_error_no_ready_recipients">No ready recipients to send to.</string>
+    <string name="chat_error_create_conversation">Couldn't create the conversation: %1$s</string>
+    <string name="chat_error_refresh_contacts">Couldn't refresh your contacts: %1$s</string>
     <string name="chat_error_archive_conversation">Failed to archive conversation: %1$s</string>
     <string name="chat_error_unarchive_conversation">Failed to unarchive conversation: %1$s</string>
     <string name="chat_error_clear_conversation">Failed to clear conversation: %1$s</string>
@@ -3001,7 +3029,6 @@
     <string name="chat_error_download_file">Could not download file</string>
     <string name="chat_error_downloading_file">Error downloading file</string>
     <string name="chat_error_downloading_file_detail">Error downloading file: %1$s</string>
-    <string name="chat_error_downloading_unreachable">Couldn't reach your Homebase to download the file. Check your connection and try again.</string>
     <string name="chat_error_file_too_large_here">This file is too big to open in the browser.</string>
     <string name="chat_error_convert_video">Could not convert video</string>
     <string name="chat_error_media_click">Failed to handle media click: %1$s</string>
@@ -3474,7 +3501,6 @@
     <string name="filesync_folder_failed">Couldn't create the folder.</string>
     <string name="filesync_dismiss">Dismiss</string>
     <string name="filesync_open_failed">No app on this device can open this file.</string>
-    <string name="filesync_save_failed">Couldn't save the file.</string>
     <string name="filesync_show_deleted">Show deleted files</string>
     <string name="filesync_trash">Trash</string>
     <string name="filesync_recent">Recent</string>
@@ -3518,6 +3544,7 @@
     <string name="filesync_share_send">Share</string>
     <string name="filesync_shared">Shared.</string>
     <string name="filesync_group_gone">This group is turned off or was deleted, so nothing was shared with it.</string>
+    <string name="filesync_upload_folder_deleted">This folder was deleted, so the file wasn't uploaded.</string>
     <string name="filesync_sharing_failed">Couldn't share.</string>
     <string name="filesync_unshare_failed">Couldn't stop sharing it.</string>
     <string name="filesync_expiry_failed">Couldn't change when sharing ends.</string>

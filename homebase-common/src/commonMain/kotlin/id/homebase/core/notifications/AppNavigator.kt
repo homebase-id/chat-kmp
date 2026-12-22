@@ -9,7 +9,7 @@ interface AppNavigator {
 
     fun navigateToWebDropCompose()
 
-    fun navigateToPostCompose()
+    fun navigateToPostCompose(overCurrent: Boolean = false)
 
     fun navigateToFilesyncShare()
 

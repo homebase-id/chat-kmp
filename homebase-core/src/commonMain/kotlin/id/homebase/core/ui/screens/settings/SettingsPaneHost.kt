@@ -30,6 +30,7 @@ import id.homebase.core.ui.screens.card.ProfileCardEditorScreen
 import id.homebase.core.ui.screens.card.ProfileCardScreen
 import id.homebase.core.ui.screens.card.ProfileCardViewModel
 import id.homebase.chat.widget.ExtendPermissionDialog
+import id.homebase.core.ui.screens.card.SentCard
 import id.homebase.core.ui.screens.card.StartCardHostWhenSettled
 import id.homebase.core.ui.screens.help.HelpScreen
 import id.homebase.core.ui.screens.keyboard.KeyboardSettingsScreen
@@ -172,11 +173,12 @@ internal fun SettingsPaneHost(
                             ProfilePage.Card -> cardViewModel?.let {
                                 ProfileCardScreen(
                                     viewModel = it,
-                                    onBack = { profilePage = null },
+                                    onBack = if (requested?.sentCard != null) onDismiss else ({ profilePage = null }),
                                     onEdit = { openEditor(true, false) },
                                     onChangeDesign = { openEditor(true, true) },
                                     fullWindow = cardExpanded,
                                     onToggleFullWindow = { cardExpanded = !cardExpanded }.takeIf { paneFullWindow != null },
+                                    sentCard = requested?.sentCard,
                                 )
                             }
 

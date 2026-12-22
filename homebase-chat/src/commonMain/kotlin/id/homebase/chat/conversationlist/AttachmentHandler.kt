@@ -203,11 +203,11 @@ internal class AttachmentHandler(
                     }
                 }
             } catch (e: Exception) {
-                Logger.e("Failed to attach file(s)", e)
+                Logger.w("Failed to attach file(s)", e)
                 sendEvent(
                     ShowErrorMessage(
                         MR.string.chat_attach_file_failed,
-                        e.message ?: "",
+                        e,
                     )
                 )
             }
@@ -279,11 +279,11 @@ internal class AttachmentHandler(
                     }
                 }
             } catch (e: Exception) {
-                Logger.e("Failed to attach file(s)", e)
+                Logger.w("Failed to attach file(s)", e)
                 sendEvent(
                     ShowErrorMessage(
                         MR.string.chat_attach_file_failed,
-                        e.message ?: "",
+                        e,
                     )
                 )
             }
@@ -309,11 +309,11 @@ internal class AttachmentHandler(
                     .filter { it.attachmentId == action.id }
                     .forEach { if (it is AttachmentPendingFile.FileVideo) it.playablePath?.let(::revokePlayableUrl) }
             } catch (e: Exception) {
-                Logger.e("Failed to unattach file", e)
+                Logger.w("Failed to unattach file", e)
                 sendEvent(
                     ShowErrorMessage(
                         MR.string.chat_error_unattach_file,
-                        e.message ?: "",
+                        e,
                     )
                 )
             }
@@ -400,8 +400,8 @@ internal class AttachmentHandler(
                 // A pasted image is always image-like — pre-warm the background-removal model.
                 maybeWarmUpBackgroundRemoval(listOf(newFile))
             } catch (e: Exception) {
-                Logger.e("Failed to attach clipboard image", e)
-                sendEvent(ShowErrorMessage(MR.string.chat_error_paste_image, e.message ?: ""))
+                Logger.w("Failed to attach clipboard image", e)
+                sendEvent(ShowErrorMessage(MR.string.chat_error_paste_image, e))
             }
         }
     }
@@ -441,8 +441,8 @@ internal class AttachmentHandler(
 
                 sendEvent(ConversationListUiEvent.NavigateToCropper(requestId))
             } catch (e: Exception) {
-                Logger.e("RequestCropAttachment failed", e)
-                sendEvent(ShowErrorMessage(MR.string.chat_error_open_cropper, e.message ?: ""))
+                Logger.w("RequestCropAttachment failed", e)
+                sendEvent(ShowErrorMessage(MR.string.chat_error_open_cropper, e))
             }
         }
     }
@@ -464,8 +464,8 @@ internal class AttachmentHandler(
                     it.copy(fullScreenOverlay = overlay.copy(attachments = newAttachments))
                 }
             } catch (e: Exception) {
-                Logger.e("ApplyCropResult failed", e)
-                sendEvent(ShowErrorMessage(MR.string.chat_error_apply_crop, e.message ?: ""))
+                Logger.w("ApplyCropResult failed", e)
+                sendEvent(ShowErrorMessage(MR.string.chat_error_apply_crop, e))
             }
         }
     }
@@ -515,8 +515,8 @@ internal class AttachmentHandler(
 
                 sendEvent(ConversationListUiEvent.NavigateToDrawer(requestId))
             } catch (e: Exception) {
-                Logger.e("RequestDrawAttachment failed", e)
-                sendEvent(ShowErrorMessage(MR.string.chat_error_open_draw_editor, e.message ?: ""))
+                Logger.w("RequestDrawAttachment failed", e)
+                sendEvent(ShowErrorMessage(MR.string.chat_error_open_draw_editor, e))
             }
         }
     }
@@ -538,8 +538,8 @@ internal class AttachmentHandler(
                     it.copy(fullScreenOverlay = overlay.copy(attachments = newAttachments))
                 }
             } catch (e: Exception) {
-                Logger.e("ApplyDrawResult failed", e)
-                sendEvent(ShowErrorMessage(MR.string.chat_error_apply_drawing, e.message ?: ""))
+                Logger.w("ApplyDrawResult failed", e)
+                sendEvent(ShowErrorMessage(MR.string.chat_error_apply_drawing, e))
             }
         }
     }
@@ -727,8 +727,8 @@ internal class AttachmentHandler(
                 Logger.w("No microphone", e)
                 failRecording(path, ShowErrorMessage(MR.string.chat_error_no_microphone))
             } catch (e: Exception) {
-                Logger.e("Failed to start recording", e)
-                failRecording(path, ShowErrorMessage(MR.string.chat_error_start_recording, e.toString()))
+                Logger.w("Failed to start recording", e)
+                failRecording(path, ShowErrorMessage(MR.string.chat_error_start_recording, e))
             }
         }
     }
@@ -791,8 +791,8 @@ internal class AttachmentHandler(
                     )
                 }
             } catch (e: Exception) {
-                Logger.e("Failed to send recording", e)
-                sendEvent(ShowErrorMessage(MR.string.chat_error_send_recording, e.message ?: ""))
+                Logger.w("Failed to send recording", e)
+                sendEvent(ShowErrorMessage(MR.string.chat_error_send_recording, e))
             }
             clearRecording(recordingData?.path)
         }

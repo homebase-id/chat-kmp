@@ -1,5 +1,10 @@
 package id.homebase.chat.selectmembers
 
+import co.touchlab.kermit.Logger
+import id.homebase.core.localization.TranslationUtil
+import id.homebase.core.util.failureText
+import id.homebase.resources.MR
+import id.homebase.resources.chat_error_refresh_contacts
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
@@ -87,7 +92,8 @@ class SelectMembersViewModel(
                 driveSyncManager.syncDrive(SystemDriveConstants.contactDrive.alias)
                 connectionService.refresh()
             } catch (e: Exception) {
-                sendEvent(SelectMembersUiEvent.ShowErrorMessage(e.message ?: "Refresh failed"))
+                Logger.w(throwable = e, tag = "SelectMembers") { "contacts refresh failed" }
+                sendEvent(SelectMembersUiEvent.ShowErrorMessage(TranslationUtil.getString(MR.string.chat_error_refresh_contacts, e.failureText())))
             } finally {
                 _uiState.update { it.copy(isRefreshing = false) }
             }

@@ -9,7 +9,6 @@ import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversati
 import id.homebase.core.session.IdentitySessionScope
 import id.homebase.core.ui.screens.feed.PostComposeShareFlowState
 import id.homebase.core.ui.screens.filesync.FilesyncShareFlowState
-import id.homebase.core.ui.screens.vault.VaultShareFileSaver
 import id.homebase.core.ui.screens.vault.VaultShareFlowState
 import id.homebase.api.file.JvmFileOperationsProvider
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
@@ -45,8 +44,8 @@ class ShareRouterTest {
         override fun navigateToWebDropCompose() {
             events.trySend(NotificationNavigationEvent.OpenWebDropCompose)
         }
-        override fun navigateToPostCompose() {
-            events.trySend(NotificationNavigationEvent.OpenPostCompose)
+        override fun navigateToPostCompose(overCurrent: Boolean) {
+            events.trySend(NotificationNavigationEvent.OpenPostCompose(overCurrent))
         }
         override fun navigateToFilesyncShare() {
             events.trySend(NotificationNavigationEvent.OpenFilesyncShare)
@@ -69,7 +68,7 @@ class ShareRouterTest {
     private val vaultFlow = VaultShareFlowState(processor)
     private val feedEnabled = MutableStateFlow(true)
     private val router = ShareRouter(navigator, processor, webDropFlow, filesyncFlow, vaultFlow, feedEnabled, session, CoroutineScope(Dispatchers.Unconfined))
-    private val vaultSaver = VaultShareFileSaver(processor, router, JvmFileOperationsProvider())
+    private val vaultSaver = InAppShare(processor, router, JvmFileOperationsProvider())
 
     @BeforeTest
     fun setUp() = storage.clearSharedContent()
@@ -346,7 +345,7 @@ class ShareRouterTest {
         assertEquals("holiday https://example.org", seeded?.text)
         assertEquals(1, seeded?.attachments?.size)
         assertNull(postDraft())
-        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+        assertEquals(NotificationNavigationEvent.OpenPostCompose(), next())
     }
 
     @Test
@@ -357,7 +356,7 @@ class ShareRouterTest {
         assertNull(nothingMore())
         session.open("frodo.dotyou.cloud")
 
-        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+        assertEquals(NotificationNavigationEvent.OpenPostCompose(), next())
         assertEquals("https://example.org", postDraft()?.text)
     }
 
@@ -370,7 +369,7 @@ class ShareRouterTest {
 
         session.open("frodo.dotyou.cloud")
 
-        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+        assertEquals(NotificationNavigationEvent.OpenPostCompose(), next())
         assertEquals("second", postDraft()?.text)
         assertNull(nothingMore())
     }
@@ -409,7 +408,7 @@ class ShareRouterTest {
         router.route(ShareDestination.Feed)
 
         assertEquals("https://example.org", postDraft()?.text)
-        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+        assertEquals(NotificationNavigationEvent.OpenPostCompose(), next())
     }
 
     @Test
@@ -422,7 +421,7 @@ class ShareRouterTest {
         router.route(ShareDestination.Feed)
 
         assertEquals("Example Domain\nhttps://example.org/", postDraft()?.text)
-        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+        assertEquals(NotificationNavigationEvent.OpenPostCompose(), next())
     }
 
     @Test
@@ -439,7 +438,7 @@ class ShareRouterTest {
         router.route(ShareDestination.Feed)
 
         assertEquals(3, postDraft()?.attachments?.size)
-        assertEquals(NotificationNavigationEvent.OpenPostCompose, next())
+        assertEquals(NotificationNavigationEvent.OpenPostCompose(), next())
     }
 
     @Test
@@ -555,5 +554,42 @@ class ShareRouterTest {
 
         assertNull(postDraft())
         assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
+    }
+
+    private fun stagedCard(destination: ShareDestination): SharedContentDescriptor {
+        val relative = "card1/frodo.dotyou.cloud-card.png"
+        File(processor.resolveFilePath(relative)).apply { parentFile.mkdirs() }.writeText("x")
+        return SharedContentDescriptor(
+            SharedContentType.IMAGE,
+            text = "https://frodo.dotyou.cloud/card",
+            fileNames = listOf(relative),
+            mimeTypes = listOf("image/png"),
+            destination = destination,
+        )
+    }
+
+    @Test
+    fun aShareStagedInTheAppOpensThePostComposerOverTheScreenItCameFromWithItsPictureAndText() = runBlocking<Unit> {
+        session.open("frodo.dotyou.cloud")
+
+        assertTrue(router.openStaged(stagedCard(ShareDestination.Feed)))
+
+        val seeded = postDraft()
+        assertEquals("https://frodo.dotyou.cloud/card", seeded?.text)
+        assertEquals(1, seeded?.attachments?.size)
+        assertEquals(NotificationNavigationEvent.OpenPostCompose(overCurrent = true), next())
+    }
+
+    @Test
+    fun aShareStagedInTheAppWhileFeedIsOffOpensNothingAndIsCleanedUp() = runBlocking<Unit> {
+        session.open("frodo.dotyou.cloud")
+        feedEnabled.value = false
+        val share = stagedCard(ShareDestination.Feed)
+
+        assertFalse(router.openStaged(share))
+
+        assertNull(postDraft())
+        assertFalse(File(processor.resolveFilePath(share.fileNames.single())).exists())
+        assertNull(nothingMore())
     }
 }

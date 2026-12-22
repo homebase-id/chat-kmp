@@ -1,6 +1,7 @@
 package id.homebase.chat.conversationlist
 
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.NetworkException
 import id.homebase.api.common.OdinId
 import id.homebase.api.file.SourceUnavailableException
 import id.homebase.api.image.SendQuality
@@ -11,11 +12,14 @@ import id.homebase.chat.moments.MomentShareOutcome
 import id.homebase.chat.moments.MomentSharePart
 import id.homebase.chat.services.MessageAppData
 import id.homebase.chat.widget.testPhoto
+import id.homebase.core.util.FailureReason
 import id.homebase.resources.MR
 import id.homebase.resources.chat_error_attachment_unavailable
 import id.homebase.resources.chat_error_moment_share
 import id.homebase.resources.chat_error_moment_share_partial
 import id.homebase.resources.chat_moment_already
+import id.homebase.resources.error_unreachable
+import kotlinx.io.IOException
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -127,7 +131,7 @@ class MomentSharePlaceholderTest {
         }
         assertFalse(state.value.showsPlaceholder())
         assertNull(state.value.uploadProgress[shareId])
-        assertEquals(ShowErrorMessage(MR.string.chat_error_moment_share, "The video couldn't be compressed"), outcome.event())
+        assertEquals(ShowErrorMessage(MR.string.chat_error_moment_share, reason = FailureReason.Quoted("The video couldn't be compressed")), outcome.event())
     }
 
     @Test
@@ -157,8 +161,8 @@ class MomentSharePlaceholderTest {
             MomentShareOutcome.Failed(SourceUnavailableException("/gone.jpg")).event(),
         )
         assertEquals(
-            ShowErrorMessage(MR.string.chat_error_moment_share_partial, "offline"),
-            MomentShareOutcome.Partial(MomentSharePart.Share, IllegalStateException("offline"), listOf(0), captionSent = true).event(),
+            ShowErrorMessage(MR.string.chat_error_moment_share_partial, reason = FailureReason.Known(MR.string.error_unreachable)),
+            MomentShareOutcome.Partial(MomentSharePart.Share, NetworkException(IOException("A TLS error caused the secure connection to fail")), listOf(0), captionSent = true).event(),
         )
         assertNull(MomentShareOutcome.Shared.event())
     }

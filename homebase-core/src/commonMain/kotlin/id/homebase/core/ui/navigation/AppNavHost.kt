@@ -1,5 +1,6 @@
 package id.homebase.core.ui.navigation
 
+import id.homebase.core.util.failureText
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.homebase.core.contacts.ProvidePeopleNames
 import id.homebase.core.ui.LocalScreenViewers
@@ -203,9 +204,11 @@ import id.homebase.core.ui.screens.notifications.NotificationSettingsScreen
 import id.homebase.core.haptics.HapticEvent
 import id.homebase.core.haptics.rememberHaptics
 import id.homebase.core.ui.screens.card.CardTapShareDriver
+import id.homebase.core.ui.screens.card.CardViewerScreen
 import id.homebase.core.ui.screens.card.ProfileCardEditorScreen
 import id.homebase.core.ui.screens.card.ProfileCardScreen
 import id.homebase.core.ui.screens.card.ProfileCardViewModel
+import id.homebase.core.ui.screens.card.SentCard
 import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.ui.screens.card.StartCardHostWhenSettled
 import id.homebase.core.ui.screens.profile.ProfileAvatarEditScreen
@@ -803,7 +806,7 @@ fun AppNavHost(
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             OutlivedSaves.outcomes.collect { outcome ->
                 if (outcome is PhotoGalleryEvent.SaveRefused) {
-                    uriHandler.offerRefused(outcome.refused) { e -> launch { snackbarHostState.showSaveFailed(e.message) } }
+                    uriHandler.offerRefused(outcome.refused) { e -> launch { snackbarHostState.showSaveFailed(e.failureText()) } }
                 } else {
                     snackbarHostState.showSaveOutcome(outcome)
                 }
@@ -908,8 +911,7 @@ fun AppNavHost(
 
                 is NotificationNavigationEvent.OpenPostCompose -> {
                     navController.awaitChatList()
-                    navController.openApp(Route.Feed)
-                    navController.navigate(Route.PostCompose(fromShare = true))
+                    navController.openComposer(Route.Feed, Route.PostCompose(fromShare = true), event.overCurrent)
                 }
 
                 is NotificationNavigationEvent.OpenFilesyncShare -> {
@@ -1147,7 +1149,21 @@ fun AppNavHost(
                         }
                     }
 
-                    SharedTransitionHost(navController, modifier = Modifier.weight(1f), gateOf = miniAppGateOf) {
+                    val ownOdinId = railOwner?.odinId?.domainName
+                    val openProfileCard: (String, String?) -> Unit = remember(navController, ownOdinId, profileCardEnabled) {
+                        { odinId, circleId ->
+                            // Your own card is read from your own drive, which the owner's card screen does; others see what their access allows.
+                            when {
+                                odinId != ownOdinId || !profileCardEnabled -> navController.navigate(Route.ProfileCardViewer(odinId))
+                                isDesktopOrWeb() -> {
+                                    SettingsPaneRequest.openProfileCard(SentCard(circleId))
+                                    navController.navigate(Route.Settings)
+                                }
+                                else -> navController.navigate(Route.ProfileCard(sentCard = true, sentCircleId = circleId))
+                            }
+                        }
+                    }
+                    SharedTransitionHost(navController, modifier = Modifier.weight(1f), gateOf = miniAppGateOf, openProfileCard = openProfileCard) {
                         NavHost(
                             navController = navController,
                             startDestination = Route.AppLoading,
@@ -1235,7 +1251,7 @@ fun AppNavHost(
                                 dialogWidth = PostComposeDialogWidth,
                                 paneContent = {
                                     if (isAuthenticated) {
-                                        PostComposeScreen(onClose = { navController.popBackStack() }, dialog = true)
+                                        PostComposeScreen(onClose = LocalPaneClose.current, dialog = true)
                                     }
                                 },
                                 enterTransition = { slideInVertically(initialOffsetY = { it }) },
@@ -1244,7 +1260,7 @@ fun AppNavHost(
                                 if (isAuthenticated) {
                                     PostComposeScreen(
                                         viewModel = koinViewModel(),
-                                        onClose = { navController.popBackStack() },
+                                        onClose = LocalPaneClose.current,
                                     )
                                 }
                             }
@@ -1329,7 +1345,7 @@ fun AppNavHost(
                                                 SettingsPaneRequest.openProfileCard()
                                                 navController.navigate(Route.Settings)
                                             } else {
-                                                navController.navigate(Route.ProfileCard)
+                                                navController.navigate(Route.ProfileCard())
                                             }
                                         }.takeIf { profileCardEnabled },
                                     )
@@ -1381,10 +1397,11 @@ fun AppNavHost(
 
                             paneDestination<Route.ContactBookDetail>(onDismiss = { navController.popBackStack() }) {
                                 if (isAuthenticated) {
+                                    val close = LocalPaneClose.current
                                     ContactDetailScreen(
                                         viewModel = koinViewModel(),
                                         connectRequestViewModel = koinViewModel(),
-                                        onBack = { navController.popBackStack() },
+                                        onBack = close,
                                         onDeleted = {
                                             // The deleted contact may have been the search's only
                                             // match — clear the query so the contact book shows the
@@ -1392,7 +1409,7 @@ fun AppNavHost(
                                             contactBookViewModel?.onAction(
                                                 ContactBookUiAction.SearchChanged("")
                                             )
-                                            navController.popBackStack()
+                                            close()
                                         },
                                         onOpenConversation = { conversationId ->
                                             navController.selectConversationOnChatList(conversationId)
@@ -1685,7 +1702,7 @@ fun AppNavHost(
                                 if (isAuthenticated) {
                                     CreateConversationGroupScreen(
                                         viewModel = koinViewModel(),
-                                        onNavigateBack = { navController.popBackStack() },
+                                        onNavigateBack = LocalPaneClose.current,
                                         onShowConversation = { conversationId ->
                                             navController.selectConversationOnChatList(
                                                 conversationId
@@ -1766,7 +1783,7 @@ fun AppNavHost(
                                 if (isAuthenticated) {
                                     ConversationSettingsScreen(
                                         viewModel = koinViewModel(),
-                                        onNavigateBack = { navController.popBackStack() },
+                                        onNavigateBack = LocalPaneClose.current,
                                         onSeeAllMedia = { conversationId ->
                                             navController.navigate(Route.ConversationMedia(conversationId))
                                         },
@@ -1805,7 +1822,7 @@ fun AppNavHost(
                                 if (isAuthenticated) {
                                     GroupSettingsScreen(
                                         viewModel = koinViewModel(),
-                                        onNavigateBack = { navController.popBackStack() },
+                                        onNavigateBack = LocalPaneClose.current,
                                         onShowContactInfo = {
                                             // 1:1 contact info is the full contact-detail screen
                                             // (keyed by the contact uniqueId = md5(odinId)).
@@ -1861,7 +1878,7 @@ fun AppNavHost(
                                 paneContent = {
                                     if (isAuthenticated) {
                                         SettingsPaneHost(
-                                            onDismiss = { navController.popBackStack() },
+                                            onDismiss = LocalPaneClose.current,
                                             actions = SettingsPaneActions(
                                                 appsPageLinks = appsPageLinks,
                                                 onNavigateToCropper = { requestId, square ->
@@ -1896,7 +1913,7 @@ fun AppNavHost(
                                     SettingsScreen(
                                         viewModel = koinViewModel(),
                                         actions = SettingsActions(
-                                            onBack = { navController.popBackStack() },
+                                            onBack = LocalPaneClose.current,
                                             onApps = {
                                                 navController.navigate(Route.AppsSettings)
                                             },
@@ -1928,7 +1945,7 @@ fun AppNavHost(
                                                 navController.navigate(Route.ProfileAvatarEdit)
                                             },
                                             onProfileCard = {
-                                                navController.navigate(Route.ProfileCard)
+                                                navController.navigate(Route.ProfileCard())
                                             }.takeIf { profileCardEnabled },
                                         ),
                                     )
@@ -1944,6 +1961,17 @@ fun AppNavHost(
                                         onBack = { navController.popBackStack() },
                                         onEdit = { navController.navigate(Route.ProfileCardEditor()) },
                                         onChangeDesign = { navController.navigate(Route.ProfileCardEditor(design = true)) },
+                                        sentCard = entry.toRoute<Route.ProfileCard>().let { r -> SentCard(r.sentCircleId).takeIf { r.sentCard } },
+                                    )
+                                }
+                            }
+
+                            composable<Route.ProfileCardViewer> { entry ->
+                                if (isAuthenticated) {
+                                    val route = entry.toRoute<Route.ProfileCardViewer>()
+                                    CardViewerScreen(
+                                        viewModel = koinViewModel { parametersOf(route.odinId) },
+                                        onBack = { navController.popBackStack() },
                                     )
                                 }
                             }

@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.link.LinkPreview
 import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.common.OdinId
 import id.homebase.core.contacts.ContactService
@@ -17,6 +18,7 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.video.VideoThumbnailService
 import id.homebase.core.ui.navigation.Route
 import id.homebase.chat.conversationlist.AttachmentPendingFile
+import id.homebase.chat.widget.ComposerLinkPreview
 import id.homebase.chat.conversationlist.revokePlayableUrl
 import id.homebase.chat.conversationlist.toPlayableUrl
 import id.homebase.core.feed.services.EmbeddedPost
@@ -74,6 +76,9 @@ class PostComposeViewModel(
 
     val caption = TextFieldState()
 
+    // Here, not remembered: a link the user removed must stay removed when the screen moves between pane and dialog.
+    val linkPreview = ComposerLinkPreview()
+
     init {
         if (route.fromShare) identitySession.getOrNull<PostComposeShareFlowState>()?.consume()?.let { shared ->
             share = shared.share
@@ -128,6 +133,8 @@ class PostComposeViewModel(
         }
     }
 
+    fun setLinkPreview(preview: LinkPreview?) = _uiState.update { it.copy(linkPreview = preview) }
+
     fun removeAttachment(attachmentId: Uuid) = _uiState.update { state ->
         state.copy(attachments = state.attachments.filterNot { it.attachmentId == attachmentId })
     }
@@ -155,6 +162,7 @@ class PostComposeViewModel(
                     attachments = state.attachments.map { it.toAttachmentInput(fileOperationsProvider) },
                     acl = postAcl(PostAudience.Public),
                     embeddedPost = embeddedPost,
+                    linkPreview = state.linkPreview,
                 )
                 releaseShare()
                 _events.tryEmit(PostComposeEvent.Dismiss)

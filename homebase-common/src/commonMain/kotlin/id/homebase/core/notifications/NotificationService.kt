@@ -889,8 +889,8 @@ class NotificationService(
         emitNavigationEvent(NotificationNavigationEvent.OpenWebDropCompose)
     }
 
-    override fun navigateToPostCompose() {
-        emitNavigationEvent(NotificationNavigationEvent.OpenPostCompose)
+    override fun navigateToPostCompose(overCurrent: Boolean) {
+        emitNavigationEvent(NotificationNavigationEvent.OpenPostCompose(overCurrent))
     }
 
     override fun navigateToFilesyncShare() {

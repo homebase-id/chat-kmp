@@ -13,7 +13,10 @@ import id.homebase.core.ui.screens.filesync.FilesyncCrumb
 import id.homebase.core.ui.screens.filesync.FilesyncError
 import id.homebase.core.ui.screens.filesync.FilesyncNode
 import id.homebase.core.ui.screens.filesync.FilesyncRepository
+import id.homebase.core.ui.screens.filesync.FilesyncStatus
 import id.homebase.core.ui.screens.filesync.FilesyncUploadQueue
+import id.homebase.core.ui.screens.filesync.QUERY_HOLD_BACK
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -58,6 +61,14 @@ class DefaultOpenedFileGateway(
     override suspend fun listFolders(parent: Uuid): List<FilesyncNode> {
         val listed = repository.listFolder(parent)
         return listed.nodes.values.filter { it.takesMoves(listed.handles[it.nodeId]?.writable == true) }
+    }
+
+    override suspend fun liveFolders(ids: List<Uuid>): Map<Uuid, FilesyncNode> {
+        suspend fun find(of: List<Uuid>) = repository.findNodes(of, FilesyncStatus.Live).nodes.filterValues { it.isFolder }
+        val found = find(ids)
+        val missing = ids.filter { it !in found }
+        // Queries leave out what changed in their last second, so a missing folder is asked for once more past it.
+        return if (missing.isEmpty()) found else found + run { delay(QUERY_HOLD_BACK); find(missing) }
     }
 
     override suspend fun enqueue(folderId: Uuid, path: String): Boolean = queue.add(folderId, listOf(platformFileFromPath(path))).await() > 0

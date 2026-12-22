@@ -1,5 +1,6 @@
 package id.homebase.feed.share
 
+import id.homebase.core.util.failureText
 import id.homebase.core.settings.sendQuality
 import id.homebase.core.settings.SendQualityApp
 import android.content.Intent
@@ -580,11 +581,11 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Logger.e(tag = "ShareReceiver") { "Failed to hand off share to $destination: ${e.message}" }
+                Logger.w(throwable = e, tag = "ShareReceiver") { "hand off share failed destination=$destination" }
                 isSending = false
                 Toast.makeText(
                     this@ShareReceiverActivity,
-                    getString(R.string.share_send_failed, e.message ?: ""),
+                    getString(R.string.share_send_failed, e.failureText()),
                     Toast.LENGTH_LONG,
                 ).show()
                 finish()
@@ -622,11 +623,11 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                 startActivity(openConversationIntent(conversationIds.first()))
                 finish()
             } catch (e: Exception) {
-                Logger.e(tag = "ShareReceiver") { "Failed to hand off text share: ${e.message}" }
+                Logger.w(throwable = e, tag = "ShareReceiver") { "hand off text share failed conversations=$targets" }
                 isSending = false
                 Toast.makeText(
                     this@ShareReceiverActivity,
-                    getString(R.string.share_send_failed, e.message ?: ""),
+                    getString(R.string.share_send_failed, e.failureText()),
                     Toast.LENGTH_LONG,
                 ).show()
             }
@@ -660,12 +661,12 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                 Toast.makeText(this@ShareReceiverActivity, getString(R.string.share_sent), Toast.LENGTH_SHORT).show()
                 isProcessing = false
             } catch (e: Exception) {
-                Logger.e(tag = "ShareReceiver") { "Failed to send contact card: ${e.message}" }
+                Logger.w(throwable = e, tag = "ShareReceiver") { "send contact card failed conversations=$conversationIds" }
                 isSending = false
                 isProcessing = false
                 Toast.makeText(
                     this@ShareReceiverActivity,
-                    getString(R.string.share_send_failed, e.message ?: ""),
+                    getString(R.string.share_send_failed, e.failureText()),
                     Toast.LENGTH_LONG,
                 ).show()
                 finish()

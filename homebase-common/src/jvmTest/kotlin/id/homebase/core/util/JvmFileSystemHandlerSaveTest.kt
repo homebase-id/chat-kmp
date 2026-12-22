@@ -31,7 +31,7 @@ class JvmFileSystemHandlerSaveTest {
     fun aSavedFileIsCopiedThenDeleted() {
         val key = File(dir, "key.txt").apply { writeText("secret") }
         val target = File(dir, "out.txt")
-        handler { target }.saveFile(Path(key.path), "key.txt", deleteAfter = true)
+        handler { target }.saveFile(Path(key.path), "key.txt", deleteAfter = true, onSuccess = {}, onError = {})
         awaitGone(key)
         assertEquals("secret", target.readText())
     }
@@ -39,7 +39,7 @@ class JvmFileSystemHandlerSaveTest {
     @Test
     fun aCancelledSaveDialogStillDeletes() {
         val key = File(dir, "key.txt").apply { writeText("secret") }
-        handler { null }.saveFile(Path(key.path), "key.txt", deleteAfter = true)
+        handler { null }.saveFile(Path(key.path), "key.txt", deleteAfter = true, onSuccess = {}, onError = {})
         awaitGone(key)
     }
 }

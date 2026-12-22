@@ -32,6 +32,8 @@ class TabNavigationTest {
                 composable<Route.ContactBook> { Text("contacts") }
                 composable<Route.Home> { Text("home") }
                 composable<Route.WebDrop> { Text("webdrop") }
+                composable<Route.ProfileCard> { Text("card") }
+                composable<Route.PostCompose> { Text("post composer") }
                 if (settingsAsDialog) {
                     dialog<Route.Settings> { Text("settings") }
                 } else {
@@ -140,5 +142,16 @@ class TabNavigationTest {
 
         act { nav.openApp(Route.Vault) }
         assertEquals(listOf("conversation", "vault"), nav.stack())
+    }
+
+    // A share started on the card opens its composer over the card: Back returns to it.
+    @Test
+    fun an_in_app_share_opens_its_composer_over_the_screen_it_came_from() = runComposeUiTest {
+        val nav = host()
+        act { nav.navigate(Route.ProfileCard()) }
+        act { nav.openComposer(Route.Feed, Route.PostCompose(fromShare = true), overCurrent = true) }
+        assertEquals(listOf("conversation", "profile-card", "post_compose"), nav.stack())
+        act { nav.popBackStack() }
+        assertEquals(listOf("conversation", "profile-card"), nav.stack())
     }
 }

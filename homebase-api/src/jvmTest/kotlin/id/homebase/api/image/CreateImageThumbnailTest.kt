@@ -7,7 +7,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
-// Sizes and limits for exercising createImageThumbnail, the path profile avatars take.
+private suspend fun createImageThumbnail(bytes: ByteArray, key: String, instruction: ThumbnailInstruction, isTinyThumb: Boolean = false) =
+    renderImages(bytes) { listOf(instruction.toOutput(it, isTinyThumb)) }.images.single().toThumbnailFile(key)
+
+// Sizes and limits for exercising ThumbnailInstruction.toOutput, the path profile avatars take.
 private val baseThumbSizes = listOf(
     ThumbnailInstruction(quality = 84, maxPixelDimension = 320, maxBytes = 26 * 1024),
     ThumbnailInstruction(quality = 84, maxPixelDimension = 640, maxBytes = 102 * 1024),

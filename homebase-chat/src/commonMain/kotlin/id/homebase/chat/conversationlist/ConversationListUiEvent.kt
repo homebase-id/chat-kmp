@@ -1,6 +1,8 @@
 package id.homebase.chat.conversationlist
 
 import id.homebase.core.util.AlbumSaveResult
+import id.homebase.core.util.FailureReason
+import id.homebase.core.util.failureReason
 import kotlin.uuid.Uuid
 import id.homebase.api.common.OdinId
 import id.homebase.chat.contactcard.ContactCardDescriptor
@@ -14,7 +16,9 @@ sealed interface ConversationListUiEvent {
     data class NavigateToGroupSettings(val conversationId: String) : ConversationListUiEvent
     data class NavigateToConversationSettings(val conversationId: String) : ConversationListUiEvent
     data class NavigateToMessageInfo(val message: MessageUiModel) : ConversationListUiEvent
-    data class ShowErrorMessage(val res: StringResource, val detail: String? = null) : ConversationListUiEvent
+    data class ShowErrorMessage(val res: StringResource, val detail: String? = null, val reason: FailureReason? = null) : ConversationListUiEvent {
+        constructor(res: StringResource, e: Throwable) : this(res, reason = e.failureReason())
+    }
     /**
      * Snackbar. [action] is dispatched back through `onAction` when the user taps
      * [actionLabel] — a plain value rather than a lambda so the event stays

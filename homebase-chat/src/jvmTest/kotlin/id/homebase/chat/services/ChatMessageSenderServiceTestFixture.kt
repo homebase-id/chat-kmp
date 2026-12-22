@@ -254,6 +254,8 @@ class SeedableConversationLookup(private val testDomain: String) : ConversationP
         conversations[conversationId] = convo.advancedLastRead(candidate)
     }
 
+    override suspend fun refreshUnreadCount(conversationId: Uuid) {}
+
     override fun getDirtyConversationIds(): List<Uuid> =
         conversations.values.filter { it.dirty }.map { it.id }
 

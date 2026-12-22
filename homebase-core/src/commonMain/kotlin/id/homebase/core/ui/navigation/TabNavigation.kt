@@ -24,3 +24,9 @@ internal fun NavController.openApp(app: Route) {
         restoreState = true
     }
 }
+
+// A share from another app opens its composer over [app]; one started in the app, over the screen it came from.
+internal fun NavController.openComposer(app: Route, composer: Route, overCurrent: Boolean) {
+    if (!overCurrent) openApp(app)
+    navigate(composer)
+}

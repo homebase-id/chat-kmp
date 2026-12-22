@@ -23,14 +23,14 @@ androidx-testCore = "1.7.0"
 composeMultiplatform = "1.13.0-beta01"
 composeHotReload = "1.3.0-beta02"
 composenativetray = "2.1.7"
-nucleusTrayRuntime = "2.5.5"
 composenativewebview = "1.0.0-beta-02"
 konsist = "0.18.1"
-nucleus = "1.15.7"
+nucleus = "3.0.9"
 conveyor = "2.0"
 conveyorControl = "1.1"
 androidx-pdf-viewer = "1.0.0-alpha18"
 pdfbox = "3.0.8"
+qrose = "1.3.1"
 vlcj = "4.8.2"
 composemediaplayer = "0.11.4"
 jna = "5.19.1"
@@ -101,6 +101,7 @@ metadataExtractor = "2.22.0"
 [libraries]
 androidx-pdf-viewer = { module = "androidx.pdf:pdf-viewer-fragment", version.ref = "androidx-pdf-viewer" }
 pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }
+qrose = { module = "io.github.alexzhirkevich:qrose", version.ref = "qrose" }
 konsist = { module = "com.lemonappdev:konsist", version.ref = "konsist" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 kotlin-testJunit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
@@ -244,7 +245,7 @@ firebase-messaging = { module = "com.google.firebase:firebase-messaging", versio
 firebase-crashlytics = { module = "com.google.firebase:firebase-crashlytics", version.ref = "firebase-crashlytics" }
 firebase-crashlytics-ndk = { module = "com.google.firebase:firebase-crashlytics-ndk", version.ref = "firebase-crashlytics" }
 composenativetray = { module = "dev.nucleusframework:composenativetray", version.ref = "composenativetray" }
-nucleus-core-runtime = { module = "dev.nucleusframework:nucleus.core-runtime", version.ref = "nucleusTrayRuntime" }
+nucleus-core-runtime = { module = "dev.nucleusframework:nucleus.core-runtime", version.ref = "nucleus" }
 composenativewebview = { module = "io.github.kdroidfilter:composewebview", version.ref = "composenativewebview" }
 conveyor-control = { module = "dev.hydraulic.conveyor:conveyor-control", version.ref = "conveyorControl" }
 play-app-update = { module = "com.google.android.play:app-update-ktx", version.ref = "play-app-update" }
@@ -253,10 +254,10 @@ mlkit-subject-segmentation = { module = "com.google.android.gms:play-services-ml
 mlkit-document-scanner = { module = "com.google.android.gms:play-services-mlkit-document-scanner", version.ref = "mlkit-document-scanner" }
 mlkit-text-recognition = { module = "com.google.android.gms:play-services-mlkit-text-recognition", version.ref = "mlkit-text-recognition" }
 metadata-extractor = { module = "com.drewnoakes:metadata-extractor", version.ref = "metadataExtractor" }
-nucleus-notification-common = { module = "io.github.kdroidfilter:nucleus.notification-common", version.ref = "nucleus" }
-nucleus-notification-windows = { module = "io.github.kdroidfilter:nucleus.notification-windows", version.ref = "nucleus" }
-nucleus-notification-macos = { module = "io.github.kdroidfilter:nucleus.notification-macos", version.ref = "nucleus" }
-nucleus-notification-linux = { module = "io.github.kdroidfilter:nucleus.notification-linux", version.ref = "nucleus" }
+nucleus-notification-common = { module = "dev.nucleusframework:nucleus.notification-common", version.ref = "nucleus" }
+nucleus-notification-windows = { module = "dev.nucleusframework:nucleus.notification-windows", version.ref = "nucleus" }
+nucleus-notification-macos = { module = "dev.nucleusframework:nucleus.notification-macos", version.ref = "nucleus" }
+nucleus-notification-linux = { module = "dev.nucleusframework:nucleus.notification-linux", version.ref = "nucleus" }
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }

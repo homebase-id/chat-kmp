@@ -301,6 +301,7 @@ private fun ProfileCardEditor(
     DisposableEffect(viewModel) {
         onDispose {
             viewModel.onEditorClosed()
+            viewModel.onEditorLeft()
             viewModel.onPreviewDiscarded()
         }
     }
@@ -381,7 +382,7 @@ private fun ProfileCardEditor(
                 ProfileCardEvent.LinkPageImageMissing -> launch {
                     snackbarHostState.showSnackbar(TranslationUtil.getString(MR.string.profile_card_link_page_image_missing))
                 }
-                is ProfileCardEvent.ShareImage, ProfileCardEvent.ShareFailed, ProfileCardEvent.CircleDeleteFailed -> Unit
+                is ProfileCardEvent.ShareImage, ProfileCardEvent.ShareFailed, ProfileCardEvent.CircleDeleteFailed, is ProfileCardEvent.CardSent, ProfileCardEvent.CardSendFailed -> Unit
             }
         }
     }

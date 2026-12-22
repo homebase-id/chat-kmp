@@ -98,7 +98,10 @@ import id.homebase.core.util.formatMediumDate
 import id.homebase.core.util.formatMediumDateNoYear
 import id.homebase.core.util.formatTime
 import id.homebase.core.util.formatTimestamp
+import id.homebase.core.util.FileSystemHandler
 import id.homebase.core.util.getUriHandler
+import id.homebase.core.util.showSaveFailed
+import id.homebase.core.util.showSavedTo
 import id.homebase.resources.MR
 import id.homebase.resources.filesync_desktops_description
 import id.homebase.resources.filesync_root
@@ -164,7 +167,6 @@ import id.homebase.resources.filesync_restored_into_recovered
 import id.homebase.resources.filesync_restored_to_recovered
 import id.homebase.resources.filesync_retry
 import id.homebase.resources.filesync_role_folder_returns
-import id.homebase.resources.filesync_save_failed
 import id.homebase.resources.filesync_share_failed
 import id.homebase.resources.filesync_shared
 import id.homebase.resources.filesync_shared_badge
@@ -193,6 +195,7 @@ import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.material.icons.outlined.MoveToInbox
 import id.homebase.resources.filesync_added_by
+import id.homebase.resources.filesync_upload_folder_deleted
 
 // M3's disabled emphasis: a deleted item is shown but is no longer part of the folder.
 private const val DELETED_ALPHA = 0.38f
@@ -222,6 +225,7 @@ internal fun FilesyncError.message(): StringResource = when (this) {
     FilesyncError.ExpiryFailed -> MR.string.filesync_expiry_failed
     FilesyncError.GroupFailed -> MR.string.filesync_group_failed
     FilesyncError.PermissionStillMissing -> MR.string.filesync_permission_still_missing
+    FilesyncError.FolderDeleted -> MR.string.filesync_upload_folder_deleted
 }
 
 internal val FilesyncRowInset = 8.dp
@@ -256,9 +260,9 @@ internal fun FilesyncEventsEffect(
     onSendToChat: (path: String, name: String) -> Unit = { _, _ -> },
     onUndoRemove: (Set<Uuid>) -> Unit = {},
     onOpenSharingPage: (FilesyncSharingPage) -> Unit = {},
+    fileSystemHandler: FileSystemHandler = getUriHandler(),
     onPreviewGone: (String) -> Unit,
 ) {
-    val fileSystemHandler = getUriHandler()
     val scope = rememberCoroutineScope()
     // The event collector below outlives a composition; it reads the names current when an event lands.
     val names by rememberUpdatedState(LocalPeopleNames.current)
@@ -303,7 +307,8 @@ internal fun FilesyncEventsEffect(
                     Path(event.path),
                     event.name,
                     deleteAfter = true,
-                    onError = { show(MR.string.filesync_save_failed) },
+                    onSuccess = { location -> scope.launch { snackbarHostState.showSavedTo(location) } },
+                    onError = { error -> scope.launch { snackbarHostState.showSaveFailed(error.message) } },
                 )
                 is FilesyncUiEvent.ShareFile -> fileSystemHandler.shareFile(
                     Path(event.path),

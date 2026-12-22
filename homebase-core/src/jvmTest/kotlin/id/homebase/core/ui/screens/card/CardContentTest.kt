@@ -164,6 +164,19 @@ class CardContentTest {
     }
 
     @Test
+    fun aContentEditSavedInAnEditorOpenedFromTheCardOpensTheShareSheetOnTheReturn() = runTest(dispatcher) {
+        val rig = rig(CardWireHarness())
+        rig.open(work)
+        rig.vm.onLeftForEditor()
+        rig.vm.onContentEditorShown()
+
+        rig.write { rig.vm.onContentAdded(ProfileAttributeTypes.EMAIL, mapOf(ProfileAttributeTypes.KEY_EMAIL to "frodo@shire.me")) }
+
+        assertTrue(rig.vm.takeSheetOpenOnReturn())
+        assertTrue(rig.vm.uiState.value.isSharePanelOpen)
+    }
+
+    @Test
     fun emailAddedFromTheWorkCardIsOneAttributeVisibleToWorkOnly() = runTest(dispatcher) {
         val wire = CardWireHarness()
         val rig = rig(wire)

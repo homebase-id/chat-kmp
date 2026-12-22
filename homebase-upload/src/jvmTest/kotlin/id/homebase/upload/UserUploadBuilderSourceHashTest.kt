@@ -32,7 +32,7 @@ class UserUploadBuilderSourceHashTest {
                 assertEquals(mapOf("chat_web0" to photosId(photo)), bundle.sourceHashes, "$quality $metadata")
             }
         }
-        val standard = build(listOf(UploadSource(path, "image/jpeg")), UploadOptions(MediaQuality.STANDARD, sourceHashes = true))
+        val standard = build(listOf(UploadSource(path, "image/jpeg")), UploadOptions(MediaQuality.STANDARD, MetadataPolicy.STRIP, sourceHashes = true))
         assertNotEquals(path, standard.payloads.single().filePath, "the hash isn't of the re-encode sent")
     }
 
@@ -46,7 +46,7 @@ class UserUploadBuilderSourceHashTest {
                 UploadSource(temp(ByteArray(64) { 1 }, ".m4a"), "audio/mp4"),
                 UploadSource(temp(ByteArray(64) { 2 }, ".zip"), "application/zip"),
             ),
-            UploadOptions(sourceHashes = true),
+            UploadOptions(metadata = MetadataPolicy.STRIP, sourceHashes = true),
         )
         assertEquals(mapOf("chat_web0" to photosId(video)), bundle.sourceHashes)
     }
@@ -60,7 +60,7 @@ class UserUploadBuilderSourceHashTest {
         }
         val bundle = UserUploadBuilder.build(
             listOf(UploadSource(video, "video/quicktime", libraryKind = LibraryKind.VIDEO), UploadSource(image, "image/jpeg")),
-            UploadOptions(sourceHashes = true),
+            UploadOptions(metadata = MetadataPolicy.STRIP, sourceHashes = true),
             library,
             canReadVideo = { true },
         ) { "chat_web$it" }
@@ -77,7 +77,7 @@ class UserUploadBuilderSourceHashTest {
         }
         val bundle = UserUploadBuilder.build(
             listOf(UploadSource(video, "video/quicktime", libraryKind = LibraryKind.VIDEO)),
-            UploadOptions(),
+            UploadOptions(metadata = MetadataPolicy.STRIP),
             library,
             canReadVideo = { true },
         ) { "chat_web$it" }
@@ -92,15 +92,15 @@ class UserUploadBuilderSourceHashTest {
             UploadSource(temp(ByteArray(64) { 2 }, ".zip"), "application/zip"),
             UploadSource(temp(video, ".mp4"), "video/mp4"),
         )
-        val ahead = UserUploadBuilder.sourceHashes(sources, UploadOptions(), fileOps, canReadVideo = { it.startsWith("video/") })
+        val ahead = UserUploadBuilder.sourceHashes(sources, UploadOptions(metadata = MetadataPolicy.STRIP), fileOps, canReadVideo = { it.startsWith("video/") })
         assertEquals(listOf(photosId(photo), null, photosId(video)), ahead)
-        assertEquals(mapOf("chat_web0" to ahead[0], "chat_web2" to ahead[2]), build(sources, UploadOptions(sourceHashes = true)).sourceHashes)
+        assertEquals(mapOf("chat_web0" to ahead[0], "chat_web2" to ahead[2]), build(sources, UploadOptions(metadata = MetadataPolicy.STRIP, sourceHashes = true)).sourceHashes)
     }
 
     @Test
     fun aHashReadAheadIsUsedAsGiven() = runTest {
         val given = PhotoUniqueId.fromContentDigests(listOf(ByteArray(32) { 7 }))
-        val bundle = build(listOf(UploadSource(temp(photo, ".jpg"), "image/jpeg", sourceHash = given)), UploadOptions(sourceHashes = true))
+        val bundle = build(listOf(UploadSource(temp(photo, ".jpg"), "image/jpeg", sourceHash = given)), UploadOptions(metadata = MetadataPolicy.STRIP, sourceHashes = true))
         assertEquals(mapOf("chat_web0" to given), bundle.sourceHashes)
     }
 
@@ -113,14 +113,14 @@ class UserUploadBuilderSourceHashTest {
                 UploadSource(temp(ByteArray(200_000) { (it % 247).toByte() }, ".mp4"), "video/mp4", sourceHash = videoId),
                 UploadSource(temp(photo, ".jpg"), "image/jpeg", sticker = true, sourceHash = stickerId),
             ),
-            UploadOptions(MediaQuality.HD, sourceHashes = true),
+            UploadOptions(MediaQuality.HD, MetadataPolicy.STRIP, sourceHashes = true),
         )
         assertEquals(mapOf("chat_web0" to photoId, "chat_web1" to videoId), bundle.sourceHashes)
     }
 
     @Test
     fun anAppThatDoesntAskGetsNone() = runTest {
-        val bundle = build(listOf(UploadSource(temp(photo, ".jpg"), "image/jpeg")), UploadOptions())
+        val bundle = build(listOf(UploadSource(temp(photo, ".jpg"), "image/jpeg")), UploadOptions(metadata = MetadataPolicy.STRIP))
         assertTrue(bundle.sourceHashes.isEmpty())
     }
 }

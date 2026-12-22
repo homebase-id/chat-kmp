@@ -51,6 +51,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlin.concurrent.Volatile
 import kotlin.uuid.Uuid
+import org.koin.core.qualifier.named
+
+/** Koin name of [AuthConnectionCoordinator.isOnline] on its own, so a view can watch it without the coordinator. */
+val ServerOnlineQualifier = named("serverOnline")
 
 class AuthConnectionCoordinator(
     private val credentialsManager: CredentialsManager,

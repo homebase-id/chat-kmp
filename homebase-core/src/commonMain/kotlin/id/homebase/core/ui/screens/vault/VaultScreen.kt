@@ -57,6 +57,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -77,7 +78,10 @@ import id.homebase.core.ui.screens.vault.components.VaultNewSectionSheet
 import id.homebase.core.ui.screens.vault.gallery.VaultGalleryScreen
 import id.homebase.core.ui.screens.vault.model.VaultEntry
 import id.homebase.core.ui.screens.vault.model.VaultSection
+import id.homebase.core.util.FileSystemHandler
 import id.homebase.core.util.getUriHandler
+import id.homebase.core.util.showSaveFailed
+import id.homebase.core.util.showSavedTo
 import id.homebase.core.util.rememberCameraManager
 import id.homebase.core.vault.VaultPreferences
 import id.homebase.resources.MR
@@ -114,6 +118,8 @@ import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import kotlinx.io.files.Path
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -131,7 +137,6 @@ fun VaultScreen(
 ) {
     val vaultPreferences = koinInject<VaultPreferences>()
     val localAttachmentStore = koinInject<LocalAttachmentContextStore>()
-    val fileSystemHandler = getUriHandler()
     val snackbarHostState = remember { SnackbarHostState() }
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -159,36 +164,15 @@ fun VaultScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
-        viewModel.events.collect { event ->
-            when (event) {
-                is VaultUiEvent.ShareFileReady -> {
-                    fileSystemHandler.shareFile(Path(event.filePath))
-                }
-                is VaultUiEvent.SaveFileReady -> {
-                    fileSystemHandler.saveFile(
-                        file = Path(event.filePath),
-                        suggestedName = event.fileName,
-                        deleteAfter = true,
-                    )
-                }
-                is VaultUiEvent.Error -> {
-                    pendingError = event.error
-                }
-                is VaultUiEvent.OpenWebDrop -> onNavigateToWebDrop()
-                is VaultUiEvent.OpenNoteEditor -> {
-                    onNavigateToNoteEditor(
-                        event.sectionId?.toString(),
-                        event.entryId?.toString(),
-                    )
-                }
-                is VaultUiEvent.NavigateToCropper -> onNavigateToCropper(event.requestId)
-                is VaultUiEvent.NavigateToDrawer -> onNavigateToDrawer(event.requestId)
-                is VaultUiEvent.OpenOwnerConsole -> fileSystemHandler.openUrl(event.url)
-                is VaultUiEvent.CloseOnboarding -> { /* handled elsewhere */ }
-            }
-        }
-    }
+    VaultEventsEffect(
+        events = viewModel.events,
+        snackbarHostState = snackbarHostState,
+        onError = { pendingError = it },
+        onNavigateToWebDrop = onNavigateToWebDrop,
+        onNavigateToNoteEditor = onNavigateToNoteEditor,
+        onNavigateToCropper = onNavigateToCropper,
+        onNavigateToDrawer = onNavigateToDrawer,
+    )
 
     DisposableEffect(Unit) {
         onDispose { viewModel.onAction(VaultUiAction.CloseOverlay) }
@@ -717,4 +701,48 @@ private fun resolveVaultError(error: VaultError): String = when (error) {
     VaultError.WebDropPrepareFailed -> stringResource(MR.string.vault_error_webdrop_prepare)
     is VaultError.WebDropTooManyFiles ->
         stringResource(MR.string.vault_error_webdrop_too_many_files, error.max)
+}
+
+@Composable
+internal fun VaultEventsEffect(
+    events: Flow<VaultUiEvent>,
+    snackbarHostState: SnackbarHostState,
+    onError: (VaultError) -> Unit,
+    onNavigateToWebDrop: () -> Unit,
+    onNavigateToNoteEditor: (sectionId: String?, entryId: String?) -> Unit,
+    onNavigateToCropper: (Uuid) -> Unit,
+    onNavigateToDrawer: (Uuid) -> Unit,
+    fileSystemHandler: FileSystemHandler = getUriHandler(),
+) {
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        events.collect { event ->
+            when (event) {
+                is VaultUiEvent.ShareFileReady -> {
+                    fileSystemHandler.shareFile(Path(event.filePath))
+                }
+                is VaultUiEvent.SaveFileReady -> {
+                    fileSystemHandler.saveFile(
+                        file = Path(event.filePath),
+                        suggestedName = event.fileName,
+                        deleteAfter = true,
+                        onSuccess = { location -> scope.launch { snackbarHostState.showSavedTo(location) } },
+                        onError = { error -> scope.launch { snackbarHostState.showSaveFailed(error.message) } },
+                    )
+                }
+                is VaultUiEvent.Error -> onError(event.error)
+                is VaultUiEvent.OpenWebDrop -> onNavigateToWebDrop()
+                is VaultUiEvent.OpenNoteEditor -> {
+                    onNavigateToNoteEditor(
+                        event.sectionId?.toString(),
+                        event.entryId?.toString(),
+                    )
+                }
+                is VaultUiEvent.NavigateToCropper -> onNavigateToCropper(event.requestId)
+                is VaultUiEvent.NavigateToDrawer -> onNavigateToDrawer(event.requestId)
+                is VaultUiEvent.OpenOwnerConsole -> fileSystemHandler.openUrl(event.url)
+                is VaultUiEvent.CloseOnboarding -> { /* handled elsewhere */ }
+            }
+        }
+    }
 }

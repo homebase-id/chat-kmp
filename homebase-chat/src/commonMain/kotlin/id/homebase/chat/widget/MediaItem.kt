@@ -177,6 +177,7 @@ fun MediaItem(
                     isUploading = isUploading,
                     localImagePath = (localContext as? LocalAttachmentContext.Image)?.localFilePath,
                     modifier = baseModifier,
+                    payloadContentType = payload.contentType,
                 )
             } else {
                 MediaPlaceholder(

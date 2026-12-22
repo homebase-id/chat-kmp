@@ -1,5 +1,6 @@
 package id.homebase.chat.conversationlist
 
+import id.homebase.core.util.failureText
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SharedTransitionLayout
@@ -92,6 +93,7 @@ import id.homebase.core.util.OpenUrlFailures
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.horizontalResizeCursor
 import id.homebase.core.util.showSaveFailed
+import id.homebase.core.util.text
 import id.homebase.core.util.showSavedTo
 import id.homebase.core.util.usesPointerUx
 import id.homebase.core.util.isExpandedLayout
@@ -249,13 +251,13 @@ fun ConversationListScreen(
     }
 
     LaunchedEffect(Unit) {
-        val saveFailed: (Throwable) -> Unit = { error -> scope.launch { snackbarHostState.showSaveFailed(error.message) } }
+        val saveFailed: (Throwable) -> Unit = { error -> scope.launch { snackbarHostState.showSaveFailed(error.failureText()) } }
         viewModel.uiEvents.collect { event ->
             when (event) {
                 is ConversationListUiEvent.NavigateBack -> onNavigateBack()
 
                 is ConversationListUiEvent.ShowErrorMessage -> {
-                    val text = event.detail?.let { detail ->
+                    val text = (event.reason?.text() ?: event.detail)?.let { detail ->
                         TranslationUtil.getString(
                             event.res,
                             detail.ifBlank { TranslationUtil.getString(MR.string.error_unknown) },

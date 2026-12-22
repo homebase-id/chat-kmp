@@ -39,8 +39,8 @@ class IncomingLinksTest {
         override fun navigateToWebDropCompose() {
             events.trySend(NotificationNavigationEvent.OpenWebDropCompose)
         }
-        override fun navigateToPostCompose() {
-            events.trySend(NotificationNavigationEvent.OpenPostCompose)
+        override fun navigateToPostCompose(overCurrent: Boolean) {
+            events.trySend(NotificationNavigationEvent.OpenPostCompose(overCurrent))
         }
         override fun navigateToFilesyncShare() {
             events.trySend(NotificationNavigationEvent.OpenFilesyncShare)

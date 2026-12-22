@@ -265,11 +265,11 @@ internal fun MomentShareOutcome.event(): ConversationListUiEvent? = when (this) 
             MomentSharePart.Share -> MR.string.chat_error_moment_share_partial
             MomentSharePart.Marks -> MR.string.chat_error_moment_marks_partial
         },
-        error.message ?: "",
+        error,
     )
     is MomentShareOutcome.Failed ->
         if (error is SourceUnavailableException) ShowErrorMessage(MR.string.chat_error_attachment_unavailable)
-        else ShowErrorMessage(MR.string.chat_error_moment_share, error.message ?: "")
+        else ShowErrorMessage(MR.string.chat_error_moment_share, error)
 }
 
 /**
@@ -369,13 +369,13 @@ internal class MessageActionsHandler(
                     messageInputTextState.applyMarkDownContent(message.content)
                 }
             } catch (e: Exception) {
-                Logger.e(throwable = e, tag = "ConversationListViewModel") {
+                Logger.w(throwable = e, tag = "ConversationListViewModel") {
                     "Failed to edit message: ${e.message}"
                 }
                 sendEvent(
                     ShowErrorMessage(
                         MR.string.chat_error_edit_message,
-                        e.message ?: "",
+                        e,
                     )
                 )
             }
@@ -493,10 +493,11 @@ internal class MessageActionsHandler(
                     action.messageId, deleteForEveryone = true
                 )
             } catch (e: Exception) {
+                Logger.w(throwable = e, tag = TAG) { "delete for everyone failed message=${action.messageId}" }
                 sendEvent(
                     ShowErrorMessage(
                         MR.string.chat_error_delete_message_everyone,
-                        e.message ?: "",
+                        e,
                     )
                 )
             }
@@ -510,10 +511,11 @@ internal class MessageActionsHandler(
                     action.messageId, deleteForEveryone = false
                 )
             } catch (e: Exception) {
+                Logger.w(throwable = e, tag = TAG) { "delete for me failed message=${action.messageId}" }
                 sendEvent(
                     ShowErrorMessage(
                         MR.string.chat_error_delete_message_me,
-                        e.message ?: "",
+                        e,
                     )
                 )
             }
@@ -532,10 +534,11 @@ internal class MessageActionsHandler(
                     )
                 }
             } catch (e: Exception) {
+                Logger.w(throwable = e, tag = TAG) { "mark read failed id=${action.conversationId} messages=${action.messages?.size}" }
                 sendEvent(
                     ShowErrorMessage(
                         MR.string.chat_error_mark_read,
-                        e.message ?: "",
+                        e,
                     )
                 )
             }
@@ -634,11 +637,12 @@ internal class MessageActionsHandler(
                 // bar (synced). Best-effort, after the toggle's optimistic write.
                 maybeUnpinAnsweredVote(action.messageId)
             } catch (e: Exception) {
+                Logger.w(throwable = e, tag = TAG) { "toggle reaction failed message=${action.messageId}" }
                 messagesUiState.update { it.copy(messageReactions = previousReactions) }
                 sendEvent(
                     ShowErrorMessage(
                         MR.string.chat_error_toggle_reaction,
-                        e.message ?: "",
+                        e,
                     )
                 )
             }
@@ -803,11 +807,11 @@ internal class MessageActionsHandler(
                     )
                 }
             } catch (e: Exception) {
-                Logger.e("Failed to open forward message sheet", e)
+                Logger.w("Failed to open forward message sheet", e)
                 sendEvent(
                     ShowErrorMessage(
                         MR.string.chat_error_open_forward_sheet,
-                        e.message ?: "",
+                        e,
                     )
                 )
             }
@@ -841,11 +845,11 @@ internal class MessageActionsHandler(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Logger.e("Failed to send forward message", e)
+                Logger.w("Failed to send forward message", e)
                 sendEvent(
                     ShowErrorMessage(
                         MR.string.chat_error_send_forward,
-                        e.message ?: "",
+                        e,
                     )
                 )
             } finally {
@@ -903,10 +907,10 @@ internal class MessageActionsHandler(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                Logger.e(throwable = e, tag = TAG) { "send to chats failed" }
+                Logger.w(throwable = e, tag = TAG) { "send to chats failed" }
                 sendEvent(
                     if (e is SourceUnavailableException) ShowErrorMessage(MR.string.chat_error_attachment_unavailable)
-                    else ShowErrorMessage(MR.string.chat_error_send_files, e.message ?: "")
+                    else ShowErrorMessage(MR.string.chat_error_send_files, e)
                 )
             } finally {
                 messagesUiState.update { it.copy(isSendingMessage = false) }
@@ -1136,7 +1140,7 @@ internal class MessageActionsHandler(
                         if (e is SourceUnavailableException)
                             ShowErrorMessage(MR.string.chat_error_attachment_unavailable)
                         else
-                            ShowErrorMessage(MR.string.chat_error_send_files, e.message ?: "")
+                            ShowErrorMessage(MR.string.chat_error_send_files, e)
                     )
                 }
             }
@@ -1260,8 +1264,8 @@ internal class MessageActionsHandler(
             Logger.w(tag = "ConversationListViewModel") { "Shared content source unavailable: ${e.path}" }
             sendEvent(ShowErrorMessage(MR.string.chat_error_shared_file_unavailable))
         } catch (e: Exception) {
-            Logger.e(tag = "ConversationListViewModel") { "Failed to send shared content: ${e.message}" }
-            sendEvent(ShowErrorMessage(MR.string.chat_error_send_shared_content, e.message ?: ""))
+            Logger.w(throwable = e, tag = "ConversationListViewModel") { "Failed to send shared content: ${e.message}" }
+            sendEvent(ShowErrorMessage(MR.string.chat_error_send_shared_content, e))
         } finally {
             shareContentProcessor.cleanup(descriptor)
         }
@@ -1327,7 +1331,8 @@ internal class MessageActionsHandler(
                 }
                 messageInputTextState.clear()
             } catch (e: Exception) {
-                sendEvent(ShowErrorMessage(MR.string.chat_error_edit_message, e.message ?: ""))
+                Logger.w(throwable = e, tag = TAG) { "edit failed message=$messageId" }
+                sendEvent(ShowErrorMessage(MR.string.chat_error_edit_message, e))
             } finally {
                 messagesUiState.update { it.copy(isSendingMessage = false) }
             }
@@ -1408,11 +1413,11 @@ internal class MessageActionsHandler(
                 jumpToLatestAfterOwnSend(conversationId)
                 Logger.d(tag = TAG) { "addMessage: complete message=$newMessageId" }
             } catch (e: Exception) {
-                Logger.e(
+                Logger.w(
                     throwable = e,
                     tag = TAG
                 ) { "addMessage failed for conversation=$conversationId" }
-                sendEvent(ShowErrorMessage(MR.string.chat_error_send_message, e.message ?: ""))
+                sendEvent(ShowErrorMessage(MR.string.chat_error_send_message, e))
             } finally {
                 messagesUiState.update { it.copy(isSendingMessage = false) }
             }
@@ -1477,11 +1482,11 @@ internal class MessageActionsHandler(
                 jumpToLatestAfterOwnSend(conversationId)
                 Logger.d(tag = TAG) { "replyToMessage: complete message=$newMessageId" }
             } catch (e: Exception) {
-                Logger.e(
+                Logger.w(
                     throwable = e,
                     tag = TAG
                 ) { "replyToMessage failed for conversation=$conversationId" }
-                sendEvent(ShowErrorMessage(MR.string.chat_error_send_reply, e.message ?: ""))
+                sendEvent(ShowErrorMessage(MR.string.chat_error_send_reply, e))
             } finally {
                 messagesUiState.update { it.copy(isSendingMessage = false) }
             }

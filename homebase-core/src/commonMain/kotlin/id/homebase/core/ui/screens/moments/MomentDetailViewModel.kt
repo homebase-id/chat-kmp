@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.moments
 
+import id.homebase.core.util.failureText
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.video.isHlsVideo
 import androidx.lifecycle.ViewModel
@@ -772,8 +773,8 @@ class MomentDetailViewModel(
                     is AlbumSaveResult.Refused -> _events.tryEmit(MomentDetailUiEvent.MediaSaveRefused(saved))
                 }
             } catch (t: Throwable) {
-                Logger.e(throwable = t, tag = TAG) { "saveMedia failed: ${t.message}" }
-                _events.tryEmit(MomentDetailUiEvent.MediaSaveFailed(t.message))
+                Logger.w(throwable = t, tag = TAG) { "saveMedia failed file=${moment.fileId} key=$payloadKey" }
+                _events.tryEmit(MomentDetailUiEvent.MediaSaveFailed(t.failureText()))
             } finally {
                 _screenLocal.update { it.copy(isSavingMedia = false) }
             }

@@ -40,6 +40,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -79,6 +80,9 @@ internal val LocalPaneFullWindow = compositionLocalOf<MutableState<() -> Boolean
 
 /** Asked before a floating pane closes on Escape or an outside click; true means the content took the close over (to confirm a discard). */
 internal val LocalPaneCloseGuard = compositionLocalOf<MutableState<() -> Boolean>?> { null }
+
+/** Closes the pane it is read in, with the exit animation Escape gets; skips [LocalPaneCloseGuard]. On phones it is the route's onDismiss. */
+internal val LocalPaneClose = staticCompositionLocalOf<() -> Unit> { error("LocalPaneClose read outside a paneDestination") }
 
 /** Height of the window's title-bar strip the app draws under (macOS traffic lights); 0 where the OS keeps its own title bar. */
 internal val LocalWindowTopInset = compositionLocalOf { 0.dp }
@@ -137,7 +141,10 @@ internal inline fun <reified T : Any> NavGraphBuilder.paneDestination(
         }
     } else {
         composable<T>(enterTransition = enterTransition, popExitTransition = popExitTransition) {
-            CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this) { content() }
+            CompositionLocalProvider(
+                LocalNavAnimatedVisibilityScope provides this,
+                LocalPaneClose provides onDismiss,
+            ) { content() }
         }
     }
 }
@@ -156,7 +163,8 @@ internal fun FloatingPaneContainer(
     val floating = windowExpanded && !fullWindow.value()
     val focusRequester = remember { FocusRequester() }
     var dismissRequested by remember { mutableStateOf(false) }
-    val requestDismiss = { if (!closeGuard.value()) dismissRequested = true }
+    val close = remember { { dismissRequested = true } }
+    val requestDismiss = { if (!dismissRequested && !closeGuard.value()) close() }
     val currentOnDismiss by rememberUpdatedState(onDismiss)
 
     LaunchedEffect(focusRequester) { focusRequester.requestFocus() }
@@ -212,7 +220,9 @@ internal fun FloatingPaneContainer(
                     .focusRequester(focusRequester)
                     .focusable()
                     .onPreviewKeyEvent { event ->
-                        if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
+                        if (dismissRequested) {
+                            true
+                        } else if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
                             requestDismiss()
                             true
                         } else {
@@ -232,11 +242,14 @@ internal fun FloatingPaneContainer(
                     LocalPaneEntered provides entered,
                     LocalPaneFullWindow provides fullWindow.takeIf { windowExpanded },
                     LocalPaneCloseGuard provides closeGuard,
+                    LocalPaneClose provides close,
                 ) {
-                    if (windowExpanded) {
-                        Box(Modifier.padding(top = if (floating) 0.dp else LocalWindowTopInset.current)) { paneContent() }
-                    } else {
-                        content()
+                    Box(Modifier.padding(top = if (floating) 0.dp else LocalWindowTopInset.current)) {
+                        if (windowExpanded) paneContent() else content()
+                        // Input during the exit would act on a pane already on its way out (post, navigate, then get popped).
+                        if (dismissRequested) {
+                            Spacer(Modifier.matchParentSize().pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } })
+                        }
                     }
                 }
             }

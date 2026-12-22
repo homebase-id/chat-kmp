@@ -1,5 +1,6 @@
 package id.homebase.photobase.ui
 
+import id.homebase.core.util.failureText
 import id.homebase.chat.moments.MomentShareViewModel
 import id.homebase.chat.widget.MomentShareHost
 import androidx.compose.ui.geometry.Size
@@ -309,7 +310,7 @@ fun PhotoGalleryScreen(
                         snackbar.showSnackbar(getString(MR.string.photobase_share_menu_failed, e.message ?: getString(MR.string.error_unknown)))
                     }
                 }
-                is PhotoGalleryEvent.SaveRefused -> files.offerRefused(event.refused) { e -> shareScope.launch { snackbar.showSaveFailed(e.message) } }
+                is PhotoGalleryEvent.SaveRefused -> files.offerRefused(event.refused) { e -> shareScope.launch { snackbar.showSaveFailed(e.failureText()) } }
                     else -> snackbar.show(event, onAction)
                 }
             }
