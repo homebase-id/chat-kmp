@@ -168,7 +168,7 @@ class LocationEmergencySharesTest {
 
     private val json = headersOf(HttpHeaders.ContentType, "application/json")
 
-    private fun contactKeys() = ContactKeys(http, chat, DatabaseManager({ newInMemoryJdbcDriver() }).contactKeys)
+    private fun contactKeys() = ContactKeys(http, chat, DatabaseManager({ newInMemoryJdbcDriver() }))
     private val chat = CredentialsManager()
     private val http = HttpClient(engine)
     private val location = AppSession(LOCATION_APP)

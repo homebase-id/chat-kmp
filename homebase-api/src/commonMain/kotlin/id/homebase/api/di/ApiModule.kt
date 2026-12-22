@@ -72,6 +72,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import io.ktor.client.HttpClient
 import org.koin.core.module.dsl.factoryOf
 import org.koin.core.module.dsl.singleOf
 import org.koin.dsl.bind
@@ -201,7 +202,7 @@ val apiModule = module {
     }
     single { ContactsProvider(get(), get(ContactsCredentials), get()) }
     singleOf(::ContactRepository)
-    single { ContactKeys(get(), get(), get<DatabaseManager>().contactKeys, get(), get()) }
+    single { ContactKeys(get<HttpClient>(), get(), get(), get(), get()) }
     single { AvatarResolver(get<ContactRepository>().contacts) }
     // Owner profile-attribute editor; needs ManageProfile and Read on the ProfileDrive.
     factory { ProfileProvider(get(), get(ContactsCredentials)) }

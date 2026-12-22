@@ -52,7 +52,7 @@ internal fun filesyncSharing(
     FilesyncSharing(
         http, session,
         ConnectionNetworkProvider(http, credentials), CircleShareKeyProvider(http, credentials),
-        ContactKeys(http, credentials, DatabaseManager({ newInMemoryJdbcDriver() }).contactKeys), DriveQueryProvider(http, session.credentials, driveKeys),
+        ContactKeys(http, credentials, DatabaseManager({ newInMemoryJdbcDriver() })), DriveQueryProvider(http, session.credentials, driveKeys),
         upload, driveKeys, DriveQueryProvider(http, credentials),
     )
 

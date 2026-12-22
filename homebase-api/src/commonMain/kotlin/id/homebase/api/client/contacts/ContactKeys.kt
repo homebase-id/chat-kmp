@@ -19,6 +19,7 @@ import id.homebase.api.crypto.ZkSeal
 import id.homebase.api.sync.database.ContactKey
 import id.homebase.api.youauth.DriveSharingModel
 import id.homebase.api.sync.database.ContactKeysWrapper
+import id.homebase.api.sync.database.DatabaseManager
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -93,11 +94,11 @@ class ContactKeys internal constructor(
     constructor(
         httpClient: HttpClient,
         credentials: CredentialsManager,
-        store: ContactKeysWrapper,
+        database: DatabaseManager,
         eventBus: EventBus? = null,
         scope: CoroutineScope? = null,
     ) : this(
-        store,
+        database.contactKeys,
         identityId = { credentials.getActiveCredentials()?.getIdentityId() },
         keysOf = ContactKeysProvider(httpClient, credentials)::keys,
         peer = PeerDriveKeys(PeerDriveQueryProvider(httpClient, credentials)::drivePublicKey),

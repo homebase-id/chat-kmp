@@ -667,7 +667,7 @@ val appModule = module {
     }
     single {
         // Location's own sign-in: the one an emergency wake has ready.
-        val keys = ContactKeys(get(), get<AppClients>().of(LOCATION_APP.slug).session.credentials, get<DatabaseManager>().contactKeys)
+        val keys = ContactKeys(get(), get<AppClients>().of(LOCATION_APP.slug).session.credentials, get())
         LocationEmergencyShares(get(), get(), get(), get(), keys, get<PrivateDriveOptIn>().signedInAgain)
     }
     single { LocationAppPermissions(get(), get()) }
