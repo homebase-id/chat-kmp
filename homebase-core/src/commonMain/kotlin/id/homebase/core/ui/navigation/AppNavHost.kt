@@ -1755,7 +1755,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.Crop> {
+                            paneDestination<Route.Crop>(onDismiss = { navController.popBackStack() }) {
                                 if (isAuthenticated) {
                                     CropScreen(
                                         viewModel = koinViewModel(),

@@ -111,8 +111,8 @@ private const val DialogMaxHeightFraction = 0.85f
  *
  * Every stacked pane adds a platform scrim (`Color.Black` @ 0.6, not settable from commonMain), so
  * a pane that can reach itself must replace rather than push — otherwise repeated drill-down walks
- * the backdrop to black. A pushed ordinary `composable` route costs nothing here: it hides the
- * pane until it pops.
+ * the backdrop to black. A route pushed from a pane must be a pane too: navigating to an ordinary
+ * `composable` pops every pane above it (Navigation closes floating destinations first).
  */
 internal inline fun <reified T : Any> NavGraphBuilder.paneDestination(
     noinline onDismiss: () -> Unit,
