@@ -96,6 +96,7 @@ class CallViewModel(
     // A native audio switch can hang for minutes holding the engine's locks; on Default enough of them starve the whole app.
     private val deviceDispatcher: CoroutineDispatcher = ioDispatcher,
     private val audioRoutes: Flow<List<AudioRoute>> = audioRouteChanges(),
+    private val dismissal: CallDismissal = CallDismissal(),
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(CallUiState())
     val uiState: StateFlow<CallUiState> = _uiState.asStateFlow()
@@ -116,6 +117,9 @@ class CallViewModel(
     )
 
     init {
+        viewModelScope.launch {
+            dismissal.callId.collect { id -> if (id != null) _uiState.update { it.copy(dismissedCallId = id) } }
+        }
         viewModelScope.launch {
             session.mediaDevices
                 .flatMapLatest { d -> if (d == null) flowOf(DeviceSnapshot()) else combine(d.devices, d.selected, ::DeviceSnapshot) }
@@ -182,7 +186,7 @@ class CallViewModel(
         lingerJob?.cancel()
         lingerJob = viewModelScope.launch {
             delay(ENDED_LINGER_MS)
-            _uiState.update { it.copy(dismissedCallId = callId) }
+            dismiss(callId)
         }
     }
 
@@ -223,7 +227,12 @@ class CallViewModel(
     }
 
     fun close() {
-        _uiState.update { it.copy(dismissedCallId = it.callId) }
+        _uiState.value.callId?.let(::dismiss)
+    }
+
+    private fun dismiss(callId: String) {
+        _uiState.update { it.copy(dismissedCallId = callId) }
+        dismissal.callId.value = callId
     }
 
     fun minimize() {
@@ -256,4 +265,9 @@ class CallViewModel(
             CallPhase.Idle -> Unit
         }
     }
+}
+
+/** The call the user closed, shared by every call screen so one closed in one activity stays closed in the others. */
+class CallDismissal {
+    val callId = MutableStateFlow<String?>(null)
 }

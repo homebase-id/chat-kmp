@@ -9,6 +9,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import id.homebase.api.ActivityProvider
 import id.homebase.chat.calling.CallViewModel
+import id.homebase.chat.services.calling.CallPhase
 import id.homebase.chat.services.calling.CallService
 import id.homebase.core.AppStartup
 import id.homebase.core.CallOnlyApp
@@ -34,7 +35,8 @@ class CallActivity : AppCompatActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         // Back during a ring would hide the ring screen while the phone keeps ringing.
-        onBackPressedDispatcher.addCallback(this) {}
+        val keepRing = onBackPressedDispatcher.addCallback(this) {}
+        lifecycleScope.launch { callViewModel.uiState.collect { keepRing.isEnabled = it.phase == CallPhase.Incoming } }
         callHooks.restoreState(savedInstanceState)
         callHooks.onIntent(intent)
         ActivityProvider.initialize(this)

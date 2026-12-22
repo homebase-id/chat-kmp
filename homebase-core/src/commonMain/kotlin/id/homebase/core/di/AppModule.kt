@@ -97,6 +97,7 @@ import id.homebase.api.client.liverelay.LiveRelayProvider
 import id.homebase.api.client.calling.IceServersProvider
 import id.homebase.api.client.websockets.StunUrlStore
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.chat.calling.CallDismissal
 import id.homebase.chat.calling.CallViewModel
 import id.homebase.chat.calling.history.CallLogDeleter
 import id.homebase.chat.calling.history.CallsViewModel
@@ -1417,7 +1418,8 @@ val appModule = module {
     }
     viewModelOf(::AppViewModel)
     viewModelOf(::AppLoadingViewModel)
-    viewModel { CallViewModel(get<CallService>()) }
+    single { CallDismissal() }
+    viewModel { CallViewModel(get<CallService>(), dismissal = get()) }
     viewModel {
         val calls = get<CallService>()
         CallsViewModel(

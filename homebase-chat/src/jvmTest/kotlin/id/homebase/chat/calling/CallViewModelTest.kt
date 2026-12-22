@@ -257,6 +257,26 @@ class CallViewModelTest {
     }
 
     @Test
+    fun aCallClosedOnOneScreenStaysClosedOnTheOthers() = rigTest(FakeCallScript(failConnect = true)) { rig ->
+        val dismissal = CallDismissal()
+        val first = CallViewModel(rig.me, audioRoutes = flowOf(emptyList()), dismissal = dismissal)
+        val second = CallViewModel(rig.me, audioRoutes = flowOf(emptyList()), dismissal = dismissal)
+        try {
+            rig.me.startCall(sam, video = false)
+            settle()
+            rig.peer.accept()
+            settle(1_001)
+            assertTrue(second.uiState.value.visible)
+            first.close()
+            settle()
+            assertFalse(second.uiState.value.visible)
+        } finally {
+            first.viewModelScope.cancel()
+            second.viewModelScope.cancel()
+        }
+    }
+
+    @Test
     fun keyboardEndAsksOnceTheCallIsAnswered() = rigTest { rig ->
         val events = mutableListOf<CallUiEvent>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { rig.vm.events.toList(events) }
