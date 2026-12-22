@@ -154,6 +154,7 @@ internal fun CameraCaptureContent(
     acceptsInput: Boolean = true,
     onOpenGallery: (() -> Unit)? = null,
     galleryThumbnail: String? = null,
+    onLensChange: (CameraLens) -> Unit = {},
     preview: @Composable (Modifier) -> Unit = {
         CameraPreview(engine, it, onLongPressFocus = { haptics.perform(HapticEvent.Confirm) })
     },
@@ -360,7 +361,9 @@ internal fun CameraCaptureContent(
             delay(viewConfiguration.doubleTapTimeoutMillis * 2)
             focusGate = false
         }
-        engine.setLens(if (state.lens == CameraLens.Back) CameraLens.Front else CameraLens.Back)
+        val lens = if (state.lens == CameraLens.Back) CameraLens.Front else CameraLens.Back
+        engine.setLens(lens)
+        onLensChange(lens)
     }
 
     fun selectMode(mode: CaptureMode, haptic: Boolean = true): Boolean {

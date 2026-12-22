@@ -12,11 +12,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import id.homebase.core.settings.UserPreferences
 import id.homebase.core.settings.rememberMirrorFrontCamera
 import id.homebase.core.util.PlatformCameraManager
 import io.github.vinceglb.filekit.PlatformFile
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.withTimeoutOrNull
+import org.koin.compose.koinInject
 import kotlin.time.TimeSource
 
 // A receiver that never reports its content drawn can't hold the camera over the app for longer than this.
@@ -35,6 +37,8 @@ class InAppCameraLauncher internal constructor() : PlatformCameraManager {
     internal var handoffEpoch by mutableStateOf<Int?>(null)
     internal var warmer: CameraWarmer? = null
     internal var warmEngine: CameraEngine? = null
+    internal var lastLens: () -> CameraLens = { CameraLens.Back }
+    internal var openLens = CameraLens.Back
     internal var recordsVideo = false
     internal var origin: Rect? = null
     internal var collapsing by mutableStateOf(false)
@@ -46,7 +50,8 @@ class InAppCameraLauncher internal constructor() : PlatformCameraManager {
     private fun open(origin: Rect?) {
         if (isOpen) return
         this.origin = origin
-        warmEngine = warmer?.warm(recordsVideo)
+        openLens = lastLens()
+        warmEngine = warmer?.warm(recordsVideo, openLens)
         isOpen = true
     }
 
@@ -72,7 +77,9 @@ fun rememberInAppCameraManager(
     onResult: (PlatformFile?) -> Unit,
 ): InAppCameraLauncher {
     val launcher = remember { InAppCameraLauncher() }
+    val preferences = koinInject<UserPreferences>()
     launcher.warmer = rememberCameraWarmer()
+    launcher.lastLens = { preferences.cameraLens }
     launcher.recordsVideo = allowedModes.recordsVideo
     val currentOnResult by rememberUpdatedState(onResult)
     val currentOnOpenGallery by rememberUpdatedState(onOpenGallery)
@@ -114,6 +121,8 @@ fun rememberInAppCameraManager(
         CameraCaptureDialog(
             allowedModes = allowedModes,
             mirrorFront = rememberMirrorFrontCamera(),
+            lens = launcher.openLens,
+            onLensChange = { preferences.cameraLens = it },
             warmEngine = launcher.warmEngine,
             handingOff = epoch != null || launcher.collapsing,
             fade = { fade.value },

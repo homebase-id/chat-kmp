@@ -61,10 +61,21 @@ class CaptureHandoffTest {
     }
 
     @Test
+    fun theLauncherWarmsAndOpensTheLastLens() {
+        val warmed = mutableListOf<CameraLens>()
+        val launcher = InAppCameraLauncher()
+        launcher.warmer = CameraWarmer { _, lens -> warmed += lens; FakeCameraEngine() }
+        launcher.lastLens = { CameraLens.Front }
+        launcher.launch()
+        assertEquals(listOf(CameraLens.Front), warmed)
+        assertEquals(CameraLens.Front, launcher.openLens)
+    }
+
+    @Test
     fun theWarmedEngineIsReleasedOnceByTheLauncherThatOwnsIt() {
         val engine = FakeCameraEngine()
         val launcher = InAppCameraLauncher()
-        launcher.warmer = CameraWarmer { engine }
+        launcher.warmer = CameraWarmer { _, _ -> engine }
         launcher.launch()
         assertSame(engine, launcher.warmEngine)
         assertEquals(0, engine.releaseCount)

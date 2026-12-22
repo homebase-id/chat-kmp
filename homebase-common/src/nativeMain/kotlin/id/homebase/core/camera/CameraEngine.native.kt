@@ -136,9 +136,9 @@ import kotlin.coroutines.resume
 import kotlin.time.Clock
 
 @Composable
-actual fun rememberCameraEngine(recordsVideo: Boolean, warm: CameraEngine?): CameraEngine {
+actual fun rememberCameraEngine(recordsVideo: Boolean, lens: CameraLens, warm: CameraEngine?): CameraEngine {
     val fileOps = koinInject<FileOperationsProvider>()
-    val engine = remember(warm) { warm as? IosCameraEngine ?: IosCameraEngine(fileOps.uploadTempDirectory(), recordsVideo) }
+    val engine = remember(warm) { warm as? IosCameraEngine ?: IosCameraEngine(fileOps.uploadTempDirectory(), recordsVideo, lens) }
     DisposableEffect(engine) {
         engine.start()
         onDispose { if (engine !== warm) engine.release() }
@@ -150,9 +150,9 @@ actual fun rememberCameraEngine(recordsVideo: Boolean, warm: CameraEngine?): Cam
 actual fun rememberCameraWarmer(): CameraWarmer {
     val fileOps = koinInject<FileOperationsProvider>()
     return remember(fileOps) {
-        CameraWarmer { recordsVideo ->
+        CameraWarmer { recordsVideo, lens ->
             val granted = AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeVideo) == AVAuthorizationStatusAuthorized
-            if (granted) IosCameraEngine(fileOps.uploadTempDirectory(), recordsVideo).also { it.start() } else null
+            if (granted) IosCameraEngine(fileOps.uploadTempDirectory(), recordsVideo, lens).also { it.start() } else null
         }
     }
 }
@@ -161,11 +161,15 @@ actual fun rememberCameraWarmer(): CameraWarmer {
  * Public methods run on main. Everything touching the session, inputs, outputs or device configuration
  * runs on [sessionQueue]: startRunning/commitConfiguration block for hundreds of ms.
  */
-internal class IosCameraEngine(private val outputDir: String, private val recordsVideo: Boolean) : CameraEngine {
+internal class IosCameraEngine(
+    private val outputDir: String,
+    private val recordsVideo: Boolean,
+    private val initialLens: CameraLens,
+) : CameraEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val sessionQueue = dispatch_queue_create("id.homebase.camera.session", null)
 
-    private val _uiState = MutableStateFlow(CameraUiState())
+    private val _uiState = MutableStateFlow(CameraUiState(lens = initialLens))
     override val uiState: StateFlow<CameraUiState> = _uiState.asStateFlow()
 
     private val _errors = MutableSharedFlow<CameraError>(extraBufferCapacity = 8)
@@ -213,7 +217,7 @@ internal class IosCameraEngine(private val outputDir: String, private val record
                 _errors.tryEmit(CameraError.NoCamera)
                 return@onSessionQueue
             }
-            val lens = if (hasBack) CameraLens.Back else CameraLens.Front
+            val lens = if (initialLens == CameraLens.Front && hasFront || !hasBack) CameraLens.Front else CameraLens.Back
             _uiState.update { it.copy(hasBackLens = hasBack, hasFrontLens = hasFront, lens = lens) }
 
             session.beginConfiguration()
