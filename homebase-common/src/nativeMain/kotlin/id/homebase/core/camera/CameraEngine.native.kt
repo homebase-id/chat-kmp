@@ -265,7 +265,7 @@ internal class IosCameraEngine(private val outputDir: String, private val record
     }
 
     /** Session queue, inside begin/commitConfiguration. */
-    private fun attachVideoInput(lens: CameraLens): Boolean {
+    private fun attachVideoInput(lens: CameraLens, zoomRatio: Double = 1.0): Boolean {
         val device = (if (lens == CameraLens.Back) backDevice else frontDevice) ?: return false
         videoInput?.let { session.removeInput(it) }
         videoInput = null
@@ -279,7 +279,7 @@ internal class IosCameraEngine(private val outputDir: String, private val record
         session.addInput(input)
         videoInput = input
         applyModeFormat(device, _uiState.value.mode)
-        configureNewDevice(device)
+        configureNewDevice(device, zoomRatio)
         dispatch_async(dispatch_get_main_queue()) { onDeviceActivated(device) }
         return true
     }
@@ -322,12 +322,12 @@ internal class IosCameraEngine(private val outputDir: String, private val record
         return choosePhotoModeFormat(specs)?.let(formats::get)
     }
 
-    /** Virtual (multi-lens) devices start on their widest lens; move to the main wide lens so "1×" is the default. */
-    private fun configureNewDevice(device: AVCaptureDevice) {
+    /** [zoomRatio] is a displayed ratio: virtual (multi-lens) devices start on their widest lens, which is below 1×. */
+    private fun configureNewDevice(device: AVCaptureDevice, zoomRatio: Double) {
         zoomMultiplier = device.displayVideoZoomFactorMultiplier.takeIf { it > 0.0 } ?: 1.0
         val minFactor = device.minAvailableVideoZoomFactor
         val maxFactor = minOf(device.maxAvailableVideoZoomFactor, MAX_DISPLAY_ZOOM / zoomMultiplier)
-        val startFactor = (1.0 / zoomMultiplier).coerceIn(minFactor, maxOf(minFactor, maxFactor))
+        val startFactor = (zoomRatio / zoomMultiplier).coerceIn(minFactor, maxOf(minFactor, maxFactor))
         device.withConfigurationLock {
             videoZoomFactor = startFactor
             if (isFocusModeSupported(AVCaptureFocusModeContinuousAutoFocus)) focusMode = AVCaptureFocusModeContinuousAutoFocus
@@ -409,7 +409,8 @@ internal class IosCameraEngine(private val outputDir: String, private val record
         _uiState.update { it.copy(lens = lens, focusPoint = null, focusLocked = false) }
         onSessionQueue {
             session.beginConfiguration()
-            val ok = attachVideoInput(lens)
+            // Read here, not at the tap: a pinch queued after the flip has already moved it.
+            val ok = attachVideoInput(lens, _uiState.value.zoomRatio.toDouble())
             attachGrantedMic()
             session.commitConfiguration()
             if (ok) configureOutputsForDevice() else _errors.tryEmit(CameraError.BindFailed)
