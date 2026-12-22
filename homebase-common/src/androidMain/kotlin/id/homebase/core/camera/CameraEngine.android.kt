@@ -190,7 +190,7 @@ internal class AndroidCameraEngine(
         if (state.type == CameraState.Type.OPEN) {
             val zoom = pendingZoom ?: return@Observer
             pendingZoom = null
-            camera?.let { applyZoom(it, _uiState.value.clampZoom(zoom)) }
+            setZoomRatio(zoom, animate = false)
         }
     }
 
@@ -326,7 +326,7 @@ internal class AndroidCameraEngine(
                 hasPhotoFlash = hasFlash,
                 hasTorch = hasFlash,
                 supportsSimultaneousVideo = useCases.size == 3,
-                zoomRatio = pendingZoom?.coerceIn(zoom?.minZoomRatio ?: 1f, zoom?.maxZoomRatio ?: 1f) ?: zoom?.zoomRatio ?: 1f,
+                zoomRatio = pendingZoom ?: zoom?.zoomRatio ?: 1f,
                 minZoom = zoom?.minZoomRatio ?: 1f,
                 maxZoom = zoom?.maxZoomRatio ?: 1f,
                 focusPoint = null,
@@ -335,7 +335,7 @@ internal class AndroidCameraEngine(
                 exposureMinEv = info.exposureState.run { exposureCompensationRange.lower * exposureCompensationStep.toFloat() },
                 exposureMaxEv = info.exposureState.run { exposureCompensationRange.upper * exposureCompensationStep.toFloat() },
                 exposureBias = 0f,
-            )
+            ).let { s -> s.copy(zoomRatio = s.clampZoom(s.zoomRatio)) }
         }
         // A fresh ImageCapture defaults to FLASH_MODE_OFF, so every rebind re-seeds flash from state.
         imageCapture?.flashMode = FlashPolicy.effectivePhotoFlash(_uiState.value.flashMode, hasFlash).cameraXMode
