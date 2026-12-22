@@ -177,7 +177,9 @@ class ProfileCardViewModelTest {
 
         var circleList: List<CardCircle> = listOf(CardCircle(FRIENDS_CIRCLE_ID, "Friends"), CardCircle(FAMILY_CIRCLE_ID, "Family"))
         override val supportsCircleCards: Boolean get() = cardRepository?.supportsCircleCards ?: true
+        var circlesFail = false
         override suspend fun circles(): List<CardCircle> {
+            check(!circlesFail) { "circles read failed" }
             return circleList
         }
         val deletedCircles = mutableListOf<Pair<String, Boolean>>()
@@ -301,6 +303,20 @@ class ProfileCardViewModelTest {
     private fun pngBase64(): String = Base64.encode(
         ImageUtils.encodeArgbToPng(ArgbImage(IntArray(4 * 6) { 0xFF3366CC.toInt() }, 4, 6)),
     )
+
+    @Test
+    fun aSentCircleCardIsOpenedOnceTheCirclesAreReadAfterAFailedRead() = runTest(dispatcher) {
+        val source = FakeSource(profile).apply { circlesFail = true }
+        val vm = viewModel(FakeHost(), source)
+
+        assertFalse(vm.onSentCardOpened(FRIENDS_CIRCLE_ID))
+        assertEquals(CardAudience.Public, vm.uiState.value.selectedAudience)
+
+        source.circlesFail = false
+        vm.onRetry()
+        assertTrue(vm.onSentCardOpened(FRIENDS_CIRCLE_ID))
+        assertEquals(FRIENDS_CIRCLE_ID, (vm.uiState.value.selectedAudience as CardAudience.Circle).id)
+    }
 
     @Test
     fun rendersThePublicCardInItsTemplateAsSoonAsDataIsReady() = runTest(dispatcher) {

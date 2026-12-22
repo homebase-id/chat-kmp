@@ -30,11 +30,15 @@ sealed class Route {
 
     @Serializable
     @SerialName("profile-card")
-    data object ProfileCard : Route() { @JvmField internal val Companion = this }
+    data class ProfileCard(val sentCard: Boolean = false, val sentCircleId: String? = null) : Route()
 
     @Serializable
     @SerialName("profile-card-editor")
     data class ProfileCardEditor(val design: Boolean = false) : Route()
+
+    @Serializable
+    @SerialName("profile-card-viewer")
+    data class ProfileCardViewer(val odinId: String) : Route()
 
     @Serializable
     @SerialName("create-conversation")

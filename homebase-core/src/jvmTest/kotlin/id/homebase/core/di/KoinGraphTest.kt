@@ -101,6 +101,7 @@ class KoinGraphTest {
                 definition<id.homebase.photobase.ui.PhotoGalleryViewModel>(id.homebase.photobase.gallery.PhotoGallerySource::class),
                 definition<id.homebase.core.ui.screens.profile.ProfileAvatarEditViewModel>(id.homebase.core.ui.screens.profile.AvatarOwnerSession::class),
                 definition<id.homebase.core.ui.screens.card.ProfileCardViewModel>(kotlin.Function1::class),
+                definition<id.homebase.core.ui.screens.card.CardViewerViewModel>(id.homebase.api.common.OdinId::class, kotlin.Function2::class, kotlin.Function1::class),
                 definition<id.homebase.core.ui.screens.openedfile.OpenedFileViewModel>(id.homebase.core.ui.screens.openedfile.OpenedFileRequest::class),
                 definition<id.homebase.core.ui.screens.vault.note.VaultNoteEditorViewModel>(kotlin.uuid.Uuid::class),
                 definition<id.homebase.imageeditor.ui.CropEditorViewModel>(kotlin.uuid.Uuid::class),

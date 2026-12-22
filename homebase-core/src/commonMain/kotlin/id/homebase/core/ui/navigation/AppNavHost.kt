@@ -214,9 +214,11 @@ import id.homebase.core.ui.screens.notifications.NotificationSettingsScreen
 import id.homebase.core.haptics.HapticEvent
 import id.homebase.core.haptics.rememberHaptics
 import id.homebase.core.ui.screens.card.CardTapShareDriver
+import id.homebase.core.ui.screens.card.CardViewerScreen
 import id.homebase.core.ui.screens.card.ProfileCardEditorScreen
 import id.homebase.core.ui.screens.card.ProfileCardScreen
 import id.homebase.core.ui.screens.card.ProfileCardViewModel
+import id.homebase.core.ui.screens.card.SentCard
 import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.ui.screens.card.StartCardHostWhenSettled
 import id.homebase.core.ui.screens.profile.ProfileAvatarEditScreen
@@ -1229,7 +1231,21 @@ fun AppNavHost(
                         }
                     }
 
-                    SharedTransitionHost(navController, modifier = Modifier.weight(1f), gateOf = miniAppGateOf) {
+                    val ownOdinId = railOwner?.odinId?.domainName
+                    val openProfileCard: (String, String?) -> Unit = remember(navController, ownOdinId, profileCardEnabled) {
+                        { odinId, circleId ->
+                            // Your own card is read from your own drive, which the owner's card screen does; others see what their access allows.
+                            when {
+                                odinId != ownOdinId || !profileCardEnabled -> navController.navigate(Route.ProfileCardViewer(odinId))
+                                isDesktopOrWeb() -> {
+                                    SettingsPaneRequest.openProfileCard(SentCard(circleId))
+                                    navController.navigate(Route.Settings)
+                                }
+                                else -> navController.navigate(Route.ProfileCard(sentCard = true, sentCircleId = circleId))
+                            }
+                        }
+                    }
+                    SharedTransitionHost(navController, modifier = Modifier.weight(1f), gateOf = miniAppGateOf, openProfileCard = openProfileCard) {
                         NavHost(
                             navController = navController,
                             startDestination = Route.AppLoading,
@@ -1411,7 +1427,7 @@ fun AppNavHost(
                                                 SettingsPaneRequest.openProfileCard()
                                                 navController.navigate(Route.Settings)
                                             } else {
-                                                navController.navigate(Route.ProfileCard)
+                                                navController.navigate(Route.ProfileCard())
                                             }
                                         }.takeIf { profileCardEnabled },
                                     )
@@ -2009,7 +2025,7 @@ fun AppNavHost(
                                                 navController.navigate(Route.ProfileAvatarEdit)
                                             },
                                             onProfileCard = {
-                                                navController.navigate(Route.ProfileCard)
+                                                navController.navigate(Route.ProfileCard())
                                             }.takeIf { profileCardEnabled },
                                         ),
                                     )
@@ -2025,6 +2041,17 @@ fun AppNavHost(
                                         onBack = { navController.popBackStack() },
                                         onEdit = { navController.navigate(Route.ProfileCardEditor()) },
                                         onChangeDesign = { navController.navigate(Route.ProfileCardEditor(design = true)) },
+                                        sentCard = entry.toRoute<Route.ProfileCard>().let { r -> SentCard(r.sentCircleId).takeIf { r.sentCard } },
+                                    )
+                                }
+                            }
+
+                            composable<Route.ProfileCardViewer> { entry ->
+                                if (isAuthenticated) {
+                                    val route = entry.toRoute<Route.ProfileCardViewer>()
+                                    CardViewerScreen(
+                                        viewModel = koinViewModel { parametersOf(route.odinId) },
+                                        onBack = { navController.popBackStack() },
                                     )
                                 }
                             }

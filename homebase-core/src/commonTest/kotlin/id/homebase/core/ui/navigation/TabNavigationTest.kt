@@ -168,7 +168,7 @@ class TabNavigationTest {
     @Test
     fun an_in_app_share_opens_its_composer_over_the_screen_it_came_from() = runComposeUiTest {
         val nav = host()
-        act { nav.navigate(Route.ProfileCard) }
+        act { nav.navigate(Route.ProfileCard()) }
         act { nav.openComposer(Route.Moments, Route.MomentCompose, overCurrent = true) }
         assertEquals(listOf("conversation", "profile-card", "moment-compose"), nav.stack())
         act { nav.popBackStack() }
@@ -189,7 +189,7 @@ class TabNavigationTest {
     @Test
     fun a_share_from_another_app_opens_its_composer_over_its_app() = runComposeUiTest {
         val nav = host()
-        act { nav.navigate(Route.ProfileCard) }
+        act { nav.navigate(Route.ProfileCard()) }
         act { nav.openComposer(Route.Moments, Route.MomentCompose, overCurrent = false) }
         assertEquals(listOf("conversation", "moments", "moment-compose"), nav.stack())
         act { nav.navigate(Route.MomentAudience) }

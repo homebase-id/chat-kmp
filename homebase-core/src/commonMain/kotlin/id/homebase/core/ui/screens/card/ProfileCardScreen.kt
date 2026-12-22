@@ -297,6 +297,7 @@ fun ProfileCardScreen(
     onChangeDesign: () -> Unit,
     fullWindow: Boolean = false,
     onToggleFullWindow: (() -> Unit)? = null,
+    sentCard: SentCard? = null,
 ) {
     LaunchedEffect(viewModel) { viewModel.onScreenShown() }
     ProvideOpenOverlays {
@@ -309,6 +310,7 @@ fun ProfileCardScreen(
             onNewCard = newCard,
             fullWindow = fullWindow,
             onToggleFullWindow = onToggleFullWindow,
+            sentCard = sentCard,
         )
     }
 }
@@ -324,6 +326,8 @@ internal fun ProfileCardPager(
     fullWindow: Boolean,
     onToggleFullWindow: (() -> Unit)?,
     sheeted: Boolean = onToggleFullWindow == null && !isDesktopOrWeb(),
+    // From a card sent in a chat, which has no overview to go back to.
+    sentCard: SentCard? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val host by viewModel.host.collectAsStateWithLifecycle()
@@ -392,8 +396,9 @@ internal fun ProfileCardPager(
     // A pane (desktop, web) shows the card in place; a phone's route shows it as a modal sheet.
     // The editor (a route, or a pane page) takes this screen out of composition, so the view model carries "was open" across that round trip.
     val returningFromEditor = remember { viewModel.takeSheetOpenOnReturn() }
-    var overview by rememberSaveable { mutableStateOf(!returningFromEditor) }
-    val sheet = remember { AnchoredDraggableState(if (returningFromEditor) SheetValue.Open else SheetValue.Dismissed) }
+    val cardFirst = returningFromEditor || sentCard != null
+    var overview by rememberSaveable { mutableStateOf(!cardFirst) }
+    val sheet = remember { AnchoredDraggableState(if (cardFirst) SheetValue.Open else SheetValue.Dismissed) }
     var dismissing by remember { mutableStateOf(false) }
     val sheetHeightPx = LocalWindowInfo.current.containerSize.height * SHEET_HEIGHT_FRACTION
     val sheetFling = deliberateFling(AnchoredDraggableDefaults.flingBehavior(sheet, positionalThreshold = { it * SHEET_POSITIONAL_THRESHOLD }))
@@ -419,7 +424,7 @@ internal fun ProfileCardPager(
         }
     }
     val hasCards = uiState.cards.isNotEmpty()
-    val back = { if (!sheeted && !overview && hasCards) overview = true else leave() }
+    val back = { if (!sheeted && !overview && hasCards && sentCard == null) overview = true else leave() }
     BackHandler(onBack = back)
     if (sheeted) {
         LaunchedEffect(sheetHeightPx) {
@@ -436,13 +441,23 @@ internal fun ProfileCardPager(
             }
             sheet.awaitDismissed(SheetValue.Dismissed) { dismissing }
             dismissing = false
-            overview = true
+            if (sentCard != null) {
+                leaving = true
+                onBack()
+            } else {
+                overview = true
+            }
         }
     }
 
     val cards = uiState.cards
-    LaunchedEffect(cards.isNotEmpty()) {
-        if (cards.isNotEmpty()) viewModel.onCardOpened(uiState.selectedAudience)
+    // Once: a card picked since, then the editor, must not be swapped back for the sent one.
+    var sentCardShown by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(cards.isNotEmpty(), cards.size.takeUnless { sentCardShown }) {
+        if (cards.isNotEmpty()) {
+            if (sentCard != null && !sentCardShown) sentCardShown = viewModel.onSentCardOpened(sentCard.circleId)
+            else viewModel.onCardOpened(uiState.selectedAudience)
+        }
     }
     val selectedIndex = cards.indexOfFirst { it.audience == uiState.selectedAudience }.coerceAtLeast(0)
     val selectedCard = cards.getOrNull(selectedIndex)

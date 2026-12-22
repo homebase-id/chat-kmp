@@ -2752,6 +2752,14 @@
     <string name="chat_profile_card_open">Åbn kort</string>
     <string name="chat_profile_card_picture">Profilkort</string>
     <string name="chat_profile_card_unparseable">Kan ikke vise dette kort. Opdatér venligst appen.</string>
+    <string name="profile_card_viewer_loading">Indlæser kort…</string>
+    <string name="profile_card_viewer_offline">Kunne ikke nå Homebase. Tjek din forbindelse, og prøv igen.</string>
+    <string name="profile_card_viewer_server_down">Homebase for %1$s svarer ikke lige nu. Prøv igen senere.</string>
+    <string name="profile_card_viewer_failed">Kunne ikke indlæse kortet for %1$s.</string>
+    <string name="profile_card_viewer_failed_reason">Kunne ikke indlæse kortet for %1$s: %2$s</string>
+    <string name="profile_card_viewer_unsupported">Homebase for %1$s kan endnu ikke vise kortet i appen. Åbn det i browseren i stedet.</string>
+    <string name="profile_card_viewer_page_failed">Kunne ikke åbne kortsiden for %1$s. Tjek din forbindelse, og prøv igen.</string>
+    <string name="profile_card_viewer_open_browser">Åbn i browser</string>
     <string name="chat_contact_unparseable">Kan ikke vise denne kontakt. Opdatér venligst appen.</string>
     <string name="chat_contact_share">Kontakt</string>
     <string name="chat_contact_share_title">Send en kontakt</string>

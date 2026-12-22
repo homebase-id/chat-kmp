@@ -903,6 +903,13 @@ class ProfileCardViewModel(
         _uiState.update { it.copy(isSharePanelOpen = false, isSendPickerOpen = false) }
     }
 
+    // A circle card deleted since it was sent falls back to the public card; false while the circles are unread.
+    fun onSentCardOpened(circleId: String?): Boolean {
+        val sent = circleId?.let { id -> _uiState.value.cards.firstOrNull { (it.audience as? CardAudience.Circle)?.id?.let { c -> compareStringUuId(c, id) } == true } }
+        onCardOpened(sent?.audience ?: CardAudience.Public)
+        return sent != null || circleId == null || circlesRead
+    }
+
     fun onCardOpened(audience: CardAudience) {
         val state = _uiState.value
         val card = state.cards.firstOrNull { it.audience.isSameAs(audience) }

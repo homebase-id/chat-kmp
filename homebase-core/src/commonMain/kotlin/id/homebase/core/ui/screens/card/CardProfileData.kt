@@ -10,7 +10,6 @@ import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.util.compareStringUuId
 import id.homebase.api.image.ImageFormat
 import id.homebase.api.image.ImageUtils
-import id.homebase.core.image.CachedImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.HomebaseImageLoader
 import id.homebase.core.image.ImageSize
@@ -181,26 +180,37 @@ internal fun isSvg(bytes: ByteArray): Boolean {
     return head.startsWith("<svg") || (head.startsWith("<?xml") || head.startsWith("<!")) && "<svg" in head
 }
 
-// The full payload is the fallback for images with no usable thumbnail, such as SVG; a video's payload is never an image.
 suspend fun loadCardImageSrc(
     image: HomebaseImageData,
     imageLoader: HomebaseImageLoader,
     maxEdge: Int = CARD_IMAGE_MAX_EDGE,
+): String? = loadCardImageSrc(
+    image,
+    maxEdge,
+    thumb = { imageLoader.loadThumbnail(image, ImageSize(maxEdge, maxEdge))?.bytes },
+    payload = { imageLoader.loadFullPayload(image)?.bytes },
+)
+
+// The full payload is the fallback for images with no usable thumbnail, such as SVG; a video's payload is never an image.
+internal suspend fun loadCardImageSrc(
+    image: HomebaseImageData,
+    maxEdge: Int,
+    thumb: suspend () -> ByteArray?,
+    payload: suspend () -> ByteArray?,
 ): String? =
-    fetchCardImage(image, "thumb") { imageLoader.loadThumbnail(image, ImageSize(maxEdge, maxEdge)) }
-        ?.let { cardImageSrc(it, maxEdge) }
+    fetchCardImage(image, "thumb", thumb)?.let { cardImageSrc(it, maxEdge) }
         ?: if (image.effectiveContentType?.startsWith("video/", ignoreCase = true) == true) {
             null
         } else {
-            fetchCardImage(image, "payload") { imageLoader.loadFullPayload(image) }?.let { cardImageSrc(it, maxEdge) }
+            fetchCardImage(image, "payload", payload)?.let { cardImageSrc(it, maxEdge) }
         }
 
 private suspend fun fetchCardImage(
     image: HomebaseImageData,
     kind: String,
-    load: suspend () -> CachedImage?,
+    load: suspend () -> ByteArray?,
 ): ByteArray? = try {
-    load()?.bytes
+    load()
 } catch (e: CancellationException) {
     throw e
 } catch (e: Exception) {
