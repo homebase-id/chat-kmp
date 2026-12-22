@@ -233,10 +233,8 @@ internal fun FloatingPaneContainer(
                     LocalPaneFullWindow provides fullWindow.takeIf { windowExpanded },
                     LocalPaneCloseGuard provides closeGuard,
                 ) {
-                    if (windowExpanded) {
-                        Box(Modifier.padding(top = if (floating) 0.dp else LocalWindowTopInset.current)) { paneContent() }
-                    } else {
-                        content()
+                    Box(Modifier.padding(top = if (floating) 0.dp else LocalWindowTopInset.current)) {
+                        if (windowExpanded) paneContent() else content()
                     }
                 }
             }
