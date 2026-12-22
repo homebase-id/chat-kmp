@@ -2225,7 +2225,7 @@
     <string name="email_mode_confirm_to_encrypted">Skift til krypteret</string>
     <string name="email_mode_confirm_to_standard">Skift til standard</string>
     <string name="email_mode_encrypted">Krypteret</string>
-    <string name="email_mode_failed">Skiftet blev ikke gennemført. Prøv igen.</string>
+    <string name="email_mode_failed">Kunne ikke skifte din postkasse: %1$s</string>
     <string name="email_mode_load_failed">Kunne ikke læse indstillingerne for din postkasse.</string>
     <string name="email_mode_row_title">Postkassetype</string>
     <string name="email_mode_standard">Standard</string>
@@ -2234,6 +2234,7 @@
     <string name="email_mode_switching">Skifter…</string>
     <string name="email_mode_to_encrypted_apps">Almindelige mailapps som Apple Mail, Gmail og Outlook vil kun se nye beskeder krypteret.</string>
     <string name="email_mode_to_encrypted_existing">Mail, der allerede er gemt, forbliver ukrypteret.</string>
+    <string name="email_mode_to_encrypted_future">Al fremtidig mail krypteres med din nøgle, før den gemmes på din server.</string>
     <string name="email_mode_to_encrypted_key">Der laves en ny krypteringsnøgle til dig, og den gemmes på dit Email-drev.</string>
     <string name="email_mode_to_encrypted_shared">Alle, du deler denne postkasse med, skal bruge en OpenPGP-mailapp og din nøgle.</string>
     <string name="email_mode_to_standard_back">Skifter du tilbage senere, krypteres kun ny mail.</string>
@@ -2241,7 +2242,7 @@
     <string name="email_mode_to_standard_future">Al fremtidig mail gemmes på din server, som den modtages, uden kryptering.</string>
     <string name="email_mode_to_standard_key">Din krypteringsnøgle til mail bliver ikke længere offentliggjort, så afsendere kan ikke længere kryptere mail til dig.</string>
     <string name="email_mode_to_standard_readers">Alle, der kan læse din servers lager eller backups, vil kunne læse den mail.</string>
-    <string name="email_mode_type_address">Skriv %1$s for at bekræfte</string>
+    <string name="email_mode_type_address">Skriv din adresse for at bekræfte</string>
     <string name="email_no_server_body_1">Din Homebase-server har ikke slået mail til for sine identiteter. Der er ikke noget at sætte op her lige nu.</string>
     <string name="email_no_server_body_2">Når din serveroperatør slår det til, så kom tilbage, og denne skærm vil tilbyde opsætning.</string>
     <string name="email_no_server_close">Luk</string>
