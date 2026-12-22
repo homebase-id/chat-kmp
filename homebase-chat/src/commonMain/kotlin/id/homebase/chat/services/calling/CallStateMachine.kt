@@ -220,7 +220,7 @@ class CallStateMachine(private val selfOdinId: String, private val selfDevice: S
                     s,
                     when (sig.reason) {
                         HangupReason.Busy -> CallEndReason.Busy
-                        // A ringing callee sends Normal only when its side failed, e.g. no mic permission.
+                        // Normal while still Outgoing: the callee failed (e.g. no mic), or hung up before its answer reached us. Neither connected.
                         HangupReason.Normal -> CallEndReason.Failed(FailReason.Other)
                         else -> CallEndReason.Declined
                     },
