@@ -25,13 +25,16 @@ class ComposerLinkPreview {
     internal var cancelledUrls: Set<String> = emptySet()
     internal var lastFetchedUrl: String? = null
     internal var staged: LinkPreview? = null
+    // The server may return a different url than the one asked for, so compare against what was asked.
+    internal var stagedForUrl: String? = null
+    internal val stagedUrl: String? get() = staged?.let { stagedForUrl ?: it.url }
     internal var onStagedChange: (LinkPreview?) -> Unit = {}
 
     var loadingUrl by mutableStateOf<String?>(null)
         internal set
 
     fun remove() {
-        val url = staged?.url ?: return
+        val url = stagedUrl ?: return
         cancelledUrls = cancelledUrls + url
         onStagedChange(null)
     }
@@ -70,7 +73,7 @@ fun rememberComposerLinkPreview(
             return@LaunchedEffect
         }
 
-        if (state.staged?.url?.let { it != url } == true) state.onStagedChange(null)
+        if (state.stagedUrl?.let { it != url } == true) state.onStagedChange(null)
         if (url in state.cancelledUrls || url == state.lastFetchedUrl) return@LaunchedEffect
 
         delay(250)
@@ -79,6 +82,7 @@ fun rememberComposerLinkPreview(
             val preview = provider.getLinkPreview(url)
             if (preview != null && url !in state.cancelledUrls) {
                 state.lastFetchedUrl = url
+                state.stagedForUrl = url
                 state.onStagedChange(preview)
             }
         } catch (e: CancellationException) {
