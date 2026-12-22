@@ -1302,10 +1302,10 @@ class ConversationStream(
                 enrichment = current.enrichment.copy(hasUnreadCounts = true),
             )
         }
-        // A peer read merged mid-recount was neither mirrored nor recounted: leave it for the next checkpoint.
-        for (convo in applied.items) {
-            val countedAt = lastReadAtQuery[convo.id]
-            if (countedAt != null && countedAt != convo.lastRead) markUnreadDirty(convo.id)
+        // Rows that arrived or whose lastRead moved mid-recount kept their old count, and a peer
+        // read among them was never mirrored: count again rather than rely on the dirty set.
+        if (applied.items.any { lastReadAtQuery[it.id] != it.lastRead }) {
+            requestUnreadEnrichment("RecountRaced")
         }
 
         Logger.i(tag = "ConvListPerf") {
