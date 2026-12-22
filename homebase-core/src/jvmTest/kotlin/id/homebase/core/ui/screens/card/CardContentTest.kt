@@ -1151,6 +1151,65 @@ class CardContentTest {
     }
 
     @Test
+    fun aPickedImageThatCantBeReadSaysSoAndStillSavesTheLinkWithItsStoredImage() = runTest(dispatcher) {
+        val wire = CardWireHarness()
+        val id = wire.seedLink()
+        val photos = ProfileCardViewModelTest.FakePhotoStore()
+        val rig = rig(wire, photos = photos)
+        rig.open(CardAudience.Public)
+        val item = rig.vm.uiState.value.contentItems.single { it.id == id }
+        val failed = async { rig.vm.events.first { it is ProfileCardEvent.LinkImageFailed } }
+
+        rig.write {
+            rig.vm.onContentEdited(id, item.data + (ProfileAttributeTypes.KEY_LINK_TEXT to "Shire Daily"), item.audience, LinkThumbEdit.Picked { error("unreadable") })
+        }
+
+        failed.await()
+        val put = wire.putBodies.last().jsonObject
+        assertEquals("Shire Daily", put.str("data", ProfileAttributeTypes.KEY_LINK_TEXT))
+        assertEquals(storedThumb.fileId, put.str("data", ProfileAttributeTypes.KEY_LINK_THUMB, "fileId"))
+        assertTrue(photos.deleted.value.isEmpty())
+    }
+
+    @Test
+    fun aLinkImageThatFailsToUploadSaysSoAndStillSavesTheLinkWithItsStoredImage() = runTest(dispatcher) {
+        val wire = CardWireHarness()
+        val id = wire.seedLink()
+        val photos = ProfileCardViewModelTest.FakePhotoStore().apply { failLinkThumbUploads = true }
+        val rig = rig(wire, photos = photos)
+        rig.open(CardAudience.Public)
+        val item = rig.vm.uiState.value.contentItems.single { it.id == id }
+        val failed = async { rig.vm.events.first { it is ProfileCardEvent.LinkImageFailed } }
+
+        rig.write {
+            rig.vm.onContentEdited(id, item.data + (ProfileAttributeTypes.KEY_LINK_TEXT to "Shire Daily"), item.audience, LinkThumbEdit.Picked { byteArrayOf(1) })
+        }
+
+        failed.await()
+        val put = wire.putBodies.last().jsonObject
+        assertEquals("Shire Daily", put.str("data", ProfileAttributeTypes.KEY_LINK_TEXT))
+        assertEquals(storedThumb.fileId, put.str("data", ProfileAttributeTypes.KEY_LINK_THUMB, "fileId"))
+        assertTrue(photos.deleted.value.isEmpty())
+    }
+
+    @Test
+    fun aLinkWhoseStoredImageCantFollowItToNewReadersIsNotSaved() = runTest(dispatcher) {
+        val wire = CardWireHarness()
+        val id = wire.seedLink()
+        val photos = ProfileCardViewModelTest.FakePhotoStore().apply { failLinkThumbUploads = true }
+        val rig = rig(wire, photos = photos)
+        rig.open(CardAudience.Public)
+        val failed = async { rig.vm.events.first { it is ProfileCardEvent.LinkImageFailed } }
+        val before = wire.puts
+
+        rig.vm.toggle(id, false)
+
+        failed.await()
+        rig.vm.await { !it.isContentBusy }
+        assertEquals(before, wire.puts)
+    }
+
+    @Test
     fun aSaveCancelledWhileTheLinkWriteIsOutKeepsBothImages() = runTest(dispatcher) {
         val wire = CardWireHarness()
         val id = wire.seedLink()
