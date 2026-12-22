@@ -52,7 +52,7 @@ class PublicKey(val alg: String, val bytes: ByteArray, val keyId: String)
 sealed interface PeerKey {
     class Ready(val key: PublicKey, val isZeroKnowledge: Boolean, val sharingModel: String?) : PeerKey
 
-    /** Their own server says there's no such drive, or none this identity may write to; or they aren't connected. */
+    /** Their own server says there's no such drive, or they aren't connected. */
     data object NoDrive : PeerKey
 
     /** A key that can't be sealed to: not a well-formed key, or one in an algorithm this app doesn't know. */
