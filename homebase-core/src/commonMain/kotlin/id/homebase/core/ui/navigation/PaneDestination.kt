@@ -220,7 +220,9 @@ internal fun FloatingPaneContainer(
                     .focusRequester(focusRequester)
                     .focusable()
                     .onPreviewKeyEvent { event ->
-                        if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
+                        if (dismissRequested) {
+                            true
+                        } else if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
                             requestDismiss()
                             true
                         } else {
