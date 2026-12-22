@@ -71,6 +71,8 @@ fun ContactImageRef.payloadKeyHeader(): KeyHeader? {
  * odinId-less contacts; that's the consumer's choice.
  */
 fun HomebaseFile.toContact(): Contact? {
+    // The Contacts drive holds other files too (a contact's keys file), whose content may parse as a contact's.
+    if (fileMetadata.appData.fileType != ContactsProvider.CONTACT_FILE_TYPE) return null
     val uniqueId = fileMetadata.appData.uniqueId ?: return null
     val contentJson = fileMetadata.appData.content ?: return null
     val content = runCatching {
