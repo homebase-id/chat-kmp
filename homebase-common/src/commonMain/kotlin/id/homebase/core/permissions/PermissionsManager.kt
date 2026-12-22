@@ -11,8 +11,8 @@ expect fun createPermissionsManager(
  * The system permissions the app asks for, through the same calls on every platform.
  *
  * - [askPermission] shows the platform's own prompt without blocking the calling thread, and reports later through the
- *   `onPermissionResult` given to [createPermissionsManager]: the permission, its status, and whether it is denied for good (the system won't prompt
- *   again, so only its settings can change it). Android and iOS ask for every [PermissionType]. Desktop (macOS) and web ask
+ *   `onPermissionResult` given to [createPermissionsManager]: the permission, its status, and whether it is denied for
+ *   good (the system won't prompt again, so only its settings can change it). Android and iOS ask for every [PermissionType]. Desktop (macOS) and web ask
  *   only for [PermissionType.NOTIFICATION] and ignore the rest; on web it must run from a user gesture.
  * - It reports under the permission asked for. Asked for [PermissionType.GALLERY] with only some photos allowed, it reports
  *   [PermissionType.GALLERY] as denied and [PermissionType.GALLERY_LIMITED] as granted. On iOS, where the system never
