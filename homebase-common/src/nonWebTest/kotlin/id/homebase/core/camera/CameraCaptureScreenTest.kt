@@ -45,6 +45,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import io.github.vinceglb.filekit.PlatformFile
+import kotlin.math.abs
 import kotlin.test.assertFalse
 import id.homebase.core.haptics.HapticEvent
 import id.homebase.core.haptics.Haptics
@@ -722,6 +723,8 @@ class CameraCaptureScreenTest {
         val shutter = onNodeWithTag(SHUTTER_TAG).fetchSemanticsNode().boundsInRoot.center
         val lock = onNodeWithTag(LOCK_TAG).fetchSemanticsNode().boundsInRoot
         assertTrue(lock.center.x > shutter.x, "lock $lock on the end side of $shutter")
+        val middle = onRoot().fetchSemanticsNode().boundsInRoot.center.x
+        assertTrue(abs(shutter.x - middle) < 1f, "shutter $shutter stays centred on $middle with no gallery and the lock at the end")
 
         slideTowardLock(0.95f)
         onNodeWithTag(SHUTTER_TAG).performTouchInput { up() }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -713,7 +714,8 @@ internal fun CameraCaptureContent(
             )
         }
         val startSlot = @Composable {
-            Box(contentAlignment = Alignment.Center) {
+            // Fixed width: the gallery collapses while recording and the lock may sit at the end, and the shutter must stay centred.
+            Box(Modifier.size(SideSlotSize), contentAlignment = Alignment.Center) {
                 if (onOpenGallery != null) {
                     GalleryButton(
                         visible = !looksRecording,
