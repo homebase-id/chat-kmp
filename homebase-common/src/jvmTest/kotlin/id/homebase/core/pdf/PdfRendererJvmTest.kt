@@ -1,8 +1,7 @@
 package id.homebase.core.pdf
 
 import id.homebase.api.HomebaseProtocol
-import id.homebase.api.image.createImageThumbnail
-import id.homebase.api.image.tinyThumbSize
+import id.homebase.api.image.createTinyPreview
 import kotlinx.coroutines.test.runTest
 import org.apache.pdfbox.pdmodel.PDDocument
 import org.apache.pdfbox.pdmodel.PDPage
@@ -205,12 +204,11 @@ class PdfThumbnailGeneratorJvmTest {
         val thumbBytes = pdfResult.thumbnailBytes
         assertNotNull(thumbBytes)
 
-        val tinyThumb = createImageThumbnail(
-            thumbBytes, "test_key", tinyThumbSize, isTinyThumb = true,
-        )
+        val tinyThumb = createTinyPreview(thumbBytes)
+        val tinyBytes = assertNotNull(tinyThumb.content).bytes
         assertTrue(
-            tinyThumb.thumbnailBytes.size <= HomebaseProtocol.MaxEmbeddedThumbBytes,
-            "Tiny thumb ${tinyThumb.thumbnailBytes.size} bytes exceeds " +
+            tinyBytes.size <= HomebaseProtocol.MaxEmbeddedThumbBytes,
+            "Tiny thumb ${tinyBytes.size} bytes exceeds " +
                 "${HomebaseProtocol.MaxEmbeddedThumbBytes} byte server limit",
         )
         assertTrue(tinyThumb.pixelWidth in 1..30)

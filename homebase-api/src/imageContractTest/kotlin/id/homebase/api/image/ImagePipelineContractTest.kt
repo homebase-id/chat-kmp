@@ -35,21 +35,30 @@ class ImagePipelineContractTest {
         }
     }
 
-    @Test
-    fun outputsKeepThePlansOrderAndExactSizes() = runTest {
-        val source = png(800, 600) { x, y -> opaque(x % 256, y % 256, 0) }
+    private suspend fun assertRendersExactly(width: Int, height: Int, sizes: List<Pair<Int, Int>>) {
+        val source = png(width, height) { x, y -> opaque(x % 256, y % 256, 0) }
 
         val result = renderImages(source) {
-            assertEquals(ImageSize(800, 600), it)
-            listOf(output(20, 15), output(640, 480), output(320, 240))
+            assertEquals(ImageSize(width, height), it)
+            sizes.map { (w, h) -> output(w, h) }
         }
 
-        assertEquals(listOf(20, 640, 320), result.images.map { it.width })
-        assertEquals(listOf(15, 480, 240), result.images.map { it.height })
+        assertEquals(sizes, result.images.map { it.width to it.height })
         result.images.forEach { image ->
             val pixels = decoded(image.bytes)
             assertEquals(image.width to image.height, pixels.width to pixels.height)
         }
+    }
+
+    @Test
+    fun outputsKeepThePlansOrderAndExactSizes() = runTest {
+        assertRendersExactly(800, 600, listOf(20 to 15, 640 to 480, 320 to 240))
+    }
+
+    // Odd edges and a non-4:3 shape: a decoder's halving or a rounding step would land a pixel off.
+    @Test
+    fun anOddShapeKeepsItsExactSizes() = runTest {
+        assertRendersExactly(997, 613, listOf(20 to 12, 640 to 394, 320 to 197, 499 to 307))
     }
 
     @Test
