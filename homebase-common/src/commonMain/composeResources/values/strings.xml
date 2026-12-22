@@ -1949,6 +1949,11 @@
     <string name="file_save_failed">Failed to save: %1$s</string>
     <string name="file_share_failed">Failed to share: %1$s</string>
     <string name="error_unknown">Unknown error</string>
+    <string name="error_unreachable">Couldn't reach your Homebase. Check your connection and try again.</string>
+    <string name="error_server_busy">The server didn't answer. Try again in a moment.</string>
+    <string name="error_sign_in_again">Sign in again to reach your Homebase.</string>
+    <string name="error_no_access">This app no longer has access. Allow it again in your Homebase settings.</string>
+    <string name="error_storage_full">Your Homebase storage is full. Free up space and try again.</string>
 
     <!-- Location add-on -->
     <string name="location_label">Location</string>
@@ -3035,6 +3040,8 @@
 
     <string name="chat_error_toggle_pin">Failed to toggle pinned conversation: %1$s</string>
     <string name="chat_error_no_ready_recipients">No ready recipients to send to.</string>
+    <string name="chat_error_create_conversation">Couldn't create the conversation: %1$s</string>
+    <string name="chat_error_refresh_contacts">Couldn't refresh your contacts: %1$s</string>
     <string name="chat_error_archive_conversation">Failed to archive conversation: %1$s</string>
     <string name="chat_error_unarchive_conversation">Failed to unarchive conversation: %1$s</string>
     <string name="chat_error_clear_conversation">Failed to clear conversation: %1$s</string>
@@ -3046,7 +3053,6 @@
     <string name="chat_error_download_file">Could not download file</string>
     <string name="chat_error_downloading_file">Error downloading file</string>
     <string name="chat_error_downloading_file_detail">Error downloading file: %1$s</string>
-    <string name="chat_error_downloading_unreachable">Couldn't reach your Homebase to download the file. Check your connection and try again.</string>
     <string name="chat_error_file_too_large_here">This file is too big to open in the browser.</string>
     <string name="chat_error_convert_video">Could not convert video</string>
     <string name="chat_error_media_click">Failed to handle media click: %1$s</string>

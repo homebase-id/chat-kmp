@@ -1,5 +1,6 @@
 package id.homebase.chat.widget
 
+import id.homebase.core.util.failureText
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.core.clipboard.canCopyImageToClipboard
 import id.homebase.api.video.playableContentType
@@ -309,14 +310,14 @@ fun rememberSharedMediaSaver(
                     when (saved) {
                         is AlbumSaveResult.Saved -> snackbarHostState.showSavedTo(saved.location)
                         is AlbumSaveResult.Refused ->
-                            fileSystemHandler.offerRefused(saved, onError = { e -> scope.launch { snackbarHostState.showSaveFailed(e.message) } })
+                            fileSystemHandler.offerRefused(saved, onError = { e -> scope.launch { snackbarHostState.showSaveFailed(e.failureText()) } })
                         AlbumSaveResult.Cancelled -> Unit
                         AlbumSaveResult.WriteFailed -> snackbarHostState.showSaveFailed(null)
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    snackbarHostState.showSaveFailed(e.message)
+                    snackbarHostState.showSaveFailed(e.failureText())
                 }
             }
         }

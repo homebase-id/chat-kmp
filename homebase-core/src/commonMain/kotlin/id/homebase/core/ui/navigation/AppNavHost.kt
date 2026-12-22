@@ -1,5 +1,6 @@
 package id.homebase.core.ui.navigation
 
+import id.homebase.core.util.failureText
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.homebase.core.contacts.ProvidePeopleNames
 import id.homebase.core.ui.LocalScreenViewers
@@ -827,7 +828,7 @@ fun AppNavHost(
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             OutlivedSaves.outcomes.collect { outcome ->
                 if (outcome is PhotoGalleryEvent.SaveRefused) {
-                    uriHandler.offerRefused(outcome.refused) { e -> launch { snackbarHostState.showSaveFailed(e.message) } }
+                    uriHandler.offerRefused(outcome.refused) { e -> launch { snackbarHostState.showSaveFailed(e.failureText()) } }
                 } else {
                     snackbarHostState.showSaveOutcome(outcome)
                 }
