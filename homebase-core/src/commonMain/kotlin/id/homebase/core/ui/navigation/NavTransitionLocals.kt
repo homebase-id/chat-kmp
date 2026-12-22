@@ -7,9 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -44,14 +42,15 @@ internal fun SharedTransitionHost(
 @Composable
 private fun BlockTouchesWhileBackSlides(navController: NavController) {
     val stack by navController.currentBackStack.collectAsStateWithLifecycle()
-    var before by remember { mutableStateOf(emptyList<NavBackStackEntry>()) }
-    SideEffect { before = stack }
+    val before = remember { arrayOf(emptyList<NavBackStackEntry>()) }
+    SideEffect { before[0] = stack }
     val top = stack.lastOrNull() ?: return
-    val wentBack = remember(top) { top in before.dropLast(1) }
+    val wentBack = remember(top) { top in before[0].dropLast(1) }
+    if (!wentBack) return
     val host by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val screen by top.lifecycle.currentStateAsState()
     // Navigation holds the top screen below RESUMED until its slide ends; the host's own state caps it otherwise.
-    if (!wentBack || screen >= minOf(host, Lifecycle.State.RESUMED)) return
+    if (screen >= minOf(host, Lifecycle.State.RESUMED)) return
     Box(
         Modifier.fillMaxSize().pointerInput(Unit) {
             awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
