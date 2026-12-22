@@ -23,6 +23,7 @@ import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -59,6 +60,7 @@ import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
+import id.homebase.core.share.ShareDestination
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -153,6 +155,8 @@ class ProfileCardViewModelTest {
         fun send(event: CardEvent) = check(emitted.tryEmit(event))
     }
 
+    internal class OpenedInApp(val destination: ShareDestination, val png: ByteArray, val fileName: String, val text: String)
+
     internal class FakeSource(
         var attributes: List<ProfileAttribute>,
         private val defaults: suspend () -> CardSiteDefaults = { CardSiteDefaults() },
@@ -174,7 +178,9 @@ class ProfileCardViewModelTest {
 
         var circleList: List<CardCircle> = listOf(CardCircle(FRIENDS_CIRCLE_ID, "Friends"), CardCircle(FAMILY_CIRCLE_ID, "Family"))
         override val supportsCircleCards: Boolean get() = cardRepository?.supportsCircleCards ?: true
+        var circlesFail = false
         override suspend fun circles(): List<CardCircle> {
+            check(!circlesFail) { "circles read failed" }
             return circleList
         }
         val deletedCircles = mutableListOf<Pair<String, Boolean>>()
@@ -202,6 +208,8 @@ class ProfileCardViewModelTest {
             profileRepository!!.restoreAcl(current, previous)
         override suspend fun deleteProfileAttribute(attribute: ProfileAttribute) =
             profileRepository!!.delete(attribute.id, attribute.versionTag)
+        var pageImageBytes: ByteArray? = null
+        override suspend fun pageImage(url: String) = pageImageBytes
         override suspend fun siteDefaults(odinId: OdinId): CardSiteDefaults {
             siteDefaultLoads++
             return defaults()
@@ -221,6 +229,14 @@ class ProfileCardViewModelTest {
         override suspend fun writeShareImage(png: ByteArray): String {
             written += png
             return "/cache/share_outbound/share_1.png"
+        }
+
+        override val inAppDestinations = listOf(ShareDestination.Moments, ShareDestination.Feed)
+        val openedInApp = mutableListOf<OpenedInApp>()
+        var opensInApp = true
+        override suspend fun openInApp(destination: ShareDestination, png: ByteArray, fileName: String, text: String): Boolean {
+            openedInApp += OpenedInApp(destination, png, fileName, text)
+            return opensInApp
         }
 
         val tiles = mutableMapOf<String, StoredTile>()
@@ -244,15 +260,8 @@ class ProfileCardViewModelTest {
 
         var siteDefaultLoads = 0
 
-        val cardWrites = MutableStateFlow(0)
-
-        override suspend fun savePublicCard(design: String, overrides: CardOverrides?, known: List<ProfileCard>?): ProfileCard? {
-            try {
-                return cardRepository?.savePublicCard(design, overrides, known)
-            } finally {
-                cardWrites.update { it + 1 }
-            }
-        }
+        override suspend fun savePublicCard(design: String, overrides: CardOverrides?, known: List<ProfileCard>?) =
+            cardRepository?.savePublicCard(design, overrides, known)
     }
 
     private fun photo(visibility: ProfileVisibility, payloadKey: String) = ProfileAttribute(
@@ -295,6 +304,20 @@ class ProfileCardViewModelTest {
     private fun pngBase64(): String = Base64.encode(
         ImageUtils.encodeArgbToPng(ArgbImage(IntArray(4 * 6) { 0xFF3366CC.toInt() }, 4, 6)),
     )
+
+    @Test
+    fun aSentCircleCardIsOpenedOnceTheCirclesAreReadAfterAFailedRead() = runTest(dispatcher) {
+        val source = FakeSource(profile).apply { circlesFail = true }
+        val vm = viewModel(FakeHost(), source)
+
+        assertFalse(vm.onSentCardOpened(FRIENDS_CIRCLE_ID))
+        assertEquals(CardAudience.Public, vm.uiState.value.selectedAudience)
+
+        source.circlesFail = false
+        vm.onRetry()
+        assertTrue(vm.onSentCardOpened(FRIENDS_CIRCLE_ID))
+        assertEquals(FRIENDS_CIRCLE_ID, (vm.uiState.value.selectedAudience as CardAudience.Circle).id)
+    }
 
     @Test
     fun rendersThePublicCardInItsTemplateAsSoonAsDataIsReady() = runTest(dispatcher) {
@@ -571,15 +594,30 @@ class ProfileCardViewModelTest {
 
     private suspend fun CardWireHarness.awaitPuts(n: Int) = settle { puts >= n }
 
-    private suspend fun FakeSource.awaitCardWrites(n: Int) = settle { cardWrites.value >= n }
 
     internal class FakePhotoStore : CardPhotoStore {
         val deleted = MutableStateFlow(emptyList<CardOwnPhoto>())
         private var uploads = 0
         override suspend fun upload(bytes: ByteArray, audience: CardAudience) = CardOwnPhoto("photo-${++uploads}", "key")
+        val linkThumbAcls = mutableListOf<AccessControlList>()
+        var failDeletes = 0
+        val uploadStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var uploadGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+        override suspend fun uploadLinkThumb(bytes: ByteArray, acl: AccessControlList): CardOwnPhoto {
+            linkThumbAcls += acl
+            uploadGate?.let { uploadStarted.complete(Unit); it.await() }
+            return CardOwnPhoto("thumb-${++uploads}", LINK_THUMB_KEY)
+        }
+        override suspend fun bytes(photo: CardOwnPhoto) = byteArrayOf(1)
         override suspend fun image(photo: CardOwnPhoto) =
             HomebaseImageData(driveId = Uuid.random(), fileId = Uuid.random(), payloadKey = photo.fileId, keyHeader = KeyHeader.empty())
-        override suspend fun delete(photo: CardOwnPhoto) = deleted.update { it + photo }
+        override suspend fun delete(photo: CardOwnPhoto) {
+            if (failDeletes > 0) {
+                failDeletes--
+                error("delete failed")
+            }
+            deleted.update { it + photo }
+        }
     }
 
     // The picked file is read on IO. An unconfined Main would carry the ViewModel on there, rendering from two threads at once.
@@ -646,7 +684,6 @@ class ProfileCardViewModelTest {
         val first = async { vm.events.first { it == ProfileCardEvent.DesignSaved } }
         vm.onSaveDesign()
         first.await()
-        source.awaitCardWrites(1)
         vm.onPhotoChanged()
         vm.uiState.first { s -> s.cards.any { it.audience is CardAudience.Circle && it.overrides.ownPhoto?.fileId == "photo-1" } }
         vm.uploadOwnPhoto(bus, file, "photo-2")
@@ -760,39 +797,56 @@ class ProfileCardViewModelTest {
         assertEquals(ProfileCardEvent.DesignSaved, event.await())
         assertFalse(vm.uiState.value.loadFailed)
         assertEquals(CardDesign.COLLAGE, vm.uiState.value.savedDesign)
-        source.awaitCardWrites(1)
         assertEquals(1, wire.puts)
 
         vm.onDesignSelected(CardDesign.POSTER)
         val second = async { vm.events.first() }
         vm.onSaveDesign()
         assertEquals(ProfileCardEvent.DesignSaved, second.await())
-        source.awaitCardWrites(2)
         assertEquals(1, wire.puts, "the unsupported answer must be remembered, not retried")
     }
 
     @Test
-    fun aFailedCardWriteDoesNotRevertTheLocallySavedDesignOnReload() = runTest(dispatcher) {
-        val existing = cardAttribute(CardDesign.BOARD)
-        val store = FakeCardStore(listOf(existing)).apply { failWith = RuntimeException("offline") }
-        val source = FakeSource(profile + existing, cardRepository = CardRepository(store))
+    fun anOfflinePublicSaveIsReportedKeepsTheEditAndLandsWhenSavedAgain() = runTest(dispatcher) {
+        val store = FakeCardStore(listOf(cardAttribute(CardDesign.BOARD)), keepWrites = true).apply { failWith = RuntimeException("offline") }
+        fun openCard() = viewModel(FakeHost(), FakeSource(profile, cardRepository = CardRepository(store)).apply { liveCards = { store.attributes } })
+        val vm = openCard()
+        vm.onDesignSelected(CardDesign.COLLAGE)
+
+        val failed = async { vm.events.first() }
+        vm.onSaveDesign()
+
+        assertEquals(ProfileCardEvent.DesignSaveFailed, failed.await())
+        assertEquals(CardDesign.COLLAGE, vm.uiState.value.design)
+        assertEquals(CardDesign.BOARD, vm.uiState.value.savedDesign)
+        assertTrue(vm.uiState.value.canSaveDesign)
+        assertEquals(CardDesign.BOARD, openCard().uiState.value.savedDesign)
+
+        store.failWith = null
+        val saved = async { vm.events.first() }
+        vm.onSaveDesign()
+
+        assertEquals(ProfileCardEvent.DesignSaved, saved.await())
+        assertEquals(CardDesign.COLLAGE, openCard().uiState.value.savedDesign)
+    }
+
+    @Test
+    fun aLocalWriteFailingAfterTheCardLandedStillSaves() = runTest(dispatcher) {
+        val store = FakeCardStore()
+        val source = FakeSource(profile, cardRepository = CardRepository(store)).apply { onSaveDesign = { error("disk full") } }
         val vm = viewModel(FakeHost(), source)
         vm.onDesignSelected(CardDesign.COLLAGE)
 
         val event = async { vm.events.first() }
         vm.onSaveDesign()
-        assertEquals(ProfileCardEvent.DesignSaved, event.await())
-        vm.onRetry()
 
+        assertEquals(ProfileCardEvent.DesignSaved, event.await())
         assertEquals(CardDesign.COLLAGE, vm.uiState.value.savedDesign)
-        store.failWith = null
-        vm.onRetry()
-        assertEquals(CardDesign.COLLAGE, vm.uiState.value.savedDesign)
-        assertEquals(JsonPrimitive("collage"), store.writes.single().data["design"])
+        assertEquals(1, store.writes.size)
     }
 
     @Test
-    fun theCardWriteDoesNotBlockTheLocalSave() = runTest(dispatcher) {
+    fun aPublicSaveWaitsForTheCardWrite() = runTest(dispatcher) {
         val store = FakeCardStore().apply { gate = CompletableDeferred() }
         val source = FakeSource(profile, cardRepository = CardRepository(store))
         val vm = viewModel(FakeHost(), source)
@@ -801,11 +855,13 @@ class ProfileCardViewModelTest {
         val event = async { vm.events.first() }
         vm.onSaveDesign()
 
+        assertTrue(vm.uiState.value.isSavingDesign)
+        assertFalse(event.isCompleted)
+        assertTrue(source.savedDesigns.isEmpty())
+        store.gate!!.complete(Unit)
         assertEquals(ProfileCardEvent.DesignSaved, event.await())
         assertFalse(vm.uiState.value.isSavingDesign)
         assertEquals(CardDesign.COLLAGE, vm.uiState.value.savedDesign)
-        assertTrue(store.writes.isEmpty())
-        store.gate!!.complete(Unit)
         assertEquals(1, store.writes.size)
     }
 
@@ -975,6 +1031,124 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun theCardLinkIsTheIdentitysCardPage() = runTest(dispatcher) {
+        val vm = viewModel(FakeHost(), FakeSource(profile))
+        advanceUntilIdle()
+
+        assertEquals("https://frodo.dotyou.cloud/card", vm.uiState.value.cardLink)
+    }
+
+    private suspend fun TestScope.saveFromTheEditor(vm: ProfileCardViewModel, design: String): ProfileCardEvent {
+        vm.onContentEditorShown()
+        vm.onDesignSelected(design)
+        val event = async { vm.events.first() }
+        vm.onSaveDesign()
+        return event.await().also { advanceUntilIdle() }
+    }
+
+    @Test
+    fun theSharePanelOpensOnTheReturnFromAnEditorThatSavedToTheServer() = runTest(dispatcher) {
+        val store = FakeCardStore()
+        val vm = viewModel(FakeHost(), FakeSource(profile, cardRepository = CardRepository(store)))
+        vm.onLeftForEditor()
+
+        assertEquals(ProfileCardEvent.DesignSaved, saveFromTheEditor(vm, CardDesign.COLLAGE))
+        assertEquals(1, store.writes.size)
+        assertFalse(vm.uiState.value.isSharePanelOpen)
+
+        assertTrue(vm.takeSheetOpenOnReturn())
+        assertTrue(vm.uiState.value.isSharePanelOpen)
+        vm.onSharePanelClosed()
+        assertFalse(vm.uiState.value.isSharePanelOpen)
+    }
+
+    @Test
+    fun aPublicSaveOpensTheSharePanelOnTheReturnOnlyOnceTheServerConfirmsIt() = runTest(dispatcher) {
+        val store = FakeCardStore().apply { gate = CompletableDeferred() }
+        val vm = viewModel(FakeHost(), FakeSource(profile, cardRepository = CardRepository(store)))
+        vm.onLeftForEditor()
+        vm.onContentEditorShown()
+        vm.onDesignSelected(CardDesign.COLLAGE)
+        val event = async { vm.events.first() }
+        vm.onSaveDesign()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.isSavingDesign)
+        assertFalse(event.isCompleted)
+
+        store.gate!!.complete(Unit)
+        assertEquals(ProfileCardEvent.DesignSaved, event.await())
+        assertTrue(vm.takeSheetOpenOnReturn())
+        assertTrue(vm.uiState.value.isSharePanelOpen)
+    }
+
+    @Test
+    fun theCardLinkCarriesTheDesignThePhoneKeeps() = runTest(dispatcher) {
+        val vm = viewModel(FakeHost(), FakeSource(profile, cardRepository = CardRepository(FakeCardStore())))
+
+        saveFromTheEditor(vm, CardDesign.COLLAGE)
+
+        assertEquals("https://frodo.dotyou.cloud/card?design=${CardDesign.COLLAGE}", vm.uiState.value.cardLink)
+    }
+
+    @Test
+    fun aPublicSaveTheServerRefusesOpensNoSharePanelOnTheReturn() = runTest(dispatcher) {
+        val store = FakeCardStore().apply { failWith = IllegalStateException("offline") }
+        val vm = viewModel(FakeHost(), FakeSource(profile, cardRepository = CardRepository(store)))
+        vm.onLeftForEditor()
+
+        assertEquals(ProfileCardEvent.DesignSaveFailed, saveFromTheEditor(vm, CardDesign.COLLAGE))
+
+        assertTrue(vm.takeSheetOpenOnReturn())
+        assertFalse(vm.uiState.value.isSharePanelOpen)
+    }
+
+    @Test
+    fun theSharePanelStaysShutAfterAFailedSaveOnAServerWithoutTheCardType() = runTest(dispatcher) {
+        // Without the card type the local design is the only copy, so its failure fails the save.
+        val source = FakeSource(profile).apply { onSaveDesign = { throw IllegalStateException("disk full") } }
+        val vm = viewModel(FakeHost(), source)
+        vm.onLeftForEditor()
+
+        assertEquals(ProfileCardEvent.DesignSaveFailed, saveFromTheEditor(vm, CardDesign.DOSSIER))
+
+        vm.takeSheetOpenOnReturn()
+        assertFalse(vm.uiState.value.isSharePanelOpen)
+    }
+
+    @Test
+    fun theSharePanelStaysShutAfterASaveFromAnEditorNotOpenedFromTheCard() = runTest(dispatcher) {
+        val vm = viewModel(FakeHost(), FakeSource(profile, cardRepository = CardRepository(FakeCardStore())))
+
+        assertEquals(ProfileCardEvent.DesignSaved, saveFromTheEditor(vm, CardDesign.COLLAGE))
+
+        assertFalse(vm.takeSheetOpenOnReturn())
+        assertFalse(vm.uiState.value.isSharePanelOpen)
+    }
+
+    @Test
+    fun anEditorLeftForElsewhereOpensNoSharePanelOnALaterVisitToTheCard() = runTest(dispatcher) {
+        val vm = viewModel(FakeHost(), FakeSource(profile, cardRepository = CardRepository(FakeCardStore())))
+        vm.onLeftForEditor()
+        vm.onContentEditorShown()
+        vm.onEditorLeft()
+
+        assertEquals(ProfileCardEvent.DesignSaved, saveFromTheEditor(vm, CardDesign.COLLAGE))
+        vm.onEditorLeft()
+
+        vm.takeSheetOpenOnReturn()
+        assertFalse(vm.uiState.value.isSharePanelOpen)
+    }
+
+    @Test
+    fun theShareActionOpensTheSharePanel() = runTest(dispatcher) {
+        val vm = viewModel(FakeHost(), FakeSource(profile))
+
+        vm.onShareCardClicked()
+
+        assertTrue(vm.uiState.value.isSharePanelOpen)
+    }
+
+    @Test
     fun aFailedSaveKeepsThePreviewAndTheSavedDesign() = runTest(dispatcher) {
         val host = FakeHost()
         val source = FakeSource(profile).apply { onSaveDesign = { throw IllegalStateException("offline") } }
@@ -1067,6 +1241,56 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aNewMomentGetsTheCardPictureAndLink() = runTest(dispatcher) {
+        val host = FakeHost()
+        val source = FakeSource(profile)
+        val vm = viewModel(host, source)
+        host.send(CardEvent.Ready(layout = CardDesign.POSTER, ms = 12))
+        val png = pngBase64()
+        host.onExport = { host.send(CardEvent.Png(png, 4, 6)) }
+
+        vm.onShareInApp(ShareDestination.Moments)
+        vm.uiState.first { !it.isExporting }
+
+        val opened = source.openedInApp.single()
+        assertEquals(ShareDestination.Moments, opened.destination)
+        assertEquals("frodo.dotyou.cloud-card.png", opened.fileName)
+        assertEquals("https://frodo.dotyou.cloud/card", opened.text)
+        assertContentEquals(Base64.decode(png), opened.png)
+    }
+
+    @Test
+    fun leavingTheCardBeforeTheExportEndsOpensNoComposer() = runTest(dispatcher) {
+        val host = FakeHost()
+        val source = FakeSource(profile)
+        val vm = viewModel(host, source)
+        host.send(CardEvent.Ready(layout = CardDesign.POSTER, ms = 12))
+
+        vm.onShareInApp(ShareDestination.Moments)
+        assertTrue(vm.uiState.value.isExporting)
+        vm.onCardLeft()
+        advanceUntilIdle()
+
+        assertTrue(source.openedInApp.isEmpty())
+        assertFalse(vm.uiState.value.isExporting)
+    }
+
+    @Test
+    fun aPostFeedCantTakeIsReported() = runTest(dispatcher) {
+        val host = FakeHost()
+        val source = FakeSource(profile).apply { opensInApp = false }
+        val vm = viewModel(host, source)
+        host.send(CardEvent.Ready(layout = CardDesign.POSTER, ms = 12))
+        host.onExport = { host.send(CardEvent.Png(pngBase64(), 4, 6)) }
+
+        val event = async { vm.events.first() }
+        vm.onShareInApp(ShareDestination.Feed)
+
+        assertEquals(ProfileCardEvent.ShareFailed, event.await())
+        assertEquals(ShareDestination.Feed, source.openedInApp.single().destination)
+    }
+
+    @Test
     fun anUndecodableExportIsNeverShared() = runTest(dispatcher) {
         val host = FakeHost()
         val source = FakeSource(profile)
@@ -1109,6 +1333,19 @@ class ProfileCardViewModelTest {
 
         assertEquals(0, exports)
         assertFalse(vm.uiState.value.canShare)
+    }
+
+    @Test
+    fun aCardErrorWithNoSendUnderWayKeepsTheChatPickerOpen() = runTest(dispatcher) {
+        val host = FakeHost()
+        val vm = viewModel(host, FakeSource(profile))
+        host.send(CardEvent.Ready(layout = CardDesign.POSTER, ms = 12))
+        vm.onSendInChatClicked()
+
+        host.send(CardEvent.Error("render failed"))
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.isSendPickerOpen)
     }
 
     @Test
@@ -2049,6 +2286,19 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun theSharePanelOpensOnTheReturnFromACircleCardSave() = runTest(dispatcher) {
+        val store = FakeCardStore(keepWrites = true, attributes = listOf(publicCardAttribute, circleCardAttribute(FRIENDS_CIRCLE_ID, "Friends", CardDesign.BOARD, 2)))
+        val (vm, _, _) = circleVm(store)
+        vm.onCardOpened(friends)
+        vm.onLeftForEditor()
+
+        assertEquals(ProfileCardEvent.DesignSaved, saveFromTheEditor(vm, CardDesign.POSTER))
+
+        assertTrue(vm.takeSheetOpenOnReturn())
+        assertTrue(vm.uiState.value.isSharePanelOpen)
+    }
+
+    @Test
     fun editingACircleCardSavesItScopedAndNeverTouchesThePublicCard() = runTest(dispatcher) {
         val store = FakeCardStore(keepWrites = true, attributes = listOf(publicCardAttribute, circleCardAttribute(FRIENDS_CIRCLE_ID, "Friends", CardDesign.BOARD, 2)))
         val (vm, source, host) = circleVm(store)
@@ -2070,7 +2320,6 @@ class ProfileCardViewModelTest {
         assertFalse("label" in save.data)
         assertEquals("bar", (save.data["overrides"] as JsonObject)["socials"]?.jsonPrimitive?.content)
         assertTrue(source.savedDesigns.isEmpty())
-        assertEquals(0, source.cardWrites.value)
         assertEquals(CardDesign.BOARD, vm.uiState.value.savedDesign)
         assertEquals(CardDesign.POSTER, vm.uiState.value.design)
         assertFalse(vm.uiState.value.hasUnsavedChanges)
@@ -2357,6 +2606,37 @@ class ProfileCardViewModelTest {
 
         assertEquals("#8B7CF6", vm.uiState.value.savedOverrides.palette?.accent)
         assertEquals("#8B7CF6", host.rendered.last().overrides?.palette?.accent)
+    }
+
+    @Test
+    fun aReloadReadBeforeTheFieldsWriteLandsKeepsTheStarredLink() = runTest(dispatcher) {
+        val links = listOf("test", "github").map { text ->
+            ProfileAttribute(
+                id = Uuid.random(),
+                type = ProfileAttributeTypes.LINK,
+                versionTag = Uuid.random(),
+                visibility = ProfileVisibility.ANONYMOUS,
+                data = JsonObject(mapOf(
+                    ProfileAttributeTypes.KEY_LINK_TEXT to JsonPrimitive(text),
+                    ProfileAttributeTypes.KEY_LINK_TARGET to JsonPrimitive("https://$text.example"),
+                )),
+            )
+        }
+        val store = FakeCardStore(keepWrites = true, attributes = listOf(publicCardAttribute))
+        val (vm, source, host) = circleVm(store) { attributes = profile + links }
+        advanceUntilIdle()
+        val write = CompletableDeferred<Unit>().also { store.gate = it }
+        val reply = CompletableDeferred<Unit>()
+        source.liveCards = { store.attributes.also { reply.await() } }
+
+        vm.onLinkFeatured(links[1].id, true)
+        vm.onScreenShown()
+        write.complete(Unit)
+        reply.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(links[1].id.toString(), vm.uiState.value.savedOverrides.fields?.featured)
+        assertEquals(listOf("github"), host.rendered.last().data.links.filter { it.featured == true }.map { it.text })
     }
 
     @Test
@@ -2957,16 +3237,22 @@ class ProfileCardViewModelTest {
 
     private class ContactsGrant(var granted: Boolean = false, var reachable: Boolean = true, val eventBus: EventBus = EventBus(), private val token: String = "contacts-token") {
         var gate: CompletableDeferred<Unit>? = null
-        private val engine = MockEngine {
-            gate?.await()
-            if (!reachable) return@MockEngine respond("", HttpStatusCode.ServiceUnavailable)
-            val keys = if (granted) "${AppPermissionType.ManageProfile.value}" else ""
-            respond(
-                """{ "caller": { "odinId": "frodo.dotyou.cloud", "securityLevel": "app" }, "permissionContext": { "permissionGroups": [ { "driveGrants": [], "permissionSet": { "keys": [ $keys ] } } ] } }""",
-                HttpStatusCode.OK,
-                headersOf(HttpHeaders.ContentType, "application/json"),
-            )
-        }
+        // Ktor's IO pool would run the view models on its threads, racing the test; the app runs them on one main thread.
+        private val engine = MockEngine(
+            MockEngineConfig().apply {
+                dispatcher = Dispatchers.Unconfined
+                addHandler {
+                    gate?.await()
+                    if (!reachable) return@addHandler respond("", HttpStatusCode.ServiceUnavailable)
+                    val keys = if (granted) "${AppPermissionType.ManageProfile.value}" else ""
+                    respond(
+                        """{ "caller": { "odinId": "frodo.dotyou.cloud", "securityLevel": "app" }, "permissionContext": { "permissionGroups": [ { "driveGrants": [], "permissionSet": { "keys": [ $keys ] } } ] } }""",
+                        HttpStatusCode.OK,
+                        headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                }
+            },
+        )
 
         suspend fun viewModel(): ExtendPermissionViewModel {
             val credentials = CredentialsManager().apply {
@@ -2993,7 +3279,7 @@ class ProfileCardViewModelTest {
     private val missingPermissionKey = ForbiddenException(ProblemDetails(status = 403, title = "Does not have permission", rawErrorCode = JsonPrimitive("missingPermissionKey")))
 
     @Test
-    fun aCardWriteRefusedAfterTheEditorClosedAsksForContactsPermissionAndLandsOnceGranted() = runTest(dispatcher) {
+    fun aPublicSaveRefusedForPermissionKeepsTheEditAsksForContactsPermissionAndLandsWhenSavedOnceGranted() = runTest(dispatcher) {
         val refused = CardWireHarness.Reply.Problem(403, """{"title":"Does not have permission","status":403,"errorCode":"missingPermissionKey"}""")
         val bus = EventBus()
         val wire = CardWireHarness(eventBus = bus) { put -> if (put == 1) refused else CardWireHarness.Reply.Ok }
@@ -3009,12 +3295,17 @@ class ProfileCardViewModelTest {
         grant.reachable = true
         vm.onSaveDesign()
 
-        assertEquals(ProfileCardEvent.DesignSaved, events.receive())
+        assertEquals(ProfileCardEvent.NeedsPermission, events.receive())
+        assertEquals(CardDesign.COLLAGE, vm.uiState.value.design)
         assertIs<ExtendPermissionUiState.ShowDialog>(permission.uiState.awaitReal { it is ExtendPermissionUiState.ShowDialog })
 
         grant.granted = true
         permission.recheckPermissions()
-        awaitReal { wire.puts >= 2 }
+        permission.permissionsGranted.awaitReal { it }
+        vm.onSaveDesign()
+
+        assertEquals(ProfileCardEvent.DesignSaved, events.receive())
+        assertEquals(2, wire.puts)
         assertEquals(JsonPrimitive("collage"), wire.storedBodies.single()["data"]!!.jsonObject["design"])
     }
 

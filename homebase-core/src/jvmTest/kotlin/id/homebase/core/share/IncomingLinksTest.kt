@@ -37,14 +37,14 @@ class IncomingLinksTest {
         override fun navigateToConversation(conversationId: String, source: Source) {
             events.trySend(NotificationNavigationEvent.OpenConversation(conversationId, source))
         }
-        override fun navigateToMomentCompose() {
-            events.trySend(NotificationNavigationEvent.OpenMomentCompose)
+        override fun navigateToMomentCompose(overCurrent: Boolean) {
+            events.trySend(NotificationNavigationEvent.OpenMomentCompose(overCurrent))
         }
         override fun navigateToWebDropCompose() {
             events.trySend(NotificationNavigationEvent.OpenWebDropCompose)
         }
-        override fun navigateToPostCompose() {
-            events.trySend(NotificationNavigationEvent.OpenPostCompose)
+        override fun navigateToPostCompose(overCurrent: Boolean) {
+            events.trySend(NotificationNavigationEvent.OpenPostCompose(overCurrent))
         }
         override fun navigateToFilesyncShare() {
             events.trySend(NotificationNavigationEvent.OpenFilesyncShare)
@@ -136,7 +136,7 @@ class IncomingLinksTest {
         assertNotNull(draft)
         assertEquals(1, draft.attachments.size)
         assertEquals("holiday", draft.description)
-        assertEquals(NotificationNavigationEvent.OpenMomentCompose, next())
+        assertEquals(NotificationNavigationEvent.OpenMomentCompose(), next())
         assertNull(nothingMore())
     }
 
@@ -150,7 +150,7 @@ class IncomingLinksTest {
         session.open("frodo.dotyou.cloud")
 
         assertNotNull(session.get<MomentCreateFlowState>().draft.value)
-        assertEquals(NotificationNavigationEvent.OpenMomentCompose, next())
+        assertEquals(NotificationNavigationEvent.OpenMomentCompose(), next())
     }
 
     @Test

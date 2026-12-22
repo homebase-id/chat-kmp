@@ -87,7 +87,7 @@ internal class JvmFileSystemHandler(
     }
 
     override fun shareFile(file: Path, onError: (Throwable) -> Unit) {
-        saveFile(file, suggestedName = java.io.File(file.toString()).name, deleteAfter = false, onError = onError)
+        saveFile(file, suggestedName = java.io.File(file.toString()).name, deleteAfter = false, onSuccess = {}, onError = onError)
     }
 
     override fun saveFile(

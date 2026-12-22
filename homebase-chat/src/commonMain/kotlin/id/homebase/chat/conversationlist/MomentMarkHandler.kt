@@ -25,7 +25,6 @@ import id.homebase.resources.chat_error_moment_remove
 import id.homebase.resources.chat_error_moment_remove_incomplete
 import id.homebase.resources.chat_moment_already
 import id.homebase.resources.chat_moment_hidden
-import id.homebase.resources.chat_moment_marked
 import id.homebase.resources.chat_moment_nothing_to_hide
 import id.homebase.resources.chat_moment_nothing_to_remove
 import id.homebase.resources.chat_moment_removed
@@ -47,16 +46,13 @@ internal class MomentMarkHandler(
     private val chatMessageActionService: ChatMessageActionService,
     private val self: suspend () -> OdinId?,
     private val sendEvent: (ConversationListUiEvent) -> Unit,
-    private val confirmations: MomentSendConfirmations,
 ) {
     fun mark(target: MessageUiModel, payloadKeys: List<String>?) =
         runOnce(target.id, MR.string.chat_error_moment_mark) {
             when (val plan = planMomentMark(target, payloadKeys, messagesUiState.value.moments?.mediaKeys)) {
                 MomentMarkPlan.NotLoaded -> Logger.w(tag = TAG) { "Mark of ${target.id} before the moments were read" }
                 MomentMarkPlan.AlreadyMoment -> sendEvent(ShowInfoMessage(MR.string.chat_moment_already))
-                is MomentMarkPlan.Send -> confirmations.track(MR.string.chat_moment_marked, wentWell = { true }) { onSending ->
-                    send(target, plan.payloadKeys, description = null, onSending = onSending)
-                }
+                is MomentMarkPlan.Send -> send(target, plan.payloadKeys, description = null)
             }
         }
 
@@ -68,7 +64,6 @@ internal class MomentMarkHandler(
         pointer: MomentPointer,
         description: String?,
         captured: ConversationMoments?,
-        onSending: suspend (messageId: Uuid) -> Unit,
     ): MomentMarkResult {
         if (!claim(pointer.target.id)) return MomentMarkResult.Busy
         try {
@@ -77,7 +72,7 @@ internal class MomentMarkHandler(
                 MomentMarkPlan.NotLoaded -> MomentMarkResult.NotLoaded
                 MomentMarkPlan.AlreadyMoment -> MomentMarkResult.AlreadyMoment
                 is MomentMarkPlan.Send -> {
-                    send(pointer.target, plan.payloadKeys, description, onSending)
+                    send(pointer.target, plan.payloadKeys, description)
                     MomentMarkResult.Sent
                 }
             }
@@ -90,10 +85,8 @@ internal class MomentMarkHandler(
         target: MessageUiModel,
         payloadKeys: List<String>?,
         description: String?,
-        onSending: suspend (messageId: Uuid) -> Unit,
     ) {
         val messageId = Uuid.random()
-        onSending(messageId)
         chatMessageSenderService.markMoment(messageId, target, payloadKeys, description = description)
         messagesUiState.update { state ->
             val moments = state.moments?.takeIf { it.conversationId == target.conversationId }
@@ -143,7 +136,7 @@ internal class MomentMarkHandler(
                 throw e
             } catch (e: Exception) {
                 Logger.w(tag = TAG, throwable = e) { "Moment mark or remove failed for $messageId" }
-                sendEvent(ShowErrorMessage(failure, e.message ?: ""))
+                sendEvent(ShowErrorMessage(failure, e))
             } finally {
                 release(messageId)
             }

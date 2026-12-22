@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.feed.widget
 
+import id.homebase.core.util.failureText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -82,7 +83,7 @@ internal fun rememberFeedFileSaver(): (FeedPostItem, PayloadDescriptor) -> Unit 
                         is AlbumSaveResult.Saved -> snackbar?.showSavedTo(saved.location)
                         is AlbumSaveResult.Refused -> fileSystemHandler.offerRefused(
                             saved,
-                            onError = { e -> scope.launch { snackbar?.showSaveFailed(e.message) } },
+                            onError = { e -> scope.launch { snackbar?.showSaveFailed(e.failureText()) } },
                         )
                         AlbumSaveResult.Cancelled -> Unit
                         AlbumSaveResult.WriteFailed -> snackbar?.showSaveFailed(null)
@@ -91,7 +92,7 @@ internal fun rememberFeedFileSaver(): (FeedPostItem, PayloadDescriptor) -> Unit 
                     throw e
                 } catch (e: Exception) {
                     Logger.e(throwable = e, tag = "FeedFileSave") { "save failed key=${payload.key}" }
-                    snackbar?.showSaveFailed(e.message)
+                    snackbar?.showSaveFailed(e.failureText())
                 }
             }
         }

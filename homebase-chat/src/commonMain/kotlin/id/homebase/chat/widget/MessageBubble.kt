@@ -1033,10 +1033,7 @@ fun MessageTimestampFooter(
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.End,
     ) {
-        if (LocalMessageInMoments.current) {
-            MomentSparkle()
-            Spacer(modifier = Modifier.width(4.dp))
-        }
+        MomentSparkleIfInMoments()
         Text(
             text = infoText,
             // A Latin "10:54 AM" stays in that order inside an RTL bubble.
@@ -1053,6 +1050,14 @@ fun MessageTimestampFooter(
             )
         }
     }
+}
+
+/** Before a message's time, wherever it is drawn: the sparkle and its gap, when [LocalMessageInMoments] is set. */
+@Composable
+internal fun MomentSparkleIfInMoments() {
+    if (!LocalMessageInMoments.current) return
+    MomentSparkle()
+    Spacer(modifier = Modifier.width(4.dp))
 }
 
 // On a disc so it shows on a sent bubble, which is already the primary colour.

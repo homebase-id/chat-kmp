@@ -21,7 +21,7 @@ import kotlin.uuid.ExperimentalUuidApi
  * Returns null for: a soft-deleted file, a missing uniqueId/versionTag, missing or unparseable
  * content, or content without a `type`.
  */
-internal fun HomebaseFile.toProfileAttribute(): ProfileAttribute? {
+fun HomebaseFile.toProfileAttribute(): ProfileAttribute? {
     if (isSoftDeleted()) return null
 
     val appData = fileMetadata.appData

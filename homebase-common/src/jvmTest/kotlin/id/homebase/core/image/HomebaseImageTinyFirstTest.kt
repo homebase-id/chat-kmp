@@ -27,7 +27,11 @@ import coil3.request.ImageRequest
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.api.serialization.Base64Bytes
+import id.homebase.core.auth.ServerOnlineQualifier
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.EncodedImageFormat
@@ -37,6 +41,7 @@ import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import java.io.File
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -100,8 +105,14 @@ class HomebaseImageTinyFirstTest {
         data: HomebaseImageData,
         deferLoad: Boolean = false,
         standIn: String? = null,
+        serverOnline: StateFlow<Boolean> = MutableStateFlow(true),
     ) {
-        val koin = koinApplication { modules(module { single<ImageLoader> { loader } }) }
+        val koin = koinApplication {
+            modules(module {
+                single<ImageLoader> { loader }
+                single<StateFlow<Boolean>>(ServerOnlineQualifier) { serverOnline }
+            })
+        }
         setContent {
             KoinIsolatedContext(koin) {
                 MaterialTheme {
@@ -143,6 +154,71 @@ class HomebaseImageTinyFirstTest {
         show(loader { error("offline") }, photo(tiny()))
         waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("error")).fetchSemanticsNodes().isNotEmpty() }
         awaitCentre(tinyColor)
+    }
+
+    @Test
+    fun aThumbnailThatFailedOfflineLoadsOnceTheServerIsBack() = runSkikoComposeUiTest {
+        val online = MutableStateFlow(false)
+        var fetches = 0
+        show(loader { fetches++; if (online.value) solid(thumbColor) else error("offline") }, photo(tiny()), serverOnline = online)
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("error")).fetchSemanticsNodes().isNotEmpty() }
+        online.value = true
+        awaitCentre(thumbColor)
+        onNodeWithTag("error").assertDoesNotExist()
+        waitForIdle()
+        assertEquals(2, fetches, "one fetch offline, one after the reconnect")
+    }
+
+    @Test
+    fun aThumbnailThatFailedWhileStillMarkedOnlineLoadsAfterTheNextReconnect() = runSkikoComposeUiTest {
+        val online = MutableStateFlow(true)
+        var reachable = false
+        show(loader { if (reachable) solid(thumbColor) else error("offline") }, photo(tiny()), serverOnline = online)
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("error")).fetchSemanticsNodes().isNotEmpty() }
+        online.value = false
+        waitForIdle()
+        reachable = true
+        online.value = true
+        awaitCentre(thumbColor)
+    }
+
+    @Test
+    fun aThumbnailThatFailedOfflineLoadsWhenTheServerCameBackBeforeTheFailureArrived() = runSkikoComposeUiTest {
+        val online = MutableStateFlow(false)
+        var fetches = 0
+        show(
+            loader {
+                if (fetches++ > 0) return@loader solid(thumbColor)
+                online.value = true
+                error("offline")
+            },
+            photo(tiny()),
+            serverOnline = online,
+        )
+        awaitCentre(thumbColor)
+    }
+
+    @Test
+    fun aThumbnailWhoseLoadSpannedADropAndReconnectLoadsWithoutAnotherReconnect() = runSkikoComposeUiTest {
+        val online = MutableStateFlow(true)
+        val fetches = AtomicInteger()
+        val failFirst = CompletableDeferred<Unit>()
+        show(
+            loader {
+                if (fetches.getAndIncrement() > 0) return@loader solid(thumbColor)
+                failFirst.await()
+                error("offline")
+            },
+            photo(tiny()),
+            serverOnline = online,
+        )
+        waitUntil(timeoutMillis = 5_000) { fetches.get() == 1 }
+        online.value = false
+        waitForIdle()
+        online.value = true
+        waitForIdle()
+        failFirst.complete(Unit)
+        awaitCentre(thumbColor)
     }
 
     @Test

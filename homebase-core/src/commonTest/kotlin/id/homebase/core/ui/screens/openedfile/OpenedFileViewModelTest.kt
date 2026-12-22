@@ -53,6 +53,8 @@ class OpenedFileViewModelTest {
         val enqueued = mutableListOf<Pair<Uuid, String>>()
         val discarded = mutableListOf<String>()
         val waitingForSignIn = mutableListOf<OpenedFileRequest>()
+        // Listing a removed folder doesn't throw: it still answers with its live children, none.
+        val removed = mutableSetOf<Uuid>()
 
         override suspend fun filesyncReady(): Boolean {
             readyGate?.await()
@@ -64,6 +66,8 @@ class OpenedFileViewModelTest {
         override suspend fun listFolders(parent: Uuid): List<FilesyncNode> {
             return tree[parent] ?: error("no such folder")
         }
+        override suspend fun liveFolders(ids: List<Uuid>) =
+            tree.values.flatten().filter { it.nodeId in ids && it.nodeId !in removed }.associateBy { it.nodeId }
         override suspend fun enqueue(folderId: Uuid, path: String): Boolean {
             enqueued += folderId to path
             gate?.await()
@@ -136,6 +140,46 @@ class OpenedFileViewModelTest {
         val vm = vm(g)
         vm.onAction(OpenedFileAction.SaveClicked)
         assertEquals(listOf(root), vm.uiState.value.picker?.path)
+    }
+
+    @Test
+    fun aRememberedFolderDeletedSinceOpensAtTheFolderItWasIn() = runTest {
+        val path = listOf(root, FilesyncCrumb(docs.nodeId, "Docs"), FilesyncCrumb(taxes.nodeId, "Taxes"))
+        val g = gateway().apply { remembered = path; removed += taxes.nodeId }
+        val vm = vm(g)
+        vm.onAction(OpenedFileAction.SaveClicked)
+        assertEquals(path.take(2), vm.uiState.value.picker?.path)
+        assertEquals(path.take(2), g.remembered, "the cut path is remembered")
+    }
+
+    @Test
+    fun aRememberedFolderInsideADeletedOneOpensAboveTheDeletedOne() = runTest {
+        val g = gateway().apply {
+            remembered = listOf(root, FilesyncCrumb(docs.nodeId, "Docs"), FilesyncCrumb(taxes.nodeId, "Taxes"))
+            removed += docs.nodeId
+        }
+        val vm = vm(g)
+        vm.onAction(OpenedFileAction.SaveClicked)
+        assertEquals(listOf(root), vm.uiState.value.picker?.path)
+    }
+
+    @Test
+    fun aRememberedFolderMovedElsewhereOpensWhereThePathStillHolds() = runTest {
+        val elsewhere = taxes.copy(parentId = FilesyncProtocol.RootNodeId)
+        val g = FakeGateway(mapOf(FilesyncProtocol.RootNodeId to listOf(docs, elsewhere), docs.nodeId to emptyList(), taxes.nodeId to emptyList())).apply {
+            remembered = listOf(root, FilesyncCrumb(docs.nodeId, "Docs"), FilesyncCrumb(taxes.nodeId, "Taxes"))
+        }
+        val vm = vm(g)
+        vm.onAction(OpenedFileAction.SaveClicked)
+        assertEquals(listOf(root, FilesyncCrumb(docs.nodeId, "Docs")), vm.uiState.value.picker?.path)
+    }
+
+    @Test
+    fun aLiveRememberedPathIsKeptAsIs() = runTest {
+        val path = listOf(root, FilesyncCrumb(docs.nodeId, "Docs"), FilesyncCrumb(taxes.nodeId, "Taxes"))
+        val g = gateway().apply { remembered = path }
+        vm(g).onAction(OpenedFileAction.SaveClicked)
+        assertEquals(path, g.remembered)
     }
 
     @Test

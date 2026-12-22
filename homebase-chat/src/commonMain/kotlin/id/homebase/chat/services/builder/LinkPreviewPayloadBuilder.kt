@@ -17,7 +17,9 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 object LinkPreviewPayloadBuilder {
 
     suspend fun build(
-        linkPreview: LinkPreview, fileOperationsProvider: FileOperationsProvider
+        linkPreview: LinkPreview,
+        fileOperationsProvider: FileOperationsProvider,
+        payloadKey: String = ChatProtocol.PAYLOAD_KEY_LINKS,
     ): PayloadBundle {
         val imageUrl = linkPreview.imageUrl
         val hasBase64 = imageUrl != null && imageUrl.contains("base64,")
@@ -68,7 +70,7 @@ object LinkPreviewPayloadBuilder {
         return PayloadBundle(
             payloads = listOf(
                 PayloadFile(
-                    key = ChatProtocol.PAYLOAD_KEY_LINKS,
+                    key = payloadKey,
                     filePath = tempPath,
                     contentType = mimeType,
                     descriptorContent = UserUploadBuilder.appDescriptor(

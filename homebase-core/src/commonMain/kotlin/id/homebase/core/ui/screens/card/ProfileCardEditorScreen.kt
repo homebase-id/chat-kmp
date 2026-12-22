@@ -157,6 +157,12 @@ import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
 import id.homebase.core.util.getUriHandler
 import id.homebase.resources.MR
+import id.homebase.resources.profile_card_link_page_image_missing
+import id.homebase.resources.profile_card_link_image_failed_network
+import id.homebase.resources.profile_card_link_image_failed_storage
+import id.homebase.resources.profile_card_link_image_failed_session
+import id.homebase.resources.profile_card_link_image_failed_permission
+import id.homebase.resources.profile_card_link_image_failed
 import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.resources.menu_back
 import id.homebase.resources.close
@@ -295,6 +301,7 @@ private fun ProfileCardEditor(
     DisposableEffect(viewModel) {
         onDispose {
             viewModel.onEditorClosed()
+            viewModel.onEditorLeft()
             viewModel.onPreviewDiscarded()
         }
     }
@@ -321,8 +328,10 @@ private fun ProfileCardEditor(
     val closeDesign = if (openDesign) leave else backToContent
     val requestBack = {
         when {
+            // A failed save keeps the edit here and says so; left, the edit and the outcome would be lost.
+            uiState.isSavingDesign -> Unit
             mode == EditorMode.Content -> leave()
-            uiState.hasUnsavedChanges && !uiState.isSavingDesign -> confirmDiscard = true
+            uiState.hasUnsavedChanges -> confirmDiscard = true
             else -> closeDesign()
         }
     }
@@ -369,7 +378,11 @@ private fun ProfileCardEditor(
                     onNavigateToCropper(event.requestId, false)
                 }
                 is ProfileCardEvent.OwnPhotoFailed -> launch { snackbarHostState.showSnackbar(ownPhotoFailure(event)) }
-                is ProfileCardEvent.ShareImage, ProfileCardEvent.ShareFailed, ProfileCardEvent.CircleDeleteFailed -> Unit
+                is ProfileCardEvent.LinkImageFailed -> launch { snackbarHostState.showSnackbar(linkImageFailure(event)) }
+                ProfileCardEvent.LinkPageImageMissing -> launch {
+                    snackbarHostState.showSnackbar(TranslationUtil.getString(MR.string.profile_card_link_page_image_missing))
+                }
+                is ProfileCardEvent.ShareImage, ProfileCardEvent.ShareFailed, ProfileCardEvent.CircleDeleteFailed, is ProfileCardEvent.CardSent, ProfileCardEvent.CardSendFailed -> Unit
             }
         }
     }
@@ -429,6 +442,7 @@ private fun ProfileCardEditor(
         own = cardPhoto != null && cardPhoto.id == uiState.attributes.ownPhotoFor(card)?.id,
         canChange = circle == null || avatarState.circlePhotosSupported,
         busy = avatarState.isLoading || photoSlot.isUploading || photoSlot.isDeleting || photoSlot.pendingCroppedAvatar != null,
+        linkThumbs = uiState.ownPhotoImages,
     )
 
     CardExpressiveTheme {
@@ -467,6 +481,7 @@ private fun ProfileCardEditor(
             snackbarHostState = snackbarHostState,
             onContentAudience = viewModel::onContentAudienceChosen,
             onFieldShown = viewModel::onFieldShown,
+            onLinkFeatured = viewModel::onLinkFeatured,
             onSectionShown = viewModel::onSectionShown,
             onFieldsReordered = viewModel::onFieldsReordered,
             onContentEdit = viewModel::onContentEdited,
@@ -573,11 +588,12 @@ internal fun ProfileCardEditorContent(
     onRemovePhoto: () -> Unit = {},
     onContentAudience: (Uuid, ProfileAudience) -> Unit = { _, _ -> },
     onFieldShown: (Uuid, Boolean) -> Unit = { _, _ -> },
+    onLinkFeatured: (Uuid, Boolean) -> Unit = { _, _ -> },
     onSectionShown: (String, Boolean) -> Unit = { _, _ -> },
     onFieldsReordered: (List<Uuid>) -> Unit = {},
-    onContentEdit: (Uuid, Map<String, String>, ProfileAudience) -> Unit = { _, _, _ -> },
+    onContentEdit: (Uuid, Map<String, String>, ProfileAudience, LinkThumbEdit?) -> Unit = { _, _, _, _ -> },
     onContentDelete: (Uuid) -> Unit = {},
-    onContentAdd: (String, Map<String, String>) -> Unit = { _, _ -> },
+    onContentAdd: (String, Map<String, String>, LinkThumbEdit?) -> Unit = { _, _, _ -> },
     onNewCircle: (() -> Unit)? = null,
     onDesign: (() -> Unit)? = null,
     preview: @Composable BoxScope.(layoutWidth: Dp) -> Unit,
@@ -631,6 +647,7 @@ internal fun ProfileCardEditorContent(
                     showCardsButton = showCard,
                     onContentAudience = onContentAudience,
                     onFieldShown = onFieldShown,
+                    onLinkFeatured = onLinkFeatured,
                     onSectionShown = onSectionShown,
                     onFieldsReordered = onFieldsReordered,
                     onContentEdit = onContentEdit,
@@ -1089,12 +1106,13 @@ private fun EditorPanel(
     showCardsButton: Boolean,
     onContentAudience: (Uuid, ProfileAudience) -> Unit,
     onFieldShown: (Uuid, Boolean) -> Unit,
+    onLinkFeatured: (Uuid, Boolean) -> Unit,
     onSectionShown: (String, Boolean) -> Unit,
     onFieldsReordered: (List<Uuid>) -> Unit,
-    onContentEdit: (Uuid, Map<String, String>, ProfileAudience) -> Unit,
+    onContentEdit: (Uuid, Map<String, String>, ProfileAudience, LinkThumbEdit?) -> Unit,
     onContentDelete: (Uuid) -> Unit,
     onRetry: () -> Unit,
-    onContentAdd: (String, Map<String, String>) -> Unit,
+    onContentAdd: (String, Map<String, String>, LinkThumbEdit?) -> Unit,
     mode: EditorMode,
     photo: CardPhotoUi,
     ownPhoto: OwnPhotoUi?,
@@ -1145,6 +1163,8 @@ private fun EditorPanel(
                 showCardsButton = showCardsButton,
                 onAudience = onContentAudience,
                 onFieldShown = onFieldShown,
+                featuredLink = uiState.selectedCard?.overrides?.fields?.featured,
+                onLinkFeatured = onLinkFeatured,
                 hiddenSections = uiState.selectedCard?.overrides?.fields.hiddenSectionKinds(),
                 onSectionShown = onSectionShown,
                 onFieldsReordered = onFieldsReordered,
@@ -1185,7 +1205,7 @@ private fun EditorPanel(
                 onColourFix = onColourFix,
                 onButtonColours = onButtonColours,
                 onSelect = onSelect,
-                designsEnabled = !uiState.loadFailed,
+                designsEnabled = !uiState.loadFailed && !uiState.isSavingDesign,
                 onTheme = onTheme,
                 onShuffle = onShuffle,
                 coverAvailable = uiState.coverAvailable,
@@ -1495,6 +1515,15 @@ private fun DiscardDialog(onKeep: () -> Unit, onDiscard: () -> Unit) {
         confirmButton = { TextButton(onClick = onDiscard) { Text(stringResource(MR.string.profile_card_discard_confirm)) } },
         dismissButton = { TextButton(onClick = onKeep) { Text(stringResource(MR.string.profile_card_discard_keep)) } },
     )
+}
+
+private suspend fun linkImageFailure(event: ProfileCardEvent.LinkImageFailed): String = when (event.kind) {
+    FailureKind.Network, FailureKind.Server -> TranslationUtil.getString(MR.string.profile_card_link_image_failed_network)
+    FailureKind.StorageFull -> TranslationUtil.getString(MR.string.profile_card_link_image_failed_storage)
+    FailureKind.SessionExpired -> TranslationUtil.getString(MR.string.profile_card_link_image_failed_session)
+    FailureKind.PermissionDenied -> TranslationUtil.getString(MR.string.profile_card_link_image_failed_permission)
+    else -> event.reason?.let { TranslationUtil.getString(MR.string.profile_card_link_image_failed, it) }
+        ?: TranslationUtil.getString(MR.string.profile_avatar_edit_error_upload)
 }
 
 private suspend fun ownPhotoFailure(event: ProfileCardEvent.OwnPhotoFailed): String = when (event.kind) {

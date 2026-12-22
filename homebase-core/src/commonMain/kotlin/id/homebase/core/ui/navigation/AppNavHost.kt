@@ -1,5 +1,6 @@
 package id.homebase.core.ui.navigation
 
+import id.homebase.core.util.failureText
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.homebase.core.contacts.ProvidePeopleNames
 import id.homebase.core.ui.LocalScreenViewers
@@ -214,9 +215,11 @@ import id.homebase.core.ui.screens.notifications.NotificationSettingsScreen
 import id.homebase.core.haptics.HapticEvent
 import id.homebase.core.haptics.rememberHaptics
 import id.homebase.core.ui.screens.card.CardTapShareDriver
+import id.homebase.core.ui.screens.card.CardViewerScreen
 import id.homebase.core.ui.screens.card.ProfileCardEditorScreen
 import id.homebase.core.ui.screens.card.ProfileCardScreen
 import id.homebase.core.ui.screens.card.ProfileCardViewModel
+import id.homebase.core.ui.screens.card.SentCard
 import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.ui.screens.card.StartCardHostWhenSettled
 import id.homebase.core.ui.screens.profile.ProfileAvatarEditScreen
@@ -825,7 +828,7 @@ fun AppNavHost(
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             OutlivedSaves.outcomes.collect { outcome ->
                 if (outcome is PhotoGalleryEvent.SaveRefused) {
-                    uriHandler.offerRefused(outcome.refused) { e -> launch { snackbarHostState.showSaveFailed(e.message) } }
+                    uriHandler.offerRefused(outcome.refused) { e -> launch { snackbarHostState.showSaveFailed(e.failureText()) } }
                 } else {
                     snackbarHostState.showSaveOutcome(outcome)
                 }
@@ -958,13 +961,10 @@ fun AppNavHost(
                     // The share flow seeded MomentCreateFlowState before launching
                     // us; MomentComposeViewModel reads that draft on init. Gate on
                     // Moments being activated (the share picker only offers "New
-                    // Moment" when it is) and mirror the OpenMoment back-stack
-                    // handling: push Moments first so back-press from the composer
-                    // lands on the feed, then open the composer.
+                    // Moment" when it is).
                     if (activated) {
                         navController.awaitChatList()
-                        openMoments()
-                        navController.navigate(Route.MomentCompose)
+                        navController.openComposer(Route.Moments, Route.MomentCompose, event.overCurrent)
                     }
                 }
 
@@ -981,8 +981,7 @@ fun AppNavHost(
 
                 is NotificationNavigationEvent.OpenPostCompose -> {
                     navController.awaitChatList()
-                    navController.openApp(Route.Feed)
-                    navController.navigate(Route.PostCompose(fromShare = true))
+                    navController.openComposer(Route.Feed, Route.PostCompose(fromShare = true), event.overCurrent)
                 }
 
                 is NotificationNavigationEvent.OpenFilesyncShare -> {
@@ -1233,7 +1232,21 @@ fun AppNavHost(
                         }
                     }
 
-                    SharedTransitionHost(navController, modifier = Modifier.weight(1f), gateOf = miniAppGateOf) {
+                    val ownOdinId = railOwner?.odinId?.domainName
+                    val openProfileCard: (String, String?) -> Unit = remember(navController, ownOdinId, profileCardEnabled) {
+                        { odinId, circleId ->
+                            // Your own card is read from your own drive, which the owner's card screen does; others see what their access allows.
+                            when {
+                                odinId != ownOdinId || !profileCardEnabled -> navController.navigate(Route.ProfileCardViewer(odinId))
+                                isDesktopOrWeb() -> {
+                                    SettingsPaneRequest.openProfileCard(SentCard(circleId))
+                                    navController.navigate(Route.Settings)
+                                }
+                                else -> navController.navigate(Route.ProfileCard(sentCard = true, sentCircleId = circleId))
+                            }
+                        }
+                    }
+                    SharedTransitionHost(navController, modifier = Modifier.weight(1f), gateOf = miniAppGateOf, openProfileCard = openProfileCard) {
                         NavHost(
                             navController = navController,
                             startDestination = Route.AppLoading,
@@ -1415,7 +1428,7 @@ fun AppNavHost(
                                                 SettingsPaneRequest.openProfileCard()
                                                 navController.navigate(Route.Settings)
                                             } else {
-                                                navController.navigate(Route.ProfileCard)
+                                                navController.navigate(Route.ProfileCard())
                                             }
                                         }.takeIf { profileCardEnabled },
                                     )
@@ -2013,7 +2026,7 @@ fun AppNavHost(
                                                 navController.navigate(Route.ProfileAvatarEdit)
                                             },
                                             onProfileCard = {
-                                                navController.navigate(Route.ProfileCard)
+                                                navController.navigate(Route.ProfileCard())
                                             }.takeIf { profileCardEnabled },
                                         ),
                                     )
@@ -2029,6 +2042,17 @@ fun AppNavHost(
                                         onBack = { navController.popBackStack() },
                                         onEdit = { navController.navigate(Route.ProfileCardEditor()) },
                                         onChangeDesign = { navController.navigate(Route.ProfileCardEditor(design = true)) },
+                                        sentCard = entry.toRoute<Route.ProfileCard>().let { r -> SentCard(r.sentCircleId).takeIf { r.sentCard } },
+                                    )
+                                }
+                            }
+
+                            composable<Route.ProfileCardViewer> { entry ->
+                                if (isAuthenticated) {
+                                    val route = entry.toRoute<Route.ProfileCardViewer>()
+                                    CardViewerScreen(
+                                        viewModel = koinViewModel { parametersOf(route.odinId) },
+                                        onBack = { navController.popBackStack() },
                                     )
                                 }
                             }
@@ -2181,15 +2205,7 @@ fun AppNavHost(
                                     MomentAudienceScreen(
                                         viewModel = koinViewModel(),
                                         onNavigateBack = { navController.popBackStack() },
-                                        onPosted = {
-                                            // After post: clear the compose flow back
-                                            // to the feed. Pop everything between
-                                            // here and the Moments root.
-                                            navController.popBackStack(
-                                                route = Route.Moments,
-                                                inclusive = false,
-                                            )
-                                        },
+                                        onPosted = { navController.closeMomentComposer() },
                                         onCreateGroup = {
                                             navController.navigate(Route.CreateMomentGroup)
                                         },

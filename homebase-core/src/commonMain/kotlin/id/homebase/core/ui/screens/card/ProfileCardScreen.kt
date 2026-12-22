@@ -5,6 +5,7 @@ package id.homebase.core.ui.screens.card
 import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalFloatingToolbar
 import id.homebase.core.util.showSavedTo
+import id.homebase.core.clipboard.rememberCopyToClipboard
 import id.homebase.resources.profile_card_intro_title
 import id.homebase.resources.profile_card_edit_design
 import androidx.compose.ui.semantics.heading
@@ -100,7 +101,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Groups
@@ -109,7 +109,6 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -126,6 +125,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.State
@@ -174,6 +174,9 @@ import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.core.util.isExpandedLayout
 import id.homebase.resources.MR
+import id.homebase.resources.profile_card_send_failed
+import id.homebase.resources.profile_card_sent
+import id.homebase.resources.profile_card_send_some_failed
 import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.resources.profile_edit_load_failed
 import id.homebase.resources.profile_edit_retry
@@ -205,20 +208,14 @@ import id.homebase.resources.edit
 import id.homebase.resources.profile_card_menu_edit_desc
 import id.homebase.resources.profile_card_menu_design_desc
 import id.homebase.resources.profile_card_error
-import id.homebase.resources.profile_card_save
 import id.homebase.resources.profile_card_share
 import id.homebase.resources.profile_card_share_failed
 import id.homebase.resources.profile_card_unsupported
-import id.homebase.resources.profile_card_save_public
-import id.homebase.resources.profile_card_share_public
-import id.homebase.resources.profile_card_share_public_message
-import id.homebase.resources.profile_card_share_public_title
-import id.homebase.resources.profile_card_save_public_message
-import id.homebase.resources.profile_card_save_public_title
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.io.files.Path
 import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getPluralString
 import org.jetbrains.compose.resources.stringResource
 import id.homebase.core.widget.WithTooltip
 import androidx.compose.ui.geometry.Rect
@@ -300,6 +297,7 @@ fun ProfileCardScreen(
     onChangeDesign: () -> Unit,
     fullWindow: Boolean = false,
     onToggleFullWindow: (() -> Unit)? = null,
+    sentCard: SentCard? = null,
 ) {
     LaunchedEffect(viewModel) { viewModel.onScreenShown() }
     ProvideOpenOverlays {
@@ -312,6 +310,7 @@ fun ProfileCardScreen(
             onNewCard = newCard,
             fullWindow = fullWindow,
             onToggleFullWindow = onToggleFullWindow,
+            sentCard = sentCard,
         )
     }
 }
@@ -327,6 +326,8 @@ internal fun ProfileCardPager(
     fullWindow: Boolean,
     onToggleFullWindow: (() -> Unit)?,
     sheeted: Boolean = onToggleFullWindow == null && !isDesktopOrWeb(),
+    // From a card sent in a chat, which has no overview to go back to.
+    sentCard: SentCard? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val host by viewModel.host.collectAsStateWithLifecycle()
@@ -339,9 +340,15 @@ internal fun ProfileCardPager(
     val nfc = rememberCardNfc()
     val errCard = stringResource(MR.string.profile_card_error)
     val errShare = stringResource(MR.string.profile_card_share_failed)
+    val errSend = stringResource(MR.string.profile_card_send_failed)
     val errCircleUnsupported = stringResource(MR.string.profile_card_circle_unsupported)
     val errCircleDelete = stringResource(MR.string.circle_delete_failed)
     var confirmDeleteCircle by remember { mutableStateOf(false) }
+    // Outside the sheet: its snackbar outlives it.
+    val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
+    var showQr by rememberSaveable { mutableStateOf(false) }
+    // A panel left open must not greet the next visit, which the view model outlives.
+    DisposableEffect(viewModel) { onDispose { viewModel.onCardLeft() } }
     viewModel.permission?.let { ExtendPermissionDialog(viewModel = it) }
 
     LaunchedEffect(viewModel) {
@@ -362,15 +369,26 @@ internal fun ProfileCardPager(
                             onError = onError,
                         )
                     } else {
-                        fileSystemHandler.shareFile(Path(event.path), onError)
+                        fileSystemHandler.shareFile(Path(event.path), viewModel.uiState.value.cardLink, onError)
                     }
                 }
                 ProfileCardEvent.CardFailed -> launch { snackbarHostState.showSnackbar(errCard) }
+                ProfileCardEvent.CardSendFailed -> {
+                    // The full-height picker would cover the snackbar.
+                    viewModel.onSendPickerClosed()
+                    launch { snackbarHostState.showSnackbar(errSend) }
+                }
                 ProfileCardEvent.ShareFailed -> launch { snackbarHostState.showSnackbar(errShare) }
+                is ProfileCardEvent.CardSent -> launch {
+                    val sent = getPluralString(MR.plurals.profile_card_sent, event.chats, event.chats)
+                    val failed = if (event.failed > 0) " " + getPluralString(MR.plurals.profile_card_send_some_failed, event.failed, event.failed) else ""
+                    snackbarHostState.showSnackbar(sent + failed)
+                }
                 ProfileCardEvent.CircleCardsUnsupported -> launch { snackbarHostState.showSnackbar(errCircleUnsupported) }
                 ProfileCardEvent.CircleDeleteFailed -> launch { snackbarHostState.showSnackbar(errCircleDelete) }
                 ProfileCardEvent.DesignSaved, ProfileCardEvent.DesignSaveFailed, ProfileCardEvent.ContentSaveFailed, ProfileCardEvent.NeedsPermission, ProfileCardEvent.ImportUndoExpired, is ProfileCardEvent.AudienceChanged, ProfileCardEvent.ContentRemovedFromCard,
-                is ProfileCardEvent.NavigateToCropper, is ProfileCardEvent.OwnPhotoFailed -> Unit
+                is ProfileCardEvent.NavigateToCropper, is ProfileCardEvent.OwnPhotoFailed,
+                is ProfileCardEvent.LinkImageFailed, ProfileCardEvent.LinkPageImageMissing -> Unit
             }
         }
     }
@@ -378,8 +396,9 @@ internal fun ProfileCardPager(
     // A pane (desktop, web) shows the card in place; a phone's route shows it as a modal sheet.
     // The editor (a route, or a pane page) takes this screen out of composition, so the view model carries "was open" across that round trip.
     val returningFromEditor = remember { viewModel.takeSheetOpenOnReturn() }
-    var overview by rememberSaveable { mutableStateOf(!returningFromEditor) }
-    val sheet = remember { AnchoredDraggableState(if (returningFromEditor) SheetValue.Open else SheetValue.Dismissed) }
+    val cardFirst = returningFromEditor || sentCard != null
+    var overview by rememberSaveable { mutableStateOf(!cardFirst) }
+    val sheet = remember { AnchoredDraggableState(if (cardFirst) SheetValue.Open else SheetValue.Dismissed) }
     var dismissing by remember { mutableStateOf(false) }
     val sheetHeightPx = LocalWindowInfo.current.containerSize.height * SHEET_HEIGHT_FRACTION
     val sheetFling = deliberateFling(AnchoredDraggableDefaults.flingBehavior(sheet, positionalThreshold = { it * SHEET_POSITIONAL_THRESHOLD }))
@@ -405,7 +424,7 @@ internal fun ProfileCardPager(
         }
     }
     val hasCards = uiState.cards.isNotEmpty()
-    val back = { if (!sheeted && !overview && hasCards) overview = true else leave() }
+    val back = { if (!sheeted && !overview && hasCards && sentCard == null) overview = true else leave() }
     BackHandler(onBack = back)
     if (sheeted) {
         LaunchedEffect(sheetHeightPx) {
@@ -422,18 +441,27 @@ internal fun ProfileCardPager(
             }
             sheet.awaitDismissed(SheetValue.Dismissed) { dismissing }
             dismissing = false
-            overview = true
+            if (sentCard != null) {
+                leaving = true
+                onBack()
+            } else {
+                overview = true
+            }
         }
     }
 
     val cards = uiState.cards
-    LaunchedEffect(cards.isNotEmpty()) {
-        if (cards.isNotEmpty()) viewModel.onCardOpened(uiState.selectedAudience)
+    // Once: a card picked since, then the editor, must not be swapped back for the sent one.
+    var sentCardShown by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(cards.isNotEmpty(), cards.size.takeUnless { sentCardShown }) {
+        if (cards.isNotEmpty()) {
+            if (sentCard != null && !sentCardShown) sentCardShown = viewModel.onSentCardOpened(sentCard.circleId)
+            else viewModel.onCardOpened(uiState.selectedAudience)
+        }
     }
     val selectedIndex = cards.indexOfFirst { it.audience == uiState.selectedAudience }.coerceAtLeast(0)
     val selectedCard = cards.getOrNull(selectedIndex)
 
-    var confirmPublicShare by rememberSaveable { mutableStateOf(false) }
     var explainReadOnly by remember { mutableStateOf(false) }
 
     // Inside a pane the card keeps its card-width sheet; a whole wide window gets the site's wide page, which desktop caps at a reading width.
@@ -531,13 +559,11 @@ internal fun ProfileCardPager(
                                     if (cardBands) ReportOverlay()
                                     Snackbar(data, Modifier.padding(8.dp))
                                 }
-                                val onShare = { if (uiState.isCircleSelected) confirmPublicShare = true else viewModel.onShareClicked() }
+                                val onShare = viewModel::onShareCardClicked.takeIf { uiState.cardLink != null }
                                 ShareToolbar(
                                     isExporting = uiState.isExporting,
-                                    canShare = uiState.canShare,
-                                    saveInsteadOfShare = saveInsteadOfShare,
                                     onShare = onShare,
-                                    extraActions = { nfc?.let { CardNfcAction(it, onShareInstead = onShare.takeIf { uiState.canShare }) } },
+                                    extraActions = { nfc?.let { CardNfcAction(it, onShareInstead = onShare) } },
                                 )
                             }
                         }
@@ -618,16 +644,33 @@ internal fun ProfileCardPager(
                 )
             }
         }
-        val circle = uiState.selectedAudience as? CardAudience.Circle
-        if (confirmPublicShare && circle != null) {
-            SharePublicCardDialog(
-                circleLabel = audienceLabel(circle),
+        val link = uiState.cardLink
+        if (uiState.isSharePanelOpen && link != null) {
+            CardShareSheet(
+                link = link,
+                circleLabel = (uiState.selectedAudience as? CardAudience.Circle)?.let { audienceLabel(it) },
+                canExport = uiState.canShare,
+                inAppDestinations = viewModel.inAppDestinations,
                 saveInsteadOfShare = saveInsteadOfShare,
-                onConfirm = {
-                    confirmPublicShare = false
-                    viewModel.onShareClicked()
-                },
-                onDismiss = { confirmPublicShare = false },
+                onShareInApp = viewModel::onShareInApp,
+                onCopyLink = { copyToClipboard(link) },
+                onShowQr = { showQr = true },
+                onOtherApps = viewModel::onShareClicked,
+                onSendInChat = viewModel::onSendInChatClicked.takeIf { viewModel.canSendInChat },
+                onDismiss = viewModel::onSharePanelClosed,
+            )
+        }
+        if (showQr && link != null) CardQrSheet(link = link, onDismiss = { showQr = false })
+        if (uiState.isSendPickerOpen) {
+            val circle = uiState.selectedAudience as? CardAudience.Circle
+            val recipients by remember(viewModel, circle?.id) { viewModel.cardRecipients(circle?.id) }.collectAsStateWithLifecycle(null)
+            CardSendPicker(
+                recipients = recipients,
+                circleLabel = circle?.let { audienceLabel(it) },
+                sending = uiState.isSendingInChat,
+                canSend = uiState.canShare,
+                onSend = viewModel::onSendInChat,
+                onDismiss = viewModel::onSendPickerClosed,
             )
         }
         val deletable = uiState.deletableCircle
@@ -945,9 +988,7 @@ private fun CardSwatch(card: ProfileCard, selected: Boolean) {
 @Composable
 private fun ShareToolbar(
     isExporting: Boolean,
-    canShare: Boolean,
-    saveInsteadOfShare: Boolean,
-    onShare: () -> Unit,
+    onShare: (() -> Unit)?,
     extraActions: @Composable () -> Unit,
 ) {
     HorizontalFloatingToolbar(
@@ -963,10 +1004,10 @@ private fun ShareToolbar(
                 LoadingIndicator(modifier = Modifier.size(40.dp))
             }
         } else {
-            val label = stringResource(if (saveInsteadOfShare) MR.string.profile_card_save else MR.string.profile_card_share)
+            val label = stringResource(MR.string.profile_card_share)
             WithTooltip(label) {
-                IconButton(onClick = onShare, enabled = canShare) {
-                    Icon(if (saveInsteadOfShare) Icons.Outlined.Download else Icons.Outlined.Share, contentDescription = label)
+                IconButton(onClick = { onShare?.invoke() }, enabled = onShare != null) {
+                    Icon(Icons.Outlined.Share, contentDescription = label)
                 }
             }
         }
@@ -1060,37 +1101,6 @@ private fun ChromeIconButton(onClick: () -> Unit, modifier: Modifier = Modifier,
     }
 }
 
-// A circle card is never what gets shared, so the share action is the same on every card and the swap is said here, where it happens.
-@Composable
-internal fun SharePublicCardDialog(circleLabel: String, saveInsteadOfShare: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    ReportOverlay()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Outlined.Public, contentDescription = null) },
-        title = {
-            Text(
-                stringResource(if (saveInsteadOfShare) MR.string.profile_card_save_public_title else MR.string.profile_card_share_public_title),
-                textAlign = TextAlign.Center,
-            )
-        },
-        text = {
-            Text(
-                stringResource(
-                    if (saveInsteadOfShare) MR.string.profile_card_save_public_message else MR.string.profile_card_share_public_message,
-                    circleLabel,
-                ),
-            )
-        },
-        confirmButton = {
-            Button(onClick = onConfirm, shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(if (saveInsteadOfShare) MR.string.profile_card_save_public else MR.string.profile_card_share_public))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(MR.string.cancel)) }
-        },
-    )
-}
 @Composable
 internal fun audienceLabel(audience: CardAudience): String = when (audience) {
     CardAudience.Public -> stringResource(MR.string.profile_card_audience_public)

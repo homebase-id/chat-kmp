@@ -75,6 +75,7 @@ import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.chat.contactcard.ContactCardBubble
 import id.homebase.chat.contactcard.contactCardPhotoData
 import id.homebase.chat.contactcard.ContactCardDescriptor
+import id.homebase.chat.profilecard.ProfileCardBubble
 import id.homebase.chat.fileshare.FileShareBubble
 import id.homebase.chat.fileshare.FileShareDescriptor
 import id.homebase.chat.conversationlist.DecryptedFileKey
@@ -323,6 +324,39 @@ fun MessageBubbleRaw(
                         deliveryStatus = message.messageAppData.deliveryStatus,
                         pendingSince = message.userDate,
                         modifier = Modifier.padding(start = 8.dp),
+                    )
+                },
+            )
+            return
+        }
+        is MessageContent.ProfileCard -> {
+            val picture = remember(message.fileId, message.payloads, message.keyHeader) {
+                contactCardPhotoData(
+                    payloads = message.payloads,
+                    driveId = chatTargetDrive.alias,
+                    fileId = message.fileId,
+                    keyHeader = message.keyHeader,
+                    previewThumbnail = message.previewThumbnail,
+                )
+            }
+            val infoText = formatMessageTimestamp(message.userDate)
+            ProfileCardBubble(
+                descriptor = content.descriptor,
+                picture = picture,
+                // The card is its sender's: an outgoing message carries no originalAuthor.
+                authorOdinId = (if (sentByYou) currentOdinId.ifBlank { null } else message.originalAuthor?.domainName)?.takeIf { !displayOnly },
+                onLongClick = onLongClick,
+                modifier = modifier,
+                footer = {
+                    MessageTimestampFooter(
+                        visible = showMessageFooter,
+                        infoText = infoText,
+                        contentColor = LocalContentColor.current,
+                        showDeliveryStatus = sentByYou && !message.isDeleted,
+                        isPendingSend = isPendingSend,
+                        deliveryStatus = message.messageAppData.deliveryStatus,
+                        pendingSince = message.userDate,
+                        modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 4.dp),
                     )
                 },
             )
@@ -1157,6 +1191,7 @@ fun MessageBubbleRaw(
                                 // Layout indexes children by position) but hide its
                                 // contents on non-terminal cluster bubbles.
                                 if (showMessageFooter) {
+                                    MomentSparkleIfInMoments()
                                     Text(
                                         text = messageInfoText,
                                         style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Content),
@@ -1451,6 +1486,7 @@ private fun BoxScope.MediaTimestampOverlay(
                 modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
+                MomentSparkleIfInMoments()
                 Text(
                     text = messageInfoText,
                     style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Content),

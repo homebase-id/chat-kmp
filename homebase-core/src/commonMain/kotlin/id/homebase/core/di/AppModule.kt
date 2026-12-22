@@ -23,12 +23,14 @@ import id.homebase.chat.conversationlist.RecipientOrder
 import id.homebase.photobase.ui.exportOriginal
 import org.koin.core.scope.Scope
 import id.homebase.api.client.storage.StorageQuota
+import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.coroutines.supervisedScope
 import id.homebase.api.coroutines.ioDispatcher
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.upload.DriveUploadProvider
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.CancellationException
@@ -167,6 +169,7 @@ import id.homebase.core.audio.ProximityAudioRouter
 import id.homebase.core.audio.VoiceNotePlayback
 import id.homebase.core.audio.getProximityAudioRouter
 import id.homebase.core.auth.AuthConnectionCoordinator
+import id.homebase.core.auth.ServerOnlineQualifier
 import id.homebase.core.auth.toConnectionStatus
 import id.homebase.core.avatars.OwnerAvatarStatus
 import id.homebase.core.util.PlatformInfo
@@ -187,7 +190,10 @@ import id.homebase.core.ui.screens.card.DefaultProfileCardSource
 import id.homebase.core.ui.screens.card.DriveCardPhotoStore
 import id.homebase.core.ui.screens.card.ProfileCardSource
 import id.homebase.core.ui.screens.card.ProfileCardViewModel
+import id.homebase.chat.profilecard.ProfileCardSender
 import id.homebase.core.ui.screens.card.createCardHost
+import id.homebase.core.ui.screens.card.CardViewerViewModel
+import id.homebase.core.ui.screens.card.PeerCardLoader
 import id.homebase.core.ui.screens.contactbook.CircleMemberPickerViewModel
 import id.homebase.core.ui.screens.contactbook.ContactBookViewModel
 import id.homebase.core.ui.screens.contactbook.ContactCardImport
@@ -198,7 +204,7 @@ import id.homebase.core.ui.screens.contactbook.settings.ContactBookSettingsViewM
 import id.homebase.core.ui.screens.vault.VaultService
 import id.homebase.core.ui.screens.vault.VaultStream
 import id.homebase.core.ui.screens.vault.settings.VaultSettingsViewModel
-import id.homebase.core.ui.screens.vault.VaultShareFileSaver
+import id.homebase.core.share.InAppShare
 import id.homebase.core.ui.screens.vault.VaultUploaderService
 import id.homebase.core.vault.VaultFileSaver
 import id.homebase.core.ui.screens.vault.VaultViewModel
@@ -1060,6 +1066,7 @@ val appModule = module {
             locationProfileLabel = { get<LocationTrackingCoordinator>().currentProfileLabel() },
         )
     }
+    single<StateFlow<Boolean>>(ServerOnlineQualifier) { get<AuthConnectionCoordinator>().isOnline }
     single {
         BackgroundSyncOrchestrator(
             credentialsManager = get(),
@@ -1184,6 +1191,7 @@ val appModule = module {
     single { MomentPhotoCopyService(getOrNull(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     singleOf(::MomentShareService)
     singleOf(::ChatRecipients)
+    singleOf(::ProfileCardSender)
     viewModel {
         MomentShareViewModel(
             recipients = get<ChatRecipients>().groups(RecipientOrder.RecentChats),
@@ -1278,7 +1286,7 @@ val appModule = module {
     singleOf(::VaultStream)
     singleOf(::VaultService)
     singleOf(::VaultUploaderService)
-    singleOf(::VaultShareFileSaver) bind VaultFileSaver::class
+    singleOf(::InAppShare) bind VaultFileSaver::class
 
     singleOf(::WebDropStream)
     single { FilesyncPreferences(get()) }
@@ -1901,7 +1909,9 @@ val appModule = module {
         val cards = get<ProfileCardSource>()
         ProfileAvatarEditViewModel(OwnerSessionAvatar(get()), get(), get(), get(), storageQuota = get()) { cards.circles() }
     }
-    viewModel { ProfileCardViewModel(get(), get(), get(), ownPermissionCheck(CONTACTS_APP, getProfileWritePermissionExtensionConfig(), recheckOnAuthorizationFailure = false), ::createCardHost) }
+    factoryOf(::PeerCardLoader)
+    viewModel { params -> CardViewerViewModel(OdinId(params.get<String>()), get<PeerCardLoader>()::payload, ::createCardHost) }
+    viewModel { ProfileCardViewModel(get(), get(), get(), ownPermissionCheck(CONTACTS_APP, getProfileWritePermissionExtensionConfig(), recheckOnAuthorizationFailure = false), get<ProfileCardSender>(), ::createCardHost) }
     viewModelOf(::NotificationSettingsViewModel)
     viewModelOf(::DeveloperMenuViewModel)
     viewModelOf(::EnrollmentCandidatesViewModel)

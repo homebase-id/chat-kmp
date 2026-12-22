@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.mail.MailProvider
 import id.homebase.api.client.mail.MailboxMode
+import id.homebase.core.util.failureText
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -40,13 +41,13 @@ class EmailModeSwitchViewModel(
         if (_uiState.value.busy) return
 
         viewModelScope.launch {
-            _uiState.update { it.copy(busy = true, switchFailed = false) }
+            _uiState.update { it.copy(busy = true) }
             try {
                 mailProvider.setMode(target)
                 _events.emit(EmailModeSwitchUiEvent.Switched)
             } catch (e: Exception) {
-                Logger.e(e, TAG) { "Switching the mailbox to $target failed" }
-                _uiState.update { it.copy(switchFailed = true) }
+                Logger.w(e, TAG) { "Switching the mailbox to $target failed" }
+                _events.emit(EmailModeSwitchUiEvent.Failed(e.failureText()))
             } finally {
                 _uiState.update { it.copy(busy = false) }
             }
@@ -65,7 +66,6 @@ data class EmailModeSwitchUiState(
     val acknowledged: Boolean = false,
     val typedAddress: String = "",
     val busy: Boolean = false,
-    val switchFailed: Boolean = false,
 )
 
 sealed interface EmailModeSwitchUiAction {
@@ -76,4 +76,5 @@ sealed interface EmailModeSwitchUiAction {
 
 sealed interface EmailModeSwitchUiEvent {
     data object Switched : EmailModeSwitchUiEvent
+    data class Failed(val reason: String) : EmailModeSwitchUiEvent
 }

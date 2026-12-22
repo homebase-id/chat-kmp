@@ -14,6 +14,8 @@ import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import id.homebase.chat.moments.MomentDescriptor
 import id.homebase.chat.poll.PollDescriptor
 import id.homebase.chat.services.content.MessageContent
+import id.homebase.chat.profilecard.ProfileCardDescriptor
+import androidx.compose.material.icons.outlined.Badge
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -33,6 +35,13 @@ class TypedMessageContentLabelTest {
         val label = typedMessageContentLabel(poll)
         assertEquals("Pizza or sushi?", label?.text)
         assertEquals(Icons.Default.BarChart, label?.icon)
+    }
+
+    @Test
+    fun profileCard_showsCardAndBadgeIcon() {
+        val label = typedMessageContentLabel(MessageContent.ProfileCard(ProfileCardDescriptor()))
+        assertEquals("Card", label?.text)
+        assertEquals(Icons.Outlined.Badge, label?.icon)
     }
 
     @Test

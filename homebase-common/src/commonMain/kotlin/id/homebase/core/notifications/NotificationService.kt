@@ -900,8 +900,8 @@ class NotificationService(
     }
 
     /** Navigate to the moments composer (used for the "New Moment" share deep link). */
-    override fun navigateToMomentCompose() {
-        emitNavigationEvent(NotificationNavigationEvent.OpenMomentCompose)
+    override fun navigateToMomentCompose(overCurrent: Boolean) {
+        emitNavigationEvent(NotificationNavigationEvent.OpenMomentCompose(overCurrent))
     }
 
     /** Navigate to the WebDrop composer (used for the "New WebDrop" share deep link). */
@@ -909,8 +909,8 @@ class NotificationService(
         emitNavigationEvent(NotificationNavigationEvent.OpenWebDropCompose)
     }
 
-    override fun navigateToPostCompose() {
-        emitNavigationEvent(NotificationNavigationEvent.OpenPostCompose)
+    override fun navigateToPostCompose(overCurrent: Boolean) {
+        emitNavigationEvent(NotificationNavigationEvent.OpenPostCompose(overCurrent))
     }
 
     override fun navigateToFilesyncShare() {

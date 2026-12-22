@@ -71,10 +71,11 @@ internal class ConversationLifecycleHandler(
                     conversationService.pinConversation(action.conversationId)
                 }
             } catch (e: Exception) {
+                Logger.w(throwable = e, tag = "ConversationListViewModel") { "toggle pin failed id=${action.conversationId}" }
                 sendEvent(
                     ShowErrorMessage(
                         MR.string.chat_error_toggle_pin,
-                        e.message ?: "",
+                        e,
                     )
                 )
             }
@@ -234,10 +235,10 @@ internal class ConversationLifecycleHandler(
                     )
                 )
             } catch (e: Exception) {
-                Logger.e(throwable = e, tag = "ConversationListViewModel") {
+                Logger.w(throwable = e, tag = "ConversationListViewModel") {
                     "Failed to archive conversation: ${e.message}"
                 }
-                sendEvent(ShowErrorMessage(MR.string.chat_error_archive_conversation, e.message ?: ""))
+                sendEvent(ShowErrorMessage(MR.string.chat_error_archive_conversation, e))
             }
         }
     }
@@ -257,10 +258,10 @@ internal class ConversationLifecycleHandler(
                     )
                 )
             } catch (e: Exception) {
-                Logger.e(throwable = e, tag = "ConversationListViewModel") {
+                Logger.w(throwable = e, tag = "ConversationListViewModel") {
                     "Failed to unarchive conversation: ${e.message}"
                 }
-                sendEvent(ShowErrorMessage(MR.string.chat_error_unarchive_conversation, e.message ?: ""))
+                sendEvent(ShowErrorMessage(MR.string.chat_error_unarchive_conversation, e))
             }
         }
     }
@@ -278,10 +279,10 @@ internal class ConversationLifecycleHandler(
             try {
                 conversationService.clearConversation(action.conversationId)
             } catch (e: Exception) {
-                Logger.e(throwable = e, tag = "ConversationListViewModel") {
+                Logger.w(throwable = e, tag = "ConversationListViewModel") {
                     "Failed to clear conversation: ${e.message}"
                 }
-                sendEvent(ShowErrorMessage(MR.string.chat_error_clear_conversation, e.message ?: ""))
+                sendEvent(ShowErrorMessage(MR.string.chat_error_clear_conversation, e))
             }
         }
     }
@@ -317,10 +318,10 @@ internal class ConversationLifecycleHandler(
             try {
                 conversationService.acceptRejoin(action.conversationId)
             } catch (e: Exception) {
-                Logger.e(throwable = e, tag = "ConversationListViewModel") {
+                Logger.w(throwable = e, tag = "ConversationListViewModel") {
                     "Failed to accept rejoin: ${e.message}"
                 }
-                sendEvent(ShowErrorMessage(MR.string.chat_error_accept_rejoin, e.message ?: ""))
+                sendEvent(ShowErrorMessage(MR.string.chat_error_accept_rejoin, e))
             }
         }
     }
@@ -331,10 +332,10 @@ internal class ConversationLifecycleHandler(
                 conversationService.declineRejoin(action.conversationId)
                 conversationStream.onConversationLeft(action.conversationId)
             } catch (e: Exception) {
-                Logger.e(throwable = e, tag = "ConversationListViewModel") {
+                Logger.w(throwable = e, tag = "ConversationListViewModel") {
                     "Failed to decline rejoin: ${e.message}"
                 }
-                sendEvent(ShowErrorMessage(MR.string.chat_error_decline_rejoin, e.message ?: ""))
+                sendEvent(ShowErrorMessage(MR.string.chat_error_decline_rejoin, e))
             }
         }
     }
@@ -440,11 +441,11 @@ internal class ConversationLifecycleHandler(
             if (close) dispatch(ConversationListUiAction.ClearSelection)
             sendEvent(ShowInfoMessage(MR.string.chat_conversation_deleted_confirmation))
         } catch (e: Exception) {
-            Logger.e(throwable = e, tag = "ConversationListViewModel") {
+            Logger.w(throwable = e, tag = "ConversationListViewModel") {
                 "Failed to delete conversation (leaveFirst=$leaveFirst): ${e.message}"
             }
             uiState.update { it.copy(inFlightOperationLabel = null) }
-            sendEvent(ShowErrorMessage(MR.string.chat_error_delete_conversation, e.message ?: ""))
+            sendEvent(ShowErrorMessage(MR.string.chat_error_delete_conversation, e))
         }
     }
 }

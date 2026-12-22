@@ -1,5 +1,11 @@
 package id.homebase.chat.createconversation
 
+import co.touchlab.kermit.Logger
+import id.homebase.core.localization.TranslationUtil
+import id.homebase.core.util.failureText
+import id.homebase.resources.MR
+import id.homebase.resources.chat_error_create_conversation
+import id.homebase.resources.chat_error_refresh_contacts
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
@@ -103,7 +109,8 @@ class CreateConversationViewModel(
                             )
                         }
                     } catch (e: Exception) {
-                        sendEvent(CreateConversationUiEvent.ShowErrorMessage("Failed to create conversation: ${e.message}"))
+                        Logger.w(throwable = e, tag = "CreateConversation") { "create failed recipient=${action.contact.odinId}" }
+                        sendEvent(CreateConversationUiEvent.ShowErrorMessage(TranslationUtil.getString(MR.string.chat_error_create_conversation, e.failureText())))
                     }
                 }
             }
@@ -123,7 +130,8 @@ class CreateConversationViewModel(
                 driveSyncManager.syncDrive(SystemDriveConstants.contactDrive.alias)
                 connectionService.refresh()
             } catch (e: Exception) {
-                sendEvent(CreateConversationUiEvent.ShowErrorMessage(e.message ?: "Refresh failed"))
+                Logger.w(throwable = e, tag = "CreateConversation") { "contacts refresh failed" }
+                sendEvent(CreateConversationUiEvent.ShowErrorMessage(TranslationUtil.getString(MR.string.chat_error_refresh_contacts, e.failureText())))
             } finally {
                 _uiState.update { it.copy(isRefreshing = false) }
             }

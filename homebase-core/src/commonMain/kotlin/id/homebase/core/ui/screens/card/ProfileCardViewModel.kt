@@ -7,6 +7,10 @@ import id.homebase.api.client.FailureKind
 import id.homebase.api.client.isRecoverablePermissionFailure
 import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
+import id.homebase.chat.profilecard.CardRecipients
+import id.homebase.chat.conversationlist.RecipientModel
+import id.homebase.chat.profilecard.ProfileCardSender
+import id.homebase.api.client.serverAnswer
 import id.homebase.api.client.serverReason
 import kotlinx.coroutines.flow.firstOrNull
 import id.homebase.imageeditor.ui.CropResultBus
@@ -27,9 +31,18 @@ import id.homebase.api.client.identity.PublicIdentityRepository
 import id.homebase.api.client.profile.ProfileAttribute
 import id.homebase.api.client.profile.ProfileAttributeTypes
 import id.homebase.api.client.profile.ProfileRepository
+import id.homebase.api.client.link.LinkPreviewProvider
+import id.homebase.api.client.drives.AccessControlList
 import id.homebase.api.common.OdinId
 import id.homebase.api.util.compareStringUuId
+import id.homebase.api.util.strictString
 import id.homebase.api.file.FileOperationsProvider
+import id.homebase.api.util.safeFileName
+import id.homebase.core.config.momentsLabeledDrive
+import id.homebase.core.feed.FeedPreferences
+import id.homebase.core.sync.OptionalDriveActivation
+import id.homebase.core.share.InAppShare
+import id.homebase.core.share.ShareDestination
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.HomebaseImageLoader
 import id.homebase.core.ui.screens.contactbook.UserCircleService
@@ -57,6 +70,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -66,6 +82,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.update
@@ -84,6 +102,8 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.decodeToImageBitmap
 import id.homebase.core.ui.screens.profile.computeAttributeEdit
+import id.homebase.core.ui.screens.profile.AttributeEdit
+import id.homebase.core.ui.screens.profile.toAcl
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
@@ -95,6 +115,7 @@ private val STEP_JOIN_WINDOW = 1.seconds
 private const val MAX_UNDO_STEPS = 100
 private val COVER_SHOWN_TIMEOUT = 0.5.seconds
 private val INTRO_READY_TIMEOUT = 5.seconds
+private val THUMB_DELETE_RETRIES = listOf(1.seconds, 5.seconds, 30.seconds)
 
 class CardCover(val design: String, val image: ImageBitmap)
 
@@ -133,8 +154,14 @@ data class ProfileCardUiState(
     val postsVersion: Int = 0,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
+    val cardOwner: String? = null,
+    val isSharePanelOpen: Boolean = false,
+    val isSendPickerOpen: Boolean = false,
 ) {
     val ownPhotoImage: HomebaseImageData? get() = overrides.ownPhoto?.let { ownPhotoImages[it.fileId] }
+
+    // The design the phone keeps, as the tap share sends it: the server may not have it yet.
+    val cardLink: String? get() = cardOwner?.let { cardLinkUrl(it, savedDesign.takeIf { hasLocalPublicDesign }) }
 
     internal val contentItems: List<CardContentItem> get() = cardContentItems(attributes, circles, selectedAudience, selectedCard?.overrides?.fields)
 
@@ -170,6 +197,8 @@ data class ProfileCardUiState(
     // The editor's ground shows under the live view, so it keeps the painted card's colour until the next design paints.
     val paintedBottomArgb: Int? get() = edges[paintedEdgeKey ?: edgeKey]?.bottomArgb ?: paletteGround
     val canShare: Boolean get() = isCardReady && !isExporting
+    // The picker closes the share panel, so the only export under it is the send.
+    val isSendingInChat: Boolean get() = isSendPickerOpen && isExporting
     val canSaveDesign: Boolean get() = hasUnsavedChanges && !isSavingDesign && !isCardBusy && !isCircleReadOnly && !isUploadingOwnPhoto
 }
 
@@ -192,7 +221,15 @@ data class ContentWrite(
     val itemLabel: String,
     val announce: Boolean = false,
     val removal: Boolean = false,
+    val thumb: LinkThumbEdit? = null,
 )
+
+// Null on a write keeps the stored thumbnail.
+sealed interface LinkThumbEdit {
+    class Picked(val read: suspend () -> ByteArray) : LinkThumbEdit
+    data object FromPage : LinkThumbEdit
+    data object Removed : LinkThumbEdit
+}
 
 data class ReplacedBackdrop(val kind: String, val byPalette: Boolean) {
     fun note(): StringResource = when {
@@ -208,6 +245,8 @@ sealed interface ProfileCardEvent {
     data class OpenLink(val url: String) : ProfileCardEvent
     data object CardFailed : ProfileCardEvent
     data object ShareFailed : ProfileCardEvent
+    data class CardSent(val chats: Int, val failed: Int) : ProfileCardEvent
+    data object CardSendFailed : ProfileCardEvent
     data object DesignSaved : ProfileCardEvent
     data object DesignSaveFailed : ProfileCardEvent
     data object CircleCardsUnsupported : ProfileCardEvent
@@ -219,6 +258,8 @@ sealed interface ProfileCardEvent {
     data object ContentRemovedFromCard : ProfileCardEvent
     data class NavigateToCropper(val requestId: Uuid) : ProfileCardEvent
     data class OwnPhotoFailed(val kind: FailureKind, val reason: String?) : ProfileCardEvent
+    data class LinkImageFailed(val kind: FailureKind, val reason: String?) : ProfileCardEvent
+    data object LinkPageImageMissing : ProfileCardEvent
 }
 
 enum class OwnPhotoUse { BACKGROUND, BANNER }
@@ -230,6 +271,10 @@ interface ProfileCardSource {
     suspend fun posts(odinId: OdinId): List<CardPostEntry>
     suspend fun imageSrc(image: HomebaseImageData, maxEdge: Int): String?
     suspend fun writeShareImage(png: ByteArray): String
+    /** The apps that can take the card picture: those turned on. */
+    val inAppDestinations: List<ShareDestination>
+    /** Opens [destination]'s composer with the card picture and [text], staged as a share of its own; false when it can't take them. */
+    suspend fun openInApp(destination: ShareDestination, png: ByteArray, fileName: String, text: String): Boolean
     suspend fun storedTiles(owner: String): Map<String, StoredTile>
     suspend fun storeTile(owner: String, key: String, payloadHash: String, image: ImageBitmap)
     suspend fun retainTiles(owner: String, keys: Set<String>)
@@ -247,6 +292,7 @@ interface ProfileCardSource {
     /** Puts [previous]'s exact ACL back on [current], which is the same attribute after a later write. */
     suspend fun restoreProfileAttribute(current: ProfileAttribute, previous: ProfileAttribute): ProfileAttribute
     suspend fun deleteProfileAttribute(attribute: ProfileAttribute): Boolean
+    suspend fun pageImage(url: String): ByteArray?
 }
 
 class DefaultProfileCardSource(
@@ -263,6 +309,10 @@ class DefaultProfileCardSource(
     private val connectionService: ConnectionService,
     private val userCircles: UserCircleService,
     private val tileStore: CardTileStore,
+    private val inAppShare: InAppShare,
+    private val feedPreferences: FeedPreferences,
+    private val driveActivation: OptionalDriveActivation,
+    private val linkPreviewProvider: LinkPreviewProvider,
 ) : ProfileCardSource {
     override suspend fun odinId(): OdinId = ownerSessionRepository.user.filterNotNull().first().odinId
 
@@ -292,6 +342,15 @@ class DefaultProfileCardSource(
 
     override suspend fun writeShareImage(png: ByteArray): String =
         fileOperations.writeBytesToShareOutboundFile(png, ".png")
+
+    override val inAppDestinations: List<ShareDestination>
+        get() = listOfNotNull(
+            ShareDestination.Moments.takeIf { driveActivation.isActivated(momentsLabeledDrive) },
+            ShareDestination.Feed.takeIf { feedPreferences.iconVisible.value },
+        )
+
+    override suspend fun openInApp(destination: ShareDestination, png: ByteArray, fileName: String, text: String): Boolean =
+        inAppShare.open(destination, writeShareImage(png), "image/png", safeFileName(fileName), text)
 
     override suspend fun storedTiles(owner: String) = tileStore.read(owner)
 
@@ -333,7 +392,19 @@ class DefaultProfileCardSource(
     override suspend fun deleteProfileAttribute(attribute: ProfileAttribute) =
         profileRepository.delete(attribute.id, attribute.versionTag)
 
+    override suspend fun pageImage(url: String): ByteArray? =
+        withContext(Dispatchers.Default) { linkPreviewProvider.getLinkPreview(url)?.imageUrl?.let(::dataUriBytes) }
 }
+
+@OptIn(ExperimentalEncodingApi::class)
+internal fun dataUriBytes(uri: String): ByteArray? =
+    uri.takeIf { it.startsWith("data:") && ";base64," in it }?.substringAfter(";base64,")?.let {
+        try {
+            Base64.decode(it).takeIf { bytes -> bytes.isNotEmpty() }
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+    }
 
 internal fun contactsCircles(circles: List<CircleWithMembers>, changesHere: (RedactedCircleDefinition) -> Boolean): List<CardCircle> =
     circles
@@ -349,8 +420,6 @@ internal fun contactsCircles(circles: List<CircleWithMembers>, changesHere: (Red
         }
         .distinctBy { it.id.lowercase() }
         .sortedBy { it.name.lowercase() }
-
-private data class UnsavedCard(val design: String, val overrides: CardOverrides?, val replaced: Set<CardOwnPhoto> = emptySet())
 
 private data class CardContent(
     val odinId: OdinId,
@@ -377,8 +446,10 @@ class ProfileCardViewModel(
     private val photos: CardPhotoStore? = null,
     private val cropResultBus: CropResultBus? = null,
     val permission: ExtendPermissionViewModel? = null,
+    private val cardSender: ProfileCardSender? = null,
     private val hostFactory: (odinId: String) -> CardHost,
 ) : ViewModel() {
+    val canSendInChat: Boolean get() = cardSender != null
 
     private val _host = MutableStateFlow<CardHost?>(null)
     val host: StateFlow<CardHost?> = _host.asStateFlow()
@@ -420,9 +491,11 @@ class ProfileCardViewModel(
     private val failedImages = mutableSetOf<ImageKey>()
     private var posts: List<CardPost> = emptyList()
     private var postsFresh = false
-    private var unsavedCard: UnsavedCard? = null
     private val refusedFields = mutableSetOf<CardAudience>()
-    private var cardJob: Job? = null
+    // A read only knows the fields edits whose write finished before it started.
+    private val fieldsEdited = mutableMapOf<String, Int>()
+    private val fieldsWritten = mutableMapOf<String, Int>()
+    private var publicSaves = 0
     private var circles: List<CardCircle> = emptyList()
     private var audienceUndo: ProfileAttribute? = null
     private val templateLock = Mutex()
@@ -790,12 +863,52 @@ class ProfileCardViewModel(
     }
 
     private var sheetOpenOnReturn = false
+    private var editorShown = false
+    private var savedInEditor = false
 
     fun onLeftForEditor() {
         sheetOpenOnReturn = true
     }
 
-    fun takeSheetOpenOnReturn(): Boolean = sheetOpenOnReturn.also { sheetOpenOnReturn = false }
+    // The card's arrival. Only an editor opened from the card returns to it, and the share sheet follows one whose save the server confirmed.
+    fun takeSheetOpenOnReturn(): Boolean {
+        val returning = sheetOpenOnReturn
+        if (savedInEditor) onShareCardClicked()
+        sheetOpenOnReturn = false
+        savedInEditor = false
+        return returning
+    }
+
+    fun onCardLeft() {
+        inAppShareJob?.cancel()
+        onSharePanelClosed()
+    }
+
+    // The card takes its return before this runs: an editor left for anywhere else must not open the sheet later.
+    fun onEditorLeft() {
+        if (cropping) return
+        editorShown = false
+        savedInEditor = false
+    }
+
+    private fun onSavedInEditor() {
+        if (editorShown && sheetOpenOnReturn) savedInEditor = true
+    }
+
+    fun onShareCardClicked() {
+        _uiState.update { it.copy(isSharePanelOpen = true) }
+    }
+
+    fun onSharePanelClosed() {
+        _uiState.update { it.copy(isSharePanelOpen = false, isSendPickerOpen = false) }
+    }
+
+    // A circle card deleted since it was sent falls back to the public card; false while the circles are unread.
+    fun onSentCardOpened(circleId: String?): Boolean {
+        val sent = circleId?.let { id -> _uiState.value.cards.firstOrNull { (it.audience as? CardAudience.Circle)?.id?.let { c -> compareStringUuId(c, id) } == true } }
+        onCardOpened(sent?.audience ?: CardAudience.Public)
+        return sent != null || circleId == null || circlesRead
+    }
 
     fun onCardOpened(audience: CardAudience) {
         val state = _uiState.value
@@ -930,6 +1043,7 @@ class ProfileCardViewModel(
                 previewOverrides = it.previewOverrides?.copy(fields = fields),
             )
         }
+        audienceKey(audience).let { fieldsEdited[it] = (fieldsEdited[it] ?: 0) + 1 }
         render()
         viewModelScope.launch { fieldsLock.withLock { writeFields(audience) } }
     }
@@ -937,6 +1051,8 @@ class ProfileCardViewModel(
     private suspend fun writeFields(audience: CardAudience) {
         if (audience is CardAudience.Circle) persistTemplateIfUnsaved(audience)
         val card = _uiState.value.cards.firstOrNull { it.audience == audience } ?: return
+        val key = audienceKey(audience)
+        val edit = fieldsEdited[key] ?: 0
         var refused = false
         val stored = attempt("saving the fields of the ${audience.logName()} card", onFailure = { refused = it.isRecoverablePermissionFailure() }) {
             when (audience) {
@@ -956,11 +1072,14 @@ class ProfileCardViewModel(
                     if (!permission.permissionsChecked.value || permission.permissionsGranted.value) dropRefusedWrites()
                 }
             } else {
+                fieldsWritten[key] = maxOf(fieldsWritten[key] ?: 0, edit)
                 load(force = true)
             }
             return
         }
+        fieldsWritten[key] = maxOf(fieldsWritten[key] ?: 0, edit)
         keepWritten(stored)
+        onSavedInEditor()
     }
 
     fun onContentAudienceChosen(id: Uuid, audience: ProfileAudience) {
@@ -1005,7 +1124,7 @@ class ProfileCardViewModel(
         writeContent(write)
     }
 
-    fun onContentAdded(type: String, updates: Map<String, String>) {
+    fun onContentAdded(type: String, updates: Map<String, String>, thumb: LinkThumbEdit? = null) {
         val state = _uiState.value
         if (state.isContentBusy) return
         // A repeatable type only refills a blank record; one with a value stays and the add is a new record.
@@ -1014,7 +1133,7 @@ class ProfileCardViewModel(
         val existingAudience = existing?.audience(state.circles)
         val audience = existingAudience?.let { it.shownOn(state.selectedAudience, true, null) ?: it } ?: state.selectedAudience.newItemAudience()
         val edit = computeAttributeEdit(existing, type, updates, audience, existingAudience) ?: return
-        requestWrite(ContentWrite(edit.type, edit.data, edit.audience, existing, labelOf(state, existing?.id, updates)))
+        requestWrite(ContentWrite(edit.type, edit.data, edit.audience, existing, labelOf(state, existing?.id, updates), thumb = thumb))
     }
 
     fun onCardSelected(audience: CardAudience) = selectAudience(audience)
@@ -1039,21 +1158,26 @@ class ProfileCardViewModel(
 
     // The editor can open long after the card was loaded, and the profile may have changed since.
     fun onContentEditorShown() {
+        editorShown = true
         load()
         // Checked before writing: a grant older than Contacts' permission list refuses every profile write.
         permission?.takeIf { !it.permissionsGranted.value && it.uiState.value == ExtendPermissionUiState.Idle }?.recheckPermissions()
     }
 
-    fun onContentEdited(id: Uuid, updates: Map<String, String>, audience: ProfileAudience) {
+    fun onContentEdited(id: Uuid, updates: Map<String, String>, audience: ProfileAudience, thumb: LinkThumbEdit? = null) {
         val state = _uiState.value
         if (state.isContentBusy || !audience.isSavableWith(state.circles)) return
         val attribute = state.attributes.firstOrNull { it.id == id } ?: return
-        val edit = computeAttributeEdit(attribute, attribute.type, updates, audience, attribute.audience(state.circles)) ?: return
-        requestWrite(ContentWrite(edit.type, edit.data, edit.audience, attribute, labelOf(state, id, updates)))
+        val edit = computeAttributeEdit(attribute, attribute.type, updates, audience, attribute.audience(state.circles))
+            ?: AttributeEdit(attribute.type, attribute.data, audience).takeIf { thumb != null }
+            ?: return
+        requestWrite(ContentWrite(edit.type, edit.data, edit.audience, attribute, labelOf(state, id, updates), thumb = thumb))
     }
 
+    fun onLinkFeatured(id: Uuid, featured: Boolean) = editFields { it.withFeatured(id.toString(), featured) }
+
     private fun labelOf(state: ProfileCardUiState, id: Uuid?, updates: Map<String, String>): String =
-        updates.values.filter { it.isNotBlank() }.joinToString(", ").ifBlank { state.contentItems.firstOrNull { it.id == id }?.text.orEmpty() }
+        updates.filterKeys { it != ProfileAttributeTypes.KEY_LINK_STYLE && it != ProfileAttributeTypes.KEY_LINK_ICON }.values.filter { it.isNotBlank() }.joinToString(", ").ifBlank { state.contentItems.firstOrNull { it.id == id }?.text.orEmpty() }
 
     fun onContentDeleted(id: Uuid) {
         val state = _uiState.value
@@ -1063,7 +1187,12 @@ class ProfileCardViewModel(
         _uiState.update { it.copy(isContentBusy = true) }
         viewModelScope.launch {
             val deleted = attempt("deleting profile content ${attribute.type}") { source.deleteProfileAttribute(attribute) } == true
-            if (deleted) applyAttributes(emptyList(), saved = true, removed = setOf(id)) else contentSaveFailed()
+            if (deleted) {
+                CardLinkLook.thumbOf(attribute.data)?.let(::discardLinkThumb)
+                applyAttributes(emptyList(), saved = true, removed = setOf(id))
+            } else {
+                contentSaveFailed()
+            }
         }
     }
 
@@ -1082,7 +1211,13 @@ class ProfileCardViewModel(
         viewModelScope.launch {
             persistTemplateIfUnsaved(card)
             val kept = existingCircles(audience.circleIds)
-            val saved = attempt("saving profile content $type") { source.saveProfileAttribute(type, data, audience.keepingOtherCircles(kept), existing) }
+            val target = audience.keepingOtherCircles(kept)
+            val before = existing?.data?.let(CardLinkLook::thumbOf)
+            val after = if (type == ProfileAttributeTypes.LINK) linkThumbFor(write, target.toAcl()) ?: return@launch else null
+            val toSave = if (after == null) data else CardLinkLook.withThumb(data, after.thumb)
+            val saved = writingThumb("saving profile content $type", before, after?.thumb, replaced = after != null && after.thumb != before) {
+                source.saveProfileAttribute(type, toSave, target, existing)
+            }
             if (saved == null) {
                 contentSaveFailed()
                 return@launch
@@ -1174,12 +1309,85 @@ class ProfileCardViewModel(
 
     private class Restored(val attributes: List<ProfileAttribute>, val failed: List<ProfileAttribute>)
 
+    private class ThumbChoice(val thumb: CardOwnPhoto?)
+
+    // Null when the write can't go ahead, having said why.
+    private suspend fun linkThumbFor(write: ContentWrite, acl: AccessControlList): ThumbChoice? {
+        val existing = write.existing
+        val current = existing?.let { CardLinkLook.thumbOf(it.data) }
+        val photos = photos ?: return ThumbChoice(current)
+        suspend fun keepCurrent() = ThumbChoice(if (existing == null || current == null) null else thumbUnder(current, existing.acl, acl))
+        return try {
+            val bytes = when (val edit = write.thumb) {
+                is LinkThumbEdit.Picked -> edit.read()
+                LinkThumbEdit.FromPage -> write.data.strictString(ProfileAttributeTypes.KEY_LINK_TARGET)?.let { source.pageImage(it) }
+                    ?: run { _events.tryEmit(ProfileCardEvent.LinkPageImageMissing); return keepCurrent() }
+                LinkThumbEdit.Removed -> return ThumbChoice(null)
+                null -> return keepCurrent()
+            }
+            ThumbChoice(withContext(NonCancellable) { photos.uploadLinkThumb(bytes, acl) })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(tag = TAG, throwable = e) { "preparing the thumbnail of a link failed" }
+            contentSaveFailed(ProfileCardEvent.LinkImageFailed(FailureKind.of(e), e.serverReason()))
+            null
+        }
+    }
+
+    // The thumbnail carries its link's ACL, so a link that changes readers gets a copy under theirs; null when the old file is gone.
+    private suspend fun thumbUnder(thumb: CardOwnPhoto, from: AccessControlList, to: AccessControlList): CardOwnPhoto? {
+        val photos = photos ?: return thumb
+        if (!linkThumbAccessChanged(from, to)) return thumb
+        val bytes = photos.bytes(thumb) ?: return null
+        return withContext(NonCancellable) { photos.uploadLinkThumb(bytes, to) }
+    }
+
+    // Deletes the image the write left unused; a cancel or an unanswered write may have stored the new one, so both stay.
+    private suspend fun <T> writingThumb(what: String, before: CardOwnPhoto?, new: CardOwnPhoto?, replaced: Boolean, write: suspend () -> T): T? {
+        if (!replaced) return attempt(what, block = write)
+        if (!currentCoroutineContext().isActive) {
+            new?.let(::discardLinkThumb)
+            throw CancellationException("cancelled before $what")
+        }
+        var refused = false
+        val written = attempt(what, onFailure = { refused = it.serverAnswer()?.status in 400..499 }, block = write)
+        (if (written != null) before else new?.takeIf { refused })?.let(::discardLinkThumb)
+        return written
+    }
+
+    private fun discardLinkThumb(thumb: CardOwnPhoto) {
+        val photos = photos ?: return
+        ownPhotoCleanup.launch {
+            // A public thumbnail that outlives its link stays readable by anyone, so a failed delete is retried.
+            val retries = THUMB_DELETE_RETRIES.iterator()
+            while (attempt("deleting the link thumbnail ${thumb.fileId}") { photos.delete(thumb) } == null) {
+                if (!retries.hasNext()) {
+                    Logger.e(tag = TAG) { "link thumbnail ${thumb.fileId} could not be deleted and stays on the drive" }
+                    return@launch
+                }
+                delay(retries.next())
+            }
+        }
+    }
+
     // A restore that fails keeps the attribute as the server has it, so the list never shows an access that was not written.
     private suspend fun restoreAcls(pairs: List<Pair<ProfileAttribute, ProfileAttribute>>, kept: (String) -> Boolean): Restored {
         val failed = mutableListOf<ProfileAttribute>()
         val attributes = pairs.map { (previous, current) ->
-            attempt("restoring the access of ${previous.type}") { source.restoreProfileAttribute(current, previous.keepingCircles(kept)) }
-                ?: current.also { failed += previous }
+            val restoring = previous.keepingCircles(kept)
+            val before = CardLinkLook.thumbOf(current.data)
+            val after = if (before == null) null else {
+                attempt("copying the thumbnail of link ${current.id}") { ThumbChoice(thumbUnder(before, current.acl, restoring.acl)) }
+                    ?: return@map current.also { failed += previous }
+            }
+            val replaced = after != null && after.thumb != before
+            val written = if (replaced) current.copy(data = CardLinkLook.withThumb(current.data, after.thumb)) else current
+            val restored = writingThumb("restoring the access of ${previous.type}", before, after?.thumb, replaced) {
+                source.restoreProfileAttribute(written, restoring)
+            }
+            if (restored == null) failed += previous
+            restored ?: current
         }
         return Restored(attributes, failed)
     }
@@ -1187,6 +1395,7 @@ class ProfileCardViewModel(
     private fun applyAttributes(changed: List<ProfileAttribute>, saved: Boolean, removed: Set<Uuid> = emptySet(), failed: Boolean = false) {
         val ids = changed.map { it.id }.toSet() + removed
         content = content?.let { c -> c.copy(attributes = c.attributes.filterNot { it.id in ids } + changed) }
+        if (saved) onSavedInEditor()
         _uiState.update {
             it.copy(
                 isContentBusy = false,
@@ -1198,9 +1407,9 @@ class ProfileCardViewModel(
         render()
     }
 
-    private fun contentSaveFailed() {
+    private fun contentSaveFailed(event: ProfileCardEvent = ProfileCardEvent.ContentSaveFailed) {
         _uiState.update { it.copy(isContentBusy = false, contentFailures = it.contentFailures + 1) }
-        _events.tryEmit(ProfileCardEvent.ContentSaveFailed)
+        _events.tryEmit(event)
     }
 
     fun onPreviewDiscarded() {
@@ -1216,12 +1425,15 @@ class ProfileCardViewModel(
 
     private fun dropRefusedWrites() {
         if (refusedFields.isEmpty()) return
+        for (audience in refusedFields) {
+            val key = audienceKey(audience)
+            fieldsWritten[key] = fieldsEdited[key] ?: 0
+        }
         refusedFields.clear()
         load(force = true)
     }
 
     private fun retryRefusedWrites() {
-        unsavedCard?.takeIf { cardJob?.isActive != true }?.let(::writeCard)
         val audiences = refusedFields.toList()
         refusedFields.clear()
         if (audiences.isNotEmpty()) viewModelScope.launch { fieldsLock.withLock { audiences.forEach { writeFields(it) } } }
@@ -1244,17 +1456,36 @@ class ProfileCardViewModel(
         val edit = editGeneration
         _uiState.update { it.copy(isSavingDesign = true) }
         viewModelScope.launch {
-            val saved = attempt("saving card design $design") { source.saveDesign(design) } != null
-            // The edit was left while this ran, which kept its uploads for the save.
-            if (!saved && edit != editGeneration) dropEditPhotos(kept = null)
-            if (saved) {
-                val replaced = (unsavedCard?.replaced.orEmpty() + listOfNotNull(state.savedOverrides.ownPhoto)) - setOfNotNull(state.overrides.ownPhoto)
-                dropEditPhotos(kept = state.overrides.ownPhoto)
-                writeCard(UnsavedCard(design, overrides, replaced).also { unsavedCard = it })
+            var refused = false
+            val saved = attempt("saving the public card $design", onFailure = { refused = it.isRecoverablePermissionFailure() }) {
+                val card = source.savePublicCard(design, overrides, storedCards())
+                // Null is a server without the card type, where the local design is the only copy.
+                if (card == null) {
+                    source.saveDesign(design)
+                    publicSaves++
+                } else {
+                    publicSaves++
+                    keepWritten(card)
+                    attempt("keeping the card design $design locally") { source.saveDesign(design) }
+                    Unit
+                }
+            } != null
+            if (!saved) {
+                // The edit was left while this ran, which kept its uploads for the save.
+                if (edit != editGeneration) dropEditPhotos(kept = null)
+                _uiState.update { it.copy(isSavingDesign = false) }
+                if (refused && permission != null) {
+                    permission.recheckPermissions()
+                    _events.tryEmit(ProfileCardEvent.NeedsPermission)
+                } else {
+                    _events.tryEmit(ProfileCardEvent.DesignSaveFailed)
+                }
+                return@launch
             }
+            dropEditPhotos(kept = state.overrides.ownPhoto)
             _uiState.update {
                 val newerPick = it.previewDesign?.takeIf { p -> p != design }
-                if (saved) it.copy(
+                it.copy(
                     isSavingDesign = false,
                     savedDesign = design,
                     hasLocalPublicDesign = true,
@@ -1262,13 +1493,12 @@ class ProfileCardViewModel(
                     previewOverrides = it.previewOverrides.takeIf { newerPick != null },
                     cards = it.cards.withPublicSaved(design, overrides),
                 )
-                else it.copy(isSavingDesign = false)
             }
-            if (saved) {
-                clearSteps()
-                render()
-            }
-            if (!saved) _events.tryEmit(ProfileCardEvent.DesignSaveFailed) else _events.tryEmit(ProfileCardEvent.DesignSaved)
+            state.savedOverrides.ownPhoto?.takeIf { it != state.overrides.ownPhoto }?.let { discardUnlessShared(it, CardAudience.Public) }
+            clearSteps()
+            render()
+            onSavedInEditor()
+            _events.tryEmit(ProfileCardEvent.DesignSaved)
         }
     }
 
@@ -1298,6 +1528,7 @@ class ProfileCardViewModel(
                 dropEditPhotos(kept = stored.overrides.ownPhoto)
                 clearSteps()
                 render()
+                onSavedInEditor()
             }
             val event = when {
                 stored != null -> ProfileCardEvent.DesignSaved
@@ -1305,16 +1536,6 @@ class ProfileCardViewModel(
                 else -> ProfileCardEvent.DesignSaveFailed
             }
             _events.tryEmit(event)
-        }
-    }
-
-    // Off the save path: offline it would hang the spinner. Until it lands the local design wins on reload, and a reload retries it.
-    private fun writeCard(card: UnsavedCard) {
-        cardJob?.cancel()
-        cardJob = viewModelScope.launch {
-            attempt("saving the public card ${card.design}") { source.savePublicCard(card.design, card.overrides, storedCards())?.let(::keepWritten); Unit } ?: return@launch
-            card.replaced.forEach { discardUnlessShared(it, CardAudience.Public) }
-            if (unsavedCard == card) unsavedCard = null
         }
     }
 
@@ -1366,15 +1587,69 @@ class ProfileCardViewModel(
         load()
     }
 
+    // A picture shared outside the chat is of the public card, so a selected circle card is swapped out for it.
     fun onShareClicked() {
+        exportCard(swapToPublic = _uiState.value.isCircleSelected, failed = ProfileCardEvent.ShareFailed) { bytes ->
+            val path = attempt("writing the card image") { source.writeShareImage(bytes) }
+            _events.tryEmit(if (path == null) ProfileCardEvent.ShareFailed else ProfileCardEvent.ShareImage(path, cardFileName()))
+        }
+    }
+
+    val inAppDestinations: List<ShareDestination> get() = source.inAppDestinations
+
+    private var inAppShareJob: Job? = null
+
+    // Cancelled if the card is left first: the composer must not open over another screen.
+    fun onShareInApp(destination: ShareDestination) {
+        inAppShareJob = exportCard(swapToPublic = _uiState.value.isCircleSelected, failed = ProfileCardEvent.ShareFailed) { bytes ->
+            val link = _uiState.value.cardLink.orEmpty()
+            val opened = attempt("opening $destination with the card") { source.openInApp(destination, bytes, cardFileName(), link) }
+            if (opened != true) _events.tryEmit(ProfileCardEvent.ShareFailed)
+        }
+    }
+
+    private fun cardFileName() = content?.odinId?.domainName?.let { "$it-card.png" } ?: "card.png"
+
+    fun cardRecipients(circleId: String?): Flow<CardRecipients?> {
+        val none = flowOf(CardRecipients.Listed(emptyList()))
+        val self = content?.odinId?.domainName ?: return none
+        return cardSender?.recipients(circleId, self) ?: none
+    }
+
+    fun onSendInChatClicked() {
+        _uiState.update { it.copy(isSharePanelOpen = false, isSendPickerOpen = true) }
+    }
+
+    // A send under way carries on: its outcome is reported on the card.
+    fun onSendPickerClosed() {
+        _uiState.update { it.copy(isSendPickerOpen = false) }
+    }
+
+    // The selected card itself, a circle card included: that is the card its recipients are meant to see.
+    fun onSendInChat(recipients: List<RecipientModel>) {
+        val sender = cardSender ?: return
+        val circleId = (_uiState.value.selectedAudience as? CardAudience.Circle)?.id
+        exportCard(swapToPublic = false, failed = ProfileCardEvent.CardSendFailed) { bytes ->
+            val outcome = attempt("sending the card") { sender.send(recipients, bytes, circleId) }
+            when {
+                outcome == null || outcome.sent == 0 -> _events.tryEmit(ProfileCardEvent.CardSendFailed)
+                else -> {
+                    // Closed even when some chats failed: sending again would repeat the card in the ones that got it.
+                    _uiState.update { it.copy(isSendPickerOpen = false) }
+                    _events.tryEmit(ProfileCardEvent.CardSent(outcome.sent, outcome.failed))
+                }
+            }
+        }
+    }
+
+    private fun exportCard(swapToPublic: Boolean, failed: ProfileCardEvent, deliver: suspend (ByteArray) -> Unit): Job? {
         val host = _host.value
-        if (!_uiState.value.canShare || host == null) return
+        if (!_uiState.value.canShare || host == null) return null
         _uiState.update { it.copy(isExporting = true) }
-        viewModelScope.launch {
-            val publicPayload = if (_uiState.value.isCircleSelected) payloadFor(_uiState.value.savedDesign, CardAudience.Public) else null
+        return viewModelScope.launch {
+            val publicPayload = if (swapToPublic) payloadFor(_uiState.value.savedDesign, CardAudience.Public) else null
             try {
                 val result = withTimeoutOrNull(EXPORT_TIMEOUT) {
-                    // Sharing always sends the public card, so a selected circle card is swapped out for the export only.
                     if (publicPayload != null) {
                         host.events.onSubscription { host.render(publicPayload) }.first { it is CardEvent.Ready }
                     }
@@ -1383,13 +1658,21 @@ class ProfileCardViewModel(
                         .first { it is CardEvent.Png || it is CardEvent.Error }
                 }
                 when (result) {
-                    is CardEvent.Png -> share(result)
+                    is CardEvent.Png -> {
+                        val bytes = withContext(Dispatchers.Default) { decodeCardPng(result.base64) }
+                        if (bytes == null) {
+                            Logger.w(tag = TAG) { "card export is not a PNG: ${result.base64.length} base64 chars, ${result.width}x${result.height}" }
+                            _events.tryEmit(failed)
+                        } else {
+                            deliver(bytes)
+                        }
+                    }
                     null -> {
                         Logger.w(tag = TAG) { "card export timed out after $EXPORT_TIMEOUT" }
-                        _events.tryEmit(ProfileCardEvent.ShareFailed)
+                        _events.tryEmit(failed)
                     }
-                    // observeHost already reported it.
-                    else -> Unit
+                    // observeHost already reported it, and the full-height picker would cover its snackbar.
+                    else -> if (failed == ProfileCardEvent.CardSendFailed) onSendPickerClosed()
                 }
             } finally {
                 _uiState.update { it.copy(isExporting = false) }
@@ -1500,24 +1783,31 @@ class ProfileCardViewModel(
         }
         _uiState.update { it.copy(loadFailed = false) }
         loadJob = viewModelScope.launch {
-            // A write that lands while the read is out clears unsavedCard, and the read can still answer with the old card.
-            val unsavedAtRead = unsavedCard
             val odinId = source.odinId()
             loadPosts(odinId)
-            coroutineScope {
-                val defaults = async {
-                    siteDefaults ?: attempt("site defaults") { source.siteDefaults(odinId) }?.also { siteDefaults = it }
+            // A public card written during the read makes its answer stale; it reads again in this job, which others join.
+            do {
+                val savesAtRead = publicSaves
+                val writtenAtRead = fieldsWritten.toMap()
+                coroutineScope {
+                    val defaults = async {
+                        siteDefaults ?: attempt("site defaults") { source.siteDefaults(odinId) }?.also { siteDefaults = it }
+                    }
+                    val stored = async { attempt("saved card design") { source.savedDesign() } }
+                    val circleList = async { attempt("card circles") { source.circles() } }
+                    val attributes = attempt("profile attributes") { source.attributes() }
+                    val loadedCircles = circleList.await()
+                    val storedDesign = stored.await()
+                    val loadedDefaults = defaults.await() ?: CardSiteDefaults()
+                    if (savesAtRead != publicSaves) return@coroutineScope
+                    val circlesLoaded = loadedCircles?.also { circles = it } != null
+                    if (attributes == null) {
+                        _uiState.update { it.copy(loadFailed = content == null) }
+                    } else {
+                        onLoaded(odinId, attributes, loadedDefaults, storedDesign, circlesLoaded, writtenAtRead)
+                    }
                 }
-                val stored = async { attempt("saved card design") { source.savedDesign() } }
-                val circleList = async { attempt("card circles") { source.circles() } }
-                val attributes = attempt("profile attributes") { source.attributes() }
-                val circlesLoaded = circleList.await()?.also { circles = it } != null
-                if (attributes == null) {
-                    _uiState.update { it.copy(loadFailed = content == null) }
-                } else {
-                    onLoaded(odinId, attributes, defaults.await() ?: CardSiteDefaults(), stored.await(), unsavedAtRead ?: unsavedCard, circlesLoaded)
-                }
-            }
+            } while (savesAtRead != publicSaves)
         }
     }
 
@@ -1526,8 +1816,8 @@ class ProfileCardViewModel(
         attributes: List<ProfileAttribute>,
         defaults: CardSiteDefaults,
         storedDesign: String?,
-        pending: UnsavedCard?,
         circlesLoaded: Boolean,
+        fieldsWrittenAtRead: Map<String, Int>,
     ) {
         val photo = attributes.photoFor(CardAudience.Public)?.photoImageData()
         content = CardContent(odinId, attributes, defaults, photo)
@@ -1536,16 +1826,21 @@ class ProfileCardViewModel(
         val storedPublic = stored.publicCard()
         val cardDesign = storedPublic?.design?.takeIf { it in CardDesign.all }
         val siteDesign = defaults.design?.takeIf { it in CardDesign.all }
-        val useTemplate = storedDesign == null && pending == null && siteDesign == null
-        val saved = pending?.design ?: cardDesign ?: storedDesign ?: siteDesign ?: NEW_CARD_TEMPLATE.design
-        if (pending != null && pending == unsavedCard && cardJob?.isActive != true) writeCard(pending)
-        val pendingOverrides = pending?.overrides
-        val publicCard = (storedPublic ?: ProfileCard(
+        val useTemplate = storedDesign == null && siteDesign == null
+        val saved = cardDesign ?: storedDesign ?: siteDesign ?: NEW_CARD_TEMPLATE.design
+        val publicCard = storedPublic ?: ProfileCard(
             Uuid.NIL, Uuid.NIL, CardAudience.Public, saved,
             if (useTemplate) NEW_CARD_TEMPLATE.overrides else CardOverrides.EMPTY,
-        ))
-            .let { card -> if (pendingOverrides != null) card.copy(overrides = pendingOverrides) else card }
-        val cards = (listOf(publicCard) + circleCards(stored, publicCard)).sortedCards()
+        )
+        val held = _uiState.value.cards.associateBy { audienceKey(it.audience) }
+        // The read can predate a fields write still out or landed since: the card shown keeps that edit.
+        fun ProfileCard.keepingUnreadFields(): ProfileCard {
+            val key = audienceKey(audience)
+            val kept = held[key]?.takeIf { (fieldsWrittenAtRead[key] ?: 0) < (fieldsEdited[key] ?: 0) } ?: return this
+            return copy(overrides = overrides.copy(fields = kept.overrides.fields))
+        }
+        val shownPublic = publicCard.keepingUnreadFields()
+        val cards = (listOf(shownPublic) + circleCards(stored, shownPublic).map { it.keepingUnreadFields() }).sortedCards()
         circlesRead = circlesLoaded
         // A failed circles read leaves only the public card, which must not prune the circle tiles.
         if (circlesLoaded) viewModelScope.launch { attempt("pruning the stored tiles") { source.retainTiles(odinId.domainName, cards.mapTo(mutableSetOf()) { audienceKey(it.audience) }) } }
@@ -1554,12 +1849,13 @@ class ProfileCardViewModel(
             it.copy(
                 loadFailed = false,
                 savedDesign = saved,
-                hasLocalPublicDesign = storedDesign != null || pending != null,
+                hasLocalPublicDesign = storedDesign != null,
                 attributes = attributes,
                 headerImage = defaults.header,
                 circles = circles,
                 cards = cards,
                 selectedAudience = selected ?: CardAudience.Public,
+                cardOwner = odinId.domainName,
             ).let(::withCircleSupport)
         }
         render()
@@ -1623,6 +1919,7 @@ class ProfileCardViewModel(
             headerSrc = content.siteDefaults.header?.let { imageSrcAsync(it, CARD_IMAGE_MAX_EDGE).await() },
             tagLine = content.siteDefaults.tagLine,
             ownSrc = overrides.ownPhoto?.let { ownPhotoImage(it) }?.let { imageSrcAsync(it, CARD_IMAGE_MAX_EDGE).await() },
+            linkThumbSrcs = linkThumbSrcs(content.attributes),
             posts = posts,
             audience = audience,
             overrides = overrides,
@@ -1660,6 +1957,14 @@ class ProfileCardViewModel(
         }
     }
 
+    private suspend fun linkThumbSrcs(attributes: List<ProfileAttribute>): Map<String, String> =
+        attributes
+            .filter { it.type == ProfileAttributeTypes.LINK && CardLinkLook.styleOf(it) == CardLinkLook.THUMB }
+            .mapNotNull { CardLinkLook.thumbOf(it.data) }
+            .mapNotNull { thumb -> ownPhotoImage(thumb)?.let { thumb.fileId to imageSrcAsync(it, CARD_IMAGE_MAX_EDGE) } }
+            .mapNotNull { (fileId, src) -> src.await()?.let { fileId to it } }
+            .toMap()
+
     private suspend fun ownPhotoImage(photo: CardOwnPhoto): HomebaseImageData? {
         _uiState.value.ownPhotoImages[photo.fileId]?.let { return it }
         val image = attempt("reading the card photo ${photo.fileId}") { photos?.image(photo) } ?: return null
@@ -1676,18 +1981,6 @@ class ProfileCardViewModel(
                     .also { if (it == null) failedImages += key }
             }
         }
-    }
-
-    private suspend fun share(png: CardEvent.Png) {
-        val bytes = withContext(Dispatchers.Default) { decodeCardPng(png.base64) }
-        if (bytes == null) {
-            Logger.w(tag = TAG) { "card export is not a PNG: ${png.base64.length} base64 chars, ${png.width}x${png.height}" }
-            _events.tryEmit(ProfileCardEvent.ShareFailed)
-            return
-        }
-        val path = attempt("writing the card image") { source.writeShareImage(bytes) }
-        val fileName = content?.odinId?.domainName?.let { "$it-card.png" } ?: "card.png"
-        _events.tryEmit(if (path == null) ProfileCardEvent.ShareFailed else ProfileCardEvent.ShareImage(path, fileName))
     }
 
     private suspend fun <T> attempt(what: String, onFailure: (Exception) -> Unit = {}, block: suspend () -> T): T? = try {
