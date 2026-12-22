@@ -85,6 +85,13 @@ private val outboxAdapter = Outbox.Adapter(
 private val connectionCacheAdapter = ConnectionCache.Adapter(
     identityIdAdapter = UuidAdapter
 )
+private val contactKeySetAdapter = ContactKeySet.Adapter(
+    identityIdAdapter = UuidAdapter,
+    fileVersionTagAdapter = UuidAdapter
+)
+private val contactKeyAdapter = ContactKey.Adapter(
+    identityIdAdapter = UuidAdapter
+)
 
 /**
  * Latency breakdown of the most recent read.
@@ -179,6 +186,8 @@ class DatabaseManager(
             chatMentionIndexAdapter,
             chatReadCountAdapter,
             connectionCacheAdapter,
+            contactKeyAdapter,
+            contactKeySetAdapter,
             driveLocalTagIndexAdapter,
             driveMainIndexAdapter,
             driveTagIndexAdapter,
@@ -241,6 +250,8 @@ class DatabaseManager(
             "ChatReadCount",
             "CircleMembershipCache",
             "ConnectionCache",
+            "ContactKey",
+            "ContactKeySet",
             "DeviceBackupAsset",
             "DeviceBackupPrepareStart",
             "DriveLocalTagIndex",
@@ -403,6 +414,9 @@ class DatabaseManager(
     }
     val connectionCache: ConnectionCacheWrapper by lazy {
         ConnectionCacheWrapper(driver, connectionCacheAdapter, this)
+    }
+    val contactKeys: ContactKeysWrapper by lazy {
+        ContactKeysWrapper(driver, contactKeySetAdapter, contactKeyAdapter, this)
     }
     val circleMembershipCache: CircleMembershipCacheWrapper by lazy {
         CircleMembershipCacheWrapper(driver, this)

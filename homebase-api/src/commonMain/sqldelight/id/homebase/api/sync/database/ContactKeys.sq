@@ -1,0 +1,55 @@
+import kotlin.Boolean;
+import kotlin.uuid.Uuid;
+
+-- A connected identity's public keys, from its keys file on the Contacts drive (odin-core docs/contact-keys.md), so a
+-- send seals to them with no network. Replaced whole when the file changes; retired keys aren't kept.
+CREATE TABLE IF NOT EXISTS ContactKeySet(
+   identityId BLOB AS Uuid NOT NULL,
+   odinId TEXT NOT NULL,
+   fileVersionTag BLOB AS Uuid,
+   fetched INTEGER NOT NULL,
+   PRIMARY KEY(identityId, odinId)
+);
+
+CREATE TABLE IF NOT EXISTS ContactKey(
+   identityId BLOB AS Uuid NOT NULL,
+   odinId TEXT NOT NULL,
+   kind TEXT NOT NULL,
+   appSlug TEXT NOT NULL,
+   driveSlug TEXT NOT NULL,
+   alg TEXT NOT NULL,
+   key BLOB NOT NULL,
+   keyId TEXT NOT NULL,
+   isZeroKnowledge INTEGER AS Boolean NOT NULL,
+   sharingModel TEXT,
+   PRIMARY KEY(identityId, odinId, kind, appSlug, driveSlug, alg)
+);
+
+selectDriveKeys:
+SELECT * FROM ContactKey
+WHERE identityId = ? AND odinId IN ? AND kind = 'driveWriteOnly' AND appSlug = ? AND driveSlug = ?;
+
+selectHeld:
+SELECT odinId FROM ContactKeySet
+WHERE identityId = ? AND odinId IN ?;
+
+selectVersionTag:
+SELECT fileVersionTag FROM ContactKeySet
+WHERE identityId = ? AND odinId = ?;
+
+upsertSet:
+INSERT INTO ContactKeySet(identityId, odinId, fileVersionTag, fetched)
+VALUES (?, ?, ?, ?)
+ON CONFLICT(identityId, odinId) DO UPDATE
+SET fileVersionTag = excluded.fileVersionTag, fetched = excluded.fetched;
+
+insertKey:
+INSERT OR REPLACE INTO ContactKey VALUES ?;
+
+deleteKeys:
+DELETE FROM ContactKey
+WHERE identityId = ? AND odinId = ?;
+
+deleteSet:
+DELETE FROM ContactKeySet
+WHERE identityId = ? AND odinId = ?;
