@@ -142,15 +142,15 @@ class PeerFileByGlobalTransitProvider(
         peer: OdinId, driveId: Uuid, fileId: Uuid, key: String, keyHeader: KeyHeader, thumbSize: Int? = null, version: Long? = null,
     ): ByteArray? {
         val path = "/peer/${peer.domainName}/drives/$driveId/files/$fileId/payload/$key" + thumbSize?.let { "/thumb/$it/$it" }.orEmpty()
-        val fetch: suspend () -> ByteApiResponse = {
+        val read: suspend () -> ByteApiResponse = {
             val creds = requireCreds()
             fetch(apiUrl(creds.domain, path), creds.accessToken, PayloadSizePolicy.RENDER_LIMIT_BYTES, onDownloadProgress = null)
         }
         val response = try {
             if (thumbSize != null) {
-                driveCache.readThumbThrough(peerCacheKey("thumb", peer, driveId, "file", fileId, key, thumbSize, version), fetch)
+                driveCache.readThumbThrough(peerCacheKey("thumb", peer, driveId, "file", fileId, key, thumbSize, version), read)
             } else {
-                driveCache.readPayloadThrough(peerCacheKey("payload", peer, driveId, "file", fileId, key), version, fetch)
+                driveCache.readPayloadThrough(peerCacheKey("payload", peer, driveId, "file", fileId, key), version, read)
             }
         } catch (_: NotFoundException) {
             return null
