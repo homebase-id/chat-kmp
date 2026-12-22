@@ -223,6 +223,11 @@ internal fun CameraCaptureContent(
     LaunchedEffect(engine, displayRotation) { engine.setDisplayRotation(displayRotation) }
     LaunchedEffect(engine) {
         engine.errors.collect { error ->
+            // A hidden take failing is not the user's error: the long press, if it comes, starts a fresh take.
+            if (error is CameraError.RecordingFailed && takeHidden) {
+                primed = false
+                return@collect
+            }
             if (error is CameraError.RecordingFailed && recordingIntent && !currentUi.isRecording) {
                 recordingIntent = false
                 heldRecording = false
@@ -284,7 +289,11 @@ internal fun CameraCaptureContent(
         var wasRecording = false
         engine.uiState.map { it.isRecording }.distinctUntilChanged().collect { recording ->
             if (wasRecording && !recording) {
-                if (stopRequested) stopRequested = false else stopRecording(requested = false)
+                when {
+                    takeHidden -> primed = false
+                    stopRequested -> stopRequested = false
+                    else -> stopRecording(requested = false)
+                }
             }
             wasRecording = recording
         }
@@ -292,18 +301,17 @@ internal fun CameraCaptureContent(
 
     fun primeHold() {
         val state = currentUi
-        if (busy || recordingIntent || state.isRecording || currentMic.needsAsking) return
-        if (CaptureButtonState.holdSwitchesToVideo(state.mode, state.supportsSimultaneousVideo)) return
+        if (busy || recordingIntent || state.isRecording || currentMic.needsAsking || !state.isBound) return
+        // Video's tap records too, and a Photo hold that rebinds to Video can't record yet.
+        if (state.mode != CaptureMode.Photo || !state.supportsSimultaneousVideo) return
         primed = true
         takeHidden = true
-        stopRequested = false
         engine.startRecording(withAudio = currentMic.granted == true)
     }
 
     fun cancelPrime() {
         if (!primed) return
         primed = false
-        stopRequested = true
         engine.discardRecording()
     }
 

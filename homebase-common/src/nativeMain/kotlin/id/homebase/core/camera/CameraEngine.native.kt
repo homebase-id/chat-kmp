@@ -190,6 +190,9 @@ internal class IosCameraEngine(private val outputDir: String, private val record
     private var rotationCoordinator: AVCaptureDeviceRotationCoordinator? = null
     private val photoDelegates = mutableSetOf<PhotoCaptureDelegate>()
     private var recordingDelegate: RecordingDelegate? = null
+    // Discarded takes until AVFoundation finishes them: holds their delegates, and a new start waits for them.
+    private val discarded = mutableMapOf<CompletableDeferred<PlatformFile?>, RecordingDelegate>()
+    private var startAfterDiscard: (() -> Unit)? = null
     private var recordingResult: CompletableDeferred<PlatformFile?>? = null
     private val observers = mutableListOf<NSObjectProtocol>()
     private var subjectAreaObserver: NSObjectProtocol? = null
@@ -591,13 +594,16 @@ internal class IosCameraEngine(private val outputDir: String, private val record
                 dispatch_async(dispatch_get_main_queue()) {
                     if (!result.isCompleted) {
                         _uiState.update { it.copy(isRecording = true, recordingStartedAtMs = Clock.System.now().toEpochMilliseconds()) }
+                    } else {
+                        // Discarded before it started, when the discard's stop found nothing recording yet.
+                        onSessionQueue { if (movieOutput.recording) movieOutput.stopRecording() }
                     }
                 }
             },
             onFinished = { fileUrl, usable, error -> onRecordingFinished(fileUrl, usable, error, result) },
         )
         recordingDelegate = delegate
-        onSessionQueue {
+        val begin = { onSessionQueue {
             // Only reached when the mic was granted after the session came up; this commit blanks the preview for a frame.
             if (audio && audioInput == null) {
                 session.beginConfiguration()
@@ -607,7 +613,8 @@ internal class IosCameraEngine(private val outputDir: String, private val record
             movieOutput.connectionWithMediaType(AVMediaTypeAudio)?.enabled = audio
             movieOutput.connectionWithMediaType(AVMediaTypeVideo)?.configure(mirror, angle)
             movieOutput.startRecordingToOutputFileURL(url, recordingDelegate = delegate)
-        }
+        } }
+        if (discarded.isEmpty()) begin() else startAfterDiscard = begin
     }
 
     /** Session queue, inside a commit the session makes anyway, so the mic never costs a reconfiguration of its own. */
@@ -631,6 +638,8 @@ internal class IosCameraEngine(private val outputDir: String, private val record
             // Discarded: a take started since may own the recording state now.
             if (result.isCompleted) {
                 NSFileManager.defaultManager.removeItemAtURL(url, null)
+                discarded.remove(result)
+                if (discarded.isEmpty()) startAfterDiscard?.also { startAfterDiscard = null }?.invoke()
                 return@dispatch_async
             }
             recordingDelegate = null
@@ -655,11 +664,17 @@ internal class IosCameraEngine(private val outputDir: String, private val record
     }
 
     override fun discardRecording() {
-        if (recordingDelegate == null) return
+        val delegate = recordingDelegate ?: return
+        val result = recordingResult ?: return
         recordingDelegate = null
-        recordingResult?.complete(null)
         recordingResult = null
+        result.complete(null)
         _uiState.update { it.copy(isRecording = false, recordingStartedAtMs = null) }
+        if (startAfterDiscard != null) {
+            startAfterDiscard = null
+            return
+        }
+        discarded[result] = delegate
         onSessionQueue { if (movieOutput.recording) movieOutput.stopRecording() }
     }
 
