@@ -183,7 +183,7 @@ class ContactKeys internal constructor(
         if (versionTag != null && heldVersionTag == versionTag) return
         try {
             val answer = keysOf(odinId)?.takeIf { it.format == FORMAT }
-            if (answer == null) store.delete(me, odinId.domainName) else keep(me, odinId, versionTag, answer)
+            if (answer == null) store.delete(me, odinId.domainName) else keep(me, odinId, answer.versionTag ?: versionTag, answer)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -203,7 +203,7 @@ class ContactKeys internal constructor(
             return peer.lookup(odinId, drive)
         } ?: return PeerKey.NoDrive
         if (answer.format != FORMAT) return peer.lookup(odinId, drive)
-        val rows = keep(me, odinId, null, answer).filter { it.isKeyOf(drive) }
+        val rows = keep(me, odinId, answer.versionTag, answer).filter { it.isKeyOf(drive) }
         return if (rows.isEmpty()) peer.lookup(odinId, drive) else rows.toPeerKey()
     }
 
@@ -267,7 +267,7 @@ class ContactKeys internal constructor(
 internal const val P384 = "P-384"
 
 @Serializable
-internal data class ContactKeysAnswer(val format: Int = 0, val keys: List<WireKey> = emptyList())
+internal data class ContactKeysAnswer(val format: Int = 0, val keys: List<WireKey> = emptyList(), val versionTag: Uuid? = null)
 
 @Serializable
 internal data class WireKey(

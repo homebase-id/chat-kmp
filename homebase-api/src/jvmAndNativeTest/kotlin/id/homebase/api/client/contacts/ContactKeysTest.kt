@@ -192,6 +192,20 @@ class ContactKeysTest {
     }
 
     @Test
+    fun aFirstReadKeepsTheKeysFilesVersion_soTheFileSyncingNextIsNotReadAgain() = runBlocking {
+        val v1 = Uuid.random()
+        val samFriend = Friend(ContactKeysAnswer(1, listOf(driveKey(point())), versionTag = v1))
+        val setup = setup(mapOf(sam to samFriend))
+
+        setup.keys.driveKey(sam, PeerDrive.Chat)
+        setup.keys.synced(listOf(keysFile(sam, v1)))
+        assertEquals(listOf(sam), setup.asked, "the route's version is the file's")
+
+        setup.keys.synced(listOf(keysFile(sam, Uuid.random())))
+        assertEquals(listOf(sam, sam), setup.asked, "a newer file is read")
+    }
+
+    @Test
     fun aKeysFileInAFormatThisAppDoesNotKnowIsNotKept() = runBlocking {
         val samPoint = point()
         val samFriend = Friend(ContactKeysAnswer(2, listOf(driveKey(point()))))
