@@ -35,7 +35,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.location.LocationPreviewProvider
 import id.homebase.core.ui.screens.location.devices.DeviceRow
 import id.homebase.core.ui.screens.location.history.LocationTraceCanvas
-import id.homebase.core.ui.screens.location.history.mapTraceColors
 import id.homebase.core.widget.SettingsSectionHeader
 import id.homebase.resources.MR
 import id.homebase.resources.location_dashboard_empty_today
@@ -159,7 +158,6 @@ fun LocationHistoryOverviewScreen(
                                 traces = uiState.todayTraces,
                                 showMapTiles = uiState.showMapTiles,
                                 fetchTile = { z, x, y -> previewProvider.getTilePng(z, x, y) },
-                                traceColors = mapTraceColors,
                                 interactive = false,
                             )
                         }

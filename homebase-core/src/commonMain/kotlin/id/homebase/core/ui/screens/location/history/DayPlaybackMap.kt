@@ -134,7 +134,6 @@ fun DayPlaybackMap(
                     traces = traces,
                     showMapTiles = showMapTiles,
                     fetchTile = { z, x, y -> previewProvider.getTilePng(z, x, y) },
-                    traceColors = mapTraceColors,
                     playbackClockMs = if (playback != null) ({ clockMs }) else null,
                     dwellStops = playback?.stops ?: emptyList(),
                 )

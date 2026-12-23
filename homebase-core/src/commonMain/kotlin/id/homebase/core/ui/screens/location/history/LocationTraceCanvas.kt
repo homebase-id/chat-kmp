@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.location.history
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -13,21 +14,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.location.WebMercator
 import id.homebase.core.location.map.TiledMapView
+import id.homebase.core.ui.theme.HomebaseTheme
+import id.homebase.core.ui.theme.MapTraceColorsOnTiles
 import kotlin.math.max
 import kotlin.math.min
-
-/**
- * Trace colors for drawing on the map. Deliberately NOT theme colors: the OSM
- * basemap doesn't follow the app theme, and Material pastels wash out on it.
- * First color = the classic location-pin red; the rest stay saturated and
- * distinguishable for multi-device days.
- */
-val mapTraceColors = listOf(
-    Color(0xFFEA4335), // pin red
-    Color(0xFF4285F4), // map blue
-    Color(0xFF34A853), // map green
-    Color(0xFF9C27B0), // purple
-)
 
 /**
  * History/Find-Device map: GPS traces (and optional playback + dwell dots) drawn over an OSM basemap.
@@ -40,7 +30,6 @@ fun LocationTraceCanvas(
     traces: List<DeviceTrace>,
     showMapTiles: Boolean,
     fetchTile: suspend (zoom: Int, x: Int, y: Int) -> ByteArray?,
-    traceColors: List<Color>,
     modifier: Modifier = Modifier,
     /** False for preview cards: no pan/zoom gestures (the card itself is clickable). */
     interactive: Boolean = true,
@@ -79,6 +68,8 @@ fun LocationTraceCanvas(
         }
         if (minX > maxX) null else doubleArrayOf(minX, minY, maxX, maxY)
     }
+    val traceColors = if (showMapTiles) MapTraceColorsOnTiles else HomebaseTheme.extendedColors.mapTraces
+    val halo = if (showMapTiles) Color.White else MaterialTheme.colorScheme.surfaceContainerHighest
 
     TiledMapView(
         bbox = bbox,
@@ -95,6 +86,7 @@ fun LocationTraceCanvas(
                 unitStops = unitStops,
                 dwellStops = dwellStops,
                 traceColors = traceColors,
+                halo = halo,
                 showMapTiles = showMapTiles,
                 highlightLast = highlightLast,
                 playbackClockMs = playbackClockMs?.invoke(),
@@ -104,9 +96,8 @@ fun LocationTraceCanvas(
 }
 
 /**
- * The History-specific overlay: trace polylines (with optional playback clipping + playhead), start/
- * end markers, and dwell dots. Pulled out of [LocationTraceCanvas] as a [DrawScope] extension so the
- * `onDrawOverlay` slot stays a thin call.
+ * The History-specific overlay: trace polylines (with optional playback clipping), dwell dots, then the
+ * start, end and playhead markers on top so a stop never buries them.
  */
 private fun DrawScope.drawTraceOverlay(
     project: (Double, Double) -> Offset,
@@ -115,115 +106,107 @@ private fun DrawScope.drawTraceOverlay(
     unitStops: List<Pair<Double, Double>>,
     dwellStops: List<DwellStop>,
     traceColors: List<Color>,
+    halo: Color,
     showMapTiles: Boolean,
     highlightLast: Boolean,
     playbackClockMs: Long?,
 ) {
     fun toPx(unit: Pair<Double, Double>): Offset = project(unit.first, unit.second)
 
-        // ── Traces ──
-        val strokeWidth = 3.dp.toPx()
-        val dotRadius = 5.dp.toPx()
-        val clock = playbackClockMs
-        // Playhead positions to draw on top after the dwell dots (one per active trace).
-        val playheads = mutableListOf<Pair<Offset, Color>>()
-        unitTraces.forEachIndexed { traceIndex, segments ->
-            val color = traceColors[traceIndex % traceColors.size]
-            val tsegs = traces[traceIndex].segments
-            var tracePlayhead: Pair<Double, Double>? = null
-            segments.forEachIndexed { segIndex, unitSeg ->
-                if (unitSeg.isEmpty()) return@forEachIndexed
-                val times = tsegs[segIndex]
-                // Clip the segment to `clock`: keep points already reached, then
-                // interpolate one leading edge to the exact instant (= the playhead).
-                val drawPts: List<Pair<Double, Double>> = if (clock == null) {
+    val strokeWidth = 4.dp.toPx()
+    val clock = playbackClockMs
+    val starts = mutableListOf<Pair<Offset, Color>>()
+    val pins = mutableListOf<Pair<Offset, Color>>()
+
+    unitTraces.forEachIndexed { traceIndex, segments ->
+        val color = traceColors[traceIndex % traceColors.size]
+        val tsegs = traces[traceIndex].segments
+        var tracePlayhead: Pair<Double, Double>? = null
+        segments.forEachIndexed { segIndex, unitSeg ->
+            if (unitSeg.isEmpty()) return@forEachIndexed
+            val times = tsegs[segIndex]
+            // Clip the segment to `clock`: keep points already reached, then
+            // interpolate one leading edge to the exact instant (= the playhead).
+            val drawPts: List<Pair<Double, Double>> = if (clock == null) {
+                unitSeg
+            } else {
+                if (clock < times.first().t) return@forEachIndexed // not started yet
+                val cutoff = times.count { it.t <= clock }
+                if (cutoff >= unitSeg.size) {
                     unitSeg
                 } else {
-                    if (clock < times.first().t) return@forEachIndexed // not started yet
-                    val cutoff = times.count { it.t <= clock }
-                    if (cutoff >= unitSeg.size) {
-                        unitSeg
-                    } else {
-                        val p0 = unitSeg[cutoff - 1]
-                        val p1 = unitSeg[cutoff]
-                        val t0 = times[cutoff - 1].t
-                        val t1 = times[cutoff].t
-                        val f = if (t1 > t0) (clock - t0).toDouble() / (t1 - t0) else 0.0
-                        val head = p0.first + (p1.first - p0.first) * f to
-                            p0.second + (p1.second - p0.second) * f
-                        tracePlayhead = head
-                        unitSeg.subList(0, cutoff) + head
-                    }
+                    val p0 = unitSeg[cutoff - 1]
+                    val p1 = unitSeg[cutoff]
+                    val t0 = times[cutoff - 1].t
+                    val t1 = times[cutoff].t
+                    val f = if (t1 > t0) (clock - t0).toDouble() / (t1 - t0) else 0.0
+                    val head = p0.first + (p1.first - p0.first) * f to
+                        p0.second + (p1.second - p0.second) * f
+                    tracePlayhead = head
+                    unitSeg.subList(0, cutoff) + head
                 }
-                if (drawPts.size == 1) {
-                    drawCircle(color, radius = strokeWidth, center = toPx(drawPts.first()))
-                    return@forEachIndexed
-                }
-                val path = Path()
-                val first = toPx(drawPts.first())
-                path.moveTo(first.x, first.y)
-                for (i in 1 until drawPts.size) {
-                    val p = toPx(drawPts[i])
-                    path.lineTo(p.x, p.y)
-                }
-                if (showMapTiles) {
-                    // Cartography casing: a wider white underlay keeps the
-                    // route readable over any tile content.
-                    drawPath(
-                        path = path,
-                        color = Color.White.copy(alpha = 0.9f),
-                        style = Stroke(width = strokeWidth * 2.0f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                    )
-                }
+            }
+            if (drawPts.size == 1) {
+                drawCircle(color, radius = strokeWidth, center = toPx(drawPts.first()))
+                return@forEachIndexed
+            }
+            val path = Path()
+            val first = toPx(drawPts.first())
+            path.moveTo(first.x, first.y)
+            for (i in 1 until drawPts.size) {
+                val p = toPx(drawPts[i])
+                path.lineTo(p.x, p.y)
+            }
+            if (showMapTiles) {
+                // Cartography casing keeps the route readable over any tile content.
                 drawPath(
                     path = path,
-                    color = color,
-                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    color = halo.copy(alpha = 0.9f),
+                    style = Stroke(width = strokeWidth + 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
             }
-            // Start dot once the trace has begun.
-            val started = clock == null || (tsegs.firstOrNull()?.firstOrNull()?.let { clock >= it.t } ?: false)
-            if (started) segments.firstOrNull()?.firstOrNull()?.let {
-                val start = toPx(it)
-                if (showMapTiles) drawCircle(Color.White, dotRadius * 1.4f, start)
-                drawCircle(color, dotRadius, start)
-            }
-            // End marker only once the whole trace is in the past (or static view).
-            val lastT = tsegs.lastOrNull()?.lastOrNull()?.t
-            val finished = clock == null || (lastT != null && clock >= lastT)
-            if (finished) segments.lastOrNull()?.lastOrNull()?.let {
-                val end = toPx(it)
-                if (highlightLast) {
-                    // Find-device emphasis: soft halo + solid dot + ring.
-                    drawCircle(color.copy(alpha = 0.25f), dotRadius * 3.2f, end)
-                    drawCircle(color, dotRadius * 1.6f, end)
-                    drawCircle(color, dotRadius * 2.4f, end, style = Stroke(width = strokeWidth))
-                } else {
-                    drawCircle(color, dotRadius, end, style = Stroke(width = strokeWidth))
-                }
-            }
-            tracePlayhead?.let { playheads.add(toPx(it) to color) }
+            drawPath(
+                path = path,
+                color = color,
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
         }
+        val started = clock == null || (tsegs.firstOrNull()?.firstOrNull()?.let { clock >= it.t } ?: false)
+        if (started) segments.firstOrNull()?.firstOrNull()?.let { starts.add(toPx(it) to color) }
+        // The playhead and the end pin are one marker, so nothing pops when playback lands.
+        val lastT = tsegs.lastOrNull()?.lastOrNull()?.t
+        val finished = clock == null || (lastT != null && clock >= lastT)
+        val pin = tracePlayhead ?: if (finished) segments.lastOrNull()?.lastOrNull() else null
+        pin?.let { pins.add(toPx(it) to color) }
+    }
 
-        // ── Dwell dots (always drawn when present; grow as the clock sweeps the stay) ──
-        unitStops.forEachIndexed { i, unit ->
-            val stop = dwellStops[i]
-            val effDur = if (clock == null) {
-                stop.durationMs
-            } else {
-                if (clock < stop.startMs) return@forEachIndexed // not reached yet
-                minOf(clock, stop.endMs) - stop.startMs
-            }
-            val r = dwellRadiusDp(effDur).dp.toPx()
-            val c = traceColors[stop.deviceIndex % traceColors.size]
-            val center = toPx(unit)
-            drawCircle(c.copy(alpha = 0.20f), r, center)
-            drawCircle(c, r, center, style = Stroke(width = 2.dp.toPx()))
+    // Dwell dots grow as the clock sweeps the stay.
+    unitStops.forEachIndexed { i, unit ->
+        val stop = dwellStops[i]
+        val effDur = if (clock == null) {
+            stop.durationMs
+        } else {
+            if (clock < stop.startMs) return@forEachIndexed // not reached yet
+            minOf(clock, stop.endMs) - stop.startMs
         }
+        val r = dwellRadiusDp(effDur).dp.toPx()
+        val c = traceColors[stop.deviceIndex % traceColors.size]
+        val center = toPx(unit)
+        drawCircle(halo, r + 1.75.dp.toPx(), center, style = Stroke(width = 1.5.dp.toPx()))
+        drawCircle(c.copy(alpha = 0.16f), r, center)
+        drawCircle(c, r, center, style = Stroke(width = 2.dp.toPx()))
+    }
 
-        // ── Playheads (on top) ──
-        playheads.forEach { (center, color) ->
-            drawCircle(Color.White, dotRadius * 1.5f, center)
-            drawCircle(color, dotRadius * 1.1f, center)
+    starts.forEach { (center, color) ->
+        drawCircle(halo, 7.dp.toPx(), center)
+        drawCircle(color, 5.dp.toPx(), center, style = Stroke(width = 3.dp.toPx()))
+    }
+    pins.forEach { (center, color) ->
+        if (highlightLast) {
+            drawCircle(color.copy(alpha = 0.16f), 20.dp.toPx(), center)
+            drawCircle(color.copy(alpha = 0.4f), 20.dp.toPx(), center, style = Stroke(width = 1.dp.toPx()))
         }
+        drawCircle(halo, 9.dp.toPx(), center)
+        drawCircle(color, 6.5.dp.toPx(), center)
+    }
 }
