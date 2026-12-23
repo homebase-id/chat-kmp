@@ -1739,6 +1739,7 @@
     <string name="enroll_outcome_enrolled">Tilføjet</string>
     <string name="enroll_outcome_deposited">Kommer med, næste gang deres forbindelse er aktiv</string>
     <string name="enroll_outcome_skipped">Sprunget over — opfylder ikke længere kravene</string>
+    <string name="enroll_outcome_already_member">Allerede i denne kreds</string>
     <string name="enroll_circle_count">%1$d kan komme med</string>
     <string name="enroll_subtitle_multi">%1$d af dine kredse har kontakter, der kan komme med.</string>
     <string name="enroll_undo_hint">Fortryd ved at fjerne dem fra kredsen. Det, de allerede har læst, kan ikke trækkes tilbage.</string>

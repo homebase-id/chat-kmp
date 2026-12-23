@@ -2244,6 +2244,7 @@
     <string name="enroll_outcome_enrolled">Added</string>
     <string name="enroll_outcome_deposited">Will join once their connection is next active</string>
     <string name="enroll_outcome_skipped">Skipped — no longer eligible</string>
+    <string name="enroll_outcome_already_member">Already in this circle</string>
     <string name="enroll_circle_count">%1$d can join</string>
     <string name="enroll_subtitle_multi">%1$d of your circles have contacts who could join.</string>
     <string name="enroll_undo_hint">To undo, remove them from the circle. Removing does not recall what they already read.</string>
