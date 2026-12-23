@@ -426,6 +426,8 @@ class ConnectionService(
      *   review is asked to clear anyway.
      */
     suspend fun clearReviewLeavingCircles(odinId: OdinId, blocking: List<BlockingCircle>) = scope.async {
+        // Nothing is taken away unless the review can then be cleared.
+        if (appOf(CONTACTS_APP.id)?.session?.ready() != true) throw AppNotSignedIn(CONTACTS_APP.slug)
         for (circle in blocking) {
             try {
                 val id = Uuid.parse(circle.circleId)

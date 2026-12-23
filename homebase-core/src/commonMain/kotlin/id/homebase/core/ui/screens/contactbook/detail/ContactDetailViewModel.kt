@@ -787,6 +787,7 @@ class ContactDetailViewModel(
      * circles the server named as blocking it.
      */
     private fun submitUnreview(leavingCircles: Boolean = false) {
+        if (_uiState.value.unreview?.isSubmitting == true) return
         val odinId = OdinId(_uiState.value.entry?.odinId ?: return)
         _uiState.update { it.copy(unreview = (it.unreview ?: UnreviewState()).copy(isSubmitting = true, failed = false)) }
         viewModelScope.launch {

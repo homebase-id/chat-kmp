@@ -185,6 +185,12 @@ class ConnectionServiceCircleCacheTest {
             assertEquals(List(revokes) { "/circles/revoke" }, onChat, "refused: $refused")
             assertEquals(listOf("/review/clear"), onContacts, "refused: $refused")
         }
+
+        val onChat = mutableListOf<String>()
+        assertFailsWith<AppNotSignedIn> {
+            h.service(circles, onChat, contactsSignedIn = false).clearReviewLeavingCircles(sam, blocking)
+        }
+        assertTrue(onChat.isEmpty(), "nothing taken away while the review can't then be cleared")
     }
 
     @Test
