@@ -54,7 +54,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -102,6 +101,7 @@ import id.homebase.chat.widget.ComposerPopover
 import id.homebase.chat.widget.PopoverAnchor
 import id.homebase.chat.widget.popoverAnchor
 import id.homebase.core.emoji.EmojiShortcodeEffect
+import id.homebase.core.util.pasteText
 import id.homebase.core.util.programmaticBackspace
 import id.homebase.core.util.usesComposerPopovers
 import id.homebase.core.util.usesPointerUx
@@ -229,7 +229,6 @@ fun CommentComposer(
     val motion = MaterialTheme.motionScheme
     val replyBanner = updateTransition(replyingToName, label = "reply-banner")
 
-    // The phone's panel and the desktop popover show the same picker.
     val expressions: @Composable (Modifier, closePicker: () -> Unit) -> Unit = { pickerModifier, closePicker ->
         Column(modifier = pickerModifier) {
             ExpressionTabRow(selected = expressionTab, onSelect = { expressionTab = it })
@@ -239,7 +238,7 @@ fun CommentComposer(
                     messageInputMode = true,
                     searchFirst = emojiPopover,
                     onBackSpace = { if (!sending) field.programmaticBackspace() },
-                    onEmojiSelected = { emoji -> if (!sending) field.insertAtSelection(emoji) },
+                    onEmojiSelected = { emoji -> if (!sending) field.pasteText(emoji) },
                 )
                 // ponytail: long-press (remove) + import are chat-library affordances not relevant when
                 // picking a sticker for a comment; both are hidden.
@@ -270,7 +269,7 @@ fun CommentComposer(
                         .weight(1f)
                         .heightIn(min = 48.dp)
                         .clip(MaterialTheme.shapes.medium)
-                        .clickable(enabled = !sending, role = Role.Button) { field.insertAtSelection(emoji) },
+                        .clickable(enabled = !sending, role = Role.Button) { field.pasteText(emoji) },
                 ) {
                     Text(text = emoji, style = MaterialTheme.typography.titleLarge)
                 }
@@ -394,13 +393,13 @@ fun CommentComposer(
                     trailingIcon = {
                         Row {
                             val anchor = remember { PopoverAnchor() }
-                            // Opening the panel drops field focus and hides the keyboard so the panel takes its place.
                             IconButton(
                                 onClick = {
                                     when {
                                         emojiPopover -> emojiPopoverOpen = !emojiPopoverOpen
                                         bottomPanel.isOpen -> bottomPanel.close()
                                         else -> {
+                                            // Dropping focus hides the keyboard so the panel takes its place.
                                             keyboard?.hide()
                                             focusManager.clearFocus()
                                             bottomPanel.open()
@@ -474,27 +473,17 @@ class ComposerFocusRequest {
     }
 }
 
-internal fun RichTextState.insertAtSelection(insert: String) {
-    if (!selection.collapsed) removeSelectedText()
-    addTextAfterSelection(insert)
-}
-
 /** False when the text already mentions [odinId]. */
 internal fun RichTextState.prefillMention(odinId: OdinId): Boolean {
     val text = annotatedString.text
     if (mentionsIdentity(text, odinId.domainName)) return false
-    replaceAll("@${odinId.domainName} $text")
+    setText("@${odinId.domainName} $text")
     return true
 }
 
 internal fun RichTextState.removeLeading(prefix: String) {
     val text = annotatedString.text
-    if (text.startsWith(prefix)) replaceAll(text.removePrefix(prefix))
-}
-
-private fun RichTextState.replaceAll(text: String) {
-    setText(text)
-    selection = TextRange(text.length)
+    if (text.startsWith(prefix)) setText(text.removePrefix(prefix))
 }
 
 private val CommentEmojiPopoverWidth = 360.dp

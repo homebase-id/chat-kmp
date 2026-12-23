@@ -3,6 +3,7 @@ package id.homebase.core.ui.screens.feed.widget
 import androidx.compose.ui.text.TextRange
 import com.mohamedrejeb.richeditor.model.RichTextState
 import id.homebase.api.common.OdinId
+import id.homebase.core.util.pasteText
 import id.homebase.core.util.programmaticBackspace
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -15,14 +16,14 @@ class CommentComposerTextTest {
 
     @Test
     fun insertGoesAtTheCursorAndMovesItPast() {
-        val state = field("Nice!", cursor = 4).apply { insertAtSelection("🔥") }
+        val state = field("Nice!", cursor = 4).apply { pasteText("🔥") }
         assertEquals("Nice🔥!", state.annotatedString.text)
         assertEquals(TextRange(6), state.selection)
     }
 
     @Test
     fun insertReplacesTheSelection() {
-        val state = field("Nice!").apply { selection = TextRange(0, 4); insertAtSelection("🔥") }
+        val state = field("Nice!").apply { selection = TextRange(0, 4); pasteText("🔥") }
         assertEquals("🔥!", state.annotatedString.text)
     }
 
