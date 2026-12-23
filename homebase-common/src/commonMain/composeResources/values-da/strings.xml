@@ -2872,6 +2872,8 @@
     <string name="circle_member_add_title">Tilføj til %1$s</string>
     <string name="circle_member_add_none_eligible">Ingen kontakter kan tilføjes. Kontakter skal være forbundet først.</string>
     <string name="circle_member_add_unreviewed_reason">Ikke gennemgået endnu — kan ikke tilføjes til en kreds</string>
+    <string name="circle_member_add_sign_in_first">Log først ind i den app, kredsen hører til</string>
+    <string name="location_emergency_add_sign_in_first">Log først ind i Location</string>
     <string name="circle_member_add_succeeded">Tilføjet</string>
     <string name="circle_member_add_already_member">Allerede tilføjet</string>
     <string name="circle_member_add_drive_access_denied">Denne kreds omfatter et drev, som Chat ikke har adgang til, så den kan ikke tilføjes her.</string>

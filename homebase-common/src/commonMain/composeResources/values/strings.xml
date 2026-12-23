@@ -2143,6 +2143,8 @@
     <string name="circle_member_add_title">Add to %1$s</string>
     <string name="circle_member_add_none_eligible">No eligible contacts to add. Contacts must be connected first.</string>
     <string name="circle_member_add_unreviewed_reason">Not yet reviewed — can't be added to a circle</string>
+    <string name="circle_member_add_sign_in_first">Sign in to the app this circle belongs to first</string>
+    <string name="location_emergency_add_sign_in_first">Sign in to Location first</string>
     <string name="circle_member_add_succeeded">Added</string>
     <string name="circle_member_add_already_member">Already added</string>
     <string name="circle_member_add_drive_access_denied">This circle includes a drive Chat doesn't have access to, so it can't be added here.</string>

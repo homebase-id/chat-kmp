@@ -7,7 +7,15 @@ import id.homebase.api.client.connections.CircleWithMembers
 import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.connections.CreateAppCircleRequest
 import id.homebase.api.client.connections.RedactedCircleDefinition
+import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.youauth.AppClient
+import id.homebase.api.youauth.AppNotSignedIn
+import id.homebase.api.youauth.AppSession
+import id.homebase.api.youauth.AppSignIn
+import id.homebase.api.youauth.AppSignIns
+import id.homebase.api.youauth.HomebaseApp
+import id.homebase.core.files.InMemoryFileOps
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.sync.database.DatabaseManager
@@ -30,9 +38,11 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.io.encoding.Base64
 import kotlin.uuid.Uuid
 
 class ConnectionServiceCircleCacheTest {
@@ -104,27 +114,56 @@ class ConnectionServiceCircleCacheTest {
     @Test
     fun aCircleChangesOnItsOwningAppsSignInAndANewCircleOrAReviewOnContacts() = withHarness { h ->
         val contactsCircle = Uuid.random()
+        val emergencyCircle = Uuid.random()
         val momentsCircle = Uuid.random()
+        val location = Uuid.random()
         val onChat = mutableListOf<String>()
         val onContacts = mutableListOf<String>()
+        val onLocation = mutableListOf<String>()
         val service = h.service(
             online = """[
                 {"circle":{"id":"${contactsCircle.toHexString()}","name":"Friends","appId":"${CONTACTS_APP.id}"},"members":[]},
+                {"circle":{"id":"${emergencyCircle.toHexString()}","name":"Emergency","appId":"$location"},"members":[]},
                 {"circle":{"id":"${momentsCircle.toHexString()}","name":"Moments","appId":"${Uuid.random()}"},"members":[]}
             ]""",
             onChat = onChat,
             onContacts = onContacts,
+            apps = mapOf(location to onLocation),
         )
 
         runCatching { service.addToCircle(contactsCircle, sam) }
         runCatching { service.removeFromCircle(contactsCircle, sam) }
+        runCatching { service.addToCircle(emergencyCircle, sam) }
+        runCatching { service.removeFromCircle(emergencyCircle, sam) }
         runCatching { service.addToCircle(momentsCircle, sam) }
         runCatching { service.removeFromCircle(momentsCircle, sam) }
         runCatching { service.createCircle(CreateAppCircleRequest(name = "Book club", slug = "book-club")) }
         runCatching { service.reviewConnection(sam, listOf(contactsCircle, momentsCircle)) }
 
         assertEquals(listOf("/circles/add", "/circles/revoke", "/circles/create", "/review"), onContacts)
+        assertEquals(listOf("/circles/add", "/circles/revoke"), onLocation)
         assertEquals(listOf("/circles/add", "/circles/revoke"), onChat)
+    }
+
+    @Test
+    fun whileItsAppIsntSignedInACircleGivesNothingButStillTakesAwayOnChats() = withHarness { h ->
+        val contactsCircle = Uuid.random()
+        val onChat = mutableListOf<String>()
+        val onContacts = mutableListOf<String>()
+        val service = h.service(
+            online = """[{"circle":{"id":"${contactsCircle.toHexString()}","name":"Friends","appId":"${CONTACTS_APP.id}"},"members":[]}]""",
+            onChat = onChat,
+            onContacts = onContacts,
+            contactsSignedIn = false,
+        )
+
+        assertFailsWith<AppNotSignedIn> { service.addToCircle(contactsCircle, sam) }
+        assertFailsWith<AppNotSignedIn> { service.setCircleEnabled(contactsCircle, true) }
+        service.removeFromCircle(contactsCircle, sam)
+        service.setCircleEnabled(contactsCircle, false)
+
+        assertEquals(listOf("/circles/revoke", "/circles/disable"), onChat)
+        assertTrue(onContacts.isEmpty())
     }
 
     @Test
@@ -151,6 +190,7 @@ class ConnectionServiceCircleCacheTest {
             onChat: MutableList<String> = mutableListOf(),
             onContacts: MutableList<String> = mutableListOf(),
             contactsSignedIn: Boolean = true,
+            apps: Map<Uuid, MutableList<String>> = emptyMap(),
         ): ConnectionService {
             fun http(calls: MutableList<String>) = HttpClient(MockEngine { req ->
                 val json = headersOf("Content-Type", ContentType.Application.Json.toString())
@@ -164,13 +204,20 @@ class ConnectionServiceCircleCacheTest {
                     }
                 }
             })
+            val appClients = (apps + (CONTACTS_APP.id to onContacts)).mapValues { (id, calls) ->
+                val session = AppSession(HomebaseApp(if (id == CONTACTS_APP.id) CONTACTS_APP.slug else "app$id", id))
+                if (id != CONTACTS_APP.id || contactsSignedIn) runBlocking {
+                    session.show(AppSignIns(OdinId("frodo.test"), mapOf(session.app.slug to AppSignIn("t", Base64.encode(ByteArray(16)), Base64.encode(ByteArray(16))))))
+                }
+                val http = http(calls)
+                AppClient(session, http, InMemoryFileOps(), DriveFileProviderCached(http, session.credentials, InMemoryFileOps()))
+            }
             return ConnectionService(
                 provider = ConnectionNetworkProvider(http(onChat), credentialsManager),
                 eventBus = EventBus(),
                 scope = scope,
                 cache = cache,
-                asContacts = ConnectionNetworkProvider(http(onContacts), credentialsManager),
-                contactsSignedIn = { contactsSignedIn },
+                appOf = appClients::get,
             )
         }
     }

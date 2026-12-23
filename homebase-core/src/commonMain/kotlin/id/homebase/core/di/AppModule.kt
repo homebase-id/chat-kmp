@@ -657,7 +657,7 @@ val appModule = module {
             emergencyShares = get(),
         )
     }
-    single { LocationEmergencyShares(get(), get(), get(), get(), get<PrivateDriveOptIn>().signedInAgain) }
+    single { LocationEmergencyShares(get(), get(), get(), get<PrivateDriveOptIn>().signedInAgain) }
     single { LocationAppPermissions(get(), get()) }
     single {
         LocationTrackingCoordinator(
@@ -1093,8 +1093,7 @@ val appModule = module {
             eventBus = get(),
             scope = get(),
             cache = get(),
-            asContacts = get(ContactsCredentials),
-            contactsSignedIn = { contacts().session.signedIn },
+            appOf = get<AppClients>()::find,
         )
     }
     singleOf(::EmergencyCircleNotifier)
@@ -1308,7 +1307,7 @@ val appModule = module {
     single { filesync().let { FilesyncDiscussions(it.reactions, it.query, it.uploads, it.session.credentials) } }
     single { CircleShareKeyProvider(get(), get()) }
     // Other identities' drives and Chat's connections stay on Chat's sign-in; Drive's own drive is on Drive's.
-    single { filesync().let { FilesyncSharing(get(), it.session, get(), get(), get(), it.query, it.uploads, it.driveKeys, get()) } }
+    single { FilesyncSharing(filesync(), get(), get(), get(), get()) }
     single { FilesyncShareMessages(get(), get()) }
     single { FilesyncShareUpkeep(get(), get<AuthConnectionCoordinator>().isOnline, get(), get()) }
     single { FilesyncSharingSetup(get(), get(), filesync(), get()) }

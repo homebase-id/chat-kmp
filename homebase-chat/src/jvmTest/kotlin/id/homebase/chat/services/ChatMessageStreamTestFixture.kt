@@ -208,7 +208,7 @@ internal fun testChatMessageStream(
             ),
             connections = ConnectionService(
                 provider = ConnectionNetworkProvider(httpClient, credentialsManager),
-                asContacts = ConnectionNetworkProvider(httpClient, credentialsManager),
+                appOf = { null },
                 eventBus = eventBus,
                 scope = scope,
                 cache = ConnectionCacheRepository(dbm, credentialsManager),

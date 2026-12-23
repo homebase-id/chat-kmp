@@ -1,6 +1,7 @@
 package id.homebase.core.location
 
 import id.homebase.core.config.LOCATION_APP
+import id.homebase.api.youauth.AppNotSignedIn
 import id.homebase.api.youauth.AppSession
 import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.KeyHeader
@@ -157,6 +158,7 @@ class LocationEmergencySharesTest {
                 """{"searchResults":[${files.joinToString()}],"hasMoreRows":false}"""
             }
             path.endsWith("/drives/${drive.alias}/shares") -> "{}"
+            path.endsWith("/connections/circles/add") || path.endsWith("/connections/circles/revoke") -> "{}"
             else -> error("unexpected ${request.method} $path")
         }
         respond(body, headers = json)
@@ -167,7 +169,7 @@ class LocationEmergencySharesTest {
     private val http = HttpClient(engine)
     private val location = AppSession(LOCATION_APP)
     private val apps = AppClients(mapOf("location" to AppClient(location, http, NoFiles, DriveFileProviderCached(http, chat, NoFiles))))
-    private val shares = LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), store = keyStore, now = { now })
+    private val shares = LocationEmergencyShares(apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), store = keyStore, now = { now })
 
     private fun grant(): String {
         val copy = if (zeroKnowledge && hasCopy) runBlocking {
@@ -264,6 +266,22 @@ class LocationEmergencySharesTest {
         hasCopy = false
 
         assertFailsWith<FileDecryptionException.NoDriveKey> { shares.forNewFile(Uuid.random(), KeyHeader.newRandom16()) }
+    }
+
+    @Test
+    fun anEmergencyContactIsAddedOnlyOnLocationsSignIn_andRemovedOnChatsWithoutIt() = runTest {
+        signIn()
+        shares.addContact(sam)
+        shares.removeContact(sam)
+        assertEquals(listOf("/circles/add", "/circles/revoke"), calls.filter { it.asLocation }.map { it.path.substringAfter("/connections") })
+        assertTrue(calls.none { !it.asLocation && "/circles/" in it.path })
+
+        location.show(null)
+        calls.clear()
+        assertFailsWith<AppNotSignedIn> { shares.addContact(sam) }
+        assertTrue(calls.isEmpty())
+        shares.removeContact(sam)
+        assertEquals(listOf("/circles/revoke"), calls.filter { !it.asLocation }.map { it.path.substringAfter("/connections") })
     }
 
     @Test
@@ -377,7 +395,7 @@ class LocationEmergencySharesTest {
         signIn()
         hours = listOf(file(LOCATION_TRACK_FILE_TYPE, KeyHeader.newRandom16(), userDate = now - 2.hours.inWholeMilliseconds))
         val signedInAgain = MutableSharedFlow<Unit>()
-        LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), signedInAgain, store = keyStore, now = { now })
+        LocationEmergencyShares(apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), signedInAgain, store = keyStore, now = { now })
 
         withContext(Dispatchers.Default) {
             withTimeout(10_000) {
@@ -440,7 +458,7 @@ class LocationEmergencySharesTest {
         assertEquals(LocationFileSharing(app = "location"), shares.forNewFile(Uuid.random(), KeyHeader.newRandom16()))
 
         grantDown = true
-        assertEquals(LocationFileSharing(app = "location"), LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), store = keyStore, now = { now }).forNewFile(Uuid.random(), KeyHeader.newRandom16()))
+        assertEquals(LocationFileSharing(app = "location"), LocationEmergencyShares(apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), store = keyStore, now = { now }).forNewFile(Uuid.random(), KeyHeader.newRandom16()))
     }
 
     @Test
@@ -499,14 +517,14 @@ class LocationEmergencySharesTest {
     fun aProcessWokenInTheBackgroundStillSharesWithTheKeptCircleKey() = runTest {
         signIn()
         shares.upkeep()
-        val woken = LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), store = keyStore, now = { now })
+        val woken = LocationEmergencyShares(apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), store = keyStore, now = { now })
         calls.clear()
 
         assertEquals(circle, woken.forNewFile(Uuid.random(), KeyHeader.newRandom16()).shares!!.single().circleId)
         assertTrue(calls.none { it.path.endsWith("/with-members") || "/share-key" in it.path }, "no setup on a wake")
 
         woken.forgetAll()
-        assertNull(LocationEmergencyShares(http, apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), store = keyStore, now = { now })
+        assertNull(LocationEmergencyShares(apps, ConnectionNetworkProvider(http, chat), CoroutineScope(SupervisorJob()), store = keyStore, now = { now })
             .forNewFile(Uuid.random(), KeyHeader.newRandom16()).shares, "gone with the sign-out")
     }
 
