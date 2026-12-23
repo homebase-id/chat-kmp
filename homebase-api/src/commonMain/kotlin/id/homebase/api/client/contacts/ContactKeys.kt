@@ -65,7 +65,7 @@ sealed interface PeerKey {
 }
 
 /** [PeerKey.Unsupported] unless only its owner holds the drive's key: sealing to one others hold shares with them too. */
-fun PeerKey.privateOnly(): PeerKey =
+internal fun PeerKey.privateOnly(): PeerKey =
     if (this is PeerKey.Ready && (!isZeroKnowledge || sharingModel == DriveSharingModel.Collaborative.wire)) PeerKey.Unsupported else this
 
 /** Why a member isn't sealed to yet: each app's upkeep seals them once it can. */

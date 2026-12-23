@@ -255,10 +255,7 @@ class FilesyncSharing(
         return FilesyncAccess.entries.filter { granted.containsAll(it.permissions) }
     }
 
-    /**
-     * Shares the [files] with [audience]: everyone is added, and those whose key can't be sealed to yet are sealed to
-     * by [sealPending] once it can ([FilesyncShareUpkeep]). Telling its members is the caller's.
-     */
+    /** Shares the [files] with [audience], everyone added whether or not their key can be sealed to yet. Telling them is the caller's. */
     suspend fun share(files: List<FilesyncHandle>, audience: FilesyncAudience, access: FilesyncAccess, expiresAt: Long?): FilesyncShared {
         requireSignedIn()
         val members = audience.members
@@ -323,14 +320,13 @@ class FilesyncSharing(
         group.withDrivePermission(filesyncLabeledDrive.drive, DrivePermission.Write, granted)?.let { asFilesync.updateCircle(it) }
     }
 
-    /** Seals each circle's key to the members who have set up Filesync since they were shared with. */
+    /** Seals each circle's key to the members it can seal to now. */
     suspend fun sealPending() {
         requireSignedIn()
         val pending = audienceCircles().keys.chunked(PARALLEL).flatMap { chunk ->
             coroutineScope { chunk.map { async { it to unsealedMembersOrNone(it) } }.awaitAll() }
         }.filter { it.second.isNotEmpty() }
         if (pending.isEmpty()) return
-        // One unreachable server leaves only its person waiting.
         val points = contactKeys.privateDriveKeys(pending.flatMap { it.second }.distinct(), DRIVE).points
         pending.forEach { (circleId, unsealed) ->
             try {

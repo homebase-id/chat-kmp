@@ -244,7 +244,7 @@ class FilesyncSharingTest {
                 else if (downPeers.any { "/peer/$it/" in path }) return@MockEngine respond("""{"title":"down"}""", io.ktor.http.HttpStatusCode.ServiceUnavailable, json)
                 else if (collaborative) """{"publicKeyJwk":${Json.encodeToString(samsJwk)},"publicKeyCrc32":0,"isZeroKnowledge":true,"sharingModel":"collaborative"}"""
                 else if (samHasFilesync && notReady.none { "/peer/$it/" in path }) """{"publicKeyJwk":${Json.encodeToString(samsJwk)},"publicKeyCrc32":0,"isZeroKnowledge":true,"sharingModel":"selectiveShare"}"""
-                else return@MockEngine respond(noSuchDrive, io.ktor.http.HttpStatusCode.BadRequest, json)
+                else return@MockEngine respond("""{"title":"no such drive","errorCode":"invalidDrive"}""", io.ktor.http.HttpStatusCode.BadRequest, json)
             path.endsWith("/connections/circles/create") ->
                 when (decrypted(call, filesyncSecret).jsonObject["slug"]!!.jsonPrimitive.content) {
                     FilesyncProtocol.CircleSlug -> "\"$recipientsCircle\""
@@ -295,7 +295,6 @@ class FilesyncSharingTest {
     }
 
     private val json = headersOf(HttpHeaders.ContentType, "application/json")
-    private val noSuchDrive = """{"title":"no such drive","errorCode":"invalidDrive"}"""
     private val appCredentials = CredentialsManager()
     private val http = HttpClient(engine)
 
@@ -385,24 +384,15 @@ class FilesyncSharingTest {
     }
 
     @Test
-    fun someoneAddedWithoutFilesyncJoinsAndOnlyTheReadyAreSealedTo() = runTest {
-        unsealed = listOf("merry.test", "pippin.test")
+    fun someoneAddedWithoutFilesyncOrWhoseServerIsDownJoinsAndOnlyTheReadyAreSealedTo() = runTest {
+        val gandalf = OdinId("gandalf.test")
+        unsealed = listOf("merry.test", "pippin.test", "gandalf.test")
         notReady = setOf("pippin.test")
+        downPeers = setOf("gandalf.test")
 
-        assertEquals(listOf(merry, pippin), sharing.setGroupMembers(hiking, listOf(sam, merry, pippin)))
+        assertEquals(listOf(merry, pippin, gandalf), sharing.setGroupMembers(hiking, listOf(sam, merry, pippin, gandalf)))
 
-        assertTrue(additions().all { it.second == listOf("merry.test", "pippin.test") })
-        val sealed = decrypted(calls.single { it.path.endsWith("/share-key/members") }, filesyncSecret).jsonObject["members"]!!.jsonArray
-        assertEquals(listOf("merry.test"), sealed.map { it.jsonObject["odinId"]!!.jsonPrimitive.content })
-    }
-
-    @Test
-    fun someoneWhoseKeyCantBeReadYetStillJoinsTheGroup() = runTest {
-        unsealed = listOf("merry.test", "pippin.test")
-        downPeers = setOf("pippin.test")
-
-        assertEquals(listOf(merry, pippin), sharing.setGroupMembers(hiking, listOf(sam, merry, pippin)))
-
+        assertTrue(additions().all { it.second == listOf("merry.test", "pippin.test", "gandalf.test") })
         val sealed = decrypted(calls.single { it.path.endsWith("/share-key/members") }, filesyncSecret).jsonObject["members"]!!.jsonArray
         assertEquals(listOf("merry.test"), sealed.map { it.jsonObject["odinId"]!!.jsonPrimitive.content })
     }

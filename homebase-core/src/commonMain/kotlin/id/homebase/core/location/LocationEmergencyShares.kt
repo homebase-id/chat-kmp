@@ -362,7 +362,6 @@ class LocationEmergencyShares(
         return true
     }
 
-    // Only to a member's own zero-knowledge Location drive: one its server or others hold the key of would share with them too.
     private suspend fun sealPending() {
         val unsealed = shareKeys.getUnsealedMembers(CIRCLE)
         val keys = contactKeys.privateDriveKeys(unsealed, PEER_DRIVE)
