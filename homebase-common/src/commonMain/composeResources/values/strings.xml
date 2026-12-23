@@ -196,6 +196,7 @@
     <string name="time_hours_ago">%1$sh ago</string>
     <string name="time_today">Today</string>
     <string name="time_yesterday">Yesterday</string>
+    <string name="time_ago_just_now">just now</string>
 
     <!-- Day names -->
     <string name="day_monday">Monday</string>
@@ -2038,7 +2039,8 @@
     <string name="location_device_unnamed">Device %1$s</string>
     <string name="location_find_title">Find device</string>
     <string name="location_find_last_seen">Last seen %1$s</string>
-    <string name="location_find_battery">🔋 %1$d%</string>
+    <string name="location_find_battery">%1$d% when last seen</string>
+    <string name="location_find_battery_cd">Battery</string>
     <string name="location_find_no_location">No known location for this device</string>
     <string name="location_find_freshness">Position is as of the device's last upload and this device's last sync.</string>
     <string name="location_find_refresh">Refresh</string>
@@ -2129,8 +2131,6 @@
     <string name="location_history_delete_title">Delete this day?</string>
     <string name="location_history_delete_text">This permanently removes all location history recorded for this day. This can't be undone.</string>
     <string name="location_history_distance">%1$s km</string>
-    <string name="location_history_points">%1$d points</string>
-    <string name="location_history_devices">%1$d devices</string>
     <string name="location_history_span">%1$s – %2$s</string>
 
     <!-- Contact Book (contact manager add-on) -->
