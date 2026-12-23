@@ -714,7 +714,8 @@ internal class IosCameraEngine(
             Logger.i(tag = TAG) { "Release: stopping audio session running=${audioSession.running} usedMic=$usedMic" }
             if (audioSession.running) audioSession.stopRunning()
             Logger.i(tag = TAG) { "Release: audio session stopped" }
-            if (usedMic) AudioSession.releaseAfterRecording()
+            // The review screen is already playing the take by now.
+            if (usedMic) AudioSession.releaseAfterRecording(deactivate = false)
             Logger.i(tag = TAG) { "Release: audio route released" }
         }
         dispatch_async(sessionQueue) {
