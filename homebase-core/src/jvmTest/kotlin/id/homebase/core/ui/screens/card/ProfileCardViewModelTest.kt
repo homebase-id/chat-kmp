@@ -603,7 +603,9 @@ class ProfileCardViewModelTest {
         var failDeletes = 0
         val uploadStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
         var uploadGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+        var failLinkThumbUploads = false
         override suspend fun uploadLinkThumb(bytes: ByteArray, acl: AccessControlList): CardOwnPhoto {
+            if (failLinkThumbUploads) error("upload failed")
             linkThumbAcls += acl
             uploadGate?.let { uploadStarted.complete(Unit); it.await() }
             return CardOwnPhoto("thumb-${++uploads}", LINK_THUMB_KEY)
