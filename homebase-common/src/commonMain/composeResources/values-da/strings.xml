@@ -202,6 +202,29 @@
     <string name="day_saturday">Lørdag</string>
     <string name="day_sunday">Søndag</string>
 
+    <!-- Short day names -->
+    <string name="day_short_monday">man</string>
+    <string name="day_short_tuesday">tir</string>
+    <string name="day_short_wednesday">ons</string>
+    <string name="day_short_thursday">tor</string>
+    <string name="day_short_friday">fre</string>
+    <string name="day_short_saturday">lør</string>
+    <string name="day_short_sunday">søn</string>
+
+    <!-- Short month names -->
+    <string name="month_short_jan">jan</string>
+    <string name="month_short_feb">feb</string>
+    <string name="month_short_mar">mar</string>
+    <string name="month_short_apr">apr</string>
+    <string name="month_short_may">maj</string>
+    <string name="month_short_jun">jun</string>
+    <string name="month_short_jul">jul</string>
+    <string name="month_short_aug">aug</string>
+    <string name="month_short_sep">sep</string>
+    <string name="month_short_oct">okt</string>
+    <string name="month_short_nov">nov</string>
+    <string name="month_short_dec">dec</string>
+
     <!-- App version info (used in Home and Settings screens) -->
     <string name="app_version">Version %1$s</string>
     <string name="app_build">Build %1$s</string>
