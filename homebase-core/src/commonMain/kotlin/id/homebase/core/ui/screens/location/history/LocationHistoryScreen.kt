@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,13 +24,14 @@ import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,7 +75,7 @@ import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Instant
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LocationHistoryScreen(
     viewModel: LocationHistoryViewModel,
@@ -178,29 +180,29 @@ fun LocationHistoryScreen(
                         contentDescription = stringResource(MR.string.location_history_previous_day),
                     )
                 }
-                AssistChip(
+                FilledTonalButton(
                     onClick = { showPicker = true },
-                    label = {
-                        AnimatedContent(
-                            targetState = uiState.dayStartMs,
-                            transitionSpec = {
-                                val dir = if (targetState > initialState) 1 else -1
-                                (slideInHorizontally(motion.defaultSpatialSpec()) { dir * it } + fadeIn(motion.defaultEffectsSpec()))
-                                    .togetherWith(slideOutHorizontally(motion.defaultSpatialSpec()) { -dir * it } + fadeOut(motion.fastEffectsSpec()))
-                                    .using(SizeTransform(clip = true))
-                            },
-                        ) { dayStartMs ->
-                            Text(formatMediumDate(Instant.fromEpochMilliseconds(dayStartMs)))
-                        }
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.CalendarToday,
-                            contentDescription = stringResource(MR.string.location_history_pick_date),
-                            modifier = Modifier.size(AssistChipDefaults.IconSize),
-                        )
-                    },
-                )
+                    shapes = ButtonDefaults.shapes(),
+                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CalendarToday,
+                        contentDescription = stringResource(MR.string.location_history_pick_date),
+                        modifier = Modifier.size(ButtonDefaults.IconSize),
+                    )
+                    Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                    AnimatedContent(
+                        targetState = uiState.dayStartMs,
+                        transitionSpec = {
+                            val dir = if (targetState > initialState) 1 else -1
+                            (slideInHorizontally(motion.defaultSpatialSpec()) { dir * it } + fadeIn(motion.defaultEffectsSpec()))
+                                .togetherWith(slideOutHorizontally(motion.defaultSpatialSpec()) { -dir * it } + fadeOut(motion.fastEffectsSpec()))
+                                .using(SizeTransform(clip = true))
+                        },
+                    ) { dayStartMs ->
+                        Text(formatMediumDate(Instant.fromEpochMilliseconds(dayStartMs)))
+                    }
+                }
                 IconButton(onClick = { viewModel.onAction(LocationHistoryUiAction.NextDay) }) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,

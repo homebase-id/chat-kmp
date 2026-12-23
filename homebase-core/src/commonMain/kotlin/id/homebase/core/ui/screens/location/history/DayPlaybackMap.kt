@@ -45,8 +45,8 @@ import id.homebase.resources.location_history_devices
 import id.homebase.resources.location_history_distance
 import id.homebase.resources.location_history_empty
 import id.homebase.resources.location_history_enable_tracking
-import id.homebase.resources.location_history_points
 import id.homebase.resources.location_history_span
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import kotlin.math.roundToInt
@@ -178,14 +178,15 @@ fun DayPlaybackMap(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
                     text = stringResource(
                         MR.string.location_history_distance,
                         ((stats.distanceMeters / 100.0).roundToInt() / 10.0).toString(),
                     ),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.alignByBaseline(),
                 )
                 if (stats.firstFixMs != null && stats.lastFixMs != null) {
                     Text(
@@ -195,16 +196,20 @@ fun DayPlaybackMap(
                             formatTime(Instant.fromEpochMilliseconds(stats.lastFixMs)),
                         ),
                         style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.alignByBaseline(),
                     )
                 }
-                Text(
-                    text = stringResource(MR.string.location_history_points, stats.pointCount),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    text = stringResource(MR.string.location_history_devices, stats.deviceCount),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                // One device is the usual day; the count only matters when the traces differ in colour.
+                if (stats.deviceCount > 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                    Text(
+                        text = pluralStringResource(MR.plurals.location_history_devices, stats.deviceCount, stats.deviceCount),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.alignByBaseline(),
+                    )
+                }
             }
         }
 

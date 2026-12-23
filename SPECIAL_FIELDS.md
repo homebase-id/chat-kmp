@@ -88,7 +88,8 @@ what a picked file becomes.
   one read-only markdown renderer.
 - **Timestamps:** `formatTimestamp` (just now, minutes ago, today's time, yesterday, weekday, then
   the date) and `formatMessageTimestamp` (just now, minutes ago, then the time), in homebase-common
-  `core/util/TimeFormatter.kt`.
+  `core/util/TimeFormatter.kt`. How long ago something was last seen ("5 months ago"):
+  `formatTimeAgo`, same file.
 
 ## Signing in
 
