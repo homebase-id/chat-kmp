@@ -87,14 +87,15 @@ internal fun rememberConfirmedCall(
 ): (peer: String, video: Boolean) -> Unit {
     val asking = remember { mutableStateOf<CallRequest?>(null) }
     val currentPlace by rememberUpdatedState(place)
-    // A call that started meanwhile (one answered in another window) would swallow this one.
+    val currentBusy by rememberUpdatedState(busy)
+    // The call state machine drops a call placed during another, so asking for one would be a lie.
     LaunchedEffect(busy) { if (busy) asking.value = null }
     CallAskDialog(asking, place)
     return remember(platform) {
         { peer: String, video: Boolean ->
             when (val ask = callAsk(platform, video)) {
                 CallAsk.Nothing -> currentPlace(peer, video)
-                else -> asking.value = CallRequest(peer, video, ask)
+                else -> if (!currentBusy) asking.value = CallRequest(peer, video, ask)
             }
         }
     }

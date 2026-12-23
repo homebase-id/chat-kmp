@@ -81,4 +81,18 @@ class CallConfirmTest {
         }
         assertEquals(emptyList(), placed)
     }
+
+    @Test
+    fun duringACallNothingIsAsked() {
+        val placed = mutableListOf<Pair<String, Boolean>>()
+        runDesktopComposeUiTest {
+            setContent {
+                val start = rememberConfirmedCall(busy = true, platform = PlatformType.ANDROID) { p, v -> placed += p to v }
+                LaunchedEffect(Unit) { start(peer, false) }
+            }
+            waitForIdle()
+            onNodeWithText("Start voice call?").assertDoesNotExist()
+        }
+        assertEquals(emptyList(), placed)
+    }
 }
