@@ -31,6 +31,7 @@ import platform.CoreMedia.CMSampleBufferGetImageBuffer
 import platform.CoreMedia.CMSampleBufferGetPresentationTimeStamp
 import platform.CoreMedia.CMSampleBufferRef
 import platform.CoreMedia.CMTime
+import platform.CoreMedia.CMTimeCompare
 import platform.CoreVideo.CVPixelBufferGetHeight
 import platform.CoreVideo.CVPixelBufferGetWidth
 import platform.Foundation.NSError
@@ -50,8 +51,9 @@ internal class VideoRecorder :
 
     class Callbacks(val onStarted: () -> Unit, val onFinished: (url: NSURL, usable: Boolean, error: NSError?) -> Unit)
 
-    private class Take(val url: NSURL, val audio: Boolean, val portrait: Boolean?, val callbacks: Callbacks) {
+    private class Take(val url: NSURL, val audio: Boolean, val notBefore: CValue<CMTime>, val callbacks: Callbacks) {
         var writer: AVAssetWriter? = null
+        var startTime: CValue<CMTime>? = null
         var videoInput: AVAssetWriterInput? = null
         var audioInput: AVAssetWriterInput? = null
         var lastVideoTime: CValue<CMTime>? = null
@@ -72,10 +74,10 @@ internal class VideoRecorder :
         audioOutput.setSampleBufferDelegate(if (on) this else null, if (on) queue else null)
     }
 
-    /** [portrait] is the shape the capture rotation gives frames; null when unknown. Frames from before it are skipped. */
-    fun begin(url: NSURL, audio: Boolean, portrait: Boolean?, callbacks: Callbacks) = dispatch_async(queue) {
+    /** Frames stamped before [notBefore], on the camera session's clock, still carry the previous rotation or mirroring and are skipped. */
+    fun begin(url: NSURL, audio: Boolean, notBefore: CValue<CMTime>, callbacks: Callbacks) = dispatch_async(queue) {
         take?.let(::finish)
-        take = Take(url, audio, portrait, callbacks)
+        take = Take(url, audio, notBefore, callbacks)
         deliver(true)
     }
 
@@ -99,10 +101,11 @@ internal class VideoRecorder :
     }
 
     private fun startWriting(take: Take, buffer: CMSampleBufferRef): AVAssetWriter? {
+        val time = CMSampleBufferGetPresentationTimeStamp(buffer)
+        if (CMTimeCompare(time, take.notBefore) < 0) return null
         val image = CMSampleBufferGetImageBuffer(buffer) ?: return null
         val width = CVPixelBufferGetWidth(image).toInt()
         val height = CVPixelBufferGetHeight(image).toInt()
-        if (take.portrait != null && (height > width) != take.portrait) return null
         val writer = memScoped {
             val err = alloc<ObjCObjectVar<NSError?>>()
             AVAssetWriter.assetWriterWithURL(take.url, AVFileTypeQuickTimeMovie, err.ptr)
@@ -118,7 +121,8 @@ internal class VideoRecorder :
         val audio = if (take.audio) audioWriterInput()?.takeIf { writer.canAddInput(it) } else null
         audio?.let(writer::addInput)
         if (!writer.startWriting()) return null.also { fail(take, writer.error) }
-        writer.startSessionAtSourceTime(CMSampleBufferGetPresentationTimeStamp(buffer))
+        writer.startSessionAtSourceTime(time)
+        take.startTime = time
         take.writer = writer
         take.videoInput = video
         take.audioInput = audio
@@ -147,7 +151,9 @@ internal class VideoRecorder :
         deliver(false)
         val writer = take.writer
         val end = take.lastVideoTime
-        if (writer == null || end == null || writer.status != AVAssetWriterStatusWriting) {
+        val start = take.startTime
+        // One frame makes a zero-length movie.
+        if (writer == null || end == null || start == null || CMTimeCompare(end, start) <= 0 || writer.status != AVAssetWriterStatusWriting) {
             if (writer?.status == AVAssetWriterStatusWriting) writer.cancelWriting()
             take.callbacks.onFinished(take.url, false, writer?.error)
             return
