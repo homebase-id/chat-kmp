@@ -202,6 +202,29 @@
     <string name="day_saturday">Lørdag</string>
     <string name="day_sunday">Søndag</string>
 
+    <!-- Short day names -->
+    <string name="day_short_monday">man</string>
+    <string name="day_short_tuesday">tir</string>
+    <string name="day_short_wednesday">ons</string>
+    <string name="day_short_thursday">tor</string>
+    <string name="day_short_friday">fre</string>
+    <string name="day_short_saturday">lør</string>
+    <string name="day_short_sunday">søn</string>
+
+    <!-- Short month names -->
+    <string name="month_short_jan">jan</string>
+    <string name="month_short_feb">feb</string>
+    <string name="month_short_mar">mar</string>
+    <string name="month_short_apr">apr</string>
+    <string name="month_short_may">maj</string>
+    <string name="month_short_jun">jun</string>
+    <string name="month_short_jul">jul</string>
+    <string name="month_short_aug">aug</string>
+    <string name="month_short_sep">sep</string>
+    <string name="month_short_oct">okt</string>
+    <string name="month_short_nov">nov</string>
+    <string name="month_short_dec">dec</string>
+
     <!-- App version info (used in Home and Settings screens) -->
     <string name="app_version">Version %1$s</string>
     <string name="app_build">Build %1$s</string>
@@ -1682,10 +1705,14 @@
     <string name="contact_unreview_title">Markér som ny?</string>
     <string name="contact_unreview_body">%1$s beholder alle kredse og al den adgang, de allerede har. Dette rydder kun din registrering af, at du har gennemgået dem.</string>
     <string name="contact_unreview_confirm">Markér som ny</string>
-    <string name="contact_unreview_blocked_title">Fjern dem først fra disse kredse</string>
-    <string name="contact_unreview_blocked">%1$s er stadig med i kredse, som din gennemgang gav adgang til, så gennemgangen kan ikke ryddes endnu: %2$s</string>
+    <string name="contact_unreview_blocked_title">Fjern dem fra disse kredse?</string>
+    <string name="contact_unreview_blocked">%1$s er stadig med i kredse, der holder dem gennemgået: %2$s. Fjernes de fra disse kredse, mister de det, kredsene giver, og %1$s markeres som ny.</string>
     <string name="contact_unreview_action">Markér som ny</string>
     <string name="contact_unreview_failed">Kunne ikke rydde gennemgangen. Prøv igen.</string>
+    <string name="contact_unreview_remove_failed">Kunne ikke fjerne %1$s fra alle kredse, så de er stadig gennemgået. Stadig med i: %2$s. Prøv igen.</string>
+    <string name="contact_unreview_unnamed_circle">Unavngiven kreds</string>
+    <string name="contact_unreview_busy">Markerer som ny…</string>
+    <string name="contact_unreview_remove_and_confirm">Fjern og markér som ny</string>
 
     <string name="enroll_title">Føj til dine kredse</string>
     <string name="enroll_banner">%1$d kontakter kan komme med i dine kredse</string>
@@ -2409,11 +2436,12 @@
     <string name="call_report_unavailable">Ingen log fundet for dette opkald</string>
     <string name="vault_make_private">Klik for at ændre dit Vault-drev til ægte zero knowledge-kryptering</string>
     <string name="filesync_make_private">Klik for at ændre dit Filesync-drev til ægte zero knowledge-kryptering</string>
-    <string name="location_make_private">Gør din placeringshistorik privat, så kun du og dine nødkontakter kan læse den</string>
+    <string name="location_make_private_title">Gør din placeringshistorik privat</string>
+    <string name="location_make_private_body">Kun du og dine nødkontakter vil kunne læse den.</string>
+    <string name="location_make_private_action">Gør privat</string>
+    <string name="location_make_private_later">Mind mig om en uge</string>
     <string name="location_app_sign_in_title">Log ind igen for at bruge nødadgang</string>
     <string name="location_app_sign_in_body">Placering skal logge ind én gang til på denne enhed for at dele din historik med dine nødkontakter og læse deres. Intet på denne enhed slettes.</string>
-    <string name="location_sign_in_again_title">Log ind igen for at beholde din placeringshistorik</string>
-    <string name="location_sign_in_again_body">Din placeringshistorik er nu privat, og denne enhed skal logge ind én gang til for at få nøglen. Indtil da bliver nye positioner på denne enhed.</string>
     <string name="keystore_unavailable_title">Kan ikke åbne din sikre lagring</string>
     <string name="keystore_unavailable_message">Homebase kan ikke nå systemets nøglelager lige nu (det kan være låst, eller adgangen blev afvist). Dine data er urørte. Lås det op eller giv adgang, og prøv igen. Hvis nøglen er væk for altid, for eksempel efter en nulstilling af nøgleringen eller på en ny computer, kan du nulstille og logge ind igen.</string>
     <string name="keystore_unavailable_retry">Prøv igen</string>

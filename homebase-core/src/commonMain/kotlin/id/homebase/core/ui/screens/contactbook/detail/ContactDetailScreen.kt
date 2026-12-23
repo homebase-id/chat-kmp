@@ -3,6 +3,7 @@
 package id.homebase.core.ui.screens.contactbook.detail
 
 import id.homebase.core.util.formatMediumDate
+import id.homebase.core.widget.BusyLabel
 import id.homebase.resources.contactbook_detail_following_since
 import id.homebase.resources.contactbook_detail_followed_by_since
 import id.homebase.core.contacts.RequestDirection
@@ -54,6 +55,7 @@ import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.WavingHand
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuPopup
@@ -106,7 +108,6 @@ import id.homebase.core.ui.screens.contactbook.components.ContactEditSheet
 import id.homebase.core.util.formatTimestamp
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
-import id.homebase.resources.ok
 import id.homebase.resources.contactbook_action_blocked
 import id.homebase.resources.contactbook_action_request_accepted
 import id.homebase.resources.contactbook_action_request_cancelled
@@ -175,8 +176,12 @@ import id.homebase.resources.contact_unreview_blocked
 import id.homebase.resources.contact_unreview_blocked_title
 import id.homebase.resources.contact_unreview_body
 import id.homebase.resources.contact_unreview_confirm
+import id.homebase.resources.contact_unreview_remove_and_confirm
+import id.homebase.resources.contact_unreview_busy
 import id.homebase.resources.contact_unreview_failed
 import id.homebase.resources.contact_unreview_title
+import id.homebase.resources.contact_unreview_unnamed_circle
+import id.homebase.resources.contact_unreview_remove_failed
 import org.jetbrains.compose.resources.StringResource
 import androidx.compose.ui.graphics.vector.ImageVector
 import id.homebase.resources.contactbook_detail_rebuild_conversation_hint
@@ -370,6 +375,7 @@ fun ContactDetailScreen(
             displayName = uiState.entry?.displayName.orEmpty(),
             state = unreview,
             onConfirm = { viewModel.onAction(ContactDetailAction.UnreviewConfirmed) },
+            onLeaveCircles = { viewModel.onAction(ContactDetailAction.UnreviewLeavingCirclesConfirmed) },
             onDismiss = { viewModel.onAction(ContactDetailAction.UnreviewDismissed) },
         )
     }
@@ -988,9 +994,15 @@ private fun UnreviewDialog(
     displayName: String,
     state: UnreviewState,
     onConfirm: () -> Unit,
+    onLeaveCircles: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val blocked = state.blockingCircles.isNotEmpty()
+    val unnamed = stringResource(MR.string.contact_unreview_unnamed_circle)
+    val circleNames = state.blockingCircles.joinToString { it.name?.ifBlank { null } ?: unnamed }
+    val cancel: @Composable () -> Unit = {
+        TextButton(onClick = onDismiss, enabled = !state.isSubmitting) { Text(stringResource(MR.string.cancel)) }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -1004,11 +1016,8 @@ private fun UnreviewDialog(
         text = {
             Text(
                 when {
-                    blocked -> stringResource(
-                        MR.string.contact_unreview_blocked,
-                        displayName,
-                        state.blockingCircles.joinToString(),
-                    )
+                    blocked && state.failed -> stringResource(MR.string.contact_unreview_remove_failed, displayName, circleNames)
+                    blocked -> stringResource(MR.string.contact_unreview_blocked, displayName, circleNames)
                     state.failed -> stringResource(MR.string.contact_unreview_failed)
                     // Says plainly that nothing is revoked. "Remove access" would be a lie:
                     // every circle and grant survives, only the vouching is withdrawn.
@@ -1016,18 +1025,24 @@ private fun UnreviewDialog(
                 }
             )
         },
-        confirmButton = {
-            // Nothing to confirm once the server has refused — the fix is elsewhere.
-            if (!blocked) {
+        // Once refused, the removal is a separate red button on the other side: a second tap on the first can't land on it.
+        confirmButton = if (blocked) cancel else {
+            {
                 TextButton(onClick = onConfirm, enabled = !state.isSubmitting) {
-                    Text(stringResource(MR.string.contact_unreview_confirm))
+                    BusyLabel(state.isSubmitting, MR.string.contact_unreview_confirm, MR.string.contact_unreview_busy)
                 }
-            } else {
-                TextButton(onClick = onDismiss) { Text(stringResource(MR.string.ok)) }
             }
         },
-        dismissButton = if (blocked) null else {
-            { TextButton(onClick = onDismiss) { Text(stringResource(MR.string.cancel)) } }
+        dismissButton = if (!blocked) cancel else {
+            {
+                TextButton(
+                    onClick = onLeaveCircles,
+                    enabled = !state.isSubmitting,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) {
+                    BusyLabel(state.isSubmitting, MR.string.contact_unreview_remove_and_confirm, MR.string.contact_unreview_busy)
+                }
+            }
         },
     )
 }

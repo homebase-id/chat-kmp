@@ -8,6 +8,7 @@ import id.homebase.core.contacts.CircleMembershipState
 import id.homebase.core.config.CONTACTS_APP_ID
 import id.homebase.core.ui.screens.contactbook.ReviewCircleGroups
 import id.homebase.core.ui.screens.contactbook.detail.ContactCircleUi
+import id.homebase.core.ui.screens.contactbook.isListedInContactBook
 import id.homebase.core.ui.screens.contactbook.reviewCircleGroups
 import id.homebase.core.config.EMERGENCY_LOCATION_CIRCLE_ID
 import id.homebase.core.ui.screens.contactbook.isAppDefaultCircle
@@ -82,7 +83,7 @@ class ReviewCircleGroupsTest {
         val groups = state(
             circle("aa", "Friends"),
             circle(EMERGENCY_LOCATION_CIRCLE_ID, "Emergency Location Access", appId = null),
-            circle("cc", "Moments", grantOn = CircleGrantOn.Review, appId = Uuid.random()),
+            circle("cc", "Moments", grantOn = CircleGrantOn.Review),
         ).reviewCircleGroups()
 
         assertEquals(listOf("Friends"), groups.yours.map { it.name })
@@ -108,7 +109,7 @@ class ReviewCircleGroupsTest {
     fun aDisabledCircleIsOfferedFlaggedAndNeverPreselected() {
         val groups = state(
             circle("aa", "Friends", disabled = true),
-            circle("cc", "Moments", grantOn = CircleGrantOn.Review, appId = Uuid.random(), disabled = true),
+            circle("cc", "Moments", grantOn = CircleGrantOn.Review, disabled = true),
         ).reviewCircleGroups()
 
         assertTrue(groups.yours.single().disabled)
@@ -117,11 +118,18 @@ class ReviewCircleGroupsTest {
     }
 
     @Test
-    fun anotherAppsCirclesAreStillOfferedAsAppDefaults() {
+    fun anotherAppsCirclesAreNotOffered() {
         val groups = state(circle("aa", "Feed", grantOn = CircleGrantOn.Review, appId = Uuid.random()))
             .reviewCircleGroups()
 
-        assertEquals(listOf("Feed"), groups.appDefaults.map { it.name })
+        assertTrue(groups.isEmpty)
+    }
+
+    @Test
+    fun theContactBookListsItsOwnCirclesAndTheEmergencyCircleOnly() {
+        assertTrue(circle("aa", "Friends").isListedInContactBook())
+        assertTrue(circle(EMERGENCY_LOCATION_CIRCLE_ID, "Emergency Location Access", appId = Uuid.random()).isListedInContactBook())
+        assertFalse(circle("bb", "Vault", appId = Uuid.random()).isListedInContactBook())
     }
 
     /**
@@ -130,7 +138,7 @@ class ReviewCircleGroupsTest {
      */
     @Test
     fun aReviewCircleIsOfferedRatherThanFilteredOut() {
-        val groups = state(circle("cc", "Moments", grantOn = CircleGrantOn.Review, appId = Uuid.random()))
+        val groups = state(circle("cc", "Moments", grantOn = CircleGrantOn.Review))
             .reviewCircleGroups()
 
         assertFalse(groups.isEmpty)
@@ -165,29 +173,29 @@ class ReviewSelectionTest {
     private val groups = ReviewCircleGroups(
         yours = listOf(ui("friends"), ui("family")),
         special = listOf(ui("emergency")),
-        appDefaults = listOf(ui("moments"), ui("feed")),
+        appDefaults = listOf(ui("moments"), ui("neighbours")),
     )
 
     /** The app nominated them, so the review opens with them checked. */
     @Test
     fun theSheetOpensWithTheAppDefaultsChecked() {
-        assertEquals(setOf("moments", "feed"), groups.initialSelection())
+        assertEquals(setOf("moments", "neighbours"), groups.initialSelection())
     }
 
     /** "Chat only" has to grant nothing, so the defaults cannot ride along on an empty review. */
     @Test
     fun clearingTheLastChosenCircleAlsoClearsTheAppDefaults() {
         val picked = groups.toggleSelection(groups.initialSelection(), "friends")
-        assertEquals(setOf("moments", "feed", "friends"), picked)
+        assertEquals(setOf("moments", "neighbours", "friends"), picked)
 
         assertEquals(emptySet(), groups.toggleSelection(picked, "friends"))
     }
 
     @Test
     fun clearingOneOfSeveralChosenCirclesLeavesTheDefaultsAlone() {
-        val picked = setOf("moments", "feed", "friends", "family")
+        val picked = setOf("moments", "neighbours", "friends", "family")
 
-        assertEquals(setOf("moments", "feed", "friends"), groups.toggleSelection(picked, "family"))
+        assertEquals(setOf("moments", "neighbours", "friends"), groups.toggleSelection(picked, "family"))
     }
 
     /** Special access is a chosen circle like any other, so it holds the defaults on its own. */
@@ -195,12 +203,12 @@ class ReviewSelectionTest {
     fun specialAccessCountsAsAChosenCircle() {
         val picked = groups.toggleSelection(groups.initialSelection(), "emergency")
 
-        assertEquals(setOf("moments", "feed", "emergency"), picked)
+        assertEquals(setOf("moments", "neighbours", "emergency"), picked)
     }
 
     /** Turning a default off directly is the deliberate opt-out, and cascades to nothing. */
     @Test
     fun turningAnAppDefaultOffNeverCascades() {
-        assertEquals(setOf("feed"), groups.toggleSelection(setOf("moments", "feed"), "moments"))
+        assertEquals(setOf("neighbours"), groups.toggleSelection(setOf("moments", "neighbours"), "moments"))
     }
 }

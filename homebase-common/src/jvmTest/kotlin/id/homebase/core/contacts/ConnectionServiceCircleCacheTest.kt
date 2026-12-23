@@ -1,5 +1,6 @@
 package id.homebase.core.contacts
 
+import id.homebase.api.client.BlockingCircle
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
@@ -112,7 +113,7 @@ class ConnectionServiceCircleCacheTest {
     }
 
     @Test
-    fun aCircleChangesOnItsOwningAppsSignInAndANewCircleOrAReviewOnContacts() = withHarness { h ->
+    fun aCircleChangesOnItsOwningAppsSignInAndANewCircleOrAReviewOrItsClearingOnContacts() = withHarness { h ->
         val contactsCircle = Uuid.random()
         val emergencyCircle = Uuid.random()
         val momentsCircle = Uuid.random()
@@ -139,8 +140,9 @@ class ConnectionServiceCircleCacheTest {
         runCatching { service.removeFromCircle(momentsCircle, sam) }
         runCatching { service.createCircle(CreateAppCircleRequest(name = "Book club", slug = "book-club")) }
         runCatching { service.reviewConnection(sam, listOf(contactsCircle, momentsCircle)) }
+        runCatching { service.clearConnectionReview(sam) }
 
-        assertEquals(listOf("/circles/add", "/circles/revoke", "/circles/create", "/review"), onContacts)
+        assertEquals(listOf("/circles/add", "/circles/revoke", "/circles/create", "/review", "/review/clear"), onContacts)
         assertEquals(listOf("/circles/add", "/circles/revoke"), onLocation)
         assertEquals(listOf("/circles/add", "/circles/revoke"), onChat)
     }
@@ -164,6 +166,42 @@ class ConnectionServiceCircleCacheTest {
 
         assertEquals(listOf("/circles/revoke", "/circles/disable"), onChat)
         assertTrue(onContacts.isEmpty())
+    }
+
+    @Test
+    fun anUnreviewLeavingCirclesTakesThemOutThenClearsOnContacts_andAFailedRemovalStopsTheRestButStillAsksToClear() = withHarness { h ->
+        val vault = Uuid.random()
+        val feed = Uuid.random()
+        val blocking = listOf(BlockingCircle(vault.toString(), "Vault"), BlockingCircle(feed.toString(), "Feed"))
+        val circles = """[
+            {"circle":{"id":"${vault.toHexString()}","name":"Vault","appId":"${Uuid.random()}"},"members":[]},
+            {"circle":{"id":"${feed.toHexString()}","name":"Feed","appId":"${Uuid.random()}"},"members":[]}
+        ]"""
+        for ((refused, revokes) in listOf(emptySet<String>() to 2, setOf("/circles/revoke") to 1)) {
+            val onChat = mutableListOf<String>()
+            val onContacts = mutableListOf<String>()
+            h.service(circles, onChat, onContacts, refused = refused).clearReviewLeavingCircles(sam, blocking)
+
+            assertEquals(List(revokes) { "/circles/revoke" }, onChat, "refused: $refused")
+            assertEquals(listOf("/review/clear"), onContacts, "refused: $refused")
+        }
+
+        val onChat = mutableListOf<String>()
+        assertFailsWith<AppNotSignedIn> {
+            h.service(circles, onChat, contactsSignedIn = false).clearReviewLeavingCircles(sam, blocking)
+        }
+        assertTrue(onChat.isEmpty(), "nothing taken away while the review can't then be cleared")
+    }
+
+    @Test
+    fun enrolmentCandidatesAreAskedOnContactsSignInAndNotAtAllWithoutIt() = withHarness { h ->
+        val onChat = mutableListOf<String>()
+        val onContacts = mutableListOf<String>()
+        runCatching { h.service("[]", onChat, onContacts).getContactsEnrollmentCandidates() }
+        assertEquals(listOf("/circles/enrollment-candidates"), onContacts)
+
+        assertEquals(emptyList(), h.service("[]", onChat, contactsSignedIn = false).getContactsEnrollmentCandidates())
+        assertTrue(onChat.isEmpty())
     }
 
     @Test
@@ -191,6 +229,7 @@ class ConnectionServiceCircleCacheTest {
             onContacts: MutableList<String> = mutableListOf(),
             contactsSignedIn: Boolean = true,
             apps: Map<Uuid, MutableList<String>> = emptyMap(),
+            refused: Set<String> = emptySet(),
         ): ConnectionService {
             fun http(calls: MutableList<String>) = HttpClient(MockEngine { req ->
                 val json = headersOf("Content-Type", ContentType.Application.Json.toString())
@@ -200,7 +239,8 @@ class ConnectionServiceCircleCacheTest {
                     path.endsWith("/circles/with-members") -> respond(online, HttpStatusCode.OK, json)
                     else -> {
                         if (!path.endsWith("/connected") && !path.endsWith("/blocked")) calls += path.substringAfter("/connections")
-                        respond("""{"results":[]}""", HttpStatusCode.OK, json)
+                        if (path.substringAfter("/connections") in refused) respondError(HttpStatusCode.InternalServerError)
+                        else respond("""{"results":[]}""", HttpStatusCode.OK, json)
                     }
                 }
             })

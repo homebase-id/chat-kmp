@@ -2,6 +2,7 @@
 
 package id.homebase.core.ui.screens.contactbook.detail
 
+import id.homebase.api.client.BlockingCircle
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.core.contacts.RequestDirection
 import androidx.compose.runtime.Immutable
@@ -158,14 +159,13 @@ data class ReviewSheetState(
 /**
  * Open state for the un-review confirmation.
  *
- * [blockingCircles] non-empty means the server refused: the contact still holds circles a review
- * granted, and those have to go first. Named rather than counted, because "remove them from two
- * circles" doesn't tell you which two.
+ * [blockingCircles] non-empty means the server refused: the contact is still in these circles, which a second,
+ * separate step takes them out of. Named rather than counted, because "two circles" doesn't tell you which two.
  */
 @Immutable
 data class UnreviewState(
     val isSubmitting: Boolean = false,
-    val blockingCircles: List<String> = emptyList(),
+    val blockingCircles: List<BlockingCircle> = emptyList(),
     val failed: Boolean = false,
 )
 
@@ -207,6 +207,7 @@ sealed interface ContactDetailAction {
     data class RequestReviewSubmitted(val circleIds: Set<String>) : ContactDetailAction
     data object UnreviewClicked : ContactDetailAction
     data object UnreviewConfirmed : ContactDetailAction
+    data object UnreviewLeavingCirclesConfirmed : ContactDetailAction
     data object UnreviewDismissed : ContactDetailAction
     /** Tapped a circle chip — opens the circle-detail dialog for [circleId]. */
     data class CircleClicked(val circleId: String) : ContactDetailAction

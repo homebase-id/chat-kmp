@@ -206,6 +206,29 @@
     <string name="day_saturday">Saturday</string>
     <string name="day_sunday">Sunday</string>
 
+    <!-- Short day names -->
+    <string name="day_short_monday">Mon</string>
+    <string name="day_short_tuesday">Tue</string>
+    <string name="day_short_wednesday">Wed</string>
+    <string name="day_short_thursday">Thu</string>
+    <string name="day_short_friday">Fri</string>
+    <string name="day_short_saturday">Sat</string>
+    <string name="day_short_sunday">Sun</string>
+
+    <!-- Short month names -->
+    <string name="month_short_jan">Jan</string>
+    <string name="month_short_feb">Feb</string>
+    <string name="month_short_mar">Mar</string>
+    <string name="month_short_apr">Apr</string>
+    <string name="month_short_may">May</string>
+    <string name="month_short_jun">Jun</string>
+    <string name="month_short_jul">Jul</string>
+    <string name="month_short_aug">Aug</string>
+    <string name="month_short_sep">Sep</string>
+    <string name="month_short_oct">Oct</string>
+    <string name="month_short_nov">Nov</string>
+    <string name="month_short_dec">Dec</string>
+
     <!-- App version info (used in Home and Settings screens) -->
     <string name="app_version">Version %1$s</string>
     <string name="app_build">Build %1$s</string>
@@ -2224,10 +2247,14 @@
     <string name="contact_unreview_title">Mark as new?</string>
     <string name="contact_unreview_body">%1$s keeps every circle and every bit of access they already have. This only clears your record of having reviewed them.</string>
     <string name="contact_unreview_confirm">Mark as new</string>
-    <string name="contact_unreview_blocked_title">Remove them from these circles first</string>
-    <string name="contact_unreview_blocked">%1$s still holds circles your review granted, so the review can't be cleared yet: %2$s</string>
+    <string name="contact_unreview_blocked_title">Remove them from these circles?</string>
+    <string name="contact_unreview_blocked">%1$s is still in circles that keep them reviewed: %2$s. Taking them out of these circles takes away what they give, then marks %1$s as new.</string>
     <string name="contact_unreview_action">Mark as new</string>
     <string name="contact_unreview_failed">Couldn't clear the review. Please try again.</string>
+    <string name="contact_unreview_remove_failed">Couldn't take %1$s out of every circle, so they're still reviewed. Still in: %2$s. Please try again.</string>
+    <string name="contact_unreview_unnamed_circle">Unnamed circle</string>
+    <string name="contact_unreview_busy">Marking as new…</string>
+    <string name="contact_unreview_remove_and_confirm">Remove and mark as new</string>
     <string name="contactbook_no_results">No contacts match your search</string>
 
     <string name="contactbook_action_add">Add contact</string>
@@ -3658,11 +3685,12 @@
     <string name="call_report_problem">Report a problem</string>
     <string name="call_report_unavailable">No log found for this call</string>
     <string name="vault_make_private">Click to change your Vault Drive to true zero knowledge encryption</string>
-    <string name="location_make_private">Make your location history private, so that only you and your emergency contacts can read it</string>
+    <string name="location_make_private_title">Make your location history private</string>
+    <string name="location_make_private_body">Only you and your emergency contacts will be able to read it.</string>
+    <string name="location_make_private_action">Make private</string>
+    <string name="location_make_private_later">Remind me in a week</string>
     <string name="location_app_sign_in_title">Sign in again to use emergency access</string>
     <string name="location_app_sign_in_body">Location needs one more sign-in on this device to share your history with your emergency contacts and read theirs. Nothing on this device is deleted.</string>
-    <string name="location_sign_in_again_title">Sign in again to keep your location history</string>
-    <string name="location_sign_in_again_body">Your location history is now private, and this device needs one more sign-in to get its key. Until then, new positions stay on this device.</string>
     <string name="file_preview_docx_simplified">Simplified preview</string>
     <string name="file_preview_markdown_raw">Show raw text</string>
     <string name="file_preview_markdown_formatted">Show formatted</string>

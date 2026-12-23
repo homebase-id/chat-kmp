@@ -1,5 +1,6 @@
 package id.homebase.core.contacts
 
+import kotlinx.coroutines.CancellationException
 import id.homebase.core.config.CONTACTS_APP
 import id.homebase.core.config.AppConfig
 import id.homebase.api.util.compareStringUuId
@@ -340,13 +341,16 @@ class ConnectionService(
     }
 
     /**
-     * Connections that qualify for one of [appId]'s circles but are not in it yet.
+     * Connections that qualify for one of the Contacts app's circles but are not in it yet; none while Contacts
+     * isn't signed in, since an app may ask only about its own circles.
      *
      * Not cached: a candidate stops being one the moment they are enrolled, and a stale list would
      * offer people who are already members.
      */
-    suspend fun getEnrollmentCandidates(appId: String): List<CircleEnrollmentCandidates> =
-        provider.getEnrollmentCandidates(appId)
+    suspend fun getContactsEnrollmentCandidates(): List<CircleEnrollmentCandidates> {
+        val contacts = appOf(CONTACTS_APP.id)?.takeIf { it.session.ready() } ?: return emptyList()
+        return contacts.connections.getEnrollmentCandidates(CONTACTS_APP.id.toString())
+    }
 
     /** Add several identities to [circleId] at once, refreshing so the new members land. */
     suspend fun addManyToCircle(circleId: String, odinIds: List<String>): EnrollmentResult {
@@ -413,4 +417,33 @@ class ConnectionService(
         }
         refresh()
     }
+
+    /**
+     * Take [odinId] out of [blocking], the circles a refused [clearConnectionReview] named, then clear the review; in the
+     * service's scope, so leaving the screen doesn't stop it halfway.
+     *
+     * @throws UnreviewBlockedException naming the circles still in the way: a failed removal stops the rest, and the
+     *   review is asked to clear anyway.
+     */
+    suspend fun clearReviewLeavingCircles(odinId: OdinId, blocking: List<BlockingCircle>) = scope.async {
+        // Nothing is taken away unless the review can then be cleared.
+        if (appOf(CONTACTS_APP.id)?.session?.ready() != true) throw AppNotSignedIn(CONTACTS_APP.slug)
+        for (circle in blocking) {
+            try {
+                val id = Uuid.parse(circle.circleId)
+                changeCircle(id, takesAway = true) { removeFromCircle(id, odinId) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(e) { "Taking $odinId out of ${circle.circleId} before clearing the review failed" }
+                break
+            }
+        }
+        try {
+            clearConnectionReview(odinId)
+        } catch (e: Exception) {
+            if (e !is CancellationException) refresh()
+            throw e
+        }
+    }.await()
 }
