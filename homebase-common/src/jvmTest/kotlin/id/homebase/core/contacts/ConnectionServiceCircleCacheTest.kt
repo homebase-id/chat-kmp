@@ -112,7 +112,7 @@ class ConnectionServiceCircleCacheTest {
     }
 
     @Test
-    fun aCircleChangesOnItsOwningAppsSignInAndANewCircleOrAReviewOnContacts() = withHarness { h ->
+    fun aCircleChangesOnItsOwningAppsSignInAndANewCircleOrAReviewOrItsClearingOnContacts() = withHarness { h ->
         val contactsCircle = Uuid.random()
         val emergencyCircle = Uuid.random()
         val momentsCircle = Uuid.random()
@@ -139,8 +139,9 @@ class ConnectionServiceCircleCacheTest {
         runCatching { service.removeFromCircle(momentsCircle, sam) }
         runCatching { service.createCircle(CreateAppCircleRequest(name = "Book club", slug = "book-club")) }
         runCatching { service.reviewConnection(sam, listOf(contactsCircle, momentsCircle)) }
+        runCatching { service.clearConnectionReview(sam) }
 
-        assertEquals(listOf("/circles/add", "/circles/revoke", "/circles/create", "/review"), onContacts)
+        assertEquals(listOf("/circles/add", "/circles/revoke", "/circles/create", "/review", "/review/clear"), onContacts)
         assertEquals(listOf("/circles/add", "/circles/revoke"), onLocation)
         assertEquals(listOf("/circles/add", "/circles/revoke"), onChat)
     }
@@ -164,31 +165,6 @@ class ConnectionServiceCircleCacheTest {
 
         assertEquals(listOf("/circles/revoke", "/circles/disable"), onChat)
         assertTrue(onContacts.isEmpty())
-    }
-
-    @Test
-    fun anUnreviewCanFirstTakeThemOutOfOtherAppsCirclesOnChatsSignInOrTheOwnersThenClearsOnContacts() = withHarness { h ->
-        val vault = Uuid.random()
-        val emergency = Uuid.random()
-        val location = Uuid.random()
-        val onChat = mutableListOf<String>()
-        val onContacts = mutableListOf<String>()
-        val onLocation = mutableListOf<String>()
-        val service = h.service(
-            online = """[
-                {"circle":{"id":"${vault.toHexString()}","name":"Vault","appId":"${Uuid.random()}"},"members":[]},
-                {"circle":{"id":"${emergency.toHexString()}","name":"Emergency","appId":"$location"},"members":[]}
-            ]""",
-            onChat = onChat,
-            onContacts = onContacts,
-            apps = mapOf(location to onLocation),
-        )
-
-        service.clearConnectionReview(sam, removingFrom = listOf(vault, emergency))
-
-        assertEquals(listOf("/circles/revoke"), onChat)
-        assertEquals(listOf("/circles/revoke"), onLocation)
-        assertEquals(listOf("/review/clear"), onContacts)
     }
 
     @Test

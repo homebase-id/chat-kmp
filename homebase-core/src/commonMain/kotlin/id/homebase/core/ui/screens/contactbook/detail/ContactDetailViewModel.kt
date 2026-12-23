@@ -621,8 +621,6 @@ class ContactDetailViewModel(
             ContactDetailAction.UnreviewDismissed ->
                 _uiState.update { it.copy(unreview = null) }
             ContactDetailAction.UnreviewConfirmed -> submitUnreview()
-            ContactDetailAction.UnreviewRemovingBlockersConfirmed ->
-                submitUnreview(_uiState.value.unreview?.blockingCircles.orEmpty().map { Uuid.parse(it.circleId) })
             is ContactDetailAction.CircleClicked -> onCircleClicked(action.circleId)
             ContactDetailAction.CircleDetailDismiss -> onCircleDetailDismiss()
             is ContactDetailAction.CircleEnabledChanged -> onCircleEnabledChanged(action.circleId, action.enabled)
@@ -784,30 +782,22 @@ class ContactDetailViewModel(
     }
 
     /**
-     * Clear the review stamp. Revokes nothing — the contact keeps every circle and every grant,
-     * and only the owner's record of having vouched for them goes away.
-     *
-     * The server refuses while they still hold a review-granted personal circle, and names all of
-     * them, so the dialog can list the set instead of the user discovering it one refusal at a
-     * time.
+     * Clear the review stamp, taking the contact out of the circles the server named as blocking it first, if it did.
+     * Revokes nothing else: only the owner's record of having vouched for them goes away.
      */
-    private fun submitUnreview(removingFrom: List<Uuid> = emptyList()) {
+    private fun submitUnreview() {
         val odinId = _uiState.value.entry?.odinId ?: return
+        val blocking = _uiState.value.unreview?.blockingCircles.orEmpty()
         _uiState.update { it.copy(unreview = (it.unreview ?: UnreviewState()).copy(isSubmitting = true, failed = false)) }
         viewModelScope.launch {
             try {
-                connectionService.clearConnectionReview(OdinId(odinId), removingFrom)
+                blocking.forEach { connectionService.removeFromCircle(Uuid.parse(it.circleId), OdinId(odinId)) }
+                connectionService.clearConnectionReview(OdinId(odinId))
                 _uiState.update { it.copy(unreview = null) }
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                 throw e
             } catch (e: UnreviewBlockedException) {
-                _uiState.update {
-                    it.copy(
-                        unreview = UnreviewState(
-                            blockingCircles = e.circles,
-                        ),
-                    )
-                }
+                _uiState.update { it.copy(unreview = UnreviewState(blockingCircles = e.circles)) }
             } catch (e: Exception) {
                 Logger.w(e, TAG) { "Un-review of $odinId failed" }
                 _uiState.update { it.copy(unreview = UnreviewState(failed = true)) }

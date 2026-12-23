@@ -399,15 +399,13 @@ class ConnectionService(
     /**
      * Clear [odinId]'s review stamp, dropping them back to New.
      *
-     * Withdraws the vouching only — every circle and grant they hold survives, except those [removingFrom] first.
+     * Withdraws the vouching only — every circle and grant they hold survives.
      *
      * @throws UnreviewBlockedException naming every circle standing in the way. The server returns
      *   the whole set in one response, so the caller can list them rather than have the user
      *   discover them one rejection at a time.
      */
-    suspend fun clearConnectionReview(odinId: OdinId, removingFrom: List<Uuid> = emptyList()) {
-        // Other apps' circles block it too, and the contact book shows none of them: taking away needs no sign-in of theirs.
-        removingFrom.forEach { changeCircle(it, takesAway = true) { removeFromCircle(it, odinId) } }
+    suspend fun clearConnectionReview(odinId: OdinId) {
         try {
             asContacts { clearConnectionReview(odinId) }
         } catch (e: ClientException) {

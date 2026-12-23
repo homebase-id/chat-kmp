@@ -3,6 +3,7 @@
 package id.homebase.core.ui.screens.contactbook.detail
 
 import id.homebase.core.util.formatMediumDate
+import id.homebase.core.widget.BusyLabel
 import id.homebase.resources.contactbook_detail_following_since
 import id.homebase.resources.contactbook_detail_followed_by_since
 import id.homebase.core.contacts.RequestDirection
@@ -55,7 +56,6 @@ import androidx.compose.material.icons.outlined.WavingHand
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.MenuDefaults
@@ -372,7 +372,6 @@ fun ContactDetailScreen(
             displayName = uiState.entry?.displayName.orEmpty(),
             state = unreview,
             onConfirm = { viewModel.onAction(ContactDetailAction.UnreviewConfirmed) },
-            onRemoveBlockers = { viewModel.onAction(ContactDetailAction.UnreviewRemovingBlockersConfirmed) },
             onDismiss = { viewModel.onAction(ContactDetailAction.UnreviewDismissed) },
         )
     }
@@ -991,7 +990,6 @@ private fun UnreviewDialog(
     displayName: String,
     state: UnreviewState,
     onConfirm: () -> Unit,
-    onRemoveBlockers: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val blocked = state.blockingCircles.isNotEmpty()
@@ -1021,14 +1019,12 @@ private fun UnreviewDialog(
             )
         },
         confirmButton = {
-            TextButton(onClick = if (blocked) onRemoveBlockers else onConfirm, enabled = !state.isSubmitting) {
-                if (state.isSubmitting) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(MR.string.contact_unreview_busy))
-                } else {
-                    Text(stringResource(if (blocked) MR.string.contact_unreview_remove_and_confirm else MR.string.contact_unreview_confirm))
-                }
+            TextButton(onClick = onConfirm, enabled = !state.isSubmitting) {
+                BusyLabel(
+                    state.isSubmitting,
+                    if (blocked) MR.string.contact_unreview_remove_and_confirm else MR.string.contact_unreview_confirm,
+                    MR.string.contact_unreview_busy,
+                )
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !state.isSubmitting) { Text(stringResource(MR.string.cancel)) } },

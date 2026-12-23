@@ -159,9 +159,8 @@ data class ReviewSheetState(
 /**
  * Open state for the un-review confirmation.
  *
- * [blockingCircles] non-empty means the server refused: the contact still holds circles a review
- * granted, and those have to go first. Named rather than counted, because "remove them from two
- * circles" doesn't tell you which two.
+ * [blockingCircles] non-empty means the server refused: the contact is still in these circles, and confirming
+ * takes them out first. Named rather than counted, because "two circles" doesn't tell you which two.
  */
 @Immutable
 data class UnreviewState(
@@ -208,7 +207,6 @@ sealed interface ContactDetailAction {
     data class RequestReviewSubmitted(val circleIds: Set<String>) : ContactDetailAction
     data object UnreviewClicked : ContactDetailAction
     data object UnreviewConfirmed : ContactDetailAction
-    data object UnreviewRemovingBlockersConfirmed : ContactDetailAction
     data object UnreviewDismissed : ContactDetailAction
     /** Tapped a circle chip — opens the circle-detail dialog for [circleId]. */
     data class CircleClicked(val circleId: String) : ContactDetailAction
