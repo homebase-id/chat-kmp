@@ -266,8 +266,8 @@ class FilesyncSharing(
         keys.unsupported().takeIf { it.isNotEmpty() }?.let { throw FilesyncSharingException.RecipientNotAdded(it) }
         val points = keys.points()
 
-        // Their individual shares then don't depend on a group they might leave.
-        requireEnrolled(recipientsCircle(), members)
+        // Their individual shares then don't depend on a group they might leave. A group's members are in its circle already.
+        if (audience is FilesyncAudience.Person) requireEnrolled(recipientsCircle(), members) else enroll(recipientsCircle(), members)
         val circleId = when (audience) {
             is FilesyncAudience.Group -> audience.circleId
             is FilesyncAudience.Person -> app.connections.createCircle(

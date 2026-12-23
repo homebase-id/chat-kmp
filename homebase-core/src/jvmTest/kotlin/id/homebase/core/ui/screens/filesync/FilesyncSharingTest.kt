@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.filesync
 
 import id.homebase.api.youauth.DriveKeys
 import id.homebase.api.youauth.AppSession
+import id.homebase.api.client.connections.EnrollmentOutcome
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.KeyHeader
@@ -513,6 +514,21 @@ class FilesyncSharingTest {
         sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null)
 
         assertTrue(calls.any { it.path.endsWith("/shares") })
+    }
+
+    @Test
+    fun aGroupShareGoesToTheGroupThoughTheirCircleRefusesOne() = runTest {
+        refusedByAddMany = listOf("merry.test")
+
+        sharing.share(listOf(file), FilesyncAudience.Group(groupCircle, "Hiking", listOf(merry, sam)), FilesyncAccess.View, expiresAt = null)
+
+        assertTrue(calls.any { it.path.endsWith("/shares") })
+    }
+
+    @Test
+    fun aSkipWithNoErrorCodeIsNoRefusal() {
+        val outcome = Json.decodeFromString<EnrollmentOutcome>("""{"odinId":"sam.test","kind":"skipped","errorCode":"noErrorCode"}""")
+        assertFalse(outcome.refused)
     }
 
     @Test

@@ -127,7 +127,7 @@ data class EnrollmentOutcome(
     /** On a skip, what refused them; none means already a member. */
     val errorCode: OdinClientErrorCode? = null,
 ) {
-    val refused: Boolean get() = kind == EnrollmentOutcomeKind.Skipped && errorCode != null
+    val refused: Boolean get() = kind == EnrollmentOutcomeKind.Skipped && errorCode != null && errorCode != OdinClientErrorCode.NoErrorCode
 }
 
 @Serializable(with = EnrollmentOutcomeKindSerializer::class)
