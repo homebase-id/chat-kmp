@@ -55,6 +55,7 @@ import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.WavingHand
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuPopup
@@ -374,6 +375,7 @@ fun ContactDetailScreen(
             displayName = uiState.entry?.displayName.orEmpty(),
             state = unreview,
             onConfirm = { viewModel.onAction(ContactDetailAction.UnreviewConfirmed) },
+            onLeaveCircles = { viewModel.onAction(ContactDetailAction.UnreviewLeavingCirclesConfirmed) },
             onDismiss = { viewModel.onAction(ContactDetailAction.UnreviewDismissed) },
         )
     }
@@ -992,6 +994,7 @@ private fun UnreviewDialog(
     displayName: String,
     state: UnreviewState,
     onConfirm: () -> Unit,
+    onLeaveCircles: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val blocked = state.blockingCircles.isNotEmpty()
@@ -1019,16 +1022,29 @@ private fun UnreviewDialog(
                 }
             )
         },
+        // Once refused, the removal is a separate red button on the other side: a second tap on the first can't land on it.
         confirmButton = {
-            TextButton(onClick = onConfirm, enabled = !state.isSubmitting) {
-                BusyLabel(
-                    state.isSubmitting,
-                    if (blocked) MR.string.contact_unreview_remove_and_confirm else MR.string.contact_unreview_confirm,
-                    MR.string.contact_unreview_busy,
-                )
+            if (blocked) {
+                TextButton(onClick = onDismiss, enabled = !state.isSubmitting) { Text(stringResource(MR.string.cancel)) }
+            } else {
+                TextButton(onClick = onConfirm, enabled = !state.isSubmitting) {
+                    BusyLabel(state.isSubmitting, MR.string.contact_unreview_confirm, MR.string.contact_unreview_busy)
+                }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !state.isSubmitting) { Text(stringResource(MR.string.cancel)) } },
+        dismissButton = {
+            if (blocked) {
+                TextButton(
+                    onClick = onLeaveCircles,
+                    enabled = !state.isSubmitting,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) {
+                    BusyLabel(state.isSubmitting, MR.string.contact_unreview_remove_and_confirm, MR.string.contact_unreview_busy)
+                }
+            } else {
+                TextButton(onClick = onDismiss, enabled = !state.isSubmitting) { Text(stringResource(MR.string.cancel)) }
+            }
+        },
     )
 }
 

@@ -2,7 +2,6 @@
 
 package id.homebase.core.ui.screens.contactbook.detail
 
-import id.homebase.api.client.BlockingCircle
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.dropWhile
 import kotlin.time.Clock
@@ -622,6 +621,7 @@ class ContactDetailViewModel(
             ContactDetailAction.UnreviewDismissed ->
                 _uiState.update { if (it.unreview?.isSubmitting == true) it else it.copy(unreview = null) }
             ContactDetailAction.UnreviewConfirmed -> submitUnreview()
+            ContactDetailAction.UnreviewLeavingCirclesConfirmed -> submitUnreview(leavingCircles = true)
             is ContactDetailAction.CircleClicked -> onCircleClicked(action.circleId)
             ContactDetailAction.CircleDetailDismiss -> onCircleDetailDismiss()
             is ContactDetailAction.CircleEnabledChanged -> onCircleEnabledChanged(action.circleId, action.enabled)
@@ -783,29 +783,25 @@ class ContactDetailViewModel(
     }
 
     /**
-     * Clear the review stamp, taking the contact out of the circles the server named as blocking it first, if it did.
-     * Revokes nothing else: only the owner's record of having vouched for them goes away.
+     * Clear the review stamp. Revokes nothing, unless [leavingCircles]: then the contact is first taken out of the
+     * circles the server named as blocking it.
      */
-    private fun submitUnreview() {
-        val odinId = _uiState.value.entry?.odinId ?: return
+    private fun submitUnreview(leavingCircles: Boolean = false) {
+        val odinId = OdinId(_uiState.value.entry?.odinId ?: return)
         val blocking = _uiState.value.unreview?.blockingCircles.orEmpty()
-        val removed = mutableListOf<BlockingCircle>()
         _uiState.update { it.copy(unreview = (it.unreview ?: UnreviewState()).copy(isSubmitting = true, failed = false)) }
         viewModelScope.launch {
             try {
-                blocking.forEach {
-                    connectionService.removeFromCircle(Uuid.parse(it.circleId), OdinId(odinId))
-                    removed += it
-                }
-                connectionService.clearConnectionReview(OdinId(odinId))
+                if (leavingCircles) connectionService.clearReviewLeavingCircles(odinId, blocking)
+                else connectionService.clearConnectionReview(odinId)
                 _uiState.update { it.copy(unreview = null) }
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                 throw e
             } catch (e: UnreviewBlockedException) {
-                _uiState.update { it.copy(unreview = UnreviewState(blockingCircles = e.circles)) }
+                _uiState.update { it.copy(unreview = UnreviewState(blockingCircles = e.circles, failed = leavingCircles)) }
             } catch (e: Exception) {
-                Logger.w(e, TAG) { "Un-review of $odinId failed after taking them out of ${removed.size} of ${blocking.size} circles" }
-                _uiState.update { it.copy(unreview = UnreviewState(blockingCircles = blocking - removed.toSet(), failed = true)) }
+                Logger.w(e, TAG) { "Un-review of $odinId failed" }
+                _uiState.update { it.copy(unreview = UnreviewState(failed = true)) }
             }
         }
     }

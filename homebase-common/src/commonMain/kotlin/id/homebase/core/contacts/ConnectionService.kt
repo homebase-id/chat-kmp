@@ -1,5 +1,6 @@
 package id.homebase.core.contacts
 
+import kotlinx.coroutines.CancellationException
 import id.homebase.core.config.CONTACTS_APP
 import id.homebase.core.config.AppConfig
 import id.homebase.api.util.compareStringUuId
@@ -416,4 +417,31 @@ class ConnectionService(
         }
         refresh()
     }
+
+    /**
+     * Take [odinId] out of [blocking], the circles a refused [clearConnectionReview] named, then clear the review.
+     * Runs in the service's scope, so leaving the screen doesn't stop it halfway. A removal that fails stops the rest,
+     * and the review is asked to clear anyway, so a refusal names the circles still in the way now.
+     *
+     * @throws UnreviewBlockedException naming those still in the way.
+     */
+    suspend fun clearReviewLeavingCircles(odinId: OdinId, blocking: List<BlockingCircle>) = scope.async {
+        try {
+            for (circle in blocking) {
+                val id = Uuid.parse(circle.circleId)
+                try {
+                    changeCircle(id, takesAway = true) { removeFromCircle(id, odinId) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(e) { "Taking $odinId out of $id before clearing the review failed" }
+                    break
+                }
+            }
+            clearConnectionReview(odinId)
+        } catch (e: Exception) {
+            if (e !is CancellationException) refresh()
+            throw e
+        }
+    }.await()
 }
