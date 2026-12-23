@@ -245,6 +245,7 @@ fun PostCard(
         if (showCommentPreview) {
             PostCommentPreview(
                 summary = post.reactionPreview,
+                postAuthor = post.authorOdinId,
                 displayNames = displayNames,
                 onViewAll = onOpenComments,
                 modifier = textEdges.padding(bottom = 6.dp),
@@ -383,6 +384,7 @@ private fun ArticleLabel(color: Color, modifier: Modifier = Modifier) {
 @Composable
 private fun PostCommentPreview(
     summary: ReactionSummary?,
+    postAuthor: OdinId?,
     displayNames: Map<OdinId, String>,
     onViewAll: () -> Unit,
     modifier: Modifier = Modifier,
@@ -391,7 +393,7 @@ private fun PostCommentPreview(
     // Drop media-only / unparseable rows rather than show an empty line.
     val shown = summary?.comments.orEmpty()
         .map { comment ->
-            val author = comment.previewAuthor()
+            val author = comment.previewAuthor(postAuthor)
             val name = author.takeIf { OdinId.isValid(it) }
                 ?.let { displayNames[OdinId(it)]?.takeIf { n -> n.isNotBlank() } }
             (name ?: author) to if (comment.isEncrypted) encryptedLabel else comment.previewBody()

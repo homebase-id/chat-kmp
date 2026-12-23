@@ -413,12 +413,19 @@ class FeedModelsTest {
         assertEquals("", commentPreview("just some text").previewBody())
     }
 
-    // odin-core restamps the preview with whoever reacted to the comment (sam here), not the commenter.
+    // sam owns the post; odin-core restamped queralt's comment with sam when sam reacted to it.
     @Test
-    fun previewAuthor_prefersAuthorInContent() {
+    fun previewAuthor_postOwnerStamped_takesAuthorFromContent() {
+        val sam = OdinId("sam.homebase.id")
         val content = """{"authorOdinId":"queralt.dominion.id","body":"Congrats!"}"""
-        assertEquals("queralt.dominion.id", commentPreview(content).previewAuthor())
-        assertEquals("sam.homebase.id", commentPreview("""{"body":"Congrats!"}""").previewAuthor())
-        assertEquals("sam.homebase.id", commentPreview("""{"authorOdinId":"not a domain","body":"x"}""").previewAuthor())
+        assertEquals("queralt.dominion.id", commentPreview(content).previewAuthor(postAuthor = sam))
+        assertEquals("sam.homebase.id", commentPreview("""{"body":"Congrats!"}""").previewAuthor(postAuthor = sam))
+        assertEquals("sam.homebase.id", commentPreview("""{"authorOdinId":"not a domain","body":"x"}""").previewAuthor(postAuthor = sam))
+    }
+
+    @Test
+    fun previewAuthor_commenterStamped_ignoresClaimInContent() {
+        val content = """{"authorOdinId":"frodo.baggins.demo.rocks","body":"spoof"}"""
+        assertEquals("sam.homebase.id", commentPreview(content).previewAuthor(postAuthor = OdinId("pippin.demo.rocks")))
     }
 }

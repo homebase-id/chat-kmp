@@ -262,8 +262,12 @@ private fun CommentPreview.parsedContent(): PostCommentContent? =
 
 fun CommentPreview.previewBody(): String = parsedContent()?.body.orEmpty()
 
-// The preview's odinId is whoever last touched the comment (a reactor, an inbox-processing owner), not its author.
-fun CommentPreview.previewAuthor(): String = parsedContent()?.authorOdinId?.takeIf { OdinId.isValid(it) } ?: odinId
+// odin-core restamps the preview with the post owner once they react to the comment or take it from the inbox; only then
+// does the comment's own (unverified) author claim win.
+fun CommentPreview.previewAuthor(postAuthor: OdinId?): String {
+    if (postAuthor == null || !odinId.equals(postAuthor.domainName, ignoreCase = true)) return odinId
+    return parsedContent()?.authorOdinId?.takeIf { OdinId.isValid(it) } ?: odinId
+}
 
 class PostMediaSource(val driveId: Uuid, val peer: PeerFileRef?)
 
