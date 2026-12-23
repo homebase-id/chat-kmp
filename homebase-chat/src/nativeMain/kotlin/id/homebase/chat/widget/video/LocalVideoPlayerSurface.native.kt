@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitViewController
+import co.touchlab.kermit.Logger
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.delay
 import platform.AVFoundation.AVPlayer
@@ -191,6 +192,7 @@ private fun AwaitReadyForDisplay(
         val c = controller ?: return@LaunchedEffect
         while (!c.readyForDisplay) {
             if (c.player?.currentItem?.status == AVPlayerItemStatusFailed) {
+                Logger.w(tag = TAG) { "Unplayable: ${c.player?.currentItem?.error?.localizedDescription}" }
                 reportUnplayable()
                 return@LaunchedEffect
             }
@@ -199,3 +201,5 @@ private fun AwaitReadyForDisplay(
         currentOnReady?.invoke()
     }
 }
+
+private const val TAG = "LocalVideo"
