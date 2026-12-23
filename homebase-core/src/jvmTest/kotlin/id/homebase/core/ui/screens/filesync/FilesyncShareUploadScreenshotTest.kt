@@ -2,7 +2,6 @@
 
 package id.homebase.core.ui.screens.filesync
 
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -60,7 +59,7 @@ class FilesyncShareUploadScreenshotTest {
     }
 
     @Test
-    fun uploadPicker() = shoot("filesync-upload-picker", "Upload here") { FilesyncMoveSheet(picker, SnackbarHostState()) {} }
+    fun uploadPicker() = shoot("filesync-upload-picker", "Upload here") { FilesyncMoveSheet(picker) {} }
 
     @Test
     fun sharePicker() = shoot("share-picker-filesync", "Upload to Drive") {
