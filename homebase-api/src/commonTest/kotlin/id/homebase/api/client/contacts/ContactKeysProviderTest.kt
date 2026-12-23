@@ -1,10 +1,8 @@
 package id.homebase.api.client.contacts
 
 import id.homebase.api.client.NotFoundException
-import id.homebase.api.client.auth.ApiCredentials
-import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.payload.signedInCredentials
 import id.homebase.api.common.OdinId
-import id.homebase.api.common.SecureByteArray
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -27,10 +25,7 @@ class ContactKeysProviderTest {
 
     private suspend fun provider(body: String, status: HttpStatusCode, contentType: String = "application/json"): ContactKeysProvider {
         val engine = MockEngine { respond(body, status, headersOf(HttpHeaders.ContentType, contentType)) }
-        val credentials = CredentialsManager().apply {
-            setActiveCredentials(ApiCredentials.create(OdinId("frodo.dotyou.cloud"), "token", SecureByteArray(ByteArray(16))))
-        }
-        return ContactKeysProvider(HttpClient(engine), credentials)
+        return ContactKeysProvider(HttpClient(engine), signedInCredentials())
     }
 
     @Test

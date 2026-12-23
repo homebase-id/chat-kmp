@@ -183,7 +183,7 @@ class ContactKeys internal constructor(
         if (versionTag != null && heldVersionTag == versionTag) return
         try {
             val answer = keysOf(odinId)?.takeIf { it.format == FORMAT }
-            if (answer == null) store.delete(me, odinId.domainName) else keep(me, odinId, answer.versionTag ?: versionTag, answer)
+            if (answer == null) store.delete(me, odinId.domainName) else keep(me, odinId, answer, versionTag)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -203,7 +203,7 @@ class ContactKeys internal constructor(
             return peer.lookup(odinId, drive)
         } ?: return PeerKey.NoDrive
         if (answer.format != FORMAT) return peer.lookup(odinId, drive)
-        val rows = keep(me, odinId, answer.versionTag, answer).filter { it.isKeyOf(drive) }
+        val rows = keep(me, odinId, answer).filter { it.isKeyOf(drive) }
         return if (rows.isEmpty()) peer.lookup(odinId, drive) else rows.toPeerKey()
     }
 
@@ -218,9 +218,9 @@ class ContactKeys internal constructor(
         firstOrNull { it.alg == P384 }?.let { PeerKey.Ready(PublicKey(it.alg, it.key, it.keyId), it.isZeroKnowledge, it.sharingModel) }
             ?: PeerKey.Unsupported
 
-    private suspend fun keep(me: Uuid, odinId: OdinId, fileVersionTag: Uuid?, answer: ContactKeysAnswer): List<ContactKey> {
+    private suspend fun keep(me: Uuid, odinId: OdinId, answer: ContactKeysAnswer, syncedVersionTag: Uuid? = null): List<ContactKey> {
         val rows = answer.keys.mapNotNull { it.row(me, odinId) }
-        store.replace(me, odinId.domainName, fileVersionTag, now(), rows)
+        store.replace(me, odinId.domainName, answer.versionTag ?: syncedVersionTag, now(), rows)
         return rows
     }
 
