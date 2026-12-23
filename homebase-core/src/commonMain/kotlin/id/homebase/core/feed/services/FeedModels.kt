@@ -255,22 +255,15 @@ internal fun decodeReactionEmoji(reactionContent: String): String? = runCatching
     OdinSystemSerializer.deserialize<ReactionContent>(reactionContent).emoji
 }.getOrNull()
 
-/** [CommentPreview.content] is raw [PostCommentContent] JSON, not text — parse out the body. */
-fun CommentPreview.previewBody(): String {
-    if (isEncrypted || content.isBlank()) return ""
-    return runCatching {
-        OdinSystemSerializer.deserialize<PostCommentContent>(content).body
-    }.getOrDefault("")
-}
+/** [CommentPreview.content] is raw [PostCommentContent] JSON, not text. */
+private fun CommentPreview.parsedContent(): PostCommentContent? =
+    if (isEncrypted || content.isBlank()) null
+    else runCatching { OdinSystemSerializer.deserialize<PostCommentContent>(content) }.getOrNull()
 
-// odin-core stamps the preview's odinId with whoever last touched the comment (a reactor, or the post owner for an
-// inbox-routed comment); the author in the content is the web's source too.
-fun CommentPreview.previewAuthor(): String {
-    val claimed = if (isEncrypted || content.isBlank()) null else runCatching {
-        OdinSystemSerializer.deserialize<PostCommentContent>(content).authorOdinId
-    }.getOrNull()
-    return claimed?.takeIf { OdinId.isValid(it) } ?: odinId
-}
+fun CommentPreview.previewBody(): String = parsedContent()?.body.orEmpty()
+
+// The preview's odinId is whoever last touched the comment (a reactor, an inbox-processing owner), not its author.
+fun CommentPreview.previewAuthor(): String = parsedContent()?.authorOdinId?.takeIf { OdinId.isValid(it) } ?: odinId
 
 class PostMediaSource(val driveId: Uuid, val peer: PeerFileRef?)
 
