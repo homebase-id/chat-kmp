@@ -27,12 +27,12 @@ Every number below comes from `AgentUiLimits`, `AgentUiDescriptor`, `AgentUiActi
 | `column` | Stacking blocks. `spacing` small (8 dp) is the default; medium (16 dp) separates sections. | A column with one child. |
 | `row` | A few short items side by side: chips, buttons. It wraps onto new lines when it runs out of width. | Long text in a row; it wraps unpredictably. |
 | `text` | All prose. `title` once at the top, `body` for content, `label` for small headings, `caption` for metadata. Chat markdown works (bold, italic, links, lists). | Several `title`s. Markdown images (they render as link text). Tones for decoration: `primary` and `error` mean something. |
-| `image` | A picture the person should look at. Always 16:9, cropped to fill. Tapping it opens the app's full-screen viewer, which pages through every image on the card. | Text baked into an image (unreadable cropped, invisible to screen readers). Portrait images (cropped hard). |
+| `image` | A picture the person should look at. It keeps its own shape, at most 320 dp tall; only shapes outside 9:16 to 3:1 are cropped. Tapping it opens the app's full-screen viewer, which pages through every image on the card. | Text baked into an image (small on a phone, invisible to screen readers). |
 | `list` | `vertical`: repeated items. `horizontal`: a carousel of 260 dp items, usually images. | A horizontal list of text; it scrolls sideways and hides content. |
 | `chip` | Display-only tags ("X", "LinkedIn"); `selected` marks the ones that apply. | Chips as buttons. They take no taps; use `select` for a choice. |
 | `badge` | A short status on a pill: "Shipped" (`success`), "Late" (`warning`), "Failed" (`error`), "New" (`primary`), "Draft" (`neutral`, the default). Display only. | Sentences in a badge; tones as decoration. |
 | `listItem` | One row of a list: `title`, a muted `subtitle`, a smaller `caption`, and one `trailing` node (a button, badge or chip; anything else is dropped) at the end, at most 160 dp wide. Consecutive list items in a `column`, `list` or card are split by dividers. | Markdown bullet lists of things the person acts on or scans; a whole layout as `trailing`. |
-| `facts` | Label/value pairs: totals, dates, status, an address (at most 12). | A two-column `table` for the same; bold-label markdown lines. |
+| `facts` | Label/value pairs: totals, dates, status, an address (at most 12). The label column is as wide as its widest label, up to 40%, so keep labels short. | A two-column `table` for the same; bold-label markdown lines. |
 | `divider` | Splitting two sections that spacing alone does not separate. | A divider between every block. |
 | `table` | Small tabular data. A column whose cells all look numeric is right-aligned and narrower. | Wide tables: 8 columns is the cap, but 3 or 4 is what fits on a phone. |
 | `progress` | A running job. `value` 0..1, or null while you cannot say. | Progress you never update. Edit the card (bump `rev`) as the job moves. |
@@ -52,6 +52,14 @@ failure.
 
 ## Designing a card
 
+- **One card, one job.** Decide the one thing the reader should decide or learn, and leave out what it
+  doesn't need: a second topic goes in another message, notes on tools or method nowhere.
+- **One order.** Title, a sentence or two with your recommendation, the evidence, the question, the
+  actions. At most four texts besides captions, and two `select`/`multiSelect` questions.
+- **Start on your recommendation.** Preselect it with the select's `value` instead of writing "(my pick)"
+  in a label, and never offer a button that contradicts a possible pick.
+- **Name pictures people choose between.** Put each in a `column` with a `caption` that matches its
+  option in the select under them.
 - **Structure over prose.** Use `listItem` for things in a list and `facts` for label/value data;
   keep `text` for a sentence or two. A card that is one long markdown block reads like a wall of text.
 - **Keep text body-size.** One `title` at the top; everything else `body`, `label` or `caption`.
@@ -164,8 +172,8 @@ tables go in the payload.
 - Upload each image as a separate payload `chat_web0`..`chat_web9` on the same message, with an
   embedded preview and the standard thumbnails. The card shows the preview at once, then the
   640 px (`THUMB_MEDIUM`) thumbnail; the full-screen viewer loads the full image.
-- Send landscape images close to 16:9 and at least 1280 px wide, so the thumbnail is sharp and the
-  crop keeps the subject.
+- Send images at least 1280 px on the long edge, so the thumbnail is sharp. Older apps crop every image
+  to 16:9, so keep the subject near the middle.
 - `alt` is required and is what screen readers read. Describe the picture ("Slide one: the spring
   launch"), not the file ("image1.png"). A missing `alt` or a key that is not an image payload of
   this message shows the alt or fallback text instead.

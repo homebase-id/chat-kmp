@@ -70,6 +70,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -83,6 +85,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import id.homebase.api.util.truncateToCodePoints
@@ -92,6 +95,7 @@ import id.homebase.core.util.onSecondaryPress
 import id.homebase.core.clipboard.clipEntryOf
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
+import id.homebase.core.image.uprightAspect
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.resources.MR
 import id.homebase.resources.chat_agent_ui_chosen
@@ -116,6 +120,13 @@ data class AgentUiActionRequest(
 
 private val ListItemWidth = 260.dp
 private val TrailingMaxWidth = 160.dp
+
+private val ImageMaxHeight = 320.dp
+private const val UnknownImageAspect = 16f / 9f
+private val ImageAspects = 9f / 16f..3f
+
+private val FactGap = 12.dp
+private const val FactLabelMaxShare = 0.4f
 
 private const val CopiedMillis = 2000L
 
@@ -236,7 +247,8 @@ private fun NodeView(node: AgentUiNode, env: Env, modifier: Modifier = Modifier)
                 Children(node.children, env, divideListItems = true)
             }
             ListDirection.Horizontal -> LazyRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(node.children, key = { it.id }) { child -> Box(Modifier.width(ListItemWidth)) { NodeView(child, env) } }
+                items(node.children, key = { it.id }) { child ->
+                    Box(if (child is AgentUiNode.Image) Modifier.widthIn(max = ListItemWidth) else Modifier.width(ListItemWidth)) { NodeView(child, env) } }
             }
         }
         is AgentUiNode.Table -> SelectableOnDesktop(enabled = env.onLongClick != null) { TableView(node, modifier) }
@@ -295,16 +307,34 @@ private fun ListItemView(node: AgentUiNode.ListItem, env: Env, modifier: Modifie
 
 @Composable
 private fun FactsView(node: AgentUiNode.Facts, modifier: Modifier) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (fact in node.items) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    fact.label,
-                    Modifier.weight(2f).alignByBaseline(),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(fact.value, Modifier.weight(3f).alignByBaseline(), style = MaterialTheme.typography.bodyMedium)
+    Layout(
+        content = {
+            for (fact in node.items) {
+                Text(fact.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(fact.value, style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        modifier = modifier.fillMaxWidth(),
+    ) { measurables, constraints ->
+        val gap = FactGap.roundToPx()
+        val rows = measurables.chunked(2)
+        val widestLabel = rows.maxOfOrNull { (label) -> label.maxIntrinsicWidth(Constraints.Infinity) } ?: 0
+        val labelWidth = widestLabel.coerceAtMost(((constraints.maxWidth - gap) * FactLabelMaxShare).toInt())
+        val valueX = labelWidth + gap
+        val placed = rows.map { (label, value) ->
+            label.measure(Constraints(maxWidth = labelWidth)) to value.measure(Constraints(maxWidth = (constraints.maxWidth - valueX).coerceAtLeast(0)))
+        }
+        val baselines = placed.map { (label, value) -> maxOf(label[FirstBaseline], value[FirstBaseline]) }
+        val heights = placed.mapIndexed { i, (label, value) ->
+            maxOf(baselines[i] - label[FirstBaseline] + label.height, baselines[i] - value[FirstBaseline] + value.height)
+        }
+        val rowGap = 8.dp.roundToPx()
+        layout(constraints.maxWidth, heights.sum() + rowGap * (rows.size - 1).coerceAtLeast(0)) {
+            var y = 0
+            placed.forEachIndexed { i, (label, value) ->
+                label.placeRelative(0, y + baselines[i] - label[FirstBaseline])
+                value.placeRelative(valueX, y + baselines[i] - value[FirstBaseline])
+                y += heights[i] + rowGap
             }
         }
     }
@@ -436,8 +466,9 @@ private fun Modifier.trimTouchTarget(visualHeight: Dp): Modifier = layout { meas
 @Composable
 private fun ImageView(node: AgentUiNode.Image, env: Env, modifier: Modifier) {
     val shape = MaterialTheme.shapes.large
-    val frame = modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(shape)
     val data = env.imageData(node.payloadKey)
+    val aspect = remember(data) { (data?.uprightAspect() ?: UnknownImageAspect).coerceIn(ImageAspects) }
+    val frame = modifier.widthIn(max = ImageMaxHeight * aspect).fillMaxWidth().aspectRatio(aspect).clip(shape)
     if (data == null) {
         AltBox(node.alt, frame)
     } else {
