@@ -61,6 +61,7 @@ import id.homebase.core.ui.screens.contactbook.reviewCircleGroups
 import id.homebase.core.ui.screens.contactbook.components.IncomingRequestSummary
 import id.homebase.core.ui.screens.contactbook.isAccessRevoked
 import id.homebase.core.contacts.pendingRequestDirection
+import id.homebase.core.ui.screens.contactbook.isListedInContactBook
 import id.homebase.core.ui.screens.contactbook.isPersonalKind
 import id.homebase.core.ui.screens.contactbook.CircleMembersUi
 import id.homebase.core.ui.screens.contactbook.model.ContactBookEntry
@@ -302,12 +303,12 @@ class ContactDetailViewModel(
                     .map { it.toHexString() }
                     .toSet()
                 val realCircles = domain?.let { d -> circ.circlesFor(d) }.orEmpty()
-                    .filter { it.isPersonalKind() }
+                    .filter { it.isPersonalKind() && it.isListedInContactBook() }
                 val realIds = realCircles.map { it.id.lowercase() }.toSet()
                 val pendingMatched = pendingCircleIds
                     .mapNotNull { pid -> circ.circles.map { it.circle }.firstOrNull { it.id.equals(pid, ignoreCase = true) } }
                 val pendingCircles = pendingMatched
-                    .filter { it.isPersonalKind() && it.id.lowercase() !in realIds }
+                    .filter { it.isPersonalKind() && it.isListedInContactBook() && it.id.lowercase() !in realIds }
                 // Waiting on the app that owns them to mint the grants. A third list, not merged
                 // into pending: they clear by different means, and only one of them resolves on
                 // its own. Without this they were selected in the review and then rendered

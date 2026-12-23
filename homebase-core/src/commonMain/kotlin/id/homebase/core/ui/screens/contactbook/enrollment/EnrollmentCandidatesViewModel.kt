@@ -5,7 +5,7 @@ import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.connections.EnrollmentOutcomeKind
 import id.homebase.api.client.contacts.ContactRepository
-import id.homebase.core.config.AppConfig
+import id.homebase.core.config.CONTACTS_APP
 import id.homebase.core.contacts.ConnectionService
 import id.homebase.core.ui.screens.contactbook.model.toContactBookEntry
 import id.homebase.core.ui.screens.contactbook.resolveCircleDrives
@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
 private const val TAG = "EnrollmentCandidates"
 
 /**
- * The contacts who qualify for one of this app's circles but were never offered it.
+ * The contacts who qualify for one of the Contacts app's circles but were never offered it.
  *
  * The backlog is real and invisible: assigning a circle to an app does not reach back over
  * contacts the owner already reviewed, because a review is a moment rather than a standing rule.
@@ -77,7 +77,7 @@ class EnrollmentCandidatesViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, failed = false) }
             val candidates = try {
-                connectionService.getEnrollmentCandidates(AppConfig.APP.id.toString())
+                connectionService.getEnrollmentCandidates(CONTACTS_APP.id.toString())
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                 throw e
             } catch (e: Exception) {

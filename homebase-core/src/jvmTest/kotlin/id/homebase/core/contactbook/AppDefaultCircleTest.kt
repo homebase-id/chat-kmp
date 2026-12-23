@@ -8,6 +8,7 @@ import id.homebase.core.contacts.CircleMembershipState
 import id.homebase.core.config.CONTACTS_APP_ID
 import id.homebase.core.ui.screens.contactbook.ReviewCircleGroups
 import id.homebase.core.ui.screens.contactbook.detail.ContactCircleUi
+import id.homebase.core.ui.screens.contactbook.isListedInContactBook
 import id.homebase.core.ui.screens.contactbook.reviewCircleGroups
 import id.homebase.core.config.EMERGENCY_LOCATION_CIRCLE_ID
 import id.homebase.core.ui.screens.contactbook.isAppDefaultCircle
@@ -82,7 +83,7 @@ class ReviewCircleGroupsTest {
         val groups = state(
             circle("aa", "Friends"),
             circle(EMERGENCY_LOCATION_CIRCLE_ID, "Emergency Location Access", appId = null),
-            circle("cc", "Moments", grantOn = CircleGrantOn.Review, appId = Uuid.random()),
+            circle("cc", "Moments", grantOn = CircleGrantOn.Review),
         ).reviewCircleGroups()
 
         assertEquals(listOf("Friends"), groups.yours.map { it.name })
@@ -108,7 +109,7 @@ class ReviewCircleGroupsTest {
     fun aDisabledCircleIsOfferedFlaggedAndNeverPreselected() {
         val groups = state(
             circle("aa", "Friends", disabled = true),
-            circle("cc", "Moments", grantOn = CircleGrantOn.Review, appId = Uuid.random(), disabled = true),
+            circle("cc", "Moments", grantOn = CircleGrantOn.Review, disabled = true),
         ).reviewCircleGroups()
 
         assertTrue(groups.yours.single().disabled)
@@ -117,11 +118,20 @@ class ReviewCircleGroupsTest {
     }
 
     @Test
-    fun anotherAppsCirclesAreStillOfferedAsAppDefaults() {
-        val groups = state(circle("aa", "Feed", grantOn = CircleGrantOn.Review, appId = Uuid.random()))
-            .reviewCircleGroups()
+    fun anotherAppsCirclesAreNotOffered() {
+        val groups = state(
+            circle("aa", "Feed", grantOn = CircleGrantOn.Review, appId = Uuid.random()),
+            circle("bb", "Vault", appId = Uuid.random()),
+        ).reviewCircleGroups()
 
-        assertEquals(listOf("Feed"), groups.appDefaults.map { it.name })
+        assertTrue(groups.isEmpty)
+    }
+
+    @Test
+    fun theContactBookListsItsOwnCirclesAndTheEmergencyCircleOnly() {
+        assertTrue(circle("aa", "Friends").isListedInContactBook())
+        assertTrue(circle(EMERGENCY_LOCATION_CIRCLE_ID, "Emergency Location Access", appId = Uuid.random()).isListedInContactBook())
+        assertFalse(circle("bb", "Vault", appId = Uuid.random()).isListedInContactBook())
     }
 
     /**
@@ -130,7 +140,7 @@ class ReviewCircleGroupsTest {
      */
     @Test
     fun aReviewCircleIsOfferedRatherThanFilteredOut() {
-        val groups = state(circle("cc", "Moments", grantOn = CircleGrantOn.Review, appId = Uuid.random()))
+        val groups = state(circle("cc", "Moments", grantOn = CircleGrantOn.Review))
             .reviewCircleGroups()
 
         assertFalse(groups.isEmpty)

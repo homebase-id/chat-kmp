@@ -4,6 +4,7 @@ import id.homebase.api.client.connections.CircleGrantOn
 import id.homebase.api.client.connections.RedactedCircleDefinition
 import id.homebase.api.client.connections.CircleWithMembers
 import id.homebase.core.contacts.CircleMembershipState
+import id.homebase.core.config.CONTACTS_APP
 import id.homebase.core.config.CONTACTS_APP_ID
 import id.homebase.core.config.EMERGENCY_LOCATION_CIRCLE_ID
 import id.homebase.core.ui.screens.contactbook.detail.ContactCircleUi
@@ -27,7 +28,7 @@ data class ReviewCircleGroups(
     /** Circles that grant more than visibility, so they get their own heading and caption. */
     val special: List<ContactCircleUi> = emptyList(),
     /**
-     * Circles an app enrols at review time. Collapsed by default: they are an app's defaults, not
+     * The Contacts app's circles enrolled at review time. Collapsed by default: they are an app's defaults, not
      * a decision most reviews need to make, but they are visible toggles rather than hidden side
      * effects — hidden side effects are how "Vetted" got confusing in the first place.
      */
@@ -92,6 +93,9 @@ internal fun RedactedCircleDefinition.isPresentedByThisApp(): Boolean =
 private fun RedactedCircleDefinition.isSpecialAccessCircle(): Boolean =
     id.equals(EMERGENCY_LOCATION_CIRCLE_ID, ignoreCase = true)
 
+/** The circles the contact book lists: its own, and Location's emergency circle, which a contact is enrolled in from here. */
+internal fun RedactedCircleDefinition.isListedInContactBook(): Boolean = isPresentedByThisApp() || isSpecialAccessCircle()
+
 fun CircleMembershipState.reviewCircleGroups(): ReviewCircleGroups {
     // Kept as CircleWithMembers rather than reduced to definitions: the row shows how many people
     // are already in a circle, which is the cheapest answer to "what is this one for".
@@ -110,12 +114,12 @@ fun CircleMembershipState.reviewCircleGroups(): ReviewCircleGroups {
             .map { it.toUi() },
         // Matched on its id rather than on ownership, so it survives an unstamped appId.
         special = personal.filter { it.circle.isSpecialAccessCircle() }.map { it.toUi() },
-        // Any app's, not just this one's — but there has to be an app, or the heading is a lie.
+        // Other apps' review circles are theirs to offer, not the contact book's.
         appDefaults = personal
             .filter {
                 !it.circle.isSpecialAccessCircle() &&
                     it.circle.grantOn == CircleGrantOn.Review &&
-                    it.circle.appId != null
+                    it.circle.appId == CONTACTS_APP.id
             }
             .map { it.toUi() },
     )
