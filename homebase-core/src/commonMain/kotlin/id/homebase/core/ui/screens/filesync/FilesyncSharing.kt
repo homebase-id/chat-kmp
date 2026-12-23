@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.client.connections.EnrollmentOutcome
 import id.homebase.api.client.auth.ApiCredentials
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.ClientException
@@ -168,8 +169,8 @@ sealed class FilesyncSharingException(message: String, cause: Throwable? = null)
     /** Sharing writes as Filesync, which this device hasn't signed in to. */
     class NotSignedIn : FilesyncSharingException("Not signed in to Filesync")
 
-    /** [recipients] couldn't be added to the circle shared with. */
-    class RecipientNotAdded(val recipients: List<OdinId>) : FilesyncSharingException("$recipients couldn't be added")
+    /** [recipients] couldn't be added to the circle shared with; [reviewFirst] when it's because they aren't reviewed yet. */
+    class RecipientNotAdded(val recipients: List<OdinId>, val reviewFirst: Boolean = false) : FilesyncSharingException("$recipients couldn't be added")
 
     /** [owner] hasn't reviewed this identity's connection, so it won't hand over the keys to what it shared. */
     class NotReviewedByOwner(val owner: OdinId) : FilesyncSharingException("$owner hasn't reviewed this connection")
@@ -266,12 +267,12 @@ class FilesyncSharing(
         val points = keys.points()
 
         // Their individual shares then don't depend on a group they might leave.
-        enroll(recipientsCircle(), members)
+        enrollAll(recipientsCircle(), members)
         val circleId = when (audience) {
             is FilesyncAudience.Group -> audience.circleId
             is FilesyncAudience.Person -> app.connections.createCircle(
                 CreateAppCircleRequest(name = audience.odinId.domainName, slug = individualSlug(audience.odinId), designation = CircleDesignation.Individual)
-            ).also { enroll(it, members) }
+            ).also { enrollAll(it, members) }
         }
         circleKeys.seal(circleId, points)
 
@@ -297,7 +298,7 @@ class FilesyncSharing(
                             setGroupWrite(group, true)
                         }
                         is FilesyncAudience.Person ->
-                            enroll(editorsCircle(), listOf(audience.odinId)).takeIf { it.isNotEmpty() }?.let { throw FilesyncSharingException.RecipientNotAdded(it.toList()) }
+                            enrollAll(editorsCircle(), listOf(audience.odinId))
                     }
                     putRows(files, circleId, access, expiresAt)
                 }
@@ -885,11 +886,22 @@ class FilesyncSharing(
     }
 
     /** Adds [members] to [circleId]; the ones it refused. One deposited joins at their next call, and a later share seals to them. */
-    private suspend fun enroll(circleId: Uuid, members: Collection<OdinId>): Set<OdinId> =
-        members.chunked(ADD_MANY_LIMIT).flatMapTo(HashSet()) { chunk ->
+    private suspend fun enroll(circleId: Uuid, members: Collection<OdinId>): Set<OdinId> = skipped(circleId, members).mapTo(HashSet()) { it.odinId }
+
+    private suspend fun skipped(circleId: Uuid, members: Collection<OdinId>): List<EnrollmentOutcome> =
+        members.chunked(ADD_MANY_LIMIT).flatMap { chunk ->
             app.connections.addManyToCircle(circleId.toString(), chunk.map(OdinId::domainName)).outcomes
-                .filter { it.kind != EnrollmentOutcomeKind.Enrolled && it.kind != EnrollmentOutcomeKind.Deposited }.map { it.odinId }
+                .filter { it.kind != EnrollmentOutcomeKind.Enrolled && it.kind != EnrollmentOutcomeKind.Deposited }
         }
+
+    /** Adds [members] to a circle some may be in already: only a skip with a reason is a refusal. */
+    private suspend fun enrollAll(circleId: Uuid, members: List<OdinId>) {
+        val refused = skipped(circleId, members).filter { it.errorCode != null }
+        if (refused.isEmpty()) return
+        val unreviewed = refused.filter { OdinClientErrorCode.fromString(it.errorCode!!) == OdinClientErrorCode.ContactNotReviewed }
+        if (unreviewed.isNotEmpty()) throw FilesyncSharingException.RecipientNotAdded(unreviewed.map { it.odinId }, reviewFirst = true)
+        throw FilesyncSharingException.RecipientNotAdded(refused.map { it.odinId })
+    }
 
     private suspend fun shareRequest(fileId: Uuid, keyHeader: KeyHeader, circleId: Uuid, permissions: Int, expiresAt: Long?): ShareRequest =
         shareRow(circleKeys.own(circleId).key, keyHeader, FilesyncProtocol.DriveAlias, fileId, circleId, permissions, expiresAt)

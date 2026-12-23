@@ -174,6 +174,8 @@ class FilesyncSharingTest {
     // What a sharer sealed to this identity, by circle.
     private val sealedForUs = mutableMapOf<Uuid, ByteArray>()
     private var refusedByAddMany = emptyList<String>()
+    private var refusedBecause = "notAConnectedIdentity"
+    private var alreadyMembers = emptyList<String>()
     private var depositedByAddMany = emptyList<String>()
     private var circles = """[{"circle":{"id":"$samsCircle","name":"sam.test","designation":"individual","appId":"${FilesyncProtocol.App.id}"},"members":["sam.test"]}]"""
 
@@ -202,8 +204,12 @@ class FilesyncSharingTest {
             ceiling && path.endsWith("/connections/circles/add-many") -> {
                 val (circleId, added) = call.addedTo()
                 val refused = if (circleId == editorsCircle.toString()) refusedByAddMany else emptyList()
+                // As the server does: someone already in the circle is skipped, with no reason.
+                val already = if (circleId == editorsCircle.toString()) added.filter { it in editors } else emptyList()
                 if (circleId == editorsCircle.toString()) editorsAre(*(editors + added - refused.toSet()).toTypedArray())
-                """{"enrolled":${added.size - refused.size},"deposited":0,"skipped":${refused.size},"outcomes":[${refused.joinToString { """{"odinId":"$it","kind":"skipped"}""" }}]}"""
+                val outcomes = refused.map { """{"odinId":"$it","kind":"skipped","errorCode":"$refusedBecause"}""" } +
+                    already.map { """{"odinId":"$it","kind":"skipped"}""" }
+                """{"enrolled":${added.size - refused.size - already.size},"deposited":0,"skipped":${outcomes.size},"outcomes":[${outcomes.joinToString()}]}"""
             }
             ceiling && path.endsWith("/connections/circles/revoke") -> "{}".also {
                 val (circleId, odinId) = call.revoked()
@@ -251,7 +257,11 @@ class FilesyncSharingTest {
                     else -> "\"$groupCircle\""
                 }
             path.endsWith("/connections/circles/add-many") ->
-                """{"enrolled":1,"deposited":0,"skipped":0,"outcomes":[${(refusedByAddMany.map { it to "skipped" } + depositedByAddMany.map { it to "deposited" }).joinToString { (id, kind) -> """{"odinId":"$id","kind":"$kind"}""" }}]}"""
+                """{"enrolled":1,"deposited":0,"skipped":0,"outcomes":[${
+                    (refusedByAddMany.map { """{"odinId":"$it","kind":"skipped","errorCode":"$refusedBecause"}""" } +
+                        alreadyMembers.map { """{"odinId":"$it","kind":"skipped"}""" } +
+                        depositedByAddMany.map { """{"odinId":"$it","kind":"deposited"}""" }).joinToString()
+                }]}"""
             "/connections/circles/delete" in path || path.endsWith("/connections/circles/revoke") -> "{}"
             "/peer/" in path && path.endsWith("/share-key") ->
                 if (frodoReviewedUs) """{"sealedKey":${sealedForUs.entries.firstOrNull { "/circles/${it.key}/" in path }?.let { "\"${Base64.encode(it.value)}\"" } ?: "null"}}"""
@@ -468,6 +478,48 @@ class FilesyncSharingTest {
         shared.cancelAndJoin()
 
         assertEquals(emptySet(), editors)
+    }
+
+    @Test
+    fun someoneTheirCirclesSkipIsNamedAndNothingIsShared() = runTest {
+        refusedByAddMany = listOf("sam.test")
+
+        val e = assertFailsWith<FilesyncSharingException.RecipientNotAdded> { sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null) }
+
+        assertEquals(listOf(sam), e.recipients)
+        assertTrue(calls.none { it.path.endsWith("/shares") })
+    }
+
+    @Test
+    fun aSecondEditShareWithSomeoneAlreadyAnEditorShares() = runTest {
+        ceiling = true
+        sharing.share(listOf(file), toSam, FilesyncAccess.Edit, expiresAt = null)
+
+        sharing.share(listOf(file), toSam, FilesyncAccess.Edit, expiresAt = null)
+
+        assertEquals(setOf("sam.test"), editors)
+        assertEquals(2, calls.count { it.path.endsWith("/shares") && it.request.method != HttpMethod.Get })
+    }
+
+    @Test
+    fun someoneAlreadyInTheirCircleIsNoRefusal() = runTest {
+        alreadyMembers = listOf("sam.test")
+
+        sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null)
+
+        assertTrue(calls.any { it.path.endsWith("/shares") })
+    }
+
+    @Test
+    fun someoneNotReviewedYetIsToldToBeReviewedFirst() = runTest {
+        refusedByAddMany = listOf("sam.test")
+        refusedBecause = "contactNotReviewed"
+
+        val e = assertFailsWith<FilesyncSharingException.RecipientNotAdded> { sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null) }
+
+        assertEquals(listOf(sam), e.recipients)
+        assertTrue(e.reviewFirst)
+        assertTrue(calls.none { it.path.endsWith("/shares") })
     }
 
     @Test

@@ -378,8 +378,8 @@ sealed interface FilesyncUiEvent {
         val answer: ServerAnswer? = null,
         val unreachable: Boolean = false,
     ) : FilesyncUiEvent
-    /** [recipients] couldn't be added to the circle shared with. */
-    data class NotAdded(val recipients: List<OdinId>) : FilesyncUiEvent
+    /** [recipients] couldn't be added to the circle shared with; [reviewFirst] when they aren't reviewed yet. */
+    data class NotAdded(val recipients: List<OdinId>, val reviewFirst: Boolean = false) : FilesyncUiEvent
     /** [owner] shared files with this identity but hasn't reviewed it, so they can't be opened yet. */
     data class NotReviewedBy(val owner: OdinId) : FilesyncUiEvent
 

@@ -123,6 +123,8 @@ data class EnrollmentResult(
 data class EnrollmentOutcome(
     val odinId: OdinId,
     val kind: EnrollmentOutcomeKind = EnrollmentOutcomeKind.Skipped,
+    /** On a skip, the [id.homebase.api.client.OdinClientErrorCode] that refused them; none means already a member. */
+    val errorCode: String? = null,
 )
 
 @Serializable(with = EnrollmentOutcomeKindSerializer::class)
