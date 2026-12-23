@@ -60,7 +60,7 @@ fun formatTimestamp(timestamp: Instant): String {
         daysDiff == 1L -> stringResource(MR.string.time_yesterday) // Yesterday
         daysDiff < 7 -> {
             val localDateTime = timestamp.toLocalDateTime(TimeZone.currentSystemDefault())
-            getDayName(localDateTime.dayOfWeek.ordinal)
+            dayName(localDateTime.dayOfWeek)
         }
         else -> formatShortDate(timestamp)
     }
@@ -122,18 +122,17 @@ fun formatMessageTimestamp(timestamp: Instant): String {
 }
 
 @Composable
-private fun getDayName(dayOfWeek: Int): String {
-    return when (dayOfWeek) {
-        0 -> stringResource(MR.string.day_monday)
-        1 -> stringResource(MR.string.day_tuesday)
-        2 -> stringResource(MR.string.day_wednesday)
-        3 -> stringResource(MR.string.day_thursday)
-        4 -> stringResource(MR.string.day_friday)
-        5 -> stringResource(MR.string.day_saturday)
-        6 -> stringResource(MR.string.day_sunday)
-        else -> ""
-    }
-}
+fun dayName(dayOfWeek: DayOfWeek): String = stringResource(
+    when (dayOfWeek) {
+        DayOfWeek.MONDAY -> MR.string.day_monday
+        DayOfWeek.TUESDAY -> MR.string.day_tuesday
+        DayOfWeek.WEDNESDAY -> MR.string.day_wednesday
+        DayOfWeek.THURSDAY -> MR.string.day_thursday
+        DayOfWeek.FRIDAY -> MR.string.day_friday
+        DayOfWeek.SATURDAY -> MR.string.day_saturday
+        DayOfWeek.SUNDAY -> MR.string.day_sunday
+    },
+)
 
 @Composable
 fun dayShortName(dayOfWeek: DayOfWeek): String = stringResource(

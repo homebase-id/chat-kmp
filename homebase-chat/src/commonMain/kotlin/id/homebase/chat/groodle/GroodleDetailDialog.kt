@@ -1,81 +1,98 @@
 package id.homebase.chat.groodle
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LockClock
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.filled.QuestionMark
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import id.homebase.api.client.drives.files.ReactionSummary
 import id.homebase.api.common.OdinId
+import id.homebase.chat.event.EventDateChip
 import id.homebase.chat.services.ChatMessageActionService
+import id.homebase.core.avatars.AvatarOptions
+import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.contacts.ContactService
+import id.homebase.core.util.dayName
+import id.homebase.core.util.formatTime
+import id.homebase.core.util.formatUntilTime
+import id.homebase.core.widget.AdaptiveSheet
+import id.homebase.core.widget.connectedButtonShapes
 import id.homebase.resources.MR
-import id.homebase.resources.chat_event_organized_by
+import id.homebase.resources.chat_groodle_answered
+import id.homebase.resources.chat_groodle_answered_all
 import id.homebase.resources.chat_groodle_closed
+import id.homebase.resources.chat_groodle_closes_in
+import id.homebase.resources.chat_groodle_no_votes
+import id.homebase.resources.chat_groodle_organized_by_name
 import id.homebase.resources.chat_groodle_tally
+import id.homebase.resources.chat_groodle_time_in_zone
+import id.homebase.resources.chat_groodle_time_range
 import id.homebase.resources.chat_groodle_vote_maybe
 import id.homebase.resources.chat_groodle_vote_no
 import id.homebase.resources.chat_groodle_vote_yes
 import id.homebase.resources.chat_groodle_winner
-import id.homebase.resources.chat_groodle_scheduled_in_zone
-import id.homebase.resources.menu_back
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.launch
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
 /**
- * Fullscreen detail view for a Groodle. This is the **only** place the tally is
- * shown — the in-stream bubble stays results-free. Provides:
- *  - hero (title, description, organizer, deadline state)
- *  - one row per candidate slot, in the viewer's local zone (with a "Scheduled
- *    in <zone>" tagline when the authoring zone differs), the per-slot Y/M/N
- *    tally, and Yes / Maybe / No vote buttons reflecting the viewer's choice
- *  - the leading slot highlighted by score (Y=2, M=1, N=0)
- *
- * Voting writes ordinary chat reactions ([GroodleVote] codes). A tap declares
- * the whole slot's state in one idempotent row (set the choice, clear the slot's
- * others), so two choices can't coexist. Past the deadline the buttons lock.
+ * The only place a Groodle's tally is shown; the in-stream bubble stays results-free. Voting writes
+ * ordinary chat reactions ([GroodleVote] codes), one idempotent set-state per slot, and locks past the deadline.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalUuidApi::class)
+@OptIn(ExperimentalUuidApi::class)
 @Composable
 fun GroodleDetailDialog(
     descriptor: GroodleDescriptor,
@@ -86,10 +103,7 @@ fun GroodleDetailDialog(
     organizer: OdinId?,
     onDismiss: () -> Unit,
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
+    AdaptiveSheet(onDismiss = onDismiss, expandFully = true) {
         GroodleDetailContent(
             descriptor = descriptor,
             messageId = messageId,
@@ -97,12 +111,11 @@ fun GroodleDetailDialog(
             ownReactions = ownReactions,
             reactionSummary = reactionSummary,
             organizer = organizer,
-            onDismiss = onDismiss,
         )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalUuidApi::class)
+@OptIn(ExperimentalUuidApi::class)
 @Composable
 private fun GroodleDetailContent(
     descriptor: GroodleDescriptor,
@@ -111,10 +124,8 @@ private fun GroodleDetailContent(
     ownReactions: ImmutableList<String>,
     reactionSummary: ReactionSummary?,
     organizer: OdinId?,
-    onDismiss: () -> Unit,
 ) {
     val actionService: ChatMessageActionService = koinInject()
-    val contactService: ContactService = koinInject()
     val scope = rememberCoroutineScope()
 
     val slotCount = descriptor.slots.size
@@ -124,122 +135,106 @@ private fun GroodleDetailContent(
     val counts = remember(reactionSummary, slotCount, descriptor.allowMaybe) {
         GroodleVote.counts(reactionSummary, slotCount, descriptor.allowMaybe)
     }
-    // 1-based index of the leading slot, or null when nobody has voted yet.
-    val leadingSlot = remember(counts) {
-        counts.entries
-            .filter { it.value.score > 0 }
-            .maxByOrNull { it.value.score }
-            ?.key
+    // Every slot tied for the best score leads; none does before the first vote.
+    val leadingSlots = remember(counts) {
+        val best = counts.values.maxOfOrNull { it.score } ?: 0
+        if (best == 0) emptySet() else counts.filterValues { it.score == best }.keys
     }
+    val isClosed = descriptor.deadlineUtcMs != null &&
+        Clock.System.now().toEpochMilliseconds() >= descriptor.deadlineUtcMs
 
-    // Deadline lock, ticked once on entry (re-evaluated on recomposition is fine
-    // — the dialog is short-lived).
-    val nowMs by remember { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
-    val isClosed = descriptor.deadlineUtcMs != null && nowMs >= descriptor.deadlineUtcMs
-
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                title = {},
-                navigationIcon = {
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(MR.string.menu_back),
-                        )
-                    }
-                },
-            )
-        },
-    ) { padding ->
+    Column(Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
-                .padding(padding)
-                .fillMaxSize()
+                .weight(1f, fill = false)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 24.dp),
         ) {
-            Text(
-                text = descriptor.title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-
-            organizer?.let { host ->
-                Spacer(Modifier.height(4.dp))
-                val resolved = contactService.resolveByOdinId(host).name
-                Text(
-                    text = stringResource(MR.string.chat_event_organized_by) + " " + resolved,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            if (descriptor.description.isNotBlank()) {
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = descriptor.description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-
-            if (isClosed) {
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.LockClock,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(MR.string.chat_groodle_closed),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
+            Header(descriptor = descriptor, organizer = organizer, isClosed = isClosed)
+            Spacer(Modifier.height(24.dp))
             descriptor.slots.forEachIndexed { i, slot ->
                 val slotIndex = i + 1
-                SlotRow(
+                SlotCard(
                     slot = slot,
                     authoredZoneId = descriptor.timezone,
                     counts = counts[slotIndex] ?: GroodleVote.SlotCounts(0, 0, 0),
                     myChoice = myVotes[slotIndex],
                     allowMaybe = descriptor.allowMaybe,
-                    isLeading = leadingSlot == slotIndex,
+                    isLeading = slotIndex in leadingSlots,
                     isClosed = isClosed,
                     onVote = { choice ->
                         scope.launch {
-                            applyVote(
-                                actionService,
+                            actionService.setReactions(
                                 conversationId,
                                 messageId,
-                                myVotes[slotIndex],
-                                slotIndex,
-                                choice,
-                                descriptor.allowMaybe,
+                                GroodleVote.change(slotIndex, myVotes[slotIndex], choice, descriptor.allowMaybe),
                             )
                         }
                     },
                 )
                 Spacer(Modifier.height(12.dp))
             }
-
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(12.dp))
         }
+        Footer(answered = myVotes.size, slotCount = slotCount, isClosed = isClosed)
     }
 }
 
 @Composable
-private fun SlotRow(
+private fun Header(descriptor: GroodleDescriptor, organizer: OdinId?, isClosed: Boolean) {
+    val contactService: ContactService = koinInject()
+    Text(
+        text = descriptor.title,
+        style = MaterialTheme.typography.headlineSmall.copy(lineBreak = LineBreak.Heading),
+        color = MaterialTheme.colorScheme.onSurface,
+    )
+    organizer?.let { host ->
+        val name = contactService.resolveByOdinId(host).name
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IdentityAvatar(odinId = host, displayName = name, options = AvatarOptions(size = 24.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = stringResource(MR.string.chat_groodle_organized_by_name, name),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    descriptor.deadlineUtcMs?.let { deadline ->
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = if (isClosed) Icons.Default.LockClock else Icons.Default.Schedule,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 2.dp).size(20.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = if (isClosed) {
+                    stringResource(MR.string.chat_groodle_closed)
+                } else {
+                    stringResource(MR.string.chat_groodle_closes_in, formatUntilTime(Instant.fromEpochMilliseconds(deadline)))
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    if (descriptor.description.isNotBlank()) {
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = descriptor.description,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SlotCard(
     slot: GroodleSlot,
     authoredZoneId: String,
     counts: GroodleVote.SlotCounts,
@@ -249,157 +244,208 @@ private fun SlotRow(
     isClosed: Boolean,
     onVote: (GroodleVote.Choice) -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Color>()
+    val container by animateColorAsState(if (isLeading) colors.primaryContainer else colors.surfaceContainerHigh, effects)
+    val content by animateColorAsState(if (isLeading) colors.onPrimaryContainer else colors.onSurface, effects)
     val times = rememberSlotTimes(slot, authoredZoneId)
-    val container = if (isLeading) MaterialTheme.colorScheme.primaryContainer
-    else MaterialTheme.colorScheme.surfaceContainerHigh
-    val onContainer = if (isLeading) MaterialTheme.colorScheme.onPrimaryContainer
-    else MaterialTheme.colorScheme.onSurface
 
-    Surface(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)),
-        color = container,
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+    Surface(color = container, contentColor = content, shape = MaterialTheme.shapes.large) {
+        Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = slotHeadline(times),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = onContainer,
-                    modifier = Modifier.weight(1f),
+                EventDateChip(
+                    local = times.viewerStartLocal,
+                    containerColor = if (isLeading) colors.primary else colors.secondaryContainer,
+                    contentColor = if (isLeading) colors.onPrimary else colors.onSecondaryContainer,
+                    shape = MaterialTheme.shapes.medium,
                 )
-                if (isLeading) {
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.primary)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                    ) {
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = dayName(times.viewerStartLocal.dayOfWeek),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(text = slotTimeRange(slot), style = MaterialTheme.typography.bodyLarge)
+                    organizerTime(times)?.let {
                         Text(
-                            text = stringResource(MR.string.chat_groodle_winner),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimary,
+                            text = it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = content.copy(alpha = 0.72f),
                         )
                     }
                 }
-            }
-
-            if (times.authoredStartLocal != null && times.authoredTzId != null) {
-                Spacer(Modifier.height(2.dp))
-                val authoredDayTime = "${times.authoredStartLocal.dayOfWeek.name.take(3)} " +
-                    formatHourMinute(times.authoredStartLocal)
-                val authoredZoneShort = times.authoredTzId.substringAfterLast('/').replace('_', ' ')
-                Text(
-                    text = stringResource(MR.string.chat_groodle_scheduled_in_zone, authoredDayTime, authoredZoneShort),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = onContainer.copy(alpha = 0.7f),
-                )
-            }
-
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = stringResource(MR.string.chat_groodle_tally, counts.yes, counts.maybe, counts.no),
-                style = MaterialTheme.typography.labelMedium,
-                color = onContainer.copy(alpha = 0.8f),
-            )
-
-            Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                VoteChip(
-                    label = stringResource(MR.string.chat_groodle_vote_yes),
-                    selected = myChoice == GroodleVote.Choice.YES,
-                    enabled = !isClosed,
-                    onClick = { onVote(GroodleVote.Choice.YES) },
-                    modifier = Modifier.weight(1f),
-                )
-                if (allowMaybe) {
-                    VoteChip(
-                        label = stringResource(MR.string.chat_groodle_vote_maybe),
-                        selected = myChoice == GroodleVote.Choice.MAYBE,
-                        enabled = !isClosed,
-                        onClick = { onVote(GroodleVote.Choice.MAYBE) },
-                        modifier = Modifier.weight(1f),
-                    )
+                if (isLeading) {
+                    Spacer(Modifier.width(8.dp))
+                    LeadingBadge()
                 }
-                VoteChip(
-                    label = stringResource(MR.string.chat_groodle_vote_no),
-                    selected = myChoice == GroodleVote.Choice.NO,
-                    enabled = !isClosed,
-                    onClick = { onVote(GroodleVote.Choice.NO) },
-                    modifier = Modifier.weight(1f),
-                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Tally(counts = counts, allowMaybe = allowMaybe, trackColor = content.copy(alpha = 0.12f))
+            Spacer(Modifier.height(16.dp))
+            VoteButtons(myChoice = myChoice, allowMaybe = allowMaybe, enabled = !isClosed, onVote = onVote)
+        }
+    }
+}
+
+@Composable
+private fun LeadingBadge() {
+    Row(
+        modifier = Modifier
+            .background(MaterialTheme.colorScheme.primary, CircleShape)
+            .padding(start = 8.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Default.Star,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = stringResource(MR.string.chat_groodle_winner),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onPrimary,
+        )
+    }
+}
+
+@Composable
+private fun Tally(counts: GroodleVote.SlotCounts, allowMaybe: Boolean, trackColor: Color) {
+    val colors = MaterialTheme.colorScheme
+    val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val yes by animateFloatAsState(counts.yes.toFloat(), spatial)
+    val maybe by animateFloatAsState(counts.maybe.toFloat(), spatial)
+    val no by animateFloatAsState(counts.no.toFloat(), spatial)
+    val tally = stringResource(MR.string.chat_groodle_tally, counts.yes, counts.maybe, counts.no)
+
+    Column(Modifier.clearAndSetSemantics { contentDescription = tally }) {
+        Canvas(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(trackColor)) {
+            val total = yes + maybe + no
+            if (total <= 0f) return@Canvas
+            var x = 0f
+            for ((value, color) in listOf(yes to colors.primary, maybe to colors.primary.copy(alpha = 0.4f), no to colors.outline)) {
+                val w = size.width * value / total
+                drawRect(color, Offset(x, 0f), Size(w, size.height))
+                x += w
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (counts.total == 0) {
+            Text(
+                text = stringResource(MR.string.chat_groodle_no_votes),
+                style = MaterialTheme.typography.labelLarge,
+                color = LocalContentColor.current.copy(alpha = 0.72f),
+            )
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                TallyCount(Icons.Default.Check, counts.yes)
+                if (allowMaybe) TallyCount(Icons.Default.QuestionMark, counts.maybe)
+                TallyCount(Icons.Default.Close, counts.no)
             }
         }
     }
 }
 
 @Composable
-private fun VoteChip(
-    label: String,
-    selected: Boolean,
+private fun TallyCount(icon: ImageVector, count: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = LocalContentColor.current.copy(alpha = 0.72f),
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(text = count.toString(), style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun VoteButtons(
+    myChoice: GroodleVote.Choice?,
+    allowMaybe: Boolean,
     enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    onVote: (GroodleVote.Choice) -> Unit,
 ) {
-    val container = when {
-        selected -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.surface
+    val choices = if (allowMaybe) {
+        listOf(GroodleVote.Choice.YES, GroodleVote.Choice.MAYBE, GroodleVote.Choice.NO)
+    } else {
+        listOf(GroodleVote.Choice.YES, GroodleVote.Choice.NO)
     }
-    val content = when {
-        selected -> MaterialTheme.colorScheme.onPrimary
-        enabled -> MaterialTheme.colorScheme.onSurface
-        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
-    }
-    Surface(
-        modifier = modifier
-            .height(44.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .let { if (enabled) it.clickable(onClick = onClick) else it },
-        color = if (enabled || selected) container else container.copy(alpha = 0.5f),
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = content,
-            )
+        choices.forEachIndexed { index, choice ->
+            val (icon, label) = when (choice) {
+                GroodleVote.Choice.YES -> Icons.Default.Check to MR.string.chat_groodle_vote_yes
+                GroodleVote.Choice.MAYBE -> Icons.Default.QuestionMark to MR.string.chat_groodle_vote_maybe
+                GroodleVote.Choice.NO -> Icons.Default.Close to MR.string.chat_groodle_vote_no
+            }
+            ToggleButton(
+                checked = myChoice == choice,
+                onCheckedChange = { onVote(choice) },
+                enabled = enabled,
+                shapes = connectedButtonShapes(index, choices.size),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            ) {
+                Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(ToggleButtonDefaults.IconSize))
+                Spacer(Modifier.width(ToggleButtonDefaults.IconSpacing))
+                Text(stringResource(label))
+            }
         }
     }
 }
 
-/** "Thu · May 14 · 14:00–15:00" in the viewer's local zone. */
-private fun slotHeadline(times: GroodleSlotTimes): String {
-    val start = times.viewerStartLocal
-    val dow = start.dayOfWeek.name.take(3)
-    val date = "${start.month.name.take(3)} ${start.day}"
-    val startTime = formatHourMinute(start)
-    val end = times.viewerEndLocal
-    return if (end == null) {
-        "$dow · $date · $startTime"
-    } else {
-        "$dow · $date · $startTime–${formatHourMinute(end)}"
+@Composable
+private fun Footer(answered: Int, slotCount: Int, isClosed: Boolean) {
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    val done = answered == slotCount
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = when {
+                isClosed -> Icons.Default.LockClock
+                done -> Icons.Default.CheckCircle
+                else -> Icons.Default.Schedule
+            },
+            contentDescription = null,
+            tint = if (done && !isClosed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = when {
+                isClosed -> stringResource(MR.string.chat_groodle_closed)
+                done -> stringResource(MR.string.chat_groodle_answered_all)
+                else -> stringResource(MR.string.chat_groodle_answered, answered, slotCount)
+            },
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 
-@OptIn(ExperimentalUuidApi::class)
-private suspend fun applyVote(
-    actionService: ChatMessageActionService,
-    conversationId: Uuid,
-    messageId: Uuid,
-    currentChoice: GroodleVote.Choice?,
-    slotIndex: Int,
-    newChoice: GroodleVote.Choice,
-    allowMaybe: Boolean,
-) {
-    actionService.setReactions(
-        conversationId,
-        messageId,
-        GroodleVote.change(slotIndex, currentChoice, newChoice, allowMaybe),
-    )
+@Composable
+private fun slotTimeRange(slot: GroodleSlot): String {
+    val start = formatTime(Instant.fromEpochMilliseconds(slot.startUtcMs))
+    val end = slot.endUtcMs ?: return start
+    return stringResource(MR.string.chat_groodle_time_range, start, formatTime(Instant.fromEpochMilliseconds(end)))
+}
+
+/** The organizer's wall clock, when their zone isn't the reader's: "10:00 in Oslo", with the day when it differs. */
+@Composable
+private fun organizerTime(times: GroodleSlotTimes): String? {
+    val authored = times.authoredStartLocal ?: return null
+    val zoneId = times.authoredTzId ?: return null
+    // formatTime formats in the device zone, so hand it the instant whose device wall clock is the organizer's;
+    // a time inside the device zone's spring-forward gap shows an hour late.
+    val time = formatTime(authored.toInstant(TimeZone.currentSystemDefault()))
+    val clock = if (authored.date == times.viewerStartLocal.date) time else "${dayName(authored.dayOfWeek)} $time"
+    return stringResource(MR.string.chat_groodle_time_in_zone, clock, zoneId.substringAfterLast('/').replace('_', ' '))
 }
