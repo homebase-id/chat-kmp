@@ -477,10 +477,12 @@ class DriveOutboxUploader(
     private suspend fun deleteFile(outboxRecord: Outbox) {
         val request = OutboxSerializer.decode<DeleteLocalFilesByFileIdRequest>(outboxRecord)
         senderOf(drive = request.driveId).send {
+            val fileIds = request.fileIds + request.uniqueIds.mapNotNull { files.getFileHeaderByUid(request.driveId, it)?.fileId }
+            if (fileIds.isEmpty()) return@send
             if (request.hardDelete) {
-                request.fileIds.forEach { fileId -> files.hardDeleteFile(request.driveId, fileId, request.recipients) }
+                fileIds.forEach { fileId -> files.hardDeleteFile(request.driveId, fileId, request.recipients) }
             } else {
-                files.deleteFiles(request.driveId, request.fileIds, request.recipients, request.fileSystemType)
+                files.deleteFiles(request.driveId, fileIds, request.recipients, request.fileSystemType)
             }
         }
     }

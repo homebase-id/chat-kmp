@@ -70,6 +70,8 @@ data class DeleteLocalFilesByFileIdRequest(
     val recipients: List<OdinId>? = null,
     val hardDelete: Boolean = false,
     val fileSystemType: FileSystemType? = null,
+    // Resolved when the row runs: a create stopped mid-upload has no fileId we know, and may or may not have landed.
+    val uniqueIds: List<Uuid> = emptyList(),
 )
 
 @OptIn(ExperimentalEncodingApi::class)

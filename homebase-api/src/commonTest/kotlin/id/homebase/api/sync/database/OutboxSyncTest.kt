@@ -1890,4 +1890,48 @@ class OutboxSyncTest {
         assertEquals(null, db.outbox.selectByDriveAndUnique(replaceDrive, id), "the row is gone")
         assertFalse(fs.exists(file), "a cancelled edit's file goes with it")
     }
+
+    @Test
+    fun stopUploadStopsARunningCreateAndDropsItsRowAndFiles() = runOutboxTest { db ->
+        val fs = FakeFileSystem()
+        val uploadStarted = CompletableDeferred<Unit>()
+        val uploader = object : OutboxUploader {
+            override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) {
+                uploadStarted.complete(Unit)
+                kotlinx.coroutines.delay(600_000)
+                error("the stop should have ended this upload")
+            }
+        }
+        val eventBus = EventBus()
+        val sync = OutboxSync(db, uploader, eventBus, backgroundScope, fileSystem = fs)
+        sync.setOnline(true)
+        val events = mutableListOf<BackendEvent.OutboxEvent>()
+        backgroundScope.launch { eventBus.events.filterIsInstance<BackendEvent.OutboxEvent>().collect { events.add(it) } }
+        runCurrent()
+        val id = Uuid.random()
+        val file = fs.file("/cache/outbox-temp/big.enc")
+        sync.tryEnqueue(upload(id, file.toString()), sendNow = false)
+        sync.send()
+        uploadStarted.await()
+        assertEquals(CancelOutcome.InFlight(isCreate = true), sync.cancelPending(replaceDrive, id))
+
+        assertEquals(CancelOutcome.NothingPending, sync.stopUpload(replaceDrive, id))
+
+        assertEquals(null, db.outbox.selectByDriveAndUnique(replaceDrive, id), "the stopped create's row is gone")
+        assertFalse(fs.exists(file), "and so is its file")
+        advanceUntilIdle()
+        assertTrue(events.none { it is BackendEvent.OutboxEvent.ItemFailed || it is BackendEvent.OutboxEvent.OutboxItemDropped })
+    }
+
+    @Test
+    fun stopUploadLeavesARowNoWorkerHereHolds() = runOutboxTest { db ->
+        val sync = OutboxSync(db, TestUploader(), EventBus(), backgroundScope)
+        val id = Uuid.random()
+        sync.tryEnqueue(upload(id), sendNow = false)
+        assertNotNull(db.outbox.checkout())
+
+        assertEquals(CancelOutcome.InFlight(isCreate = true), sync.stopUpload(replaceDrive, id))
+        assertNotNull(db.outbox.selectByDriveAndUnique(replaceDrive, id))
+        sync.clearCheckout(timeoutMs = 5_000)
+    }
 }

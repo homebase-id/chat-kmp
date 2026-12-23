@@ -20,6 +20,7 @@ import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.client.drives.files.DeleteLocalFilesByFileIdRequest
 import id.homebase.api.sync.database.CancelOutcome
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.OutboxSync
@@ -312,8 +313,8 @@ class ChatMessageActionService(
     /**
      * [runAfter] is an outbox row key (see [reactionSetRowKey]) the server delete must wait for,
      * for a caller whose earlier queued write would otherwise race the delete and lose.
-     * False when nothing was deleted: the message or its conversation is gone, its create is uploading right now, or
-     * the delete couldn't be queued.
+     * A create uploading right now is stopped. False when nothing was deleted: the message or its conversation is
+     * gone, its create is checked out by no worker in this process, or the delete couldn't be queued.
      */
     suspend fun deleteMessage(
         messageId: Uuid,
@@ -329,6 +330,7 @@ class ChatMessageActionService(
         // sent-then-edited message looks "pending" yet still needs a server delete.
         // cancelPending also removes any queued *edit* here — its content is moot,
         // and leaving it would race the server delete enqueued below.
+        var stoppedCreate = false
         when (val cancel = outboxSync.cancelPending(chatDrive, messageId)) {
             CancelOutcome.CancelledCreate -> {
                 // Never reached the server: drop it locally. No server delete —
@@ -339,18 +341,11 @@ class ChatMessageActionService(
 
             is CancelOutcome.InFlight -> {
                 if (cancel.isCreate) {
-                    // The create is uploading RIGHT NOW. It can't be stopped
-                    // (the worker already read the row) and the server-assigned
-                    // fileId isn't known yet, so neither a local cancel nor a
-                    // server delete is sound. The old unconditional cancel here
-                    // produced a ghost: the upload completed anyway and the next
-                    // sync resurrected the locally-deleted message. Refuse —
-                    // deleting again once the send confirms (a moment later)
-                    // takes the normal server-delete path below.
-                    Logger.w {
-                        "deleteMessage: create for $messageId is in flight — delete refused; retry after send confirms"
+                    if (outboxSync.stopUpload(chatDrive, messageId) is CancelOutcome.InFlight) {
+                        Logger.w { "deleteMessage: create for $messageId is checked out by no worker here — delete refused" }
+                        return false
                     }
-                    return false
+                    stoppedCreate = true
                 }
                 // An in-flight *edit* can't be cancelled either, but the file
                 // exists server-side, so the delete below is sound: it drains
@@ -372,6 +367,26 @@ class ChatMessageActionService(
             conversation.participants.filter { it != domain }
         } else {
             null
+        }
+
+        if (stoppedCreate) {
+            // The server may have taken the whole create before the stop, under a fileId we never learnt.
+            val queued = outboxSync.tryEnqueue(
+                DeleteLocalFilesByFileIdRequest(
+                    driveId = chatDrive,
+                    fileIds = emptyList(),
+                    uniqueIds = listOf(messageId),
+                    recipients = recipients,
+                    hardDelete = hardDelete,
+                ),
+                dependencyUniqueId = runAfter,
+            )
+            if (!queued.enqueued) {
+                Logger.e { "deleteMessage: server delete for stopped create $messageId not queued ($queued)" }
+                return false
+            }
+            return optimisticWriter.removeOptimisticFile(chatDrive, messageId) ||
+                optimisticWriter.writeDeleteAlreadyQueued(chatDrive, messageId) == MutationOutcome.Queued
         }
 
         return optimisticWriter.deleteFile(chatDrive, messageId, recipients, hardDelete, runAfter) == MutationOutcome.Queued

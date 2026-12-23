@@ -89,6 +89,8 @@ import kotlin.uuid.Uuid
  */
 class ChatMessageActionServiceTestFixture(
     private val captureHttp: Boolean = false,
+    // Runs the outbox online with this uploader instead.
+    private val uploader: OutboxUploader? = null,
 ) : AutoCloseable {
 
     val testIdentityId: Uuid = Uuid.parse("7b1be23b-48bb-4304-bc7b-db5910c09a92")
@@ -193,7 +195,7 @@ class ChatMessageActionServiceTestFixture(
         // the real DriveFileProvider.deleteFiles serialization. The other three
         // providers are only on the constructor for the dispatcher's other
         // branches; the DeleteFile branch only touches `fileProvider`.
-        val uploader: OutboxUploader = if (captureHttp) {
+        val uploader: OutboxUploader = uploader ?: if (captureHttp) {
             DriveOutboxUploader(
                 driveUploadProvider = DriveUploadProvider(
                     httpClient,
@@ -217,7 +219,7 @@ class ChatMessageActionServiceTestFixture(
             uploader = uploader,
             eventBus = eventBus,
             scope = outboxScope,
-        ).also { it.setOnline(captureHttp) }
+        ).also { it.setOnline(captureHttp || this.uploader != null) }
 
         messageLookup = FakeMessageLookup()
         localLastReadUpdater = FakeLocalLastReadUpdater(dbm)

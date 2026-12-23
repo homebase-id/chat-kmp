@@ -489,9 +489,9 @@ internal class MessageActionsHandler(
     fun handleDeleteMessageForEveryone(action: ConversationListUiAction.DeleteMessageForEveryone) {
         scope.launch {
             try {
-                chatMessageActionService.deleteMessage(
-                    action.messageId, deleteForEveryone = true
-                )
+                if (!chatMessageActionService.deleteMessage(action.messageId, deleteForEveryone = true)) {
+                    sendEvent(ShowErrorMessage(MR.string.chat_error_delete_message_everyone, detail = ""))
+                }
             } catch (e: Exception) {
                 Logger.w(throwable = e, tag = TAG) { "delete for everyone failed message=${action.messageId}" }
                 sendEvent(
@@ -507,9 +507,9 @@ internal class MessageActionsHandler(
     fun handleDeleteMessageForMe(action: ConversationListUiAction.DeleteMessageForMe) {
         scope.launch {
             try {
-                chatMessageActionService.deleteMessage(
-                    action.messageId, deleteForEveryone = false
-                )
+                if (!chatMessageActionService.deleteMessage(action.messageId, deleteForEveryone = false)) {
+                    sendEvent(ShowErrorMessage(MR.string.chat_error_delete_message_me, detail = ""))
+                }
             } catch (e: Exception) {
                 Logger.w(throwable = e, tag = TAG) { "delete for me failed message=${action.messageId}" }
                 sendEvent(
