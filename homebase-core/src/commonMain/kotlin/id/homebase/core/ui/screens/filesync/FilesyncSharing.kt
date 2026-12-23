@@ -41,11 +41,9 @@ import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
 import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
-import id.homebase.api.client.drives.files.DriveFileHttpProvider
 import id.homebase.api.client.drives.files.FileVersionTag
 import id.homebase.api.client.drives.files.SecurityGroupType
 import id.homebase.api.client.drives.query.DriveQueryProvider
-import id.homebase.api.youauth.AppSession
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.shares.DriveShareProvider
 import id.homebase.api.client.drives.shares.ShareRequest
@@ -64,6 +62,7 @@ import id.homebase.api.crypto.ShareKeys
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.serialization.UuidSerializer
 import id.homebase.api.util.compareStringUuId
+import id.homebase.api.youauth.AppClient
 import id.homebase.api.youauth.DrivePermission
 import id.homebase.api.youauth.DrivePermissionSet
 import id.homebase.api.youauth.DriveKeys
@@ -71,7 +70,6 @@ import id.homebase.core.config.filesyncAppRegistration
 import id.homebase.core.config.filesyncLabeledDrive
 import id.homebase.core.contacts.PeopleNames
 import id.homebase.core.filesync.FilesyncProtocol
-import io.ktor.client.HttpClient
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -190,21 +188,21 @@ sealed class FilesyncSharingException(message: String, cause: Throwable? = null)
  * app's own token: the recipient's public key, this identity's own markers, and reading what others share.
  */
 class FilesyncSharing(
-    httpClient: HttpClient,
-    private val session: AppSession,
+    app: AppClient,
     private val connections: ConnectionNetworkProvider,
     private val circleShareKeys: CircleShareKeyProvider,
     private val peer: PeerDriveQueryProvider,
-    private val query: DriveQueryProvider,
-    private val uploads: DriveUploadProvider,
-    private val driveKeys: DriveKeys,
     // Another identity's drive is read on Chat's sign-in, as before Drive had its own.
     private val peerQuery: DriveQueryProvider,
+    private val query: DriveQueryProvider = app.query,
+    private val uploads: DriveUploadProvider = app.uploads,
+    private val driveKeys: DriveKeys = app.driveKeys,
 ) {
-    private val asFilesync = ConnectionNetworkProvider(httpClient, session.credentials)
-    private val filesyncKeys = CircleShareKeyProvider(httpClient, session.credentials)
-    private val filesyncShares = DriveShareProvider(httpClient, session.credentials)
-    private val ownFiles = DriveFileHttpProvider(httpClient, session.credentials)
+    private val session = app.session
+    private val asFilesync = app.connections
+    private val filesyncKeys = app.shareKeys
+    private val filesyncShares = app.driveShares
+    private val ownFiles = app.fileHttp
 
     val signedIn: Boolean get() = session.signedIn
 

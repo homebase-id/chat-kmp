@@ -4,7 +4,6 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.OdinApiException
 import id.homebase.api.client.connections.AppCircleKeys
-import id.homebase.api.client.connections.CircleShareKeyProvider
 import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.connections.MemberDriveKey
 import id.homebase.api.client.connections.memberDriveKeys
@@ -23,7 +22,6 @@ import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.shares.DriveShareProvider
 import id.homebase.api.client.drives.shares.ShareRequest
 import id.homebase.api.client.drives.shares.ShareRow
-import id.homebase.api.client.peer.PeerDriveQueryProvider
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
@@ -41,7 +39,6 @@ import id.homebase.core.config.LOCATION_DRIVE_SLUG
 import id.homebase.core.config.locationLabeledDrive
 import id.homebase.core.ui.screens.location.model.LOCATION_DEVICE_FILE_TYPE
 import id.homebase.core.ui.screens.location.model.LOCATION_TRACK_FILE_TYPE
-import io.ktor.client.HttpClient
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -74,7 +71,6 @@ data class LocationFileSharing(val app: String? = null, val globalTransitId: Uui
  * carry a Read share row for it.
  */
 class LocationEmergencyShares(
-    httpClient: HttpClient,
     apps: AppClients,
     // Chat's: it reads the circle, which the Location app may change but not read.
     private val connections: ConnectionNetworkProvider,
@@ -88,10 +84,10 @@ class LocationEmergencyShares(
     private val location = apps.of(LOCATION_APP.slug)
     private val session = location.session
     private val asLocation = location.connections
-    private val shareKeys = CircleShareKeyProvider(httpClient, session.credentials)
+    private val shareKeys = location.shareKeys
     private val circleKeys = AppCircleKeys(shareKeys) { session.appKey ?: throw AppNotSignedIn(session.app.slug) }
-    private val shares = DriveShareProvider(httpClient, session.credentials)
-    private val peer = PeerDriveQueryProvider(httpClient, session.credentials)
+    private val shares = location.driveShares
+    private val peer = location.peerQuery
 
     private val settingUp = Mutex()
     private val upkeeping = Mutex()
@@ -199,6 +195,13 @@ class LocationEmergencyShares(
             Logger.e(e, TAG) { "Location sharing upkeep failed" }
         }
     }
+
+    /** Adds [odinId] to the Emergency circle, on Location's own sign-in: no other app may give its grants. */
+    suspend fun addContact(odinId: OdinId) = signedIn().addToCircle(CIRCLE, odinId)
+
+    suspend fun removeContact(odinId: OdinId) = signedIn().removeFromCircle(CIRCLE, odinId)
+
+    private suspend fun signedIn() = asLocation.takeIf { session.ready() } ?: throw AppNotSignedIn(session.app.slug)
 
     /**
      * Seals the circle's key to the members whose Location drive is zero knowledge now, and shares the files of the

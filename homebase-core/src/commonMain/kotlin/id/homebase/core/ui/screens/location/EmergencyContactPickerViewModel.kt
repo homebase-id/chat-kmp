@@ -13,6 +13,7 @@ import id.homebase.chat.selectmembers.filterAndGroup
 import id.homebase.core.ui.screens.contactbook.toCircleAddFailureReason
 import id.homebase.core.contacts.ConnectionService
 import id.homebase.core.contacts.ContactService
+import id.homebase.core.location.LocationEmergencyShares
 import id.homebase.core.config.EMERGENCY_LOCATION_CIRCLE_ID
 import id.homebase.core.ui.screens.contactbook.isReviewed
 import kotlinx.collections.immutable.persistentListOf
@@ -26,7 +27,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.uuid.Uuid
 
 private const val TAG = "EmergencyContactPickerViewModel"
 
@@ -46,6 +46,7 @@ private const val TAG = "EmergencyContactPickerViewModel"
 class EmergencyContactPickerViewModel(
     private val contactService: ContactService,
     private val connectionService: ConnectionService,
+    private val emergencyShares: LocationEmergencyShares,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -97,7 +98,6 @@ class EmergencyContactPickerViewModel(
         if (targets.isEmpty()) return
         _uiState.update { it.copy(submitting = true) }
         viewModelScope.launch {
-            val circleId = Uuid.parseHex(EMERGENCY_LOCATION_CIRCLE_ID)
             var added = 0
             var alreadyMember = 0
             val failures = mutableListOf<EmergencyContactAddFailure>()
@@ -105,7 +105,7 @@ class EmergencyContactPickerViewModel(
             try {
                 for (contact in targets) {
                     try {
-                        connectionService.addToCircle(circleId, contact.odinId)
+                        emergencyShares.addContact(contact.odinId)
                         added++
                     } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                         throw e
@@ -123,6 +123,7 @@ class EmergencyContactPickerViewModel(
                         stillFailed += contact
                     }
                 }
+                if (added > 0) connectionService.refresh()
             } finally {
                 // Only drop entries that actually resolved (succeeded or already-member) — a
                 // failed one stays selected and visible so the user can see who still needs

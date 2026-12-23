@@ -1,5 +1,6 @@
 package id.homebase.api.youauth
 
+import id.homebase.api.client.connections.CircleShareKeyProvider
 import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.follow.FollowProvider
 import id.homebase.api.client.drives.TargetDrive
@@ -9,7 +10,9 @@ import id.homebase.api.client.drives.files.DriveFileOperationsProvider
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.files.reactions.DriveFileGroupReactionProvider
 import id.homebase.api.client.drives.query.DriveQueryProvider
+import id.homebase.api.client.drives.shares.DriveShareProvider
 import id.homebase.api.client.drives.upload.DriveUploadProvider
+import id.homebase.api.client.peer.PeerDriveQueryProvider
 import id.homebase.api.client.peer.PeerDriveUploadProvider
 import id.homebase.api.client.peer.PeerFileByGlobalTransitProvider
 import id.homebase.api.client.peer.temporal.TemporalDriveReadProvider
@@ -38,6 +41,9 @@ class AppClient(
     val operations = DriveFileOperationsProvider(httpClient, session.credentials)
     val peerUploads = PeerDriveUploadProvider(httpClient, session.credentials, fileOperations)
     val connections = ConnectionNetworkProvider(httpClient, session.credentials)
+    val shareKeys = CircleShareKeyProvider(httpClient, session.credentials)
+    val driveShares = DriveShareProvider(httpClient, session.credentials)
+    val peerQuery = PeerDriveQueryProvider(httpClient, session.credentials)
 
     suspend fun signOutIfRefused(): Boolean = session.signOutIfRefused { grant.readSecurityContext() }
 

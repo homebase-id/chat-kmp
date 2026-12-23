@@ -173,15 +173,14 @@ class ConnectionServiceCircleCacheTest {
                     }
                 }
             })
-            val appProviders = apps.mapValues { ConnectionNetworkProvider(http(it.value), credentialsManager) }
+            val appProviders = (apps + (CONTACTS_APP.id to onContacts)).mapValues { ConnectionNetworkProvider(http(it.value), credentialsManager) }
             return ConnectionService(
                 provider = ConnectionNetworkProvider(http(onChat), credentialsManager),
                 eventBus = EventBus(),
                 scope = scope,
                 cache = cache,
-                asContacts = ConnectionNetworkProvider(http(onContacts), credentialsManager),
+                appConnections = appProviders::get,
                 contactsSignedIn = { contactsSignedIn },
-                appSignIn = appProviders::get,
             )
         }
     }
