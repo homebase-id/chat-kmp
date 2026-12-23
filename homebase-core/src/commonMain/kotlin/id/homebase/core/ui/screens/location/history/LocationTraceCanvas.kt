@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.location.history
 
+import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -15,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import id.homebase.api.client.location.WebMercator
 import id.homebase.core.location.map.TiledMapView
 import id.homebase.core.ui.theme.HomebaseTheme
+import id.homebase.core.ui.theme.MapTileBackdrop
 import id.homebase.core.ui.theme.MapTraceColorsOnTiles
 import kotlin.math.max
 import kotlin.math.min
@@ -75,7 +77,7 @@ fun LocationTraceCanvas(
         bbox = bbox,
         showMapTiles = showMapTiles,
         fetchTile = fetchTile,
-        modifier = modifier,
+        modifier = if (showMapTiles && bbox != null) modifier.background(MapTileBackdrop) else modifier,
         interactive = interactive,
         resetViewportOn = traces,
         onDrawOverlay = { project ->

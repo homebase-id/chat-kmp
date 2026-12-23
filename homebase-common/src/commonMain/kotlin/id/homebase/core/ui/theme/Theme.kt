@@ -116,6 +116,9 @@ data class HomebaseExtendedColors(
 /** OSM tiles stay light in both themes, so traces over them keep the light-theme inks. */
 val MapTraceColorsOnTiles = listOf(LightColors.Primary, HomebaseBrand.Purple, HomebaseBrand.Green, LightColors.Error)
 
+/** Under the tiles, so those inks keep a light ground while tiles load or when they fail. */
+val MapTileBackdrop = LightColors.Surface3
+
 private val LightExtendedColors =
         HomebaseExtendedColors(
                 surface1 = LightColors.Surface1,
