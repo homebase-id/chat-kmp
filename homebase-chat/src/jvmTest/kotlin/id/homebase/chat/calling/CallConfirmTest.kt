@@ -1,6 +1,9 @@
 package id.homebase.chat.calling
 
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -30,7 +33,7 @@ class CallConfirmTest {
         val placed = mutableListOf<Pair<String, Boolean>>()
         runDesktopComposeUiTest {
             setContent {
-                val start = rememberConfirmedCall(platform, avatar = { _, _, size -> testPeerAvatar(size) }) { p, v -> placed += p to v }
+                val start = rememberConfirmedCall(busy = false, platform = platform) { p, v -> placed += p to v }
                 LaunchedEffect(Unit) { start(peer, video) }
             }
             waitForIdle()
@@ -60,5 +63,22 @@ class CallConfirmTest {
     fun withNothingToAskTheCallStartsAtOnce() {
         assertEquals(listOf(peer to true), start(PlatformType.ANDROID, video = true, answer = null))
         assertEquals(listOf(peer to false), start(PlatformType.IOS, video = false, answer = null))
+    }
+
+    @Test
+    fun aCallThatStartsMeanwhileClosesTheAsk() {
+        val placed = mutableListOf<Pair<String, Boolean>>()
+        var busy by mutableStateOf(false)
+        runDesktopComposeUiTest {
+            setContent {
+                val start = rememberConfirmedCall(busy = busy, platform = PlatformType.JVM) { p, v -> placed += p to v }
+                LaunchedEffect(Unit) { start(peer, true) }
+            }
+            onNodeWithText("Start").assertExists()
+            busy = true
+            waitForIdle()
+            onNodeWithText("Start").assertDoesNotExist()
+        }
+        assertEquals(emptyList(), placed)
     }
 }

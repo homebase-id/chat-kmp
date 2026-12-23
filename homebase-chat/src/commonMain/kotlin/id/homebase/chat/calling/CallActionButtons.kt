@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
@@ -33,6 +34,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.PlatformType
+import id.homebase.api.common.OdinId
 import id.homebase.api.getPlatform
 import id.homebase.chat.services.calling.CallService
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
@@ -62,7 +64,7 @@ fun rememberPeerCallStarter(): PeerCallStarter? {
     // Only idleness, so the conversation screen does not recompose on every call-state change.
     val idle by remember(state) { derivedStateOf { !state.value.isActive } }
     val gate = LocalCallPermissionGate.current
-    val start = rememberConfirmedCall { peer, video ->
+    val start = rememberConfirmedCall(busy = !idle) { peer, video ->
         gate.run(video = video) { granted -> service.startCall(peer, video = granted) }
     }
     return PeerCallStarter(idle = idle, start = start)
@@ -79,13 +81,15 @@ internal fun callAsk(platform: PlatformType, video: Boolean): CallAsk = when (pl
 
 @Composable
 internal fun rememberConfirmedCall(
+    busy: Boolean,
     platform: PlatformType = getPlatform().name,
-    avatar: @Composable (peer: String, name: String, size: Dp) -> Unit = { peer, name, size -> PeerAvatar(peer, name, size) },
     place: (peer: String, video: Boolean) -> Unit,
 ): (peer: String, video: Boolean) -> Unit {
     val asking = remember { mutableStateOf<CallRequest?>(null) }
     val currentPlace by rememberUpdatedState(place)
-    CallAskDialog(asking, avatar, place)
+    // A call that started meanwhile (one answered in another window) would swallow this one.
+    LaunchedEffect(busy) { if (busy) asking.value = null }
+    CallAskDialog(asking, place)
     return remember(platform) {
         { peer: String, video: Boolean ->
             when (val ask = callAsk(platform, video)) {
@@ -100,12 +104,12 @@ internal fun rememberConfirmedCall(
 @Composable
 private fun CallAskDialog(
     asking: MutableState<CallRequest?>,
-    avatar: @Composable (peer: String, name: String, size: Dp) -> Unit,
     place: (peer: String, video: Boolean) -> Unit,
 ) {
     val request = asking.value ?: return
     val name = rememberPeerName(request.peer)
-    val face: @Composable (Dp) -> Unit = { avatar(request.peer, name, it) }
+    // PeerAvatar throws on a malformed id, which rememberPeerName shows as it came.
+    val face: @Composable (Dp) -> Unit = { if (OdinId.isValid(request.peer)) PeerAvatar(request.peer, name, it) }
     val onCall = { asking.value = null; place(request.peer, request.video) }
     val onDismiss = { asking.value = null }
     if (request.ask == CallAsk.Lobby) {
