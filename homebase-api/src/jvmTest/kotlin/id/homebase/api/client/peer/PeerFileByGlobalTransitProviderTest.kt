@@ -160,6 +160,53 @@ class PeerFileByGlobalTransitProviderTest {
     }
 
     @Test
+    fun byFileId_secondThumbAndPayloadRead_areServedFromCache_andDecrypted() = runTest {
+        val fileId = Uuid.random()
+        val plaintext = "card photo".encodeToByteArray()
+        val cipher = keyHeader().encryptDataAes(plaintext)
+        val paths = mutableListOf<String>()
+        val engine = MockEngine { request ->
+            paths += request.url.encodedPath
+            respond(cipher, HttpStatusCode.OK, headersOf("payloadencrypted", listOf("true")))
+        }
+        val p = provider(engine)
+
+        repeat(2) {
+            assertTrue(plaintext.contentEquals(p.payloadBytesByFileId(peer, driveId, fileId, key, keyHeader(), thumbSize = 1200, version = 5)))
+            assertTrue(plaintext.contentEquals(p.payloadBytesByFileId(peer, driveId, fileId, key, keyHeader(), version = 5)))
+        }
+
+        val base = "/api/v2/peer/$peer/drives/$driveId/files/$fileId/payload/$key"
+        assertEquals(listOf("$base/thumb/1200/1200", base), paths, "one network read each")
+    }
+
+    @Test
+    fun byFileId_newVersion_isReadAgain() = runTest {
+        val fileId = Uuid.random()
+        var networkCalls = 0
+        val engine = MockEngine {
+            networkCalls++
+            respond(byteArrayOf(networkCalls.toByte()), HttpStatusCode.OK)
+        }
+        val p = provider(engine)
+
+        p.payloadBytesByFileId(peer, driveId, fileId, key, KeyHeader.empty(), thumbSize = 1200, version = 1)
+        p.payloadBytesByFileId(peer, driveId, fileId, key, KeyHeader.empty(), version = 1)
+        val thumb = p.payloadBytesByFileId(peer, driveId, fileId, key, KeyHeader.empty(), thumbSize = 1200, version = 2)
+        val payload = p.payloadBytesByFileId(peer, driveId, fileId, key, KeyHeader.empty(), version = 2)
+
+        assertEquals(4, networkCalls)
+        assertTrue(byteArrayOf(3).contentEquals(thumb))
+        assertTrue(byteArrayOf(4).contentEquals(payload))
+    }
+
+    @Test
+    fun byFileId_404_isNull() = runTest {
+        val engine = MockEngine { respond(ByteArray(0), HttpStatusCode.NotFound) }
+        assertNull(provider(engine).payloadBytesByFileId(peer, driveId, Uuid.random(), key, keyHeader(), thumbSize = 1200))
+    }
+
+    @Test
     fun payload_404_returnsNull() = runTest {
         val engine = MockEngine { respond(ByteArray(0), HttpStatusCode.NotFound) }
         assertNull(

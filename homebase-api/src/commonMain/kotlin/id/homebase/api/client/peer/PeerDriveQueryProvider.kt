@@ -1,15 +1,10 @@
 package id.homebase.api.client.peer
 
 import co.touchlab.kermit.Logger
-import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.OdinApiProviderBase
-import id.homebase.api.client.PayloadSizePolicy
-import id.homebase.api.client.drives.files.decryptPayload
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
 import io.ktor.client.HttpClient
-import io.ktor.client.request.bearerAuth
-import io.ktor.client.request.get
 import kotlinx.serialization.Serializable
 import kotlin.uuid.Uuid
 
@@ -105,18 +100,6 @@ class PeerDriveQueryProvider(
         )
         throwForFailure(response)
         return deserialize(response.body)
-    }
-
-    /** Decrypted, or its thumbnail nearest [thumbSize]; null when the file isn't there or this identity may not read it. */
-    suspend fun payloadBytes(peer: OdinId, driveId: Uuid, fileId: Uuid, key: String, keyHeader: KeyHeader, thumbSize: Int? = null): ByteArray? {
-        val creds = requireCreds()
-        val path = "/peer/${peer.domainName}/drives/$driveId/files/$fileId/payload/$key" + thumbSize?.let { "/thumb/$it/$it" }.orEmpty()
-        val response = requestBytes(maxBytes = PayloadSizePolicy.RENDER_LIMIT_BYTES) {
-            httpClient.get(apiUrl(creds.domain, path)) { bearerAuth(creds.accessToken) }
-        }
-        if (response.status == 404) return null
-        throwForFailure(response)
-        return keyHeader.decryptPayload(response.headers, response.bytes)
     }
 
     companion object { private const val TAG = "PeerDriveQuery" }

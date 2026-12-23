@@ -4,6 +4,7 @@ import id.homebase.api.client.ForbiddenException
 import id.homebase.api.client.OdinApiException
 import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.errorCodeEnum
+import id.homebase.api.youauth.AppNotSignedIn
 
 /**
  * Why a single contact's `circles/add` call failed, shaped so the UI layer (not this ViewModel-
@@ -30,10 +31,14 @@ sealed interface CircleAddFailureReason {
      *  message rather than surfacing (possibly cryptic) internal detail as if it explained
      *  anything actionable. */
     data object OpaqueForbidden : CircleAddFailureReason
+
+    /** The circle's own app isn't signed in here, and only its sign-in may give its access. */
+    data object SignInFirst : CircleAddFailureReason
 }
 
 /** Classifies a `connectionService.addToCircle` failure into a [CircleAddFailureReason]. */
 fun Throwable.toCircleAddFailureReason(): CircleAddFailureReason = when {
+    this is AppNotSignedIn -> CircleAddFailureReason.SignInFirst
     this is OdinApiException && problem?.errorCodeEnum() == OdinClientErrorCode.ContactNotReviewed ->
         CircleAddFailureReason.NotReviewed
     this is ForbiddenException && problem?.errorCodeEnum() == OdinClientErrorCode.CannotSourceDriveStorageKeyForGrant ->

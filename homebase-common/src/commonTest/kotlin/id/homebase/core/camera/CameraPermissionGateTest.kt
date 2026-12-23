@@ -8,6 +8,7 @@ import id.homebase.core.camera.CameraPermissionState.Denied
 import id.homebase.core.camera.CameraPermissionState.Granted
 import id.homebase.core.camera.CameraPermissionState.PermanentlyDenied
 import id.homebase.core.camera.CameraPermissionState.Requesting
+import id.homebase.core.permissions.PermissionType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -57,5 +58,31 @@ class CameraPermissionGateTest {
         assertFalse(answered.needsAsking)
         assertTrue(answered.isDenied)
         assertFalse(MicPermission().needsAsking)
+    }
+
+    @Test
+    fun videoOpensTheCameraOnlyOnceTheMicIsAnswered() {
+        val gate = CameraPermissionGate
+        assertFalse(gate.opensCamera(Granted, MicPermission(), recordsVideo = true))
+        assertFalse(gate.opensCamera(Granted, MicPermission(granted = false), recordsVideo = true))
+        assertFalse(gate.opensCamera(Granted, MicPermission(granted = false, askedThisSession = true, holdsCamera = true), recordsVideo = true))
+        assertTrue(gate.opensCamera(Granted, MicPermission(granted = false, askedThisSession = true), recordsVideo = true))
+        assertTrue(gate.opensCamera(Granted, MicPermission(granted = true), recordsVideo = true))
+        assertTrue(gate.opensCamera(Granted, MicPermission(), recordsVideo = false))
+        assertFalse(gate.opensCamera(Requesting, MicPermission(granted = true), recordsVideo = true))
+    }
+
+    @Test
+    fun androidAsksTheMicWithTheCameraAndIosAfterIt() {
+        val gate = CameraPermissionGate
+        val unasked = MicPermission(granted = false)
+        assertEquals(listOf(PermissionType.CAMERA, PermissionType.RECORD_AUDIO), gate.cameraAsk(unasked, recordsVideo = true, micWithCamera = true))
+        assertEquals(listOf(PermissionType.CAMERA), gate.cameraAsk(unasked, recordsVideo = true, micWithCamera = false))
+        assertEquals(listOf(PermissionType.CAMERA), gate.cameraAsk(unasked, recordsVideo = false, micWithCamera = true))
+        assertEquals(listOf(PermissionType.CAMERA), gate.cameraAsk(MicPermission(granted = true), recordsVideo = true, micWithCamera = true))
+        assertTrue(gate.asksMicAfterCamera(Granted, unasked, recordsVideo = true))
+        assertFalse(gate.asksMicAfterCamera(Requesting, unasked, recordsVideo = true))
+        assertFalse(gate.asksMicAfterCamera(Granted, unasked.copy(askedThisSession = true), recordsVideo = true))
+        assertFalse(gate.asksMicAfterCamera(Granted, unasked, recordsVideo = false))
     }
 }

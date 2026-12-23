@@ -36,7 +36,7 @@ class CallsNavBadgeScreenshotTest {
             ShortNavigationBar {
                 listOf(TopLevelRoute.Chat, TopLevelRoute.ContactBook, TopLevelRoute.Feed).forEach { route ->
                     ShortNavigationBarItem(
-                        icon = { TopLevelNavIcon(route, showMomentsBadge = false, showCallsBadge = badge) },
+                        icon = { TopLevelNavIcon(route, showCallsBadge = badge) },
                         label = { Text("x") },
                         selected = route == TopLevelRoute.Chat,
                         onClick = {},
@@ -51,7 +51,7 @@ class CallsNavBadgeScreenshotTest {
             NavigationRail {
                 Column {
                     listOf(TopLevelRoute.Chat, TopLevelRoute.ContactBook, TopLevelRoute.Feed).forEach { route ->
-                        RailItem(route, selected = route == TopLevelRoute.Chat, showMomentsBadge = false, showCallsBadge = badge, showEmailBadge = false, showLocationBadge = false, onClick = {})
+                        RailItem(route, selected = route == TopLevelRoute.Chat, showCallsBadge = badge, showEmailBadge = false, showLocationBadge = false, onClick = {})
                     }
                 }
             }

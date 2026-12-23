@@ -5,7 +5,7 @@ import id.homebase.chat.conversationlist.AttachmentPendingFile
 import id.homebase.chat.services.builder.MessageAttachmentBuilder
 import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.ui.screens.feed.toPendingMedia
-import id.homebase.core.ui.screens.moments.toAttachmentInput
+import id.homebase.core.ui.screens.feed.toAttachmentInput
 import io.github.vinceglb.filekit.PlatformFile
 import kotlinx.coroutines.test.runTest
 import java.io.File

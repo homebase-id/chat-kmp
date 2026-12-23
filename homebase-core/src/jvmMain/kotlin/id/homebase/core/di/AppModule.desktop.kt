@@ -53,7 +53,7 @@ actual fun platformModule(): Module = module {
     single<FileOperationsProvider> { JvmFileOperationsProvider() }
     single {
         CallWindowModel(
-            viewModel = CallViewModel(get<CallService>()),
+            viewModel = CallViewModel(get<CallService>(), dismissal = get()),
             focus = { DesktopAppFocusManager.requestFocus("ongoing-call-bar", it) },
             displayName = get<ContactInfoGateway>()::displayName,
         )

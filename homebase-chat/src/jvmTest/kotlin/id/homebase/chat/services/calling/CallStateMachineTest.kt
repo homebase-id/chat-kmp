@@ -215,6 +215,7 @@ class CallStateMachineTest {
         fun hang(reason: HangupReason = HangupReason.Normal) = fromSam(CallSignal.Hangup(c, reason))
         assertEnds(machine.step(outgoing, hang(HangupReason.Declined)), CallEndReason.Declined, HangupReason.DeclinedElsewhere)
         assertEnds(machine.step(outgoing, hang(HangupReason.Busy)), CallEndReason.Busy, HangupReason.Cancelled)
+        assertEnds(machine.step(outgoing, hang()), CallEndReason.Failed(FailReason.Other), HangupReason.Cancelled)
         assertEnds(machine.step(incoming, hang(HangupReason.Cancelled)), CallEndReason.Cancelled, null)
         assertEnds(machine.step(incoming, hang(HangupReason.Missed)), CallEndReason.Missed, null)
         listOf(connecting, connected, reconnecting).forEach {

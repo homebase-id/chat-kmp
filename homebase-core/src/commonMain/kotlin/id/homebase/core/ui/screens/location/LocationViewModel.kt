@@ -35,7 +35,6 @@ import id.homebase.core.ui.screens.location.devices.LocationDeviceDirectory
 import id.homebase.core.ui.screens.location.history.localDayStart
 import id.homebase.core.ui.screens.location.history.shiftDay
 import kotlin.time.Clock
-import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -459,7 +458,8 @@ class LocationViewModel(
         _uiState.update { it.copy(removingEmergencyContacts = it.removingEmergencyContacts + odinId) }
         viewModelScope.launch {
             try {
-                connectionService.removeFromCircle(Uuid.parseHex(EMERGENCY_LOCATION_CIRCLE_ID), OdinId(odinId))
+                emergencyShares.removeContact(OdinId(odinId))
+                connectionService.refresh()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -823,7 +823,7 @@ otherwise ⋮ → Moments is the way in.
   carries `lastReadTime` and the draft. It syncs across my own devices that way and never reaches
   anyone else. A moment is seen once its detail page is shown (the settled pager page, the wide
   pane, Reels): `MomentDetailViewModel.markShown` calls `MomentsSource.markShown`, which only
-  `ChatMomentsSource` keeps (the Moments tab's badge is unchanged); for a moment someone else posted
+  `ChatMomentsSource` keeps; for a moment someone else posted
   it hands its `created` to `ConversationService.markMomentsSeen`, which does nothing unless that is
   past the stored value (the conversation file's, not the merged model's, so a value another
   device's write dropped is written again, as the later of it and the merged value) or its last push

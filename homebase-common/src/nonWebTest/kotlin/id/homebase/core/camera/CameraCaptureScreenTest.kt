@@ -45,6 +45,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import io.github.vinceglb.filekit.PlatformFile
+import kotlin.math.abs
 import kotlin.test.assertFalse
 import id.homebase.core.haptics.HapticEvent
 import id.homebase.core.haptics.Haptics
@@ -75,6 +76,8 @@ class CameraCaptureScreenTest {
         deviceRotation: QuarterTurn = QuarterTurn.R0,
         onResult: (PlatformFile) -> Unit = {},
         onOpenGallery: (() -> Unit)? = null,
+        onLensChange: (CameraLens) -> Unit = {},
+        lockAtEnd: Boolean = false,
         preview: @Composable (Modifier) -> Unit = { Box(it) },
     ) {
         setContent {
@@ -92,6 +95,8 @@ class CameraCaptureScreenTest {
                             onResult = onResult,
                             onDismiss = {},
                             onOpenGallery = onOpenGallery,
+                            onLensChange = onLensChange,
+                            lockAtEnd = lockAtEnd,
                             preview = preview,
                         )
                     }
@@ -221,14 +226,15 @@ class CameraCaptureScreenTest {
     }
 
     @Test
-    fun enteringVideoAsksForTheMicOnce() = runComposeUiTest {
+    fun recordingWithTheMicUnaskedAsksForItInstead() = runComposeUiTest {
         var asked = 0
-        val engine = FakeCameraEngine()
+        val engine = FakeCameraEngine(CaptureMode.Video)
         showCamera(engine, mic = MicPermission(granted = false), onRequestMic = { asked++ })
         assertEquals(0, asked)
-        onNodeWithTag(MODE_VIDEO_TAG).performClick()
+        onNodeWithTag(SHUTTER_TAG).performClick()
         waitForIdle()
         assertEquals(1, asked)
+        assertTrue(engine.calls.none { it.startsWith("record") })
     }
 
     @Test
@@ -466,6 +472,17 @@ class CameraCaptureScreenTest {
     }
 
     @Test
+    fun eachFlipReportsTheLensItFlippedTo() = runComposeUiTest {
+        val reported = mutableListOf<CameraLens>()
+        showCamera(FakeCameraEngine(), onLensChange = { reported += it })
+        onNodeWithTag(FLIP_TAG).performClick()
+        waitForIdle()
+        onNodeWithTag(FLIP_TAG).performClick()
+        waitForIdle()
+        assertEquals(listOf(CameraLens.Front, CameraLens.Back), reported)
+    }
+
+    @Test
     fun holdingTheShutterInPhotoRecordsUntilRelease() = runComposeUiTest {
         val engine = FakeCameraEngine()
         showCamera(engine)
@@ -482,6 +499,81 @@ class CameraCaptureScreenTest {
         waitForIdle()
         assertTrue("stop" in engine.calls)
         assertEquals(CaptureMode.Photo, engine.uiState.value.mode, "a hold from photo returns to photo")
+    }
+
+    @Test
+    fun aHoldStartsRecordingUnseenBeforeTheLongPressShowsIt() = runComposeUiTest {
+        val engine = FakeCameraEngine(CameraUiState(isBound = true, hasFrontLens = true, supportsSimultaneousVideo = true))
+        showCamera(engine)
+        waitForIdle()
+        mainClock.autoAdvance = false
+        onNodeWithTag(SHUTTER_TAG).performTouchInput { down(center) }
+        mainClock.advanceTimeBy(HOLD_PRIME_MS + 50)
+        assertEquals(listOf("record:audio=true"), engine.calls.filter { it.startsWith("record") })
+        onNodeWithTag(TIMER_TAG).assertDoesNotExist()
+
+        mainClock.advanceTimeBy(1_000)
+        mainClock.autoAdvance = true
+        waitForIdle()
+        onNodeWithTag(TIMER_TAG).assertExists()
+        assertEquals(1, engine.calls.count { it.startsWith("record") }, "the hold keeps the take it started: ${engine.calls}")
+
+        onNodeWithTag(SHUTTER_TAG).performTouchInput { up() }
+        waitForIdle()
+        assertTrue("stop" in engine.calls)
+        assertTrue("discard" !in engine.calls)
+    }
+
+    @Test
+    fun aHiddenTakeThatFailsStaysQuietAndTheHoldStartsAFreshOne() = runComposeUiTest {
+        val engine = FakeCameraEngine(CameraUiState(isBound = true, hasFrontLens = true, supportsSimultaneousVideo = true))
+        showCamera(engine)
+        waitForIdle()
+        mainClock.autoAdvance = false
+        onNodeWithTag(SHUTTER_TAG).performTouchInput { down(center) }
+        mainClock.advanceTimeBy(HOLD_PRIME_MS + 50)
+        engine.uiState.update { it.copy(isRecording = false) }
+        engine.errors.tryEmit(CameraError.RecordingFailed("encoder"))
+        mainClock.advanceTimeBy(1_000)
+        mainClock.autoAdvance = true
+        waitForIdle()
+        onNodeWithText("Couldn't save the video").assertDoesNotExist()
+        assertEquals(2, engine.calls.count { it.startsWith("record") }, "${engine.calls}")
+        onNodeWithTag(TIMER_TAG).assertExists()
+    }
+
+    @Test
+    fun aSlowTapInVideoModeStartsOneRecordingWithoutPriming() = runComposeUiTest {
+        val engine = FakeCameraEngine(CaptureMode.Video)
+        showCamera(engine)
+        onNodeWithTag(SHUTTER_TAG).performTouchInput {
+            down(center)
+            advanceEventTime(HOLD_PRIME_MS + 100)
+            move()
+            up()
+        }
+        waitForIdle()
+        assertEquals(listOf("record:audio=true"), engine.calls.filter { it.startsWith("record") || it == "discard" })
+        onNodeWithTag(TIMER_TAG).assertExists()
+    }
+
+    @Test
+    fun aSlowTapDiscardsTheStartedTakeAndTakesAPhoto() = runComposeUiTest {
+        val engine = FakeCameraEngine(CameraUiState(isBound = true, hasFrontLens = true, supportsSimultaneousVideo = true))
+        var delivered: PlatformFile? = null
+        showCamera(engine, onResult = { delivered = it })
+        onNodeWithTag(SHUTTER_TAG).performTouchInput {
+            down(center)
+            advanceEventTime(HOLD_PRIME_MS + 100)
+            move()
+            up()
+        }
+        waitForIdle()
+        val discard = engine.calls.indexOf("discard")
+        assertTrue(discard in 0 until engine.calls.indexOf("photo"), "discarded before the photo: ${engine.calls}")
+        assertTrue("stop" !in engine.calls, "${engine.calls}")
+        assertEquals(null, delivered)
+        onNodeWithTag(TIMER_TAG).assertDoesNotExist()
     }
 
     @Test
@@ -698,17 +790,36 @@ class CameraCaptureScreenTest {
 
     @Test
     fun theLockHintSitsBetweenTheHeldRingAndTheLock() {
-        for (width in listOf(360.dp, 393.dp, 480.dp)) runComposeUiTest {
-            showCamera(FakeCameraEngine(), size = DpSize(width, 800.dp))
+        for (atEnd in listOf(false, true)) for (width in listOf(360.dp, 393.dp, 480.dp)) runComposeUiTest {
+            showCamera(FakeCameraEngine(), size = DpSize(width, 800.dp), lockAtEnd = atEnd)
             holdShutter()
             mainClock.advanceTimeBy(1_000)
             val hint = onNodeWithTag(LOCK_HINT_TAG).fetchSemanticsNode().boundsInRoot
             val shutter = onNodeWithTag(SHUTTER_TAG).fetchSemanticsNode().boundsInRoot.center
             val lock = onNodeWithTag(LOCK_TAG).fetchSemanticsNode().boundsInRoot
             val ring = with(density) { HeldRingOuterRadius.toPx() }
-            assertTrue(shutter.x - hint.right >= ring, "at $width the hint $hint overlaps the ring (r=$ring) around $shutter")
-            assertTrue(hint.left >= lock.right, "at $width the hint $hint overlaps the lock $lock")
+            val (ringGap, lockGap) = if (atEnd) hint.left - shutter.x to lock.left - hint.right else shutter.x - hint.right to hint.left - lock.right
+            assertTrue(ringGap >= ring, "end=$atEnd at $width the hint $hint overlaps the ring (r=$ring) around $shutter")
+            assertTrue(lockGap >= 0f, "end=$atEnd at $width the hint $hint overlaps the lock $lock")
         }
+    }
+
+    @Test
+    fun theLockOnTheEndSideEngages() = runComposeUiTest {
+        val engine = FakeCameraEngine()
+        showCamera(engine, lockAtEnd = true)
+        holdShutter()
+        val shutter = onNodeWithTag(SHUTTER_TAG).fetchSemanticsNode().boundsInRoot.center
+        val lock = onNodeWithTag(LOCK_TAG).fetchSemanticsNode().boundsInRoot
+        assertTrue(lock.center.x > shutter.x, "lock $lock on the end side of $shutter")
+        val middle = onRoot().fetchSemanticsNode().boundsInRoot.center.x
+        assertTrue(abs(shutter.x - middle) < 1f, "shutter $shutter stays centred on $middle with no gallery and the lock at the end")
+
+        slideTowardLock(0.95f)
+        onNodeWithTag(SHUTTER_TAG).performTouchInput { up() }
+        waitForIdle()
+        assertTrue(engine.uiState.value.isRecording)
+        assertTrue("stop" !in engine.calls, "${engine.calls}")
     }
 
     @Test

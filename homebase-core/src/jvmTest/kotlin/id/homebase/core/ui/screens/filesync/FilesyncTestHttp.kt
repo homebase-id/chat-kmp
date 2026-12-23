@@ -2,7 +2,9 @@ package id.homebase.core.ui.screens.filesync
 
 import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.api.youauth.DriveKeys
+import id.homebase.api.youauth.AppClient
 import id.homebase.api.youauth.AppSession
+import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.connections.CircleShareKeyProvider
@@ -50,10 +52,10 @@ internal fun filesyncSharing(
 ) =
     // As in the app: Drive's own drive on Drive's sign-in, connections and another identity's drive on Chat's.
     FilesyncSharing(
-        http, session,
+        AppClient(session, http, NoFiles, DriveFileProviderCached(http, session.credentials, NoFiles)),
         ConnectionNetworkProvider(http, credentials), CircleShareKeyProvider(http, credentials),
-        ContactKeys(http, credentials, DatabaseManager({ newInMemoryJdbcDriver() })), DriveQueryProvider(http, session.credentials, driveKeys),
-        upload, driveKeys, DriveQueryProvider(http, credentials),
+        ContactKeys(http, credentials, DatabaseManager({ newInMemoryJdbcDriver() })), DriveQueryProvider(http, credentials),
+        DriveQueryProvider(http, session.credentials, driveKeys), upload, driveKeys,
     )
 
 internal class MemoryStore(val values: MutableMap<String, String> = mutableMapOf()) : KeyValueStore {

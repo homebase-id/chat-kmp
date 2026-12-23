@@ -77,6 +77,11 @@ internal class FakeCameraEngine(initial: CameraUiState = DefaultFakeState) : Cam
         return recordingResult
     }
 
+    override fun discardRecording() {
+        calls += "discard"
+        uiState.update { it.copy(isRecording = false, recordingStartedAtMs = null) }
+    }
+
     var releaseCount = 0
         private set
 

@@ -3,7 +3,6 @@ package id.homebase.feed.share
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
-import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.config.vaultLabeledDrive
 import id.homebase.core.config.webDropLabeledDrive
 import id.homebase.core.feed.FeedPreferences
@@ -22,13 +21,8 @@ internal enum class ShareEntry(val alias: String?, val destination: ShareDestina
     Chat("ShareAliasChat", ShareDestination.Chat),
     Filesync("ShareAliasFilesync", ShareDestination.Filesync),
     Vault("ShareAliasVault", ShareDestination.Vault),
-    Moments("ShareAliasMoments", ShareDestination.Moments),
     Feed("ShareAliasFeed", ShareDestination.Feed),
     WebDrop("ShareAliasWebDrop", ShareDestination.WebDrop);
-
-    // A mixed share has the wildcard type, which Android matches to every row.
-    fun destinationFor(content: SharedContent): ShareDestination? =
-        destination.takeUnless { this == Moments && !content.filesAreAllMedia }
 
     companion object {
         fun of(component: ComponentName?): ShareEntry =
@@ -51,17 +45,15 @@ internal class ShareAliasSync(private val context: Context) {
         }
     }
 
-    // Same rule as the iOS extension's rows (ShareConversationCacheWriter), plus Moments.
+    // Same rule as the iOS extension's rows (ShareConversationCacheWriter).
     suspend fun follow(activation: OptionalDriveActivation, filesync: FilesyncPreferences, feed: FeedPreferences) {
         combine(
-            activation.isActivatedFlow(momentsLabeledDrive),
             activation.isActivatedFlow(vaultLabeledDrive),
             filesync.iconVisible,
             feed.iconVisible,
             activation.isActivatedFlow(webDropLabeledDrive),
-        ) { moments, vault, filesyncOn, feedOn, webDrop ->
-            activatedShareDestinations(vault, filesyncOn, feedOn, webDrop).toSet() +
-                listOfNotNull(ShareDestination.Moments.takeIf { moments })
+        ) { vault, filesyncOn, feedOn, webDrop ->
+            activatedShareDestinations(vault, filesyncOn, feedOn, webDrop).toSet()
         }.distinctUntilChanged().collect(::apply)
     }
 }

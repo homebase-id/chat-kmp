@@ -88,7 +88,7 @@ data class SaveProfileAttributeRequest(
  * itself. [content] and every [thumbnails] entry are PLAINTEXT; the server encrypts at rest for
  * [visibility] CONNECTED/OWNER and stores as-is for ANONYMOUS/AUTHENTICATED. The server does not
  * resize — generate every rendition you want stored before calling (see
- * [id.homebase.api.image.createImageThumbnail]). [visibility] must be
+ * [id.homebase.api.image.toOutput]). [visibility] must be
  * [ProfileVisibility.photoWireValue] (PascalCase), not [ProfileVisibility.wireValue].
  *
  * [previewThumbnail] is the small blur-up placeholder (~20px WebP, capped under 1KB) — optional,

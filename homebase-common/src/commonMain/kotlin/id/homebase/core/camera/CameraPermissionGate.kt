@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import id.homebase.api.isIos
 import id.homebase.core.permissions.PermissionStatus
 import id.homebase.core.permissions.PermissionType
 import id.homebase.core.permissions.PermissionsManager
@@ -42,6 +43,18 @@ object CameraPermissionGate {
         CameraPermissionEvent.Retry ->
             if (state == CameraPermissionState.Denied) CameraPermissionState.Requesting else state
     }
+
+    /** Video asks for the mic before the camera opens, so a recording never adds it to a running session. */
+    fun opensCamera(camera: CameraPermissionState, mic: MicPermission, recordsVideo: Boolean): Boolean =
+        camera == CameraPermissionState.Granted && (!recordsVideo || mic.granted == true || mic.isDenied && !mic.holdsCamera)
+
+    /** Android asks camera and mic in one prompt; iOS asks the mic once the camera is granted. */
+    fun cameraAsk(mic: MicPermission, recordsVideo: Boolean, micWithCamera: Boolean): List<PermissionType> =
+        if (recordsVideo && micWithCamera && mic.needsAsking) listOf(PermissionType.CAMERA, PermissionType.RECORD_AUDIO)
+        else listOf(PermissionType.CAMERA)
+
+    fun asksMicAfterCamera(camera: CameraPermissionState, mic: MicPermission, recordsVideo: Boolean): Boolean =
+        camera == CameraPermissionState.Granted && recordsVideo && mic.needsAsking
 }
 
 /** Microphone access for video; `granted == null` until it has been read. */
@@ -49,6 +62,7 @@ data class MicPermission(
     val granted: Boolean? = null,
     val askedThisSession: Boolean = false,
     val permanentlyDenied: Boolean = false,
+    val holdsCamera: Boolean = false,
 ) {
     val needsAsking: Boolean get() = granted == false && !askedThisSession
     val isDenied: Boolean get() = granted == false && askedThisSession
@@ -76,6 +90,7 @@ class CameraPermissions internal constructor() {
                 granted = granted,
                 askedThisSession = true,
                 permanentlyDenied = permanentlyDenied && !granted,
+                holdsCamera = false,
             )
 
             else -> Unit
@@ -87,41 +102,63 @@ class CameraPermissions internal constructor() {
         else onEvent(CameraPermissionEvent.Retry)
     }
 
-    fun requestMic() {
+    fun requestMic() = askMic(holdsCamera = false)
+
+    private fun askMic(holdsCamera: Boolean) {
         val manager = manager ?: return
         if (mic.permanentlyDenied) {
             manager.launchSettings()
             return
         }
-        mic = mic.copy(askedThisSession = true)
+        mic = mic.copy(askedThisSession = true, holdsCamera = holdsCamera)
         manager.askPermission(PermissionType.RECORD_AUDIO)
     }
 
-    internal suspend fun refresh() {
+    internal fun askMicBeforeOpening() = askMic(holdsCamera = true)
+
+    internal fun askCamera(permissions: List<PermissionType>) {
         val manager = manager ?: return
-        onEvent(CameraPermissionEvent.Checked(manager.isPermissionGranted(PermissionType.CAMERA)))
+        if (PermissionType.RECORD_AUDIO in permissions) mic = mic.copy(askedThisSession = true, holdsCamera = true)
+        manager.askPermissions(permissions)
+    }
+
+    internal suspend fun refresh(resumeEndsPrompt: Boolean) {
+        val manager = manager ?: return
+        // Both read before either applies: the camera ask decides whether to include the mic.
+        val cameraGranted = manager.isPermissionGranted(PermissionType.CAMERA)
         val micGranted = manager.isPermissionGranted(PermissionType.RECORD_AUDIO)
-        mic = mic.copy(granted = micGranted, permanentlyDenied = mic.permanentlyDenied && !micGranted)
+        // Android's prompt is an activity, so a resume means it closed even when an interrupted request reported nothing.
+        mic = mic.copy(
+            granted = micGranted,
+            permanentlyDenied = mic.permanentlyDenied && !micGranted,
+            holdsCamera = mic.holdsCamera && !resumeEndsPrompt,
+        )
+        onEvent(CameraPermissionEvent.Checked(cameraGranted))
     }
 }
 
 @Composable
-fun rememberCameraPermissions(): CameraPermissions {
+fun rememberCameraPermissions(recordsVideo: Boolean): CameraPermissions {
     val permissions = remember { CameraPermissions() }
     permissions.manager = createPermissionsManager { type, status, permanentlyDenied ->
         permissions.onResult(type, status == PermissionStatus.GRANTED, permanentlyDenied)
     }
     val scope = rememberCoroutineScope()
+    val android = !isIos()
 
     LifecycleResumeEffect(permissions) {
-        val job = scope.launch { permissions.refresh() }
+        val job = scope.launch { permissions.refresh(resumeEndsPrompt = android) }
         onPauseOrDispose { job.cancel() }
     }
 
     LaunchedEffect(permissions, permissions.camera) {
         if (permissions.camera == CameraPermissionState.Requesting) {
-            permissions.manager?.askPermission(PermissionType.CAMERA)
+            permissions.askCamera(CameraPermissionGate.cameraAsk(permissions.mic, recordsVideo, micWithCamera = android))
         }
+    }
+
+    LaunchedEffect(permissions, permissions.camera, permissions.mic) {
+        if (CameraPermissionGate.asksMicAfterCamera(permissions.camera, permissions.mic, recordsVideo)) permissions.askMicBeforeOpening()
     }
     return permissions
 }

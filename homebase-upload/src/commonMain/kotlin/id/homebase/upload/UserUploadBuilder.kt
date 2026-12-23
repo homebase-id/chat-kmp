@@ -65,7 +65,7 @@ data class UploadSource(
 
 data class UploadOptions(
     val quality: MediaQuality = MediaQuality.STANDARD,
-    val metadata: MetadataPolicy = MetadataPolicy.STRIP,
+    val metadata: MetadataPolicy,
     val currentFormat: Boolean = DescriptorContentV1.WRITE,
     /** Until an original video can be sent untouched, an app may keep its own transcode tier. */
     val videoQuality: VideoQuality = quality.toVideoQuality(),

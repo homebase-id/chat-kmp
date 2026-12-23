@@ -386,18 +386,10 @@
 
     <!-- Moments add-on -->
     <string name="moments_label">Moments</string>
-    <string name="moments_home_subtitle">Fotos, klip og noter der er værd at gemme</string>
-    <string name="moments_onboarding_title">Øjeblikke der er værd at huske</string>
-    <string name="moments_onboarding_body_1">Moments er dit private rum til de fotos, klip og noter, du vil have tæt på.</string>
-    <string name="moments_onboarding_body_2">Sæt det op for at montere Moments-drevet på denne enhed og begynd at gemme minder.</string>
-    <string name="moments_onboarding_setup">Sæt det op</string>
-    <string name="moments_onboarding_dismiss">Ikke nu</string>
     <string name="moments_welcome">Øjeblikke der er værd at huske</string>
     <string name="moments_empty_body">Billeder, videoer og noter, du deler, vises her.</string>
     <string name="moments_empty_action">Tilføj et øjeblik</string>
     <string name="moments_settings_section">Moments</string>
-    <string name="moments_settings_open">Åbn Moments</string>
-    <string name="moments_settings_show_icon">Vis Moments i navigationslinjen</string>
     <string name="moments_create_action">Opret et nyt øjeblik</string>
     <string name="moments_post_open">Åbn øjeblik</string>
     <string name="moments_push_new_post">Et øjeblik er blevet delt med dig…</string>
@@ -472,13 +464,8 @@
     <string name="moments_create_continue">Næste</string>
     <string name="moments_create_chat_group_label">Chatgruppe</string>
     <string name="moments_create_selected_count">%1$d valgt</string>
-    <string name="moments_compose_title">Nyt øjeblik</string>
     <string name="moments_compose_add_media">Tilføj foto eller video</string>
-    <string name="moments_compose_empty_hero">Tryk for at tilføje et foto eller en video</string>
     <string name="moments_compose_remove_media">Fjern</string>
-    <string name="moments_compose_description_hint">Tilføj en beskrivelse</string>
-    <string name="moments_compose_comments_enabled">Tillad reaktioner og kommentarer</string>
-    <string name="moments_compose_continue">Næste</string>
     <string name="moments_chip_add_location">Tilføj placering</string>
     <string name="moments_chip_location_included">Placering</string>
     <string name="cd_moment_photo_info_chip">Fotoinfo</string>
@@ -486,19 +473,9 @@
     <string name="moments_chip_pick_date">Vælg en dato</string>
     <string name="moments_chip_use_photo_date">Brug fotodato</string>
     <string name="cd_moment_date_chip">Øjeblikkets dato</string>
-    <string name="moments_audience_title">Send til</string>
-    <string name="moments_audience_to_myself_only">Kun til mig selv</string>
     <string name="moments_audience_section_recent">Seneste</string>
     <string name="moments_audience_section_groups">Grupper</string>
     <string name="moments_audience_section_contacts">Kontakter</string>
-    <string name="moments_audience_post">Del</string>
-    <string name="moments_audience_save_privately">Gem privat</string>
-    <string name="moments_audience_create_group">Opret ny gruppe</string>
-    <string name="moments_audience_post_failed">Kunne ikke dele øjeblikket. Prøv igen.</string>
-    <string name="moments_create_group_title">Ny gruppe</string>
-    <string name="moments_create_group_name_hint">Gruppenavn</string>
-    <string name="moments_create_group_section_members">Medlemmer</string>
-    <string name="moments_create_group_create">Opret</string>
 
     <!-- System messages -->
     <string name="system_conversation_title_updated">%1$s opdaterede samtalens titel</string>
@@ -773,8 +750,6 @@
     <string name="share_picker_new_webdrop_subtitle">Del som et selvdestruerende link</string>
     <string name="share_picker_add_to_vault">Føj til Vault</string>
     <string name="share_picker_add_to_vault_subtitle">Gem filerne i en Vault-sektion</string>
-    <string name="share_picker_new_moment">Nyt øjeblik</string>
-    <string name="share_picker_new_moment_subtitle">Del til dine Moments</string>
     <string name="share_picker_new_post">Nyt opslag</string>
     <string name="share_picker_new_post_subtitle">Del til dit Feed</string>
     <string name="chat_message_emoji_options">Emoji menu</string>
@@ -1359,7 +1334,6 @@
     <!-- Bottom navigation -->
     <string name="nav_chats">Chat</string>
     <string name="nav_feed">Feed</string>
-    <string name="nav_moments">Moments</string>
     <string name="nav_apps">Apps</string>
     <string name="settings_apps_desc">Feed, Vault, Email og mere</string>
     <string name="settings_apps_section_pages">App-indstillinger</string>
@@ -2722,8 +2696,6 @@
     <string name="help_developer_menu_enabled">Udviklermenu aktiveret.</string>
     <string name="settings_notifications_needs_install_body">Føj Homebase til din hjemmeskærm for at modtage notifikationer på denne enhed.</string>
     <string name="settings_notifications_denied_browser_body">Notifikationer er blokeret for dette websted. Tillad dem i din browsers webstedsindstillinger for denne side, og genindlæs derefter.</string>
-    <string name="moments_audience_section_circles">Kredse</string>
-    <string name="moments_audience_view_circle_members">Se kredsens medlemmer</string>
     <string name="chat_select_a_conversation_hint">Åbn en fra listen, eller start noget nyt.</string>
     <string name="chat_select_a_conversation_privacy">End-to-end-krypteret, på en server, du ejer</string>
     <string name="chat_introduce_preflight_check_again">Tjek igen</string>
@@ -2900,6 +2872,8 @@
     <string name="circle_member_add_title">Tilføj til %1$s</string>
     <string name="circle_member_add_none_eligible">Ingen kontakter kan tilføjes. Kontakter skal være forbundet først.</string>
     <string name="circle_member_add_unreviewed_reason">Ikke gennemgået endnu — kan ikke tilføjes til en kreds</string>
+    <string name="circle_member_add_sign_in_first">Log først ind i den app, kredsen hører til</string>
+    <string name="location_emergency_add_sign_in_first">Log først ind i Location</string>
     <string name="circle_member_add_succeeded">Tilføjet</string>
     <string name="circle_member_add_already_member">Allerede tilføjet</string>
     <string name="circle_member_add_drive_access_denied">Denne kreds omfatter et drev, som Chat ikke har adgang til, så den kan ikke tilføjes her.</string>

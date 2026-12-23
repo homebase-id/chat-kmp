@@ -1,6 +1,7 @@
 package id.homebase.core.ui.screens.card
 
 import id.homebase.api.client.drives.AccessControlList
+import id.homebase.api.client.link.dataUriBytes
 import id.homebase.api.client.profile.ProfileAttribute
 import id.homebase.api.client.profile.ProfileAttributeTypes
 import id.homebase.api.client.profile.ProfileVisibility

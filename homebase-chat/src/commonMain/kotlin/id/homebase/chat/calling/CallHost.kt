@@ -72,23 +72,23 @@ import org.koin.compose.koinInject
 
 /** Lays the call overlay over [content], hiding [content] from screen readers while the call screen covers it. */
 @Composable
-fun CallHost(viewModel: CallViewModel, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun CallHost(viewModel: CallViewModel, modifier: Modifier = Modifier, showCall: Boolean = true, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalCallPermissionGate provides rememberCallPermissionGate()) {
-        if (!koinInject<CallService>().available) {
-            Box(modifier) { content() }
-            return@CompositionLocalProvider
-        }
+        val active = showCall && koinInject<CallService>().available
         val ui by viewModel.uiState.collectAsStateWithLifecycle()
-        val name = rememberPeerName(ui.peer)
-        val covered = ui.visible && !ui.minimized
+        val covered = active && ui.visible && !ui.minimized
+        // content() stays at one place in the tree, so hiding the call never rebuilds the app under it.
         Box(modifier) {
             Box(if (covered) Modifier.clearAndSetSemantics {} else Modifier) { content() }
-            CallOverlay(
-                viewModel = viewModel,
-                ui = ui,
-                peerName = name,
-                avatar = { size -> ui.peer?.let { PeerAvatar(it, name, size) } },
-            )
+            if (active) {
+                val name = rememberPeerName(ui.peer)
+                CallOverlay(
+                    viewModel = viewModel,
+                    ui = ui,
+                    peerName = name,
+                    avatar = { size -> ui.peer?.let { PeerAvatar(it, name, size) } },
+                )
+            }
         }
     }
 }

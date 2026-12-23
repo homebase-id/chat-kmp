@@ -9,7 +9,7 @@ import id.homebase.chat.conversationlist.ExtendPermissionUiState
 import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.chat.profilecard.CardRecipients
 import id.homebase.chat.conversationlist.RecipientModel
-import id.homebase.chat.profilecard.ProfileCardSender
+import id.homebase.chat.profilecard.CardSending
 import id.homebase.api.client.serverAnswer
 import id.homebase.api.client.serverReason
 import kotlinx.coroutines.flow.firstOrNull
@@ -38,9 +38,7 @@ import id.homebase.api.util.compareStringUuId
 import id.homebase.api.util.strictString
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.util.safeFileName
-import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.feed.FeedPreferences
-import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.share.InAppShare
 import id.homebase.core.share.ShareDestination
 import id.homebase.core.image.HomebaseImageData
@@ -57,12 +55,18 @@ import id.homebase.core.ui.screens.profile.audience
 import id.homebase.core.ui.screens.profile.photoImageData
 import id.homebase.core.ui.screens.profile.saveWithAudience
 import kotlin.coroutines.cancellation.CancellationException
+import id.homebase.api.client.link.imageBytes
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 import kotlinx.serialization.json.JsonObject
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.channels.Channel
+import kotlin.concurrent.Volatile
+import kotlinx.coroutines.channels.onFailure
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -240,13 +244,26 @@ data class ReplacedBackdrop(val kind: String, val byPalette: Boolean) {
     }
 }
 
+/** Card sends that ended after their card closed, for the app's own snackbar. */
+object OutlivedCardSends {
+    private val queue = Channel<CardSendEvent>(Channel.BUFFERED)
+    val outcomes: Flow<CardSendEvent> = queue.receiveAsFlow()
+
+    fun offer(event: CardSendEvent) {
+        queue.trySend(event)
+    }
+}
+
+sealed interface CardSendEvent {
+    data class Sent(val chats: Int, val failed: Int) : CardSendEvent
+    data object Failed : CardSendEvent
+}
+
 sealed interface ProfileCardEvent {
     data class ShareImage(val path: String, val fileName: String) : ProfileCardEvent
     data class OpenLink(val url: String) : ProfileCardEvent
     data object CardFailed : ProfileCardEvent
     data object ShareFailed : ProfileCardEvent
-    data class CardSent(val chats: Int, val failed: Int) : ProfileCardEvent
-    data object CardSendFailed : ProfileCardEvent
     data object DesignSaved : ProfileCardEvent
     data object DesignSaveFailed : ProfileCardEvent
     data object CircleCardsUnsupported : ProfileCardEvent
@@ -311,7 +328,6 @@ class DefaultProfileCardSource(
     private val tileStore: CardTileStore,
     private val inAppShare: InAppShare,
     private val feedPreferences: FeedPreferences,
-    private val driveActivation: OptionalDriveActivation,
     private val linkPreviewProvider: LinkPreviewProvider,
 ) : ProfileCardSource {
     override suspend fun odinId(): OdinId = ownerSessionRepository.user.filterNotNull().first().odinId
@@ -345,7 +361,6 @@ class DefaultProfileCardSource(
 
     override val inAppDestinations: List<ShareDestination>
         get() = listOfNotNull(
-            ShareDestination.Moments.takeIf { driveActivation.isActivated(momentsLabeledDrive) },
             ShareDestination.Feed.takeIf { feedPreferences.iconVisible.value },
         )
 
@@ -393,18 +408,8 @@ class DefaultProfileCardSource(
         profileRepository.delete(attribute.id, attribute.versionTag)
 
     override suspend fun pageImage(url: String): ByteArray? =
-        withContext(Dispatchers.Default) { linkPreviewProvider.getLinkPreview(url)?.imageUrl?.let(::dataUriBytes) }
+        withContext(Dispatchers.Default) { linkPreviewProvider.getLinkPreview(url)?.imageBytes() }
 }
-
-@OptIn(ExperimentalEncodingApi::class)
-internal fun dataUriBytes(uri: String): ByteArray? =
-    uri.takeIf { it.startsWith("data:") && ";base64," in it }?.substringAfter(";base64,")?.let {
-        try {
-            Base64.decode(it).takeIf { bytes -> bytes.isNotEmpty() }
-        } catch (e: IllegalArgumentException) {
-            null
-        }
-    }
 
 internal fun contactsCircles(circles: List<CircleWithMembers>, changesHere: (RedactedCircleDefinition) -> Boolean): List<CardCircle> =
     circles
@@ -446,7 +451,7 @@ class ProfileCardViewModel(
     private val photos: CardPhotoStore? = null,
     private val cropResultBus: CropResultBus? = null,
     val permission: ExtendPermissionViewModel? = null,
-    private val cardSender: ProfileCardSender? = null,
+    private val cardSender: CardSending? = null,
     private val hostFactory: (odinId: String) -> CardHost,
 ) : ViewModel() {
     val canSendInChat: Boolean get() = cardSender != null
@@ -480,6 +485,13 @@ class ProfileCardViewModel(
 
     private val _events = MutableSharedFlow<ProfileCardEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<ProfileCardEvent> = _events.asSharedFlow()
+
+    // The card screen takes these while it shows; the rest go to the app, as the view model outlives the card.
+    private val _sendEvents = Channel<CardSendEvent>(Channel.BUFFERED, onUndeliveredElement = OutlivedCardSends::offer)
+    val sendEvents: Flow<CardSendEvent> = _sendEvents.receiveAsFlow()
+
+    @Volatile
+    private var cardShown = false
 
     private var content: CardContent? = null
     private var siteDefaults: CardSiteDefaults? = null
@@ -879,7 +891,13 @@ class ProfileCardViewModel(
         return returning
     }
 
+    fun onCardShown() {
+        cardShown = true
+    }
+
     fun onCardLeft() {
+        cardShown = false
+        sendEventsToApp()
         inAppShareJob?.cancel()
         onSharePanelClosed()
     }
@@ -1311,28 +1329,33 @@ class ProfileCardViewModel(
 
     private class ThumbChoice(val thumb: CardOwnPhoto?)
 
-    // Null when the write can't go ahead, having said why.
+    // A new image that fails keeps the stored one, so the rest of the edit saves.
     private suspend fun linkThumbFor(write: ContentWrite, acl: AccessControlList): ThumbChoice? {
         val existing = write.existing
         val current = existing?.let { CardLinkLook.thumbOf(it.data) }
         val photos = photos ?: return ThumbChoice(current)
-        suspend fun keepCurrent() = ThumbChoice(if (existing == null || current == null) null else thumbUnder(current, existing.acl, acl))
-        return try {
-            val bytes = when (val edit = write.thumb) {
+        if (write.thumb == LinkThumbEdit.Removed) return ThumbChoice(null)
+        var failure: Exception? = null
+        val uploaded = attempt("preparing the thumbnail of a link", onFailure = { failure = it }) {
+            when (val edit = write.thumb) {
                 is LinkThumbEdit.Picked -> edit.read()
                 LinkThumbEdit.FromPage -> write.data.strictString(ProfileAttributeTypes.KEY_LINK_TARGET)?.let { source.pageImage(it) }
-                    ?: run { _events.tryEmit(ProfileCardEvent.LinkPageImageMissing); return keepCurrent() }
-                LinkThumbEdit.Removed -> return ThumbChoice(null)
-                null -> return keepCurrent()
-            }
-            ThumbChoice(withContext(NonCancellable) { photos.uploadLinkThumb(bytes, acl) })
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.w(tag = TAG, throwable = e) { "preparing the thumbnail of a link failed" }
-            contentSaveFailed(ProfileCardEvent.LinkImageFailed(FailureKind.of(e), e.serverReason()))
-            null
+                    ?: run { _events.tryEmit(ProfileCardEvent.LinkPageImageMissing); null }
+                LinkThumbEdit.Removed, null -> null
+            }?.let { bytes -> withContext(NonCancellable) { photos.uploadLinkThumb(bytes, acl) } }
         }
+        if (uploaded != null) return ThumbChoice(uploaded)
+        failure?.let { e ->
+            val event = ProfileCardEvent.LinkImageFailed(FailureKind.of(e), e.serverReason())
+            // With only the image changed, saving would report an edit that didn't happen.
+            if (existing != null && write.data == existing.data && acl == existing.acl) return null.also { contentSaveFailed(event) }
+            _events.tryEmit(event)
+        }
+        // The stored image can't stay with readers its link no longer has, so a failed copy stops the write.
+        return attempt(
+            "copying the thumbnail of a link to its new readers",
+            onFailure = { contentSaveFailed(ProfileCardEvent.LinkImageFailed(FailureKind.of(it), it.serverReason())) },
+        ) { ThumbChoice(if (existing == null || current == null) null else thumbUnder(current, existing.acl, acl)) }
     }
 
     // The thumbnail carries its link's ACL, so a link that changes readers gets a copy under theirs; null when the old file is gone.
@@ -1589,7 +1612,7 @@ class ProfileCardViewModel(
 
     // A picture shared outside the chat is of the public card, so a selected circle card is swapped out for it.
     fun onShareClicked() {
-        exportCard(swapToPublic = _uiState.value.isCircleSelected, failed = ProfileCardEvent.ShareFailed) { bytes ->
+        exportCard(swapToPublic = _uiState.value.isCircleSelected) { bytes ->
             val path = attempt("writing the card image") { source.writeShareImage(bytes) }
             _events.tryEmit(if (path == null) ProfileCardEvent.ShareFailed else ProfileCardEvent.ShareImage(path, cardFileName()))
         }
@@ -1601,7 +1624,7 @@ class ProfileCardViewModel(
 
     // Cancelled if the card is left first: the composer must not open over another screen.
     fun onShareInApp(destination: ShareDestination) {
-        inAppShareJob = exportCard(swapToPublic = _uiState.value.isCircleSelected, failed = ProfileCardEvent.ShareFailed) { bytes ->
+        inAppShareJob = exportCard(swapToPublic = _uiState.value.isCircleSelected) { bytes ->
             val link = _uiState.value.cardLink.orEmpty()
             val opened = attempt("opening $destination with the card") { source.openInApp(destination, bytes, cardFileName(), link) }
             if (opened != true) _events.tryEmit(ProfileCardEvent.ShareFailed)
@@ -1629,20 +1652,40 @@ class ProfileCardViewModel(
     fun onSendInChat(recipients: List<RecipientModel>) {
         val sender = cardSender ?: return
         val circleId = (_uiState.value.selectedAudience as? CardAudience.Circle)?.id
-        exportCard(swapToPublic = false, failed = ProfileCardEvent.CardSendFailed) { bytes ->
-            val outcome = attempt("sending the card") { sender.send(recipients, bytes, circleId) }
-            when {
-                outcome == null || outcome.sent == 0 -> _events.tryEmit(ProfileCardEvent.CardSendFailed)
-                else -> {
-                    // Closed even when some chats failed: sending again would repeat the card in the ones that got it.
-                    _uiState.update { it.copy(isSendPickerOpen = false) }
-                    _events.tryEmit(ProfileCardEvent.CardSent(outcome.sent, outcome.failed))
-                }
+        var handedOver = false
+        exportCard(
+            swapToPublic = false,
+            failed = { reportSend(CardSendEvent.Failed) },
+            // The card says why it failed only while it shows.
+            cardError = { if (cardShown) onSendPickerClosed() else reportSend(CardSendEvent.Failed) },
+        ) { bytes ->
+            handedOver = true
+            // Waited on so the picker stays busy; the report comes from the app's scope either way.
+            val reported = CompletableDeferred<Unit>()
+            sender.send(recipients, bytes, circleId) { outcome ->
+                reportSend(if (outcome.sent == 0) CardSendEvent.Failed else CardSendEvent.Sent(outcome.sent, outcome.failed))
+                reported.complete(Unit)
             }
-        }
+            reported.await()
+        }?.invokeOnCompletion { if (it is CancellationException && !handedOver) reportSend(CardSendEvent.Failed) }
     }
 
-    private fun exportCard(swapToPublic: Boolean, failed: ProfileCardEvent, deliver: suspend (ByteArray) -> Unit): Job? {
+    // Closed even after a partial failure, as sending again would repeat the card; a cleared channel refuses trySend, so the app takes it.
+    private fun reportSend(event: CardSendEvent) {
+        _uiState.update { it.copy(isSendPickerOpen = false) }
+        if (!cardShown) OutlivedCardSends.offer(event) else _sendEvents.trySend(event).onFailure { OutlivedCardSends.offer(event) }
+        // The card may have been left between the check and the send; both drains take each event once.
+        if (!cardShown) sendEventsToApp()
+    }
+
+    private fun sendEventsToApp() = generateSequence { _sendEvents.tryReceive().getOrNull() }.forEach(OutlivedCardSends::offer)
+
+    private fun exportCard(
+        swapToPublic: Boolean,
+        failed: () -> Unit = { _events.tryEmit(ProfileCardEvent.ShareFailed) },
+        cardError: () -> Unit = {},
+        deliver: suspend (ByteArray) -> Unit,
+    ): Job? {
         val host = _host.value
         if (!_uiState.value.canShare || host == null) return null
         _uiState.update { it.copy(isExporting = true) }
@@ -1662,17 +1705,17 @@ class ProfileCardViewModel(
                         val bytes = withContext(Dispatchers.Default) { decodeCardPng(result.base64) }
                         if (bytes == null) {
                             Logger.w(tag = TAG) { "card export is not a PNG: ${result.base64.length} base64 chars, ${result.width}x${result.height}" }
-                            _events.tryEmit(failed)
+                            failed()
                         } else {
                             deliver(bytes)
                         }
                     }
                     null -> {
                         Logger.w(tag = TAG) { "card export timed out after $EXPORT_TIMEOUT" }
-                        _events.tryEmit(failed)
+                        failed()
                     }
                     // observeHost already reported it, and the full-height picker would cover its snackbar.
-                    else -> if (failed == ProfileCardEvent.CardSendFailed) onSendPickerClosed()
+                    else -> cardError()
                 }
             } finally {
                 _uiState.update { it.copy(isExporting = false) }
@@ -1684,6 +1727,7 @@ class ProfileCardViewModel(
 
     override fun onCleared() {
         _host.value?.dispose()
+        _sendEvents.cancel()
     }
 
     private fun observeHost(host: CardHost) {

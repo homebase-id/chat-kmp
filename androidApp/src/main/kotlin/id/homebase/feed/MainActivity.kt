@@ -14,7 +14,7 @@ import com.mmk.kmpnotifier.extensions.onCreateOrOnNewIntent
 import com.mmk.kmpnotifier.notification.NotifierManager
 import id.homebase.api.ActivityProvider
 import id.homebase.api.youauth.YouAuthFlowManager
-import id.homebase.chat.services.calling.CallService
+import id.homebase.chat.calling.CallViewModel
 import id.homebase.core.App
 import id.homebase.core.AppStartup
 import id.homebase.core.share.IncomingLinks
@@ -27,26 +27,27 @@ import id.homebase.core.notifications.RichNotificationDisplayer
 import id.homebase.core.notifications.decideNotificationIntent
 import id.homebase.core.notifications.isReplayedFromHistory
 import id.homebase.core.util.CreatedIdentityRelay
-import id.homebase.feed.calls.AndroidCallActivityHooks
+import id.homebase.feed.calls.CallActivity
 import id.homebase.feed.crash.NativeCrashRecovery
 import id.homebase.feed.share.ShareShortcutPublisher
 import io.github.vinceglb.filekit.FileKit
 import io.github.vinceglb.filekit.dialogs.init
 import io.github.vinceglb.filekit.manualFileKitCoreInitialization
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.chat.services.calling.CallPhase
+import id.homebase.feed.calls.RING_WAIT_MS
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.android.ext.android.inject
+import org.koin.androidx.viewmodel.ext.android.viewModel
 
 class MainActivity : AppCompatActivity() {
 
     val youAuthFlowManager: YouAuthFlowManager by inject()
     private val notificationEntry: NotificationEntry by inject()
     private val incomingLinks: IncomingLinks by inject()
-    private val callHooks = AndroidCallActivityHooks(this, inject<CallService>())
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        callHooks.saveState(outState)
-    }
+    private val callViewModel: CallViewModel by viewModel()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Must run before super.onCreate — swaps Theme.Homebase.Splash for the real app
@@ -54,7 +55,6 @@ class MainActivity : AppCompatActivity() {
         installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        callHooks.restoreState(savedInstanceState)
 
         // If the previous run died in a *native* crash (an NDK signal — e.g. a SQLCipher
         // SIGSEGV — that the JVM GlobalCrashHandler can never see), surface the recovery
@@ -75,7 +75,7 @@ class MainActivity : AppCompatActivity() {
         // Idempotent; safe across Activity recreation. See AuthCC.promoteToForeground.
         AppStartup.promoteToForeground()
 
-        callHooks.onIntent(intent)
+        takeMinimizedCalls()
         handleIntent(intent)
 
         ActivityProvider.initialize(this)
@@ -94,13 +94,12 @@ class MainActivity : AppCompatActivity() {
         // setContent → "App() first composition" is the first-frame / composition cost.
         StartupLogger.checkpoint("setContent")
         // Theme-aware system bars are applied by HomebaseTheme (UpdateEdgeToEdge).
-        setContent { App() }
+        setContent { App(showCall = CallActivity.showing.collectAsStateWithLifecycle().value == 0) }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent) // Update the activity's intent
-        callHooks.onIntent(intent)
         handleIntent(intent)
 
         // Notify KMPNotifier of new intent
@@ -123,6 +122,17 @@ class MainActivity : AppCompatActivity() {
 
             // If no callback arrived and we're still authenticating, the user likely cancelled
             youAuthFlowManager.onAppResumed()
+        }
+    }
+
+    // minimize() ignores a call the ViewModel hasn't seen yet.
+    private fun takeMinimizedCalls() = lifecycleScope.launch {
+        CallActivity.minimizedHandoff.collect { handedOff ->
+            if (!handedOff) return@collect
+            val ui = withTimeoutOrNull(RING_WAIT_MS) { callViewModel.uiState.first { it.inProgress || it.phase is CallPhase.Ended } }
+            if (ui?.inProgress == true) callViewModel.minimize()
+            // Cleared only once taken, so an instance recreated during the wait takes it instead.
+            CallActivity.minimizedHandoff.value = false
         }
     }
 

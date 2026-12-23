@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -63,6 +64,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.api.isIos
 import id.homebase.core.haptics.HapticEvent
 import id.homebase.core.haptics.Haptics
 import id.homebase.core.util.KeepScreenOn
@@ -154,6 +156,9 @@ internal fun CameraCaptureContent(
     acceptsInput: Boolean = true,
     onOpenGallery: (() -> Unit)? = null,
     galleryThumbnail: String? = null,
+    onLensChange: (CameraLens) -> Unit = {},
+    // iOS Camera slides to lock toward the end edge; Android's camera apps toward the start.
+    lockAtEnd: Boolean = isIos(),
     preview: @Composable (Modifier) -> Unit = {
         CameraPreview(engine, it, onLongPressFocus = { haptics.perform(HapticEvent.Confirm) })
     },
@@ -170,6 +175,9 @@ internal fun CameraCaptureContent(
     var stopping by remember { mutableStateOf(false) }
     var stopRequested by remember { mutableStateOf(false) }
     var heldRecording by remember { mutableStateOf(false) }
+    // A hold's recording starts before the hold is certain; until it is, the engine's isRecording isn't shown.
+    var primed by remember { mutableStateOf(false) }
+    var takeHidden by remember { mutableStateOf(false) }
     // Leads the engine: set on the frame a recording is asked for and cleared on the frame it's stopped, so every
     // control switches look together instead of waiting for the engine's start/stop callbacks.
     var recordingIntent by remember { mutableStateOf(false) }
@@ -212,14 +220,16 @@ internal fun CameraCaptureContent(
     val recordingStartedText = stringResource(MR.string.camera_recording_started)
     val holdEnabled = allowedModes.recordsVideo
 
-    LaunchedEffect(ui.mode, mic.needsAsking) {
-        if (ui.mode == CaptureMode.Video && mic.needsAsking) onRequestMic()
-    }
     LaunchedEffect(engine, mirrorFront) { engine.setMirrorFront(mirrorFront) }
     LaunchedEffect(engine, deviceRotation) { engine.setCaptureRotation(deviceRotation) }
     LaunchedEffect(engine, displayRotation) { engine.setDisplayRotation(displayRotation) }
     LaunchedEffect(engine) {
         engine.errors.collect { error ->
+            // A hidden take failing is not the user's error: the long press, if it comes, starts a fresh take.
+            if (takeHidden && (error is CameraError.RecordingFailed || error is CameraError.InsufficientStorage)) {
+                primed = false
+                return@collect
+            }
             if (error is CameraError.RecordingFailed && recordingIntent && !currentUi.isRecording) {
                 recordingIntent = false
                 heldRecording = false
@@ -281,14 +291,34 @@ internal fun CameraCaptureContent(
         var wasRecording = false
         engine.uiState.map { it.isRecording }.distinctUntilChanged().collect { recording ->
             if (wasRecording && !recording) {
-                if (stopRequested) stopRequested = false else stopRecording(requested = false)
+                when {
+                    takeHidden -> primed = false
+                    stopRequested -> stopRequested = false
+                    else -> stopRecording(requested = false)
+                }
             }
             wasRecording = recording
         }
     }
 
+    fun primeHold() {
+        val state = currentUi
+        if (busy || recordingIntent || state.isRecording || currentMic.needsAsking || !state.isBound) return
+        // Video's tap records too, and a Photo hold that rebinds to Video can't record yet.
+        if (state.mode != CaptureMode.Photo || !state.supportsSimultaneousVideo) return
+        primed = true
+        takeHidden = true
+        engine.startRecording(withAudio = currentMic.granted == true)
+    }
+
+    fun cancelPrime() {
+        if (!primed) return
+        primed = false
+        engine.discardRecording()
+    }
+
     fun startRecording(held: Boolean): Boolean {
-        if (busy || recordingIntent || currentUi.isRecording) return false
+        if (busy || recordingIntent || (currentUi.isRecording && !takeHidden)) return false
         if (currentMic.needsAsking) {
             onRequestMic()
             return false
@@ -304,7 +334,9 @@ internal fun CameraCaptureContent(
         lockProgress = 0f
         haptics.perform(HapticEvent.LongPress)
         announcement = recordingStartedText
-        engine.startRecording(withAudio = currentMic.granted == true)
+        takeHidden = false
+        if (!primed) engine.startRecording(withAudio = currentMic.granted == true)
+        primed = false
         return true
     }
 
@@ -328,7 +360,7 @@ internal fun CameraCaptureContent(
     }
 
     // Composition passes the zoom-free ui: reading currentUi there would recompose on every zoom frame.
-    fun isRecordingNow(s: CameraUiState = currentUi) = recordingIntent || (s.isRecording && !stopping)
+    fun isRecordingNow(s: CameraUiState = currentUi) = recordingIntent || (s.isRecording && !stopping && !takeHidden)
 
     fun currentButtonState(s: CameraUiState = currentUi, mode: CaptureMode = s.mode) =
         CaptureButtonState.of(mode, isRecordingNow(s), isRecordingLocked = !heldRecording)
@@ -360,7 +392,9 @@ internal fun CameraCaptureContent(
             delay(viewConfiguration.doubleTapTimeoutMillis * 2)
             focusGate = false
         }
-        engine.setLens(if (state.lens == CameraLens.Back) CameraLens.Front else CameraLens.Back)
+        val lens = if (state.lens == CameraLens.Back) CameraLens.Front else CameraLens.Back
+        engine.setLens(lens)
+        onLensChange(lens)
     }
 
     fun selectMode(mode: CaptureMode, haptic: Boolean = true): Boolean {
@@ -401,9 +435,12 @@ internal fun CameraCaptureContent(
         keyHoldStarted = false
         if (currentButtonState().longPressAction(holdEnabled) == null || !currentUi.isBound) return
         keyHoldJob = scope.launch {
-            delay(viewConfiguration.longPressTimeoutMillis)
+            delay(HOLD_PRIME_MS)
+            primeHold()
+            delay(viewConfiguration.longPressTimeoutMillis - HOLD_PRIME_MS)
             holdZoomBase = currentUi.zoomRatio
             keyHoldStarted = startRecording(held = true)
+            if (!keyHoldStarted) cancelPrime()
         }
     }
 
@@ -412,6 +449,7 @@ internal fun CameraCaptureContent(
         keyDown = false
         keyHoldJob?.cancel()
         keyHoldJob = null
+        cancelPrime()
         if (!currentAcceptsInput) return
         if (keyHoldStarted) {
             keyHoldStarted = false
@@ -653,7 +691,7 @@ internal fun CameraCaptureContent(
             if (rail) {
                 Offset(0f, (ShutterSize / 2 + RailGap + SideSlotSize / 2).toPx())
             } else {
-                Offset((shutterRowWidthPx / 2 - SideSlotSize.toPx() / 2) * if (isRtl) 1f else -1f, 0f)
+                Offset((shutterRowWidthPx / 2 - SideSlotSize.toPx() / 2) * if (isRtl != lockAtEnd) 1f else -1f, 0f)
             }
         }
         val lockVisible = looksRecording && heldRecording && !keyHoldStarted
@@ -692,6 +730,8 @@ internal fun CameraCaptureContent(
                     else -> null
                 },
                 onTap = ::shutterTap,
+                onHoldPrime = ::primeHold,
+                onHoldCancel = ::cancelPrime,
                 onHoldStart = {
                     holdZoomBase = currentUi.zoomRatio
                     startRecording(held = true)
@@ -710,7 +750,8 @@ internal fun CameraCaptureContent(
             )
         }
         val startSlot = @Composable {
-            Box(contentAlignment = Alignment.Center) {
+            // Fixed width: the gallery collapses while recording and the lock may sit at the end, and the shutter must stay centred.
+            Box(Modifier.size(SideSlotSize), contentAlignment = Alignment.Center) {
                 if (onOpenGallery != null) {
                     GalleryButton(
                         visible = !looksRecording,
@@ -723,7 +764,7 @@ internal fun CameraCaptureContent(
                         },
                     )
                 }
-                lockTarget()
+                if (rail || !lockAtEnd) lockTarget()
             }
         }
         val flip = @Composable {
@@ -795,7 +836,10 @@ internal fun CameraCaptureContent(
                     ) {
                         startSlot()
                         shutter()
-                        flip()
+                        Box(contentAlignment = Alignment.Center) {
+                            flip()
+                            if (lockAtEnd) lockTarget()
+                        }
                     }
                 }
             }

@@ -26,26 +26,6 @@ sealed class NotificationNavigationEvent {
     data class OpenConnectionRequest(val odinId: String) : NotificationNavigationEvent()
 
     /**
-     * Open the moments detail (Instagram-Reels-style vertical pager) landing on
-     * [momentId]. Emitted for a tapped moment-post or comment notification (both
-     * ride on the chat appId; see NotificationService.resolveMomentsTap).
-     * [openComments] is true for a comment notification so the detail opens with
-     * its comment thread expanded.
-     */
-    data class OpenMoment(
-        val momentId: String,
-        val openComments: Boolean = false,
-    ) : NotificationNavigationEvent()
-
-    /**
-     * Open the moments composer (`Route.MomentCompose`). Emitted when the user
-     * shares media into "New Moment" from the OS share sheet: the share flow
-     * has already seeded [MomentCreateFlowState] with the chosen attachments, so
-     * this event only steers the back stack into the composer.
-     */
-    data class OpenMomentCompose(val overCurrent: Boolean = false) : NotificationNavigationEvent()
-
-    /**
      * Navigate to the WebDrop screen after the user shares files into "New
      * WebDrop" from the OS share sheet: the share flow has already seeded
      * `WebDropShareFlowState`, so this event only steers the back stack there —

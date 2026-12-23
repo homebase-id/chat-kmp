@@ -13,6 +13,8 @@ import id.homebase.api.client.connections.CreateAppCircleRequest
 import id.homebase.api.client.connections.EnrollmentResult
 import id.homebase.api.client.connections.PendingCircleMember
 import id.homebase.api.client.connections.ConnectionNetworkProvider
+import id.homebase.api.youauth.AppClient
+import id.homebase.api.youauth.AppNotSignedIn
 import id.homebase.api.client.connections.ConnectionStatus
 import id.homebase.api.client.connections.RedactedCircleDefinition
 import id.homebase.api.client.connections.RedactedIdentityConnectionRegistration
@@ -97,13 +99,11 @@ class ConnectionService(
     private val eventBus: EventBus,
     private val scope: CoroutineScope,
     private val cache: ConnectionCacheRepository,
-    // Contacts' sign-in: it holds Profile's key, which its circles and a review's grants need.
-    private val asContacts: ConnectionNetworkProvider,
-    private val contactsSignedIn: () -> Boolean = { true },
+    private val appOf: (appId: Uuid) -> AppClient?,
 ) {
     // Only the owning app enables, disables or deletes a circle: Contacts' wait for its sign-in.
     fun changesHere(circle: RedactedCircleDefinition): Boolean =
-        circle.appId == AppConfig.APP.id || (circle.appId == CONTACTS_APP.id && contactsSignedIn())
+        circle.appId == AppConfig.APP.id || (circle.appId == CONTACTS_APP.id && appOf(CONTACTS_APP.id)?.session?.signedIn == true)
 
     private val _connections =
         MutableStateFlow(ConnectionState(isLoaded = false, map = emptyMap()))
@@ -131,14 +131,19 @@ class ConnectionService(
     // real change) collapses into a single refresh once the events go quiet.
     private var debouncedRefreshJob: Job? = null
 
-    // A circle changes on the sign-in of the app that owns it; this app keeps the rest, as it may change any circle's members.
-    // One not loaded yet is read first: on the wrong sign-in its change is refused.
-    private suspend fun forCircle(circleId: String): ConnectionNetworkProvider {
+    // Chat's own circles, and those of an app this version doesn't know, change on Chat's sign-in.
+    private suspend fun <T> changeCircle(circleId: String, takesAway: Boolean, change: suspend ConnectionNetworkProvider.() -> T): T {
+        // One not loaded yet is read first: on the wrong sign-in its change is refused.
         val circle = _circles.value.circle(circleId) ?: run { refresh(); _circles.value.circle(circleId) }
-        return if (circle?.circle?.appId == CONTACTS_APP.id) asContacts else provider
+        val owner = circle?.circle?.appId?.let(appOf) ?: return provider.change()
+        return owner.changeCircle(provider, takesAway, change)
     }
 
-    private suspend fun forCircle(circleId: Uuid) = forCircle(circleId.toHexString())
+    private suspend fun <T> changeCircle(circleId: Uuid, takesAway: Boolean, change: suspend ConnectionNetworkProvider.() -> T) =
+        changeCircle(circleId.toHexString(), takesAway, change)
+
+    private suspend fun <T> asContacts(change: suspend ConnectionNetworkProvider.() -> T): T =
+        (appOf(CONTACTS_APP.id) ?: throw AppNotSignedIn(CONTACTS_APP.slug)).changeCircle(provider, takesAway = false, change)
 
     private fun launchRefresh() {
         if (refreshJob?.isActive == true) return
@@ -330,7 +335,7 @@ class ConnectionService(
      * [circles] reflects a landed grant without waiting on the debounced websocket refresh.
      */
     suspend fun addToCircle(circleId: Uuid, odinId: OdinId) {
-        forCircle(circleId).addToCircle(circleId, odinId)
+        changeCircle(circleId, takesAway = false) { addToCircle(circleId, odinId) }
         refresh()
     }
 
@@ -345,32 +350,31 @@ class ConnectionService(
 
     /** Add several identities to [circleId] at once, refreshing so the new members land. */
     suspend fun addManyToCircle(circleId: String, odinIds: List<String>): EnrollmentResult {
-        val result = forCircle(circleId).addManyToCircle(circleId, odinIds)
+        val result = changeCircle(circleId, takesAway = false) { addManyToCircle(circleId, odinIds) }
         refresh()
         return result
     }
 
     suspend fun createCircle(request: CreateAppCircleRequest): Uuid {
-        val id = asContacts.createCircle(request)
+        val id = asContacts { createCircle(request) }
         refresh()
         return id
     }
 
     suspend fun deleteCircle(circleId: Uuid, removeMembers: Boolean) {
-        forCircle(circleId).deleteCircle(circleId, removeMembers)
+        changeCircle(circleId, takesAway = true) { deleteCircle(circleId, removeMembers) }
         refresh()
     }
 
     /** Revoke [odinId]'s membership in [circleId] — also drops any still-pending deposit. */
     suspend fun removeFromCircle(circleId: Uuid, odinId: OdinId) {
-        forCircle(circleId).removeFromCircle(circleId, odinId)
+        changeCircle(circleId, takesAway = true) { removeFromCircle(circleId, odinId) }
         refresh()
     }
 
     /** Re-reads rather than patching [circles]: older servers returned 200 without persisting. */
     suspend fun setCircleEnabled(circleId: Uuid, enabled: Boolean) {
-        val owner = forCircle(circleId)
-        if (enabled) owner.enableCircle(circleId) else owner.disableCircle(circleId)
+        changeCircle(circleId, takesAway = !enabled) { if (enabled) enableCircle(circleId) else disableCircle(circleId) }
         refresh()
     }
 
@@ -385,7 +389,7 @@ class ConnectionService(
      * flickering through a half-applied review while the debounced websocket refresh catches up.
      */
     suspend fun reviewConnection(odinId: OdinId, circleIds: List<Uuid> = emptyList()) {
-        asContacts.reviewConnection(odinId, circleIds)
+        asContacts { reviewConnection(odinId, circleIds) }
         refresh()
     }
 
@@ -400,7 +404,7 @@ class ConnectionService(
      */
     suspend fun clearConnectionReview(odinId: OdinId) {
         try {
-            asContacts.clearConnectionReview(odinId)
+            asContacts { clearConnectionReview(odinId) }
         } catch (e: ClientException) {
             if (e.errorCode == OdinClientErrorCode.CannotClearReviewWhilePersonalCircleMember) {
                 throw UnreviewBlockedException(e.problem?.blockingCircles().orEmpty(), e)

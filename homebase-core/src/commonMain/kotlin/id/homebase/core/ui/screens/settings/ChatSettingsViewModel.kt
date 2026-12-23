@@ -33,6 +33,7 @@ class ChatSettingsViewModel(
     fun onAction(action: ChatSettingsUiAction) {
         when (action) {
             is ChatSettingsUiAction.SetQuality -> userPreferences.setSendQuality(SendQualityApp.Chat, action.quality)
+            is ChatSettingsUiAction.SetMomentQuality -> userPreferences.setSendQuality(SendQualityApp.Moments, action.quality)
             is ChatSettingsUiAction.SetAutoSaveIncomingMedia -> userPreferences.autoSaveIncomingMedia = action.enabled
             is ChatSettingsUiAction.SetAutoSaveOnUnmeteredOnly -> userPreferences.autoSaveOnUnmeteredOnly = action.enabled
         }
@@ -40,6 +41,7 @@ class ChatSettingsViewModel(
 
     private fun ChatSettingsUiState.with(prefs: PreferenceState) = copy(
         quality = prefs.sendQuality(SendQualityApp.Chat),
+        momentQuality = prefs.sendQuality(SendQualityApp.Moments),
         autoSaveIncomingMedia = prefs.autoSaveIncomingMedia,
         autoSaveOnUnmeteredOnly = prefs.autoSaveOnUnmeteredOnly,
     )
