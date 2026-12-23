@@ -1907,6 +1907,7 @@ class OutboxSyncTest {
         sync.setOnline(true)
         val events = mutableListOf<BackendEvent.OutboxEvent>()
         backgroundScope.launch { eventBus.events.filterIsInstance<BackendEvent.OutboxEvent>().collect { events.add(it) } }
+        val drained = async { eventBus.events.filterIsInstance<BackendEvent.OutboxEvent.Completed>().first() }
         runCurrent()
         val id = Uuid.random()
         val file = fs.file("/cache/outbox-temp/big.enc")
@@ -1917,7 +1918,8 @@ class OutboxSyncTest {
         uploadStarted.await()
         assertEquals(CancelOutcome.InFlight(isCreate = true), sync.cancelPending(replaceDrive, id))
 
-        assertEquals(CancelOutcome.NothingPending, sync.stopUpload(replaceDrive, id))
+        assertEquals(CancelOutcome.Stopped, sync.stopUpload(replaceDrive, id))
+        drained.await()
 
         assertEquals(null, db.outbox.selectByDriveAndUnique(replaceDrive, id), "the stopped create's row is gone")
         assertFalse(fs.exists(file), "and so is its file")
@@ -1925,6 +1927,23 @@ class OutboxSyncTest {
         assertTrue(events.none { it is BackendEvent.OutboxEvent.ItemFailed || it is BackendEvent.OutboxEvent.OutboxItemDropped })
         assertTrue(BackendEvent.OutboxEvent.ItemStopped(replaceDrive, id) in events)
         assertTrue(watchEnded, "whoever watched the upload hears that it ended")
+    }
+
+    @Test
+    fun stopUploadOfAnUploadThatAlreadyFinishedIsNotStopped() = runOutboxTest { db ->
+        val eventBus = EventBus()
+        val sync = OutboxSync(db, TestUploader(), eventBus, backgroundScope)
+        sync.setOnline(true)
+        val completed = async { eventBus.events.filterIsInstance<BackendEvent.OutboxEvent.ItemCompleted>().first() }
+        val drained = async { eventBus.events.filterIsInstance<BackendEvent.OutboxEvent.Completed>().first() }
+        runCurrent()
+        val id = Uuid.random()
+        sync.tryEnqueue(upload(id), sendNow = false)
+        sync.send()
+        completed.await()
+
+        assertEquals(CancelOutcome.NothingPending, sync.stopUpload(replaceDrive, id), "a sent create was not stopped")
+        drained.await()
     }
 
     @Test

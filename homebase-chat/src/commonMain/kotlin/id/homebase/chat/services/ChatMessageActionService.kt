@@ -345,15 +345,19 @@ class ChatMessageActionService(
                 if (cancel.isCreate) {
                     // Resolved before the stop: past it, only the enqueue can still fail.
                     val conversation = conversationService.getConversation(msg.conversationId) ?: return false
-                    // Even for a delete for me: a message stopped before it was sent is meant to reach no one.
-                    val recipients = deleteRecipients(conversation, deleteForEveryone = true)
+                    val everyone = deleteRecipients(conversation, deleteForEveryone = true)
+                    val chosen = if (deleteForEveryone) everyone else null
                     // Once the upload is stopped, the message must go too, even if the screen closes meanwhile.
                     return withContext(NonCancellable) {
-                        if (outboxSync.stopUpload(chatDrive, messageId) is CancelOutcome.InFlight) {
-                            Logger.w { "deleteMessage: create for $messageId is checked out by no worker here — delete refused" }
-                            false
-                        } else {
-                            deleteStoppedCreate(messageId, recipients, runAfter)
+                        when (outboxSync.stopUpload(chatDrive, messageId)) {
+                            is CancelOutcome.InFlight -> {
+                                Logger.w { "deleteMessage: create for $messageId is checked out by no worker here — delete refused" }
+                                false
+                            }
+                            // Even for a delete for me: a message stopped before it was sent is meant to reach no one.
+                            CancelOutcome.Stopped -> deleteStoppedCreate(messageId, everyone, runAfter)
+                            // The upload finished before the stop, so the message was sent: keep the user's choice.
+                            else -> deleteStoppedCreate(messageId, chosen, runAfter)
                         }
                     }
                 }
@@ -364,7 +368,7 @@ class ChatMessageActionService(
                 // running edit upload anyway).
             }
 
-            CancelOutcome.Cancelled, CancelOutcome.NothingPending -> Unit
+            CancelOutcome.Cancelled, CancelOutcome.NothingPending, CancelOutcome.Stopped -> Unit
         }
 
         val conversation = conversationService.getConversation(msg.conversationId) ?: return false

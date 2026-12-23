@@ -164,6 +164,9 @@ sealed interface CancelOutcome {
 
     /** No row for (driveId, uniqueId) — already sent, dropped, or never queued. */
     data object NothingPending : CancelOutcome
+
+    /** [OutboxSync.stopUpload] stopped a running upload and removed its row; the server may still have taken it. */
+    data object Stopped : CancelOutcome
 }
 
 class OutboxSync(
@@ -210,6 +213,7 @@ class OutboxSync(
 
     private class RunningUpload(val job: CompletableJob) {
         val released = CompletableDeferred<Unit>()
+        var stopped = false
     }
 
     // Registered under checkoutMutex together with the checkout, so a checked-out row missing here has no worker in this process.
@@ -381,6 +385,7 @@ class OutboxSync(
                     clearLastUploadError(outboxRecord.driveId, outboxRecord.uniqueId)
                     deleteEndedRowFiles(outboxRecord)
                     emitFor(outboxRecord, BackendEvent.OutboxEvent.ItemStopped(outboxRecord.driveId, outboxRecord.uniqueId))
+                    running.stopped = true
                     continue
                 }
 
@@ -1054,7 +1059,8 @@ class OutboxSync(
     /**
      * [cancelPending] that first stops an upload running on a worker in this process and waits for the worker to let
      * go of the row. The server may have taken the whole request before the stop: a caller stopping a create must
-     * still delete the file there by its uniqueId. InFlight only when no worker here holds the row (a zombie).
+     * still delete the file there by its uniqueId. [CancelOutcome.Stopped] only when this call stopped it; an upload that
+     * finished first gives what [cancelPending] gives. InFlight only when no worker here holds the row (a zombie).
      */
     public suspend fun stopUpload(driveId: Uuid, uniqueId: Uuid): CancelOutcome =
         withContext(NonCancellable) { stopRunningUpload(driveId, uniqueId) }
@@ -1068,6 +1074,7 @@ class OutboxSync(
             Logger.i("OutboxSync: stopping upload uniqueId=$uniqueId")
             running.job.cancel()
             running.released.await()
+            if (running.stopped) return CancelOutcome.Stopped
         }
     }
 
