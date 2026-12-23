@@ -37,6 +37,16 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import id.homebase.api.client.eventbus.BackendEvent
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -216,6 +226,49 @@ class ConnectionServiceCircleCacheTest {
         assertEquals(listOf(true, false, false), listOf(chat, contacts, other).map { notYet.changesHere(owned(it)) })
     }
 
+    @Test
+    fun anEventWaitsForAConnectMadeHereAndIsSkippedOnlyOnceItSucceeded() = withHarness { h ->
+        val service = h.service(online = "[]")
+        suspend fun askedDuring(made: Boolean, connect: suspend () -> Unit): Boolean = coroutineScope {
+            val gate = CompletableDeferred<Unit>()
+            val connecting = launch {
+                runCatching { service.connectingHere(sam, made = { made }) { gate.await(); connect() } }
+            }
+            val asked = async(start = CoroutineStart.UNDISPATCHED) {
+                yield()
+                service.wasMadeHere(sam)
+            }
+            yield()
+            assertFalse(asked.isCompleted, "it has to wait for the connect")
+            gate.complete(Unit)
+            connecting.join()
+            withTimeout(10_000) { asked.await() }
+        }
+
+        assertFalse(service.wasMadeHere(sam))
+        assertFalse(askedDuring(made = true) { error("timed out") })
+        assertFalse(askedDuring(made = false) {})
+        assertTrue(askedDuring(made = true) {})
+        assertTrue(service.wasMadeHere(sam))
+        assertFalse(service.wasMadeHere(kim))
+    }
+
+    @Test
+    fun onlyAConnectionMadeElsewhereIsRefreshedOnItsEvents() = withHarness { h ->
+        val bus = EventBus(replay = 3)
+        val reads = MutableStateFlow(0)
+        val service = h.service(online = "[]", eventBus = bus, circleReads = reads)
+        service.connectingHere(sam, made = { true }) {}
+
+        bus.emit(BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized(sam))
+        bus.emit(BackendEvent.CircleNetworkEvent.ConnectionRequestAccepted(sam))
+        bus.emit(BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized(kim))
+        withTimeout(10_000) { reads.first { it > 0 } }
+        delay(300)
+
+        assertEquals(1, reads.value)
+    }
+
     private class Harness(
         val dbm: DatabaseManager,
         val cache: ConnectionCacheRepository,
@@ -230,13 +283,15 @@ class ConnectionServiceCircleCacheTest {
             contactsSignedIn: Boolean = true,
             apps: Map<Uuid, MutableList<String>> = emptyMap(),
             refused: Set<String> = emptySet(),
+            eventBus: EventBus = EventBus(),
+            circleReads: MutableStateFlow<Int> = MutableStateFlow(0),
         ): ConnectionService {
             fun http(calls: MutableList<String>) = HttpClient(MockEngine { req ->
                 val json = headersOf("Content-Type", ContentType.Application.Json.toString())
                 val path = req.url.encodedPath
                 when {
                     online == null -> respondError(HttpStatusCode.InternalServerError)
-                    path.endsWith("/circles/with-members") -> respond(online, HttpStatusCode.OK, json)
+                    path.endsWith("/circles/with-members") -> respond(online, HttpStatusCode.OK, json).also { circleReads.update { it + 1 } }
                     else -> {
                         if (!path.endsWith("/connected") && !path.endsWith("/blocked")) calls += path.substringAfter("/connections")
                         if (path.substringAfter("/connections") in refused) respondError(HttpStatusCode.InternalServerError)
@@ -254,7 +309,7 @@ class ConnectionServiceCircleCacheTest {
             }
             return ConnectionService(
                 provider = ConnectionNetworkProvider(http(onChat), credentialsManager),
-                eventBus = EventBus(),
+                eventBus = eventBus,
                 scope = scope,
                 cache = cache,
                 appOf = appClients::get,
