@@ -179,7 +179,6 @@ fun EmailScreen(
                     }
                 }
             }
-            // Below the content: the banners arrive after a read, and above it they'd push it down.
             if (installed) {
                 PrivateDriveBanners(
                     state = uiState.privateDrive,

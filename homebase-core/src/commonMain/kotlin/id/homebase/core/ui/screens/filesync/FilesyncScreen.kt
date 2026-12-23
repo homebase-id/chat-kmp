@@ -450,7 +450,6 @@ internal fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                 )
             }
         },
-        // Below the list: the banners arrive after a read, and above it they'd push the rows down.
         bottomBar = { Column(Modifier.navigationBarsPadding()) { FilesyncPrivateDriveBanners(uiState.privateDrive, scope.signIn, scope.actions) } },
         snackbarHost = { ScreenSnackbarHost(scope.snackbarHostState) },
     ) { innerPadding ->

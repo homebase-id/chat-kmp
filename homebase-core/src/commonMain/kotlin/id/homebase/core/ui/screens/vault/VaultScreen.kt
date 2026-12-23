@@ -320,7 +320,6 @@ fun VaultScreen(
                     )
                 }
             },
-            // Below the sections: the banners arrive after a read, and above them they'd push the sections down.
             bottomBar = {
                 AnimatedVisibility(
                     visible = showGridChrome,
@@ -362,39 +361,37 @@ fun VaultScreen(
                     contentKey = { it?.let { "gallery" } },
                 ) { overlay ->
                     if (overlay == null) {
-                        Column(contentModifier) {
-                            VaultContent(
-                                sections = uiState.sections,
-                                unsortedEntries = uiState.unsortedEntries,
-                                isLoading = uiState.isLoading,
-                                isSyncing = uiState.isSyncing,
-                                localAttachmentStore = localAttachmentStore,
-                                onEntryClick = {
-                                    viewModel.onAction(VaultUiAction.EntryClicked(it))
-                                },
-                                onAddEntry = { section ->
-                                    activeSectionForEntry = section
-                                    showImageAddSheet = true
-                                },
-                                onFilesDropped = { section, files ->
-                                    viewModel.onAction(VaultUiAction.AddEntryToSection(section.sectionId, files))
-                                },
-                                onMoveUp = {
-                                    viewModel.onAction(VaultUiAction.MoveSectionUp(it))
-                                },
-                                onMoveDown = {
-                                    viewModel.onAction(VaultUiAction.MoveSectionDown(it))
-                                },
-                                onRenameSection = { sectionToRename = it },
-                                onDeleteSection = { sectionToDelete = it },
-                                onAddSection = { showNewSectionSheet = true },
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
-                                lazyListState = vaultListState,
-                                sectionRowStates = sectionRowStates,
-                                sharedTransitionScope = this@SharedTransitionLayout,
-                                animatedVisibilityScope = this@AnimatedContent,
-                            )
-                        }
+                        VaultContent(
+                            sections = uiState.sections,
+                            unsortedEntries = uiState.unsortedEntries,
+                            isLoading = uiState.isLoading,
+                            isSyncing = uiState.isSyncing,
+                            localAttachmentStore = localAttachmentStore,
+                            onEntryClick = {
+                                viewModel.onAction(VaultUiAction.EntryClicked(it))
+                            },
+                            onAddEntry = { section ->
+                                activeSectionForEntry = section
+                                showImageAddSheet = true
+                            },
+                            onFilesDropped = { section, files ->
+                                viewModel.onAction(VaultUiAction.AddEntryToSection(section.sectionId, files))
+                            },
+                            onMoveUp = {
+                                viewModel.onAction(VaultUiAction.MoveSectionUp(it))
+                            },
+                            onMoveDown = {
+                                viewModel.onAction(VaultUiAction.MoveSectionDown(it))
+                            },
+                            onRenameSection = { sectionToRename = it },
+                            onDeleteSection = { sectionToDelete = it },
+                            onAddSection = { showNewSectionSheet = true },
+                            modifier = contentModifier,
+                            lazyListState = vaultListState,
+                            sectionRowStates = sectionRowStates,
+                            sharedTransitionScope = this@SharedTransitionLayout,
+                            animatedVisibilityScope = this@AnimatedContent,
+                        )
                     } else if (overlay is VaultOverlay.Gallery) {
                         VaultGalleryScreen(
                             file = overlay.file,

@@ -446,7 +446,6 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
                             }
                             HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), listState)
                         }
-                        // Below the list: the banners arrive after a read, and above it they'd push the rows down.
                         FilesyncPrivateDriveBanners(uiState.privateDrive, scope.signIn, scope.actions)
                         HorizontalDivider()
                         Footer(uiState)
