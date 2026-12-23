@@ -624,15 +624,15 @@ private fun DatePickerSheet(
     val initialMonthMs = remember(initialDate) {
         initialDate.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds()
     }
-    // Open with nothing selected and no OK button: the first tap on a day both
-    // selects AND commits it (single click adds the option). Adding one by
-    // mistake is cheap — each row has its own remove button. Only Cancel remains.
     val selectableDates = remember(today) {
         object : SelectableDates {
             override fun isSelectableDate(utcTimeMillis: Long) = isSelectableSlotDay(utcTimeMillis, today)
             override fun isSelectableYear(year: Int) = year >= today.year
         }
     }
+    // Open with nothing selected and no OK button: the first tap on a day both
+    // selects AND commits it (single click adds the option). Adding one by
+    // mistake is cheap — each row has its own remove button. Only Cancel remains.
     val state = rememberDatePickerState(
         initialSelectedDateMillis = null,
         initialDisplayedMonthMillis = initialMonthMs,
