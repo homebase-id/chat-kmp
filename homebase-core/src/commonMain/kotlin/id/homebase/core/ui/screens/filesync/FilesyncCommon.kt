@@ -152,6 +152,7 @@ import id.homebase.resources.filesync_not_on_computers
 import id.homebase.resources.filesync_open_failed
 import id.homebase.resources.filesync_reaction_failed
 import id.homebase.resources.filesync_recipient_not_added
+import id.homebase.resources.filesync_recipient_not_reviewed
 import id.homebase.resources.filesync_not_reviewed_by
 import id.homebase.resources.filesync_not_sealed_yet
 import id.homebase.resources.filesync_share_waiting
@@ -340,7 +341,7 @@ internal fun FilesyncEventsEffect(
                 is FilesyncUiEvent.ArchiveDamaged -> scope.launch {
                     snackbarHostState.showSnackbar(getString(MR.string.filesync_archive_damaged, event.name))
                 }
-                is FilesyncUiEvent.NotAdded -> showAbout(MR.string.filesync_recipient_not_added, event.recipients)
+                is FilesyncUiEvent.NotAdded -> showAbout(if (event.reviewFirst) MR.string.filesync_recipient_not_reviewed else MR.string.filesync_recipient_not_added, event.recipients)
                 is FilesyncUiEvent.NotSealedYet -> showAbout(MR.string.filesync_not_sealed_yet, listOf(event.owner))
                 is FilesyncUiEvent.Waiting -> showAbout(MR.string.filesync_share_waiting, event.recipients)
                 is FilesyncUiEvent.NotReviewedBy -> showAbout(MR.string.filesync_not_reviewed_by, listOf(event.owner))

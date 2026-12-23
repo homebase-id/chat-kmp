@@ -3596,6 +3596,7 @@
     <string name="filesync_share_not_told">Shared, but the chat message to %1$s didn't go out, so they won't find the files yet.</string>
     <string name="filesync_share_note">Message (optional)</string>
     <string name="filesync_recipient_not_added">Couldn't share with %1$s. Check that you're connected.</string>
+    <string name="filesync_recipient_not_reviewed">Couldn't share with %1$s. Review them in Contacts first.</string>
     <string name="filesync_share_waiting">Shared. %1$s hasn't set up Drive yet: once they have, they can open the files the next time your Homebase app is online.</string>
     <string name="filesync_not_sealed_yet">%1$s's app hasn't finished sharing with you yet. It will the next time their Homebase app is online.</string>
     <string name="filesync_sharing_title">Turn on sharing</string>

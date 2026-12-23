@@ -3668,6 +3668,7 @@
     <string name="filesync_share_not_told">Delt, men chatbeskeden til %1$s blev ikke sendt, så de finder ikke filerne endnu.</string>
     <string name="filesync_share_note">Besked (valgfri)</string>
     <string name="filesync_recipient_not_added">Kunne ikke dele med %1$s. Tjek, at I er forbundet.</string>
+    <string name="filesync_recipient_not_reviewed">Kunne ikke dele med %1$s. Gennemgå dem i Kontakter først.</string>
     <string name="filesync_share_waiting">Delt. %1$s har ikke sat Drive op endnu: når de har, kan de åbne filerne, næste gang din Homebase-app er online.</string>
     <string name="filesync_not_sealed_yet">%1$s's app er ikke færdig med at dele med dig endnu. Det sker, næste gang deres Homebase-app er online.</string>
     <string name="filesync_sharing_title">Slå deling til</string>
