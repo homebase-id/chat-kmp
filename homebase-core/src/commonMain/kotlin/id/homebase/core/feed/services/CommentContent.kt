@@ -11,6 +11,6 @@ data class PostCommentContent(
     val body: String,
     val bodyRichText: String? = null,
     val mediaPayloadKey: String? = null,
-    // Duplicates the envelope like the web does: the server's comment preview can name the wrong person.
+    // Duplicates the envelope to match the web's comment format.
     val authorOdinId: String? = null,
 )
