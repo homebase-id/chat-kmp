@@ -302,11 +302,12 @@ class FilesyncSharingTest {
     private val upload = DriveUploadProvider(http, filesyncSession.credentials, NoFiles)
     // Drive's own keys: Chat's store doesn't hold the Filesync drive's.
     private var writeOnlyKey: ByteArray? = null
+    private var ownDrivePrivate = true
     private val driveKeys = object : DriveKeys {
         override suspend fun lockingKey(alias: Uuid): ByteArray? = null
         override suspend fun openingKey(alias: Uuid): ByteArray? = null
         override suspend fun sealedOpeningKey(alias: Uuid): ByteArray? = writeOnlyKey.takeIf { alias == FilesyncProtocol.DriveAlias }
-        override suspend fun isZeroKnowledgeDrive(alias: Uuid) = false
+        override suspend fun isZeroKnowledgeDrive(alias: Uuid) = ownDrivePrivate
     }
     private val sharing = filesyncSharing(http, appCredentials, filesyncSession, upload, driveKeys)
 
@@ -364,7 +365,7 @@ class FilesyncSharingTest {
     fun addingToAGroupLetsTheNewMemberInAndNamesThemForTelling() = runTest {
         unsealed = listOf("merry.test")
 
-        assertEquals(listOf(merry), sharing.setGroupMembers(hiking, listOf(sam, merry)))
+        assertEquals(FilesyncJoined(listOf(merry), emptyMap()), sharing.setGroupMembers(hiking, listOf(sam, merry)))
 
         val added = additions()
         assertEquals(listOf(recipientsCircle.toString() to listOf("merry.test"), groupCircle.toString() to listOf("merry.test")), added)
@@ -390,7 +391,10 @@ class FilesyncSharingTest {
         notReady = setOf("pippin.test")
         downPeers = setOf("gandalf.test")
 
-        assertEquals(listOf(merry, pippin, gandalf), sharing.setGroupMembers(hiking, listOf(sam, merry, pippin, gandalf)))
+        assertEquals(
+            FilesyncJoined(listOf(merry, pippin, gandalf), mapOf(pippin to SealWait.NoDrive, gandalf to SealWait.Unreachable)),
+            sharing.setGroupMembers(hiking, listOf(sam, merry, pippin, gandalf)),
+        )
 
         assertTrue(additions().all { it.second == listOf("merry.test", "pippin.test", "gandalf.test") })
         val sealed = decrypted(calls.single { it.path.endsWith("/share-key/members") }, filesyncSecret).jsonObject["members"]!!.jsonArray
@@ -1069,7 +1073,10 @@ class FilesyncSharingTest {
     fun filesWhoseKeyTheOwnerHasntSealedHereYetSaySo() = runTest {
         sharedPages += """{"searchResults":[${fromFrodo(samsCircle)}],"hasMoreRows":false}"""
 
-        assertFailsWith<FilesyncSharingException.NotSealedYet> { sharing.sharedBy(frodo) }
+        assertEquals(false, assertFailsWith<FilesyncSharingException.NotSealedYet> { sharing.sharedBy(frodo) }.untilPrivate)
+        ownDrivePrivate = false
+        sharedPages += """{"searchResults":[${fromFrodo(samsCircle)}],"hasMoreRows":false}"""
+        assertEquals(true, assertFailsWith<FilesyncSharingException.NotSealedYet> { sharing.sharedBy(frodo) }.untilPrivate, "until this Drive is private")
     }
 
     @Test

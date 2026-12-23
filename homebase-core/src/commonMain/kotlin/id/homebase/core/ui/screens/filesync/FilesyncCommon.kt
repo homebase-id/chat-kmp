@@ -154,6 +154,7 @@ import id.homebase.resources.filesync_open_failed
 import id.homebase.resources.filesync_reaction_failed
 import id.homebase.resources.filesync_recipient_not_added
 import id.homebase.resources.filesync_not_reviewed_by
+import id.homebase.resources.filesync_not_sealed_until_private
 import id.homebase.resources.filesync_not_sealed_yet
 import id.homebase.resources.filesync_share_waiting
 import id.homebase.resources.filesync_share_waiting_not_private
@@ -344,7 +345,8 @@ internal fun FilesyncEventsEffect(
                     snackbarHostState.showSnackbar(getString(MR.string.filesync_archive_damaged, event.name))
                 }
                 is FilesyncUiEvent.NotAdded -> showAbout(MR.string.filesync_recipient_not_added, event.recipients)
-                is FilesyncUiEvent.NotSealedYet -> showAbout(MR.string.filesync_not_sealed_yet, listOf(event.owner))
+                is FilesyncUiEvent.NotSealedYet ->
+                    showAbout(if (event.untilPrivate) MR.string.filesync_not_sealed_until_private else MR.string.filesync_not_sealed_yet, listOf(event.owner))
                 is FilesyncUiEvent.Waiting -> showAbout(
                     when (event.why) {
                         SealWait.NoDrive -> MR.string.filesync_share_waiting

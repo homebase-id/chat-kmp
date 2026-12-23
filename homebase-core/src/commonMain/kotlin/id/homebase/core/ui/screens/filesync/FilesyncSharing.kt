@@ -107,6 +107,9 @@ enum class FilesyncExpiry(val days: Int?) {
 /** A share made: the circle it went to, and the members [FilesyncShareUpkeep] seals its key to later, with why. */
 data class FilesyncShared(val circleId: Uuid, val waiting: Map<OdinId, SealWait>)
 
+/** Those added to a group, and which of them wait for its key, with why. */
+data class FilesyncJoined(val members: List<OdinId>, val waiting: Map<OdinId, SealWait>)
+
 /** Whom files are shared with: one person, through a circle of their own, or a named group, a circle of the app's. */
 sealed interface FilesyncAudience {
     val members: List<OdinId>
@@ -178,8 +181,8 @@ sealed class FilesyncSharingException(message: String, cause: Throwable? = null)
     /** The group shared with is disabled or no longer a circle of the app's: the server refuses its rows. */
     class GroupGone(val circleId: Uuid) : FilesyncSharingException("group $circleId is disabled or gone")
 
-    /** [owner]'s Filesync hasn't sealed the circle key to this identity yet: it does once this identity has a drive. */
-    class NotSealedYet(val owner: OdinId) : FilesyncSharingException("$owner hasn't sealed its key here yet")
+    /** [owner]'s Filesync hasn't sealed the circle key to this identity yet; it can't until [untilPrivate] this one's own drive is private. */
+    class NotSealedYet(val owner: OdinId, val untilPrivate: Boolean = false) : FilesyncSharingException("$owner hasn't sealed its key here yet")
 }
 
 /**
@@ -429,18 +432,18 @@ class FilesyncSharing(
      * Makes [group]'s members [members]: whoever's added sees everything shared with it, whoever's removed stops seeing
      * it. Those who couldn't be added are named once the rest is done; the ones added are returned, for telling.
      */
-    suspend fun setGroupMembers(group: FilesyncAudience.Group, members: List<OdinId>): List<OdinId> {
+    suspend fun setGroupMembers(group: FilesyncAudience.Group, members: List<OdinId>): FilesyncJoined {
         requireSignedIn()
         val added = members.filter { it !in group.members }
-        val points = contactKeys.privateDriveKeys(added, DRIVE).points
+        val keys = contactKeys.privateDriveKeys(added, DRIVE)
         if (added.isNotEmpty()) enroll(recipientsCircle(), added)
         val refused = enroll(group.circleId, added)
         val joined = added.filter { it !in refused }
-        circleKeys.seal(group.circleId, points.filterKeys { it in joined })
+        circleKeys.seal(group.circleId, keys.points.filterKeys { it in joined })
         group.members.filter { it !in members }.forEach { asFilesync.removeFromCircle(group.circleId, it) }
 
         if (refused.isNotEmpty()) throw FilesyncSharingException.RecipientNotAdded(refused.toList())
-        return joined
+        return FilesyncJoined(joined, keys.waiting.filterKeys { it in joined })
     }
 
     /** Who [fileId] is shared with now, withdrawn and expired shares left out. */
@@ -903,7 +906,7 @@ class FilesyncSharing(
         memberKeys[owner to circleId]?.let { return@withLock it }
         val key = circleShareKeys.mySealedCircleKey(owner, circleId, self) {
             driveKeys.sealedOpeningKey(FilesyncProtocol.DriveAlias) ?: error("no write-only key for the Filesync drive")
-        } ?: throw FilesyncSharingException.NotSealedYet(owner)
+        } ?: throw FilesyncSharingException.NotSealedYet(owner, untilPrivate = !driveKeys.isZeroKnowledgeDrive(FilesyncProtocol.DriveAlias))
         key.also { memberKeys[owner to circleId] = it }
     }
 

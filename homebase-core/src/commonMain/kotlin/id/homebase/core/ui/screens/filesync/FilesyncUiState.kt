@@ -384,8 +384,8 @@ sealed interface FilesyncUiEvent {
     /** [owner] shared files with this identity but hasn't reviewed it, so they can't be opened yet. */
     data class NotReviewedBy(val owner: OdinId) : FilesyncUiEvent
 
-    /** [owner] shared files with this identity before it had a Filesync drive; their app hasn't sealed the key here yet. */
-    data class NotSealedYet(val owner: OdinId) : FilesyncUiEvent
+    /** [owner]'s app hasn't sealed the key here yet; [untilPrivate]: it can't until this identity's own Drive is private. */
+    data class NotSealedYet(val owner: OdinId, val untilPrivate: Boolean) : FilesyncUiEvent
 
     /** Shared, but [recipients] can't open the files yet, for [why]. */
     data class Waiting(val recipients: List<OdinId>, val why: SealWait) : FilesyncUiEvent
