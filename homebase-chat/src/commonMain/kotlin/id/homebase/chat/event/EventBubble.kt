@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.KeyHeader
+import id.homebase.core.util.dayShortName
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.ReactionSummary
 import id.homebase.api.client.drives.upload.EmbeddedThumb
@@ -192,7 +193,7 @@ fun EventBubble(
             TimeRow(startLocal = startLocal, endLocal = endLocal, timezone = times.viewerTz.id, contentColor = effectiveContent)
             if (times.authoredStartLocal != null && times.authoredTzId != null) {
                 Spacer(Modifier.height(2.dp))
-                val authoredDayTime = "${times.authoredStartLocal.dayOfWeek.name.take(3)} ${formatTime(times.authoredStartLocal)}"
+                val authoredDayTime = "${dayShortName(times.authoredStartLocal.dayOfWeek)} ${formatTime(times.authoredStartLocal)}"
                 Text(
                     text = stringResource(
                         MR.string.chat_event_scheduled_in_zone,
@@ -240,7 +241,7 @@ private fun TimeRow(
     contentColor: androidx.compose.ui.graphics.Color,
 ) {
     val timeText = buildString {
-        append(startLocal.dayOfWeek.name.take(3))
+        append(dayShortName(startLocal.dayOfWeek))
         append(" · ")
         append(formatTime(startLocal))
         if (endLocal != null) {

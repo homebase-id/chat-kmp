@@ -7,6 +7,13 @@ import id.homebase.resources.day_friday
 import id.homebase.resources.day_monday
 import id.homebase.resources.day_saturday
 import id.homebase.resources.day_sunday
+import id.homebase.resources.day_short_monday
+import id.homebase.resources.day_short_tuesday
+import id.homebase.resources.day_short_wednesday
+import id.homebase.resources.day_short_thursday
+import id.homebase.resources.day_short_friday
+import id.homebase.resources.day_short_saturday
+import id.homebase.resources.day_short_sunday
 import id.homebase.resources.day_thursday
 import id.homebase.resources.day_tuesday
 import id.homebase.resources.day_wednesday
@@ -26,6 +33,7 @@ import id.homebase.resources.time_just_now
 import id.homebase.resources.time_minutes_ago
 import id.homebase.resources.time_today
 import id.homebase.resources.time_yesterday
+import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.Month
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -126,6 +134,19 @@ private fun getDayName(dayOfWeek: Int): String {
         else -> ""
     }
 }
+
+@Composable
+fun dayShortName(dayOfWeek: DayOfWeek): String = stringResource(
+    when (dayOfWeek) {
+        DayOfWeek.MONDAY -> MR.string.day_short_monday
+        DayOfWeek.TUESDAY -> MR.string.day_short_tuesday
+        DayOfWeek.WEDNESDAY -> MR.string.day_short_wednesday
+        DayOfWeek.THURSDAY -> MR.string.day_short_thursday
+        DayOfWeek.FRIDAY -> MR.string.day_short_friday
+        DayOfWeek.SATURDAY -> MR.string.day_short_saturday
+        DayOfWeek.SUNDAY -> MR.string.day_short_sunday
+    },
+)
 
 @Composable
 fun monthShortName(month: Month): String = stringResource(

@@ -202,6 +202,15 @@
     <string name="day_saturday">Lørdag</string>
     <string name="day_sunday">Søndag</string>
 
+    <!-- Short day names -->
+    <string name="day_short_monday">man</string>
+    <string name="day_short_tuesday">tir</string>
+    <string name="day_short_wednesday">ons</string>
+    <string name="day_short_thursday">tor</string>
+    <string name="day_short_friday">fre</string>
+    <string name="day_short_saturday">lør</string>
+    <string name="day_short_sunday">søn</string>
+
     <!-- Short month names -->
     <string name="month_short_jan">jan</string>
     <string name="month_short_feb">feb</string>

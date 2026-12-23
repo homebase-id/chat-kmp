@@ -69,6 +69,7 @@ import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.avatars.OwnerAvatar
 import id.homebase.core.clipboard.rememberCopyToClipboard
 import id.homebase.core.config.chatTargetDrive
+import id.homebase.core.util.dayShortName
 import id.homebase.core.util.initials
 import id.homebase.core.util.monthShortName
 import id.homebase.core.widget.EmojiReaction
@@ -657,7 +658,7 @@ private fun HeroHeader(
             }
             if (times.authoredStartLocal != null && times.authoredTzId != null) {
                 Spacer(Modifier.height(2.dp))
-                val authoredDayTime = "${times.authoredStartLocal.dayOfWeek.name.take(3)} " +
+                val authoredDayTime = "${dayShortName(times.authoredStartLocal.dayOfWeek)} " +
                     times.authoredStartLocal.hour.toString().padStart(2, '0') + ":" +
                     times.authoredStartLocal.minute.toString().padStart(2, '0')
                 val authoredZoneShort = times.authoredTzId.substringAfterLast('/').replace('_', ' ')
@@ -771,8 +772,9 @@ private fun RsvpButton(
     }
 }
 
+@Composable
 private fun formatHero(start: LocalDateTime, end: LocalDateTime?, tz: String): String {
-    val dow = start.dayOfWeek.name.take(3)
+    val dow = dayShortName(start.dayOfWeek)
     val sh = start.hour.toString().padStart(2, '0')
     val sm = start.minute.toString().padStart(2, '0')
     val tzShort = tz.substringAfterLast('/').replace('_', ' ')
