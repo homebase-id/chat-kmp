@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import id.homebase.core.util.monthShortName
 import kotlinx.datetime.LocalDateTime
 
 @Composable
@@ -52,7 +53,7 @@ fun EventDateChip(
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
-            text = local.month.name.take(3),
+            text = monthShortName(local.month),
             style = monthStyle,
             fontWeight = FontWeight.SemiBold,
             color = contentColor,

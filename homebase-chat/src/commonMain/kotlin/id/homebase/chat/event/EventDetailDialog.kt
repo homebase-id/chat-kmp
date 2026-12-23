@@ -70,6 +70,7 @@ import id.homebase.core.avatars.OwnerAvatar
 import id.homebase.core.clipboard.rememberCopyToClipboard
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.util.initials
+import id.homebase.core.util.monthShortName
 import id.homebase.core.widget.EmojiReaction
 import id.homebase.resources.MR
 import id.homebase.resources.you
@@ -618,7 +619,7 @@ private fun HeroHeader(
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = startLocal.month.name.take(3),
+                    text = monthShortName(startLocal.month),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,

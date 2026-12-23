@@ -10,10 +10,23 @@ import id.homebase.resources.day_sunday
 import id.homebase.resources.day_thursday
 import id.homebase.resources.day_tuesday
 import id.homebase.resources.day_wednesday
+import id.homebase.resources.month_short_jan
+import id.homebase.resources.month_short_feb
+import id.homebase.resources.month_short_mar
+import id.homebase.resources.month_short_apr
+import id.homebase.resources.month_short_may
+import id.homebase.resources.month_short_jun
+import id.homebase.resources.month_short_jul
+import id.homebase.resources.month_short_aug
+import id.homebase.resources.month_short_sep
+import id.homebase.resources.month_short_oct
+import id.homebase.resources.month_short_nov
+import id.homebase.resources.month_short_dec
 import id.homebase.resources.time_just_now
 import id.homebase.resources.time_minutes_ago
 import id.homebase.resources.time_today
 import id.homebase.resources.time_yesterday
+import kotlinx.datetime.Month
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.stringResource
@@ -113,6 +126,24 @@ private fun getDayName(dayOfWeek: Int): String {
         else -> ""
     }
 }
+
+@Composable
+fun monthShortName(month: Month): String = stringResource(
+    when (month) {
+        Month.JANUARY -> MR.string.month_short_jan
+        Month.FEBRUARY -> MR.string.month_short_feb
+        Month.MARCH -> MR.string.month_short_mar
+        Month.APRIL -> MR.string.month_short_apr
+        Month.MAY -> MR.string.month_short_may
+        Month.JUNE -> MR.string.month_short_jun
+        Month.JULY -> MR.string.month_short_jul
+        Month.AUGUST -> MR.string.month_short_aug
+        Month.SEPTEMBER -> MR.string.month_short_sep
+        Month.OCTOBER -> MR.string.month_short_oct
+        Month.NOVEMBER -> MR.string.month_short_nov
+        Month.DECEMBER -> MR.string.month_short_dec
+    },
+)
 
 /** [zone]'s offset at [at], as `GMT±H` or `GMT±H:MM`. */
 fun offsetLabel(at: Instant, zone: TimeZone): String {
