@@ -17,6 +17,7 @@ import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ChatProtocol
+import id.homebase.chat.services.displayNameOf
 import id.homebase.chat.services.mapToMessageData
 import id.homebase.chat.services.StatusMessage
 import id.homebase.chat.services.StatusMessageData
@@ -431,18 +432,8 @@ class ConversationStream(
         }
     }
 
-    private suspend fun resolveDisplayName(odinId: OdinId): String {
-        // The logged-in user isn't in their own contacts, so contactService
-        // resolves their odinId to the raw domain name. Use the owner session's
-        // resolved display name for own messages instead (falls through to the
-        // contact/domain path until the session's site data has loaded, or when
-        // it carries no displayName).
-        if (odinId == credentialsManager.requireActiveDomain()) {
-            ownerSessionRepository.user.value?.ownName?.let { return it }
-        }
-
-        return contactService.resolveByOdinId(odinId).name
-    }
+    private suspend fun resolveDisplayName(odinId: OdinId): String =
+        contactService.displayNameOf(odinId, credentialsManager.requireActiveDomain(), ownerSessionRepository.user.value?.ownName)
 
     private suspend fun processMessageBatchIncrementally(messageFiles: List<HomebaseFile>) {
         if (messageFiles.isEmpty()) throw IllegalArgumentException("It can't be empty")

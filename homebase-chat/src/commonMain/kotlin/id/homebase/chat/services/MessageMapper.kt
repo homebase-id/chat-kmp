@@ -5,6 +5,7 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.reactions.ReactionContent
 import id.homebase.api.common.OdinId
+import id.homebase.core.contacts.ContactService
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.chat.data.MessageUiModel
@@ -182,7 +183,7 @@ suspend fun mapToMessageData(
                 created = metadata.created.toInstant(),
                 originalAuthor = metadata.originalAuthor,
                 sender = metadata.senderOdinId,
-                displayName = if (isViewOnce) metadata.originalAuthor?.let { displayNameResolver(it) }.orEmpty() else metadata.originalAuthor?.domainName ?: "",
+                displayName = metadata.originalAuthor?.let { if (isViewOnce) displayNameResolver(it) else it.domainName }.orEmpty(),
                 localReadTimestamp = localReadTimestamp,
                 ownReactions = ownReactions,
                 isEdited = false,
@@ -402,6 +403,10 @@ suspend fun mapToMessageData(
         return null
     }
 }
+
+// The owner isn't in their own contacts, so theirs is [ownName], or their identity until the session has loaded it.
+internal fun ContactService.displayNameOf(odinId: OdinId, owner: OdinId, ownName: String?): String =
+    ownName?.takeIf { odinId == owner } ?: resolveByOdinId(odinId).name
 
 internal suspend fun renderStatusMessage(
     author: OdinId?,
