@@ -218,11 +218,16 @@ class CallStateMachine(private val selfOdinId: String, private val selfDevice: S
             is CallSignal.Hangup -> when (s.phase) {
                 CallPhase.Outgoing -> end(
                     s,
-                    if (sig.reason == HangupReason.Busy) CallEndReason.Busy else CallEndReason.Declined,
+                    when (sig.reason) {
+                        HangupReason.Busy -> CallEndReason.Busy
+                        // Normal while still Outgoing: the callee failed (e.g. no mic), or hung up before its answer reached us. Neither connected.
+                        HangupReason.Normal -> CallEndReason.Failed(FailReason.Other)
+                        else -> CallEndReason.Declined
+                    },
                     notify = when (sig.reason) {
                         HangupReason.Declined -> HangupReason.DeclinedElsewhere
-                        // One busy device ends the call, so its sibling devices must stop ringing too.
-                        HangupReason.Busy -> HangupReason.Cancelled
+                        // One busy or failed device ends the call, so its sibling devices must stop ringing too.
+                        HangupReason.Busy, HangupReason.Normal -> HangupReason.Cancelled
                         else -> null
                     },
                 )
