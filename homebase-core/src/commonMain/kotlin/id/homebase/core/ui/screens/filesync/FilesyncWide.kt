@@ -415,7 +415,6 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
                                 Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp),
                             )
                         }
-                        FilesyncPrivateDriveBanners(uiState.privateDrive, scope.signIn, scope.actions)
                         if (scope.currentRemoved) DeletedFolderBanner(scope)
                         if (scope.currentNotOnComputers) NotOnComputersBanner()
                         uiState.transfer?.takeIf { it.isZip }?.let { FilesyncArchiveBar(it, onCancel = { scope.onAction(FilesyncUiAction.CancelTransfer) }) }
@@ -447,6 +446,8 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
                             }
                             HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), listState)
                         }
+                        // Below the list: the banners arrive after a read, and above it they'd push the rows down.
+                        FilesyncPrivateDriveBanners(uiState.privateDrive, scope.signIn, scope.actions)
                         HorizontalDivider()
                         Footer(uiState)
                     }

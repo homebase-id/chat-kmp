@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
@@ -319,6 +320,26 @@ fun VaultScreen(
                     )
                 }
             },
+            // Below the sections: the banners arrive after a read, and above them they'd push the sections down.
+            bottomBar = {
+                AnimatedVisibility(
+                    visible = showGridChrome,
+                    enter = fadeIn(motion.defaultEffectsSpec()),
+                    exit = fadeOut(motion.defaultEffectsSpec()),
+                ) {
+                    Column(Modifier.navigationBarsPadding()) {
+                        PrivateDriveBanners(
+                            state = uiState.privateDrive,
+                            makePrivateText = MR.string.vault_make_private,
+                            signInTitle = MR.string.vault_sign_in_again_title,
+                            signInBody = MR.string.vault_sign_in_again_body,
+                            signIn = signIn,
+                            onMakePrivate = { viewModel.onAction(VaultUiAction.MakePrivate) },
+                            onSignInAgain = { viewModel.onAction(VaultUiAction.SignInAgain) },
+                        )
+                    }
+                }
+            },
             floatingActionButton = {
                 AnimatedVisibility(
                     visible = (uiState.sections.isNotEmpty() || uiState.unsortedEntries.isNotEmpty()) && showGridChrome,
@@ -342,15 +363,6 @@ fun VaultScreen(
                 ) { overlay ->
                     if (overlay == null) {
                         Column(contentModifier) {
-                            PrivateDriveBanners(
-                                state = uiState.privateDrive,
-                                makePrivateText = MR.string.vault_make_private,
-                                signInTitle = MR.string.vault_sign_in_again_title,
-                                signInBody = MR.string.vault_sign_in_again_body,
-                                signIn = signIn,
-                                onMakePrivate = { viewModel.onAction(VaultUiAction.MakePrivate) },
-                                onSignInAgain = { viewModel.onAction(VaultUiAction.SignInAgain) },
-                            )
                             VaultContent(
                                 sections = uiState.sections,
                                 unsortedEntries = uiState.unsortedEntries,

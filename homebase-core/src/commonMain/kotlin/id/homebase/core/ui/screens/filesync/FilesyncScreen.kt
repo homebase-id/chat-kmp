@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -335,7 +336,7 @@ private fun FilesyncScreenContent(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
-private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
+internal fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
     val uiState = scope.uiState
     // Open already when the wide layout left a search behind, so it's never applied out of sight.
     var searching by remember(uiState.path.last().nodeId) { mutableStateOf(uiState.query.isNotEmpty()) }
@@ -449,6 +450,8 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                 )
             }
         },
+        // Below the list: the banners arrive after a read, and above it they'd push the rows down.
+        bottomBar = { Column(Modifier.navigationBarsPadding()) { FilesyncPrivateDriveBanners(uiState.privateDrive, scope.signIn, scope.actions) } },
         snackbarHost = { ScreenSnackbarHost(scope.snackbarHostState) },
     ) { innerPadding ->
         BrowserDropZone(scope, Modifier.fillMaxSize().padding(innerPadding)) {
@@ -462,7 +465,6 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                     onSort = { scope.onAction(FilesyncUiAction.SortBy(it)) },
                     onClearTag = { name -> scope.onAction(FilesyncUiAction.FilterTag(name)) },
                 )
-                FilesyncPrivateDriveBanners(uiState.privateDrive, scope.signIn, scope.actions)
                 if (scope.currentRemoved) DeletedFolderBanner(scope)
                 if (scope.currentNotOnComputers) NotOnComputersBanner()
                 uiState.transfer?.takeIf { it.isZip }?.let { FilesyncArchiveBar(it, onCancel = { scope.onAction(FilesyncUiAction.CancelTransfer) }) }
