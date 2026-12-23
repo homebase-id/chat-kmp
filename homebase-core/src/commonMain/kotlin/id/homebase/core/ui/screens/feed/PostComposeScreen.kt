@@ -474,6 +474,7 @@ private fun CaptionField(
             .selectionFormattingMenu(state, onLink)
             .composerKeyHandler(
                 enterSendsMessage = false,
+                shiftEnterSends = false,
                 onSend = onPost,
                 onLink = onLink,
                 onFormat = remember(state) { state::applyFormatShortcut },

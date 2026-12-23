@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.card
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.AclViewer
+import id.homebase.api.util.markdownToPlainPreview
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResponse
@@ -12,9 +13,11 @@ import id.homebase.api.client.drives.isVisibleTo
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.profile.ProfileVisibility
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.core.feed.services.CaptionPreviewCodePoints
 import id.homebase.core.feed.services.ChannelDefinition
 import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.feed.services.PostContent
+import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.ownPrimaryMedia
 import id.homebase.core.image.HomebaseImageData
 import kotlin.coroutines.cancellation.CancellationException
@@ -107,7 +110,8 @@ internal fun cardPost(odinId: String, channel: CardChannel, file: HomebaseFile):
         id = file.fileId.toString(),
         href = cardPostHref(odinId, channel.slug, postKey),
         date = file.fileMetadata.appData.userDate?.takeIf { it > 0 } ?: file.fileMetadata.created.milliseconds,
-        title = content.caption.trim().ifEmpty { null },
+        title = content.caption.let { if (content.type == PostType.Article) it else markdownToPlainPreview(it, CaptionPreviewCodePoints) }
+            .trim().ifEmpty { null },
         excerpt = content.abstract?.trim()?.ifEmpty { null },
         minutes = content.readingTimeStats?.minutes,
         type = content.type.name.lowercase(),

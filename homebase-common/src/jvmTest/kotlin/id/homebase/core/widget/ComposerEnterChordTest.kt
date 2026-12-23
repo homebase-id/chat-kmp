@@ -47,6 +47,12 @@ class ComposerEnterChordTest {
     }
 
     @Test
+    fun `shift enter breaks the line where only ctrl or cmd enter sends`() {
+        assertEquals(ComposerKeyAction.Newline, composerKeyAction(chord(shift = true), false, true, false, { true }, shiftEnterSends = false))
+        assertEquals(ComposerKeyAction.Send, composerKeyAction(chord(sendModifier = true), false, true, false, { true }, shiftEnterSends = false))
+    }
+
+    @Test
     fun `bare enter sends once the preference is on`() {
         assertEquals(ComposerKeyAction.Send, action(chord(), enterSends = true))
     }

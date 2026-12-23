@@ -20,6 +20,7 @@ fun Modifier.composerKeyHandler(
     autocomplete: ComposerAutocompleteController? = null,
     enterSendsMessage: Boolean,
     onSend: () -> Unit,
+    shiftEnterSends: Boolean = true,
     onNewline: (() -> Unit)? = null,
     onPasteImage: ((ByteArray) -> Unit)? = null,
     clipboardImage: () -> ByteArray? = ::getImageFromClipboard,
@@ -38,6 +39,7 @@ fun Modifier.composerKeyHandler(
         action = composerKeyAction(
             chord = event.toKeyChord(),
             enterSendsMessage = enterSendsMessage,
+            shiftEnterSends = shiftEnterSends,
             // Mobile leaves Enter to the IME, which inserts the newline itself.
             handlesHardwareKeys = isDesktopOrWeb(),
             arrowUpEditsLastMessage = arrowUpEditsLastMessage,
@@ -196,6 +198,7 @@ internal fun composerKeyAction(
     handlesHardwareKeys: Boolean,
     arrowUpEditsLastMessage: Boolean,
     isComposerEmpty: () -> Boolean,
+    shiftEnterSends: Boolean = true,
 ): ComposerKeyAction {
     if (!chord.isKeyDown) return ComposerKeyAction.Ignore
     // Not gated on handlesHardwareKeys: an iPad or Android hardware keyboard sends these chords too.
@@ -214,8 +217,8 @@ internal fun composerKeyAction(
     if (!chord.isEnter) return ComposerKeyAction.Ignore
     if (chord.isCtrlOrCmdPressed) return ComposerKeyAction.Send
 
-    return if (chord.isShiftPressed != enterSendsMessage) ComposerKeyAction.Send
-    else ComposerKeyAction.Newline
+    val sends = if (chord.isShiftPressed) !enterSendsMessage && shiftEnterSends else enterSendsMessage
+    return if (sends) ComposerKeyAction.Send else ComposerKeyAction.Newline
 }
 
 private fun formatAction(chord: ComposerKeyChord): ComposerKeyAction? {

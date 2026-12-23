@@ -1,6 +1,7 @@
 package id.homebase.core.ui.screens.feed.widget
 
 import id.homebase.api.client.payload.PeerFileRef
+import id.homebase.api.util.markdownToPlainPreview
 import id.homebase.chat.services.builder.linkPreviews
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
@@ -54,6 +55,7 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.chat.widget.LinkPreviewCard
 import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.avatars.AvatarOptions
+import id.homebase.core.feed.services.CaptionPreviewCodePoints
 import id.homebase.core.feed.services.CanReact
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.FeedProtocol
@@ -487,7 +489,7 @@ internal fun QuotedPost(
         } else {
             if (caption.isNotEmpty()) {
                 Text(
-                    text = caption,
+                    text = remember(caption) { markdownToPlainPreview(caption, CaptionPreviewCodePoints) },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 4,

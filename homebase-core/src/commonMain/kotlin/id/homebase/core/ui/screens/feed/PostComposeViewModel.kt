@@ -87,7 +87,7 @@ class PostComposeViewModel(
             addAttachments(shared.attachments)
         }
         viewModelScope.launch {
-            snapshotFlow { caption.annotatedString.text }.collect { text -> _uiState.update { it.copy(caption = text) } }
+            snapshotFlow { caption.toMessageMarkdown() }.collect { text -> _uiState.update { it.copy(caption = text) } }
         }
         resolveAuthor()
     }
@@ -153,14 +153,13 @@ class PostComposeViewModel(
     fun submit() {
         val state = _uiState.value
         if (!state.canPost) return
-        val markdown = caption.toMessageMarkdown()
         _uiState.update { it.copy(isPosting = true) }
 
         viewModelScope.launch {
             try {
                 postSender.createPost(
                     channelId = FeedProtocol.PublicChannelDriveAlias,
-                    caption = markdown,
+                    caption = state.caption,
                     attachments = state.attachments.map { it.toAttachmentInput(fileOperationsProvider) },
                     acl = postAcl(PostAudience.Public),
                     embeddedPost = embeddedPost,
