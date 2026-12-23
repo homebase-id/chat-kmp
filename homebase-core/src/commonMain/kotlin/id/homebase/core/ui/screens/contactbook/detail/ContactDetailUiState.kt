@@ -2,6 +2,7 @@
 
 package id.homebase.core.ui.screens.contactbook.detail
 
+import id.homebase.api.client.BlockingCircle
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.core.contacts.RequestDirection
 import androidx.compose.runtime.Immutable
@@ -165,7 +166,7 @@ data class ReviewSheetState(
 @Immutable
 data class UnreviewState(
     val isSubmitting: Boolean = false,
-    val blockingCircles: List<String> = emptyList(),
+    val blockingCircles: List<BlockingCircle> = emptyList(),
     val failed: Boolean = false,
 )
 
@@ -207,6 +208,7 @@ sealed interface ContactDetailAction {
     data class RequestReviewSubmitted(val circleIds: Set<String>) : ContactDetailAction
     data object UnreviewClicked : ContactDetailAction
     data object UnreviewConfirmed : ContactDetailAction
+    data object UnreviewRemovingBlockersConfirmed : ContactDetailAction
     data object UnreviewDismissed : ContactDetailAction
     /** Tapped a circle chip — opens the circle-detail dialog for [circleId]. */
     data class CircleClicked(val circleId: String) : ContactDetailAction

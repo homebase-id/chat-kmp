@@ -55,6 +55,7 @@ import androidx.compose.material.icons.outlined.WavingHand
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.MenuDefaults
@@ -106,7 +107,6 @@ import id.homebase.core.ui.screens.contactbook.components.ContactEditSheet
 import id.homebase.core.util.formatTimestamp
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
-import id.homebase.resources.ok
 import id.homebase.resources.contactbook_action_blocked
 import id.homebase.resources.contactbook_action_request_accepted
 import id.homebase.resources.contactbook_action_request_cancelled
@@ -175,6 +175,8 @@ import id.homebase.resources.contact_unreview_blocked
 import id.homebase.resources.contact_unreview_blocked_title
 import id.homebase.resources.contact_unreview_body
 import id.homebase.resources.contact_unreview_confirm
+import id.homebase.resources.contact_unreview_remove_and_confirm
+import id.homebase.resources.contact_unreview_busy
 import id.homebase.resources.contact_unreview_failed
 import id.homebase.resources.contact_unreview_title
 import org.jetbrains.compose.resources.StringResource
@@ -370,6 +372,7 @@ fun ContactDetailScreen(
             displayName = uiState.entry?.displayName.orEmpty(),
             state = unreview,
             onConfirm = { viewModel.onAction(ContactDetailAction.UnreviewConfirmed) },
+            onRemoveBlockers = { viewModel.onAction(ContactDetailAction.UnreviewRemovingBlockersConfirmed) },
             onDismiss = { viewModel.onAction(ContactDetailAction.UnreviewDismissed) },
         )
     }
@@ -988,6 +991,7 @@ private fun UnreviewDialog(
     displayName: String,
     state: UnreviewState,
     onConfirm: () -> Unit,
+    onRemoveBlockers: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val blocked = state.blockingCircles.isNotEmpty()
@@ -1007,7 +1011,7 @@ private fun UnreviewDialog(
                     blocked -> stringResource(
                         MR.string.contact_unreview_blocked,
                         displayName,
-                        state.blockingCircles.joinToString(),
+                        state.blockingCircles.mapNotNull { it.name }.joinToString(),
                     )
                     state.failed -> stringResource(MR.string.contact_unreview_failed)
                     // Says plainly that nothing is revoked. "Remove access" would be a lie:
@@ -1017,18 +1021,17 @@ private fun UnreviewDialog(
             )
         },
         confirmButton = {
-            // Nothing to confirm once the server has refused — the fix is elsewhere.
-            if (!blocked) {
-                TextButton(onClick = onConfirm, enabled = !state.isSubmitting) {
-                    Text(stringResource(MR.string.contact_unreview_confirm))
+            TextButton(onClick = if (blocked) onRemoveBlockers else onConfirm, enabled = !state.isSubmitting) {
+                if (state.isSubmitting) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(MR.string.contact_unreview_busy))
+                } else {
+                    Text(stringResource(if (blocked) MR.string.contact_unreview_remove_and_confirm else MR.string.contact_unreview_confirm))
                 }
-            } else {
-                TextButton(onClick = onDismiss) { Text(stringResource(MR.string.ok)) }
             }
         },
-        dismissButton = if (blocked) null else {
-            { TextButton(onClick = onDismiss) { Text(stringResource(MR.string.cancel)) } }
-        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !state.isSubmitting) { Text(stringResource(MR.string.cancel)) } },
     )
 }
 

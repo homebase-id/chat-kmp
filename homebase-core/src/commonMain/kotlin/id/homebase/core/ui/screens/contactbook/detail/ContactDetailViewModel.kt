@@ -621,6 +621,8 @@ class ContactDetailViewModel(
             ContactDetailAction.UnreviewDismissed ->
                 _uiState.update { it.copy(unreview = null) }
             ContactDetailAction.UnreviewConfirmed -> submitUnreview()
+            ContactDetailAction.UnreviewRemovingBlockersConfirmed ->
+                submitUnreview(_uiState.value.unreview?.blockingCircles.orEmpty().map { Uuid.parse(it.circleId) })
             is ContactDetailAction.CircleClicked -> onCircleClicked(action.circleId)
             ContactDetailAction.CircleDetailDismiss -> onCircleDetailDismiss()
             is ContactDetailAction.CircleEnabledChanged -> onCircleEnabledChanged(action.circleId, action.enabled)
@@ -789,12 +791,12 @@ class ContactDetailViewModel(
      * them, so the dialog can list the set instead of the user discovering it one refusal at a
      * time.
      */
-    private fun submitUnreview() {
+    private fun submitUnreview(removingFrom: List<Uuid> = emptyList()) {
         val odinId = _uiState.value.entry?.odinId ?: return
-        _uiState.update { it.copy(unreview = UnreviewState(isSubmitting = true)) }
+        _uiState.update { it.copy(unreview = (it.unreview ?: UnreviewState()).copy(isSubmitting = true, failed = false)) }
         viewModelScope.launch {
             try {
-                connectionService.clearConnectionReview(OdinId(odinId))
+                connectionService.clearConnectionReview(OdinId(odinId), removingFrom)
                 _uiState.update { it.copy(unreview = null) }
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                 throw e
@@ -802,7 +804,7 @@ class ContactDetailViewModel(
                 _uiState.update {
                     it.copy(
                         unreview = UnreviewState(
-                            blockingCircles = e.circles.mapNotNull { c -> c.name },
+                            blockingCircles = e.circles,
                         ),
                     )
                 }

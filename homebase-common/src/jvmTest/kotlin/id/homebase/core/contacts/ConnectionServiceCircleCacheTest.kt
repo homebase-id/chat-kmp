@@ -167,6 +167,31 @@ class ConnectionServiceCircleCacheTest {
     }
 
     @Test
+    fun anUnreviewCanFirstTakeThemOutOfOtherAppsCirclesOnChatsSignInOrTheOwnersThenClearsOnContacts() = withHarness { h ->
+        val vault = Uuid.random()
+        val emergency = Uuid.random()
+        val location = Uuid.random()
+        val onChat = mutableListOf<String>()
+        val onContacts = mutableListOf<String>()
+        val onLocation = mutableListOf<String>()
+        val service = h.service(
+            online = """[
+                {"circle":{"id":"${vault.toHexString()}","name":"Vault","appId":"${Uuid.random()}"},"members":[]},
+                {"circle":{"id":"${emergency.toHexString()}","name":"Emergency","appId":"$location"},"members":[]}
+            ]""",
+            onChat = onChat,
+            onContacts = onContacts,
+            apps = mapOf(location to onLocation),
+        )
+
+        service.clearConnectionReview(sam, removingFrom = listOf(vault, emergency))
+
+        assertEquals(listOf("/circles/revoke"), onChat)
+        assertEquals(listOf("/circles/revoke"), onLocation)
+        assertEquals(listOf("/review/clear"), onContacts)
+    }
+
+    @Test
     fun enrolmentCandidatesAreAskedOnContactsSignInAndNotAtAllWithoutIt() = withHarness { h ->
         val onChat = mutableListOf<String>()
         val onContacts = mutableListOf<String>()
