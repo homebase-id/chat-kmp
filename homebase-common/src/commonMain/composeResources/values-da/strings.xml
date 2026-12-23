@@ -1054,6 +1054,9 @@
     <string name="chat_markdown_task_list">Opgaveliste</string>
     <string name="chat_markdown_link">Indsæt link</string>
     <string name="chat_markdown_nested_list">Indryk liste</string>
+    <string name="chat_markdown_bold">Fed</string>
+    <string name="chat_markdown_italic">Kursiv</string>
+    <string name="chat_markdown_strikethrough">Gennemstreget</string>
     <string name="chat_markdown_link_dialog_title">Indsæt link</string>
     <string name="chat_markdown_link_dialog_text">Tekst</string>
     <string name="chat_markdown_link_dialog_url">URL</string>
