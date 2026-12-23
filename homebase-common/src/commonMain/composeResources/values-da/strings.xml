@@ -3636,7 +3636,10 @@
     <string name="filesync_share_note">Besked (valgfri)</string>
     <string name="filesync_recipient_not_added">Kunne ikke dele med %1$s. Tjek, at I er forbundet.</string>
     <string name="filesync_share_waiting">Delt. %1$s har ikke sat Drive op endnu: når de har, kan de åbne filerne, næste gang din Homebase-app er online.</string>
+    <string name="filesync_share_waiting_not_private">Delt. %1$s kan ikke åbne filerne, før deres Drive er privat: hjælp dem med at opdatere Homebase og gøre det privat. Så kan de åbne dem, næste gang din Homebase-app er online.</string>
+    <string name="filesync_share_waiting_unreachable">Delt. Kunne endnu ikke se, om %1$s kan åbne filerne: Homebase tjekker igen, næste gang din Homebase-app er online.</string>
     <string name="filesync_not_sealed_yet">%1$s's app er ikke færdig med at dele med dig endnu. Det sker, næste gang deres Homebase-app er online.</string>
+    <string name="filesync_not_sealed_until_private">%1$s har delt filer med dig, men de kan ikke åbnes, før dit Drive er privat. Gør det privat i Drive, så åbner de, næste gang %1$ss Homebase-app er online.</string>
     <string name="filesync_sharing_title">Slå deling til</string>
     <string name="filesync_sharing_body">Deling logger også denne enhed ind på Drive, så den kan dele dine filer. Din browser åbner, så du kan bekræfte.</string>
     <string name="filesync_sharing_turn_on">Slå deling til</string>

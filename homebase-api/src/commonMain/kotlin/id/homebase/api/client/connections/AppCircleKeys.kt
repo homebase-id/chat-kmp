@@ -35,6 +35,7 @@ class AppCircleKeys(private val keys: CircleShareKeyProvider, private val appKey
 
     /** Seals [circleId]'s key to those of its members not sealed to yet ([unsealedMembers], or the server's list) who have a point in [points]. */
     suspend fun seal(circleId: Uuid, points: Map<OdinId, ByteArray>, unsealedMembers: List<OdinId>? = null) {
+        if (points.isEmpty()) return
         val unsealed = (unsealedMembers ?: keys.getUnsealedMembers(circleId)).filter { it in points }
         if (unsealed.isEmpty()) return
         val own = own(circleId)

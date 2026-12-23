@@ -52,7 +52,7 @@ class PublicKey(val alg: String, val bytes: ByteArray, val keyId: String)
 sealed interface PeerKey {
     class Ready(val key: PublicKey, val isZeroKnowledge: Boolean, val sharingModel: String?) : PeerKey
 
-    /** Their own server says there's no such drive, or none this identity may write to; or they aren't connected. */
+    /** Their own server says there's no such drive, or they aren't connected. */
     data object NoDrive : PeerKey
 
     /** A key that can't be sealed to: not a well-formed key, or one in an algorithm this app doesn't know. */
@@ -65,13 +65,37 @@ sealed interface PeerKey {
 }
 
 /** [PeerKey.Unsupported] unless only its owner holds the drive's key: sealing to one others hold shares with them too. */
-fun PeerKey.privateOnly(): PeerKey =
+internal fun PeerKey.privateOnly(): PeerKey =
     if (this is PeerKey.Ready && (!isZeroKnowledge || sharingModel == DriveSharingModel.Collaborative.wire)) PeerKey.Unsupported else this
 
-fun Map<OdinId, PeerKey>.points(): Map<OdinId, ByteArray> =
-    mapNotNull { (id, key) -> (key as? PeerKey.Ready)?.let { id to it.key.bytes } }.toMap()
+/** Why a member isn't sealed to yet: each app's upkeep seals them once it can. */
+enum class SealWait {
+    NoDrive,
 
-fun Map<OdinId, PeerKey>.unsupported(): List<OdinId> = filterValues { it == PeerKey.Unsupported }.keys.toList()
+    /** Their drive isn't private yet, or its key isn't one this app can seal to: they need to update. */
+    NotPrivate,
+
+    /** Their server or ours couldn't say. */
+    Unreachable,
+}
+
+/** The private drive keys to seal to now, and why each other member waits. */
+class SealTargets(val points: Map<OdinId, ByteArray>, val waiting: Map<OdinId, SealWait>)
+
+/** The one rule every app seals a circle's key to its members by: only to a drive only its owner holds the key of. */
+suspend fun ContactKeys.privateDriveKeys(members: Collection<OdinId>, drive: PeerDrive): SealTargets {
+    val points = mutableMapOf<OdinId, ByteArray>()
+    val waiting = mutableMapOf<OdinId, SealWait>()
+    driveKeys(members, drive).forEach { (member, key) ->
+        when (val private = key.privateOnly()) {
+            is PeerKey.Ready -> points[member] = private.key.bytes
+            PeerKey.NoDrive -> waiting[member] = SealWait.NoDrive
+            PeerKey.Unsupported -> waiting[member] = SealWait.NotPrivate
+            is PeerKey.Unknown -> waiting[member] = SealWait.Unreachable
+        }
+    }
+    return SealTargets(points, waiting)
+}
 
 class PeerKeyUnavailable(val odinId: OdinId, val drive: PeerDrive, val key: PeerKey) :
     IllegalStateException("$odinId's ${drive.appSlug}/${drive.driveSlug} key: $key")

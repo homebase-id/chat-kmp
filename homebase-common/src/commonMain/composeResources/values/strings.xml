@@ -3565,7 +3565,10 @@
     <string name="filesync_share_note">Message (optional)</string>
     <string name="filesync_recipient_not_added">Couldn't share with %1$s. Check that you're connected.</string>
     <string name="filesync_share_waiting">Shared. %1$s hasn't set up Drive yet: once they have, they can open the files the next time your Homebase app is online.</string>
+    <string name="filesync_share_waiting_not_private">Shared. %1$s can't open the files until their Drive is private: help them update Homebase and make it private. Then they can open them the next time your Homebase app is online.</string>
+    <string name="filesync_share_waiting_unreachable">Shared. Couldn't check yet whether %1$s can open the files: Homebase checks again the next time your Homebase app is online.</string>
     <string name="filesync_not_sealed_yet">%1$s's app hasn't finished sharing with you yet. It will the next time their Homebase app is online.</string>
+    <string name="filesync_not_sealed_until_private">%1$s shared files with you, but they can't be opened until your Drive is private. Make it private in Drive, and they open the next time %1$s's Homebase app is online.</string>
     <string name="filesync_sharing_title">Turn on sharing</string>
     <string name="filesync_sharing_body">Sharing signs this device in to Drive as well, so it can share your files. Your browser opens to confirm.</string>
     <string name="filesync_sharing_turn_on">Turn on sharing</string>
