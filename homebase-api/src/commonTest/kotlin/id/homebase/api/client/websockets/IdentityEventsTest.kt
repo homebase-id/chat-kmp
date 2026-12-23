@@ -27,6 +27,16 @@ class IdentityEventsTest {
         assertEquals(BackendEvent.CircleNetworkEvent.ConnectionRequestReceived(OdinId("sam.test")), bus.events.first())
     }
 
+    // The server names the request's sender, which is this identity, and the recipient who accepted it.
+    @Test
+    fun anAcceptedRequestNamesTheOneWhoAccepted() = runTest {
+        events.addressed(
+            notification(ClientNotificationType.connectionRequestAccepted, """{"sender":"frodo.test","recipient":"sam.test"}"""),
+        )
+
+        assertEquals(BackendEvent.CircleNetworkEvent.ConnectionRequestAccepted(OdinId("sam.test")), bus.events.first())
+    }
+
     // A drive's file event is the drive events' to handle, not the identity's.
     @Test
     fun whatIsNotTheIdentitysNewsIsLeftForOthers() = runTest {

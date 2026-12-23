@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.filesync
 
 import androidx.compose.material3.LinearProgressIndicator
 import id.homebase.core.contacts.LocalPeopleNames
+import id.homebase.core.widget.ScreenSnackbarHost
 import id.homebase.core.widget.HomebaseVerticalScrollbar
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -51,7 +52,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -180,7 +180,7 @@ internal fun FilesyncShell(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    Scaffold(modifier = modifier, snackbarHost = { SnackbarHost(snackbarHostState) }) { innerPadding ->
+    Scaffold(modifier = modifier, snackbarHost = { ScreenSnackbarHost(snackbarHostState) }) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             Row(
                 modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 16.dp),
@@ -253,7 +253,7 @@ internal fun FilesyncPlaceScaffold(
             content = content,
         )
     } else {
-        Scaffold(topBar = compactTopBar, snackbarHost = { SnackbarHost(snackbarHostState) }) { innerPadding ->
+        Scaffold(topBar = compactTopBar, snackbarHost = { ScreenSnackbarHost(snackbarHostState) }) { innerPadding ->
             Box(modifier = Modifier.padding(innerPadding)) { content() }
         }
     }

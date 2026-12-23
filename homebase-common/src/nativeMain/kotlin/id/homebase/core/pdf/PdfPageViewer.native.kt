@@ -62,7 +62,7 @@ actual fun PdfPageViewer(
         },
         update = { view ->
             val pdfView = view as PDFView
-            if (pdfView.document() !== document) {
+            if (pdfView.document() != document) {
                 pdfView.setDocument(document)
             }
         },

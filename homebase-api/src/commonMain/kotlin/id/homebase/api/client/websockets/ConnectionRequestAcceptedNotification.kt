@@ -5,6 +5,5 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class ConnectionRequestAcceptedNotification(
-    val sender: OdinId,
     val recipient: OdinId
 )

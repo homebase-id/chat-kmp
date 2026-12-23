@@ -1,13 +1,12 @@
 package id.homebase.core.ui.screens.feed
 
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import co.touchlab.kermit.Logger
+import com.mohamedrejeb.richeditor.model.RichTextState
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.link.LinkPreview
 import id.homebase.api.client.auth.OwnerSessionRepository
@@ -15,6 +14,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.core.contacts.ContactService
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.util.markdownToPlainPreview
 import id.homebase.api.video.VideoThumbnailService
 import id.homebase.core.ui.navigation.Route
 import id.homebase.chat.conversationlist.AttachmentPendingFile
@@ -23,10 +23,13 @@ import id.homebase.chat.conversationlist.revokePlayableUrl
 import id.homebase.chat.conversationlist.toPlayableUrl
 import id.homebase.core.feed.services.EmbeddedPost
 import id.homebase.core.feed.services.FeedPostSenderService
+import id.homebase.core.feed.services.CaptionPreviewCodePoints
 import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.feed.services.PostAudience
 import id.homebase.core.feed.services.postAcl
 import id.homebase.core.localization.TranslationUtil
+import id.homebase.core.util.applyDefaultStyling
+import id.homebase.core.util.toMessageMarkdown
 import id.homebase.core.session.IdentitySessionScope
 import id.homebase.core.share.ShareContentProcessor
 import id.homebase.core.share.SharedContentDescriptor
@@ -74,7 +77,7 @@ class PostComposeViewModel(
     private val _events = MutableSharedFlow<PostComposeEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<PostComposeEvent> = _events.asSharedFlow()
 
-    val caption = TextFieldState()
+    val caption = RichTextState().applyDefaultStyling()
 
     // Here, not remembered: a link the user removed must stay removed when the screen moves between pane and dialog.
     val linkPreview = ComposerLinkPreview()
@@ -82,11 +85,13 @@ class PostComposeViewModel(
     init {
         if (route.fromShare) identitySession.getOrNull<PostComposeShareFlowState>()?.consume()?.let { shared ->
             share = shared.share
-            caption.setTextAndPlaceCursorAtEnd(shared.text)
+            caption.setText(shared.text)
             addAttachments(shared.attachments)
         }
         viewModelScope.launch {
-            snapshotFlow { caption.text.toString() }.collect { text -> _uiState.update { it.copy(caption = text) } }
+            // toMarkdown reads span text that isn't snapshot state; annotatedString is what typing changes.
+            snapshotFlow { caption.annotatedString.text }
+                .collect { _ -> _uiState.update { it.copy(caption = captionDraft(caption.toMessageMarkdown())) } }
         }
         resolveAuthor()
     }
@@ -158,7 +163,7 @@ class PostComposeViewModel(
             try {
                 postSender.createPost(
                     channelId = FeedProtocol.PublicChannelDriveAlias,
-                    caption = state.caption,
+                    caption = captionDraft(caption.toMessageMarkdown()),
                     attachments = state.attachments.map { it.toAttachmentInput(fileOperationsProvider) },
                     acl = postAcl(PostAudience.Public),
                     embeddedPost = embeddedPost,
@@ -177,6 +182,10 @@ class PostComposeViewModel(
         }
     }
 }
+
+/** Markdown that is only markers (an empty list item) is no caption. */
+internal fun captionDraft(markdown: String): String =
+    if (markdownToPlainPreview(markdown, CaptionPreviewCodePoints).isBlank()) "" else markdown
 
 sealed interface PostComposeEvent {
     data object Dismiss : PostComposeEvent

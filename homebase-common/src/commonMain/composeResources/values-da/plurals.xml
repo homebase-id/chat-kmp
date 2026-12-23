@@ -132,4 +132,32 @@
         <item quantity="one">%1$d chat kunne ikke få det.</item>
         <item quantity="other">%1$d chats kunne ikke få det.</item>
     </plurals>
+    <plurals name="time_ago_minutes">
+        <item quantity="one">for %1$d minut siden</item>
+        <item quantity="other">for %1$d minutter siden</item>
+    </plurals>
+    <plurals name="time_ago_hours">
+        <item quantity="one">for %1$d time siden</item>
+        <item quantity="other">for %1$d timer siden</item>
+    </plurals>
+    <plurals name="time_ago_days">
+        <item quantity="one">for %1$d dag siden</item>
+        <item quantity="other">for %1$d dage siden</item>
+    </plurals>
+    <plurals name="time_ago_weeks">
+        <item quantity="one">for %1$d uge siden</item>
+        <item quantity="other">for %1$d uger siden</item>
+    </plurals>
+    <plurals name="time_ago_months">
+        <item quantity="one">for %1$d måned siden</item>
+        <item quantity="other">for %1$d måneder siden</item>
+    </plurals>
+    <plurals name="time_ago_years">
+        <item quantity="one">for %1$d år siden</item>
+        <item quantity="other">for %1$d år siden</item>
+    </plurals>
+    <plurals name="location_history_devices">
+        <item quantity="one">%1$d enhed</item>
+        <item quantity="other">%1$d enheder</item>
+    </plurals>
 </resources>

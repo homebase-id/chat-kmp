@@ -465,9 +465,6 @@ class ConversationStream(
             if (mapped != null) incoming.add(file to mapped)
         }
 
-        if (messageFiles.size != incoming.size)
-            Logger.w("ConversationStream: ${messageFiles.size - incoming.size} of ${messageFiles.size} messages failed to convert")
-
         // Process every incoming event — no by-id de-dupe. The chat-drive WS can
         // legitimately deliver two *distinct* events for one logical write (e.g. a
         // reaction emits fileModified + statisticsChanged with the same uniqueId);

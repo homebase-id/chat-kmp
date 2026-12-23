@@ -35,7 +35,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.location.LocationPreviewProvider
 import id.homebase.core.ui.screens.location.LastSeenRow
 import id.homebase.core.ui.screens.location.history.LocationTraceCanvas
-import id.homebase.core.ui.screens.location.history.mapTraceColors
 import id.homebase.resources.MR
 import id.homebase.resources.location_device_unnamed
 import id.homebase.resources.location_find_freshness
@@ -157,7 +156,6 @@ fun FindDeviceScreen(
                                     traces = listOf(trace),
                                     showMapTiles = uiState.showMapTiles,
                                     fetchTile = { z, x, y -> previewProvider.getTilePng(z, x, y) },
-                                    traceColors = mapTraceColors,
                                     highlightLast = true,
                                 )
                         }

@@ -1,6 +1,6 @@
 package id.homebase.core.ui.screens.feed
 
-import androidx.compose.foundation.text.input.TextFieldState
+import com.mohamedrejeb.richeditor.model.RichTextState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -9,7 +9,11 @@ import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
@@ -114,7 +118,7 @@ class PostComposeScreenshotTest {
                     snackbarHostState = remember { SnackbarHostState() },
                     onClose = {},
                     onPost = {},
-                    caption = remember { TextFieldState(state.caption) },
+                    caption = remember { RichTextState().setText(state.caption) },
                     onAddMedia = {},
                     onAddPdf = {},
                     // The dialog only opens on desktop and web, which have no camera.
@@ -190,6 +194,15 @@ class PostComposeScreenshotTest {
                 onAllNodes(hasText("Article")).onFirst().performClick()
                 waitForIdle()
                 save("article-$widthName-$theme")
+            }
+            runDesktopComposeUiTest(size.first, size.second) {
+                show(filled, dark)
+                onAllNodes(hasSetTextAction()).onFirst().apply {
+                    requestFocus()
+                    performTextInputSelection(TextRange(23, 39))
+                }
+                waitForIdle()
+                save("selection-$widthName-$theme")
             }
         }
     }

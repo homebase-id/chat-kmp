@@ -18,6 +18,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 
 @Serializable
+// Captions are Markdown; places that show them as plain text strip it to this many code points.
+internal const val CaptionPreviewCodePoints = 1000
+
 enum class PostType {
     Tweet,
     Media,

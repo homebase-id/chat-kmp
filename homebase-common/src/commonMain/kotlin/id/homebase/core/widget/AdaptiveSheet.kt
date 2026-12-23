@@ -1,5 +1,20 @@
 package id.homebase.core.widget
 
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarData
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import id.homebase.resources.MR
+import id.homebase.resources.snackbar_dismiss
+import org.jetbrains.compose.resources.stringResource
+import kotlin.math.abs
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
@@ -25,6 +40,9 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
@@ -197,7 +216,7 @@ fun AdaptiveSheet(
                         .heightIn(max = 680.dp),
                 ) {
                     // Stands in for the drag handle's height: sheet content pads start/end/bottom only.
-                    Box(Modifier.padding(top = 24.dp)) { wideScope.content() }
+                    Box(Modifier.padding(top = 24.dp)) { WithScreenSnackbar { wideScope.content() } }
                 }
             }
         }
@@ -249,9 +268,64 @@ fun AdaptiveSheet(
                 shouldDismissOnClickOutside = dismissible,
             ),
         ) {
-            MaterialTheme(motionScheme = motion) { sheetScope.content() }
+            MaterialTheme(motionScheme = motion) { WithScreenSnackbar { sheetScope.content() } }
         } }
     }
+}
+
+private class ScreenSnackbar(val hostState: SnackbarHostState) {
+    val openSheets = mutableStateListOf<Any>()
+}
+
+private val LocalScreenSnackbar = staticCompositionLocalOf<ScreenSnackbar?> { null }
+
+/** Every [AdaptiveSheet] in [content] shows [hostState]'s messages while it's the top one open: under it, the screen's are out of sight. */
+@Composable
+fun ProvideScreenSnackbar(hostState: SnackbarHostState, content: @Composable () -> Unit) {
+    val snackbar = remember(hostState) { ScreenSnackbar(hostState) }
+    CompositionLocalProvider(LocalScreenSnackbar provides snackbar, content = content)
+}
+
+/** A screen's own snackbar host: it steps aside while a sheet shows its messages. */
+@Composable
+fun ScreenSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier) {
+    val snackbar = LocalScreenSnackbar.current
+    if (snackbar?.hostState != hostState || snackbar.openSheets.isEmpty()) SnackbarHost(hostState, modifier)
+}
+
+@Composable
+private fun WithScreenSnackbar(content: @Composable () -> Unit) {
+    val snackbar = LocalScreenSnackbar.current ?: return content()
+    val sheet = remember { Any() }
+    DisposableEffect(snackbar) {
+        snackbar.openSheets += sheet
+        onDispose { snackbar.openSheets -= sheet }
+    }
+    Box {
+        content()
+        // Over the top: at the bottom it covers the buttons, and given its own room it moves them.
+        if (snackbar.openSheets.lastOrNull() === sheet) {
+            SnackbarHost(snackbar.hostState, Modifier.align(Alignment.TopCenter)) { DismissibleSnackbar(it) }
+        }
+    }
+}
+
+// A tap or a sideways swipe puts it away, so the controls it covers are a touch away.
+@Composable
+private fun DismissibleSnackbar(data: SnackbarData) {
+    var dragged by remember(data) { mutableFloatStateOf(0f) }
+    val away = with(LocalDensity.current) { 96.dp.toPx() }
+    Snackbar(
+        data,
+        modifier = Modifier
+            .graphicsLayer { translationX = dragged }
+            .draggable(
+                rememberDraggableState { dragged += it },
+                Orientation.Horizontal,
+                onDragStopped = { if (abs(dragged) > away) data.dismiss() else dragged = 0f },
+            )
+            .clickable(onClickLabel = stringResource(MR.string.snackbar_dismiss)) { data.dismiss() },
+    )
 }
 
 /** Whether the window is wide enough that an [AdaptiveSheet] shows as a dialog instead of a bottom sheet. */

@@ -18,6 +18,7 @@
     <string name="ok">Ok</string>
     <string name="cancel">Annullér</string>
     <string name="close">Luk</string>
+    <string name="snackbar_dismiss">Afvis</string>
     <string name="replying_to">Svar til %1$s</string>
     <string name="cancel_reply">Annullér svar</string>
     <string name="backspace">Backspace</string>
@@ -192,6 +193,7 @@
     <string name="time_hours_ago">%1$st siden</string>
     <string name="time_today">I dag</string>
     <string name="time_yesterday">I går</string>
+    <string name="time_ago_just_now">lige nu</string>
 
     <!-- Day names -->
     <string name="day_monday">Mandag</string>
@@ -961,7 +963,12 @@
     <string name="chat_groodle_vote_maybe">Måske</string>
     <string name="chat_groodle_winner">Fører</string>
     <string name="chat_groodle_tally">%1$d ja · %2$d måske · %3$d nej</string>
-    <string name="chat_groodle_scheduled_in_zone">Planlagt: %1$s %2$s</string>
+    <string name="chat_groodle_organized_by_name">Arrangeret af %1$s</string>
+    <string name="chat_groodle_time_range">%1$s – %2$s</string>
+    <string name="chat_groodle_time_in_zone">%1$s i %2$s</string>
+    <string name="chat_groodle_no_votes">Ingen stemmer endnu</string>
+    <string name="chat_groodle_answered">Du har svaret på %1$d af %2$d</string>
+    <string name="chat_groodle_answered_all">Du har svaret på alle tidspunkter</string>
     <string name="chat_groodle_err_times_missing">Vælg et tidspunkt for hver mulighed.</string>
     <string name="chat_groodle_err_duplicate">To muligheder har samme dato og tidspunkt.</string>
     <string name="chat_groodle_send">Send Groodle</string>
@@ -1048,6 +1055,9 @@
     <string name="chat_markdown_task_list">Opgaveliste</string>
     <string name="chat_markdown_link">Indsæt link</string>
     <string name="chat_markdown_nested_list">Indryk liste</string>
+    <string name="chat_markdown_bold">Fed</string>
+    <string name="chat_markdown_italic">Kursiv</string>
+    <string name="chat_markdown_strikethrough">Gennemstreget</string>
     <string name="chat_markdown_link_dialog_title">Indsæt link</string>
     <string name="chat_markdown_link_dialog_text">Tekst</string>
     <string name="chat_markdown_link_dialog_url">URL</string>
@@ -1541,7 +1551,8 @@
     <string name="location_device_unnamed">Enhed %1$s</string>
     <string name="location_find_title">Find enhed</string>
     <string name="location_find_last_seen">Sidst set %1$s</string>
-    <string name="location_find_battery">🔋 %1$d\u00a0%</string>
+    <string name="location_find_battery">%1$d\u00a0% da den sidst blev set</string>
+    <string name="location_find_battery_cd">Batteri</string>
     <string name="location_find_no_location">Ingen kendt placering for denne enhed</string>
     <string name="location_find_freshness">Positionen er fra enhedens seneste upload og denne enheds seneste synkronisering.</string>
     <string name="location_find_refresh">Opdater</string>
@@ -1632,8 +1643,6 @@
     <string name="location_history_delete_title">Slet denne dag?</string>
     <string name="location_history_delete_text">Dette fjerner permanent al lokationshistorik optaget for denne dag. Dette kan ikke fortrydes.</string>
     <string name="location_history_distance">%1$s km</string>
-    <string name="location_history_points">%1$d punkter</string>
-    <string name="location_history_devices">%1$d enheder</string>
     <string name="location_history_span">%1$s – %2$s</string>
 
     <!-- Contact Book (contact manager add-on) -->
@@ -1730,6 +1739,7 @@
     <string name="enroll_outcome_enrolled">Tilføjet</string>
     <string name="enroll_outcome_deposited">Kommer med, næste gang deres forbindelse er aktiv</string>
     <string name="enroll_outcome_skipped">Sprunget over — opfylder ikke længere kravene</string>
+    <string name="enroll_outcome_already_member">Allerede i denne kreds</string>
     <string name="enroll_circle_count">%1$d kan komme med</string>
     <string name="enroll_subtitle_multi">%1$d af dine kredse har kontakter, der kan komme med.</string>
     <string name="enroll_undo_hint">Fortryd ved at fjerne dem fra kredsen. Det, de allerede har læst, kan ikke trækkes tilbage.</string>
@@ -3663,6 +3673,7 @@
     <string name="filesync_share_not_told">Delt, men chatbeskeden til %1$s blev ikke sendt, så de finder ikke filerne endnu.</string>
     <string name="filesync_share_note">Besked (valgfri)</string>
     <string name="filesync_recipient_not_added">Kunne ikke dele med %1$s. Tjek, at I er forbundet.</string>
+    <string name="filesync_recipient_not_reviewed">Kunne ikke dele med %1$s. Gennemgå dem i Kontakter først.</string>
     <string name="filesync_share_waiting">Delt. %1$s har ikke sat Drive op endnu: når de har, kan de åbne filerne, næste gang din Homebase-app er online.</string>
     <string name="filesync_share_waiting_not_private">Delt. %1$s kan ikke åbne filerne, før deres Drive er privat: hjælp dem med at opdatere Homebase og gøre det privat. Så kan de åbne dem, næste gang din Homebase-app er online.</string>
     <string name="filesync_share_waiting_unreachable">Delt. Kunne endnu ikke se, om %1$s kan åbne filerne: Homebase tjekker igen, næste gang din Homebase-app er online.</string>

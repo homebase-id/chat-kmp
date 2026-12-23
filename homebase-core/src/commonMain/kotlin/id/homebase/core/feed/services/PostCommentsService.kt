@@ -507,13 +507,7 @@ class PostCommentsService(
 
         val isLocalOnly = recipients.isEmpty()
         val mediaKey = bundle.payloads.firstOrNull()?.key
-        val content = OdinSystemSerializer.serialize(
-            PostCommentContent(
-                version = FeedProtocol.CommentVersion,
-                body = body,
-                mediaPayloadKey = mediaKey,
-            )
-        )
+        val content = commentContent(body, mediaKey)
 
         val metadata = UploadFileMetadata(
             allowDistribution = !isLocalOnly,
@@ -794,7 +788,7 @@ class PostCommentsService(
             fileSystemType = FileSystemType.Comment,
         ).searchResults.firstOrNull()?.fileMetadata?.globalTransitId
 
-    private fun HomebaseFile.editedAppData(body: String): UploadAppFileMetaData = with(fileMetadata.appData) {
+    private suspend fun HomebaseFile.editedAppData(body: String): UploadAppFileMetaData = with(fileMetadata.appData) {
         UploadAppFileMetaData(
             uniqueId = uniqueId,
             tags = tags,
@@ -812,10 +806,11 @@ class PostCommentsService(
             ?.let { runCatching { OdinSystemSerializer.deserialize<PostCommentContent>(it) }.getOrNull() }
             ?.mediaPayloadKey
 
-    private fun commentContent(body: String, mediaPayloadKey: String?): String =
-        OdinSystemSerializer.serialize(PostCommentContent(body = body, mediaPayloadKey = mediaPayloadKey))
+    private suspend fun commentContent(body: String, mediaPayloadKey: String?): String = OdinSystemSerializer.serialize(
+        PostCommentContent(body = body, mediaPayloadKey = mediaPayloadKey, authorOdinId = selfOdinId()?.domainName)
+    )
 
-    private fun editedContent(existing: HomebaseFile, body: String): String = commentContent(body, existing.mediaPayloadKey)
+    private suspend fun editedContent(existing: HomebaseFile, body: String): String = commentContent(body, existing.mediaPayloadKey)
 
     private fun serverCopy(commentUniqueId: Uuid): Pair<Uuid, HomebaseFile>? =
         synchronized(lock) { perPost.values.firstNotNullOfOrNull { it.serverFiles[commentUniqueId] } }

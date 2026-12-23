@@ -684,7 +684,7 @@ internal class FilesyncSharingController(
             forgetIfRevoked(e)
             send(
                 when (e) {
-                    is FilesyncSharingException.RecipientNotAdded -> FilesyncUiEvent.NotAdded(e.recipients)
+                    is FilesyncSharingException.RecipientNotAdded -> FilesyncUiEvent.NotAdded(e.recipients, e.reviewFirst)
                     is FilesyncSharingException.GroupGone -> FilesyncUiEvent.Error(FilesyncError.GroupGone)
                     else -> error.dueTo(e)
                 }

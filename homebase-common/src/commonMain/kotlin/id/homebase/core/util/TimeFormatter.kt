@@ -1,6 +1,9 @@
 package id.homebase.core.util
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.delay
 import kotlinx.datetime.offsetIn
 import id.homebase.resources.MR
 import id.homebase.resources.day_friday
@@ -29,6 +32,13 @@ import id.homebase.resources.month_short_sep
 import id.homebase.resources.month_short_oct
 import id.homebase.resources.month_short_nov
 import id.homebase.resources.month_short_dec
+import id.homebase.resources.time_ago_days
+import id.homebase.resources.time_ago_hours
+import id.homebase.resources.time_ago_just_now
+import id.homebase.resources.time_ago_minutes
+import id.homebase.resources.time_ago_months
+import id.homebase.resources.time_ago_weeks
+import id.homebase.resources.time_ago_years
 import id.homebase.resources.time_just_now
 import id.homebase.resources.time_minutes_ago
 import id.homebase.resources.time_today
@@ -37,6 +47,8 @@ import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.Month
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import org.jetbrains.compose.resources.PluralStringResource
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
@@ -60,7 +72,7 @@ fun formatTimestamp(timestamp: Instant): String {
         daysDiff == 1L -> stringResource(MR.string.time_yesterday) // Yesterday
         daysDiff < 7 -> {
             val localDateTime = timestamp.toLocalDateTime(TimeZone.currentSystemDefault())
-            getDayName(localDateTime.dayOfWeek.ordinal)
+            dayName(localDateTime.dayOfWeek)
         }
         else -> formatShortDate(timestamp)
     }
@@ -109,6 +121,36 @@ fun formatUntilTime(timestamp: Instant): String {
     }
 }
 
+/** Null means just now. */
+internal fun timeAgo(elapsedMs: Long): Pair<PluralStringResource, Int>? {
+    val minutes = elapsedMs / 60_000L
+    val hours = minutes / 60
+    val days = hours / 24
+    return when {
+        minutes < 1 -> null
+        hours < 1 -> MR.plurals.time_ago_minutes to minutes.toInt()
+        days < 1 -> MR.plurals.time_ago_hours to hours.toInt()
+        days < 7 -> MR.plurals.time_ago_days to days.toInt()
+        days < 30 -> MR.plurals.time_ago_weeks to (days / 7).toInt()
+        days < 365 -> MR.plurals.time_ago_months to (days / 30).toInt()
+        else -> MR.plurals.time_ago_years to (days / 365).toInt()
+    }
+}
+
+@Composable
+fun formatTimeAgo(timestamp: Instant): String {
+    // Ticks so a screen left open keeps aging the label instead of freezing at its first value.
+    val now by produceState(Clock.System.now()) {
+        while (true) {
+            delay(30_000)
+            value = Clock.System.now()
+        }
+    }
+    return timeAgo((now - timestamp).inWholeMilliseconds)
+        ?.let { (plural, count) -> pluralStringResource(plural, count, count) }
+        ?: stringResource(MR.string.time_ago_just_now)
+}
+
 @Composable
 fun formatMessageTimestamp(timestamp: Instant): String {
     val now = Clock.System.now()
@@ -122,18 +164,17 @@ fun formatMessageTimestamp(timestamp: Instant): String {
 }
 
 @Composable
-private fun getDayName(dayOfWeek: Int): String {
-    return when (dayOfWeek) {
-        0 -> stringResource(MR.string.day_monday)
-        1 -> stringResource(MR.string.day_tuesday)
-        2 -> stringResource(MR.string.day_wednesday)
-        3 -> stringResource(MR.string.day_thursday)
-        4 -> stringResource(MR.string.day_friday)
-        5 -> stringResource(MR.string.day_saturday)
-        6 -> stringResource(MR.string.day_sunday)
-        else -> ""
-    }
-}
+fun dayName(dayOfWeek: DayOfWeek): String = stringResource(
+    when (dayOfWeek) {
+        DayOfWeek.MONDAY -> MR.string.day_monday
+        DayOfWeek.TUESDAY -> MR.string.day_tuesday
+        DayOfWeek.WEDNESDAY -> MR.string.day_wednesday
+        DayOfWeek.THURSDAY -> MR.string.day_thursday
+        DayOfWeek.FRIDAY -> MR.string.day_friday
+        DayOfWeek.SATURDAY -> MR.string.day_saturday
+        DayOfWeek.SUNDAY -> MR.string.day_sunday
+    },
+)
 
 @Composable
 fun dayShortName(dayOfWeek: DayOfWeek): String = stringResource(

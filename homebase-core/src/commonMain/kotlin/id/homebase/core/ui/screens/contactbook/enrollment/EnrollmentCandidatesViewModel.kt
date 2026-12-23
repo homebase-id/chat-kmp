@@ -150,7 +150,7 @@ class EnrollmentCandidatesViewModel(
                         selected = state.selected + (circleId to emptySet()),
                         outcomes = result.outcomes.map { outcome ->
                             val domain = outcome.odinId.domainName
-                            OutcomeUi(names[domain.lowercase()] ?: domain, outcome.kind)
+                            OutcomeUi(names[domain.lowercase()] ?: domain, outcome.kind, outcome.errorCode.takeIf { outcome.refused })
                         },
                         outcomesCircleName = circle?.circleName,
                     )

@@ -8,6 +8,7 @@ import id.homebase.api.client.contacts.ContactKeys
 import id.homebase.api.client.contacts.PeerDrive
 import id.homebase.api.client.contacts.SealWait
 import id.homebase.api.client.contacts.privateDriveKeys
+import id.homebase.api.client.connections.EnrollmentOutcome
 import id.homebase.api.client.connections.mySealedCircleKey
 import id.homebase.api.client.connections.newFileShareRow
 import id.homebase.api.client.connections.shareRow
@@ -171,7 +172,7 @@ sealed class FilesyncSharingException(message: String, cause: Throwable? = null)
     class NotSignedIn : FilesyncSharingException("Not signed in to Filesync")
 
     /** [recipients] couldn't be added to the circle shared with. */
-    class RecipientNotAdded(val recipients: List<OdinId>) : FilesyncSharingException("$recipients couldn't be added")
+    class RecipientNotAdded(val recipients: List<OdinId>, val reviewFirst: Boolean = false) : FilesyncSharingException("$recipients couldn't be added")
 
     /** [owner] hasn't reviewed this identity's connection, so it won't hand over the keys to what it shared. */
     class NotReviewedByOwner(val owner: OdinId) : FilesyncSharingException("$owner hasn't reviewed this connection")
@@ -258,13 +259,13 @@ class FilesyncSharing(
         val members = audience.members
         val keys = contactKeys.privateDriveKeys(members, DRIVE)
 
-        // Their individual shares then don't depend on a group they might leave.
-        enroll(recipientsCircle(), members)
+        // Their individual shares then don't depend on a group they might leave. A group's members are in its circle already.
+        if (audience is FilesyncAudience.Person) requireEnrolled(recipientsCircle(), members) else enroll(recipientsCircle(), members)
         val circleId = when (audience) {
             is FilesyncAudience.Group -> audience.circleId
             is FilesyncAudience.Person -> app.connections.createCircle(
                 CreateAppCircleRequest(name = audience.odinId.domainName, slug = individualSlug(audience.odinId), designation = CircleDesignation.Individual)
-            ).also { enroll(it, members) }
+            ).also { requireEnrolled(it, members) }
         }
         // Members sealed to before don't wait, whatever their key reads as today.
         val unsealed = app.shareKeys.getUnsealedMembers(circleId)
@@ -292,7 +293,7 @@ class FilesyncSharing(
                             setGroupWrite(group, true)
                         }
                         is FilesyncAudience.Person ->
-                            enroll(editorsCircle(), listOf(audience.odinId)).takeIf { it.isNotEmpty() }?.let { throw FilesyncSharingException.RecipientNotAdded(it.toList()) }
+                            requireEnrolled(editorsCircle(), listOf(audience.odinId))
                     }
                     putRows(files, circleId, access, expiresAt)
                 }
@@ -874,12 +875,21 @@ class FilesyncSharing(
         return found
     }
 
-    /** Adds [members] to [circleId]; the ones it refused. One deposited joins at their next call, and a later share seals to them. */
-    private suspend fun enroll(circleId: Uuid, members: Collection<OdinId>): Set<OdinId> =
-        members.chunked(ADD_MANY_LIMIT).flatMapTo(HashSet()) { chunk ->
+    /** Adds [members], none of them in [circleId] yet, to it; the ones it refused. One deposited joins at their next call, and a later share seals to them. */
+    private suspend fun enroll(circleId: Uuid, members: Collection<OdinId>): Set<OdinId> = skipped(circleId, members).mapTo(HashSet()) { it.odinId }
+
+    private suspend fun skipped(circleId: Uuid, members: Collection<OdinId>): List<EnrollmentOutcome> =
+        members.chunked(ADD_MANY_LIMIT).flatMap { chunk ->
             app.connections.addManyToCircle(circleId.toString(), chunk.map(OdinId::domainName)).outcomes
-                .filter { it.kind != EnrollmentOutcomeKind.Enrolled && it.kind != EnrollmentOutcomeKind.Deposited }.map { it.odinId }
+                .filter { it.kind == EnrollmentOutcomeKind.Skipped }
         }
+
+    /** Adds [members] to a circle some may be in already. */
+    private suspend fun requireEnrolled(circleId: Uuid, members: List<OdinId>) {
+        val refused = skipped(circleId, members).filter { it.refused }
+        if (refused.isEmpty()) return
+        throw FilesyncSharingException.RecipientNotAdded(refused.map { it.odinId }, reviewFirst = refused.all { it.errorCode == OdinClientErrorCode.ContactNotReviewed })
+    }
 
     private suspend fun shareRequest(fileId: Uuid, keyHeader: KeyHeader, circleId: Uuid, permissions: Int, expiresAt: Long?): ShareRequest =
         shareRow(circleKeys.own(circleId).key, keyHeader, FilesyncProtocol.DriveAlias, fileId, circleId, permissions, expiresAt)

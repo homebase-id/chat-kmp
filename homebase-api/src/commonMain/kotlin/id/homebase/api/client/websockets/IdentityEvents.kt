@@ -21,7 +21,7 @@ internal class IdentityEvents(
             ClientNotificationType.connectionRequestReceived -> decode<ConnectionRequestReceivedNotification>(notification)
                 .let { BackendEvent.CircleNetworkEvent.ConnectionRequestReceived(sender = it.sender) }
             ClientNotificationType.connectionRequestAccepted -> decode<ConnectionRequestAcceptedNotification>(notification)
-                .let { BackendEvent.CircleNetworkEvent.ConnectionRequestAccepted(acceptedBy = it.sender) }
+                .let { BackendEvent.CircleNetworkEvent.ConnectionRequestAccepted(acceptedBy = it.recipient) }
             ClientNotificationType.connectionFinalized -> decode<ConnectionRequestFinalizedNotification>(notification)
                 .let { BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized(identity = it.identity) }
             ClientNotificationType.newFollower -> decode<NewFollowerNotification>(notification)

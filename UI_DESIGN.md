@@ -21,7 +21,8 @@ came from the same app. How a screen behaves while the user works with it is
   `colorScheme.scrim` (a glow, a gradient or a dimmed disc), in both themes: the picture under them
   doesn't follow the theme. A control with a themed container of its own (a bar, a tonal button, a
   chip) and a picked state keep their colour roles. Photos follows this; the video tiles in chat,
-  Moments and Vault don't yet.
+  Moments and Vault don't yet. OpenStreetMap tiles stay light in both themes too: a route drawn on
+  them keeps the light-theme inks (`MapTraceColorsOnTiles`) and a white casing.
 - **The CLAUDE.md checklist applies to every screen** (auto-mirrored icons, `start`/`end`, colour roles,
   typography, `stringResource()`, content descriptions).
 - **Motion on every new flow:** a screen that appears without a transition isn't finished.

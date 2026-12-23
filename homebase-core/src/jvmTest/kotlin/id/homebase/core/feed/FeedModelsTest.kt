@@ -24,6 +24,7 @@ import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.PrimaryMediaFile
 import id.homebase.core.feed.services.ReactAccess
 import id.homebase.core.feed.services.decodeReactionEmoji
+import id.homebase.core.feed.services.previewAuthor
 import id.homebase.core.feed.services.previewBody
 import id.homebase.core.feed.services.toCommentItem
 import id.homebase.core.feed.services.toFeedPostItem
@@ -410,5 +411,21 @@ class FeedModelsTest {
     @Test
     fun previewBody_malformedJson_returnsBlank() {
         assertEquals("", commentPreview("just some text").previewBody())
+    }
+
+    // sam owns the post; odin-core restamped queralt's comment with sam when sam reacted to it.
+    @Test
+    fun previewAuthor_postOwnerStamped_takesAuthorFromContent() {
+        val sam = OdinId("sam.homebase.id")
+        val content = """{"authorOdinId":"queralt.dominion.id","body":"Congrats!"}"""
+        assertEquals("queralt.dominion.id", commentPreview(content).previewAuthor(postHost = sam))
+        assertEquals("sam.homebase.id", commentPreview("""{"body":"Congrats!"}""").previewAuthor(postHost = sam))
+        assertEquals("sam.homebase.id", commentPreview("""{"authorOdinId":"not a domain","body":"x"}""").previewAuthor(postHost = sam))
+    }
+
+    @Test
+    fun previewAuthor_commenterStamped_ignoresClaimInContent() {
+        val content = """{"authorOdinId":"frodo.baggins.demo.rocks","body":"spoof"}"""
+        assertEquals("sam.homebase.id", commentPreview(content).previewAuthor(postHost = OdinId("pippin.demo.rocks")))
     }
 }

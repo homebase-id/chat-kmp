@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.contactbook.enrollment
 
 import androidx.compose.runtime.Immutable
 import id.homebase.api.client.connections.CircleGrantOn
+import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.connections.EnrollmentOutcomeKind
 
 /**
@@ -40,6 +41,8 @@ data class CandidateCircleUi(
 data class OutcomeUi(
     val displayName: String,
     val kind: EnrollmentOutcomeKind,
+    /** What refused them; none on a skip means already a member. */
+    val refusedBecause: OdinClientErrorCode?,
 )
 
 @Immutable

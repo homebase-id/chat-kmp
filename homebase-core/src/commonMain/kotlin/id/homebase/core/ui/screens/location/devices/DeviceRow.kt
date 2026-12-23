@@ -19,7 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import id.homebase.core.util.formatTimestamp
+import id.homebase.core.util.formatTimeAgo
 import id.homebase.resources.MR
 import id.homebase.resources.location_device_no_fix
 import id.homebase.resources.location_device_this_device
@@ -55,7 +55,7 @@ fun DeviceRow(device: LocationDeviceInfo, onClick: () -> Unit) {
             )
             Text(
                 text = device.lastFix?.let {
-                    formatTimestamp(Instant.fromEpochMilliseconds(it.t))
+                    formatTimeAgo(Instant.fromEpochMilliseconds(it.t))
                 } ?: stringResource(MR.string.location_device_no_fix),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

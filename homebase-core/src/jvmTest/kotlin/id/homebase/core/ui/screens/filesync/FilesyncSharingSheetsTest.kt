@@ -1,5 +1,8 @@
 package id.homebase.core.ui.screens.filesync
 
+import androidx.compose.material3.SnackbarDuration
+import id.homebase.core.widget.ProvideScreenSnackbar
+import id.homebase.core.widget.ScreenSnackbarHost
 import id.homebase.core.contacts.ProvidePeopleNames
 import kotlin.test.assertNotNull
 import id.homebase.core.contacts.ContactService
@@ -18,6 +21,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -30,6 +35,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.waitUntilExactlyOneExists
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
@@ -64,6 +70,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
@@ -242,6 +249,8 @@ class FilesyncSharingSheetsTest {
     }
 
     private val todd = FilesyncAudience.Person(OdinId("todd.example.com"))
+    private val sharingWithTodd get() = FilesyncSharingState(on = true, offered = FilesyncAccess.entries, recipients = listOf(todd))
+    private val message = "Couldn't share with Todd."
     private val both = FilesyncAudience.Group(Uuid.random(), "Todd and Bishwa", listOf(OdinId("todd.example.com"), OdinId("bishwa.example.com")))
 
     private fun ComposeUiTest.sharedWithView(sharing: FilesyncSharingState, actions: MutableList<FilesyncUiAction> = mutableListOf()) {
@@ -334,6 +343,52 @@ class FilesyncSharingSheetsTest {
 
         sharing = sharing.copy(sharedWithNow = listOf(both, todd))
         onNodeWithText("still sees what you share with Todd and Bishwa", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun aMessageForTheScreenShowsInTheSheetOverIt() = runDesktopComposeUiTest(1024, 768) {
+        val host = SnackbarHostState()
+        var send by mutableStateOf(false)
+        setContent {
+            MaterialTheme {
+                ProvideScreenSnackbar(host) { FilesyncShareWithSheet(sharingWithTodd, onTurnOn = {}) {} }
+                LaunchedEffect(send) { if (send) host.showSnackbar(message) }
+            }
+        }
+        waitForIdle()
+        val before = onNodeWithTag(FILESYNC_SHARE_SEND_TAG).fetchSemanticsNode().boundsInRoot
+
+        send = true
+        waitUntilExactlyOneExists(hasText(message), timeoutMillis = 5_000)
+        val shown = onNodeWithText(message).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val share = onNodeWithTag(FILESYNC_SHARE_SEND_TAG).fetchSemanticsNode().boundsInRoot
+        assertFalse(shown.overlaps(share), "the message at $shown covers the Share button at $share")
+        assertEquals(before, share, "the Share button moved when the message came")
+        assertTheShareButtonIsWholeAndShown()
+    }
+
+    @Test
+    fun aMessageShowsOnceInTheOpenSheetThenCarriesOnOnTheScreenAndEnds() = runDesktopComposeUiTest(1024, 768) {
+        val host = SnackbarHostState()
+        var open by mutableStateOf(true)
+        setContent {
+            MaterialTheme {
+                ProvideScreenSnackbar(host) {
+                    ScreenSnackbarHost(host)
+                    if (open) FilesyncShareWithSheet(sharingWithTodd, onTurnOn = {}) {}
+                }
+                LaunchedEffect(Unit) { host.showSnackbar(message, duration = SnackbarDuration.Short) }
+            }
+        }
+        waitUntilExactlyOneExists(hasText(message), timeoutMillis = 5_000)
+
+        open = false
+        waitUntilExactlyOneExists(hasText(message), timeoutMillis = 5_000)
+        waitUntil(timeoutMillis = 10_000) { host.currentSnackbarData == null }
+
+        open = true
+        waitForIdle()
+        onNodeWithText(message).assertDoesNotExist()
     }
 
     @Test
