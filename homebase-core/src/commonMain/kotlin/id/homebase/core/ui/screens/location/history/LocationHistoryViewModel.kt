@@ -53,17 +53,18 @@ class LocationHistoryViewModel(
                         loadDay(_uiState.value.dayStartMs)
                     }
             }
+        } else {
+            viewModelScope.launch {
+                locationPreferences.allowLocationHistory.collect { enabled ->
+                    _uiState.update { it.copy(allowLocationHistory = enabled) }
+                }
+            }
         }
         viewModelScope.launch {
             locationPreferences.mapProvider.collect { provider ->
                 _uiState.update {
                     it.copy(showMapTiles = provider == LocationMapProvider.OpenStreetMap)
                 }
-            }
-        }
-        if (peerDomain == null) viewModelScope.launch {
-            locationPreferences.allowLocationHistory.collect { enabled ->
-                _uiState.update { it.copy(allowLocationHistory = enabled) }
             }
         }
         loadDay(_uiState.value.dayStartMs)
