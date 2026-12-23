@@ -59,7 +59,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -209,7 +208,7 @@ class OutboxSync(
 
     private val checkoutMutex = Mutex()
 
-    private class RunningUpload(val worker: Job?, val job: CompletableJob) {
+    private class RunningUpload(val job: CompletableJob) {
         val released = CompletableDeferred<Unit>()
     }
 
@@ -320,7 +319,7 @@ class OutboxSync(
         val worker = currentCoroutineContext()[Job]
         return checkoutMutex.withLock {
             checkout()?.let { row ->
-                row to RunningUpload(worker, SupervisorJob(worker)).also { runningUploads[row.driveId to row.uniqueId] = it }
+                row to RunningUpload(SupervisorJob(worker)).also { runningUploads[row.driveId to row.uniqueId] = it }
             }
         }
     }
@@ -345,14 +344,16 @@ class OutboxSync(
                 return
             }
 
-            // Doesn't matter if it's not fully thread safe, semaphore ultimate guard
-            if (activeThreads.value < MAX_SENDING_THREADS)
-                this.send() // Try to spawn a thread for parallel outbox processing
-
-            // Releases so far: one more of what it waits for by its check-in means that sign-in landed meanwhile.
-            val releasesBefore = lastErrorMutex.withLock { signInReleases.toMap() }
+            var releasesBefore = emptyMap<String, Int>()
+            // Nothing that suspends between the checkout and this try: its finally is what releases [running].
             try {
                 if (outboxRecord.priority < OUTBOX_BULK_PRIORITY) _nonBulkInFlight.update { it + 1 }
+                // Doesn't matter if it's not fully thread safe, semaphore ultimate guard
+                if (activeThreads.value < MAX_SENDING_THREADS)
+                    this.send() // Try to spawn a thread for parallel outbox processing
+
+                // Releases so far: one more of what it waits for by its check-in means that sign-in landed meanwhile.
+                releasesBefore = lastErrorMutex.withLock { signInReleases.toMap() }
                 // This row is now genuinely in flight on this worker — record its
                 // checkout stamp as live so Message Info can tell "uploading" from
                 // a dead zombie without guessing at elapsed time.
@@ -379,6 +380,7 @@ class OutboxSync(
                     databaseManager.outbox.deleteByRowId(outboxRecord.rowId)
                     clearLastUploadError(outboxRecord.driveId, outboxRecord.uniqueId)
                     deleteEndedRowFiles(outboxRecord)
+                    emitFor(outboxRecord, BackendEvent.OutboxEvent.ItemStopped(outboxRecord.driveId, outboxRecord.uniqueId))
                     continue
                 }
 
@@ -752,6 +754,7 @@ class OutboxSync(
                         is BackendEvent.OutboxEvent.ItemCompleted -> it.driveId to it.uniqueId
                         is BackendEvent.OutboxEvent.ItemFailed -> it.driveId to it.uniqueId
                         is BackendEvent.OutboxEvent.OutboxItemDropped -> it.driveId to it.uniqueId
+                        is BackendEvent.OutboxEvent.ItemStopped -> it.driveId to it.uniqueId
                         else -> null
                     }
                     when {
@@ -1057,11 +1060,7 @@ class OutboxSync(
         checkoutMutex.withLock { runningUploads[driveId to uniqueId] }?.let { running ->
             Logger.i("OutboxSync: stopping upload uniqueId=$uniqueId")
             running.job.cancel()
-            // The worker can also end between checkout and upload, without passing the finally that releases.
-            select {
-                running.released.onAwait {}
-                running.worker?.onJoin {}
-            }
+            running.released.await()
         }
         cancelPending(driveId, uniqueId)
     }

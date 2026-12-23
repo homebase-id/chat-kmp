@@ -1911,6 +1911,8 @@ class OutboxSyncTest {
         val id = Uuid.random()
         val file = fs.file("/cache/outbox-temp/big.enc")
         sync.tryEnqueue(upload(id, file.toString()), sendNow = false)
+        var watchEnded = false
+        sync.watchAttempt(replaceDrive, id, onProgress = {}, onEnd = { watchEnded = true })
         sync.send()
         uploadStarted.await()
         assertEquals(CancelOutcome.InFlight(isCreate = true), sync.cancelPending(replaceDrive, id))
@@ -1921,6 +1923,8 @@ class OutboxSyncTest {
         assertFalse(fs.exists(file), "and so is its file")
         advanceUntilIdle()
         assertTrue(events.none { it is BackendEvent.OutboxEvent.ItemFailed || it is BackendEvent.OutboxEvent.OutboxItemDropped })
+        assertTrue(BackendEvent.OutboxEvent.ItemStopped(replaceDrive, id) in events)
+        assertTrue(watchEnded, "whoever watched the upload hears that it ended")
     }
 
     @Test

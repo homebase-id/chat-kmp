@@ -477,7 +477,12 @@ class DriveOutboxUploader(
     private suspend fun deleteFile(outboxRecord: Outbox) {
         val request = OutboxSerializer.decode<DeleteLocalFilesByFileIdRequest>(outboxRecord)
         senderOf(drive = request.driveId).send {
-            val fileIds = request.fileIds + request.uniqueIds.mapNotNull { files.getFileHeaderByUid(request.driveId, it)?.fileId }
+            val fileIds = request.fileIds + request.uniqueIds.mapNotNull { uniqueId ->
+                val header = files.getFileHeaderByUid(request.driveId, uniqueId, identityNotFoundOnly = true)
+                // A create stopped after its last byte may still be committing: look again before deciding it never landed.
+                if (header == null && outboxRecord.checkOutCount < STOPPED_CREATE_LOOKUPS - 1) throw FileNotThereYetException(uniqueId)
+                header?.fileId
+            }
             if (fileIds.isEmpty()) return@send
             if (request.hardDelete) {
                 fileIds.forEach { fileId -> files.hardDeleteFile(request.driveId, fileId, request.recipients) }
@@ -722,6 +727,8 @@ class DriveOutboxUploader(
 
     companion object {
         private const val TAG = "DriveOutboxUploader"
+        // On the outbox's backoff: now, 30 s and 90 s later.
+        private const val STOPPED_CREATE_LOOKUPS = 3
         const val UploadNewFile = 1L
         const val UpdateFile = 2L
         const val DeleteFile = 3L
