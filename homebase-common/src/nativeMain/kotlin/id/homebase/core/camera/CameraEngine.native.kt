@@ -63,7 +63,6 @@ import platform.AVFoundation.AVCaptureFlashModeOff
 import platform.AVFoundation.AVCaptureFlashModeOn
 import platform.AVFoundation.AVCaptureFocusModeAutoFocus
 import platform.AVFoundation.AVCaptureFocusModeContinuousAutoFocus
-import platform.AVFoundation.AVCaptureMovieFileOutput
 import platform.AVFoundation.AVCapturePhotoOutput
 import platform.AVFoundation.AVCapturePhotoSettings
 import platform.AVFoundation.AVCaptureSession
@@ -84,7 +83,6 @@ import platform.AVFoundation.AVLayerVideoGravityResizeAspectFill
 import platform.AVFoundation.AVMediaTypeAudio
 import platform.AVFoundation.AVMediaTypeVideo
 import platform.AVFoundation.AVVideoCodecKey
-import platform.AVFoundation.AVVideoCodecTypeH264
 import platform.AVFoundation.AVVideoCodecTypeJPEG
 import platform.AVFoundation.authorizationStatusForMediaType
 import platform.AVFoundation.cancelVideoZoomRamp
@@ -134,6 +132,7 @@ import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 import platform.darwin.dispatch_queue_create
 import kotlin.coroutines.resume
+import kotlin.math.roundToInt
 import kotlin.time.Clock
 
 @Composable
@@ -177,8 +176,10 @@ internal class IosCameraEngine(
     override val errors: SharedFlow<CameraError> = _errors.asSharedFlow()
 
     private val session = AVCaptureSession()
+    // The mic gets a session of its own: adding an input to the camera's session reconfigures it and blanks the preview.
+    private val audioSession = AVCaptureSession()
     private val photoOutput = AVCapturePhotoOutput()
-    private val movieOutput = AVCaptureMovieFileOutput()
+    private val recorder = VideoRecorder()
 
     val previewLayer: AVCaptureVideoPreviewLayer = AVCaptureVideoPreviewLayer(session = session).apply {
         videoGravity = AVLayerVideoGravityResizeAspectFill
@@ -189,14 +190,15 @@ internal class IosCameraEngine(
     private var frontDevice: AVCaptureDevice? = null
     private var videoInput: AVCaptureDeviceInput? = null
     private var audioInput: AVCaptureDeviceInput? = null
+    private var usedMic = false
     private var zoomMultiplier = 1.0
 
     // Main-thread state.
     private var rotationCoordinator: AVCaptureDeviceRotationCoordinator? = null
     private val photoDelegates = mutableSetOf<PhotoCaptureDelegate>()
-    private var recordingDelegate: RecordingDelegate? = null
-    // A discarded take until AVFoundation finishes it: holds its delegate, and a new start waits for it.
-    private var discarding: RecordingDelegate? = null
+    private var recording: VideoRecorder.Callbacks? = null
+    // A discarded take until the recorder finishes it, and a new start waits for it.
+    private var discarding: VideoRecorder.Callbacks? = null
     private var startAfterDiscard: (() -> Unit)? = null
     private var recordingResult: CompletableDeferred<PlatformFile?>? = null
     private val observers = mutableListOf<NSObjectProtocol>()
@@ -225,12 +227,9 @@ internal class IosCameraEngine(
             _uiState.update { it.copy(hasBackLens = hasBack, hasFrontLens = hasFront, lens = lens) }
 
             session.beginConfiguration()
-            // A mic attached while framing must not stop the user's music; iOS Camera keeps it playing too.
-            session.configuresApplicationAudioSessionToMixWithOthers = true
             val attached = attachVideoInput(lens)
             if (session.canAddOutput(photoOutput)) session.addOutput(photoOutput)
-            if (session.canAddOutput(movieOutput)) session.addOutput(movieOutput)
-            attachGrantedMic()
+            if (recordsVideo && session.canAddOutput(recorder.videoOutput)) session.addOutput(recorder.videoOutput)
             session.commitConfiguration()
             if (!attached) {
                 _errors.tryEmit(CameraError.BindFailed)
@@ -239,6 +238,7 @@ internal class IosCameraEngine(
             configureOutputsForDevice()
             session.startRunning()
             _uiState.update { it.copy(isBound = session.running, supportsSimultaneousVideo = true) }
+            if (recordsVideo) startAudioSession()
         }
     }
 
@@ -265,11 +265,14 @@ internal class IosCameraEngine(
         // The front camera flashes stills with the screen (Retina Flash) and has no hasFlash LED to ask about.
         val photoFlash = photoOutput.supportedFlashModes.any { (it as? NSNumber)?.longValue == AVCaptureFlashModeOn }
         _uiState.update { it.copy(hasPhotoFlash = photoFlash) }
-        val connection = movieOutput.connectionWithMediaType(AVMediaTypeVideo) ?: return
-        // Match the old system picker and Android receivers rather than HEVC.
-        if (movieOutput.availableVideoCodecTypes.contains(AVVideoCodecTypeH264)) {
-            movieOutput.setOutputSettings(mapOf<Any?, Any?>(AVVideoCodecKey to AVVideoCodecTypeH264), forConnection = connection)
-        }
+    }
+
+    /** Session queue. Running with no input costs nothing; a recording adds the mic to it without touching the camera. */
+    private fun startAudioSession() {
+        // The mic must not stop the user's music; iOS Camera keeps it playing too.
+        audioSession.configuresApplicationAudioSessionToMixWithOthers = true
+        if (audioSession.canAddOutput(recorder.audioOutput)) audioSession.addOutput(recorder.audioOutput)
+        audioSession.startRunning()
     }
 
     /** Session queue, inside begin/commitConfiguration. */
@@ -392,6 +395,8 @@ internal class IosCameraEngine(
             val reason = (note?.userInfo?.get(AVCaptureSessionInterruptionReasonKey) as? NSNumber)?.longValue
             Logger.w(tag = TAG) { "Session interrupted reason=$reason" }
             _uiState.update { it.copy(isBound = false) }
+            // Frames stop until it ends: finish the take as the movie file output did, so stopRecording returns it.
+            if (recording != null) onSessionQueue { recorder.stop() }
             _errors.tryEmit(
                 if (reason == AVCaptureSessionInterruptionReasonVideoDeviceInUseByAnotherClient) CameraError.CameraInUse
                 else CameraError.Interrupted
@@ -413,20 +418,19 @@ internal class IosCameraEngine(
 
     override fun setLens(lens: CameraLens) {
         val state = _uiState.value
-        if (state.lens == lens || recordingDelegate != null || !state.hasLens(lens)) return
+        if (state.lens == lens || recording != null || !state.hasLens(lens)) return
         _uiState.update { it.copy(lens = lens, focusPoint = null, focusLocked = false) }
         onSessionQueue {
             session.beginConfiguration()
             // Read here, not at the tap: a pinch queued after the flip has already moved it.
             val ok = attachVideoInput(lens, _uiState.value.zoomRatio.toDouble())
-            attachGrantedMic()
             session.commitConfiguration()
             if (ok) configureOutputsForDevice() else _errors.tryEmit(CameraError.BindFailed)
         }
     }
 
     override fun setMode(mode: CaptureMode) {
-        if (_uiState.value.mode == mode || recordingDelegate != null) return
+        if (_uiState.value.mode == mode || recording != null) return
         _uiState.update { it.copy(mode = mode) }
         onSessionQueue {
             val device = currentDevice() ?: return@onSessionQueue
@@ -443,7 +447,6 @@ internal class IosCameraEngine(
             val factor = (_uiState.value.zoomRatio / zoomMultiplier)
                 .coerceIn(device.minAvailableVideoZoomFactor, device.maxAvailableVideoZoomFactor)
             device.withConfigurationLock { videoZoomFactor = factor }
-            attachGrantedMic()
         }
         session.commitConfiguration()
         if (!changed) return
@@ -587,7 +590,7 @@ internal class IosCameraEngine(
     }
 
     override fun startRecording(withAudio: Boolean) {
-        if (recordingDelegate != null) return
+        if (recording != null) return
         val state = _uiState.value
         val mirror = state.mirrorsCapture
         val angle = rotationCoordinator?.videoRotationAngleForHorizonLevelCapture
@@ -595,52 +598,47 @@ internal class IosCameraEngine(
         val result = CompletableDeferred<PlatformFile?>()
         recordingResult = result
         val audio = withAudio && AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeAudio) == AVAuthorizationStatusAuthorized
-        val delegate = RecordingDelegate(
+        val take = VideoRecorder.Callbacks(
             onStarted = {
                 dispatch_async(dispatch_get_main_queue()) {
                     if (!result.isCompleted) {
                         _uiState.update { it.copy(isRecording = true, recordingStartedAtMs = Clock.System.now().toEpochMilliseconds()) }
-                    } else {
-                        // Discarded before it started, when the discard's stop found nothing recording yet.
-                        onSessionQueue { if (movieOutput.recording) movieOutput.stopRecording() }
                     }
                 }
             },
             onFinished = { fileUrl, usable, error -> onRecordingFinished(fileUrl, usable, error, result) },
         )
-        recordingDelegate = delegate
+        recording = take
         fun begin() = onSessionQueue {
-            // Only reached when the mic was granted after the session came up; this commit blanks the preview for a frame.
-            if (audio && audioInput == null) {
-                session.beginConfiguration()
-                attachMic()
-                session.commitConfiguration()
-            }
-            movieOutput.connectionWithMediaType(AVMediaTypeAudio)?.enabled = audio
-            movieOutput.connectionWithMediaType(AVMediaTypeVideo)?.configure(mirror, angle)
-            movieOutput.startRecordingToOutputFileURL(url, recordingDelegate = delegate)
+            val withMic = audio && startAudioCapture()
+            // Rotated and mirrored in the frames themselves: a track transform can't mirror, and receivers ignore one that tries.
+            recorder.videoOutput.connectionWithMediaType(AVMediaTypeVideo)?.configure(mirror, angle)
+            recorder.begin(url, withMic, portrait = angle?.let { (it / 90).roundToInt() % 2 == 1 }, take)
         }
         if (discarding == null) begin() else startAfterDiscard = ::begin
     }
 
-    /** Session queue, inside a commit the session makes anyway, so the mic never costs a reconfiguration of its own. */
-    private fun attachGrantedMic() {
-        if (recordsVideo && AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeAudio) == AVAuthorizationStatusAuthorized) attachMic()
+    /** Session queue. The input goes on the audio session alone, so the preview never reconfigures. */
+    private fun startAudioCapture(): Boolean {
+        if (audioInput != null) return true
+        val mic = AVCaptureDevice.defaultDeviceWithMediaType(AVMediaTypeAudio) ?: return false
+        val input = AVCaptureDeviceInput.deviceInputWithDevice(mic, null) ?: return false
+        if (!audioSession.canAddInput(input)) return false
+        audioSession.addInput(input)
+        audioInput = input
+        usedMic = true
+        return true
     }
 
-    /** Session queue, inside begin/commitConfiguration. */
-    private fun attachMic() {
-        if (audioInput != null) return
-        val mic = AVCaptureDevice.defaultDeviceWithMediaType(AVMediaTypeAudio) ?: return
-        val input = AVCaptureDeviceInput.deviceInputWithDevice(mic, null) ?: return
-        if (session.canAddInput(input)) {
-            session.addInput(input)
-            audioInput = input
-        }
+    /** Session queue: the mic is in use only while a take records. */
+    private fun stopAudioCapture() {
+        audioInput?.let { audioSession.removeInput(it) }
+        audioInput = null
     }
 
     private fun onRecordingFinished(url: NSURL, usable: Boolean, error: NSError?, result: CompletableDeferred<PlatformFile?>) {
         dispatch_async(dispatch_get_main_queue()) {
+            onSessionQueue { stopAudioCapture() }
             // Discarded: a take started since may own the recording state now.
             if (result.isCompleted) {
                 NSFileManager.defaultManager.removeItemAtURL(url, null)
@@ -648,7 +646,7 @@ internal class IosCameraEngine(
                 startAfterDiscard?.also { startAfterDiscard = null }?.invoke()
                 return@dispatch_async
             }
-            recordingDelegate = null
+            recording = null
             _uiState.update { it.copy(isRecording = false, recordingStartedAtMs = null) }
             if (error != null) {
                 Logger.w(tag = TAG) { "Recording finished with error usable=$usable: ${error.localizedDescription}" }
@@ -664,12 +662,12 @@ internal class IosCameraEngine(
         if (startAfterDiscard != null) {
             // Stopped while still waiting on a discarded take: it never begins.
             startAfterDiscard = null
-            recordingDelegate = null
+            recording = null
             recordingResult = null
             result.complete(null)
             return null
         }
-        onSessionQueue { if (movieOutput.recording) movieOutput.stopRecording() }
+        onSessionQueue { recorder.stop() }
         return try {
             result.await()
         } finally {
@@ -678,9 +676,9 @@ internal class IosCameraEngine(
     }
 
     override fun discardRecording() {
-        val delegate = recordingDelegate ?: return
+        val take = recording ?: return
         val result = recordingResult ?: return
-        recordingDelegate = null
+        recording = null
         recordingResult = null
         result.complete(null)
         _uiState.update { it.copy(isRecording = false, recordingStartedAtMs = null) }
@@ -688,8 +686,8 @@ internal class IosCameraEngine(
             startAfterDiscard = null
             return
         }
-        discarding = delegate
-        onSessionQueue { if (movieOutput.recording) movieOutput.stopRecording() }
+        discarding = take
+        onSessionQueue { recorder.stop() }
     }
 
     override fun release() {
@@ -702,12 +700,14 @@ internal class IosCameraEngine(
         rotationCoordinator = null
         focusClear?.cancel()
         dispatch_async(sessionQueue) {
-            if (movieOutput.recording) movieOutput.stopRecording()
+            recorder.stop()
             currentDevice()?.let { device ->
                 if (device.hasTorch && device.torchMode != AVCaptureTorchModeOff) device.withConfigurationLock { torchMode = AVCaptureTorchModeOff }
             }
             if (session.running) session.stopRunning()
-            if (audioInput != null) AudioSession.releaseAfterRecording()
+            stopAudioCapture()
+            if (audioSession.running) audioSession.stopRunning()
+            if (usedMic) AudioSession.releaseAfterRecording()
         }
         scope.cancel()
     }

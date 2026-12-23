@@ -55,8 +55,7 @@ interface CameraEngine {
  * Create only after camera permission is granted: binding without it fails rather than waiting.
  * Opens on [lens], or on the other one when the device lacks it; [lens] is read only when the engine is created.
  * A [warm] engine from [CameraWarmer] is adopted instead of opening a second camera; its owner (the launcher) releases it, not this call.
- * With [recordsVideo] a granted mic is attached while the session is first configured: on iOS, adding it to a
- * running session blanks the preview.
+ * With [recordsVideo] it can record; the mic is in use only while a recording runs, and adding it never interrupts the preview.
  */
 @Composable
 expect fun rememberCameraEngine(recordsVideo: Boolean, lens: CameraLens, warm: CameraEngine? = null): CameraEngine
