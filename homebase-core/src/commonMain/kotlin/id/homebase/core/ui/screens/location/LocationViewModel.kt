@@ -111,6 +111,8 @@ class LocationViewModel(
     val uiState: StateFlow<LocationUiState> = _uiState.asStateFlow()
 
     private val makePrivateSnooze = NudgeSnooze("location_make_private")
+    // A refresh that read the snooze before Later was saved mustn't bring the nudge back.
+    private var makePrivateLaterTapped = false
 
     private val _events = MutableSharedFlow<LocationUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<LocationUiEvent> = _events.asSharedFlow()
@@ -362,6 +364,7 @@ class LocationViewModel(
                 privateDriveOptIn.makePrivateUrl(LocationPrivateDrive, gate.grant.config.callbackUrl())
                     ?.let { _events.tryEmit(LocationUiEvent.OpenOwnerConsole(it)) }
             LocationUiAction.MakePrivateLaterClicked -> {
+                makePrivateLaterTapped = true
                 _uiState.update { it.copy(makePrivateSnoozed = true) }
                 viewModelScope.launch {
                     credentialsManager.getActiveDomain()?.let { makePrivateSnooze.remindLater(it.domainName) }
@@ -562,7 +565,7 @@ class LocationViewModel(
                     appNeeds = if (setUp) LocationAppNeeds.SetUp else it.appNeeds,
                     appSignInFailed = it.appSignInFailed && (!setUp || it.appNeeds == LocationAppNeeds.SetUp),
                     appReady = it.appReady && !setUp,
-                    makePrivateSnoozed = snoozed,
+                    makePrivateSnoozed = snoozed || makePrivateLaterTapped,
                 )
             }
             if (credentials == null) return@launch
