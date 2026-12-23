@@ -56,7 +56,12 @@ class PaneBackStackTest {
     @Test
     fun `what the Settings pane opens is a pane`() {
         val navHost = File("src/commonMain/kotlin/id/homebase/core/ui/navigation/AppNavHost.kt").readText()
-        for (route in listOf("Crop", "DeveloperMenu", "DevCallLab", "DevScheduledPushTest", "Defragmenter", "EmailModeSwitch")) {
+        for (route in listOf(
+            "Crop", "DeveloperMenu", "DevCallLab", "DevScheduledPushTest", "Defragmenter", "EmailModeSwitch",
+            // The narrow window's Settings pushes its pages instead of showing them in the sidebar.
+            "AppsSettings", "AppSettings", "NotificationSettings", "AppearanceSettings", "MediaSettings", "KeyboardSettings",
+            "StorageSettings", "AccountSettings", "Help", "ProfileCard", "ProfileCardEditor", "ProfileAvatarEdit",
+        )) {
             assertTrue("paneDestination<Route.$route>" in navHost, route)
         }
     }

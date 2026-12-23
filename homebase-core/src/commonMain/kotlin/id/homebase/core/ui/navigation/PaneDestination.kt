@@ -121,7 +121,7 @@ internal inline fun <reified T : Any> NavGraphBuilder.paneDestination(
     dialogWidth: Dp? = null,
     noinline enterTransition: (AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition?)? = null,
     noinline popExitTransition: (AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition?)? = null,
-    noinline content: @Composable () -> Unit,
+    noinline content: @Composable (NavBackStackEntry) -> Unit,
 ) {
     if (isDesktopOrWeb()) {
         dialog<T>(
@@ -130,21 +130,21 @@ internal inline fun <reified T : Any> NavGraphBuilder.paneDestination(
                 dismissOnClickOutside = !confirmsClose,
                 usePlatformDefaultWidth = false,
             ),
-        ) {
+        ) { entry ->
             FloatingPaneContainer(
                 onDismiss = onDismiss,
-                paneContent = paneContent ?: content,
-                content = content,
+                paneContent = paneContent ?: { content(entry) },
+                content = { content(entry) },
                 confirmsClose = confirmsClose,
                 dialogWidth = dialogWidth,
             )
         }
     } else {
-        composable<T>(enterTransition = enterTransition, popExitTransition = popExitTransition) {
+        composable<T>(enterTransition = enterTransition, popExitTransition = popExitTransition) { entry ->
             CompositionLocalProvider(
                 LocalNavAnimatedVisibilityScope provides this,
                 LocalPaneClose provides onDismiss,
-            ) { content() }
+            ) { content(entry) }
         }
     }
 }
