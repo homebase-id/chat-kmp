@@ -645,6 +645,7 @@ internal class IosCameraEngine(
     }
 
     private fun onRecordingFinished(url: NSURL, usable: Boolean, error: NSError?, result: CompletableDeferred<PlatformFile?>) {
+        Logger.i(tag = TAG) { "Recording finished usable=$usable" }
         dispatch_async(dispatch_get_main_queue()) {
             onRecordingQueue { stopAudioCapture() }
             // Discarded: a take started since may own the recording state now.
@@ -710,8 +711,11 @@ internal class IosCameraEngine(
         dispatch_async(recordingQueue) {
             recorder.stop()
             stopAudioCapture()
+            Logger.i(tag = TAG) { "Release: stopping audio session running=${audioSession.running} usedMic=$usedMic" }
             if (audioSession.running) audioSession.stopRunning()
+            Logger.i(tag = TAG) { "Release: audio session stopped" }
             if (usedMic) AudioSession.releaseAfterRecording()
+            Logger.i(tag = TAG) { "Release: audio route released" }
         }
         dispatch_async(sessionQueue) {
             currentDevice()?.let { device ->

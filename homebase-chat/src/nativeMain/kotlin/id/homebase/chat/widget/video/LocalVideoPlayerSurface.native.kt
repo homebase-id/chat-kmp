@@ -3,6 +3,7 @@
 package id.homebase.chat.widget.video
 
 import androidx.compose.runtime.Composable
+import co.touchlab.kermit.Logger
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +45,7 @@ actual fun LocalVideoPlayerSurface(
 ) {
     val player = remember(filePath) {
         AudioSession.ensurePlaybackCapable()
-        AVPlayer(uRL = nsFileUrl(filePath))
+        AVPlayer(uRL = nsFileUrl(filePath)).also { Logger.i(tag = TAG) { "Player created" } }
     }
     BindAvPlayback(player, playback)
 
@@ -83,6 +84,7 @@ actual fun LocalVideoPlayerSurface(
                 this.player = player
                 showsPlaybackControls = playback == null
                 player.play()
+                Logger.i(tag = TAG) { "Playing" }
             }.also { controller.value = it }
         },
         modifier = modifier,
@@ -109,7 +111,7 @@ actual fun TrimmableVideoPlayerSurface(
         AudioSession.ensurePlaybackCapable()
         val asset = AVURLAsset.URLAssetWithURL(nsFileUrl(filePath), null)
         val item = AVPlayerItem(asset)
-        AVPlayer(playerItem = item)
+        AVPlayer(playerItem = item).also { Logger.i(tag = TAG) { "Trimmable player created" } }
     }
 
     val controller = remember { mutableStateOf<AVPlayerViewController?>(null) }
@@ -191,11 +193,15 @@ private fun AwaitReadyForDisplay(
         val c = controller ?: return@LaunchedEffect
         while (!c.readyForDisplay) {
             if (c.player?.currentItem?.status == AVPlayerItemStatusFailed) {
+                Logger.w(tag = TAG) { "Unplayable: ${c.player?.currentItem?.error?.localizedDescription}" }
                 reportUnplayable()
                 return@LaunchedEffect
             }
             delay(16)
         }
+        Logger.i(tag = TAG) { "Ready for display" }
         currentOnReady?.invoke()
     }
 }
+
+private const val TAG = "LocalVideo"
