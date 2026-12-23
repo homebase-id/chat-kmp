@@ -38,6 +38,11 @@ import id.homebase.api.client.connections.EnrollmentOutcomeKind
 import id.homebase.core.util.formatMomentDate
 import id.homebase.core.widget.SettingsTopBar
 import id.homebase.resources.MR
+import org.jetbrains.compose.resources.StringResource
+import id.homebase.resources.not_connected
+import id.homebase.resources.enroll_outcome_already_member
+import id.homebase.resources.circle_member_add_unreviewed_reason
+import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.resources.enroll_circle_count
 import id.homebase.resources.enroll_clear
 import id.homebase.resources.enroll_confirm
@@ -303,13 +308,7 @@ private fun OutcomesDialog(
                     Column {
                         Text(outcome.displayName, style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = stringResource(
-                                when (outcome.kind) {
-                                    EnrollmentOutcomeKind.Enrolled -> MR.string.enroll_outcome_enrolled
-                                    EnrollmentOutcomeKind.Deposited -> MR.string.enroll_outcome_deposited
-                                    EnrollmentOutcomeKind.Skipped -> MR.string.enroll_outcome_skipped
-                                }
-                            ),
+                            text = stringResource(outcome.reason()),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -334,5 +333,16 @@ private fun CenteredMessage(text: String, modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+internal fun OutcomeUi.reason(): StringResource = when (kind) {
+    EnrollmentOutcomeKind.Enrolled -> MR.string.enroll_outcome_enrolled
+    EnrollmentOutcomeKind.Deposited -> MR.string.enroll_outcome_deposited
+    EnrollmentOutcomeKind.Skipped -> when (errorCode) {
+        null, OdinClientErrorCode.NoErrorCode -> MR.string.enroll_outcome_already_member
+        OdinClientErrorCode.ContactNotReviewed -> MR.string.circle_member_add_unreviewed_reason
+        OdinClientErrorCode.NotAConnectedIdentity -> MR.string.not_connected
+        else -> MR.string.enroll_outcome_skipped
     }
 }
