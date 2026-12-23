@@ -397,10 +397,7 @@ suspend fun mapToMessageData(
                 hasMore = hasMore
             )
         } catch (t2: Throwable) {
-            Logger.e(t2) {
-                "Failed in fallback handling for parsing a message: fileId ${header.fileId}"
-                return null
-            }
+            Logger.e(t2) { "Failed in fallback handling for parsing a message: fileId ${header.fileId}" }
         }
 
         return null
