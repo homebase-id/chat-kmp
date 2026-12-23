@@ -82,29 +82,25 @@ fun LocationScreen(
                 uiState = uiState,
                 innerPadding = innerPadding,
                 prompts = {
-                    // Set up first: its sign-in also brings the drive's key, so the private drive's "Sign in again" waits.
-                    when {
-                        uiState.appNeeds == LocationAppNeeds.SetUp -> AppSetUpPrompt(
-                            apps = listOf(LOCATION_MINI_APP),
-                            failed = uiState.appSignInFailed,
-                            signIn = signIn,
-                            onSetUp = { viewModel.onAction(LocationUiAction.SignInAgainClicked) },
-                        )
-                        uiState.appNeeds == LocationAppNeeds.SignInAgain -> SignInAgainPrompt(
-                            title = stringResource(MR.string.location_app_sign_in_title),
-                            body = stringResource(MR.string.location_app_sign_in_body),
-                            failed = uiState.appSignInFailed,
-                            signIn = signIn,
-                            onSignInAgain = { viewModel.onAction(LocationUiAction.SignInAgainClicked) },
-                        )
-                    }
+                    if (uiState.appNeeds == LocationAppNeeds.SetUp) AppSetUpPrompt(
+                        apps = listOf(LOCATION_MINI_APP),
+                        failed = uiState.appSignInFailed,
+                        signIn = signIn,
+                        onSetUp = { viewModel.onAction(LocationUiAction.SignInAgainClicked) },
+                    )
                 },
                 suggestion = {
+                    // Known only after a network read, so it sits below the tiles rather than pushing them down.
+                    if (uiState.appNeeds == LocationAppNeeds.SignInAgain) SignInAgainPrompt(
+                        title = stringResource(MR.string.location_app_sign_in_title),
+                        body = stringResource(MR.string.location_app_sign_in_body),
+                        failed = uiState.appSignInFailed,
+                        signIn = signIn,
+                        onSignInAgain = { viewModel.onAction(LocationUiAction.SignInAgainClicked) },
+                    )
                     // Converting before the Location app is signed in and permitted would leave contacts nothing to read.
-                    FloatingNudge(
-                        visible = uiState.privateDrive.offerMakePrivate && uiState.appReady && granted && !uiState.makePrivateSnoozed,
-                        modifier = Modifier.padding(top = 12.dp),
-                    ) {
+                    val showMakePrivate = uiState.privateDrive.offerMakePrivate && uiState.appReady && granted && !uiState.makePrivateSnoozed
+                    FloatingNudge(visible = showMakePrivate, modifier = Modifier.padding(top = 12.dp)) {
                         FloatingNudgeCard(
                             icon = Icons.Outlined.Lock,
                             title = stringResource(MR.string.location_make_private_title),

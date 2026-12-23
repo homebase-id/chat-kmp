@@ -178,10 +178,6 @@ class LocationViewModel(
             }
         }
 
-        viewModelScope.launch {
-            val identity = credentialsManager.getActiveDomain()?.domainName ?: return@launch
-            _uiState.update { it.copy(makePrivateSnoozed = makePrivateSnooze.isSnoozed(identity)) }
-        }
         viewModelScope.launch { privateDriveOptIn.signedInAgain.collect { refresh() } }
         // Location signed out or in while the screen is open: its prompt follows.
         viewModelScope.launch { appPermissions.needsSetUp.drop(1).collect { refreshAppStatus() } }
@@ -556,14 +552,22 @@ class LocationViewModel(
     private fun refreshAppStatus() {
         appStatus?.cancel()
         appStatus = viewModelScope.launch {
-            if (credentialsManager.getActiveCredentials() == null) {
-                _uiState.update { it.copy(appStatusChecked = true) }
-                return@launch
-            }
-            val needs = appPermissions.needs()
+            val credentials = credentialsManager.getActiveCredentials()
+            // The home waits for this local half only; the drive key's half can wait on the network.
+            val setUp = credentials != null && appPermissions.needsSetUpNow()
+            val snoozed = credentials == null || makePrivateSnooze.isSnoozed(credentials.domain.domainName)
             _uiState.update {
                 it.copy(
                     appStatusChecked = true,
+                    appNeeds = if (setUp) LocationAppNeeds.SetUp else it.appNeeds,
+                    appSignInFailed = it.appSignInFailed && (!setUp || it.appNeeds == LocationAppNeeds.SetUp),
+                    makePrivateSnoozed = snoozed,
+                )
+            }
+            if (credentials == null) return@launch
+            val needs = appPermissions.needs()
+            _uiState.update {
+                it.copy(
                     appNeeds = needs,
                     // A failure to start belonged to the prompt shown then.
                     appSignInFailed = it.appSignInFailed && needs == it.appNeeds,
