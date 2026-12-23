@@ -208,6 +208,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val uploads by viewModel.uploads.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val shareSheetHostState = remember { SnackbarHostState() }
 
     val signIn = rememberSignInAgainLauncher(viewModel.setUp)
     val openSharingPage = rememberSharingPageOpener(signIn) { viewModel.onAction(FilesyncUiAction.SharingPageBlocked(it)) }
@@ -219,8 +220,9 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
     FilesyncEventsEffect(
         viewModel.events,
         snackbarHostState,
-        onOpenWebDrop,
-        onSendToChat,
+        over = { shareSheetHostState.takeIf { viewModel.uiState.value.sharing.shareWith != null } },
+        onOpenWebDrop = onOpenWebDrop,
+        onSendToChat = onSendToChat,
         onUndoRemove = { viewModel.onAction(FilesyncUiAction.Restore(it)) },
         onOpenSharingPage = openSharingPage,
     ) { viewModel.onAction(FilesyncUiAction.PreviewGone(it)) }
@@ -274,7 +276,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
         )
     }
     uiState.shareChooser?.let { FilesyncShareSheet(it, onShare = { target -> viewModel.onAction(FilesyncUiAction.ShareTo(target)) }, onDismiss = { viewModel.onAction(FilesyncUiAction.DismissShare) }) }
-    if (uiState.sharing.shareWith != null) FilesyncShareWithSheet(uiState.sharing, snackbarHostState, onTurnOn = { viewModel.turnOnSharing()?.let(openSharingPage) }, viewModel::onAction)
+    if (uiState.sharing.shareWith != null) FilesyncShareWithSheet(uiState.sharing, shareSheetHostState, onTurnOn = { viewModel.turnOnSharing()?.let(openSharingPage) }, viewModel::onAction)
     // Wide windows show them in the browser's centre.
     // Inside one of the sharer's folders, what goes there; at their top, everything on its way to them.
     val sharer = uiState.sharing.sharer

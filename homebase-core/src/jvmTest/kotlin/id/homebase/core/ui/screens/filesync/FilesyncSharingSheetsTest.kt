@@ -352,7 +352,10 @@ class FilesyncSharingSheetsTest {
         }
 
         waitUntilExactlyOneExists(hasText(message), timeoutMillis = 5_000)
-        onNodeWithText(message).assertIsDisplayed()
+        val shown = onNodeWithText(message).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val share = onNodeWithTag(FILESYNC_SHARE_SEND_TAG).fetchSemanticsNode().boundsInRoot
+        assertTrue(!shown.overlaps(share), "the message at $shown covers the Share button at $share")
+        assertTheShareButtonIsWholeAndShown()
     }
 
     @Test
