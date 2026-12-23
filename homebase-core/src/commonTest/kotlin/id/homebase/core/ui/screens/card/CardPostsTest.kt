@@ -273,4 +273,16 @@ class CardPostsTest {
         assertNull(image(media("image/jpeg").copy(primaryMediaFile = PrimaryMediaFile(fileKey = "pst_mdi_09", type = "image/jpeg"))))
         assertNull(image(PostContent(id = "m", slug = "m")))
     }
+
+    @Test
+    fun aLinkPostsPreviewIsNotItsImage() {
+        val links = PayloadDescriptor(key = FeedProtocol.LinksPayloadKey, contentType = "image/png")
+        val content = PostContent(
+            id = "l",
+            slug = "l",
+            primaryMediaFile = PrimaryMediaFile(fileKey = FeedProtocol.LinksPayloadKey, type = "image/png"),
+        )
+
+        assertNull(postImage(post("l", content = content, payloads = listOf(links)), content))
+    }
 }

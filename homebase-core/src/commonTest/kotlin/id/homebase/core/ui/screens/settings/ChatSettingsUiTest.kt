@@ -50,6 +50,19 @@ class ChatSettingsUiTest {
     }
 
     @Test
+    fun momentQualityIsChosenApartFromChats() = runComposeUiTest {
+        chat(ChatSettingsUiState(momentQuality = SendQuality(MediaQuality.HD, MediaQuality.HD)))
+        tap("moment-photo-row")
+        tap("moment-photo-" + MediaQuality.STANDARD.code)
+        assertEquals(
+            listOf<ChatSettingsUiAction>(
+                ChatSettingsUiAction.SetMomentQuality(SendQuality(MediaQuality.STANDARD, MediaQuality.HD)),
+            ),
+            seen,
+        )
+    }
+
+    @Test
     fun theWifiGuardRowAppearsOnlyWhileAutoSaveIsOn() = runComposeUiTest {
         chat(ChatSettingsUiState(autoSaveIncomingMedia = false))
         onNodeWithTag("autoSaveToggle").assertExists()

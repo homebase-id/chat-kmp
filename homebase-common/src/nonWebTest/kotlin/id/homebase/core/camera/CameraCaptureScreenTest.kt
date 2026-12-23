@@ -45,6 +45,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import io.github.vinceglb.filekit.PlatformFile
+import kotlin.math.abs
 import kotlin.test.assertFalse
 import id.homebase.core.haptics.HapticEvent
 import id.homebase.core.haptics.Haptics
@@ -75,6 +76,8 @@ class CameraCaptureScreenTest {
         deviceRotation: QuarterTurn = QuarterTurn.R0,
         onResult: (PlatformFile) -> Unit = {},
         onOpenGallery: (() -> Unit)? = null,
+        onLensChange: (CameraLens) -> Unit = {},
+        lockAtEnd: Boolean = false,
         preview: @Composable (Modifier) -> Unit = { Box(it) },
     ) {
         setContent {
@@ -92,6 +95,8 @@ class CameraCaptureScreenTest {
                             onResult = onResult,
                             onDismiss = {},
                             onOpenGallery = onOpenGallery,
+                            onLensChange = onLensChange,
+                            lockAtEnd = lockAtEnd,
                             preview = preview,
                         )
                     }
@@ -466,6 +471,17 @@ class CameraCaptureScreenTest {
     }
 
     @Test
+    fun eachFlipReportsTheLensItFlippedTo() = runComposeUiTest {
+        val reported = mutableListOf<CameraLens>()
+        showCamera(FakeCameraEngine(), onLensChange = { reported += it })
+        onNodeWithTag(FLIP_TAG).performClick()
+        waitForIdle()
+        onNodeWithTag(FLIP_TAG).performClick()
+        waitForIdle()
+        assertEquals(listOf(CameraLens.Front, CameraLens.Back), reported)
+    }
+
+    @Test
     fun holdingTheShutterInPhotoRecordsUntilRelease() = runComposeUiTest {
         val engine = FakeCameraEngine()
         showCamera(engine)
@@ -773,17 +789,36 @@ class CameraCaptureScreenTest {
 
     @Test
     fun theLockHintSitsBetweenTheHeldRingAndTheLock() {
-        for (width in listOf(360.dp, 393.dp, 480.dp)) runComposeUiTest {
-            showCamera(FakeCameraEngine(), size = DpSize(width, 800.dp))
+        for (atEnd in listOf(false, true)) for (width in listOf(360.dp, 393.dp, 480.dp)) runComposeUiTest {
+            showCamera(FakeCameraEngine(), size = DpSize(width, 800.dp), lockAtEnd = atEnd)
             holdShutter()
             mainClock.advanceTimeBy(1_000)
             val hint = onNodeWithTag(LOCK_HINT_TAG).fetchSemanticsNode().boundsInRoot
             val shutter = onNodeWithTag(SHUTTER_TAG).fetchSemanticsNode().boundsInRoot.center
             val lock = onNodeWithTag(LOCK_TAG).fetchSemanticsNode().boundsInRoot
             val ring = with(density) { HeldRingOuterRadius.toPx() }
-            assertTrue(shutter.x - hint.right >= ring, "at $width the hint $hint overlaps the ring (r=$ring) around $shutter")
-            assertTrue(hint.left >= lock.right, "at $width the hint $hint overlaps the lock $lock")
+            val (ringGap, lockGap) = if (atEnd) hint.left - shutter.x to lock.left - hint.right else shutter.x - hint.right to hint.left - lock.right
+            assertTrue(ringGap >= ring, "end=$atEnd at $width the hint $hint overlaps the ring (r=$ring) around $shutter")
+            assertTrue(lockGap >= 0f, "end=$atEnd at $width the hint $hint overlaps the lock $lock")
         }
+    }
+
+    @Test
+    fun theLockOnTheEndSideEngages() = runComposeUiTest {
+        val engine = FakeCameraEngine()
+        showCamera(engine, lockAtEnd = true)
+        holdShutter()
+        val shutter = onNodeWithTag(SHUTTER_TAG).fetchSemanticsNode().boundsInRoot.center
+        val lock = onNodeWithTag(LOCK_TAG).fetchSemanticsNode().boundsInRoot
+        assertTrue(lock.center.x > shutter.x, "lock $lock on the end side of $shutter")
+        val middle = onRoot().fetchSemanticsNode().boundsInRoot.center.x
+        assertTrue(abs(shutter.x - middle) < 1f, "shutter $shutter stays centred on $middle with no gallery and the lock at the end")
+
+        slideTowardLock(0.95f)
+        onNodeWithTag(SHUTTER_TAG).performTouchInput { up() }
+        waitForIdle()
+        assertTrue(engine.uiState.value.isRecording)
+        assertTrue("stop" !in engine.calls, "${engine.calls}")
     }
 
     @Test

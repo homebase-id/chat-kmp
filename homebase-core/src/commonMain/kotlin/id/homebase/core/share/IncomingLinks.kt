@@ -56,8 +56,8 @@ class IncomingLinks(
                         ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
                         ?.takeIf { it.isNotEmpty() }
                         ?.let(IncomingLink::ShareSend)
-                    "moment" -> IncomingLink.ShareTo(ShareDestination.Moments)
-                    "picker" -> IncomingLink.ShareTo(null)
+                    // "moment": a share staged for the retired Moments app before an update.
+                    "picker", "moment" -> IncomingLink.ShareTo(null)
                     else -> ShareDestination.entries.firstOrNull { it.name.equals(parsed.host, ignoreCase = true) }
                         ?.let { IncomingLink.ShareTo(it) }
                 }
