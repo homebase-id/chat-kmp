@@ -467,14 +467,14 @@ private fun CaptionField(
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val autocomplete = rememberComposerAutocompleteController()
     EmojiShortcodeEffect(state)
-    Box(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         BasicRichTextEditor(
             state = state,
             enabled = enabled,
             textStyle = textStyle,
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             onTextLayout = { layout = it },
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
                 .onFocusChanged { focused = it.isFocused }
                 .selectionFormattingMenu(state, onLink)

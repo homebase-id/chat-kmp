@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -102,6 +103,7 @@ import id.homebase.chat.widget.PopoverAnchor
 import id.homebase.chat.widget.popoverAnchor
 import id.homebase.core.emoji.EmojiShortcodeEffect
 import id.homebase.core.util.pasteText
+import id.homebase.core.util.toMessageMarkdown
 import id.homebase.core.util.programmaticBackspace
 import id.homebase.core.util.usesComposerPopovers
 import id.homebase.core.util.usesPointerUx
@@ -186,7 +188,7 @@ fun CommentComposer(
     val sendSticker: (SavedSticker) -> Unit = { sticker ->
         if (!sending) {
             sending = true
-            val body = text.trim()
+            val body = field.toMessageMarkdown().trim()
             scope.launch {
                 try {
                     val path = stickerService.resolveForSend(sticker) ?: return@launch
@@ -208,7 +210,7 @@ fun CommentComposer(
         // `sending` is re-read live here: the `enabled` disable only lands on the next recomposition.
         if (!sending) {
             sending = true
-            val body = text.trim()
+            val body = field.toMessageMarkdown().trim()
             val image = pickedImage
             scope.launch {
                 try {
@@ -477,13 +479,15 @@ class ComposerFocusRequest {
 internal fun RichTextState.prefillMention(odinId: OdinId): Boolean {
     val text = annotatedString.text
     if (mentionsIdentity(text, odinId.domainName)) return false
-    setText("@${odinId.domainName} $text")
+    addTextAtIndex(0, "@${odinId.domainName} ")
+    selection = TextRange(annotatedString.text.length)
     return true
 }
 
 internal fun RichTextState.removeLeading(prefix: String) {
-    val text = annotatedString.text
-    if (text.startsWith(prefix)) setText(text.removePrefix(prefix))
+    if (!annotatedString.text.startsWith(prefix)) return
+    removeTextRange(TextRange(0, prefix.length))
+    selection = TextRange(annotatedString.text.length)
 }
 
 private val CommentEmojiPopoverWidth = 360.dp

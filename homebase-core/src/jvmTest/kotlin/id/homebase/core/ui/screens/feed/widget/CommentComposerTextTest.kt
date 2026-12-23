@@ -5,6 +5,7 @@ import com.mohamedrejeb.richeditor.model.RichTextState
 import id.homebase.api.common.OdinId
 import id.homebase.core.util.pasteText
 import id.homebase.core.util.programmaticBackspace
+import id.homebase.core.util.toMessageMarkdown
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -60,5 +61,20 @@ class CommentComposerTextTest {
     fun removeLeadingLeavesTheTextAloneWhenTheUserEditedTheMention() {
         val state = field("@frodo nice").apply { removeLeading("@frodo.example.com ") }
         assertEquals("@frodo nice", state.annotatedString.text)
+    }
+
+    @Test
+    fun backspaceDeletesASelectionThatStartsTheText() {
+        val state = field("Nice!").apply { selection = TextRange(0, 4); programmaticBackspace() }
+        assertEquals("!", state.annotatedString.text)
+    }
+
+    @Test
+    fun aReplyMentionKeepsTheDraftsLines() {
+        val state = field("line one\nline two")
+        state.prefillMention(OdinId("frodo.example.com"))
+        assertEquals("@frodo.example.com line one\nline two", state.toMessageMarkdown())
+        state.removeLeading("@frodo.example.com ")
+        assertEquals("line one\nline two", state.toMessageMarkdown())
     }
 }
