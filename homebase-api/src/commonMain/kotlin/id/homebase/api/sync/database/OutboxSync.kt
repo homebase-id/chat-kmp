@@ -1056,13 +1056,19 @@ class OutboxSync(
      * go of the row. The server may have taken the whole request before the stop: a caller stopping a create must
      * still delete the file there by its uniqueId. InFlight only when no worker here holds the row (a zombie).
      */
-    public suspend fun stopUpload(driveId: Uuid, uniqueId: Uuid): CancelOutcome = withContext(NonCancellable) {
-        checkoutMutex.withLock { runningUploads[driveId to uniqueId] }?.let { running ->
+    public suspend fun stopUpload(driveId: Uuid, uniqueId: Uuid): CancelOutcome =
+        withContext(NonCancellable) { stopRunningUpload(driveId, uniqueId) }
+
+    private suspend fun stopRunningUpload(driveId: Uuid, uniqueId: Uuid): CancelOutcome {
+        while (true) {
+            // Under the lock, so no worker checks the row out between the look and the cancel.
+            val running = checkoutMutex.withLock {
+                runningUploads[driveId to uniqueId] ?: return cancelPending(driveId, uniqueId)
+            }
             Logger.i("OutboxSync: stopping upload uniqueId=$uniqueId")
             running.job.cancel()
             running.released.await()
         }
-        cancelPending(driveId, uniqueId)
     }
 
     /** The rows on [driveId] held for want of a sign-in, now; a row backing off for another reason keeps its wait. */

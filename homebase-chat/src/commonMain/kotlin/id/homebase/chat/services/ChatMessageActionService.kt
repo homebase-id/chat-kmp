@@ -27,6 +27,8 @@ import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.sync.database.TombstoneRetention
 import id.homebase.api.sync.database.enqueued
 import id.homebase.chat.data.ConversationUiModel
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.api.client.drives.files.reactions.ReactionContent
@@ -343,12 +345,17 @@ class ChatMessageActionService(
                 if (cancel.isCreate) {
                     // Resolved before the stop: past it, only the enqueue can still fail.
                     val conversation = conversationService.getConversation(msg.conversationId) ?: return false
-                    val recipients = deleteRecipients(conversation, deleteForEveryone)
-                    if (outboxSync.stopUpload(chatDrive, messageId) is CancelOutcome.InFlight) {
-                        Logger.w { "deleteMessage: create for $messageId is checked out by no worker here — delete refused" }
-                        return false
+                    // Even for a delete for me: a message stopped before it was sent is meant to reach no one.
+                    val recipients = deleteRecipients(conversation, deleteForEveryone = true)
+                    // Once the upload is stopped, the message must go too, even if the screen closes meanwhile.
+                    return withContext(NonCancellable) {
+                        if (outboxSync.stopUpload(chatDrive, messageId) is CancelOutcome.InFlight) {
+                            Logger.w { "deleteMessage: create for $messageId is checked out by no worker here — delete refused" }
+                            false
+                        } else {
+                            deleteStoppedCreate(messageId, recipients, runAfter)
+                        }
                     }
-                    return deleteStoppedCreate(messageId, recipients, runAfter)
                 }
                 // An in-flight *edit* isn't stopped: the file
                 // exists server-side, so the delete below is sound: it drains
@@ -385,10 +392,12 @@ class ChatMessageActionService(
             ),
             dependencyUniqueId = runAfter,
         )
-        // The upload is gone either way: a message left pending would never send nor go away.
+        // Removed locally either way, as a message left pending would never send nor go away; false says the
+        // server copy, if the create landed, may stay.
         if (!queued.enqueued) Logger.e { "deleteMessage: server delete for stopped create $messageId not queued ($queued)" }
-        return optimisticWriter.removeOptimisticFile(chatDrive, messageId) ||
+        val removed = optimisticWriter.removeOptimisticFile(chatDrive, messageId) ||
             optimisticWriter.writeDeleteAlreadyQueued(chatDrive, messageId) == MutationOutcome.Queued
+        return removed && queued.enqueued
     }
 
     // An update, not a delete, so the server keeps the header's reactions and the `_vo` opened signal.
