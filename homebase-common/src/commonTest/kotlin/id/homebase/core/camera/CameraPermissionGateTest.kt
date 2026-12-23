@@ -65,7 +65,7 @@ class CameraPermissionGateTest {
         val gate = CameraPermissionGate
         assertFalse(gate.opensCamera(Granted, MicPermission(), recordsVideo = true))
         assertFalse(gate.opensCamera(Granted, MicPermission(granted = false), recordsVideo = true))
-        assertFalse(gate.opensCamera(Granted, MicPermission(granted = false, askedThisSession = true, asking = true), recordsVideo = true))
+        assertFalse(gate.opensCamera(Granted, MicPermission(granted = false, askedThisSession = true, holdsCamera = true), recordsVideo = true))
         assertTrue(gate.opensCamera(Granted, MicPermission(granted = false, askedThisSession = true), recordsVideo = true))
         assertTrue(gate.opensCamera(Granted, MicPermission(granted = true), recordsVideo = true))
         assertTrue(gate.opensCamera(Granted, MicPermission(), recordsVideo = false))

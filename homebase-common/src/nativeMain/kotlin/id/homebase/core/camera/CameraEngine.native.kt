@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.koin.compose.koinInject
 import platform.AVFoundation.AVAuthorizationStatusAuthorized
+import platform.AVFoundation.AVAuthorizationStatusNotDetermined
 import platform.AVFoundation.AVCaptureConnection
 import platform.AVFoundation.AVCaptureDevice
 import platform.AVFoundation.AVCaptureDeviceFormat
@@ -152,7 +153,9 @@ actual fun rememberCameraWarmer(): CameraWarmer {
     return remember(fileOps) {
         CameraWarmer { recordsVideo, lens ->
             val granted = AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeVideo) == AVAuthorizationStatusAuthorized
-            if (granted) IosCameraEngine(fileOps.uploadTempDirectory(), recordsVideo, lens).also { it.start() } else null
+            // The screen asks for an undecided mic before it opens, and a mic granted after the session starts blanks the preview.
+            val micDecided = !recordsVideo || AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeAudio) != AVAuthorizationStatusNotDetermined
+            if (granted && micDecided) IosCameraEngine(fileOps.uploadTempDirectory(), recordsVideo, lens).also { it.start() } else null
         }
     }
 }
