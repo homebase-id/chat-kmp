@@ -105,10 +105,9 @@ actual fun rememberCameraWarmer(): CameraWarmer {
     val fileOps = koinInject<FileOperationsProvider>()
     LaunchedEffect(context) { withContext(Dispatchers.IO) { CameraCapability.anyCameraIsLegacy(context) } }
     return remember(context, lifecycleOwner, fileOps) {
-        CameraWarmer { _, lens ->
-            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                PackageManager.PERMISSION_GRANTED
-            if (granted) {
+        CameraWarmer { recordsVideo, lens ->
+            fun granted(permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+            if (granted(Manifest.permission.CAMERA) && (!recordsVideo || granted(Manifest.permission.RECORD_AUDIO))) {
                 AndroidCameraEngine(context, lifecycleOwner, File(fileOps.uploadTempDirectory()), lens).also { it.start() }
             } else {
                 // Still worth starting: the provider's first init is most of a cold open, and it outlives the prompt.
