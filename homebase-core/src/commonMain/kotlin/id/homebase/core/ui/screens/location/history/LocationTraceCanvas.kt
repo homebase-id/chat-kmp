@@ -95,10 +95,7 @@ fun LocationTraceCanvas(
     )
 }
 
-/**
- * The History-specific overlay: trace polylines (with optional playback clipping), dwell dots, then the
- * start, end and playhead markers on top so a stop never buries them.
- */
+/** Markers are drawn last so a dwell stop never buries them. */
 private fun DrawScope.drawTraceOverlay(
     project: (Double, Double) -> Offset,
     traces: List<DeviceTrace>,
@@ -180,7 +177,8 @@ private fun DrawScope.drawTraceOverlay(
         pin?.let { pins.add(toPx(it) to color) }
     }
 
-    // Dwell dots grow as the clock sweeps the stay.
+    val haloRing = Stroke(width = 1.5.dp.toPx())
+    val stopRing = Stroke(width = 2.dp.toPx())
     unitStops.forEachIndexed { i, unit ->
         val stop = dwellStops[i]
         val effDur = if (clock == null) {
@@ -192,9 +190,9 @@ private fun DrawScope.drawTraceOverlay(
         val r = dwellRadiusDp(effDur).dp.toPx()
         val c = traceColors[stop.deviceIndex % traceColors.size]
         val center = toPx(unit)
-        drawCircle(halo, r + 1.75.dp.toPx(), center, style = Stroke(width = 1.5.dp.toPx()))
+        drawCircle(halo, r + 1.75.dp.toPx(), center, style = haloRing)
         drawCircle(c.copy(alpha = 0.16f), r, center)
-        drawCircle(c, r, center, style = Stroke(width = 2.dp.toPx()))
+        drawCircle(c, r, center, style = stopRing)
     }
 
     starts.forEach { (center, color) ->
