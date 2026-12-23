@@ -17,7 +17,6 @@ import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ChatProtocol
-import id.homebase.chat.services.displayNameOf
 import id.homebase.chat.services.mapToMessageData
 import id.homebase.chat.services.StatusMessage
 import id.homebase.chat.services.StatusMessageData
@@ -113,8 +112,7 @@ class ConversationStream(
 
     private val mapper: ConversationMapper = ConversationMapper(
         credentialsManager = credentialsManager,
-        dbm = dbm,
-        nameOf = ::resolveDisplayName,
+        dbm = dbm
     )
 
     val conversations: StateFlow<ConversationsData> = _conversations.asStateFlow()

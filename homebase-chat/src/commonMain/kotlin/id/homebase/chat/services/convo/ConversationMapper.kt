@@ -41,7 +41,6 @@ import kotlin.uuid.Uuid
 class ConversationMapper(
     private val credentialsManager: CredentialsManager,
     private val dbm: DatabaseManager,
-    private val nameOf: suspend (OdinId) -> String = { it.domainName },
 ) {
 
     private val logger = Logger.withTag("ConversationMapper")
@@ -321,7 +320,7 @@ class ConversationMapper(
         domain: OdinId,
         sqlUserDateMs: Long? = null,
     ): ConversationUiModel {
-        val msg = mapToMessageData(lastMsgFile, credentialsManager, nameOf) ?: return ui
+        val msg = mapToMessageData(lastMsgFile, credentialsManager) ?: return ui
         return ui.updateWithLatestMessage(
             msg,
             domain,

@@ -86,4 +86,8 @@ class ContactService(
      */
     fun resolveByOdinId(odinId: OdinId): ContactUiModel =
         contactByOdinId.value[odinId] ?: ContactUiModel.fallbackFor(odinId)
+
+    /** [odinId]'s name. The [owner] isn't in their own contacts: theirs is [ownName], or their identity without one. */
+    fun displayNameOf(odinId: OdinId, owner: OdinId, ownName: String?): String =
+        ownName?.takeIf { odinId == owner } ?: resolveByOdinId(odinId).name
 }
