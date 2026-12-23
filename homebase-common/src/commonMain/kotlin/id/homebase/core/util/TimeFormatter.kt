@@ -44,6 +44,7 @@ import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.Month
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import org.jetbrains.compose.resources.PluralStringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Clock
@@ -117,44 +118,27 @@ fun formatUntilTime(timestamp: Instant): String {
     }
 }
 
-/** How long ago, in the largest whole unit: "just now", "5 minutes ago" … "2 years ago". */
-sealed interface TimeAgo {
-    data object JustNow : TimeAgo
-    data class Minutes(val count: Int) : TimeAgo
-    data class Hours(val count: Int) : TimeAgo
-    data class Days(val count: Int) : TimeAgo
-    data class Weeks(val count: Int) : TimeAgo
-    data class Months(val count: Int) : TimeAgo
-    data class Years(val count: Int) : TimeAgo
-}
-
-fun timeAgo(elapsedMs: Long): TimeAgo {
+/** Null means just now. */
+internal fun timeAgo(elapsedMs: Long): Pair<PluralStringResource, Int>? {
     val minutes = elapsedMs / 60_000L
     val hours = minutes / 60
     val days = hours / 24
     return when {
-        minutes < 1 -> TimeAgo.JustNow
-        hours < 1 -> TimeAgo.Minutes(minutes.toInt())
-        days < 1 -> TimeAgo.Hours(hours.toInt())
-        days < 7 -> TimeAgo.Days(days.toInt())
-        days < 30 -> TimeAgo.Weeks((days / 7).toInt())
-        days < 365 -> TimeAgo.Months((days / 30).toInt())
-        else -> TimeAgo.Years((days / 365).toInt())
+        minutes < 1 -> null
+        hours < 1 -> MR.plurals.time_ago_minutes to minutes.toInt()
+        days < 1 -> MR.plurals.time_ago_hours to hours.toInt()
+        days < 7 -> MR.plurals.time_ago_days to days.toInt()
+        days < 30 -> MR.plurals.time_ago_weeks to (days / 7).toInt()
+        days < 365 -> MR.plurals.time_ago_months to (days / 30).toInt()
+        else -> MR.plurals.time_ago_years to (days / 365).toInt()
     }
 }
 
-/** Relative age of a past instant, for "Last seen …" lines: "just now", "3 hours ago", "5 months ago". */
 @Composable
 fun formatTimeAgo(timestamp: Instant): String =
-    when (val ago = timeAgo((Clock.System.now() - timestamp).inWholeMilliseconds)) {
-        TimeAgo.JustNow -> stringResource(MR.string.time_ago_just_now)
-        is TimeAgo.Minutes -> pluralStringResource(MR.plurals.time_ago_minutes, ago.count, ago.count)
-        is TimeAgo.Hours -> pluralStringResource(MR.plurals.time_ago_hours, ago.count, ago.count)
-        is TimeAgo.Days -> pluralStringResource(MR.plurals.time_ago_days, ago.count, ago.count)
-        is TimeAgo.Weeks -> pluralStringResource(MR.plurals.time_ago_weeks, ago.count, ago.count)
-        is TimeAgo.Months -> pluralStringResource(MR.plurals.time_ago_months, ago.count, ago.count)
-        is TimeAgo.Years -> pluralStringResource(MR.plurals.time_ago_years, ago.count, ago.count)
-    }
+    timeAgo((Clock.System.now() - timestamp).inWholeMilliseconds)
+        ?.let { (plural, count) -> pluralStringResource(plural, count, count) }
+        ?: stringResource(MR.string.time_ago_just_now)
 
 @Composable
 fun formatMessageTimestamp(timestamp: Instant): String {
