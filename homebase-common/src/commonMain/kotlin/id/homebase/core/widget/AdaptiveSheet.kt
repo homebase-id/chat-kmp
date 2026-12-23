@@ -2,6 +2,19 @@ package id.homebase.core.widget
 
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarData
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import id.homebase.resources.MR
+import id.homebase.resources.snackbar_dismiss
+import org.jetbrains.compose.resources.stringResource
+import kotlin.math.abs
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
@@ -291,8 +304,28 @@ private fun WithScreenSnackbar(content: @Composable () -> Unit) {
     Box {
         content()
         // Over the top: at the bottom it covers the buttons, and given its own room it moves them.
-        if (snackbar.openSheets.lastOrNull() === sheet) SnackbarHost(snackbar.hostState, Modifier.align(Alignment.TopCenter))
+        if (snackbar.openSheets.lastOrNull() === sheet) {
+            SnackbarHost(snackbar.hostState, Modifier.align(Alignment.TopCenter)) { DismissibleSnackbar(it) }
+        }
     }
+}
+
+// A tap or a sideways swipe puts it away, so the controls it covers are a touch away.
+@Composable
+private fun DismissibleSnackbar(data: SnackbarData) {
+    var dragged by remember(data) { mutableFloatStateOf(0f) }
+    val away = with(LocalDensity.current) { 96.dp.toPx() }
+    Snackbar(
+        data,
+        modifier = Modifier
+            .graphicsLayer { translationX = dragged }
+            .draggable(
+                rememberDraggableState { dragged += it },
+                Orientation.Horizontal,
+                onDragStopped = { if (abs(dragged) > away) data.dismiss() else dragged = 0f },
+            )
+            .clickable(onClickLabel = stringResource(MR.string.snackbar_dismiss)) { data.dismiss() },
+    )
 }
 
 /** Whether the window is wide enough that an [AdaptiveSheet] shows as a dialog instead of a bottom sheet. */

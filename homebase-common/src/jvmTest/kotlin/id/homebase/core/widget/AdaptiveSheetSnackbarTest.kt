@@ -12,6 +12,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SkikoComposeUiTest
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.waitUntilExactlyOneExists
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
 import kotlin.test.Test
@@ -26,6 +28,22 @@ class AdaptiveSheetSnackbarTest {
 
     @Test
     fun aMessageShowsOnceWithTwoSheetsOpenAsADialog() = runSkikoComposeUiTest(Size(1000f, 800f)) { twoSheetsShowItOnce() }
+
+    @Test
+    fun aTapPutsTheMessageAway() = runSkikoComposeUiTest(Size(400f, 800f)) {
+        val host = SnackbarHostState()
+        setContent {
+            MaterialTheme {
+                ProvideScreenSnackbar(host) { AdaptiveSheet(onDismiss = {}) { Text("sheet") } }
+                LaunchedEffect(Unit) { host.showSnackbar(message, duration = SnackbarDuration.Indefinite) }
+            }
+        }
+        waitUntilExactlyOneExists(hasText(message), timeoutMillis = 5_000)
+
+        onNodeWithText(message).performClick()
+
+        waitUntil(timeoutMillis = 5_000) { host.currentSnackbarData == null }
+    }
 
     private fun SkikoComposeUiTest.twoSheetsShowItOnce() {
         val host = SnackbarHostState()
