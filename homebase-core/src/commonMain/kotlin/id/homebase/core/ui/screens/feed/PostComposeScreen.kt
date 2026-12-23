@@ -24,8 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -74,16 +72,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import com.mohamedrejeb.richeditor.model.RichTextState
+import com.mohamedrejeb.richeditor.ui.BasicRichTextEditor
 import id.homebase.api.video.VideoCompressionService
 import id.homebase.chat.conversationlist.AttachmentPendingFile
 import id.homebase.chat.widget.ComposerLinkPreview
+import id.homebase.chat.widget.LinkDialogState
 import id.homebase.chat.widget.LinkPreviewCard
+import id.homebase.chat.widget.MarkdownLinkDialogHost
+import id.homebase.chat.widget.SelectionFormatBar
+import id.homebase.chat.widget.selectionFormattingMenu
+import id.homebase.chat.widget.applyFormatShortcut
 import id.homebase.chat.widget.LinkPreviewLoadingCard
 import id.homebase.chat.widget.rememberComposerLinkPreview
 import id.homebase.core.avatars.AvatarOptions
@@ -98,6 +105,7 @@ import id.homebase.core.util.rememberCameraManager
 import id.homebase.core.widget.DiscardChangesDialog
 import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.core.widget.WithTooltip
+import id.homebase.core.widget.composerKeyHandler
 import id.homebase.resources.MR
 import id.homebase.resources.feed_compose_add_media
 import id.homebase.resources.feed_compose_add_pdf
@@ -153,7 +161,7 @@ fun PostComposeScreen(
     }
 
     val linkPreview = rememberComposerLinkPreview(
-        text = { viewModel.caption.text },
+        text = { viewModel.caption.annotatedString.text },
         staged = uiState.linkPreview,
         onStagedChange = viewModel::setLinkPreview,
         state = viewModel.linkPreview,
@@ -199,7 +207,7 @@ internal fun PostComposeContent(
     snackbarHostState: SnackbarHostState,
     onClose: () -> Unit,
     onPost: () -> Unit,
-    caption: TextFieldState,
+    caption: RichTextState,
     onAddMedia: () -> Unit,
     onAddPdf: () -> Unit,
     onCamera: (() -> Unit)?,
@@ -238,6 +246,8 @@ internal fun PostComposeContent(
     }
 
     val requestClose = { if (!takeOverClose()) onClose() }
+    val linkDialog = remember { LinkDialogState() }
+    MarkdownLinkDialogHost(caption, linkDialog)
 
     if (dialog) Column(modifier = Modifier.imePadding()) {
         Box {
@@ -253,6 +263,8 @@ internal fun PostComposeContent(
         ComposerBody(
             state = state,
             caption = caption,
+            onPost = onPost,
+            onLink = { linkDialog.open(caption) },
             onRemoveAttachment = onRemoveAttachment,
             linkPreview = linkPreview,
             emptyCaptionMinHeight = 360.dp,
@@ -326,6 +338,8 @@ internal fun PostComposeContent(
             ComposerBody(
                 state = state,
                 caption = caption,
+                onPost = onPost,
+                onLink = { linkDialog.open(caption) },
                 onRemoveAttachment = onRemoveAttachment,
                 linkPreview = linkPreview,
                 emptyCaptionMinHeight = 160.dp,
@@ -338,7 +352,9 @@ internal fun PostComposeContent(
 @Composable
 private fun ComposerBody(
     state: PostComposeUiState,
-    caption: TextFieldState,
+    caption: RichTextState,
+    onPost: () -> Unit,
+    onLink: () -> Unit,
     onRemoveAttachment: (Uuid) -> Unit,
     linkPreview: ComposerLinkPreview?,
     emptyCaptionMinHeight: Dp,
@@ -385,6 +401,8 @@ private fun ComposerBody(
 
         CaptionField(
             state = caption,
+            onPost = onPost,
+            onLink = onLink,
             enabled = !state.isPosting,
             isRepost = state.isRepost,
             modifier = Modifier.heightIn(
@@ -428,7 +446,9 @@ private fun ComposerBody(
 
 @Composable
 private fun CaptionField(
-    state: TextFieldState,
+    state: RichTextState,
+    onPost: () -> Unit,
+    onLink: () -> Unit,
     enabled: Boolean,
     isRepost: Boolean = false,
     modifier: Modifier = Modifier,
@@ -438,17 +458,28 @@ private fun CaptionField(
         if (isRepost) MR.string.feed_compose_caption_placeholder_repost
         else MR.string.feed_compose_caption_placeholder,
     )
-    BasicTextField(
+    var focused by remember { mutableStateOf(false) }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    BasicRichTextEditor(
         state = state,
         enabled = enabled,
         textStyle = textStyle,
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        onTextLayout = { layout = it },
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        decorator = { inner ->
+            .padding(horizontal = 16.dp)
+            .onFocusChanged { focused = it.isFocused }
+            .selectionFormattingMenu(state, onLink)
+            .composerKeyHandler(
+                enterSendsMessage = false,
+                onSend = onPost,
+                onLink = onLink,
+                onFormat = state::applyFormatShortcut,
+            ),
+        decorationBox = { inner ->
             Box {
-                if (state.text.isEmpty()) {
+                if (state.annotatedString.isEmpty()) {
                     Text(
                         text = placeholder,
                         style = textStyle,
@@ -456,6 +487,7 @@ private fun CaptionField(
                     )
                 }
                 inner()
+                SelectionFormatBar(state, layout, focused, onLink)
             }
         },
     )

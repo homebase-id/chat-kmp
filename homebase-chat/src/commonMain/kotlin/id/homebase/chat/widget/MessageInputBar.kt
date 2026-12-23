@@ -1803,6 +1803,11 @@ fun RichTextEditorButtons(
         }
     }
 
+    MarkdownLinkDialogHost(state, linkDialog)
+}
+
+@Composable
+fun MarkdownLinkDialogHost(state: RichTextState, linkDialog: LinkDialogState) {
     if (linkDialog.visible) {
         val existing = linkDialog.existing
         MarkdownLinkDialog(
@@ -1948,7 +1953,7 @@ private fun RichTextState.toggleItalic() = toggleSpanStyle(SpanStyle(fontStyle =
 
 private fun RichTextState.toggleStrike() = toggleSpanStyle(SpanStyle(textDecoration = TextDecoration.LineThrough))
 
-internal fun RichTextState.applyFormatShortcut(action: ComposerKeyAction): Boolean {
+fun RichTextState.applyFormatShortcut(action: ComposerKeyAction): Boolean {
     when (action) {
         ComposerKeyAction.Bold -> toggleBold()
         ComposerKeyAction.Italic -> toggleItalic()

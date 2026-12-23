@@ -1,6 +1,6 @@
 package id.homebase.core.ui.screens.feed
 
-import androidx.compose.foundation.text.input.TextFieldState
+import com.mohamedrejeb.richeditor.model.RichTextState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -40,7 +40,7 @@ class PostComposeCloseGuardTest {
     private fun ComposeUiTest.show(
         state: PostComposeUiState,
         inPane: Boolean = false,
-        caption: TextFieldState = TextFieldState(state.caption),
+        caption: RichTextState = RichTextState().setText(state.caption),
         onClose: () -> Unit,
     ) = setContent {
         @Suppress("DEPRECATION")
@@ -181,10 +181,10 @@ class PostComposeCloseGuardTest {
 
     @Test
     fun typingFillsTheCaptionThePostReads() = runDesktopComposeUiTest(411, 820) {
-        val caption = TextFieldState()
+        val caption = RichTextState()
         show(PostComposeUiState(), caption = caption) {}
         onNode(hasSetTextAction()).performTextInput("Second breakfast")
         waitForIdle()
-        assertEquals("Second breakfast", caption.text.toString())
+        assertEquals("Second breakfast", caption.annotatedString.text)
     }
 }

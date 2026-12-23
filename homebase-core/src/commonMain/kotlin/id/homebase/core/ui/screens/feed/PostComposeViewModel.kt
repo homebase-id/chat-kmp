@@ -1,13 +1,12 @@
 package id.homebase.core.ui.screens.feed
 
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import co.touchlab.kermit.Logger
+import com.mohamedrejeb.richeditor.model.RichTextState
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.link.LinkPreview
 import id.homebase.api.client.auth.OwnerSessionRepository
@@ -27,6 +26,8 @@ import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.feed.services.PostAudience
 import id.homebase.core.feed.services.postAcl
 import id.homebase.core.localization.TranslationUtil
+import id.homebase.core.util.applyDefaultStyling
+import id.homebase.core.util.toMessageMarkdown
 import id.homebase.core.session.IdentitySessionScope
 import id.homebase.core.share.ShareContentProcessor
 import id.homebase.core.share.SharedContentDescriptor
@@ -74,7 +75,7 @@ class PostComposeViewModel(
     private val _events = MutableSharedFlow<PostComposeEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<PostComposeEvent> = _events.asSharedFlow()
 
-    val caption = TextFieldState()
+    val caption = RichTextState().applyDefaultStyling()
 
     // Here, not remembered: a link the user removed must stay removed when the screen moves between pane and dialog.
     val linkPreview = ComposerLinkPreview()
@@ -82,11 +83,11 @@ class PostComposeViewModel(
     init {
         if (route.fromShare) identitySession.getOrNull<PostComposeShareFlowState>()?.consume()?.let { shared ->
             share = shared.share
-            caption.setTextAndPlaceCursorAtEnd(shared.text)
+            caption.setText(shared.text)
             addAttachments(shared.attachments)
         }
         viewModelScope.launch {
-            snapshotFlow { caption.text.toString() }.collect { text -> _uiState.update { it.copy(caption = text) } }
+            snapshotFlow { caption.annotatedString.text }.collect { text -> _uiState.update { it.copy(caption = text) } }
         }
         resolveAuthor()
     }
@@ -152,13 +153,15 @@ class PostComposeViewModel(
     fun submit() {
         val state = _uiState.value
         if (!state.canPost) return
+        val markdown = caption.toMessageMarkdown()
+        if (markdown.isBlank() && state.attachments.isEmpty() && !state.isRepost) return
         _uiState.update { it.copy(isPosting = true) }
 
         viewModelScope.launch {
             try {
                 postSender.createPost(
                     channelId = FeedProtocol.PublicChannelDriveAlias,
-                    caption = state.caption,
+                    caption = markdown,
                     attachments = state.attachments.map { it.toAttachmentInput(fileOperationsProvider) },
                     acl = postAcl(PostAudience.Public),
                     embeddedPost = embeddedPost,
