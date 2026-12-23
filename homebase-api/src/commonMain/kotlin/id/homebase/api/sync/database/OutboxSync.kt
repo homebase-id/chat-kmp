@@ -211,7 +211,7 @@ class OutboxSync(
 
     private val checkoutMutex = Mutex()
 
-    private class RunningUpload(val job: CompletableJob) {
+    private class RunningUpload(val job: CompletableJob, val isCreate: Boolean) {
         val released = CompletableDeferred<Unit>()
         var stopped = false
     }
@@ -323,7 +323,7 @@ class OutboxSync(
         val worker = currentCoroutineContext()[Job]
         return checkoutMutex.withLock {
             checkout()?.let { row ->
-                row to RunningUpload(SupervisorJob(worker)).also { runningUploads[row.driveId to row.uniqueId] = it }
+                row to RunningUpload(SupervisorJob(worker), row.uploadType.isCreate()).also { runningUploads[row.driveId to row.uniqueId] = it }
             }
         }
     }
@@ -1057,10 +1057,11 @@ class OutboxSync(
     }
 
     /**
-     * [cancelPending] that first stops an upload running on a worker in this process and waits for the worker to let
-     * go of the row. The server may have taken the whole request before the stop: a caller stopping a create must
-     * still delete the file there by its uniqueId. [CancelOutcome.Stopped] only when this call stopped it; an upload that
-     * finished first gives what [cancelPending] gives. InFlight only when no worker here holds the row (a zombie).
+     * [cancelPending] that first stops a create running on a worker in this process and waits for the worker to let
+     * go of the row. The server may have taken the whole request before the stop: the caller must still delete the
+     * file there by its uniqueId. [CancelOutcome.Stopped] only when this call stopped it; a create that finished first
+     * gives what [cancelPending] gives. A running edit isn't stopped. InFlight(isCreate = true) only when no worker
+     * here holds the create (a zombie).
      */
     public suspend fun stopUpload(driveId: Uuid, uniqueId: Uuid): CancelOutcome =
         withContext(NonCancellable) { stopRunningUpload(driveId, uniqueId) }
@@ -1069,7 +1070,7 @@ class OutboxSync(
         while (true) {
             // Under the lock, so no worker checks the row out between the look and the cancel.
             val running = checkoutMutex.withLock {
-                runningUploads[driveId to uniqueId] ?: return cancelPending(driveId, uniqueId)
+                runningUploads[driveId to uniqueId]?.takeIf { it.isCreate } ?: return cancelPending(driveId, uniqueId)
             }
             Logger.i("OutboxSync: stopping upload uniqueId=$uniqueId")
             running.job.cancel()

@@ -349,16 +349,15 @@ class ChatMessageActionService(
                     val chosen = if (deleteForEveryone) everyone else null
                     // Once the upload is stopped, the message must go too, even if the screen closes meanwhile.
                     return withContext(NonCancellable) {
-                        when (outboxSync.stopUpload(chatDrive, messageId)) {
-                            is CancelOutcome.InFlight -> {
-                                Logger.w { "deleteMessage: create for $messageId is checked out by no worker here — delete refused" }
-                                false
-                            }
-                            // Even for a delete for me: a message stopped before it was sent is meant to reach no one.
-                            CancelOutcome.Stopped -> deleteStoppedCreate(messageId, everyone, runAfter)
-                            // The upload finished before the stop, so the message was sent: keep the user's choice.
-                            else -> deleteStoppedCreate(messageId, chosen, runAfter)
+                        val stop = outboxSync.stopUpload(chatDrive, messageId)
+                        if (stop is CancelOutcome.InFlight && stop.isCreate) {
+                            Logger.w { "deleteMessage: create for $messageId is checked out by no worker here — delete refused" }
+                            return@withContext false
                         }
+                        // Never confirmed sent, so meant to reach no one even for a delete for me; otherwise the create
+                        // finished before the stop and the user's choice holds.
+                        val unsent = stop == CancelOutcome.Stopped || stop == CancelOutcome.CancelledCreate
+                        deleteStoppedCreate(messageId, if (unsent) everyone else chosen, runAfter, unsent)
                     }
                 }
                 // An in-flight *edit* isn't stopped: the file
@@ -385,7 +384,7 @@ class ChatMessageActionService(
         return conversation.participants.filter { it != domain }
     }
 
-    private suspend fun deleteStoppedCreate(messageId: Uuid, recipients: List<OdinId>?, runAfter: Uuid?): Boolean {
+    private suspend fun deleteStoppedCreate(messageId: Uuid, recipients: List<OdinId>?, runAfter: Uuid?, unsent: Boolean): Boolean {
         // The server may have taken the whole create before the stop, under a fileId we never learnt.
         val queued = outboxSync.tryEnqueue(
             DeleteLocalFilesByFileIdRequest(
@@ -396,10 +395,10 @@ class ChatMessageActionService(
             ),
             dependencyUniqueId = runAfter,
         )
-        // A still-pending message is removed either way, as it would never send nor go away; false says the
-        // server copy, if the create landed, may stay. A sent one is only deleted locally behind a queued server delete.
+        // An unsent message is removed either way, as it would never send nor go away; false says the server copy, if
+        // the create landed, may stay. A sent one is only deleted locally behind a queued server delete.
         if (!queued.enqueued) Logger.e { "deleteMessage: server delete for stopped create $messageId not queued ($queued)" }
-        val removed = optimisticWriter.removeOptimisticFile(chatDrive, messageId) ||
+        val removed = (unsent && optimisticWriter.removeOptimisticFile(chatDrive, messageId)) ||
             (queued.enqueued && optimisticWriter.writeDeleteAlreadyQueued(chatDrive, messageId) == MutationOutcome.Queued)
         return removed && queued.enqueued
     }

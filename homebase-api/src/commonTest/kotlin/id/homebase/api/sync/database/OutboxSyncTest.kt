@@ -1947,6 +1947,32 @@ class OutboxSyncTest {
     }
 
     @Test
+    fun stopUploadLeavesARunningEditAlone() = runOutboxTest { db ->
+        val uploadStarted = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val uploader = object : OutboxUploader {
+            override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) {
+                uploadStarted.complete(Unit)
+                release.await()
+            }
+        }
+        val eventBus = EventBus()
+        val sync = OutboxSync(db, uploader, eventBus, backgroundScope)
+        sync.setOnline(true)
+        val drained = async { eventBus.events.filterIsInstance<BackendEvent.OutboxEvent.Completed>().first() }
+        runCurrent()
+        val id = Uuid.random()
+        sync.tryEnqueue(replaceDrive, id, priority = 100, uploadType = DriveOutboxUploader.UpdateFile, json = "{}")
+        sync.send()
+        uploadStarted.await()
+
+        assertEquals(CancelOutcome.InFlight(isCreate = false), sync.stopUpload(replaceDrive, id))
+        assertNotNull(db.outbox.selectByDriveAndUnique(replaceDrive, id), "the edit keeps running")
+        release.complete(Unit)
+        drained.await()
+    }
+
+    @Test
     fun stopUploadLeavesARowNoWorkerHereHolds() = runOutboxTest { db ->
         val sync = OutboxSync(db, TestUploader(), EventBus(), backgroundScope)
         val id = Uuid.random()
