@@ -14,6 +14,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.core.contacts.ContactService
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.util.markdownToPlainPreview
 import id.homebase.api.video.VideoThumbnailService
 import id.homebase.core.ui.navigation.Route
 import id.homebase.chat.conversationlist.AttachmentPendingFile
@@ -22,6 +23,7 @@ import id.homebase.chat.conversationlist.revokePlayableUrl
 import id.homebase.chat.conversationlist.toPlayableUrl
 import id.homebase.core.feed.services.EmbeddedPost
 import id.homebase.core.feed.services.FeedPostSenderService
+import id.homebase.core.feed.services.CaptionPreviewCodePoints
 import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.feed.services.PostAudience
 import id.homebase.core.feed.services.postAcl
@@ -87,7 +89,9 @@ class PostComposeViewModel(
             addAttachments(shared.attachments)
         }
         viewModelScope.launch {
-            snapshotFlow { caption.toMessageMarkdown() }.collect { text -> _uiState.update { it.copy(caption = text) } }
+            // toMarkdown reads span text that isn't snapshot state; annotatedString is what typing changes.
+            snapshotFlow { caption.annotatedString.text }
+                .collect { _ -> _uiState.update { it.copy(caption = captionDraft(caption.toMessageMarkdown())) } }
         }
         resolveAuthor()
     }
@@ -159,7 +163,7 @@ class PostComposeViewModel(
             try {
                 postSender.createPost(
                     channelId = FeedProtocol.PublicChannelDriveAlias,
-                    caption = state.caption,
+                    caption = captionDraft(caption.toMessageMarkdown()),
                     attachments = state.attachments.map { it.toAttachmentInput(fileOperationsProvider) },
                     acl = postAcl(PostAudience.Public),
                     embeddedPost = embeddedPost,
@@ -178,6 +182,10 @@ class PostComposeViewModel(
         }
     }
 }
+
+/** Markdown that is only markers (an empty list item) is no caption. */
+internal fun captionDraft(markdown: String): String =
+    if (markdownToPlainPreview(markdown, CaptionPreviewCodePoints).isBlank()) "" else markdown
 
 sealed interface PostComposeEvent {
     data object Dismiss : PostComposeEvent
