@@ -392,11 +392,11 @@ class ChatMessageActionService(
             ),
             dependencyUniqueId = runAfter,
         )
-        // Removed locally either way, as a message left pending would never send nor go away; false says the
-        // server copy, if the create landed, may stay.
+        // A still-pending message is removed either way, as it would never send nor go away; false says the
+        // server copy, if the create landed, may stay. A sent one is only deleted locally behind a queued server delete.
         if (!queued.enqueued) Logger.e { "deleteMessage: server delete for stopped create $messageId not queued ($queued)" }
         val removed = optimisticWriter.removeOptimisticFile(chatDrive, messageId) ||
-            optimisticWriter.writeDeleteAlreadyQueued(chatDrive, messageId) == MutationOutcome.Queued
+            (queued.enqueued && optimisticWriter.writeDeleteAlreadyQueued(chatDrive, messageId) == MutationOutcome.Queued)
         return removed && queued.enqueued
     }
 
