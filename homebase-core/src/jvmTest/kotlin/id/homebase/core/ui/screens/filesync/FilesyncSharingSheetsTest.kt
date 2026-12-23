@@ -32,6 +32,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.waitUntilExactlyOneExists
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
@@ -338,20 +339,20 @@ class FilesyncSharingSheetsTest {
         onNodeWithText("still sees what you share with Todd and Bishwa", substring = true).assertIsDisplayed()
     }
 
-    // The screen's snackbar is under the sheet: a share's failure must show in the sheet.
     @Test
     fun aMessageForTheScreenShowsInTheSheetOverIt() = runDesktopComposeUiTest(1024, 768) {
         val host = SnackbarHostState()
+        val message = "Couldn't share with Todd."
         val sharing = FilesyncSharingState(on = true, offered = FilesyncAccess.entries, recipients = listOf(todd))
         setContent {
             MaterialTheme {
                 FilesyncShareWithSheet(sharing, host, onTurnOn = {}) {}
-                LaunchedEffect(Unit) { host.showSnackbar("Couldn't share with Todd.") }
+                LaunchedEffect(Unit) { host.showSnackbar(message) }
             }
         }
 
-        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Couldn't share with Todd.").fetchSemanticsNodes().isNotEmpty() }
-        onNodeWithText("Couldn't share with Todd.").assertIsDisplayed()
+        waitUntilExactlyOneExists(hasText(message), timeoutMillis = 5_000)
+        onNodeWithText(message).assertIsDisplayed()
     }
 
     @Test

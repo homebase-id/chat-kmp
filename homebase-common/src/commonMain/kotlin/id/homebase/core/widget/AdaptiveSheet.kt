@@ -1,5 +1,8 @@
 package id.homebase.core.widget
 
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
@@ -134,6 +137,7 @@ internal data class SheetMeasure(val fullHeight: Int, val sheetHeight: Int, val 
  * @param contentWindowInsets compact branch only. Content that sizes itself off the sheet's own
  *   height (`fillMaxHeight(fraction)`) must pass zero here — the default insets pad inside the
  *   draggable surface, so height tracks position and the anchors oscillate on fling.
+ * @param snackbarHostState shown over the content: a screen's own snackbar is under the sheet, out of sight.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -146,6 +150,7 @@ fun AdaptiveSheet(
     edge: AdaptiveSheetEdge? = null,
     contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.modalWindowInsets },
     dragHandle: Boolean = true,
+    snackbarHostState: SnackbarHostState? = null,
     content: @Composable AdaptiveSheetScope.() -> Unit,
 ) {
     ReportOverlay()
@@ -197,7 +202,7 @@ fun AdaptiveSheet(
                         .heightIn(max = 680.dp),
                 ) {
                     // Stands in for the drag handle's height: sheet content pads start/end/bottom only.
-                    Box(Modifier.padding(top = 24.dp)) { wideScope.content() }
+                    Box(Modifier.padding(top = 24.dp)) { WithSnackbar(snackbarHostState) { wideScope.content() } }
                 }
             }
         }
@@ -249,8 +254,17 @@ fun AdaptiveSheet(
                 shouldDismissOnClickOutside = dismissible,
             ),
         ) {
-            MaterialTheme(motionScheme = motion) { sheetScope.content() }
+            MaterialTheme(motionScheme = motion) { WithSnackbar(snackbarHostState) { sheetScope.content() } }
         } }
+    }
+}
+
+@Composable
+private fun WithSnackbar(host: SnackbarHostState?, content: @Composable () -> Unit) {
+    if (host == null) return content()
+    Box {
+        content()
+        SnackbarHost(host, modifier = Modifier.align(Alignment.BottomCenter))
     }
 }
 

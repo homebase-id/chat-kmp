@@ -1,7 +1,6 @@
 package id.homebase.core.connections
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,7 +17,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
@@ -159,24 +157,19 @@ internal fun ConnectRequestSheet(
         onDismiss = { onAction(ConnectRequestAction.CloseDialog) },
         dismissible = !state.isSending,
         expandFully = true,
+        snackbarHostState = sheetSnackbarHostState,
     ) {
-        Box {
-            ComposeRequestSheetContent(
-                recipient = state.recipient,
-                message = state.message,
-                resolution = state.resolution,
-                isSending = state.isSending,
-                onRecipientChange = { onAction(ConnectRequestAction.RecipientChanged(it)) },
-                onMessageChange = { onAction(ConnectRequestAction.MessageChanged(it)) },
-                review = { identity ->
-                    SendReview(identity, groups, state.isSending, state.circleError, onAction)
-                },
-            )
-            SnackbarHost(
-                hostState = sheetSnackbarHostState,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-        }
+        ComposeRequestSheetContent(
+            recipient = state.recipient,
+            message = state.message,
+            resolution = state.resolution,
+            isSending = state.isSending,
+            onRecipientChange = { onAction(ConnectRequestAction.RecipientChanged(it)) },
+            onMessageChange = { onAction(ConnectRequestAction.MessageChanged(it)) },
+            review = { identity ->
+                SendReview(identity, groups, state.isSending, state.circleError, onAction)
+            },
+        )
     }
 }
 

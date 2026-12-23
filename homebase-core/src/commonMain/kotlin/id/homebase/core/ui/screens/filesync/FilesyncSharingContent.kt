@@ -67,7 +67,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -213,17 +212,19 @@ internal const val FILESYNC_SHARED_WITH_FAILED_TAG = "filesyncSharedWithFailed"
 /** Whom to share the files with, and how; first asks to turn sharing on when it's off. */
 @Composable
 internal fun FilesyncShareWithSheet(sharing: FilesyncSharingState, snackbarHostState: SnackbarHostState, onTurnOn: () -> Unit, onAction: (FilesyncUiAction) -> Unit) {
-    AdaptiveSheet(onDismiss = { onAction(FilesyncUiAction.DismissShareWith) }, dismissible = !sharing.sending, expandFully = true, maxWidth = 420.dp) {
-        Box {
-            Column(modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (sharing.on) {
-                    PersonPicker(sharing, onTurnOn, onAction)
-                } else {
-                    TurnOnSharing(sharing, onTurnOn, onAction)
-                }
+    AdaptiveSheet(
+        onDismiss = { onAction(FilesyncUiAction.DismissShareWith) },
+        dismissible = !sharing.sending,
+        expandFully = true,
+        maxWidth = 420.dp,
+        snackbarHostState = snackbarHostState,
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (sharing.on) {
+                PersonPicker(sharing, onTurnOn, onAction)
+            } else {
+                TurnOnSharing(sharing, onTurnOn, onAction)
             }
-            // The screen's own messages: its host is under the sheet, where a failed share's reason can't be seen.
-            SnackbarHost(snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
         }
     }
 }
