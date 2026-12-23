@@ -644,9 +644,14 @@ internal class IosCameraEngine(
         audioInput = null
     }
 
-    private fun onRecordingFinished(url: NSURL, usable: Boolean, error: NSError?, result: CompletableDeferred<PlatformFile?>) {
+    private fun onRecordingFinished(url: NSURL, usable: Boolean, error: NSError?, result: CompletableDeferred<PlatformFile?>) = dispatch_async(recordingQueue) {
+        stopAudioCapture()
+        // Before the take reaches a player: deactivating the route stops every player on it.
+        if (usedMic) {
+            usedMic = false
+            AudioSession.releaseAfterRecording()
+        }
         dispatch_async(dispatch_get_main_queue()) {
-            onRecordingQueue { stopAudioCapture() }
             // Discarded: a take started since may own the recording state now.
             if (result.isCompleted) {
                 NSFileManager.defaultManager.removeItemAtURL(url, null)
@@ -711,8 +716,6 @@ internal class IosCameraEngine(
             recorder.stop()
             stopAudioCapture()
             if (audioSession.running) audioSession.stopRunning()
-            // The review screen is already playing the take by now.
-            if (usedMic) AudioSession.releaseAfterRecording(deactivate = false)
         }
         dispatch_async(sessionQueue) {
             currentDevice()?.let { device ->
