@@ -272,10 +272,12 @@ class FilesyncSharing(
                 CreateAppCircleRequest(name = audience.odinId.domainName, slug = individualSlug(audience.odinId), designation = CircleDesignation.Individual)
             ).also { enroll(it, members) }
         }
-        circleKeys.seal(circleId, keys.points)
+        // Members sealed to before don't wait, whatever their key reads as today.
+        val unsealed = filesyncKeys.getUnsealedMembers(circleId)
+        circleKeys.seal(circleId, keys.points, unsealed)
 
         writeRows(files, audience, circleId, access, expiresAt)
-        return FilesyncShared(circleId, keys.waiting)
+        return FilesyncShared(circleId, keys.waiting.filterKeys { it in unsealed })
     }
 
     // One person gets Write from the editors circle; a group from its own circle, which the server requires anyway.

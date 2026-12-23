@@ -419,6 +419,14 @@ class FilesyncSharingTest {
     }
 
     @Test
+    fun aShareDoesntNameSomeoneSealedToBeforeAsWaiting() = runTest {
+        unsealed = emptyList()
+        downPeers = setOf("sam.test")
+
+        assertEquals(FilesyncShared(samsCircle, waiting = emptyMap()), sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null))
+    }
+
+    @Test
     fun anEditShareLetsSamWriteThroughTheEditorsCircleAndAViewShareDoesnt() = runTest {
         ceiling = true
         sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null)
