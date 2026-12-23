@@ -57,7 +57,8 @@ failure.
 - **One order.** Title, a sentence or two with your recommendation, the evidence, the question, the
   actions. At most four texts besides captions, and two `select`/`multiSelect` questions.
 - **Start on your recommendation.** Preselect it with the select's `value` instead of writing "(my pick)"
-  in a label, and never offer a button that contradicts a possible pick.
+  in a label, on a select that a button `include`s: one with its own `action` can't send the option it
+  starts on. Say why you'd pick it in the text, and never offer a button that contradicts a possible pick.
 - **Name pictures people choose between.** Put each in a `column` with a `caption` that matches its
   option in the select under them.
 - **Structure over prose.** Use `listItem` for things in a list and `facts` for label/value data;

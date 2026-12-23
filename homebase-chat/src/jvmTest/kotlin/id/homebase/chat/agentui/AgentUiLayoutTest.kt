@@ -14,22 +14,34 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
+import coil3.ColorImage
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.decode.DataSource
+import coil3.intercept.Interceptor
+import coil3.request.ImageResult
+import coil3.request.SuccessResult
 import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.chat.agentui.AgentUiFixtures.tree
 import id.homebase.chat.agentui.AgentUiFixtures.valid
 import id.homebase.chat.widget.OfflineAvatarKoin
 import id.homebase.core.image.HomebaseImageData
+import id.homebase.core.image.ImageSize
 import id.homebase.core.ui.theme.HomebaseTheme
 import org.koin.compose.KoinIsolatedContext
+import org.koin.core.KoinApplication
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
 import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class AgentUiLayoutTest {
-    private fun ComposeUiTest.show(tree: AgentUiTree, image: (String) -> HomebaseImageData? = { null }) = setContent {
-        KoinIsolatedContext(OfflineAvatarKoin) {
+    private fun ComposeUiTest.show(tree: AgentUiTree, koin: KoinApplication = OfflineAvatarKoin, image: (String) -> HomebaseImageData? = { null }) = setContent {
+        KoinIsolatedContext(koin) {
             HomebaseTheme(darkTheme = false) {
                 Box(Modifier.width(328.dp)) {
                     AgentUiTreeView(
@@ -82,6 +94,41 @@ class AgentUiLayoutTest {
         assertTrue(before >= 320.dp, "$before")
         onNodeWithContentDescription("Tall").performScrollTo()
         assertEquals(before, onNodeWithText("Below").getUnclippedBoundsInRoot().top)
+    }
+
+    private fun loadsFullPayload(json: String): Boolean {
+        val loaded = mutableListOf<HomebaseImageData>()
+        val loader = ImageLoader.Builder(PlatformContext.INSTANCE).components {
+            add(
+                object : Interceptor {
+                    override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
+                        loaded += chain.request.data as HomebaseImageData
+                        return SuccessResult(ColorImage(width = 80, height = 100), chain.request, DataSource.NETWORK)
+                    }
+                },
+            )
+        }.build()
+        val data = image(80, 100).copy(
+            pendingFileUri = null,
+            payloadKey = "chat_web0",
+            availableThumbSizes = listOf(ImageSize(80, 100)),
+            finalImageSize = ImageSize(1080, 1350),
+            payloadBytes = 1_000,
+            payloadContentType = "image/jpeg",
+        )
+        runComposeUiTest {
+            show(valid(tree(json, """{"id":"pic","type":"image","payloadKey":"chat_web0","alt":"Cover"}""")), koinApplication { modules(module { single { loader } }) }) { data }
+            waitForIdle()
+            mainClock.advanceTimeBy(5_000)
+            waitForIdle()
+        }
+        assertTrue(loaded.isNotEmpty())
+        return loaded.any { it.loadFullPayload }
+    }
+
+    @Test fun only_a_picture_outside_a_scrolling_row_loads_its_full_payload() {
+        assertTrue(loadsFullPayload("""{"id":"root","type":"column","children":["pic"]}"""))
+        assertFalse(loadsFullPayload("""{"id":"root","type":"list","direction":"horizontal","children":["pic"]}"""))
     }
 
     private fun factBounds(vararg facts: Pair<String, String>, check: ComposeUiTest.() -> Unit) = runComposeUiTest {

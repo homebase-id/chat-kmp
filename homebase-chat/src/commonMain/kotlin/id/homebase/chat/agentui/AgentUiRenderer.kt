@@ -252,9 +252,11 @@ private fun NodeView(node: AgentUiNode, env: Env, modifier: Modifier = Modifier)
                 modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                node.children.forEach { child ->
-                    key(child.id) {
-                        Box(if (child is AgentUiNode.Image) Modifier.widthIn(max = ListItemWidth) else Modifier.width(ListItemWidth)) { NodeView(child, env) }
+                CompositionLocalProvider(LocalInScrollingRow provides true) {
+                    node.children.forEach { child ->
+                        key(child.id) {
+                            Box(if (child is AgentUiNode.Image) Modifier.widthIn(max = ListItemWidth) else Modifier.width(ListItemWidth)) { NodeView(child, env) }
+                        }
                     }
                 }
             }
@@ -399,6 +401,9 @@ private fun CardView(node: AgentUiNode.Card, env: Env, modifier: Modifier) {
     }
 }
 
+/** The row composes children nobody has scrolled to, so its pictures never load their full payload. */
+private val LocalInScrollingRow = compositionLocalOf { false }
+
 /** The container the current card draws, so a selected chip can pick a colour that stands out from it. */
 internal val LocalAgentUiContainer = compositionLocalOf { Color.Unspecified }
 
@@ -495,6 +500,7 @@ private fun ImageView(node: AgentUiNode.Image, env: Env, modifier: Modifier) {
             modifier = if (menu == null) clickable else clickable.onSecondaryPress { menu(node.payloadKey) },
             contentDescription = node.alt,
             contentScale = ContentScale.Crop,
+            stepUpToPayload = !LocalInScrollingRow.current,
             error = { AltBox(node.alt, Modifier, stringResource(MR.string.chat_image_unavailable)) },
         )
     }
