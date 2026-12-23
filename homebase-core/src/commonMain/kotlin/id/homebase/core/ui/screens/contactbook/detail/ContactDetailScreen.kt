@@ -1023,7 +1023,8 @@ private fun UnreviewDialog(
         },
         text = {
             Text(
-                when {
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                text = when {
                     blocked && state.failed -> stringResource(MR.string.contact_unreview_remove_failed, displayName, circleNames)
                     blocked -> stringResource(MR.string.contact_unreview_blocked, displayName, circleNames)
                     state.failed -> stringResource(MR.string.contact_unreview_failed)
