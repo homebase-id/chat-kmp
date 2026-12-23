@@ -87,7 +87,7 @@ class LocationEmergencyShares(
 ) {
     private val location = apps.of(LOCATION_APP.slug)
     private val session = location.session
-    private val asLocation = ConnectionNetworkProvider(httpClient, session.credentials)
+    private val asLocation = location.connections
     private val shareKeys = CircleShareKeyProvider(httpClient, session.credentials)
     private val circleKeys = AppCircleKeys(shareKeys) { session.appKey ?: throw AppNotSignedIn(session.app.slug) }
     private val shares = DriveShareProvider(httpClient, session.credentials)

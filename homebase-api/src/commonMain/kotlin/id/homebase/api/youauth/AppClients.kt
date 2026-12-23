@@ -70,7 +70,7 @@ class AppClients(apps: Map<String, AppClient> = emptyMap()) {
 
     fun find(clientId: String): AppClient? = apps[clientId.lowercase()]
 
-    fun ofApp(appId: Uuid): AppClient? = apps.values.firstOrNull { it.session.app.id == appId }
+    fun find(appId: Uuid): AppClient? = apps.values.firstOrNull { it.session.app.id == appId }
 }
 
 /** Work for an app this version's sign-in doesn't name: no sign-in here can ever send it. */

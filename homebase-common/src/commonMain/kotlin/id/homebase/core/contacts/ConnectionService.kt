@@ -100,7 +100,6 @@ class ConnectionService(
     // Contacts' sign-in: it holds Profile's key, which its circles and a review's grants need.
     private val asContacts: ConnectionNetworkProvider,
     private val contactsSignedIn: () -> Boolean = { true },
-    // Another mini app's sign-in, for its own circles: a circle's grants must be held by the caller.
     private val appSignIn: (appId: Uuid) -> ConnectionNetworkProvider? = { null },
 ) {
     // Only the owning app enables, disables or deletes a circle: Contacts' wait for its sign-in.
