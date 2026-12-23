@@ -72,6 +72,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -96,6 +97,7 @@ import id.homebase.core.clipboard.clipEntryOf
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.uprightAspect
+import id.homebase.core.ui.theme.Dimens
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.resources.MR
 import id.homebase.resources.chat_agent_ui_chosen
@@ -121,7 +123,6 @@ data class AgentUiActionRequest(
 private val ListItemWidth = 260.dp
 private val TrailingMaxWidth = 160.dp
 
-private val ImageMaxHeight = 320.dp
 private const val UnknownImageAspect = 16f / 9f
 private val ImageAspects = 9f / 16f..3f
 
@@ -248,7 +249,8 @@ private fun NodeView(node: AgentUiNode, env: Env, modifier: Modifier = Modifier)
             }
             ListDirection.Horizontal -> LazyRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(node.children, key = { it.id }) { child ->
-                    Box(if (child is AgentUiNode.Image) Modifier.widthIn(max = ListItemWidth) else Modifier.width(ListItemWidth)) { NodeView(child, env) } }
+                    Box(if (child is AgentUiNode.Image) Modifier.widthIn(max = ListItemWidth) else Modifier.width(ListItemWidth)) { NodeView(child, env) }
+                }
             }
         }
         is AgentUiNode.Table -> SelectableOnDesktop(enabled = env.onLongClick != null) { TableView(node, modifier) }
@@ -317,27 +319,29 @@ private fun FactsView(node: AgentUiNode.Facts, modifier: Modifier) {
         modifier = modifier.fillMaxWidth(),
     ) { measurables, constraints ->
         val gap = FactGap.roundToPx()
-        val rows = measurables.chunked(2)
-        val widestLabel = rows.maxOfOrNull { (label) -> label.maxIntrinsicWidth(Constraints.Infinity) } ?: 0
-        val labelWidth = widestLabel.coerceAtMost(((constraints.maxWidth - gap) * FactLabelMaxShare).toInt())
-        val valueX = labelWidth + gap
-        val placed = rows.map { (label, value) ->
-            label.measure(Constraints(maxWidth = labelWidth)) to value.measure(Constraints(maxWidth = (constraints.maxWidth - valueX).coerceAtLeast(0)))
-        }
-        val baselines = placed.map { (label, value) -> maxOf(label[FirstBaseline], value[FirstBaseline]) }
-        val heights = placed.mapIndexed { i, (label, value) ->
-            maxOf(baselines[i] - label[FirstBaseline] + label.height, baselines[i] - value[FirstBaseline] + value.height)
-        }
         val rowGap = 8.dp.roundToPx()
-        layout(constraints.maxWidth, heights.sum() + rowGap * (rows.size - 1).coerceAtLeast(0)) {
+        val available = (constraints.maxWidth - gap).coerceAtLeast(0)
+        val cells = measurables.chunked(2)
+        val widestLabel = cells.maxOfOrNull { (label) -> label.maxIntrinsicWidth(Constraints.Infinity) } ?: 0
+        val labelWidth = widestLabel.coerceAtMost((available * FactLabelMaxShare).toInt())
+        val rows = cells.map { (label, value) ->
+            FactRow(label.measure(Constraints(maxWidth = labelWidth)), value.measure(Constraints(maxWidth = available - labelWidth)))
+        }
+        layout(constraints.maxWidth, rows.sumOf { it.height } + rowGap * (rows.size - 1).coerceAtLeast(0)) {
             var y = 0
-            placed.forEachIndexed { i, (label, value) ->
-                label.placeRelative(0, y + baselines[i] - label[FirstBaseline])
-                value.placeRelative(valueX, y + baselines[i] - value[FirstBaseline])
-                y += heights[i] + rowGap
+            for (row in rows) {
+                row.label.placeRelative(0, y + row.labelTop)
+                row.value.placeRelative(labelWidth + gap, y + row.valueTop)
+                y += row.height + rowGap
             }
         }
     }
+}
+
+private class FactRow(val label: Placeable, val value: Placeable) {
+    val labelTop = (value[FirstBaseline] - label[FirstBaseline]).coerceAtLeast(0)
+    val valueTop = (label[FirstBaseline] - value[FirstBaseline]).coerceAtLeast(0)
+    val height = maxOf(labelTop + label.height, valueTop + value.height)
 }
 
 // Translucent tints read on any card container in light and dark; primary and error use their M3 container roles.
@@ -468,7 +472,7 @@ private fun ImageView(node: AgentUiNode.Image, env: Env, modifier: Modifier) {
     val shape = MaterialTheme.shapes.large
     val data = env.imageData(node.payloadKey)
     val aspect = remember(data) { (data?.uprightAspect() ?: UnknownImageAspect).coerceIn(ImageAspects) }
-    val frame = modifier.widthIn(max = ImageMaxHeight * aspect).fillMaxWidth().aspectRatio(aspect).clip(shape)
+    val frame = modifier.heightIn(max = Dimens.MediaBubble.maxHeight).aspectRatio(aspect).clip(shape)
     if (data == null) {
         AltBox(node.alt, frame)
     } else {

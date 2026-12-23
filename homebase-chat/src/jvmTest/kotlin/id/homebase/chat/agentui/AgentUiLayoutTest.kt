@@ -20,20 +20,21 @@ import id.homebase.chat.widget.OfflineAvatarKoin
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.ui.theme.HomebaseTheme
 import org.koin.compose.KoinIsolatedContext
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class AgentUiLayoutTest {
-    private fun ComposeUiTest.show(tree: AgentUiTree, images: Map<String, HomebaseImageData> = emptyMap()) = setContent {
+    private fun ComposeUiTest.show(tree: AgentUiTree, image: HomebaseImageData? = null) = setContent {
         KoinIsolatedContext(OfflineAvatarKoin) {
             HomebaseTheme(darkTheme = false) {
                 Box(Modifier.width(328.dp)) {
                     AgentUiTreeView(
                         tree = tree,
                         inputs = remember { AgentUiInputState(tree.inputs) },
-                        imageData = { images[it] },
+                        imageData = { image },
                         enabled = true,
                         pendingActionIds = emptySet(),
                         onAction = {},
@@ -43,26 +44,24 @@ class AgentUiLayoutTest {
         }
     }
 
-    private fun imageSize(width: Int, height: Int): Pair<Int, Int> {
-        var size = 0 to 0
-        runComposeUiTest {
-            show(
-                valid(tree("""{"id":"root","type":"image","payloadKey":"chat_web0","alt":"Cover"}""")),
-                mapOf("chat_web0" to HomebaseImageData.pending("no-such-file.jpg", EmbeddedThumb(width, height))),
-            )
-            val bounds = onNodeWithContentDescription("Cover").getUnclippedBoundsInRoot()
-            size = Math.round(bounds.width.value) to Math.round(bounds.height.value)
-        }
-        return size
+    private fun assertImageSize(expected: Pair<Int, Int>, width: Int, height: Int) = runComposeUiTest {
+        show(
+            valid(tree("""{"id":"root","type":"image","payloadKey":"chat_web0","alt":"Cover"}""")),
+            HomebaseImageData.pending("no-such-file.jpg", EmbeddedThumb(width, height)),
+        )
+        val bounds = onNodeWithContentDescription("Cover").getUnclippedBoundsInRoot()
+        assertEquals(expected, bounds.width.value.roundToInt() to bounds.height.value.roundToInt())
     }
 
-    @Test fun an_image_keeps_its_own_shape_up_to_the_height_cap() {
-        assertEquals(328 to 185, imageSize(1600, 900), "landscape")
-        assertEquals(320 to 320, imageSize(1080, 1080), "square")
-        assertEquals(256 to 320, imageSize(1080, 1350), "portrait")
-        assertEquals(180 to 320, imageSize(400, 4000), "a very tall one stops at 9:16")
-        assertEquals(328 to 109, imageSize(4000, 400), "a very wide one stops at 3:1")
-    }
+    @Test fun a_landscape_image_fills_the_width() = assertImageSize(328 to 185, 1600, 900)
+
+    @Test fun a_square_image_stops_at_the_height_cap() = assertImageSize(320 to 320, 1080, 1080)
+
+    @Test fun a_portrait_image_keeps_its_shape() = assertImageSize(256 to 320, 1080, 1350)
+
+    @Test fun a_very_tall_image_stops_at_9_16() = assertImageSize(180 to 320, 400, 4000)
+
+    @Test fun a_very_wide_image_stops_at_3_1() = assertImageSize(328 to 109, 4000, 400)
 
     private fun factBounds(vararg facts: Pair<String, String>, check: ComposeUiTest.() -> Unit) = runComposeUiTest {
         show(valid(tree("""{"id":"root","type":"facts","items":[${facts.joinToString(",") { """{"label":"${it.first}","value":"${it.second}"}""" }}]}""")))
