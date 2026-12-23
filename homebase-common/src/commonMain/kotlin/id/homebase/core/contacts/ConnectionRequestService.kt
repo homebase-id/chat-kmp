@@ -27,7 +27,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
@@ -70,6 +73,30 @@ class ConnectionRequestService(
     // guard so they always re-fetch.
     private var refreshJob: Job? = null
 
+    private val settling = mutableMapOf<OdinId, Job>()
+    private val settlingLock = Mutex()
+
+    /**
+     * Shows [odinId] connected at once, then refreshes the requests and syncs their contact [REFRESH_DEBOUNCE_MS] after
+     * the last call for them: one new connection arrives as our own answer and up to two events, the first of them
+     * before the server is done.
+     */
+    private fun newlyConnected(odinId: OdinId): Job = scope.launch {
+        removeFromOutgoing(odinId)
+        removeFromIncoming(odinId)
+        // After the removals, which delete the same cache row this writes.
+        connectionService.showConnected(odinId)
+        settlingLock.withLock {
+            settling[odinId]?.cancel()
+            settling[odinId] = scope.launch {
+                delay(REFRESH_DEBOUNCE_MS)
+                refresh()
+                // Connected now: their profile is ours to read.
+                contactInfo.resync(odinId)
+            }
+        }
+    }
+
     private fun launchRefresh() {
         if (refreshJob?.isActive == true) return
         refreshJob = scope.launch { refresh() }
@@ -101,23 +128,10 @@ class ConnectionRequestService(
                         }
                     }
                     is BackendEvent.CircleNetworkEvent.ConnectionRequestAccepted -> {
-                        // This outgoing request was accepted — drop it from the pending list
-                        scope.launch {
-                            if (connectionService.wasMadeHere(event.acceptedBy)) return@launch
-                            removeFromOutgoing(event.acceptedBy)
-                            refresh()
-                            // Connected now: their profile is ours to read.
-                            contactInfo.resync(event.acceptedBy)
-                        }
+                        newlyConnected(event.acceptedBy)
                     }
                     is BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized -> {
-                        // An incoming request accepted on another device is now finalized — clear it.
-                        scope.launch {
-                            if (connectionService.wasMadeHere(event.identity)) return@launch
-                            removeFromIncoming(event.identity)
-                            refresh()
-                            contactInfo.syncContactRecord(event.identity)
-                        }
+                        newlyConnected(event.identity)
                     }
                     is BackendEvent.ConnectionOnline -> launchRefresh()
                     else -> {}
@@ -211,8 +225,7 @@ class ConnectionRequestService(
      * The one send path. The server may fully establish the ICR in a single round trip (if the
      * recipient auto-accepts), and records the send as our review of [recipient]. Applies the
      * local side effects for each outcome so the UI updates immediately:
-     *  - Connected / AcceptedFromExistingIncoming: drop from outgoing and refresh both
-     *    pending-request and connected-identity lists.
+     *  - Connected / AcceptedFromExistingIncoming: see [newlyConnected].
      *  - AlreadyConnected: refresh connected-identity list.
      *  - PendingManualApproval / OutgoingRequestAlreadyExists / DuplicateIntroductoryRequest:
      *    show the outgoing request optimistically. The review lands when they accept; the
@@ -223,12 +236,7 @@ class ConnectionRequestService(
         recipient: OdinId,
         message: String?,
         circleIds: List<Uuid>,
-    ): ConnectionRequestResult = connectionService.connectingHere(
-        recipient,
-        made = { it.outcome == AutoConnectOutcome.Connected || it.outcome == AutoConnectOutcome.AcceptedFromExistingIncoming },
-    ) { send(recipient, message, circleIds) }
-
-    private suspend fun send(recipient: OdinId, message: String?, circleIds: List<Uuid>): ConnectionRequestResult {
+    ): ConnectionRequestResult {
         val result = try {
             connectionRequestProvider.sendReviewed(
                 SendReviewedConnectionRequest(
@@ -247,12 +255,7 @@ class ConnectionRequestService(
         }
         when (result.outcome) {
             AutoConnectOutcome.Connected,
-            AutoConnectOutcome.AcceptedFromExistingIncoming -> {
-                removeFromOutgoing(recipient)
-                refresh()
-                connectionService.refresh()
-                contactInfo.resync(recipient)
-            }
+            AutoConnectOutcome.AcceptedFromExistingIncoming -> newlyConnected(recipient).join()
             AutoConnectOutcome.AlreadyConnected -> {
                 connectionService.refresh()
                 // No transition: their photo is no more suspect than a second ago.
@@ -283,11 +286,7 @@ class ConnectionRequestService(
     }
 
     /**
-     * Accepts an incoming connection request, best-effort saves the sender as a contact, and
-     * refreshes both the pending-request list and the connected-identities list so the list
-     * UI flips "Invited" → (removed) and the conversation's 1:1 status flips to Connected
-     * immediately. The server also emits a websocket event for both sides, but we don't want
-     * the UI to wait on round-trip latency.
+     * Accepts an incoming connection request and shows the sender connected at once ([newlyConnected]).
      *
      * If the sender already withdrew the request (cancel-outgoing's best-effort remote
      * withdrawal beat us here — see [ConnectionRequestProvider.cancelOutgoingRequest]), the
@@ -298,9 +297,7 @@ class ConnectionRequestService(
     suspend fun acceptIncomingRequest(
         senderId: OdinId,
         circleIds: List<Uuid> = emptyList()
-    ) = connectionService.connectingHere(senderId, made = { true }) { accept(senderId, circleIds) }
-
-    private suspend fun accept(senderId: OdinId, circleIds: List<Uuid>) {
+    ) {
         try {
             connectionRequestProvider.acceptIncomingRequest(
                 senderId,
@@ -313,10 +310,7 @@ class ConnectionRequestService(
             }
             throw e
         }
-        contactInfo.resync(senderId)
-        removeFromIncoming(senderId)
-        refresh()
-        connectionService.refresh()
+        newlyConnected(senderId).join()
     }
 
     /**

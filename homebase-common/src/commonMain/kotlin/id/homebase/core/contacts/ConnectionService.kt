@@ -29,22 +29,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import co.touchlab.kermit.Logger
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 /** Debounce window for push-driven refreshes — long enough to swallow a fan-out burst, short
  *  enough that the contact-detail / circles UI updates promptly after an external change. */
-private const val REFRESH_DEBOUNCE_MS = 300L
-
-// Long enough for the last of the server's events about a connection to arrive.
-private val MADE_HERE = 30.seconds
+internal const val REFRESH_DEBOUNCE_MS = 300L
 
 /**
  * A review could not be cleared because the contact still holds circles that keep them reviewed.
@@ -119,28 +112,6 @@ class ConnectionService(
     val connections: StateFlow<ConnectionState> =
         _connections.asStateFlow()
 
-    // When this app made a connection, or null while it is at it.
-    private val madeHere = MutableStateFlow<Map<OdinId, Instant?>>(emptyMap())
-
-    /**
-     * Runs [connect], which may make a connection with [odinId] and then refreshes everything itself. The server's
-     * events for that connection wait for it, and are skipped only if it finished and [made] says it connected.
-     */
-    internal suspend fun <T> connectingHere(odinId: OdinId, made: (T) -> Boolean, connect: suspend () -> T): T {
-        madeHere.update { it + (odinId to null) }
-        var at: Instant? = null
-        try {
-            return connect().also { if (made(it)) at = Clock.System.now() }
-        } finally {
-            madeHere.update { if (at == null) it - odinId else it + (odinId to at) }
-        }
-    }
-
-    internal suspend fun wasMadeHere(odinId: OdinId): Boolean {
-        val at = madeHere.first { odinId !in it || it[odinId] != null }[odinId] ?: return false
-        return Clock.System.now() - at < MADE_HERE
-    }
-
     private val _circles = MutableStateFlow(CircleMembershipState())
     val circles: StateFlow<CircleMembershipState> = _circles.asStateFlow()
 
@@ -201,18 +172,10 @@ class ConnectionService(
                 // EventBus buffer and cascading to stall the chat Send path.
                 when (event) {
                     is BackendEvent.CircleNetworkEvent.ConnectionRequestAccepted -> {
-                        scope.launch {
-                            if (wasMadeHere(event.acceptedBy)) return@launch
-                            markConnectedOptimistically(event.acceptedBy)
-                            refresh()
-                        }
+                        scope.launch { showConnected(event.acceptedBy) }
                     }
                     is BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized -> {
-                        scope.launch {
-                            if (wasMadeHere(event.identity)) return@launch
-                            markConnectedOptimistically(event.identity)
-                            refresh()
-                        }
+                        scope.launch { showConnected(event.identity) }
                     }
                     // When the websocket comes back after an offline window, reconcile
                     // against the server — covers the airplane-mode-off case.
@@ -332,8 +295,15 @@ class ConnectionService(
         }
     }
 
+    /** Shows [odinId] connected at once; the real registration follows with the scheduled refresh. */
+    internal suspend fun showConnected(odinId: OdinId) {
+        markConnectedOptimistically(odinId)
+        scheduleRefresh()
+    }
+
     private suspend fun markConnectedOptimistically(odinId: OdinId) {
         _connections.update { current ->
+            if (current.map[odinId]?.status == ConnectionStatus.Connected) return@update current
             val synthesized = RedactedIdentityConnectionRegistration(
                 odinId = odinId,
                 status = ConnectionStatus.Connected,
