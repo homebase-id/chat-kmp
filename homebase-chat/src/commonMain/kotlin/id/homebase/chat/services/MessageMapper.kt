@@ -112,9 +112,7 @@ internal fun getDeliveryStatus(header: HomebaseFile): ChatDeliveryStatus {
 suspend fun mapToMessageData(
     header: HomebaseFile,
     credentialsManager: CredentialsManager,
-    displayNameResolver: suspend (HomebaseFile) -> String = {
-        it.fileMetadata.originalAuthor?.domainName ?: ""
-    }
+    displayNameResolver: suspend (OdinId) -> String = { it.domainName }
 ): MessageUiModel? {
 
     val domain = credentialsManager.requireActiveDomain()
@@ -184,7 +182,7 @@ suspend fun mapToMessageData(
                 created = metadata.created.toInstant(),
                 originalAuthor = metadata.originalAuthor,
                 sender = metadata.senderOdinId,
-                displayName = if (isViewOnce) displayNameResolver(header) else metadata.originalAuthor?.domainName ?: "",
+                displayName = if (isViewOnce) metadata.originalAuthor?.let { displayNameResolver(it) }.orEmpty() else metadata.originalAuthor?.domainName ?: "",
                 localReadTimestamp = localReadTimestamp,
                 ownReactions = ownReactions,
                 isEdited = false,
@@ -251,7 +249,8 @@ suspend fun mapToMessageData(
                 val rendered = renderStatusMessage(
                     author = metadata.originalAuthor,
                     status = status,
-                    currentUser = domain
+                    currentUser = domain,
+                    nameOf = displayNameResolver
                 )
                 messageAppData = MessageAppData(
                     message = JsonPrimitive(rendered),
@@ -280,7 +279,7 @@ suspend fun mapToMessageData(
             }
         }
 
-        val displayName = displayNameResolver(header)
+        val displayName = metadata.originalAuthor?.let { displayNameResolver(it) }.orEmpty()
 
         val isAuthor = domain == metadata.originalAuthor
         // The server's metadata-only update leaves transitCreated at zero; clamping to it dates the message 1970.
@@ -407,13 +406,14 @@ suspend fun mapToMessageData(
 internal suspend fun renderStatusMessage(
     author: OdinId?,
     status: StatusMessageData,
-    currentUser: OdinId? = null
+    currentUser: OdinId? = null,
+    nameOf: suspend (OdinId) -> String = { it.domainName }
 ): String {
     val authorIsYou = currentUser != null && author == currentUser
     val subjectIsYou =
         currentUser != null && status.subject != null && status.subject == currentUser
-    val name = author?.domainName ?: TranslationUtil.getString(MR.string.someone)
-    val subject = status.subject?.domainName
+    val name = author?.let { nameOf(it) } ?: TranslationUtil.getString(MR.string.someone)
+    val subject = status.subject?.let { nameOf(it) }
 
     return when (status.statusMessage) {
         StatusMessage.ConversationTitleUpdated ->

@@ -112,7 +112,8 @@ class ConversationStream(
 
     private val mapper: ConversationMapper = ConversationMapper(
         credentialsManager = credentialsManager,
-        dbm = dbm
+        dbm = dbm,
+        nameOf = ::resolveDisplayName,
     )
 
     val conversations: StateFlow<ConversationsData> = _conversations.asStateFlow()
@@ -430,19 +431,17 @@ class ConversationStream(
         }
     }
 
-    private suspend fun resolveDisplayName(file: HomebaseFile): String {
-        val author = file.fileMetadata.originalAuthor ?: return ""
-
+    private suspend fun resolveDisplayName(odinId: OdinId): String {
         // The logged-in user isn't in their own contacts, so contactService
         // resolves their odinId to the raw domain name. Use the owner session's
         // resolved display name for own messages instead (falls through to the
         // contact/domain path until the session's site data has loaded, or when
         // it carries no displayName).
-        if (author == credentialsManager.requireActiveDomain()) {
+        if (odinId == credentialsManager.requireActiveDomain()) {
             ownerSessionRepository.user.value?.ownName?.let { return it }
         }
 
-        return contactService.resolveByOdinId(author).name
+        return contactService.resolveByOdinId(odinId).name
     }
 
     private suspend fun processMessageBatchIncrementally(messageFiles: List<HomebaseFile>) {
