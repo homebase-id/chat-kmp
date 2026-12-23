@@ -136,6 +136,8 @@ fun MomentMediaItem(
                     previewThumbnail = payload.previewThumbnail?.toEmbeddedThumb()
                         ?: previewThumbnail,
                     modifier = baseModifier,
+                    payloadContentType = payload.contentType,
+                    peer = peer,
                 )
             } else {
                 MediaPlaceholder(

@@ -10,7 +10,6 @@ import id.homebase.core.feed.newInMemoryJdbcDriver
 import id.homebase.core.filesync.FilesyncPreferences
 import id.homebase.core.photobase.PhotobasePreferences
 import id.homebase.core.location.LocationPreferences
-import id.homebase.core.moments.MomentsPreferences
 import id.homebase.core.vault.VaultPreferences
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -31,7 +30,6 @@ class BottomBarDefaultsTest {
     private fun routes(db: DatabaseManager) = tabs(db).map { it.route }
 
     private fun tabs(db: DatabaseManager) = topLevelRoutesFor(
-        momentsVisible = MomentsPreferences(db).iconVisible.value,
         vaultVisible = VaultPreferences(db).iconVisible.value,
         locationVisible = LocationPreferences(db).iconVisible.value,
         contactBookVisible = ContactBookPreferences(db).iconVisible.value,
@@ -184,11 +182,10 @@ class BottomBarDefaultsTest {
     @Test
     fun anExplicitChoiceKeepsItsAppWhateverTheDefault() = runTest {
         val db = db()
-        db.store(MomentsPreferences.ICON_VISIBLE_KEY, true)
         db.store(ContactBookPreferences.ICON_VISIBLE_KEY, true)
         db.store(PhotobasePreferences.ICON_VISIBLE_KEY, false)
         db.store(VaultPreferences.ICON_VISIBLE_KEY, false)
         db.store(FilesyncPreferences.ICON_VISIBLE_KEY, false)
-        assertEquals(listOf(Route.ChatList, Route.Feed, Route.Moments, Route.ContactBook, Route.Home), routes(db))
+        assertEquals(listOf(Route.ChatList, Route.Feed, Route.ContactBook, Route.Home), routes(db))
     }
 }

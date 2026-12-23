@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 private const val STATE_MIC_REQUEST_FOR = "mic_request_for"
-private const val RING_WAIT_MS = 10_000L
+internal const val RING_WAIT_MS = 10_000L
 
 /** The activity's half of an incoming call: the lock-screen flags, the mic permission and answering from the notification. Build it as a property so the permission launcher registers before STARTED. */
 class AndroidCallActivityHooks(

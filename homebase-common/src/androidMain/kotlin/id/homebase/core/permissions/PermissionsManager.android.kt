@@ -73,95 +73,53 @@ private fun String.toPermissionType(): PermissionType? {
 class AndroidPermissionsManager(
     val context: Context, val genericPermissionLauncher: ActivityResultLauncher<Array<String>>
 ) : PermissionsManager {
-    override fun askPermission(permission: PermissionType) {
-        when (permission) {
-            PermissionType.CAMERA -> {
-                genericPermissionLauncher.launch(arrayOf(Manifest.permission.CAMERA))
-            }
+    override fun askPermission(permission: PermissionType) = askPermissions(listOf(permission))
 
-            PermissionType.RECORD_AUDIO -> {
-                genericPermissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
-            }
+    override fun askPermissions(permissions: List<PermissionType>) {
+        val manifest = permissions.flatMap(::manifestPermissions)
+        if (manifest.isNotEmpty()) genericPermissionLauncher.launch(manifest.toTypedArray())
+    }
 
-            PermissionType.MEDIA_LOCATION -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    genericPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_MEDIA_LOCATION))
-                }
-            }
+    private fun manifestPermissions(permission: PermissionType): List<String> = when (permission) {
+        PermissionType.CAMERA -> listOf(Manifest.permission.CAMERA)
 
-            PermissionType.GALLERY -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    genericPermissionLauncher.launch(
-                        arrayOf(
-                            Manifest.permission.READ_MEDIA_IMAGES,
-                            Manifest.permission.READ_MEDIA_VIDEO,
-                            Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
-                        )
-                    )
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    genericPermissionLauncher.launch(
-                        arrayOf(
-                            Manifest.permission.READ_MEDIA_IMAGES,
-                            Manifest.permission.READ_MEDIA_VIDEO,
-                        )
-                    )
-                } else {
-                    genericPermissionLauncher.launch(
-                        arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-                    )
-                }
-            }
+        PermissionType.RECORD_AUDIO -> listOf(Manifest.permission.RECORD_AUDIO)
 
-            PermissionType.GALLERY_LIMITED -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    genericPermissionLauncher.launch(
-                        arrayOf(
-                            Manifest.permission.READ_MEDIA_IMAGES,
-                            Manifest.permission.READ_MEDIA_VIDEO,
-                            Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
-                        )
-                    )
-                }
-            }
+        PermissionType.MEDIA_LOCATION ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) listOf(Manifest.permission.ACCESS_MEDIA_LOCATION) else emptyList()
 
-            PermissionType.NOTIFICATION -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    genericPermissionLauncher.launch(
-                        arrayOf(Manifest.permission.POST_NOTIFICATIONS)
-                    )
-                }
-            }
+        PermissionType.GALLERY -> when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> listOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+            )
 
-            PermissionType.LOCATION -> {
-                genericPermissionLauncher.launch(
-                    arrayOf(
-                        Manifest.permission.ACCESS_FINE_LOCATION,
-                        Manifest.permission.ACCESS_COARSE_LOCATION,
-                    )
-                )
-            }
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
+                listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
 
-            PermissionType.LOCATION_ALWAYS -> {
-                // Background location is a separate runtime permission from API 29 and
-                // may only be requested once foreground location is already granted —
-                // callers gate the request on isPermissionGranted(LOCATION).
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    genericPermissionLauncher.launch(
-                        arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                    )
-                }
-            }
-
-            PermissionType.ACTIVITY -> {
-                // Runtime permission from API 29; below that the step sensor
-                // needs no grant.
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    genericPermissionLauncher.launch(
-                        arrayOf(Manifest.permission.ACTIVITY_RECOGNITION)
-                    )
-                }
-            }
+            else -> listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
+
+        PermissionType.GALLERY_LIMITED ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) manifestPermissions(PermissionType.GALLERY) else emptyList()
+
+        PermissionType.NOTIFICATION ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList()
+
+        PermissionType.LOCATION ->
+            listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+
+        // Background location is a separate runtime permission from API 29 and
+        // may only be requested once foreground location is already granted —
+        // callers gate the request on isPermissionGranted(LOCATION).
+        PermissionType.LOCATION_ALWAYS ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) listOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION) else emptyList()
+
+        // Runtime permission from API 29; below that the step sensor
+        // needs no grant.
+        PermissionType.ACTIVITY ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) listOf(Manifest.permission.ACTIVITY_RECOGNITION) else emptyList()
     }
 
     override suspend fun isPermissionGranted(permission: PermissionType): Boolean {

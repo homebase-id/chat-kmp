@@ -9,7 +9,6 @@ import id.homebase.api.common.SecureByteArray
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.isIos
-import id.homebase.notifshared.MOMENT_COMMENT_TAG_SENTINEL
 import id.homebase.notifshared.isMomentsPush
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
@@ -787,30 +786,16 @@ class NotificationService(
             Logger.i(tag = "NotificationService") {
                 "tap payload: appId=$appId typeId=$typeId tagId=$tagId sender=${notification.senderId}"
             }
-            val momentsTap = if (appId == AppConfig.APP.id.toString()) {
-                resolveMomentsTap(typeId, tagId)
-            } else null
             val connectionRequestTap =
                 buildConnectionRequestTapEvent(appId, typeId, notification.senderId)
             when {
-                // Moments posts/comments ride on the chat appId but are routed to the
-                // moments detail (reels) screen, not ChatList. A post carries
-                // typeId == tagId; a comment carries the sentinel tagId (and opens with
-                // comments expanded). A chat message has distinct conversationId/
-                // messageId, so this can't shadow a real chat tap. Checked first since
-                // it's a stricter chat-appId case.
-                momentsTap != null -> {
+                // The old Moments app's posts and comments ride on the chat appId (a post has
+                // typeId == tagId, a comment the sentinel tagId). That app is gone, so the tap
+                // only opens the app; caught first so it isn't read as a chat tap.
+                appId == AppConfig.APP.id.toString() && isMomentsPush(typeId, tagId) ->
                     Logger.i(tag = "NotificationService") {
-                        "Moments tap — opening moment=${momentsTap.momentId} " +
-                                "openComments=${momentsTap.openComments}"
+                        "Old Moments tap for moment=$typeId: the app is retired, nothing to open"
                     }
-                    emitNavigationEvent(
-                        NotificationNavigationEvent.OpenMoment(
-                            momentId = momentsTap.momentId,
-                            openComments = momentsTap.openComments,
-                        )
-                    )
-                }
 
                 appId == AppConfig.APP.id.toString() -> {
                     // Only set the pending tap when BOTH conversationId and
@@ -897,11 +882,6 @@ class NotificationService(
         source: NotificationNavigationEvent.OpenConversation.Source,
     ) {
         emitNavigationEvent(NotificationNavigationEvent.OpenConversation(conversationId, source))
-    }
-
-    /** Navigate to the moments composer (used for the "New Moment" share deep link). */
-    override fun navigateToMomentCompose(overCurrent: Boolean) {
-        emitNavigationEvent(NotificationNavigationEvent.OpenMomentCompose(overCurrent))
     }
 
     /** Navigate to the WebDrop composer (used for the "New WebDrop" share deep link). */
@@ -1126,35 +1106,6 @@ internal fun extractChatTapIds(typeId: String, tagId: String): Pair<Uuid, Uuid>?
     val msgUuid = tagId.takeIf { it.isNotBlank() }?.let { Uuid.parseOrNull(it) }
         ?: return null
     return convoUuid to msgUuid
-}
-
-/** What a tapped Moments push resolves to: which moment to open, and whether to expand comments. */
-internal data class MomentsTapTarget(val momentId: String, val openComments: Boolean)
-
-/**
- * Resolves a chat-appId push to a Moments tap target, or null when it's an ordinary
- * chat message. Moments must keep the chat appId (the backend rejects a push whose
- * appId isn't the registered app — this *is* the chat app), so they're told apart by
- * their id shape:
- *  - comment → `tagId == `[MOMENT_COMMENT_TAG_SENTINEL]; open the moment (`typeId`)
- *    with the comments sheet expanded.
- *  - post    → `typeId == tagId` (== momentId); open the moment.
- *  - chat    → distinct conversationId (`typeId`) / messageId (`tagId`), neither the
- *    sentinel → null.
- *
- * Used both to route the tap and to keep moments out of chat suppression/counting.
- */
-internal fun resolveMomentsTap(typeId: String, tagId: String): MomentsTapTarget? {
-    if (typeId.isBlank()) return null
-    // Compare the sentinel as a parsed Uuid so a backend round-trip that re-cases or
-    // re-formats the GUID still matches. typeId == tagId is a same-payload string
-    // compare, so it needs no such normalisation.
-    val sentinel = Uuid.parseOrNull(MOMENT_COMMENT_TAG_SENTINEL)
-    return when {
-        Uuid.parseOrNull(tagId) == sentinel -> MomentsTapTarget(typeId, openComments = true)
-        typeId == tagId -> MomentsTapTarget(typeId, openComments = false)
-        else -> null
-    }
 }
 
 /**

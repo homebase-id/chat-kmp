@@ -1,5 +1,8 @@
 package id.homebase.api.youauth
 
+import id.homebase.api.client.UnauthorizedException
+import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.profile.FakeFileOperationsProvider
@@ -40,6 +43,46 @@ class AppDrivesTest {
         location.session.show(AppSignIns(OdinId("frodo.test"), mapOf("location" to signIn("a"))))
         assertSame(location, drives.appOf(drive.alias))
         assertNull(drives.appOf(Uuid.random()))
+    }
+
+    @Test
+    fun anAppGivesAccessOnlyOnItsOwnSignIn_andTakesItAwayOnChatsWhileNotSignedIn() = runTest {
+        val location = client("location")
+        val chat = ConnectionNetworkProvider(http, CredentialsManager())
+
+        assertFailsWith<AppNotSignedIn> { location.changeCircle(chat, takesAway = false) { this } }
+        assertSame(chat, location.changeCircle(chat, takesAway = true) { this })
+
+        // A locked start hadn't read it: it's loaded first.
+        location.session.loadAgain = { location.session.show(AppSignIns(OdinId("frodo.test"), mapOf("location" to signIn("a")))) }
+        assertSame(location.connections, location.changeCircle(chat, takesAway = false) { this })
+        assertSame(location.connections, location.changeCircle(chat, takesAway = true) { this })
+        assertSame(location, AppClients(mapOf("location" to location)).find(location.session.app.id))
+    }
+
+    @Test
+    fun aRefusedTokenSignsTheAppOut_andARemovalGoesOnChatsInstead() = runTest {
+        val refusing = HttpClient(MockEngine { respondError(HttpStatusCode.Unauthorized) })
+        val location = AppSession(HomebaseApp("location", Uuid.random(), listOf(drive))).let {
+            AppClient(it, refusing, FakeFileOperationsProvider(), DriveFileProviderCached(refusing, it.credentials, FakeFileOperationsProvider()))
+        }
+        location.session.show(AppSignIns(OdinId("frodo.test"), mapOf("location" to signIn("a"))))
+
+        val chat = ConnectionNetworkProvider(http, CredentialsManager())
+        assertFailsWith<UnauthorizedException> { location.changeCircle(chat, takesAway = false) { throw UnauthorizedException() } }
+        assertEquals(false, location.session.signedIn)
+
+        location.session.show(AppSignIns(OdinId("frodo.test"), mapOf("location" to signIn("b"))))
+        assertSame(chat, location.changeCircle(chat, takesAway = true) { if (this === location.connections) throw UnauthorizedException() else this })
+        assertEquals(false, location.session.signedIn)
+
+        // Signed out by another removal while this one was under way: its token is gone, not refused.
+        location.session.show(AppSignIns(OdinId("frodo.test"), mapOf("location" to signIn("c"))))
+        val removed = location.changeCircle(chat, takesAway = true) {
+            if (this === location.connections) { location.session.show(null); error("no credentials") } else this
+        }
+        assertSame(chat, removed)
+        refusing.close()
     }
 
     @Test

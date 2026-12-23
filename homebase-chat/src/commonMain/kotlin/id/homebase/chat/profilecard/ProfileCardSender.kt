@@ -21,13 +21,20 @@ import co.touchlab.kermit.Logger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlin.uuid.Uuid
+
+interface CardSending {
+    fun recipients(circleId: String?, self: String): Flow<CardRecipients?>
+
+    /** Runs in the app's scope, so [report] hears how it ended after the card is left. */
+    fun send(recipients: List<RecipientModel>, png: ByteArray, circleId: String?, report: (CardSendOutcome) -> Unit)
+}
 
 class ProfileCardSender(
     private val chatRecipients: ChatRecipients,
@@ -39,9 +46,9 @@ class ProfileCardSender(
     private val fileOperationsProvider: FileOperationsProvider,
     /** The app's: a send the person started finishes even if they leave the card. */
     private val scope: CoroutineScope,
-) {
+) : CardSending {
     /** Who the card may go to: anyone for the public card ([circleId] null), else only that circle; null while read. */
-    fun recipients(circleId: String?, self: String): Flow<CardRecipients?> = flow {
+    override fun recipients(circleId: String?, self: String): Flow<CardRecipients?> = flow {
         // Circles never loaded get one read; if it fails too, the picker says so rather than spinning.
         if (circleId != null && !connectionService.circles.value.isLoaded) connectionService.refresh()
         emitAll(
@@ -56,8 +63,20 @@ class ProfileCardSender(
         )
     }.flowOn(Dispatchers.Default)
 
+    override fun send(recipients: List<RecipientModel>, png: ByteArray, circleId: String?, report: (CardSendOutcome) -> Unit) {
+        scope.launch {
+            var outcome: CardSendOutcome? = null
+            // In finally, as a stray CancellationException would otherwise leave the card waiting on a report forever.
+            try {
+                outcome = attempt { sendNow(recipients, png, circleId) }
+            } finally {
+                report(outcome ?: CardSendOutcome(sent = 0, failed = recipients.size))
+            }
+        }
+    }
+
     /** Once per chat, however many of [recipients] stand for it; one chat failing doesn't stop the rest. */
-    suspend fun send(recipients: List<RecipientModel>, png: ByteArray, circleId: String?): CardSendOutcome = scope.async {
+    private suspend fun sendNow(recipients: List<RecipientModel>, png: ByteArray, circleId: String?): CardSendOutcome {
         val path = fileOperationsProvider.writeBytesToTempFile(bytes = png, prefix = "profile-card", suffix = ".png")
         var failed = 0
         try {
@@ -66,7 +85,7 @@ class ProfileCardSender(
                 attempt { connectionProvider.getCirclesWithMembers() }
                     ?.firstOrNull { compareStringUuId(it.circle.id, id) }
                     ?.members?.mapTo(HashSet()) { it.domainName.lowercase() }
-                    ?: return@async CardSendOutcome(sent = 0, failed = recipients.size)
+                    ?: return CardSendOutcome(sent = 0, failed = recipients.size)
             }
             // Before its chat is resolved: resolving a contact's creates a chat with them.
             val allowed = recipients.filter { members == null || it !is RecipientModel.Contact || it.contact.odinId.domainName.lowercase() in members }
@@ -93,12 +112,12 @@ class ProfileCardSender(
                     )
                 } != null
             }
-            CardSendOutcome(sent = sent, failed = failed + chats.size - sent)
+            return CardSendOutcome(sent = sent, failed = failed + chats.size - sent)
         } finally {
             // Each send has encrypted its own copy by the time it returns.
             fileOperationsProvider.deleteTempFile(path)
         }
-    }.await()
+    }
 
     private suspend fun reachesOnlyCircle(chat: Uuid, members: Set<String>): Boolean {
         if (chat == ChatProtocol.ConversationWithYourselfId) return true

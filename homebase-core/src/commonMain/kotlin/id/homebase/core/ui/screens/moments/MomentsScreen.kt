@@ -1021,8 +1021,7 @@ private fun MomentPostCard(
 
         // Bottom-left: localized capture date pill, matching the reel detail's
         // bottom-left date. Sourced from the moment's userDate (which is set
-        // from EXIF if any photo had it, else the post-time clock — see
-        // MomentComposeViewModel.deriveMomentInstant). The video duration chip
+        // from EXIF if any photo had it, else the post-time clock). The video duration chip
         // moved to bottom-right (see MomentInlineVideoTile) so this corner is
         // clear.
         if (showOverlays) {

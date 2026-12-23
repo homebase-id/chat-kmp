@@ -4,7 +4,6 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.OdinApiException
 import id.homebase.api.client.connections.AppCircleKeys
-import id.homebase.api.client.connections.CircleShareKeyProvider
 import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.contacts.ContactKeys
 import id.homebase.api.client.contacts.PeerDrive
@@ -41,7 +40,6 @@ import id.homebase.core.config.LOCATION_DRIVE_SLUG
 import id.homebase.core.config.locationLabeledDrive
 import id.homebase.core.ui.screens.location.model.LOCATION_DEVICE_FILE_TYPE
 import id.homebase.core.ui.screens.location.model.LOCATION_TRACK_FILE_TYPE
-import io.ktor.client.HttpClient
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -74,7 +72,6 @@ data class LocationFileSharing(val app: String? = null, val globalTransitId: Uui
  * carry a Read share row for it.
  */
 class LocationEmergencyShares(
-    httpClient: HttpClient,
     apps: AppClients,
     // Chat's: it reads the circle, which the Location app may change but not read.
     private val connections: ConnectionNetworkProvider,
@@ -88,10 +85,7 @@ class LocationEmergencyShares(
 ) {
     private val location = apps.of(LOCATION_APP.slug)
     private val session = location.session
-    private val asLocation = ConnectionNetworkProvider(httpClient, session.credentials)
-    private val shareKeys = CircleShareKeyProvider(httpClient, session.credentials)
-    private val circleKeys = AppCircleKeys(shareKeys) { session.appKey ?: throw AppNotSignedIn(session.app.slug) }
-    private val shares = DriveShareProvider(httpClient, session.credentials)
+    private val circleKeys = AppCircleKeys(location.shareKeys) { session.appKey ?: throw AppNotSignedIn(session.app.slug) }
 
     private val settingUp = Mutex()
     private val upkeeping = Mutex()
@@ -168,7 +162,7 @@ class LocationEmergencyShares(
                 // No setup here: it's upkeep's, in the foreground, not every upload's.
                 val circleKey = setUpKey() ?: return@launch
                 val file = location.files.getFileHeaderByUid(DRIVE, uniqueId) ?: return@launch
-                shares.share(DRIVE, listOf(shareRow(circleKey, file.keyHeader, DRIVE, file.fileId, CIRCLE, READ)))
+                location.driveShares.share(DRIVE, listOf(shareRow(circleKey, file.keyHeader, DRIVE, file.fileId, CIRCLE, READ)))
                 owing.withLock { owed -= uniqueId }
             } catch (e: CancellationException) {
                 throw e
@@ -199,6 +193,10 @@ class LocationEmergencyShares(
             Logger.e(e, TAG) { "Location sharing upkeep failed" }
         }
     }
+
+    suspend fun addContact(odinId: OdinId) = location.changeCircle(connections, takesAway = false) { addToCircle(CIRCLE, odinId) }
+
+    suspend fun removeContact(odinId: OdinId) = location.changeCircle(connections, takesAway = true) { removeFromCircle(CIRCLE, odinId) }
 
     /**
      * Seals the circle's key to the members whose Location drive is zero knowledge now, and shares the files of the
@@ -272,7 +270,7 @@ class LocationEmergencyShares(
     // An owner's server that refuses the copy (none sealed, or older than the route) leaves the files unopened.
     private suspend fun ownersKey(owner: OdinId): ByteArray? = try {
         val self = session.credentials.getActiveCredentials()?.domain ?: throw AppNotSignedIn(session.app.slug)
-        shareKeys.mySealedCircleKey(owner, CIRCLE, self) { location.driveKeys.sealedOpeningKey(DRIVE) }
+        location.shareKeys.mySealedCircleKey(owner, CIRCLE, self) { location.driveKeys.sealedOpeningKey(DRIVE) }
     } catch (e: OdinApiException) {
         // None sealed (404), or an older server (400); a refusal of this app's own token is a failure, not "not shared".
         if (e.status != 404 && e.status != 400) throw e
@@ -357,13 +355,13 @@ class LocationEmergencyShares(
         }
         circle.withDriveGrant(locationLabeledDrive.drive, listOf(DrivePermission.ConditionalTemporalRead))?.let {
             Logger.i(tag = TAG) { "The Emergency circle reads the Location drive only through the time-boxed read from now" }
-            asLocation.updateCircle(it)
+            location.connections.updateCircle(it)
         }
         return true
     }
 
     private suspend fun sealPending() {
-        val unsealed = shareKeys.getUnsealedMembers(CIRCLE)
+        val unsealed = location.shareKeys.getUnsealedMembers(CIRCLE)
         val keys = contactKeys.privateDriveKeys(unsealed, PEER_DRIVE)
         circleKeys.seal(CIRCLE, keys.points, unsealed)
         val notPrivate = keys.waiting.filterValues { it != SealWait.Unreachable }.keys.toList()
@@ -380,7 +378,7 @@ class LocationEmergencyShares(
         val found = coroutineScope { listOf(async { files(hours) }, async { files(devices) }).awaitAll().flatten() }
         val unshared = found.filter { file -> file.shares.orEmpty().none { it.circleId == CIRCLE && it.permissions.values.isNotEmpty() } }
         unshared.chunked(DriveShareProvider.MAX_SHARES_PER_REQUEST).forEach { chunk ->
-            shares.share(DRIVE, chunk.map { shareRow(circleKey, it.keyHeader, DRIVE, it.fileId, CIRCLE, READ) })
+            location.driveShares.share(DRIVE, chunk.map { shareRow(circleKey, it.keyHeader, DRIVE, it.fileId, CIRCLE, READ) })
         }
         if (unshared.isNotEmpty()) Logger.i(tag = TAG) { "Shared ${unshared.size} Location file(s) with the Emergency circle" }
         // Only what this pass saw, and what's older than the window it can't share anyway: a file still on its way

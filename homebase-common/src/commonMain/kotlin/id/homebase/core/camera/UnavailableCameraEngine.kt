@@ -22,5 +22,6 @@ internal class UnavailableCameraEngine : CameraEngine {
     override suspend fun takePhoto(): PlatformFile? = null
     override fun startRecording(withAudio: Boolean) = Unit
     override suspend fun stopRecording(): PlatformFile? = null
+    override fun discardRecording() = Unit
     override fun release() = Unit
 }

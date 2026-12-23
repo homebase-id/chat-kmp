@@ -83,6 +83,8 @@ internal val LocalCameraFade = staticCompositionLocalOf<() -> Float> { { 1f } }
 fun CameraCaptureDialog(
     allowedModes: CameraModes,
     mirrorFront: Boolean = true,
+    lens: CameraLens = CameraLens.Back,
+    onLensChange: (CameraLens) -> Unit = {},
     warmEngine: CameraEngine? = null,
     handingOff: Boolean = false,
     fade: () -> Float = { 1f },
@@ -119,6 +121,8 @@ fun CameraCaptureDialog(
                 CameraCaptureScreen(
                     allowedModes = allowedModes,
                     mirrorFront = mirrorFront,
+                    lens = lens,
+                    onLensChange = onLensChange,
                     warmEngine = warmEngine,
                     acceptsInput = !handingOff,
                     onOpenGallery = onOpenGallery,
@@ -157,6 +161,8 @@ private class RevealShape(private val origin: Rect, private val progress: Float)
 internal fun CameraCaptureScreen(
     allowedModes: CameraModes,
     mirrorFront: Boolean = true,
+    lens: CameraLens = CameraLens.Back,
+    onLensChange: (CameraLens) -> Unit = {},
     warmEngine: CameraEngine? = null,
     acceptsInput: Boolean = true,
     onOpenGallery: (() -> Unit)? = null,
@@ -165,18 +171,19 @@ internal fun CameraCaptureScreen(
     onDismiss: () -> Unit,
 ) {
     HomebaseTheme(darkTheme = true, followsSystemTheme = false, updatesSystemChrome = false) {
-        val permissions = rememberCameraPermissions()
+        val permissions = rememberCameraPermissions(allowedModes.recordsVideo)
         CompositionLocalProvider(LocalReduceMotion provides rememberReduceMotion()) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim)) {
-                if (permissions.camera == CameraPermissionState.Granted) {
+                if (CameraPermissionGate.opensCamera(permissions.camera, permissions.mic, allowedModes.recordsVideo)) {
                     // Created only once granted: binding without the permission fails instead of waiting.
-                    val engine = rememberCameraEngine(recordsVideo = allowedModes.recordsVideo, warm = warmEngine)
+                    val engine = rememberCameraEngine(recordsVideo = allowedModes.recordsVideo, lens = lens, warm = warmEngine)
                     CameraCaptureContent(
                         engine = engine,
                         allowedModes = allowedModes,
                         mirrorFront = mirrorFront,
                         mic = permissions.mic,
                         onRequestMic = permissions::requestMic,
+                        onLensChange = onLensChange,
                         haptics = rememberHaptics(),
                         deviceRotation = rememberDeviceRotation(),
                         displayRotation = rememberDisplayRotation(),
@@ -188,7 +195,8 @@ internal fun CameraCaptureScreen(
                     )
                 } else {
                     CameraPermissionPane(
-                        state = permissions.camera,
+                        // Granted but still asking for the mic: show the same wait as the first status read.
+                        state = if (permissions.camera == CameraPermissionState.Granted) CameraPermissionState.Checking else permissions.camera,
                         onAction = permissions::retryCamera,
                         onDismiss = onDismiss,
                     )

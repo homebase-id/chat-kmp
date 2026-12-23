@@ -12,7 +12,7 @@ import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.identity.PublicIdentityRepository
-import id.homebase.api.client.peer.PeerDriveQueryProvider
+import id.homebase.api.client.peer.PeerFileByGlobalTransitProvider
 import id.homebase.api.client.profile.ProfileProvider
 import id.homebase.api.client.profile.ProfileVisibility
 import id.homebase.api.client.profile.toProfileAttribute
@@ -78,7 +78,7 @@ internal suspend fun peerCardPayload(
 /** Someone else's card, read with this identity's own access: a connection's circles, or what any Homebase may read. */
 class PeerCardLoader(
     private val driveQueryProvider: DriveQueryProvider,
-    private val peerDriveQueryProvider: PeerDriveQueryProvider,
+    private val peerFiles: PeerFileByGlobalTransitProvider,
     private val publicIdentityRepository: PublicIdentityRepository,
 ) {
     // The api client parses responses on the caller's dispatcher.
@@ -93,10 +93,13 @@ class PeerCardLoader(
             ownerOdinId = owner,
         ).searchResults
         peerCardPayload(owner.domainName, files, site.await()) { drive, image ->
-            fun read(thumbSize: Int?): suspend () -> ByteArray? = {
-                peerDriveQueryProvider.payloadBytes(owner, drive, image.fileId, image.payloadKey, image.keyHeader, thumbSize)
+            fun read(thumbSize: Int?, version: Long?): suspend () -> ByteArray? = {
+                peerFiles.payloadBytesByFileId(owner, drive, image.fileId, image.payloadKey, image.keyHeader, thumbSize, version)
             }
-            loadCardImageSrc(image, CARD_IMAGE_MAX_EDGE, thumb = read(CARD_IMAGE_MAX_EDGE), payload = read(null))
+            loadCardImageSrc(
+                image, CARD_IMAGE_MAX_EDGE,
+                thumb = read(CARD_IMAGE_MAX_EDGE, image.lastModified), payload = read(null, image.version),
+            )
         }
     }
 }

@@ -35,6 +35,7 @@ import id.homebase.chat.TestTempDirs
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.convo.LocalLastReadUpdater
+import id.homebase.chat.services.convo.withUnreadCount
 import id.homebase.chat.services.convo.FakeConversationLoader
 import id.homebase.chat.services.convo.FakeIntroductionSender
 import id.homebase.chat.services.convo.FakePayloadBundleEncryptor
@@ -662,6 +663,7 @@ class FakeLocalLastReadUpdater(
 class FakeConversationParticipantLookup :
     id.homebase.chat.services.convo.ConversationParticipantLookup {
     private val conversations = mutableMapOf<Uuid, id.homebase.chat.data.ConversationUiModel>()
+    val refreshedUnread = mutableListOf<Uuid>()
 
     /**
      * Stash a stub conversation whose `lastRead` and `latestMessageTimestamp`
@@ -674,6 +676,7 @@ class FakeConversationParticipantLookup :
         lastRead: kotlin.time.Instant,
         latestMessageTimestamp: kotlin.time.Instant = lastRead,
         dirty: Boolean = false,
+        unreadCount: Int = 0,
     ) {
         conversations[conversationId] = id.homebase.chat.data.ConversationUiModel(
             id = conversationId,
@@ -684,6 +687,7 @@ class FakeConversationParticipantLookup :
             avatarTiny = null,
             lastRead = lastRead,
             dirty = dirty,
+            unreadCount = unreadCount,
             avatarModel = id.homebase.core.avatars.ConversationAvatarModel(
                 type = id.homebase.core.avatars.ConversationAvatarModel.Type.GroupFallback
             ),
@@ -701,6 +705,13 @@ class FakeConversationParticipantLookup :
     override suspend fun advancedLastRead(conversationId: Uuid, candidate: kotlin.time.Instant) {
         val convo = conversations[conversationId] ?: return
         conversations[conversationId] = convo.advancedLastRead(candidate)
+    }
+
+    /** No DB here: a fully read conversation's real recount is 0. */
+    override suspend fun refreshUnreadCount(conversationId: Uuid) {
+        refreshedUnread += conversationId
+        val convo = conversations[conversationId] ?: return
+        conversations[conversationId] = convo.withUnreadCount(0)
     }
 
     override fun getConversationById(conversationId: Uuid):

@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.koin.compose.koinInject
 import platform.AVFoundation.AVAuthorizationStatusAuthorized
+import platform.AVFoundation.AVMediaType
 import platform.AVFoundation.AVCaptureConnection
 import platform.AVFoundation.AVCaptureDevice
 import platform.AVFoundation.AVCaptureDeviceFormat
@@ -136,9 +137,9 @@ import kotlin.coroutines.resume
 import kotlin.time.Clock
 
 @Composable
-actual fun rememberCameraEngine(recordsVideo: Boolean, warm: CameraEngine?): CameraEngine {
+actual fun rememberCameraEngine(recordsVideo: Boolean, lens: CameraLens, warm: CameraEngine?): CameraEngine {
     val fileOps = koinInject<FileOperationsProvider>()
-    val engine = remember(warm) { warm as? IosCameraEngine ?: IosCameraEngine(fileOps.uploadTempDirectory(), recordsVideo) }
+    val engine = remember(warm) { warm as? IosCameraEngine ?: IosCameraEngine(fileOps.uploadTempDirectory(), recordsVideo, lens) }
     DisposableEffect(engine) {
         engine.start()
         onDispose { if (engine !== warm) engine.release() }
@@ -150,9 +151,9 @@ actual fun rememberCameraEngine(recordsVideo: Boolean, warm: CameraEngine?): Cam
 actual fun rememberCameraWarmer(): CameraWarmer {
     val fileOps = koinInject<FileOperationsProvider>()
     return remember(fileOps) {
-        CameraWarmer { recordsVideo ->
-            val granted = AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeVideo) == AVAuthorizationStatusAuthorized
-            if (granted) IosCameraEngine(fileOps.uploadTempDirectory(), recordsVideo).also { it.start() } else null
+        CameraWarmer { recordsVideo, lens ->
+            fun granted(type: AVMediaType) = AVCaptureDevice.authorizationStatusForMediaType(type) == AVAuthorizationStatusAuthorized
+            if (granted(AVMediaTypeVideo) && (!recordsVideo || granted(AVMediaTypeAudio))) IosCameraEngine(fileOps.uploadTempDirectory(), recordsVideo, lens).also { it.start() } else null
         }
     }
 }
@@ -161,11 +162,15 @@ actual fun rememberCameraWarmer(): CameraWarmer {
  * Public methods run on main. Everything touching the session, inputs, outputs or device configuration
  * runs on [sessionQueue]: startRunning/commitConfiguration block for hundreds of ms.
  */
-internal class IosCameraEngine(private val outputDir: String, private val recordsVideo: Boolean) : CameraEngine {
+internal class IosCameraEngine(
+    private val outputDir: String,
+    private val recordsVideo: Boolean,
+    initialLens: CameraLens,
+) : CameraEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val sessionQueue = dispatch_queue_create("id.homebase.camera.session", null)
 
-    private val _uiState = MutableStateFlow(CameraUiState())
+    private val _uiState = MutableStateFlow(CameraUiState(lens = initialLens))
     override val uiState: StateFlow<CameraUiState> = _uiState.asStateFlow()
 
     private val _errors = MutableSharedFlow<CameraError>(extraBufferCapacity = 8)
@@ -190,6 +195,9 @@ internal class IosCameraEngine(private val outputDir: String, private val record
     private var rotationCoordinator: AVCaptureDeviceRotationCoordinator? = null
     private val photoDelegates = mutableSetOf<PhotoCaptureDelegate>()
     private var recordingDelegate: RecordingDelegate? = null
+    // A discarded take until AVFoundation finishes it: holds its delegate, and a new start waits for it.
+    private var discarding: RecordingDelegate? = null
+    private var startAfterDiscard: (() -> Unit)? = null
     private var recordingResult: CompletableDeferred<PlatformFile?>? = null
     private val observers = mutableListOf<NSObjectProtocol>()
     private var subjectAreaObserver: NSObjectProtocol? = null
@@ -213,7 +221,7 @@ internal class IosCameraEngine(private val outputDir: String, private val record
                 _errors.tryEmit(CameraError.NoCamera)
                 return@onSessionQueue
             }
-            val lens = if (hasBack) CameraLens.Back else CameraLens.Front
+            val lens = if (_uiState.value.lens == CameraLens.Front && hasFront || !hasBack) CameraLens.Front else CameraLens.Back
             _uiState.update { it.copy(hasBackLens = hasBack, hasFrontLens = hasFront, lens = lens) }
 
             session.beginConfiguration()
@@ -265,7 +273,7 @@ internal class IosCameraEngine(private val outputDir: String, private val record
     }
 
     /** Session queue, inside begin/commitConfiguration. */
-    private fun attachVideoInput(lens: CameraLens): Boolean {
+    private fun attachVideoInput(lens: CameraLens, zoomRatio: Double = 1.0): Boolean {
         val device = (if (lens == CameraLens.Back) backDevice else frontDevice) ?: return false
         videoInput?.let { session.removeInput(it) }
         videoInput = null
@@ -279,7 +287,7 @@ internal class IosCameraEngine(private val outputDir: String, private val record
         session.addInput(input)
         videoInput = input
         applyModeFormat(device, _uiState.value.mode)
-        configureNewDevice(device)
+        configureNewDevice(device, zoomRatio)
         dispatch_async(dispatch_get_main_queue()) { onDeviceActivated(device) }
         return true
     }
@@ -322,12 +330,12 @@ internal class IosCameraEngine(private val outputDir: String, private val record
         return choosePhotoModeFormat(specs)?.let(formats::get)
     }
 
-    /** Virtual (multi-lens) devices start on their widest lens; move to the main wide lens so "1×" is the default. */
-    private fun configureNewDevice(device: AVCaptureDevice) {
+    /** [zoomRatio] is a displayed ratio: virtual (multi-lens) devices start on their widest lens, which is below 1×. */
+    private fun configureNewDevice(device: AVCaptureDevice, zoomRatio: Double) {
         zoomMultiplier = device.displayVideoZoomFactorMultiplier.takeIf { it > 0.0 } ?: 1.0
         val minFactor = device.minAvailableVideoZoomFactor
         val maxFactor = minOf(device.maxAvailableVideoZoomFactor, MAX_DISPLAY_ZOOM / zoomMultiplier)
-        val startFactor = (1.0 / zoomMultiplier).coerceIn(minFactor, maxOf(minFactor, maxFactor))
+        val startFactor = (zoomRatio / zoomMultiplier).coerceIn(minFactor, maxOf(minFactor, maxFactor))
         device.withConfigurationLock {
             videoZoomFactor = startFactor
             if (isFocusModeSupported(AVCaptureFocusModeContinuousAutoFocus)) focusMode = AVCaptureFocusModeContinuousAutoFocus
@@ -409,7 +417,8 @@ internal class IosCameraEngine(private val outputDir: String, private val record
         _uiState.update { it.copy(lens = lens, focusPoint = null, focusLocked = false) }
         onSessionQueue {
             session.beginConfiguration()
-            val ok = attachVideoInput(lens)
+            // Read here, not at the tap: a pinch queued after the flip has already moved it.
+            val ok = attachVideoInput(lens, _uiState.value.zoomRatio.toDouble())
             attachGrantedMic()
             session.commitConfiguration()
             if (ok) configureOutputsForDevice() else _errors.tryEmit(CameraError.BindFailed)
@@ -589,13 +598,18 @@ internal class IosCameraEngine(private val outputDir: String, private val record
         val delegate = RecordingDelegate(
             onStarted = {
                 dispatch_async(dispatch_get_main_queue()) {
-                    _uiState.update { it.copy(isRecording = true, recordingStartedAtMs = Clock.System.now().toEpochMilliseconds()) }
+                    if (!result.isCompleted) {
+                        _uiState.update { it.copy(isRecording = true, recordingStartedAtMs = Clock.System.now().toEpochMilliseconds()) }
+                    } else {
+                        // Discarded before it started, when the discard's stop found nothing recording yet.
+                        onSessionQueue { if (movieOutput.recording) movieOutput.stopRecording() }
+                    }
                 }
             },
             onFinished = { fileUrl, usable, error -> onRecordingFinished(fileUrl, usable, error, result) },
         )
         recordingDelegate = delegate
-        onSessionQueue {
+        fun begin() = onSessionQueue {
             // Only reached when the mic was granted after the session came up; this commit blanks the preview for a frame.
             if (audio && audioInput == null) {
                 session.beginConfiguration()
@@ -606,6 +620,7 @@ internal class IosCameraEngine(private val outputDir: String, private val record
             movieOutput.connectionWithMediaType(AVMediaTypeVideo)?.configure(mirror, angle)
             movieOutput.startRecordingToOutputFileURL(url, recordingDelegate = delegate)
         }
+        if (discarding == null) begin() else startAfterDiscard = ::begin
     }
 
     /** Session queue, inside a commit the session makes anyway, so the mic never costs a reconfiguration of its own. */
@@ -626,6 +641,13 @@ internal class IosCameraEngine(private val outputDir: String, private val record
 
     private fun onRecordingFinished(url: NSURL, usable: Boolean, error: NSError?, result: CompletableDeferred<PlatformFile?>) {
         dispatch_async(dispatch_get_main_queue()) {
+            // Discarded: a take started since may own the recording state now.
+            if (result.isCompleted) {
+                NSFileManager.defaultManager.removeItemAtURL(url, null)
+                discarding = null
+                startAfterDiscard?.also { startAfterDiscard = null }?.invoke()
+                return@dispatch_async
+            }
             recordingDelegate = null
             _uiState.update { it.copy(isRecording = false, recordingStartedAtMs = null) }
             if (error != null) {
@@ -639,12 +661,35 @@ internal class IosCameraEngine(private val outputDir: String, private val record
 
     override suspend fun stopRecording(): PlatformFile? {
         val result = recordingResult ?: return null
+        if (startAfterDiscard != null) {
+            // Stopped while still waiting on a discarded take: it never begins.
+            startAfterDiscard = null
+            recordingDelegate = null
+            recordingResult = null
+            result.complete(null)
+            return null
+        }
         onSessionQueue { if (movieOutput.recording) movieOutput.stopRecording() }
         return try {
             result.await()
         } finally {
             if (recordingResult === result) recordingResult = null
         }
+    }
+
+    override fun discardRecording() {
+        val delegate = recordingDelegate ?: return
+        val result = recordingResult ?: return
+        recordingDelegate = null
+        recordingResult = null
+        result.complete(null)
+        _uiState.update { it.copy(isRecording = false, recordingStartedAtMs = null) }
+        if (startAfterDiscard != null) {
+            startAfterDiscard = null
+            return
+        }
+        discarding = delegate
+        onSessionQueue { if (movieOutput.recording) movieOutput.stopRecording() }
     }
 
     override fun release() {

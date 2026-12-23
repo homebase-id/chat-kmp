@@ -51,6 +51,7 @@ import id.homebase.resources.circle_member_add_none_eligible
 import id.homebase.resources.circle_member_add_succeeded
 import id.homebase.resources.circle_member_add_title
 import id.homebase.resources.circle_member_add_unreviewed_reason
+import id.homebase.resources.circle_member_add_sign_in_first
 import id.homebase.resources.menu_back
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -69,6 +70,7 @@ fun CircleMemberPickerScreen(
     val driveAccessDeniedLabel = stringResource(MR.string.circle_member_add_drive_access_denied)
     val genericFailedLabel = stringResource(MR.string.circle_member_add_generic_failed)
     val notReviewedLabel = stringResource(MR.string.circle_member_add_unreviewed_reason)
+    val signInFirstLabel = stringResource(MR.string.circle_member_add_sign_in_first)
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -88,6 +90,7 @@ fun CircleMemberPickerScreen(
                                 CircleAddFailureReason.DriveAccessDenied -> driveAccessDeniedLabel
                                 CircleAddFailureReason.OpaqueForbidden -> genericFailedLabel
                                 CircleAddFailureReason.NotReviewed -> notReviewedLabel
+                                CircleAddFailureReason.SignInFirst -> signInFirstLabel
                             }
                             add("${f.name}: $reason")
                         }

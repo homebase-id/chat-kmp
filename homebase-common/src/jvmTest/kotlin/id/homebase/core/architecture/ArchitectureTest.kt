@@ -111,13 +111,13 @@ class ArchitectureTest {
 
     @Test
     fun `Only the upload builder makes an upload's thumbnails`() {
-        // Contact and profile photos and the video poster have their own sizes; the previews make a tiny only.
+        // Contact photos and the video poster have their own sizes; the previews make a tiny only.
         // MediaBenchmarks times the pipeline on an iPhone and uploads nothing.
         val allowed = setOf(
-            "UploadImages", "VideoPayloadProcessor", "ContactsProvider", "ProfileAvatarEditViewModel",
+            "UploadImages", "VideoPayloadProcessor", "ContactsProvider",
             "LinkPreviewPayloadBuilder", "LocationPreviewPayloadBuilder", "MediaBenchmarks",
         )
-        val pipeline = Regex("""\b(createMediaImages|createThumbnails|createImageThumbnail|createTinyPreview)\s*\(""")
+        val pipeline = Regex("""\b(createMediaImages|createThumbnails|createTinyPreview)\s*\(""")
         productionFiles
             .filter { it.name !in allowed }
             .filter { !it.path.replace('\\', '/').contains("/id/homebase/api/image/") }
