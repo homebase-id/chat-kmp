@@ -255,7 +255,7 @@ internal fun decodeReactionEmoji(reactionContent: String): String? = runCatching
     OdinSystemSerializer.deserialize<ReactionContent>(reactionContent).emoji
 }.getOrNull()
 
-/** [CommentPreview.content] is raw [PostCommentContent] JSON, not text — parse out the body. */
+/** [CommentPreview.content] is raw [PostCommentContent] JSON, not text. */
 fun CommentPreview.previewBody(): String {
     if (isEncrypted || content.isBlank()) return ""
     return runCatching {
