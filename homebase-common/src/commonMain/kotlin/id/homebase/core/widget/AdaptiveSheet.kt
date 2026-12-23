@@ -1,6 +1,5 @@
 package id.homebase.core.widget
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.animation.AnimatedVisibility
@@ -42,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
@@ -137,7 +137,7 @@ internal data class SheetMeasure(val fullHeight: Int, val sheetHeight: Int, val 
  * @param contentWindowInsets compact branch only. Content that sizes itself off the sheet's own
  *   height (`fillMaxHeight(fraction)`) must pass zero here — the default insets pad inside the
  *   draggable surface, so height tracks position and the anchors oscillate on fling.
- * @param snackbarHostState shown above the content: a screen's own snackbar is under the sheet, out of sight.
+ * @param snackbarHostState shown over the top of the content: a screen's own snackbar is under the sheet, out of sight.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -262,10 +262,10 @@ fun AdaptiveSheet(
 @Composable
 private fun WithSnackbar(host: SnackbarHostState?, content: @Composable () -> Unit) {
     if (host == null) return content()
-    // Above the content: over it, a message covers the buttons; under it, they move as it comes and goes.
-    Column {
-        SnackbarHost(host)
-        Box(Modifier.weight(1f, fill = false)) { content() }
+    // Over the top: at the bottom it covers the buttons, and given its own room it moves them.
+    Box {
+        content()
+        SnackbarHost(host, modifier = Modifier.align(Alignment.TopCenter))
     }
 }
 

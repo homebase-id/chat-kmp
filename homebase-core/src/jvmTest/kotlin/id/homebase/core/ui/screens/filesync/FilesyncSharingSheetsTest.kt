@@ -346,17 +346,22 @@ class FilesyncSharingSheetsTest {
         val host = SnackbarHostState()
         val message = "Couldn't share with Todd."
         val sharing = FilesyncSharingState(on = true, offered = FilesyncAccess.entries, recipients = listOf(todd))
+        var send by mutableStateOf(false)
         setContent {
             MaterialTheme {
                 FilesyncShareWithSheet(sharing, host, onTurnOn = {}) {}
-                LaunchedEffect(Unit) { host.showSnackbar(message) }
+                LaunchedEffect(send) { if (send) host.showSnackbar(message) }
             }
         }
+        waitForIdle()
+        val before = onNodeWithTag(FILESYNC_SHARE_SEND_TAG).fetchSemanticsNode().boundsInRoot
 
+        send = true
         waitUntilExactlyOneExists(hasText(message), timeoutMillis = 5_000)
         val shown = onNodeWithText(message).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val share = onNodeWithTag(FILESYNC_SHARE_SEND_TAG).fetchSemanticsNode().boundsInRoot
         assertTrue(!shown.overlaps(share), "the message at $shown covers the Share button at $share")
+        assertEquals(before, share, "the Share button moved when the message came")
         assertTheShareButtonIsWholeAndShown()
     }
 
