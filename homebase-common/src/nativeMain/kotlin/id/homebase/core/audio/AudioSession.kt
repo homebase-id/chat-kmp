@@ -113,10 +113,7 @@ object AudioSession {
         activate(AVAudioSessionCategoryPlayback)
     }
 
-    /**
-     * Drop the route (and the Record category) once a recording is done with it. [deactivate] false
-     * keeps the session active: deactivating stops every player on it, such as one already showing the take.
-     */
+    /** Drop the route (and the Record category) once a recording is done with it; deactivating stops every player on the session. */
     fun releaseAfterRecording(deactivate: Boolean = true) = memScoped {
         val session = AVAudioSession.sharedInstance()
         val err = alloc<ObjCObjectVar<NSError?>>()
@@ -130,7 +127,7 @@ object AudioSession {
             err.value = null
         }
         // Category, not activation, is what breaks later playback — reset it even when
-        // deactivation failed (another app holding the route, an in-flight interruption).
+        // deactivation failed or was skipped (another app holding the route, an in-flight interruption).
         session.setCategory(AVAudioSessionCategoryPlayback, err.ptr)
         err.value?.let { Logger.e(tag = TAG) { "reset to Playback failed: ${it.localizedDescription}" } }
     }

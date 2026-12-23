@@ -8,10 +8,8 @@ import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCObjectVar
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
-import kotlinx.cinterop.useContents
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.value
-import platform.AVFoundation.AVAssetTrack
 import platform.AVFoundation.AVAssetWriter
 import platform.AVFoundation.AVAssetWriterInput
 import platform.AVFoundation.AVAssetWriterStatusCompleted
@@ -24,10 +22,6 @@ import platform.AVFoundation.AVCaptureVideoDataOutput
 import platform.AVFoundation.AVCaptureVideoDataOutputSampleBufferDelegateProtocol
 import platform.AVFoundation.AVFileTypeQuickTimeMovie
 import platform.AVFoundation.AVMediaTypeAudio
-import platform.AVFoundation.AVURLAsset
-import platform.AVFoundation.mediaType
-import platform.AVFoundation.timeRange
-import platform.AVFoundation.tracks
 import platform.AVFoundation.AVMediaTypeVideo
 import platform.AVFoundation.AVVideoCodecKey
 import platform.AVFoundation.AVVideoCodecTypeH264
@@ -191,9 +185,6 @@ internal class VideoRecorder :
         writer.finishWritingWithCompletionHandler {
             val completed = writer.status == AVAssetWriterStatusCompleted
             if (!completed) Logger.e(tag = TAG) { "Finish failed: status=${writer.status} error=${writer.error?.localizedDescription}" }
-            else Logger.i(tag = TAG) {
-                "Finished: firstVideo=${start.seconds()} lastVideo=${end.seconds()} firstAudio=${take.firstAudioTime?.seconds()} tracks=${describeTracks(take.url)}"
-            }
             take.callbacks.onFinished(take.url, completed, writer.error)
         }
     }
@@ -202,8 +193,3 @@ internal class VideoRecorder :
 private const val TAG = "VideoRecorder"
 
 private fun CValue<CMTime>.seconds() = CMTimeGetSeconds(this)
-
-private fun describeTracks(url: NSURL) = AVURLAsset.URLAssetWithURL(url, null).tracks.joinToString { track ->
-    track as AVAssetTrack
-    track.timeRange.useContents { "${track.mediaType} start=${start.value}/${start.timescale} duration=${duration.value}/${duration.timescale}" }
-}

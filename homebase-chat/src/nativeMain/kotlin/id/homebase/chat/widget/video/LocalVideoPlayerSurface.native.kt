@@ -3,7 +3,6 @@
 package id.homebase.chat.widget.video
 
 import androidx.compose.runtime.Composable
-import co.touchlab.kermit.Logger
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -13,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitViewController
+import co.touchlab.kermit.Logger
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.delay
 import platform.AVFoundation.AVPlayer
@@ -45,7 +45,7 @@ actual fun LocalVideoPlayerSurface(
 ) {
     val player = remember(filePath) {
         AudioSession.ensurePlaybackCapable()
-        AVPlayer(uRL = nsFileUrl(filePath)).also { Logger.i(tag = TAG) { "Player created" } }
+        AVPlayer(uRL = nsFileUrl(filePath))
     }
     BindAvPlayback(player, playback)
 
@@ -84,7 +84,6 @@ actual fun LocalVideoPlayerSurface(
                 this.player = player
                 showsPlaybackControls = playback == null
                 player.play()
-                Logger.i(tag = TAG) { "Playing" }
             }.also { controller.value = it }
         },
         modifier = modifier,
@@ -111,7 +110,7 @@ actual fun TrimmableVideoPlayerSurface(
         AudioSession.ensurePlaybackCapable()
         val asset = AVURLAsset.URLAssetWithURL(nsFileUrl(filePath), null)
         val item = AVPlayerItem(asset)
-        AVPlayer(playerItem = item).also { Logger.i(tag = TAG) { "Trimmable player created" } }
+        AVPlayer(playerItem = item)
     }
 
     val controller = remember { mutableStateOf<AVPlayerViewController?>(null) }
@@ -199,7 +198,6 @@ private fun AwaitReadyForDisplay(
             }
             delay(16)
         }
-        Logger.i(tag = TAG) { "Ready for display" }
         currentOnReady?.invoke()
     }
 }
