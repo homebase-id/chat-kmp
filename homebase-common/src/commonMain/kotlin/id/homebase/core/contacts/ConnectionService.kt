@@ -100,6 +100,8 @@ class ConnectionService(
     // Contacts' sign-in: it holds Profile's key, which its circles and a review's grants need.
     private val asContacts: ConnectionNetworkProvider,
     private val contactsSignedIn: () -> Boolean = { true },
+    // Another mini app's sign-in, for its own circles: a circle's grants must be held by the caller.
+    private val appSignIn: (appId: Uuid) -> ConnectionNetworkProvider? = { null },
 ) {
     // Only the owning app enables, disables or deletes a circle: Contacts' wait for its sign-in.
     fun changesHere(circle: RedactedCircleDefinition): Boolean =
@@ -131,11 +133,12 @@ class ConnectionService(
     // real change) collapses into a single refresh once the events go quiet.
     private var debouncedRefreshJob: Job? = null
 
-    // A circle changes on the sign-in of the app that owns it; this app keeps the rest, as it may change any circle's members.
+    // A circle changes on the sign-in of the app that owns it; this app keeps those of apps this sign-in doesn't name.
     // One not loaded yet is read first: on the wrong sign-in its change is refused.
     private suspend fun forCircle(circleId: String): ConnectionNetworkProvider {
         val circle = _circles.value.circle(circleId) ?: run { refresh(); _circles.value.circle(circleId) }
-        return if (circle?.circle?.appId == CONTACTS_APP.id) asContacts else provider
+        val appId = circle?.circle?.appId
+        return if (appId == CONTACTS_APP.id) asContacts else appId?.let(appSignIn) ?: provider
     }
 
     private suspend fun forCircle(circleId: Uuid) = forCircle(circleId.toHexString())

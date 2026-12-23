@@ -1095,6 +1095,7 @@ val appModule = module {
             cache = get(),
             asContacts = get(ContactsCredentials),
             contactsSignedIn = { contacts().session.signedIn },
+            appSignIn = get<AppClients>().let { apps -> { appId -> apps.ofApp(appId)?.connections } },
         )
     }
     singleOf(::EmergencyCircleNotifier)

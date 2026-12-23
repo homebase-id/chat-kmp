@@ -1,5 +1,6 @@
 package id.homebase.api.youauth
 
+import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.follow.FollowProvider
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
@@ -36,6 +37,7 @@ class AppClient(
     val peerFiles = PeerFileByGlobalTransitProvider(httpClient, session.credentials, fileHttp, driveCache)
     val operations = DriveFileOperationsProvider(httpClient, session.credentials)
     val peerUploads = PeerDriveUploadProvider(httpClient, session.credentials, fileOperations)
+    val connections = ConnectionNetworkProvider(httpClient, session.credentials)
 
     suspend fun signOutIfRefused(): Boolean = session.signOutIfRefused { grant.readSecurityContext() }
 
@@ -67,6 +69,8 @@ class AppClients(apps: Map<String, AppClient> = emptyMap()) {
     fun of(clientId: String): AppClient = find(clientId) ?: throw UnknownApp(clientId)
 
     fun find(clientId: String): AppClient? = apps[clientId.lowercase()]
+
+    fun ofApp(appId: Uuid): AppClient? = apps.values.firstOrNull { it.session.app.id == appId }
 }
 
 /** Work for an app this version's sign-in doesn't name: no sign-in here can ever send it. */

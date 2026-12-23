@@ -104,26 +104,34 @@ class ConnectionServiceCircleCacheTest {
     @Test
     fun aCircleChangesOnItsOwningAppsSignInAndANewCircleOrAReviewOnContacts() = withHarness { h ->
         val contactsCircle = Uuid.random()
+        val emergencyCircle = Uuid.random()
         val momentsCircle = Uuid.random()
+        val location = Uuid.random()
         val onChat = mutableListOf<String>()
         val onContacts = mutableListOf<String>()
+        val onLocation = mutableListOf<String>()
         val service = h.service(
             online = """[
                 {"circle":{"id":"${contactsCircle.toHexString()}","name":"Friends","appId":"${CONTACTS_APP.id}"},"members":[]},
+                {"circle":{"id":"${emergencyCircle.toHexString()}","name":"Emergency","appId":"$location"},"members":[]},
                 {"circle":{"id":"${momentsCircle.toHexString()}","name":"Moments","appId":"${Uuid.random()}"},"members":[]}
             ]""",
             onChat = onChat,
             onContacts = onContacts,
+            apps = mapOf(location to onLocation),
         )
 
         runCatching { service.addToCircle(contactsCircle, sam) }
         runCatching { service.removeFromCircle(contactsCircle, sam) }
+        runCatching { service.addToCircle(emergencyCircle, sam) }
+        runCatching { service.removeFromCircle(emergencyCircle, sam) }
         runCatching { service.addToCircle(momentsCircle, sam) }
         runCatching { service.removeFromCircle(momentsCircle, sam) }
         runCatching { service.createCircle(CreateAppCircleRequest(name = "Book club", slug = "book-club")) }
         runCatching { service.reviewConnection(sam, listOf(contactsCircle, momentsCircle)) }
 
         assertEquals(listOf("/circles/add", "/circles/revoke", "/circles/create", "/review"), onContacts)
+        assertEquals(listOf("/circles/add", "/circles/revoke"), onLocation)
         assertEquals(listOf("/circles/add", "/circles/revoke"), onChat)
     }
 
@@ -151,6 +159,7 @@ class ConnectionServiceCircleCacheTest {
             onChat: MutableList<String> = mutableListOf(),
             onContacts: MutableList<String> = mutableListOf(),
             contactsSignedIn: Boolean = true,
+            apps: Map<Uuid, MutableList<String>> = emptyMap(),
         ): ConnectionService {
             fun http(calls: MutableList<String>) = HttpClient(MockEngine { req ->
                 val json = headersOf("Content-Type", ContentType.Application.Json.toString())
@@ -171,6 +180,7 @@ class ConnectionServiceCircleCacheTest {
                 cache = cache,
                 asContacts = ConnectionNetworkProvider(http(onContacts), credentialsManager),
                 contactsSignedIn = { contactsSignedIn },
+                appSignIn = { appId -> apps[appId]?.let { ConnectionNetworkProvider(http(it), credentialsManager) } },
             )
         }
     }
