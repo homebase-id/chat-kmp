@@ -262,10 +262,10 @@ private fun CommentPreview.parsedContent(): PostCommentContent? =
 
 fun CommentPreview.previewBody(): String = parsedContent()?.body.orEmpty()
 
-// odin-core restamps the preview with the post owner once they react to the comment or take it from the inbox; only then
+// odin-core restamps the preview with the post's host once they react to the comment or take it from the inbox; only then
 // does the comment's own (unverified) author claim win.
-fun CommentPreview.previewAuthor(postAuthor: OdinId?): String {
-    if (postAuthor == null || !odinId.equals(postAuthor.domainName, ignoreCase = true)) return odinId
+fun CommentPreview.previewAuthor(postHost: OdinId?): String {
+    if (postHost == null || !odinId.equals(postHost.domainName, ignoreCase = true)) return odinId
     return parsedContent()?.authorOdinId?.takeIf { OdinId.isValid(it) } ?: odinId
 }
 

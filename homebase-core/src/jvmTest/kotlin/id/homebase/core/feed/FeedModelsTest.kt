@@ -418,14 +418,14 @@ class FeedModelsTest {
     fun previewAuthor_postOwnerStamped_takesAuthorFromContent() {
         val sam = OdinId("sam.homebase.id")
         val content = """{"authorOdinId":"queralt.dominion.id","body":"Congrats!"}"""
-        assertEquals("queralt.dominion.id", commentPreview(content).previewAuthor(postAuthor = sam))
-        assertEquals("sam.homebase.id", commentPreview("""{"body":"Congrats!"}""").previewAuthor(postAuthor = sam))
-        assertEquals("sam.homebase.id", commentPreview("""{"authorOdinId":"not a domain","body":"x"}""").previewAuthor(postAuthor = sam))
+        assertEquals("queralt.dominion.id", commentPreview(content).previewAuthor(postHost = sam))
+        assertEquals("sam.homebase.id", commentPreview("""{"body":"Congrats!"}""").previewAuthor(postHost = sam))
+        assertEquals("sam.homebase.id", commentPreview("""{"authorOdinId":"not a domain","body":"x"}""").previewAuthor(postHost = sam))
     }
 
     @Test
     fun previewAuthor_commenterStamped_ignoresClaimInContent() {
         val content = """{"authorOdinId":"frodo.baggins.demo.rocks","body":"spoof"}"""
-        assertEquals("sam.homebase.id", commentPreview(content).previewAuthor(postAuthor = OdinId("pippin.demo.rocks")))
+        assertEquals("sam.homebase.id", commentPreview(content).previewAuthor(postHost = OdinId("pippin.demo.rocks")))
     }
 }
