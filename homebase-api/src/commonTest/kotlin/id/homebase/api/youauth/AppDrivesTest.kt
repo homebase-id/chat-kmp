@@ -75,6 +75,13 @@ class AppDrivesTest {
         location.session.show(AppSignIns(OdinId("frodo.test"), mapOf("location" to signIn("b"))))
         assertSame(chat, location.changeCircle(chat, takesAway = true) { if (this === location.connections) throw UnauthorizedException() else this })
         assertEquals(false, location.session.signedIn)
+
+        // Signed out by another removal while this one was under way: its token is gone, not refused.
+        location.session.show(AppSignIns(OdinId("frodo.test"), mapOf("location" to signIn("c"))))
+        val removed = location.changeCircle(chat, takesAway = true) {
+            if (this === location.connections) { location.session.show(null); error("no credentials") } else this
+        }
+        assertSame(chat, removed)
         refusing.close()
     }
 

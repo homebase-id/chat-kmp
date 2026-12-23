@@ -57,16 +57,19 @@ class AppClient(
         if (!session.ready()) return if (takesAway) chat.change() else throw AppNotSignedIn(session.app.slug)
         return try {
             connections.change()
-        } catch (e: UnauthorizedException) {
-            val signedOut = try {
-                signOutIfRefused()
-            } catch (c: CancellationException) {
-                throw c
-            } catch (probe: Exception) {
-                e.addSuppressed(probe)
-                false
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            if (e is UnauthorizedException) {
+                try {
+                    signOutIfRefused()
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (probe: Exception) {
+                    e.addSuppressed(probe)
+                }
             }
-            if (takesAway && signedOut) chat.change() else throw e
+            // Signed out by this refusal or by any other path meanwhile.
+            if (takesAway && !session.signedIn) chat.change() else throw e
         }
     }
 
