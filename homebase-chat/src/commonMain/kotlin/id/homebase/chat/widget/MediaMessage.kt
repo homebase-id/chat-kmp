@@ -56,6 +56,7 @@ import id.homebase.resources.upload_percent
 import id.homebase.resources.upload_preparing
 import id.homebase.resources.upload_segmenting
 import id.homebase.resources.upload_sending
+import id.homebase.resources.upload_step_percent
 import id.homebase.resources.upload_uploading
 import kotlinx.collections.immutable.ImmutableMap
 import org.jetbrains.compose.resources.stringResource
@@ -313,6 +314,19 @@ fun VideoProcessingPhase.uploadLabel(): String = when (this) {
     VideoProcessingPhase.SEGMENTING -> stringResource(MR.string.upload_segmenting)
     VideoProcessingPhase.ENCRYPTING -> stringResource(MR.string.upload_encrypting)
     VideoProcessingPhase.COMPLETE -> stringResource(MR.string.upload_sending)
+}
+
+@Composable
+internal fun UploadStatus.statusLabel(): String = when (this) {
+    UploadStatus.Preparing -> stringResource(MR.string.upload_preparing)
+    UploadStatus.Sending -> stringResource(MR.string.upload_sending)
+    is UploadStatus.Processing ->
+        if (progress > 0f) stringResource(MR.string.upload_step_percent, phase.uploadLabel(), (progress * 100).toInt())
+        else phase.uploadLabel()
+    is UploadStatus.Uploading ->
+        if (progress >= 1f) stringResource(MR.string.upload_finalizing)
+        else stringResource(MR.string.upload_step_percent, stringResource(MR.string.upload_uploading), (progress * 100).toInt())
+    UploadStatus.Completed -> stringResource(MR.string.upload_done)
 }
 
 @Composable
