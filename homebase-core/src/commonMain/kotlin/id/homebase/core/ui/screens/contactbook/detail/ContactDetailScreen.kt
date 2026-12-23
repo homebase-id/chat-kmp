@@ -183,6 +183,7 @@ import id.homebase.resources.contact_unreview_failed
 import id.homebase.resources.contact_unreview_title
 import id.homebase.resources.contact_unreview_unnamed_circle
 import id.homebase.resources.contact_unreview_remove_failed
+import id.homebase.resources.contact_unreview_remove_failed_title
 import org.jetbrains.compose.resources.StringResource
 import androidx.compose.ui.graphics.vector.ImageVector
 import id.homebase.resources.contactbook_detail_rebuild_conversation_hint
@@ -1012,8 +1013,11 @@ private fun UnreviewDialog(
         title = {
             Text(
                 stringResource(
-                    if (blocked) MR.string.contact_unreview_blocked_title
-                    else MR.string.contact_unreview_title
+                    when {
+                        blocked && state.failed -> MR.string.contact_unreview_remove_failed_title
+                        blocked -> MR.string.contact_unreview_blocked_title
+                        else -> MR.string.contact_unreview_title
+                    }
                 )
             )
         },
