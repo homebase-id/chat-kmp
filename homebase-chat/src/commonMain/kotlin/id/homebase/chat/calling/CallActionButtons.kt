@@ -18,13 +18,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -83,43 +83,54 @@ internal fun rememberConfirmedCall(
     avatar: @Composable (peer: String, name: String, size: Dp) -> Unit = { peer, name, size -> PeerAvatar(peer, name, size) },
     place: (peer: String, video: Boolean) -> Unit,
 ): (peer: String, video: Boolean) -> Unit {
-    var asking by remember { mutableStateOf<CallRequest?>(null) }
+    val asking = remember { mutableStateOf<CallRequest?>(null) }
     val currentPlace by rememberUpdatedState(place)
-    asking?.let { request ->
-        val name = rememberPeerName(request.peer)
-        val onCall = { asking = null; place(request.peer, request.video) }
-        val onDismiss = { asking = null }
-        if (callAsk(platform, request.video) == CallAsk.Lobby) {
-            CallLobby(request.video, name, { avatar(request.peer, name, LobbyAvatarSize) }, onCall, onDismiss)
-        } else {
-            AlertDialog(
-                onDismissRequest = onDismiss,
-                icon = { avatar(request.peer, name, ConfirmAvatarSize) },
-                title = { Text(name, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                text = {
-                    Text(stringResource(MR.string.call_confirm_voice), modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-                },
-                confirmButton = { TextButton(onClick = onCall) { Text(stringResource(MR.string.call_confirm_call)) } },
-                dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(MR.string.cancel)) } },
-            )
-        }
-    }
+    CallAskDialog(asking, avatar, place)
     return remember(platform) {
         { peer: String, video: Boolean ->
-            if (callAsk(platform, video) == CallAsk.Nothing) currentPlace(peer, video) else asking = CallRequest(peer, video)
+            when (val ask = callAsk(platform, video)) {
+                CallAsk.Nothing -> currentPlace(peer, video)
+                else -> asking.value = CallRequest(peer, video, ask)
+            }
         }
     }
 }
 
+// Its own scope, so opening the dialog doesn't recompose the screen that holds the starter.
+@Composable
+private fun CallAskDialog(
+    asking: MutableState<CallRequest?>,
+    avatar: @Composable (peer: String, name: String, size: Dp) -> Unit,
+    place: (peer: String, video: Boolean) -> Unit,
+) {
+    val request = asking.value ?: return
+    val name = rememberPeerName(request.peer)
+    val face: @Composable (Dp) -> Unit = { avatar(request.peer, name, it) }
+    val onCall = { asking.value = null; place(request.peer, request.video) }
+    val onDismiss = { asking.value = null }
+    if (request.ask == CallAsk.Lobby) {
+        CallLobby(request.video, name, face, onCall, onDismiss)
+        return
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { face(64.dp) },
+        title = { Text(name, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = { Text(stringResource(MR.string.call_confirm_voice), modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
+        confirmButton = { TextButton(onClick = onCall) { Text(stringResource(MR.string.call_confirm_call)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(MR.string.cancel)) } },
+    )
+}
+
 /** Signal Desktop's pre-join lobby, without a self-preview: the camera only opens once the call does. */
 @Composable
-private fun CallLobby(video: Boolean, name: String, avatar: @Composable () -> Unit, onStart: () -> Unit, onDismiss: () -> Unit) {
+private fun CallLobby(video: Boolean, name: String, avatar: @Composable (Dp) -> Unit, onStart: () -> Unit, onDismiss: () -> Unit) {
     AdaptiveSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = if (isDialog) 8.dp else 16.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            avatar()
+            avatar(96.dp)
             Spacer(Modifier.height(16.dp))
             Text(name, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
@@ -136,10 +147,7 @@ private fun CallLobby(video: Boolean, name: String, avatar: @Composable () -> Un
     }
 }
 
-private data class CallRequest(val peer: String, val video: Boolean)
-
-private val ConfirmAvatarSize = 64.dp
-private val LobbyAvatarSize = 96.dp
+private data class CallRequest(val peer: String, val video: Boolean, val ask: CallAsk)
 
 @Composable
 fun rememberCallStarter(conversation: EnrichedConversationUiModel): CallStarter? {
