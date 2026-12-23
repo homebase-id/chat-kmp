@@ -90,8 +90,6 @@ class ContactBookViewModel(
     private val _circleMembers = MutableStateFlow<CircleMembersUi?>(null)
 
     /**
-     * How many contacts qualify for one of the Contacts app's circles and are not in it.
-     *
      * Refreshed when the Circles tab is opened rather than polled: there is no notification for a
      * new candidate, and a count that is a screen-open old is accurate enough to decide whether to
      * say anything at all.
@@ -753,7 +751,6 @@ private fun CircleWithMembers.matchesQuery(query: String): Boolean {
 }
 
 /**
- * Sort bucket for the Circles tab: the user's own circles (including Emergency Location Access —
- * a user circle, not an app default) first, and every app default circle last.
+ * Sort bucket for the Circles tab: the user's own circles first, and every app default circle last.
  */
 private fun RedactedCircleDefinition.circleSortRank(): Int = if (isAppDefaultCircle()) 1 else 0

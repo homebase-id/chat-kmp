@@ -60,7 +60,7 @@ import kotlin.time.Instant
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * The contacts who qualify for one of this app's circles but are not in it yet.
+ * The contacts who qualify for one of the Contacts app's circles but are not in it yet.
  *
  * Deliberately not a count with one button: this grants drive access, and for a read circle the
  * storage key is escrowed to each member — removing them later stops further reads but recalls

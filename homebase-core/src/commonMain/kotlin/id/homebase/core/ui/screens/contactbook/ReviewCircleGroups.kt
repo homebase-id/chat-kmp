@@ -5,7 +5,6 @@ import id.homebase.api.client.connections.RedactedCircleDefinition
 import id.homebase.api.client.connections.CircleWithMembers
 import id.homebase.core.contacts.CircleMembershipState
 import id.homebase.core.config.CONTACTS_APP
-import id.homebase.core.config.CONTACTS_APP_ID
 import id.homebase.core.config.EMERGENCY_LOCATION_CIRCLE_ID
 import id.homebase.core.ui.screens.contactbook.detail.ContactCircleUi
 
@@ -17,19 +16,13 @@ import id.homebase.core.ui.screens.contactbook.detail.ContactCircleUi
  * because they mean different things to the ladder.
  */
 data class ReviewCircleGroups(
-    /**
-     * Circles the user curates. The ordinary case.
-     *
-     * Scoped to circles this app presents — the user's own, plus the contacts app's relationship
-     * circles. Every other app seeds personal circles at the Designation default, and until
-     * odin-core sets those truthfully nothing else separates Vault or Webdrop from Friends.
-     */
+    /** Circles the user curates. The ordinary case. */
     val yours: List<ContactCircleUi> = emptyList(),
     /** Circles that grant more than visibility, so they get their own heading and caption. */
     val special: List<ContactCircleUi> = emptyList(),
     /**
-     * The Contacts app's circles enrolled at review time. Collapsed by default: they are an app's defaults, not
-     * a decision most reviews need to make, but they are visible toggles rather than hidden side
+     * The Contacts app's circles enrolled at review time. Collapsed by default: they are its
+     * defaults, not a decision most reviews need to make, but they are visible toggles rather than hidden side
      * effects — hidden side effects are how "Vetted" got confusing in the first place.
      */
     val appDefaults: List<ContactCircleUi> = emptyList(),
@@ -87,7 +80,7 @@ private fun CircleWithMembers.toUi() = ContactCircleUi(
  * first.
  */
 internal fun RedactedCircleDefinition.isPresentedByThisApp(): Boolean =
-    name.isNotBlank() && ((appId != null && appId.toString().equals(CONTACTS_APP_ID, ignoreCase = true)) || isUserMadeCircle())
+    name.isNotBlank() && (appId == CONTACTS_APP.id || isUserMadeCircle())
 
 /** Emergency Location Access is user-assigned like any personal circle, but grants location. */
 private fun RedactedCircleDefinition.isSpecialAccessCircle(): Boolean =
@@ -100,27 +93,14 @@ fun CircleMembershipState.reviewCircleGroups(): ReviewCircleGroups {
     // Kept as CircleWithMembers rather than reduced to definitions: the row shows how many people
     // are already in a circle, which is the cheapest answer to "what is this one for".
     val personal = circles
-        .filter { it.circle.isPersonalKind() && it.circle.name.isNotBlank() }
+        .filter { it.circle.isPersonalKind() && it.circle.name.isNotBlank() && it.circle.isListedInContactBook() }
         .distinctBy { it.circle.id.lowercase() }
         .sortedBy { it.circle.name.lowercase() }
 
     return ReviewCircleGroups(
-        yours = personal
-            .filter {
-                !it.circle.isSpecialAccessCircle() &&
-                    it.circle.grantOn == CircleGrantOn.None &&
-                    it.circle.isPresentedByThisApp()
-            }
-            .map { it.toUi() },
+        yours = personal.filter { !it.circle.isSpecialAccessCircle() && it.circle.grantOn == CircleGrantOn.None }.map { it.toUi() },
         // Matched on its id rather than on ownership, so it survives an unstamped appId.
         special = personal.filter { it.circle.isSpecialAccessCircle() }.map { it.toUi() },
-        // Other apps' review circles are theirs to offer, not the contact book's.
-        appDefaults = personal
-            .filter {
-                !it.circle.isSpecialAccessCircle() &&
-                    it.circle.grantOn == CircleGrantOn.Review &&
-                    it.circle.appId == CONTACTS_APP.id
-            }
-            .map { it.toUi() },
+        appDefaults = personal.filter { !it.circle.isSpecialAccessCircle() && it.circle.grantOn == CircleGrantOn.Review }.map { it.toUi() },
     )
 }

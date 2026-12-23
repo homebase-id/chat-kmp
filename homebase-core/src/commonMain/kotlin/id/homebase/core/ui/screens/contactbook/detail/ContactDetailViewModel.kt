@@ -21,6 +21,7 @@ import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.client.connections.ConnectionNetworkProvider
+import id.homebase.api.client.connections.RedactedCircleDefinition
 import id.homebase.api.client.connections.ConnectionRequestOrigin
 import id.homebase.api.client.connections.ConnectionStatus
 import id.homebase.api.client.identity.PublicIdentityRepository
@@ -295,20 +296,19 @@ class ContactDetailViewModel(
                     )
                 }
                 val pendingIncoming = requestDirection == RequestDirection.INCOMING
-                // User circles only — app default circles are surfaced through the connection
-                // status, not as chips. Real membership comes from circ.circlesFor and pending
-                // deposits from the registration, so both update with the next refresh.
+                // Real membership comes from circ.circlesFor and pending deposits from the
+                // registration, so both update with the next refresh.
                 val pendingCircleIds = registration?.accessGrant?.pendingCircleIds
                     .orEmpty()
                     .map { it.toHexString() }
                     .toSet()
-                val realCircles = domain?.let { d -> circ.circlesFor(d) }.orEmpty()
-                    .filter { it.isPersonalKind() && it.isListedInContactBook() }
+                fun RedactedCircleDefinition.isChip() = isPersonalKind() && isListedInContactBook()
+                val realCircles = domain?.let { d -> circ.circlesFor(d) }.orEmpty().filter { it.isChip() }
                 val realIds = realCircles.map { it.id.lowercase() }.toSet()
                 val pendingMatched = pendingCircleIds
                     .mapNotNull { pid -> circ.circles.map { it.circle }.firstOrNull { it.id.equals(pid, ignoreCase = true) } }
                 val pendingCircles = pendingMatched
-                    .filter { it.isPersonalKind() && it.isListedInContactBook() && it.id.lowercase() !in realIds }
+                    .filter { it.isChip() && it.id.lowercase() !in realIds }
                 // Waiting on the app that owns them to mint the grants. A third list, not merged
                 // into pending: they clear by different means, and only one of them resolves on
                 // its own. Without this they were selected in the review and then rendered

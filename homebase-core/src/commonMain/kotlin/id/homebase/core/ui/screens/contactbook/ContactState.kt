@@ -70,7 +70,7 @@ fun RedactedCircleDefinition.blocksUnreview(): Boolean =
 fun CircleMembershipState.circlesBlockingUnreview(odinId: String): List<RedactedCircleDefinition> =
     circlesFor(odinId).filter { it.blocksUnreview() }
 
-/** The contact's personal-circle memberships — the list the circle pills render. */
+/** The contact's personal-circle memberships, any app's: what makes their state Circle. */
 fun CircleMembershipState.personalCirclesFor(odinId: String): List<RedactedCircleDefinition> =
     circlesFor(odinId).filter { it.isPersonalCircle() }
 
