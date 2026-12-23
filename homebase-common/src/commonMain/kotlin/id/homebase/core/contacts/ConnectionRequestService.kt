@@ -100,13 +100,12 @@ class ConnectionRequestService(
                             refresh()
                         }
                     }
-                    // Both sides get this for every new connection, made here or anywhere else; the
-                    // sender's "accepted" that comes with it is left alone.
+                    // Both sides get this for every new connection, made anywhere; ConnectionRequestAccepted
+                    // is deliberately not handled. No refresh: the server sends it before deleting the request.
                     is BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized -> {
                         scope.launch {
                             removeFromOutgoing(event.identity)
                             removeFromIncoming(event.identity)
-                            refresh()
                             // Connected now: their profile is ours to read.
                             contactInfo.resync(event.identity)
                         }
@@ -204,7 +203,7 @@ class ConnectionRequestService(
      * recipient auto-accepts), and records the send as our review of [recipient]. Applies the
      * local side effects for each outcome so the UI updates immediately:
      *  - Connected / AcceptedFromExistingIncoming: drop from outgoing and show them connected; the
-     *    server's ConnectionRequestFinalized event then refreshes the lists and syncs the contact.
+     *    server's ConnectionRequestFinalized event then syncs the contact.
      *  - AlreadyConnected: refresh connected-identity list.
      *  - PendingManualApproval / OutgoingRequestAlreadyExists / DuplicateIntroductoryRequest:
      *    show the outgoing request optimistically. The review lands when they accept; the
@@ -269,7 +268,7 @@ class ConnectionRequestService(
 
     /**
      * Accepts an incoming connection request and shows the sender connected at once; the server's
-     * ConnectionRequestFinalized event then refreshes the lists and syncs the contact.
+     * ConnectionRequestFinalized event then syncs the contact.
      *
      * If the sender already withdrew the request (cancel-outgoing's best-effort remote
      * withdrawal beat us here — see [ConnectionRequestProvider.cancelOutgoingRequest]), the

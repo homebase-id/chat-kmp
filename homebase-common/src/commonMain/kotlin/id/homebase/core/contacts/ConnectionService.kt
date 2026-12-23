@@ -163,7 +163,7 @@ class ConnectionService(
     init {
         // Keep the connected-identity map in sync with websocket events so downstream UI
         // (1:1 connection chips, conversation disclaimers) flips as soon as the server
-        // reports an accepted/finalized connection — we don't wait for the next manual
+        // reports a finalized connection — we don't wait for the next manual
         // refresh or app-foreground event.
         scope.launch {
             eventBus.events.collect { event ->
