@@ -171,10 +171,10 @@ internal fun CameraCaptureScreen(
     onDismiss: () -> Unit,
 ) {
     HomebaseTheme(darkTheme = true, followsSystemTheme = false, updatesSystemChrome = false) {
-        val permissions = rememberCameraPermissions()
+        val permissions = rememberCameraPermissions(allowedModes.recordsVideo)
         CompositionLocalProvider(LocalReduceMotion provides rememberReduceMotion()) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim)) {
-                if (permissions.camera == CameraPermissionState.Granted) {
+                if (CameraPermissionGate.opensCamera(permissions.camera, permissions.mic, allowedModes.recordsVideo)) {
                     // Created only once granted: binding without the permission fails instead of waiting.
                     val engine = rememberCameraEngine(recordsVideo = allowedModes.recordsVideo, lens = lens, warm = warmEngine)
                     CameraCaptureContent(
@@ -195,7 +195,8 @@ internal fun CameraCaptureScreen(
                     )
                 } else {
                     CameraPermissionPane(
-                        state = permissions.camera,
+                        // Granted but still asking for the mic: show the same wait as the first status read.
+                        state = permissions.camera.takeUnless { it == CameraPermissionState.Granted } ?: CameraPermissionState.Checking,
                         onAction = permissions::retryCamera,
                         onDismiss = onDismiss,
                     )
