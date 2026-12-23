@@ -11,13 +11,10 @@ private let selfConversationId = "e4ef2382-ab3c-405d-a8b5-ad3e09e980dd"
 /// Supports multi-select — user taps conversations to toggle selection, then taps Send.
 struct SharePickerView: View {
     let conversations: [ShareableConversationSwift]
-    /// Whether to offer "New Moment" as a destination (media present + Moments activated).
-    var showMomentOption: Bool = false
     /// Owner identity so searching your own name/handle surfaces Note to Self (#984).
     var ownerDisplayName: String? = nil
     var ownerDomain: String = ""
     let onSelect: ([String]) -> Void
-    var onSelectMoment: () -> Void = {}
     /// Activated apps to offer as destination rows, in display order.
     var destinations: [ShareDestinationRow] = []
     var onSelectDestination: (String) -> Void = { _ in }
@@ -91,10 +88,6 @@ struct SharePickerView: View {
     var body: some View {
         NavigationView {
             VStack(spacing: 0) {
-                if showMomentOption {
-                    newMomentButton
-                    Divider()
-                }
                 ForEach(destinations) { row in
                     destinationButton(row) { onSelectDestination(row.id) }
                     Divider()
@@ -155,15 +148,6 @@ struct SharePickerView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-
-    /// "New Moment" destination row, shown above the conversation list when the
-    /// share carries media and Moments is activated. Mirrors the Android picker.
-    private var newMomentButton: some View {
-        destinationButton(
-            ShareDestinationRow(id: "Moments", title: "New Moment", subtitle: "Share to your Moments", symbol: "sparkles"),
-            action: onSelectMoment
-        )
     }
 
     @ViewBuilder

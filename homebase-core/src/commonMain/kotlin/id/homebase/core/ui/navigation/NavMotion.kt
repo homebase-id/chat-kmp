@@ -51,8 +51,7 @@ internal fun NavDestination.routeMotion(wide: Boolean): RouteMotion = when {
             hasRoute(Route.ProfileCardEditor::class) ||
             hasRoute(Route.ChatMoments::class) -> RouteMotion.Fade
     // A moment grows out of its Timeline card over the Timeline, which stays put: fading it out bares the window.
-    hasRoute(Route.MomentDetail::class) ||
-            hasRoute(Route.ChatMomentDetail::class) -> RouteMotion.Over
+    hasRoute(Route.ChatMomentDetail::class) -> RouteMotion.Over
     hasRoute(Route.VaultEntryDetail::class) -> RouteMotion.Redirect
     else -> RouteMotion.Push
 }

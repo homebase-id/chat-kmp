@@ -5,6 +5,7 @@ import id.homebase.api.image.MediaQuality
 import id.homebase.api.image.SendQuality
 import id.homebase.api.share.NotificationContentLevel
 import id.homebase.api.share.NotificationExtensionStore
+import id.homebase.core.camera.CameraLens
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.time.Clock
@@ -167,6 +168,11 @@ class UserPreferences(private val settings: Settings) {
             settings.putBoolean("camera_mirror_front", value)
             _preferenceState.value = _preferenceState.value.copy(mirrorFrontCamera = value)
         }
+
+    /** The lens the in-app camera last flipped to, so it reopens there. */
+    var cameraLens: CameraLens
+        get() = CameraLens.entries.firstOrNull { it.name == settings.getStringOrNull("camera_lens") } ?: CameraLens.Back
+        set(value) = settings.putString("camera_lens", value.name)
 
     var preferredUserReactions: List<String>
         get() = settings.getStringOrNull("preferred_user_reactions")?.split(",") ?: listOf()

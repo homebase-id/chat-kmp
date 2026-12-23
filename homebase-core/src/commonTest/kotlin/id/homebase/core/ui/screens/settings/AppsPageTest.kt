@@ -26,7 +26,6 @@ class AppsPageTest {
     private val rowTags = mapOf(
         AppsPage.Chat to "chatSettingsButton",
         AppsPage.Feed to "feedSettingsButton",
-        AppsPage.Moments to "momentsSettingsButton",
         AppsPage.Vault to "vaultSettingsButton",
         AppsPage.Filesync to "filesyncSettingsButton",
         AppsPage.Email to "emailSettingsButton",
@@ -111,13 +110,12 @@ class AppsPageTest {
             NavHost(nav, startDestination = Route.Home) {
                 composable<Route.Home> { Text("") }
                 composable<Route.ChatList> { Text("") }
-                composable<Route.Moments> { Text("") }
                 composable<Route.WebDrop> { Text("") }
                 composable<Route.ContactBook> { Text("") }
             }
         }
         assertEquals(null, AppsPage.of(nav.currentDestination))
-        listOf(Route.ChatList to AppsPage.Chat, Route.Moments to AppsPage.Moments, Route.WebDrop to AppsPage.WebDrop, Route.ContactBook to AppsPage.Contacts).forEach { (route, page) ->
+        listOf(Route.ChatList to AppsPage.Chat, Route.WebDrop to AppsPage.WebDrop, Route.ContactBook to AppsPage.Contacts).forEach { (route, page) ->
             runOnIdle { nav.navigate(route) }
             waitForIdle()
             assertEquals(page, AppsPage.of(nav.currentDestination))

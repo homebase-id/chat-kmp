@@ -3,7 +3,6 @@ package id.homebase.core.share
 import id.homebase.core.clipboard.platformFileFromPath
 import io.github.vinceglb.filekit.name
 import id.homebase.core.di.allModules
-import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.notifications.AppNavigator
 import id.homebase.core.notifications.NotificationNavigationEvent
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversation.Source
@@ -41,9 +40,6 @@ class ShareRouterTest {
         val events = Channel<NotificationNavigationEvent>(Channel.BUFFERED)
         override fun navigateToConversation(conversationId: String, source: Source) {
             events.trySend(NotificationNavigationEvent.OpenConversation(conversationId, source))
-        }
-        override fun navigateToMomentCompose(overCurrent: Boolean) {
-            events.trySend(NotificationNavigationEvent.OpenMomentCompose(overCurrent))
         }
         override fun navigateToWebDropCompose() {
             events.trySend(NotificationNavigationEvent.OpenWebDropCompose)
@@ -133,26 +129,6 @@ class ShareRouterTest {
     }
 
     @Test
-    fun momentsSeedsTheDraftAndOpensTheComposer() = runBlocking<Unit> {
-        session.open("frodo.dotyou.cloud")
-        val relative = "s1/0/photo.jpg"
-        File(processor.resolveFilePath(relative)).apply { parentFile.mkdirs() }.writeText("x")
-        processor.writeContent(
-            SharedContentDescriptor(
-                contentType = SharedContentType.FILE,
-                text = "holiday",
-                fileNames = listOf(relative),
-                mimeTypes = listOf("image/jpeg"),
-            )
-        )
-
-        router.route(ShareDestination.Moments)
-
-        assertNotNull(session.get<MomentCreateFlowState>().draft.value)
-        assertEquals(NotificationNavigationEvent.OpenMomentCompose(), next())
-    }
-
-    @Test
     fun webDropSeedsTheStagedFilesAndOpensTheComposer() = runBlocking<Unit> {
         processor.writeContent(
             SharedContentDescriptor(
@@ -227,7 +203,6 @@ class ShareRouterTest {
         stage("a", "report.pdf", ShareDestination.Chat, listOf("11111111-1111-1111-1111-111111111111"))
 
         router.route(ShareDestination.WebDrop)
-        router.route(ShareDestination.Moments)
 
         assertNull(webDropFlow.consume())
         assertNotNull(processor.readPendingContent())
@@ -243,22 +218,6 @@ class ShareRouterTest {
 
         assertTrue(!File(processor.resolveFilePath("a/0/report.pdf")).exists())
         assertEquals(processor.resolveFilePath("b/0/photo.jpg"), webDropFlow.consume()?.files?.single()?.path)
-    }
-
-    @Test
-    fun aMomentShareIsCleanedUpOnceThePostHasReadItsFiles() = runBlocking<Unit> {
-        session.open("frodo.dotyou.cloud")
-        stage("a", "report.pdf", ShareDestination.Moments)
-        router.route(ShareDestination.Moments)
-        val flow = session.get<MomentCreateFlowState>()
-        val composed = assertNotNull(flow.draft.value)
-        flow.setDraft(composed.copy(description = "edited"))
-
-        val afterSourcesRead = flow.takeShareCleanup()
-        assertTrue(File(processor.resolveFilePath("a/0/report.pdf")).exists())
-        afterSourcesRead()
-
-        assertTrue(!File(processor.resolveFilePath("a/0/report.pdf")).exists())
     }
 
     @Test
@@ -607,18 +566,6 @@ class ShareRouterTest {
             mimeTypes = listOf("image/png"),
             destination = destination,
         )
-    }
-
-    @Test
-    fun aShareStagedInTheAppOpensTheMomentComposerOverTheScreenItCameFromWithItsPictureAndText() = runBlocking<Unit> {
-        session.open("frodo.dotyou.cloud")
-
-        assertTrue(router.openStaged(stagedCard(ShareDestination.Moments)))
-
-        val draft = assertNotNull(session.get<MomentCreateFlowState>().draft.value)
-        assertEquals("https://frodo.dotyou.cloud/card", draft.description)
-        assertEquals(1, draft.attachments.size)
-        assertEquals(NotificationNavigationEvent.OpenMomentCompose(overCurrent = true), next())
     }
 
     @Test
