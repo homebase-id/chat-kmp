@@ -61,7 +61,7 @@ class LocationHistoryViewModel(
                 }
             }
         }
-        viewModelScope.launch {
+        if (peerDomain == null) viewModelScope.launch {
             locationPreferences.allowLocationHistory.collect { enabled ->
                 _uiState.update { it.copy(allowLocationHistory = enabled) }
             }
