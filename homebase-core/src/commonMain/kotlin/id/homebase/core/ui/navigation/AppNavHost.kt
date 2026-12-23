@@ -1958,7 +1958,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.ProfileCard> { entry ->
+                            paneDestination<Route.ProfileCard>(onDismiss = { navController.popBackStack() }) { entry ->
                                 if (isAuthenticated) {
                                     ProfileCardScreen(
                                         viewModel = koinViewModel(
@@ -1982,7 +1982,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.ProfileCardEditor> { entry ->
+                            paneDestination<Route.ProfileCardEditor>(onDismiss = { navController.popBackStack() }) { entry ->
                                 if (isAuthenticated) {
                                     val route = entry.toRoute<Route.ProfileCardEditor>()
                                     ProfileCardEditorScreen(
@@ -2000,7 +2000,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.ProfileAvatarEdit> {
+                            paneDestination<Route.ProfileAvatarEdit>(onDismiss = { navController.popBackStack() }) {
                                 if (isAuthenticated) {
                                     ProfileAvatarEditScreen(
                                         viewModel = koinViewModel(),
@@ -2247,7 +2247,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.NotificationSettings> {
+                            paneDestination<Route.NotificationSettings>(onDismiss = { navController.popBackStack() }) {
                                 if (isAuthenticated) {
                                     NotificationSettingsScreen(
                                         viewModel = koinViewModel(),
@@ -2255,7 +2255,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.AppearanceSettings> {
+                            paneDestination<Route.AppearanceSettings>(onDismiss = { navController.popBackStack() }) {
                                 if (isAuthenticated) {
                                     AppearanceSettingsScreen(
                                         viewModel = koinViewModel(),
@@ -2548,7 +2548,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.Help> {
+                            paneDestination<Route.Help>(onDismiss = { navController.popBackStack() }) {
                                 if (isAuthenticated) {
                                     HelpScreen(
                                         viewModel = koinViewModel(),
@@ -2587,7 +2587,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.MediaSettings> {
+                            paneDestination<Route.MediaSettings>(onDismiss = { navController.popBackStack() }) {
                                 if (isAuthenticated) {
                                     MediaSettingsScreen(
                                         viewModel = koinViewModel(),
@@ -2595,7 +2595,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.KeyboardSettings> {
+                            paneDestination<Route.KeyboardSettings>(onDismiss = { navController.popBackStack() }) {
                                 if (isAuthenticated) {
                                     KeyboardSettingsScreen(
                                         viewModel = koinViewModel(),
@@ -2603,7 +2603,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.StorageSettings> {
+                            paneDestination<Route.StorageSettings>(onDismiss = { navController.popBackStack() }) {
                                 if (isAuthenticated) {
                                     StorageSettingsScreen(
                                         viewModel = koinViewModel(),
@@ -2618,7 +2618,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.AppsSettings> {
+                            paneDestination<Route.AppsSettings>(onDismiss = { navController.popBackStack() }) {
                                 if (isAuthenticated) {
                                     AppsSettingsScreen(
                                         actions = AppsSettingsActions(
@@ -2629,7 +2629,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.AppSettings> { entry ->
+                            paneDestination<Route.AppSettings>(onDismiss = { navController.popBackStack() }) { entry ->
                                 if (isAuthenticated) {
                                     val page = entry.toRoute<Route.AppSettings>().appsPage
                                     val from = navController.previousBackStackEntry?.destination
@@ -2644,7 +2644,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.AccountSettings> { entry ->
+                            paneDestination<Route.AccountSettings>(onDismiss = { navController.popBackStack() }) { entry ->
                                 if (isAuthenticated) {
                                     AccountSettingsScreen(
                                         viewModel = koinViewModel(),
