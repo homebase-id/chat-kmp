@@ -162,7 +162,7 @@ private fun UIViewController.presentSheet(sheet: UIActivityViewController) {
     sheet.completionWithItemsHandler = { type, completed, items, error ->
         previous?.invoke(type, completed, items, error)
         window.hidden = true
-        if (shareWindow === window) shareWindow = null
+        if (shareWindow == window) shareWindow = null
         appWindow.makeKeyWindow()
     }
     shareWindow = window

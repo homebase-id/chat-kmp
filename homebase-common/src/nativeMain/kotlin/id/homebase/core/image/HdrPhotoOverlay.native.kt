@@ -175,7 +175,7 @@ internal actual fun HdrPhotoOverlay(
                 val left = rect.left.coerceAtLeast(0f).roundToInt()
                 val top = rect.top.coerceAtLeast(0f).roundToInt()
                 (view.subviews.firstOrNull() as? UIImageView)?.apply {
-                    if (image !== hdr.image) setImage(hdr.image)
+                    if (image != hdr.image) setImage(hdr.image)
                     setFrame(CGRectMake((rect.left - left) / scale, (rect.top - top) / scale, rect.width / scale, rect.height / scale))
                 }
             },

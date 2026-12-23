@@ -39,12 +39,12 @@ private class IosDocumentScanner(
                     controller: VNDocumentCameraViewController,
                     didFinishWithScan: VNDocumentCameraScan,
                 ) {
-                    controller.dismissViewControllerAnimated(true) { if (delegate === this) delegate = null }
+                    controller.dismissViewControllerAnimated(true) { if (delegate == this) delegate = null }
                     onScan(didFinishWithScan)
                 }
 
                 override fun documentCameraViewControllerDidCancel(controller: VNDocumentCameraViewController) {
-                    controller.dismissViewControllerAnimated(true) { if (delegate === this) delegate = null }
+                    controller.dismissViewControllerAnimated(true) { if (delegate == this) delegate = null }
                     onNoPages()
                 }
 
@@ -52,7 +52,7 @@ private class IosDocumentScanner(
                     controller: VNDocumentCameraViewController,
                     didFailWithError: NSError,
                 ) {
-                    controller.dismissViewControllerAnimated(true) { if (delegate === this) delegate = null }
+                    controller.dismissViewControllerAnimated(true) { if (delegate == this) delegate = null }
                     onNoPages()
                 }
             }
