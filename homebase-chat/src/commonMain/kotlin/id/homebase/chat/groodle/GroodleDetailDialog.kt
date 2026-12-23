@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import id.homebase.api.client.drives.files.ReactionSummary
 import id.homebase.api.common.OdinId
 import id.homebase.chat.event.EventDateChip
+import id.homebase.chat.event.cityName
 import id.homebase.chat.services.ChatMessageActionService
 import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.avatars.IdentityAvatar
@@ -140,8 +141,9 @@ private fun GroodleDetailContent(
         val best = counts.values.maxOfOrNull { it.score } ?: 0
         if (best == 0) emptySet() else counts.filterValues { it.score == best }.keys
     }
-    val isClosed = descriptor.deadlineUtcMs != null &&
-        Clock.System.now().toEpochMilliseconds() >= descriptor.deadlineUtcMs
+    val isClosed = remember(descriptor.deadlineUtcMs) {
+        descriptor.deadlineUtcMs != null && Clock.System.now().toEpochMilliseconds() >= descriptor.deadlineUtcMs
+    }
 
     Column(Modifier.fillMaxWidth()) {
         Column(
@@ -319,17 +321,21 @@ private fun Tally(counts: GroodleVote.SlotCounts, allowMaybe: Boolean, trackColo
     val maybe by animateFloatAsState(counts.maybe.toFloat(), spatial)
     val no by animateFloatAsState(counts.no.toFloat(), spatial)
     val tally = stringResource(MR.string.chat_groodle_tally, counts.yes, counts.maybe, counts.no)
+    val maybeColor = colors.primary.copy(alpha = 0.4f)
 
     Column(Modifier.clearAndSetSemantics { contentDescription = tally }) {
         Canvas(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(trackColor)) {
             val total = yes + maybe + no
             if (total <= 0f) return@Canvas
             var x = 0f
-            for ((value, color) in listOf(yes to colors.primary, maybe to colors.primary.copy(alpha = 0.4f), no to colors.outline)) {
+            fun segment(value: Float, color: Color) {
                 val w = size.width * value / total
                 drawRect(color, Offset(x, 0f), Size(w, size.height))
                 x += w
             }
+            segment(yes, colors.primary)
+            segment(maybe, maybeColor)
+            segment(no, colors.outline)
         }
         Spacer(Modifier.height(8.dp))
         if (counts.total == 0) {
@@ -340,9 +346,9 @@ private fun Tally(counts: GroodleVote.SlotCounts, allowMaybe: Boolean, trackColo
             )
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                TallyCount(Icons.Default.Check, counts.yes)
-                if (allowMaybe) TallyCount(Icons.Default.QuestionMark, counts.maybe)
-                TallyCount(Icons.Default.Close, counts.no)
+                TallyCount(GroodleVote.Choice.YES.icon, counts.yes)
+                if (allowMaybe) TallyCount(GroodleVote.Choice.MAYBE.icon, counts.maybe)
+                TallyCount(GroodleVote.Choice.NO.icon, counts.no)
             }
         }
     }
@@ -380,10 +386,10 @@ private fun VoteButtons(
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
     ) {
         choices.forEachIndexed { index, choice ->
-            val (icon, label) = when (choice) {
-                GroodleVote.Choice.YES -> Icons.Default.Check to MR.string.chat_groodle_vote_yes
-                GroodleVote.Choice.MAYBE -> Icons.Default.QuestionMark to MR.string.chat_groodle_vote_maybe
-                GroodleVote.Choice.NO -> Icons.Default.Close to MR.string.chat_groodle_vote_no
+            val label = when (choice) {
+                GroodleVote.Choice.YES -> MR.string.chat_groodle_vote_yes
+                GroodleVote.Choice.MAYBE -> MR.string.chat_groodle_vote_maybe
+                GroodleVote.Choice.NO -> MR.string.chat_groodle_vote_no
             }
             ToggleButton(
                 checked = myChoice == choice,
@@ -392,7 +398,7 @@ private fun VoteButtons(
                 shapes = connectedButtonShapes(index, choices.size),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             ) {
-                Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(ToggleButtonDefaults.IconSize))
+                Icon(imageVector = choice.icon, contentDescription = null, modifier = Modifier.size(ToggleButtonDefaults.IconSize))
                 Spacer(Modifier.width(ToggleButtonDefaults.IconSpacing))
                 Text(stringResource(label))
             }
@@ -431,11 +437,18 @@ private fun Footer(answered: Int, slotCount: Int, isClosed: Boolean) {
     }
 }
 
+private val GroodleVote.Choice.icon: ImageVector
+    get() = when (this) {
+        GroodleVote.Choice.YES -> Icons.Default.Check
+        GroodleVote.Choice.MAYBE -> Icons.Default.QuestionMark
+        GroodleVote.Choice.NO -> Icons.Default.Close
+    }
+
 @Composable
 private fun slotTimeRange(slot: GroodleSlot): String {
-    val start = formatTime(Instant.fromEpochMilliseconds(slot.startUtcMs))
-    val end = slot.endUtcMs ?: return start
-    return stringResource(MR.string.chat_groodle_time_range, start, formatTime(Instant.fromEpochMilliseconds(end)))
+    val start = remember(slot.startUtcMs) { formatTime(Instant.fromEpochMilliseconds(slot.startUtcMs)) }
+    val end = remember(slot.endUtcMs) { slot.endUtcMs?.let { formatTime(Instant.fromEpochMilliseconds(it)) } }
+    return if (end == null) start else stringResource(MR.string.chat_groodle_time_range, start, end)
 }
 
 /** The organizer's wall clock, when their zone isn't the reader's: "10:00 in Oslo", with the day when it differs. */
@@ -445,7 +458,7 @@ private fun organizerTime(times: GroodleSlotTimes): String? {
     val zoneId = times.authoredTzId ?: return null
     // formatTime formats in the device zone, so hand it the instant whose device wall clock is the organizer's;
     // a time inside the device zone's spring-forward gap shows an hour late.
-    val time = formatTime(authored.toInstant(TimeZone.currentSystemDefault()))
+    val time = remember(authored) { formatTime(authored.toInstant(TimeZone.currentSystemDefault())) }
     val clock = if (authored.date == times.viewerStartLocal.date) time else "${dayName(authored.dayOfWeek)} $time"
-    return stringResource(MR.string.chat_groodle_time_in_zone, clock, zoneId.substringAfterLast('/').replace('_', ' '))
+    return stringResource(MR.string.chat_groodle_time_in_zone, clock, cityName(zoneId))
 }
