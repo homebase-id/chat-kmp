@@ -193,6 +193,9 @@ internal class FilesyncBrowserScope(
     val onAction get() = actions.onAction
     val currentRemoved get() = uiState.path.last().removedMs != null
     val currentNotOnComputers get() = uiState.path.any { it.notOnComputers }
+
+    // The share sheet draws these itself while it's open: under it they're out of sight, or shown twice.
+    val screenSnackbarHostState get() = snackbarHostState.takeIf { uiState.sharing.shareWith == null }
 }
 
 // Whatever lands in a deleted folder is out of sight on every device.
@@ -274,7 +277,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
         )
     }
     uiState.shareChooser?.let { FilesyncShareSheet(it, onShare = { target -> viewModel.onAction(FilesyncUiAction.ShareTo(target)) }, onDismiss = { viewModel.onAction(FilesyncUiAction.DismissShare) }) }
-    if (uiState.sharing.shareWith != null) FilesyncShareWithSheet(uiState.sharing, onTurnOn = { viewModel.turnOnSharing()?.let(openSharingPage) }, viewModel::onAction)
+    if (uiState.sharing.shareWith != null) FilesyncShareWithSheet(uiState.sharing, snackbarHostState, onTurnOn = { viewModel.turnOnSharing()?.let(openSharingPage) }, viewModel::onAction)
     // Wide windows show them in the browser's centre.
     // Inside one of the sharer's folders, what goes there; at their top, everything on its way to them.
     val sharer = uiState.sharing.sharer
@@ -437,7 +440,7 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                 )
             }
         },
-        snackbarHost = { SnackbarHost(scope.snackbarHostState) },
+        snackbarHost = { scope.screenSnackbarHostState?.let { SnackbarHost(it) } },
     ) { innerPadding ->
         BrowserDropZone(scope, Modifier.fillMaxSize().padding(innerPadding)) {
             Column(modifier = Modifier.fillMaxSize()) {

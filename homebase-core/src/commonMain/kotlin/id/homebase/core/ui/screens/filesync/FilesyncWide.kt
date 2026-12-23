@@ -172,7 +172,7 @@ private val ModifiedFrom = 520.dp
 internal fun FilesyncShell(
     place: FilesyncPlace?,
     places: FilesyncPlaces,
-    snackbarHostState: SnackbarHostState,
+    snackbarHostState: SnackbarHostState?,
     title: @Composable RowScope.() -> Unit,
     actions: @Composable RowScope.() -> Unit = {},
     sidebarExtra: @Composable ColumnScope.() -> Unit = {},
@@ -180,7 +180,7 @@ internal fun FilesyncShell(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    Scaffold(modifier = modifier, snackbarHost = { SnackbarHost(snackbarHostState) }) { innerPadding ->
+    Scaffold(modifier = modifier, snackbarHost = { snackbarHostState?.let { SnackbarHost(it) } }) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             Row(
                 modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 16.dp),
@@ -306,7 +306,7 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
         // Only at the top: deeper, the breadcrumb says where you are.
         place = FilesyncPlace.Files.takeIf { !viewing && uiState.path.size == 1 },
         places = if (viewing) scope.places.closing { scope.onAction(FilesyncUiAction.CloseShareView) } else scope.places,
-        snackbarHostState = scope.snackbarHostState,
+        snackbarHostState = scope.screenSnackbarHostState,
         modifier = Modifier.onPreviewKeyEvent { event ->
             val find = event.type == KeyEventType.KeyDown && event.key == Key.F && (event.isCtrlPressed || event.isMetaPressed)
             if (find) searchFocus.requestFocus()
