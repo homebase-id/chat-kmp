@@ -84,7 +84,7 @@ the alt/fallback text. Remote URLs are not a thing.
 
 The bubble shows the payload's embedded `previewThumbnail` at once and then loads the
 `THUMB_MEDIUM` server thumbnail, never the full image; the agent uploads standard thumbnail sizes
-with each image. The image box has a fixed 16:9 ratio, so loading never changes the card height.
+with each image. The image box takes the image's own shape from the payload's thumbnail sizes (between 9:16 and 3:1, at most 320 dp tall; 16:9 when unknown), so loading never changes the card height.
 Tapping an image opens the conversation's full-screen viewer (`MediaDownloadHandler.imageViewerFor`),
 which loads the full payload and pages through the card's images only, with no caption.
 

@@ -5,6 +5,7 @@ package id.homebase.chat.agentui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,8 +23,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -70,6 +70,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -83,6 +86,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import id.homebase.api.util.truncateToCodePoints
@@ -92,6 +96,8 @@ import id.homebase.core.util.onSecondaryPress
 import id.homebase.core.clipboard.clipEntryOf
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
+import id.homebase.core.image.uprightAspect
+import id.homebase.core.ui.theme.Dimens
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.resources.MR
 import id.homebase.resources.chat_agent_ui_chosen
@@ -116,6 +122,12 @@ data class AgentUiActionRequest(
 
 private val ListItemWidth = 260.dp
 private val TrailingMaxWidth = 160.dp
+
+private const val UnknownImageAspect = 16f / 9f
+private val ImageAspects = 9f / 16f..3f
+
+private val FactGap = 12.dp
+private const val FactLabelMaxShare = 0.4f
 
 private const val CopiedMillis = 2000L
 
@@ -235,8 +247,18 @@ private fun NodeView(node: AgentUiNode, env: Env, modifier: Modifier = Modifier)
             ListDirection.Vertical -> Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Children(node.children, env, divideListItems = true)
             }
-            ListDirection.Horizontal -> LazyRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(node.children, key = { it.id }) { child -> Box(Modifier.width(ListItemWidth)) { NodeView(child, env) } }
+            // Not lazy: the row is as tall as its tallest child from the start, so scrolling never resizes the card.
+            ListDirection.Horizontal -> Row(
+                modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CompositionLocalProvider(LocalInScrollingRow provides true) {
+                    node.children.forEach { child ->
+                        key(child.id) {
+                            Box(if (child is AgentUiNode.Image) Modifier.widthIn(max = ListItemWidth) else Modifier.width(ListItemWidth)) { NodeView(child, env) }
+                        }
+                    }
+                }
             }
         }
         is AgentUiNode.Table -> SelectableOnDesktop(enabled = env.onLongClick != null) { TableView(node, modifier) }
@@ -295,19 +317,39 @@ private fun ListItemView(node: AgentUiNode.ListItem, env: Env, modifier: Modifie
 
 @Composable
 private fun FactsView(node: AgentUiNode.Facts, modifier: Modifier) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (fact in node.items) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    fact.label,
-                    Modifier.weight(2f).alignByBaseline(),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(fact.value, Modifier.weight(3f).alignByBaseline(), style = MaterialTheme.typography.bodyMedium)
+    Layout(
+        content = {
+            for (fact in node.items) {
+                Text(fact.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(fact.value, style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        modifier = modifier.fillMaxWidth(),
+    ) { measurables, constraints ->
+        val gap = FactGap.roundToPx()
+        val rowGap = 8.dp.roundToPx()
+        val available = (constraints.maxWidth - gap).coerceAtLeast(0)
+        val cells = measurables.chunked(2)
+        val widestLabel = cells.maxOfOrNull { (label) -> label.maxIntrinsicWidth(Constraints.Infinity) } ?: 0
+        val labelWidth = widestLabel.coerceAtMost((available * FactLabelMaxShare).toInt())
+        val rows = cells.map { (label, value) ->
+            FactRow(label.measure(Constraints(maxWidth = labelWidth)), value.measure(Constraints(maxWidth = available - labelWidth)))
+        }
+        layout(constraints.maxWidth, rows.sumOf { it.height } + rowGap * (rows.size - 1).coerceAtLeast(0)) {
+            var y = 0
+            for (row in rows) {
+                row.label.placeRelative(0, y + row.labelTop)
+                row.value.placeRelative(labelWidth + gap, y + row.valueTop)
+                y += row.height + rowGap
             }
         }
     }
+}
+
+private class FactRow(val label: Placeable, val value: Placeable) {
+    val labelTop = (value[FirstBaseline] - label[FirstBaseline]).coerceAtLeast(0)
+    val valueTop = (label[FirstBaseline] - value[FirstBaseline]).coerceAtLeast(0)
+    val height = maxOf(labelTop + label.height, valueTop + value.height)
 }
 
 // Translucent tints read on any card container in light and dark; primary and error use their M3 container roles.
@@ -358,6 +400,9 @@ private fun CardView(node: AgentUiNode.Card, env: Env, modifier: Modifier) {
         }
     }
 }
+
+/** The row composes children nobody has scrolled to, so its pictures never load their full payload. */
+private val LocalInScrollingRow = compositionLocalOf { false }
 
 /** The container the current card draws, so a selected chip can pick a colour that stands out from it. */
 internal val LocalAgentUiContainer = compositionLocalOf { Color.Unspecified }
@@ -436,8 +481,9 @@ private fun Modifier.trimTouchTarget(visualHeight: Dp): Modifier = layout { meas
 @Composable
 private fun ImageView(node: AgentUiNode.Image, env: Env, modifier: Modifier) {
     val shape = MaterialTheme.shapes.large
-    val frame = modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(shape)
     val data = env.imageData(node.payloadKey)
+    val aspect = remember(data) { (data?.uprightAspect() ?: UnknownImageAspect).coerceIn(ImageAspects) }
+    val frame = modifier.heightIn(max = Dimens.MediaBubble.maxHeight).aspectRatio(aspect).clip(shape)
     if (data == null) {
         AltBox(node.alt, frame)
     } else {
@@ -454,6 +500,7 @@ private fun ImageView(node: AgentUiNode.Image, env: Env, modifier: Modifier) {
             modifier = if (menu == null) clickable else clickable.onSecondaryPress { menu(node.payloadKey) },
             contentDescription = node.alt,
             contentScale = ContentScale.Crop,
+            stepUpToPayload = !LocalInScrollingRow.current,
             error = { AltBox(node.alt, Modifier, stringResource(MR.string.chat_image_unavailable)) },
         )
     }
