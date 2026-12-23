@@ -45,6 +45,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertNotNull
 
 class ConnectionRequestServiceTest {
@@ -57,6 +58,7 @@ class ConnectionRequestServiceTest {
         h.onSend = {
             h.bus.emit(ConnectionRequestFinalized(sam))
             h.bus.emit(ConnectionRequestAccepted(sam))
+            delay(2_000)
         }
 
         assertEquals(AutoConnectOutcome.Connected, h.requests.sendReviewed(sam, null, emptyList()).outcome)
@@ -88,6 +90,20 @@ class ConnectionRequestServiceTest {
         }
         h.connections.connections.first { it.map[sam]?.status == ConnectionStatus.Connected }
         screen.cancel()
+
+        h.assertEachDoneOnce()
+    }
+
+    @Test
+    fun aConnectionWhoseAnswerIsLostIsStillSynced() = runTest {
+        val h = Harness(this)
+        h.onSend = {
+            h.bus.emit(ConnectionRequestFinalized(sam))
+            delay(2_000)
+            error("no answer")
+        }
+
+        assertFails { h.requests.sendReviewed(sam, null, emptyList()) }
 
         h.assertEachDoneOnce()
     }

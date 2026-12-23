@@ -29,17 +29,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import co.touchlab.kermit.Logger
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
 /** Debounce window for push-driven refreshes — long enough to swallow a fan-out burst, short
  *  enough that the contact-detail / circles UI updates promptly after an external change. */
-internal const val REFRESH_DEBOUNCE_MS = 300L
+private const val REFRESH_DEBOUNCE_MS = 300L
 
 /**
  * A review could not be cleared because the contact still holds circles that keep them reviewed.
@@ -153,10 +156,28 @@ class ConnectionService(
         refreshJob = scope.launch { refresh() }
     }
 
+    private val connecting = MutableStateFlow<Set<OdinId>>(emptySet())
+
+    /** Runs [call], our own send to or accept of [odinId]: its answer comes after the events for the connection it makes. */
+    internal suspend fun <T> connecting(odinId: OdinId, call: suspend () -> T): T {
+        connecting.update { it + odinId }
+        try {
+            return call()
+        } finally {
+            connecting.update { it - odinId }
+        }
+    }
+
+    /** Waits out [REFRESH_DEBOUNCE_MS], and a [connecting] still to answer, but not a stalled one. */
+    internal suspend fun awaitQuiet() {
+        delay(REFRESH_DEBOUNCE_MS)
+        withTimeoutOrNull(5.seconds) { connecting.first { it.isEmpty() } }
+    }
+
     /** Coalesces a burst of push events into one refresh [REFRESH_DEBOUNCE_MS] after the last one. */
     private fun scheduleRefresh() {
         val job = scope.launch {
-            delay(REFRESH_DEBOUNCE_MS)
+            awaitQuiet()
             refresh()
         }
         debouncedRefreshJob.getAndUpdate { job }?.cancel()
@@ -259,6 +280,7 @@ class ConnectionService(
                 val circlesDeferred = async {
                     runCatching { provider.getCirclesWithMembers() }
                         .getOrElse { e ->
+                            if (e is CancellationException) throw e
                             Logger.w(e) { "ConnectionService: getCirclesWithMembers failed" }
                             null
                         }

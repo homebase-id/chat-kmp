@@ -28,7 +28,6 @@ import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
@@ -74,7 +73,7 @@ class ConnectionRequestService(
     private val settling = MutableStateFlow<Map<OdinId, Job>>(emptyMap())
 
     /**
-     * Shows [odinId] connected at once, then syncs their contact and refreshes the requests [REFRESH_DEBOUNCE_MS] after
+     * Shows [odinId] connected at once, then syncs their contact and refreshes the requests once it's quiet after
      * the last call for them: one new connection arrives as our own answer and up to two events, the first of them
      * before the server is done.
      */
@@ -84,7 +83,7 @@ class ConnectionRequestService(
         _outgoingRequests.update { current -> current.filterNot { it.recipientOdinId == odinId } }
         _incomingRequests.update { current -> current.filterNot { it.senderOdinId == odinId } }
         val job = scope.launch {
-            delay(REFRESH_DEBOUNCE_MS)
+            connectionService.awaitQuiet()
             // Connected now: their profile is ours to read. Before the lists, which can be slow.
             contactInfo.resync(odinId)
             refresh()
@@ -233,7 +232,9 @@ class ConnectionRequestService(
         recipient: OdinId,
         message: String?,
         circleIds: List<Uuid>,
-    ): ConnectionRequestResult {
+    ): ConnectionRequestResult = connectionService.connecting(recipient) { send(recipient, message, circleIds) }
+
+    private suspend fun send(recipient: OdinId, message: String?, circleIds: List<Uuid>): ConnectionRequestResult {
         val result = try {
             connectionRequestProvider.sendReviewed(
                 SendReviewedConnectionRequest(
@@ -294,7 +295,9 @@ class ConnectionRequestService(
     suspend fun acceptIncomingRequest(
         senderId: OdinId,
         circleIds: List<Uuid> = emptyList()
-    ) {
+    ) = connectionService.connecting(senderId) { accept(senderId, circleIds) }
+
+    private suspend fun accept(senderId: OdinId, circleIds: List<Uuid>) {
         try {
             connectionRequestProvider.acceptIncomingRequest(
                 senderId,
