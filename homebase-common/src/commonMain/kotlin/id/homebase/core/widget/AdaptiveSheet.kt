@@ -27,6 +27,7 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -137,7 +138,7 @@ internal data class SheetMeasure(val fullHeight: Int, val sheetHeight: Int, val 
  * @param contentWindowInsets compact branch only. Content that sizes itself off the sheet's own
  *   height (`fillMaxHeight(fraction)`) must pass zero here — the default insets pad inside the
  *   draggable surface, so height tracks position and the anchors oscillate on fling.
- * @param snackbarHostState shown over the top of the content: a screen's own snackbar is under the sheet, out of sight.
+ * @param snackbarHostState shown over the top of the content while it's open, in place of the screen's [ScreenSnackbarHost].
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -259,9 +260,25 @@ fun AdaptiveSheet(
     }
 }
 
+// How many open sheets draw each host; one state, so a message up as a sheet closes carries on on the screen.
+private val drawnBySheets = mutableStateMapOf<SnackbarHostState, Int>()
+
+/** A screen's own snackbar: drawn by an open [AdaptiveSheet] given the same state instead, so it shows once and in sight. */
+@Composable
+fun ScreenSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier) {
+    if (hostState !in drawnBySheets) SnackbarHost(hostState, modifier)
+}
+
 @Composable
 private fun WithSnackbar(host: SnackbarHostState?, content: @Composable () -> Unit) {
     if (host == null) return content()
+    DisposableEffect(host) {
+        drawnBySheets[host] = (drawnBySheets[host] ?: 0) + 1
+        onDispose {
+            val left = drawnBySheets.getValue(host) - 1
+            if (left == 0) drawnBySheets.remove(host) else drawnBySheets[host] = left
+        }
+    }
     // Over the top: at the bottom it covers the buttons, and given its own room it moves them.
     Box {
         content()

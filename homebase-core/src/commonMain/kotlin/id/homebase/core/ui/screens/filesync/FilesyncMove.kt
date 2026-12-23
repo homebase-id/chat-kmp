@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -60,7 +61,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /** Move to…: walk the folders, then move here. A folder being moved is shown but can't be opened. */
 @Composable
-internal fun FilesyncMoveSheet(picker: FilesyncMovePicker, onAction: (FilesyncUiAction) -> Unit) {
+internal fun FilesyncMoveSheet(picker: FilesyncMovePicker, snackbarHostState: SnackbarHostState, onAction: (FilesyncUiAction) -> Unit) {
     var showNewFolder by remember { mutableStateOf(false) }
     if (showNewFolder) {
         NameDialog(
@@ -76,7 +77,7 @@ internal fun FilesyncMoveSheet(picker: FilesyncMovePicker, onAction: (FilesyncUi
     }
     val uploading = picker.incoming.isNotEmpty()
     val rowColor = PickerRowColor
-    AdaptiveSheet(onDismiss = { onAction(FilesyncUiAction.DismissMove) }, expandFully = true) {
+    AdaptiveSheet(onDismiss = { onAction(FilesyncUiAction.DismissMove) }, expandFully = true, snackbarHostState = snackbarHostState) {
         Column(modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 if (uploading) {

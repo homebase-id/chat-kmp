@@ -836,12 +836,13 @@ internal fun FilesyncSharedFilesSheet(
     sharing: FilesyncSharingState,
     transfer: FilesyncTransfer?,
     uploads: List<FilesyncUpload>,
+    snackbarHostState: SnackbarHostState,
     onAction: (FilesyncUiAction) -> Unit,
 ) {
     val sharer = sharing.sharer ?: return
     val sharerName = LocalPeopleNames.current[sharer]
     val writes = rememberSharedWrites(onAction)
-    AdaptiveSheet(onDismiss = { onAction(FilesyncUiAction.CloseShareView) }, maxWidth = 520.dp) {
+    AdaptiveSheet(onDismiss = { onAction(FilesyncUiAction.CloseShareView) }, maxWidth = 520.dp, snackbarHostState = snackbarHostState) {
         Column(modifier = Modifier.padding(bottom = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = if (isDialog) 0.dp else 12.dp, bottom = 12.dp)) {
                 val path = sharing.sharerPath

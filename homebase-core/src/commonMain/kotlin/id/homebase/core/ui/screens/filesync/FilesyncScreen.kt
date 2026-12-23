@@ -4,6 +4,7 @@ import id.homebase.core.contacts.LocalPeopleNames
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.LazyListState
+import id.homebase.core.widget.ScreenSnackbarHost
 import id.homebase.core.widget.BusyLabel
 import id.homebase.resources.filesync_restoring
 import id.homebase.core.util.onSecondaryPress
@@ -65,7 +66,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -193,9 +193,6 @@ internal class FilesyncBrowserScope(
     val onAction get() = actions.onAction
     val currentRemoved get() = uiState.path.last().removedMs != null
     val currentNotOnComputers get() = uiState.path.any { it.notOnComputers }
-
-    // The share sheet draws these itself while it's open: under it they're out of sight, or shown twice.
-    val screenSnackbarHostState get() = snackbarHostState.takeIf { uiState.sharing.shareWith == null }
 }
 
 // Whatever lands in a deleted folder is out of sight on every device.
@@ -265,7 +262,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
             onDismiss = { viewModel.onAction(FilesyncUiAction.DismissDelete) },
         )
     }
-    uiState.movePicker?.let { FilesyncMoveSheet(it, viewModel::onAction) }
+    uiState.movePicker?.let { FilesyncMoveSheet(it, snackbarHostState, viewModel::onAction) }
     uiState.sharing.losingAccess?.let { people ->
         ConfirmDialog(
             title = stringResource(MR.string.filesync_move_losing_title),
@@ -285,7 +282,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
     val sharedUploads = remember(uploads, sharer, sharedFolder) {
         if (sharer == null) emptyList() else uploads.filter { it.owner == sharer && (sharedFolder == null || it.parentId == sharedFolder) }
     }
-    if (!isExpandedLayout()) FilesyncSharedFilesSheet(uiState.sharing, uiState.transfer, sharedUploads, viewModel::onAction)
+    if (!isExpandedLayout()) FilesyncSharedFilesSheet(uiState.sharing, uiState.transfer, sharedUploads, snackbarHostState, viewModel::onAction)
     var askRestore by remember { mutableStateOf<FilesyncNode?>(null) }
     askRestore?.let { node ->
         ConfirmDialog(
@@ -342,7 +339,7 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
     LaunchedEffect(searching) { if (searching) searchFocus.requestFocus() }
     var infoFor by remember { mutableStateOf<FilesyncNode?>(null) }
     infoFor?.let { node ->
-        AdaptiveSheet(onDismiss = { infoFor = null }) {
+        AdaptiveSheet(onDismiss = { infoFor = null }, snackbarHostState = scope.snackbarHostState) {
             FilesyncInfoContent(
                 node = node,
                 where = crumbNames(uiState.path),
@@ -440,7 +437,7 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                 )
             }
         },
-        snackbarHost = { scope.screenSnackbarHostState?.let { SnackbarHost(it) } },
+        snackbarHost = { ScreenSnackbarHost(scope.snackbarHostState) },
     ) { innerPadding ->
         BrowserDropZone(scope, Modifier.fillMaxSize().padding(innerPadding)) {
             Column(modifier = Modifier.fillMaxSize()) {
