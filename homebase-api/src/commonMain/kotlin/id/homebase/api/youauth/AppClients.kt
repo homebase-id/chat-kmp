@@ -20,6 +20,7 @@ import id.homebase.api.client.peer.temporal.TemporalDriveReadProvider
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.common.OdinId
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.CancellationException
 import kotlin.uuid.Uuid
 
 /** A mini-app's own clients: what it sends and reads goes with its own token and its own drive keys. */
@@ -57,8 +58,15 @@ class AppClient(
         return try {
             connections.change()
         } catch (e: UnauthorizedException) {
-            signOutIfRefused()
-            throw e
+            val signedOut = try {
+                signOutIfRefused()
+            } catch (c: CancellationException) {
+                throw c
+            } catch (probe: Exception) {
+                e.addSuppressed(probe)
+                false
+            }
+            if (takesAway && signedOut) chat.change() else throw e
         }
     }
 

@@ -61,16 +61,19 @@ class AppDrivesTest {
     }
 
     @Test
-    fun aRefusedTokenSignsTheAppOut() = runTest {
+    fun aRefusedTokenSignsTheAppOut_andARemovalGoesOnChatsInstead() = runTest {
         val refusing = HttpClient(MockEngine { respondError(HttpStatusCode.Unauthorized) })
         val location = AppSession(HomebaseApp("location", Uuid.random(), listOf(drive))).let {
             AppClient(it, refusing, FakeFileOperationsProvider(), DriveFileProviderCached(refusing, it.credentials, FakeFileOperationsProvider()))
         }
         location.session.show(AppSignIns(OdinId("frodo.test"), mapOf("location" to signIn("a"))))
 
-        assertFailsWith<UnauthorizedException> {
-            location.changeCircle(ConnectionNetworkProvider(http, CredentialsManager()), takesAway = false) { throw UnauthorizedException() }
-        }
+        val chat = ConnectionNetworkProvider(http, CredentialsManager())
+        assertFailsWith<UnauthorizedException> { location.changeCircle(chat, takesAway = false) { throw UnauthorizedException() } }
+        assertEquals(false, location.session.signedIn)
+
+        location.session.show(AppSignIns(OdinId("frodo.test"), mapOf("location" to signIn("b"))))
+        assertSame(chat, location.changeCircle(chat, takesAway = true) { if (this === location.connections) throw UnauthorizedException() else this })
         assertEquals(false, location.session.signedIn)
         refusing.close()
     }
