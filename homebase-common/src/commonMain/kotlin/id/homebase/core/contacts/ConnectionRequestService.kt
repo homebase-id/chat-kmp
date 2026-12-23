@@ -26,11 +26,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
@@ -73,28 +72,26 @@ class ConnectionRequestService(
     // guard so they always re-fetch.
     private var refreshJob: Job? = null
 
-    private val settling = mutableMapOf<OdinId, Job>()
-    private val settlingLock = Mutex()
+    private val settling = MutableStateFlow<Map<OdinId, Job>>(emptyMap())
 
     /**
      * Shows [odinId] connected at once, then refreshes the requests and syncs their contact [REFRESH_DEBOUNCE_MS] after
      * the last call for them: one new connection arrives as our own answer and up to two events, the first of them
      * before the server is done.
      */
-    private fun newlyConnected(odinId: OdinId): Job = scope.launch {
-        removeFromOutgoing(odinId)
-        removeFromIncoming(odinId)
-        // After the removals, which delete the same cache row this writes.
-        connectionService.showConnected(odinId)
-        settlingLock.withLock {
-            settling[odinId]?.cancel()
-            settling[odinId] = scope.launch {
-                delay(REFRESH_DEBOUNCE_MS)
-                refresh()
-                // Connected now: their profile is ours to read.
-                contactInfo.resync(odinId)
-            }
+    private fun newlyConnected(odinId: OdinId, madeHere: Boolean = false): Job = scope.launch {
+        // Its cache row replaces the request's: there is one per person.
+        connectionService.showConnected(odinId, reviewed = madeHere)
+        _outgoingRequests.update { current -> current.filterNot { it.recipientOdinId == odinId } }
+        _incomingRequests.update { current -> current.filterNot { it.senderOdinId == odinId } }
+        val job = scope.launch {
+            delay(REFRESH_DEBOUNCE_MS)
+            refresh()
+            // Connected now: their profile is ours to read.
+            contactInfo.resync(odinId)
         }
+        settling.getAndUpdate { it + (odinId to job) }[odinId]?.cancel()
+        job.invokeOnCompletion { settling.update { if (it[odinId] === job) it - odinId else it } }
     }
 
     private fun launchRefresh() {
@@ -134,6 +131,7 @@ class ConnectionRequestService(
                         newlyConnected(event.identity)
                     }
                     is BackendEvent.ConnectionOnline -> launchRefresh()
+                    is BackendEvent.SessionEnded -> settling.value.values.forEach { it.cancel() }
                     else -> {}
                 }
             }
@@ -255,7 +253,7 @@ class ConnectionRequestService(
         }
         when (result.outcome) {
             AutoConnectOutcome.Connected,
-            AutoConnectOutcome.AcceptedFromExistingIncoming -> newlyConnected(recipient).join()
+            AutoConnectOutcome.AcceptedFromExistingIncoming -> newlyConnected(recipient, madeHere = true).join()
             AutoConnectOutcome.AlreadyConnected -> {
                 connectionService.refresh()
                 // No transition: their photo is no more suspect than a second ago.
@@ -310,7 +308,7 @@ class ConnectionRequestService(
             }
             throw e
         }
-        newlyConnected(senderId).join()
+        newlyConnected(senderId, madeHere = true).join()
     }
 
     /**

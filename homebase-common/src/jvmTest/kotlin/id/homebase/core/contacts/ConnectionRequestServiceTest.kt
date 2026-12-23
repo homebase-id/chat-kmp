@@ -45,6 +45,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 
 class ConnectionRequestServiceTest {
 
@@ -60,7 +61,9 @@ class ConnectionRequestServiceTest {
 
         assertEquals(AutoConnectOutcome.Connected, h.requests.sendReviewed(sam, null, emptyList()).outcome)
 
-        assertEquals(ConnectionStatus.Connected, h.connections.get(sam)?.status, "shown before any refresh")
+        val shown = h.connections.get(sam)
+        assertEquals(ConnectionStatus.Connected, shown?.status, "shown before any refresh")
+        assertNotNull(shown?.reviewedAt, "we just reviewed them, so not New")
         h.assertEachDoneOnce()
     }
 
