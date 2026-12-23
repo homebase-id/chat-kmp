@@ -120,7 +120,8 @@ internal fun cardPostHref(odinId: String, channelSlug: String, postKey: String):
 
 @OptIn(ExperimentalEncodingApi::class)
 internal fun postImage(file: HomebaseFile, content: PostContent): HomebaseImageData? {
-    val payload = file.ownPrimaryMedia(content) ?: return null
+    // A link post names its preview as its media, a page's picture rather than the post's own.
+    val payload = file.ownPrimaryMedia(content)?.takeIf { it.key != FeedProtocol.LinksPayloadKey } ?: return null
     return HomebaseImageData.from(
         driveId = file.driveId,
         fileId = file.fileId,

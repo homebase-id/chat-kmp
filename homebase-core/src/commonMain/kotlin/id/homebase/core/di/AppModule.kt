@@ -298,7 +298,6 @@ import id.homebase.core.ui.screens.vault.note.VaultNoteEditorViewModel
 import kotlin.time.Clock
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
-import id.homebase.core.config.getMomentsPermissionExtensionConfig
 import id.homebase.core.config.getPermissionExtensionConfig
 import id.homebase.core.config.getStickerPermissionExtensionConfig
 import id.homebase.core.config.mandatorySyncDrives
@@ -314,14 +313,12 @@ import id.homebase.photobase.backup.SignInResume
 import id.homebase.api.client.drives.isMissingDriveKey
 import kotlinx.coroutines.launch
 import id.homebase.core.moments.services.MomentActionService
-import id.homebase.core.moments.services.MomentCreateFlowState
 import id.homebase.core.moments.services.MomentCommentsService
 import id.homebase.core.moments.services.MomentGroupService
 import id.homebase.core.moments.services.MomentsDriveSource
 import id.homebase.core.moments.services.MomentsFeedService
 import id.homebase.core.moments.services.OldMomentsToPhotos
 import id.homebase.core.moments.services.MomentsSource
-import id.homebase.core.ui.screens.moments.CreateMomentGroupViewModel
 import id.homebase.core.ui.screens.moments.ChatMomentsViewModel
 import id.homebase.core.moments.services.MomentsPostSenderService
 import id.homebase.core.moments.services.MomentsRecipientLookupService
@@ -390,15 +387,11 @@ import id.homebase.core.ui.screens.home.HomeViewModel
 import id.homebase.core.ui.screens.loading.AppLoadingViewModel
 import id.homebase.core.ui.screens.keyboard.KeyboardSettingsViewModel
 import id.homebase.core.ui.screens.media.MediaSettingsViewModel
-import id.homebase.core.ui.screens.moments.MomentAudienceViewModel
-import id.homebase.core.ui.screens.moments.MomentComposeViewModel
 import id.homebase.core.ui.screens.moments.MomentDetailViewModel
 import id.homebase.core.ui.screens.moments.MomentsFeedViewModel
-import id.homebase.core.ui.screens.moments.MomentsSettingsViewModel
 import id.homebase.core.ui.screens.feed.settings.FeedSettingsViewModel
 import id.homebase.core.ui.screens.settings.ChatSettingsViewModel
 import id.homebase.core.ui.screens.filesync.settings.FilesyncSettingsViewModel
-import id.homebase.core.ui.screens.moments.MomentsViewModel
 import id.homebase.core.ui.screens.notifications.NotificationSettingsViewModel
 import id.homebase.core.ui.screens.profile.OwnerSessionAvatar
 import id.homebase.core.ui.screens.profile.ProfileAvatarEditViewModel
@@ -489,7 +482,6 @@ val LocationAppQualifier = named("locationApp")
 val PhoneFoldersQualifier = named("phoneFolders")
 val MomentAlbumsQualifier = named("momentAlbums")
 
-val MomentsPermissionQualifier = named("momentsPermission")
 val StickerPermissionQualifier = named("stickerPermission")
 
 val appModule = module {
@@ -883,17 +875,10 @@ val appModule = module {
     // ViewModel injecting a scoped service fails at runtime. ScopeResolutionMechanicsTest pins
     // that behaviour; IdentityScopeProvider is what makes koinViewModel() resolve from here.
     scope(IdentitySessionQualifier) {
-        // The moment draft: the user's photos and description, held while they hop from the
-        // composer to the audience picker. Cleared on a successful post — but abandoning the
-        // flow and logging out used to leave it in memory for the next identity, whose composer
-        // reads it on construction. See MomentDraftSurvivesLogoutTest.
-        scoped { MomentCreateFlowState(get()) }.onClose { it?.clear() }
-        viewModelOf(::MomentComposeViewModel)
         scoped { PostComposeShareFlowState(get()) }.onClose { it?.clear() }
         scoped { KeptArticlePage() }.onClose { dropKeptFeedWebView() }
         viewModelOf(::DriveSyncPromptViewModel)
         viewModelOf(::PublicPageNudgeViewModel)
-        viewModelOf(::MomentAudienceViewModel)
     }
 
     single {
@@ -1036,6 +1021,7 @@ val appModule = module {
                 get<WebDropStream>().apply { reset(); start() }
                 get<FilesyncPreferences>().reset()
                 get<FeedPreferences>().reset()
+                get<MomentsPreferences>().reset()
                 get<DeveloperPreferences>().reload()
                 get<PhotoBackupEntry>().onPostAuthenticated()
                 get<PhotobasePreferences>().reset()
@@ -1488,7 +1474,6 @@ val appModule = module {
     viewModelOf(::AddGroupMembersViewModel)
     viewModelOf(::EditConversationGroupViewModel)
     viewModel { ExtendPermissionViewModel(get(), get(), get(), getPermissionExtensionConfig()) }
-    viewModel(MomentsPermissionQualifier) { ExtendPermissionViewModel(get(), get(), get(), getMomentsPermissionExtensionConfig()) }
     // Stickers permission VM — autoCheck=false so the missing-permissions dialog only
     // surfaces once the user actively enters the sticker feature (opens the tray or
     // saves/imports a sticker), mirroring Vault's lazy extend-permissions gate rather
@@ -1502,8 +1487,6 @@ val appModule = module {
             autoCheck = false,
         )
     }
-    viewModel { MomentsViewModel(get(), get(MomentsPermissionQualifier), get()) }
-    viewModelOf(::MomentsSettingsViewModel)
     viewModelOf(::FeedSettingsViewModel)
     viewModelOf(::ChatSettingsViewModel)
     viewModelOf(::FilesyncSettingsViewModel)
@@ -1635,7 +1618,6 @@ val appModule = module {
             locationPreferences = get(),
         )
     }
-    viewModelOf(::CreateMomentGroupViewModel)
     viewModel { params ->
         ChatMomentsViewModel(
             conversationId = params.get(),

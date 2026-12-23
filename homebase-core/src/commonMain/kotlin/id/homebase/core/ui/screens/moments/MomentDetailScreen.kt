@@ -314,12 +314,10 @@ fun MomentDetailPager(
     momentsSource: MomentsSource,
     onNavigateBack: () -> Unit,
     onMomentDeleted: () -> Unit = onNavigateBack,
-    /** Grows out of, and shrinks back into, the Timeline card of the moment on screen ([momentCardKey]). */
-    growsFromCard: Boolean = false,
 ) {
     var shownMomentId by remember(initialMomentId) { mutableStateOf(initialMomentId) }
-    val grows = if (growsFromCard) Modifier.navSharedCover(momentCardKey(shownMomentId), onTop = true) else Modifier
-    Box(Modifier.fillMaxSize().then(grows)) {
+    // Grows out of, and shrinks back into, the Timeline card of the moment on screen.
+    Box(Modifier.fillMaxSize().navSharedCover(momentCardKey(shownMomentId), onTop = true)) {
         MomentDetailPagerContent(
             initialMomentId, initialPayloadKey, openCommentsInitially, momentsSource, onNavigateBack, onMomentDeleted,
             onShownMoment = { shownMomentId = it },

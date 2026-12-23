@@ -10,7 +10,6 @@ import id.homebase.core.ui.screens.email.secrets.EmailSecretsScreen
 import id.homebase.resources.email_label
 import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.outlined.MailOutline
@@ -55,7 +54,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material3.Badge
@@ -180,19 +178,10 @@ import id.homebase.core.ui.screens.home.HomeScreen
 import id.homebase.core.ui.screens.loading.AppLoadingScreen
 import id.homebase.core.ui.screens.keyboard.KeyboardSettingsScreen
 import id.homebase.core.ui.screens.media.MediaSettingsScreen
-import id.homebase.core.ui.screens.moments.CreateMomentGroupScreen
-import id.homebase.core.ui.screens.moments.MomentAudienceScreen
-import id.homebase.core.ui.screens.moments.MomentComposeScreen
 import id.homebase.core.ui.screens.moments.MomentDetailPager
-import id.homebase.core.ui.screens.moments.MomentsOnboardingScreen
-import id.homebase.core.ui.screens.moments.MomentsScreen
-import id.homebase.core.ui.screens.moments.MomentsUiEvent
-import id.homebase.core.ui.screens.moments.MomentsViewModel
-import id.homebase.core.moments.MomentsPreferences
-import id.homebase.core.moments.services.MomentsDriveSource
+import id.homebase.core.ui.screens.moments.MomentsMovedNotice
 import id.homebase.core.ui.screens.moments.ChatMomentsScreen
 import id.homebase.core.ui.screens.moments.ChatMomentsViewModel
-import id.homebase.core.moments.services.MomentsFeedService
 import id.homebase.core.location.LocationPreferences
 import id.homebase.core.ui.screens.location.EmergencyContactPickerScreen
 import id.homebase.core.connections.ConnectRequestAction
@@ -381,7 +370,6 @@ import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.resources.MR
 import id.homebase.resources.filesync_share_waits_for_access
 import id.homebase.resources.webdrop_label
-import id.homebase.resources.nav_moments
 import org.jetbrains.compose.resources.StringResource
 import kotlin.uuid.Uuid
 import androidx.compose.material3.AlertDialog
@@ -399,8 +387,6 @@ import id.homebase.resources.pending_upgrade_message
 import id.homebase.resources.pending_upgrade_confirm
 import id.homebase.resources.upgrade_running_message
 import id.homebase.core.session.IdentitySessionScope
-import id.homebase.core.sync.OptionalDriveActivation
-import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.session.identityViewModel
 import id.homebase.core.session.rememberIdentityViewModelStoreOwner
 import id.homebase.core.ui.screens.privatedrive.AppSetUpScreen
@@ -457,13 +443,8 @@ fun AppNavHost(
         it.destination !is FloatingWindow && it.destination !is NavGraph
     }
     val chromeDestination = chromeEntry?.destination
-    val momentsPreferences = koinInject<MomentsPreferences>()
-    val momentsIconVisible by momentsPreferences.iconVisible.collectAsStateWithLifecycle()
-    val momentsFeedService = koinInject<MomentsFeedService>()
-    val momentsUnseenCount by momentsFeedService.unseenCount.collectAsStateWithLifecycle()
     // Shared by the bar and the tabs, so held above the routes: one set per signed-in identity, none signed out.
     val identityViewModels = rememberIdentityViewModelStoreOwner(identityScope.takeIf { isAuthenticated })
-    val momentsViewModel = identityViewModels.identityViewModel<MomentsViewModel>()
     val vaultPreferences = koinInject<VaultPreferences>()
     val vaultIconVisible by vaultPreferences.iconVisible.collectAsStateWithLifecycle()
     val vaultViewModel = identityViewModels.identityViewModel<VaultViewModel>()
@@ -505,7 +486,6 @@ fun AppNavHost(
     val keyboardOpen = keyboardAsState()
     val topLevelRoutes = remember(
         showNavigationRail,
-        momentsIconVisible,
         vaultIconVisible,
         filesyncIconVisible,
         feedIconVisible,
@@ -516,7 +496,6 @@ fun AppNavHost(
         serverSupportsMail,
     ) {
         topLevelRoutesFor(
-            momentsVisible = momentsIconVisible,
             vaultVisible = vaultIconVisible,
             filesyncVisible = filesyncIconVisible,
             feedVisible = feedIconVisible,
@@ -545,7 +524,6 @@ fun AppNavHost(
         contactBookViewModel?.onAction(ContactBookUiAction.TabSelected(ContactTab.CALLS))
         navController.openApp(Route.ContactBook)
     }
-    val openMoments: () -> Unit = { navController.openApp(Route.Moments) }
     val openLocation: () -> Unit = { navController.openApp(Route.Location) }
     val openChats: () -> Unit = { navController.openApp(Route.ChatList) }
     val uriHandler = getUriHandler()
@@ -866,7 +844,6 @@ fun AppNavHost(
         }
     }
 
-    val optionalDriveActivation = koinInject<OptionalDriveActivation>()
 
     // Handle notification tap navigation (needs navController, stays in composable)
     LaunchedEffect(Unit) {
@@ -909,7 +886,7 @@ fun AppNavHost(
                 is NotificationNavigationEvent.OpenConnectionRequest -> {
                     val domain = event.odinId.lowercase()
                     Logger.i(tag = "AppNavHost") { "OpenConnectionRequest received: $domain" }
-                    // Cold-start safety, as in OpenMoment below: a tap can land while the host is
+                    // Cold-start safety: a tap can land while the host is
                     // still on Route.AppLoading, whose ChatList navigation pops (inclusive) —
                     // anything pushed before that would go with it. Gate on ChatList being in the
                     // stack (immediate when warm).
@@ -925,53 +902,6 @@ fun AppNavHost(
                             odinId = domain,
                         )
                     )
-                }
-
-                is NotificationNavigationEvent.OpenMoment -> {
-                    val momentId = Uuid.parseOrNull(event.momentId)
-                    val activated = optionalDriveActivation.isActivated(momentsLabeledDrive)
-                    Logger.i(tag = "AppNavHost") {
-                        "OpenMoment received: id=$momentId openComments=${event.openComments} activated=$activated"
-                    }
-                    // Only route when Moments is activated (receiving a moment push
-                    // implies the moments drive is subscribed, so this normally holds).
-                    if (momentId != null && activated) {
-                        // Cold-start safety: a tap can arrive while the NavHost is
-                        // still on Route.AppLoading (startDestination). AppLoadingScreen
-                        // finishes by navigating to ChatList with
-                        // popUpTo(AppLoading, inclusive = true) — so anything we push
-                        // *during* loading (Moments/MomentDetail) gets popped off with
-                        // AppLoading and the user lands on ChatList. Gate on ChatList
-                        // being present (returns immediately when warm; on cold start
-                        // resolves the instant AppLoading→ChatList completes, by which
-                        // point AppLoading is already gone) before pushing. Mirrors the
-                        // OpenConversation gate above.
-                        navController.awaitChatList()
-                        // Push Moments first so back-press from the reels detail lands
-                        // on the feed, then open the detail pager on the tapped moment.
-                        // The pager resolves the moment from MomentsFeedService's live
-                        // feed, which is already syncing post-auth (and waits for it).
-                        openMoments()
-                        navController.navigate(
-                            Route.MomentDetail(
-                                momentId = momentId.toString(),
-                                openComments = event.openComments,
-                            )
-                        )
-                    }
-                }
-
-                is NotificationNavigationEvent.OpenMomentCompose -> {
-                    val activated = optionalDriveActivation.isActivated(momentsLabeledDrive)
-                    Logger.i(tag = "AppNavHost") { "OpenMomentCompose received: activated=$activated" }
-                    // The share flow seeded MomentCreateFlowState before launching
-                    // us; MomentComposeViewModel reads that draft on init. Gate on
-                    // Moments being activated (the share picker only offers "New
-                    // Moment" when it is).
-                    if (activated) {
-                        navController.awaitChatList()
-                        navController.openComposer(Route.Moments, Route.MomentCompose, event.overCurrent)
-                    }
                 }
 
                 is NotificationNavigationEvent.OpenWebDropCompose -> {
@@ -1026,17 +956,6 @@ fun AppNavHost(
                         navController.openApp(event.route)
                     }
                 }
-            }
-        }
-    }
-
-    // Translate Moments onboarding one-shot events into nav-stack changes.
-    LaunchedEffect(momentsViewModel) {
-        momentsViewModel?.events?.collect { event ->
-            when (event) {
-                // Onboarding is the tab root's own content, which swaps to the feed on activation.
-                MomentsUiEvent.Activated -> Unit
-                MomentsUiEvent.CloseOnboarding -> navController.popBackStack()
             }
         }
     }
@@ -1111,7 +1030,6 @@ fun AppNavHost(
                                 TopLevelNavIcon(
                                     topLevelRoute = topLevelRoute,
                                     selected = isSelected,
-                                    showMomentsBadge = momentsUnseenCount > 0,
                                     showCallsBadge = callsBadge,
                                     showEmailBadge = emailUnreadCount > 0,
                                     showLocationBadge = locationAttention,
@@ -1167,7 +1085,6 @@ fun AppNavHost(
                                 RailItem(
                                     topLevelRoute = topLevelRoute,
                                     selected = !settingsOpen && selectedTab?.hasRoute(topLevelRoute.route::class) == true,
-                                    showMomentsBadge = momentsUnseenCount > 0,
                                     showCallsBadge = callsBadge,
                                     showEmailBadge = emailUnreadCount > 0,
                                     showLocationBadge = locationAttention,
@@ -1631,6 +1548,7 @@ fun AppNavHost(
                                     val connectRequestViewModel: ConnectRequestViewModel = koinViewModel()
                                     // Where Settings shows as a pane, the banner opens it on Account; elsewhere the Account page
                                     val settingsIsPane = isDesktopOrWeb() && isExpandedLayout()
+                                    MomentsMovedNotice()
                                     // The list and the open conversation share this route, so one banner covers both
                                     StorageFullHost(onOpenAccount = {
                                         if (settingsIsPane) {
@@ -2096,58 +2014,6 @@ fun AppNavHost(
                                 }
                             }
 
-                            tab<Route.Moments>(tabRoot) { entry ->
-                                if (momentsViewModel != null) {
-                                    val momentsActivated by momentsViewModel.isActivated.collectAsStateWithLifecycle()
-                                    if (!momentsActivated) {
-                                        MomentsOnboardingScreen(
-                                            viewModel = momentsViewModel,
-                                            onNavigateBack = { navController.popBackStack() },
-                                        )
-                                    } else {
-                                        MomentsScreen(
-                                            viewModel = koinViewModel(),
-                                            extendPermissionViewModel = momentsViewModel.momentsExtendPermissionViewModel,
-                                            onCreateMoment = {
-                                                navController.navigate(Route.MomentCompose)
-                                            },
-                                            onProfileClick = {
-                                                navController.navigate(Route.Settings)
-                                            },
-                                            // Only while on top: the Timeline stays tappable through the opening fade.
-                                            onOpenMoment = { id, payloadKey ->
-                                                if (navController.currentBackStackEntry == entry) {
-                                                    navController.navigate(Route.MomentDetail(id, payloadKey))
-                                                }
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-
-                            scoped<Route.MomentDetail> { backStackEntry ->
-                                if (isAuthenticated) {
-                                    // Full-screen detail uses an Instagram-Reels-
-                                    // style vertical pager over the in-memory
-                                    // feed; the route's momentId picks the
-                                    // initial page. Per-page VMs are allocated
-                                    // inside [MomentDetailPager] via Koin. The
-                                    // wide-desktop moments screen still embeds
-                                    // MomentDetailPane directly for its side
-                                    // pane (no vertical paging there).
-                                    val route = backStackEntry.toRoute<Route.MomentDetail>()
-                                    val momentId = Uuid.parse(route.momentId)
-                                    MomentDetailPager(
-                                        initialMomentId = momentId,
-                                        initialPayloadKey = route.initialPayloadKey,
-                                        openCommentsInitially = route.openComments,
-                                        momentsSource = koinInject<MomentsDriveSource>(),
-                                        onNavigateBack = { navController.popBackStack() },
-                                        growsFromCard = true,
-                                    )
-                                }
-                            }
-
                             scoped<Route.ChatMoments> { entry ->
                                 if (isAuthenticated) {
                                     val route = entry.toRoute<Route.ChatMoments>()
@@ -2183,50 +2049,8 @@ fun AppNavHost(
                                             openCommentsInitially = route.openComments,
                                             momentsSource = chatMoments.source,
                                             onNavigateBack = { back() },
-                                            growsFromCard = true,
                                         )
                                     }
-                                }
-                            }
-
-                            composable<Route.MomentCompose> {
-                                if (isAuthenticated) {
-                                    MomentComposeScreen(
-                                        viewModel = koinViewModel(),
-                                        onNavigateBack = { navController.popBackStack() },
-                                        onNavigateToAudience = {
-                                            navController.navigate(Route.MomentAudience)
-                                        },
-                                        onNavigateToCropper = { requestId ->
-                                            navController.navigate(Route.Crop(requestId.toString()))
-                                        },
-                                        onNavigateToDrawer = { requestId ->
-                                            navController.navigate(Route.Draw(requestId.toString()))
-                                        },
-                                    )
-                                }
-                            }
-
-                            composable<Route.MomentAudience> {
-                                if (isAuthenticated) {
-                                    MomentAudienceScreen(
-                                        viewModel = koinViewModel(),
-                                        onNavigateBack = { navController.popBackStack() },
-                                        onPosted = { navController.closeMomentComposer() },
-                                        onCreateGroup = {
-                                            navController.navigate(Route.CreateMomentGroup)
-                                        },
-                                    )
-                                }
-                            }
-
-                            composable<Route.CreateMomentGroup> {
-                                if (isAuthenticated) {
-                                    CreateMomentGroupScreen(
-                                        viewModel = koinViewModel(),
-                                        onNavigateBack = { navController.popBackStack() },
-                                        onCreated = { navController.popBackStack() },
-                                    )
                                 }
                             }
 
@@ -3085,7 +2909,6 @@ private fun NavDestination?.isCardRoute(): Boolean =
     this?.hasRoute(Route.ProfileCard::class) == true || this?.hasRoute(Route.ProfileCardEditor::class) == true
 
 internal fun topLevelRoutesFor(
-    momentsVisible: Boolean,
     vaultVisible: Boolean,
     locationVisible: Boolean,
     contactBookVisible: Boolean,
@@ -3106,7 +2929,6 @@ internal fun topLevelRoutesFor(
     if (shown(filesyncVisible)) add(TopLevelRoute.Filesync)
     if (shown(locationVisible)) add(TopLevelRoute.Location)
     if (emailAvailable && shown(emailVisible)) add(TopLevelRoute.Email)
-    if (shown(momentsVisible)) add(TopLevelRoute.Moments)
     if (shown(contactBookVisible)) add(TopLevelRoute.ContactBook)
     add(TopLevelRoute.Apps)
 }
@@ -3119,7 +2941,6 @@ sealed class TopLevelRoute(
 ) {
     data object Chat : TopLevelRoute(Route.ChatList, MR.string.nav_chats, BootstrapChat, BootstrapChatOutlined)
     data object Feed : TopLevelRoute(Route.Feed, MR.string.nav_feed, HomebaseIcons.RssFeed, HomebaseIcons.RssFeedOutlined)
-    data object Moments : TopLevelRoute(Route.Moments, MR.string.nav_moments, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome)
     data object Apps : TopLevelRoute(Route.Home, MR.string.nav_apps, HomebaseIcons.Apps, HomebaseIcons.AppsOutlined)
     data object Vault : TopLevelRoute(Route.Vault, MR.string.vault_label, Icons.Filled.Lock, Icons.Outlined.Lock)
     data object Filesync : TopLevelRoute(Route.Filesync, MR.string.filesync_label, HomebaseIcons.Filesync, HomebaseIcons.FilesyncOutlined)
@@ -3129,18 +2950,10 @@ sealed class TopLevelRoute(
     data object ContactBook : TopLevelRoute(Route.ContactBook, MR.string.contactbook_label, Icons.Filled.People, Icons.Outlined.People)
 }
 
-/**
- * Bottom-nav / rail icon for a top-level destination. Draws a small dot badge
- * over the Moments icon when there are unseen moments ([showMomentsBadge]) —
- * a "there's something new" indicator, intentionally count-less to keep the
- * chip small (swap `Badge()` for `Badge { Text(stringResource(...)) }` with a
- * `%1$d` resource if a number is wanted later).
- */
 @Composable
 internal fun RailItem(
     topLevelRoute: TopLevelRoute,
     selected: Boolean,
-    showMomentsBadge: Boolean,
     showCallsBadge: Boolean,
     showEmailBadge: Boolean,
     showLocationBadge: Boolean,
@@ -3159,7 +2972,6 @@ internal fun RailItem(
         TopLevelNavIcon(
             topLevelRoute = topLevelRoute,
             selected = selected,
-            showMomentsBadge = showMomentsBadge,
             showCallsBadge = showCallsBadge,
             showEmailBadge = showEmailBadge,
             showLocationBadge = showLocationBadge,
@@ -3195,7 +3007,6 @@ private fun RailActionItem(
 @Composable
 internal fun TopLevelNavIcon(
     topLevelRoute: TopLevelRoute,
-    showMomentsBadge: Boolean,
     selected: Boolean = false,
     showCallsBadge: Boolean = false,
     showEmailBadge: Boolean = false,
@@ -3211,9 +3022,8 @@ internal fun TopLevelNavIcon(
             tint = tint,
         )
     }
-    val badged = (topLevelRoute is TopLevelRoute.Moments && showMomentsBadge) ||
-        (topLevelRoute is TopLevelRoute.ContactBook && showCallsBadge) ||
-        // Count-less like Moments: the dot says "there is mail", and the number itself lives on
+    val badged = (topLevelRoute is TopLevelRoute.ContactBook && showCallsBadge) ||
+        // Count-less: the dot says "there is mail", and the number itself lives on
         // the Email setup screen where there is room to say what it means.
         (topLevelRoute is TopLevelRoute.Email && showEmailBadge) ||
         // A person I can locate has gone quiet for over 2 days (EmergencyContactService.hasStale).

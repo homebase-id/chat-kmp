@@ -84,12 +84,12 @@ import kotlin.time.Clock
 import kotlin.time.TimeSource
 
 @Composable
-actual fun rememberCameraEngine(recordsVideo: Boolean, warm: CameraEngine?): CameraEngine {
+actual fun rememberCameraEngine(recordsVideo: Boolean, lens: CameraLens, warm: CameraEngine?): CameraEngine {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val fileOps = koinInject<FileOperationsProvider>()
     val engine = remember(context, lifecycleOwner, warm) {
-        warm as? AndroidCameraEngine ?: AndroidCameraEngine(context, lifecycleOwner, File(fileOps.uploadTempDirectory()))
+        warm as? AndroidCameraEngine ?: AndroidCameraEngine(context, lifecycleOwner, File(fileOps.uploadTempDirectory()), lens)
     }
     DisposableEffect(engine) {
         engine.start()
@@ -105,11 +105,11 @@ actual fun rememberCameraWarmer(): CameraWarmer {
     val fileOps = koinInject<FileOperationsProvider>()
     LaunchedEffect(context) { withContext(Dispatchers.IO) { CameraCapability.anyCameraIsLegacy(context) } }
     return remember(context, lifecycleOwner, fileOps) {
-        CameraWarmer { _ ->
+        CameraWarmer { _, lens ->
             val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
                 PackageManager.PERMISSION_GRANTED
             if (granted) {
-                AndroidCameraEngine(context, lifecycleOwner, File(fileOps.uploadTempDirectory())).also { it.start() }
+                AndroidCameraEngine(context, lifecycleOwner, File(fileOps.uploadTempDirectory()), lens).also { it.start() }
             } else {
                 // Still worth starting: the provider's first init is most of a cold open, and it outlives the prompt.
                 ProcessCameraProvider.getInstance(context)
@@ -124,12 +124,13 @@ internal class AndroidCameraEngine(
     context: Context,
     private val lifecycleOwner: LifecycleOwner,
     private val outputDir: File,
+    initialLens: CameraLens,
 ) : CameraEngine {
     private val context = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val mainExecutor = ContextCompat.getMainExecutor(this.context)
 
-    private val _uiState = MutableStateFlow(CameraUiState())
+    private val _uiState = MutableStateFlow(CameraUiState(lens = initialLens))
     override val uiState: StateFlow<CameraUiState> = _uiState.asStateFlow()
 
     private val _errors = MutableSharedFlow<CameraError>(extraBufferCapacity = 8)
@@ -147,6 +148,7 @@ internal class AndroidCameraEngine(
     private var anyCameraIsLegacy = true
 
     private var recording: Recording? = null
+    private var carryZoom = false
     private var recordingResult: CompletableDeferred<PlatformFile?>? = null
 
     private var captureRotation = QuarterTurn.R0
@@ -185,6 +187,9 @@ internal class AndroidCameraEngine(
         }
         lastCameraErrorCode = code
         _uiState.update { it.copy(isBound = state.type == CameraState.Type.OPEN) }
+        // CameraX drops a zoom set before OPEN, and a replayed OPEN can be stale.
+        // A running preset ramp reaches its own target; re-applying its mid-frame value would cut it short.
+        if (state.type == CameraState.Type.OPEN && zoomAnimation?.isActive != true) setZoomRatio(_uiState.value.zoomRatio, animate = false)
     }
 
     private val displayManager = this.context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
@@ -319,7 +324,7 @@ internal class AndroidCameraEngine(
                 hasPhotoFlash = hasFlash,
                 hasTorch = hasFlash,
                 supportsSimultaneousVideo = useCases.size == 3,
-                zoomRatio = zoom?.zoomRatio ?: 1f,
+                zoomRatio = if (carryZoom) it.zoomRatio else zoom?.zoomRatio ?: 1f,
                 minZoom = zoom?.minZoomRatio ?: 1f,
                 maxZoom = zoom?.maxZoomRatio ?: 1f,
                 focusPoint = null,
@@ -328,8 +333,9 @@ internal class AndroidCameraEngine(
                 exposureMinEv = info.exposureState.run { exposureCompensationRange.lower * exposureCompensationStep.toFloat() },
                 exposureMaxEv = info.exposureState.run { exposureCompensationRange.upper * exposureCompensationStep.toFloat() },
                 exposureBias = 0f,
-            )
+            ).let { s -> s.copy(zoomRatio = s.clampZoom(s.zoomRatio)) }
         }
+        carryZoom = false
         // A fresh ImageCapture defaults to FLASH_MODE_OFF, so every rebind re-seeds flash from state.
         imageCapture?.flashMode = FlashPolicy.effectivePhotoFlash(_uiState.value.flashMode, hasFlash).cameraXMode
         applyTorch()
@@ -443,6 +449,7 @@ internal class AndroidCameraEngine(
     override fun setLens(lens: CameraLens) {
         val state = _uiState.value
         if (state.lens == lens || recording != null || !state.hasLens(lens)) return
+        carryZoom = true
         _uiState.update { it.copy(lens = lens, focusPoint = null, focusLocked = false, awaitingFirstFrame = true) }
         rebindOrReport()
     }

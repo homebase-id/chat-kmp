@@ -7,8 +7,6 @@ interface AppNavigator {
             NotificationNavigationEvent.OpenConversation.Source.NotificationTap,
     )
 
-    fun navigateToMomentCompose(overCurrent: Boolean = false)
-
     fun navigateToWebDropCompose()
 
     fun navigateToPostCompose(overCurrent: Boolean = false)

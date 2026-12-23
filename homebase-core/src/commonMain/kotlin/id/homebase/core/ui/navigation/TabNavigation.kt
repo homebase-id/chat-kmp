@@ -30,6 +30,3 @@ internal fun NavController.openComposer(app: Route, composer: Route, overCurrent
     if (!overCurrent) openApp(app)
     navigate(composer)
 }
-
-// Back to whatever the composer opened over: Moments, or the screen an in-app share came from.
-internal fun NavController.closeMomentComposer() = popBackStack<Route.MomentCompose>(inclusive = true)

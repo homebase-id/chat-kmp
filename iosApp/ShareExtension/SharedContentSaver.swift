@@ -10,15 +10,9 @@ struct SharedContentSaver {
     static let sharedContentFile = "shared_content.json"
     static let sharedFilesDir = "shared_files"
 
-    /// Placeholder `targetConversationId` for every share without a chat target (Moments, the app
+    /// Placeholder `targetConversationId` for every share without a chat target (the app
     /// destinations): the field is non-optional, and `destination` says where the share goes.
-    static let momentTargetId = "__moment__"
-
-    /// Gates "New Moment": Moments take only images and videos.
-    static func hasOnlyMedia(in extensionContext: NSExtensionContext) -> Bool {
-        anyAttachment(in: extensionContext) { isMedia($0) && isFile($0) }
-            && !anyAttachment(in: extensionContext) { !isMedia($0) && isFile($0) }
-    }
+    static let noConversationTargetId = "__moment__"
 
     /// Synchronously reports whether the share carries a file, not just text or a link.
     /// Gates the destinations that store files (Filesync, Vault, WebDrop).
@@ -26,15 +20,11 @@ struct SharedContentSaver {
         anyAttachment(in: extensionContext, where: isFile)
     }
 
-    private static func isMedia(_ provider: NSItemProvider) -> Bool {
-        provider.conforms(to: .image) || provider.conforms(to: .movie)
-    }
-
     // Same branch order as save(), so a row shows exactly when save() would stage a file.
     private static func isFile(_ provider: NSItemProvider) -> Bool {
         if provider.conforms(to: .url) { return provider.conforms(to: .fileURL) }
         if provider.conforms(to: .plainText) { return false }
-        return isMedia(provider) || provider.conforms(to: .data)
+        return provider.conforms(to: .image) || provider.conforms(to: .movie) || provider.conforms(to: .data)
     }
 
     private static func anyAttachment(
@@ -236,7 +226,7 @@ struct SharedContentSaver {
                 fileNames: fileNames,
                 mimeTypes: mimeTypes,
                 originalNames: staged.map { $0.originalName },
-                targetConversationId: conversationIds.first ?? momentTargetId,
+                targetConversationId: conversationIds.first ?? noConversationTargetId,
                 targetConversationIds: conversationIds,
                 destination: destination
             )

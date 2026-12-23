@@ -49,12 +49,12 @@ class AppsSettingsScreenTest {
     }
 
     @Test
-    fun allElevenRowsAreThereInOrder() = runComposeUiTest {
+    fun allTenRowsAreThereInOrder() = runComposeUiTest {
         apps()
         assertEquals(
             listOf(
                 "chatSettingsButton", "photobaseSettingsButton", "feedSettingsButton", "vaultSettingsButton",
-                "filesyncSettingsButton", "locationSettingsButton", "emailSettingsButton", "momentsSettingsButton",
+                "filesyncSettingsButton", "locationSettingsButton", "emailSettingsButton",
                 "callsSettingsButton", "contactBookSettingsButton", "webDropButton",
             ),
             AppsSettingsRowTags,
@@ -141,12 +141,11 @@ class AppsSettingsScreenTest {
     }
 
     @Test
-    fun theElevenNavigationRowsOpenTheirPages() = runComposeUiTest {
+    fun theTenNavigationRowsOpenTheirPages() = runComposeUiTest {
         apps()
         listOf(
             "chatSettingsButton" to "Chat",
             "feedSettingsButton" to "Feed",
-            "momentsSettingsButton" to "Moments",
             "vaultSettingsButton" to "Vault",
             "filesyncSettingsButton" to "Filesync",
             "photobaseSettingsButton" to "Photobase",
@@ -159,7 +158,7 @@ class AppsSettingsScreenTest {
             tap(tag)
             assertEquals(route, fired.last(), tag)
         }
-        assertEquals(11, fired.size)
+        assertEquals(10, fired.size)
     }
 
     @Test

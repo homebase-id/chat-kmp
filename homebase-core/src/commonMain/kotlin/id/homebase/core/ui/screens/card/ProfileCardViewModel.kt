@@ -38,9 +38,7 @@ import id.homebase.api.util.compareStringUuId
 import id.homebase.api.util.strictString
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.util.safeFileName
-import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.feed.FeedPreferences
-import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.share.InAppShare
 import id.homebase.core.share.ShareDestination
 import id.homebase.core.image.HomebaseImageData
@@ -330,7 +328,6 @@ class DefaultProfileCardSource(
     private val tileStore: CardTileStore,
     private val inAppShare: InAppShare,
     private val feedPreferences: FeedPreferences,
-    private val driveActivation: OptionalDriveActivation,
     private val linkPreviewProvider: LinkPreviewProvider,
 ) : ProfileCardSource {
     override suspend fun odinId(): OdinId = ownerSessionRepository.user.filterNotNull().first().odinId
@@ -364,7 +361,6 @@ class DefaultProfileCardSource(
 
     override val inAppDestinations: List<ShareDestination>
         get() = listOfNotNull(
-            ShareDestination.Moments.takeIf { driveActivation.isActivated(momentsLabeledDrive) },
             ShareDestination.Feed.takeIf { feedPreferences.iconVisible.value },
         )
 
@@ -1333,28 +1329,33 @@ class ProfileCardViewModel(
 
     private class ThumbChoice(val thumb: CardOwnPhoto?)
 
-    // Null when the write can't go ahead, having said why.
+    // A new image that fails keeps the stored one, so the rest of the edit saves.
     private suspend fun linkThumbFor(write: ContentWrite, acl: AccessControlList): ThumbChoice? {
         val existing = write.existing
         val current = existing?.let { CardLinkLook.thumbOf(it.data) }
         val photos = photos ?: return ThumbChoice(current)
-        suspend fun keepCurrent() = ThumbChoice(if (existing == null || current == null) null else thumbUnder(current, existing.acl, acl))
-        return try {
-            val bytes = when (val edit = write.thumb) {
+        if (write.thumb == LinkThumbEdit.Removed) return ThumbChoice(null)
+        var failure: Exception? = null
+        val uploaded = attempt("preparing the thumbnail of a link", onFailure = { failure = it }) {
+            when (val edit = write.thumb) {
                 is LinkThumbEdit.Picked -> edit.read()
                 LinkThumbEdit.FromPage -> write.data.strictString(ProfileAttributeTypes.KEY_LINK_TARGET)?.let { source.pageImage(it) }
-                    ?: run { _events.tryEmit(ProfileCardEvent.LinkPageImageMissing); return keepCurrent() }
-                LinkThumbEdit.Removed -> return ThumbChoice(null)
-                null -> return keepCurrent()
-            }
-            ThumbChoice(withContext(NonCancellable) { photos.uploadLinkThumb(bytes, acl) })
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.w(tag = TAG, throwable = e) { "preparing the thumbnail of a link failed" }
-            contentSaveFailed(ProfileCardEvent.LinkImageFailed(FailureKind.of(e), e.serverReason()))
-            null
+                    ?: run { _events.tryEmit(ProfileCardEvent.LinkPageImageMissing); null }
+                LinkThumbEdit.Removed, null -> null
+            }?.let { bytes -> withContext(NonCancellable) { photos.uploadLinkThumb(bytes, acl) } }
         }
+        if (uploaded != null) return ThumbChoice(uploaded)
+        failure?.let { e ->
+            val event = ProfileCardEvent.LinkImageFailed(FailureKind.of(e), e.serverReason())
+            // With only the image changed, saving would report an edit that didn't happen.
+            if (existing != null && write.data == existing.data && acl == existing.acl) return null.also { contentSaveFailed(event) }
+            _events.tryEmit(event)
+        }
+        // The stored image can't stay with readers its link no longer has, so a failed copy stops the write.
+        return attempt(
+            "copying the thumbnail of a link to its new readers",
+            onFailure = { contentSaveFailed(ProfileCardEvent.LinkImageFailed(FailureKind.of(it), it.serverReason())) },
+        ) { ThumbChoice(if (existing == null || current == null) null else thumbUnder(current, existing.acl, acl)) }
     }
 
     // The thumbnail carries its link's ACL, so a link that changes readers gets a copy under theirs; null when the old file is gone.
