@@ -561,6 +561,7 @@ class LocationViewModel(
                     appStatusChecked = true,
                     appNeeds = if (setUp) LocationAppNeeds.SetUp else it.appNeeds,
                     appSignInFailed = it.appSignInFailed && (!setUp || it.appNeeds == LocationAppNeeds.SetUp),
+                    appReady = it.appReady && !setUp,
                     makePrivateSnoozed = snoozed,
                 )
             }
