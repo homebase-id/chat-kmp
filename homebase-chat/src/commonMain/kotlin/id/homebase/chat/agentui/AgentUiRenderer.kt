@@ -5,6 +5,7 @@ package id.homebase.chat.agentui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,8 +23,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -247,9 +247,15 @@ private fun NodeView(node: AgentUiNode, env: Env, modifier: Modifier = Modifier)
             ListDirection.Vertical -> Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Children(node.children, env, divideListItems = true)
             }
-            ListDirection.Horizontal -> LazyRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(node.children, key = { it.id }) { child ->
-                    Box(if (child is AgentUiNode.Image) Modifier.widthIn(max = ListItemWidth) else Modifier.width(ListItemWidth)) { NodeView(child, env) }
+            // Not lazy: the row is as tall as its tallest child from the start, so scrolling never resizes the card.
+            ListDirection.Horizontal -> Row(
+                modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                node.children.forEach { child ->
+                    key(child.id) {
+                        Box(if (child is AgentUiNode.Image) Modifier.widthIn(max = ListItemWidth) else Modifier.width(ListItemWidth)) { NodeView(child, env) }
+                    }
                 }
             }
         }

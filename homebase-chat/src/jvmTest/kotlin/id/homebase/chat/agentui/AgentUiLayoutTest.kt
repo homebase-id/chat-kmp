@@ -9,6 +9,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -27,14 +28,14 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class AgentUiLayoutTest {
-    private fun ComposeUiTest.show(tree: AgentUiTree, image: HomebaseImageData? = null) = setContent {
+    private fun ComposeUiTest.show(tree: AgentUiTree, image: (String) -> HomebaseImageData? = { null }) = setContent {
         KoinIsolatedContext(OfflineAvatarKoin) {
             HomebaseTheme(darkTheme = false) {
                 Box(Modifier.width(328.dp)) {
                     AgentUiTreeView(
                         tree = tree,
                         inputs = remember { AgentUiInputState(tree.inputs) },
-                        imageData = { image },
+                        imageData = image,
                         enabled = true,
                         pendingActionIds = emptySet(),
                         onAction = {},
@@ -44,11 +45,12 @@ class AgentUiLayoutTest {
         }
     }
 
+    private fun image(width: Int, height: Int) = HomebaseImageData.pending("no-such-file.jpg", EmbeddedThumb(width, height))
+
     private fun assertImageSize(expected: Pair<Int, Int>, width: Int, height: Int) = runComposeUiTest {
         show(
             valid(tree("""{"id":"root","type":"image","payloadKey":"chat_web0","alt":"Cover"}""")),
-            HomebaseImageData.pending("no-such-file.jpg", EmbeddedThumb(width, height)),
-        )
+        ) { image(width, height) }
         val bounds = onNodeWithContentDescription("Cover").getUnclippedBoundsInRoot()
         assertEquals(expected, bounds.width.value.roundToInt() to bounds.height.value.roundToInt())
     }
@@ -62,6 +64,25 @@ class AgentUiLayoutTest {
     @Test fun a_very_tall_image_stops_at_9_16() = assertImageSize(180 to 320, 400, 4000)
 
     @Test fun a_very_wide_image_stops_at_3_1() = assertImageSize(328 to 109, 4000, 400)
+
+    @Test fun a_picture_row_is_as_tall_as_its_tallest_picture_before_it_is_scrolled_to() = runComposeUiTest {
+        val images = listOf("Wide" to image(1600, 900), "Wide too" to image(1600, 900), "Tall" to image(1080, 1350))
+        show(
+            valid(
+                tree(
+                    """{"id":"root","type":"column","children":["pics","below"]}""",
+                    """{"id":"pics","type":"list","direction":"horizontal","children":["i0","i1","i2"]}""",
+                    *images.mapIndexed { i, (alt) -> """{"id":"i$i","type":"image","payloadKey":"chat_web$i","alt":"$alt"}""" }.toTypedArray(),
+                    """{"id":"below","type":"text","markdown":"Below"}""",
+                ),
+                images.indices.map { "chat_web$it" }.toSet(),
+            ),
+        ) { key -> images[key.removePrefix("chat_web").toInt()].second }
+        val before = onNodeWithText("Below").getUnclippedBoundsInRoot().top
+        assertTrue(before >= 320.dp, "$before")
+        onNodeWithContentDescription("Tall").performScrollTo()
+        assertEquals(before, onNodeWithText("Below").getUnclippedBoundsInRoot().top)
+    }
 
     private fun factBounds(vararg facts: Pair<String, String>, check: ComposeUiTest.() -> Unit) = runComposeUiTest {
         show(valid(tree("""{"id":"root","type":"facts","items":[${facts.joinToString(",") { """{"label":"${it.first}","value":"${it.second}"}""" }}]}""")))
