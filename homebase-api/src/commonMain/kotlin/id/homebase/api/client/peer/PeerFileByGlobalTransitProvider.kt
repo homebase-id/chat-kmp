@@ -137,6 +137,27 @@ class PeerFileByGlobalTransitProvider(
         return decrypted(response, keyHeader)
     }
 
+    /** By file id, decrypted, or its thumbnail nearest [thumbSize]; null when the file isn't there or this identity may not read it. */
+    suspend fun payloadBytesByFileId(
+        peer: OdinId, driveId: Uuid, fileId: Uuid, key: String, keyHeader: KeyHeader, thumbSize: Int? = null, version: Long? = null,
+    ): ByteArray? {
+        val path = "/peer/${peer.domainName}/drives/$driveId/files/$fileId/payload/$key" + thumbSize?.let { "/thumb/$it/$it" }.orEmpty()
+        val read: suspend () -> ByteApiResponse = {
+            val creds = requireCreds()
+            fetch(apiUrl(creds.domain, path), creds.accessToken, PayloadSizePolicy.RENDER_LIMIT_BYTES, onDownloadProgress = null)
+        }
+        val response = try {
+            if (thumbSize != null) {
+                driveCache.readThumbThrough(peerCacheKey("thumb", peer, driveId, "file", fileId, key, thumbSize, version), read)
+            } else {
+                driveCache.readPayloadThrough(peerCacheKey("payload", peer, driveId, "file", fileId, key), version, read)
+            }
+        } catch (_: NotFoundException) {
+            return null
+        }
+        return decrypted(response, keyHeader)?.bytes
+    }
+
     /**
      * A range of the payload exactly as stored, still encrypted: a video segment, as a player reads it by its
      * playlist byte range. Null on 404. Ranges land in the HLS chunk cache, so a replay or a scrub back doesn't
