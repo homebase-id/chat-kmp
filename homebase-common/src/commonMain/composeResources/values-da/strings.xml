@@ -1714,10 +1714,11 @@
     <string name="contact_unreview_title">Markér som ny?</string>
     <string name="contact_unreview_body">%1$s beholder alle kredse og al den adgang, de allerede har. Dette rydder kun din registrering af, at du har gennemgået dem.</string>
     <string name="contact_unreview_confirm">Markér som ny</string>
-    <string name="contact_unreview_blocked_title">Fjern dem fra disse kredse?</string>
-    <string name="contact_unreview_blocked">%1$s er stadig med i kredse, der holder dem gennemgået: %2$s. Fjernes de fra disse kredse, mister de det, kredsene giver, og %1$s markeres som ny.</string>
+    <string name="contact_unreview_blocked_title">De mister alle deres delinger</string>
+    <string name="contact_unreview_blocked">%1$s mister alt, hvad disse kredse deler med dem: %2$s. Alt, du deler med dem gennem disse kredse, fx filer i Drive eller din placering, stopper med det samme, og de er ude, indtil du gennemgår %1$s igen.</string>
     <string name="contact_unreview_action">Markér som ny</string>
     <string name="contact_unreview_failed">Kunne ikke rydde gennemgangen. Prøv igen.</string>
+    <string name="contact_unreview_remove_failed_title">Kunne ikke fjerne dem fra alle kredse</string>
     <string name="contact_unreview_remove_failed">Kunne ikke fjerne %1$s fra alle kredse, så de er stadig gennemgået. Stadig med i: %2$s. Prøv igen.</string>
     <string name="contact_unreview_unnamed_circle">Unavngiven kreds</string>
     <string name="contact_unreview_busy">Markerer som ny…</string>
