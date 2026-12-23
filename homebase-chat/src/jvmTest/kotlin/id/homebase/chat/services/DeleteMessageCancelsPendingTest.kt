@@ -122,7 +122,7 @@ class DeleteMessageCancelsPendingTest {
         ChatMessageActionServiceTestFixture().use { fixture ->
             val service = fixture.build(scope = this)
             val messageId = fixture.seedDeletableMessage(
-                conversationId = Uuid.random(),
+                conversationId = fixture.seedOneOnOneConversation(other = "alice.test"),
                 isPendingSend = true,
             )
             fixture.dbm.outbox.insert(
@@ -134,7 +134,7 @@ class DeleteMessageCancelsPendingTest {
                 json = "{}".encodeToByteArray(),
                 filePaths = null,
             )
-            // Simulate the worker holding the row mid-upload.
+            // Checked out, with no worker running it.
             checkNotNull(fixture.dbm.outbox.checkout())
 
             assertFalse(service.deleteMessage(messageId, deleteForEveryone = true), "a refused delete reports nothing deleted")

@@ -478,7 +478,12 @@ class DriveOutboxUploader(
         val request = OutboxSerializer.decode<DeleteLocalFilesByFileIdRequest>(outboxRecord)
         senderOf(drive = request.driveId).send {
             val fileIds = request.fileIds + request.uniqueIds.mapNotNull { uniqueId ->
-                val header = files.getFileHeaderByUid(request.driveId, uniqueId, identityNotFoundOnly = true)
+                val header = try {
+                    files.getFileHeaderByUid(request.driveId, uniqueId, identityNotFoundOnly = true)
+                } catch (e: NotFoundException) {
+                    // A proxy's 404 says nothing about the file; as NotFound it would drop the row on its first attempt.
+                    throw FileNotThereYetException(uniqueId)
+                }
                 // A create stopped after its last byte may still be committing: look again before deciding it never landed.
                 if (header == null && outboxRecord.checkOutCount < STOPPED_CREATE_LOOKUPS - 1) throw FileNotThereYetException(uniqueId)
                 header?.fileId
