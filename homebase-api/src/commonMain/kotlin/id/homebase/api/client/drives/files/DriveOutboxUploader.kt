@@ -485,7 +485,10 @@ class DriveOutboxUploader(
                     throw FileNotThereYetException(uniqueId)
                 }
                 // A create stopped after its last byte may still be committing: look again before deciding it never landed.
-                if (header == null && outboxRecord.checkOutCount < STOPPED_CREATE_LOOKUPS - 1) throw FileNotThereYetException(uniqueId)
+                if (header == null) {
+                    if (outboxRecord.checkOutCount < STOPPED_CREATE_LOOKUPS - 1) throw FileNotThereYetException(uniqueId)
+                    Logger.i("$TAG deleteFile: stopped create never landed uniqueId=$uniqueId")
+                }
                 header?.fileId
             }
             if (fileIds.isEmpty()) return@send
