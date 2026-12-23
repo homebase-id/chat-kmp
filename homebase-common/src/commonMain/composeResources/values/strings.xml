@@ -3655,11 +3655,12 @@
     <string name="call_report_problem">Report a problem</string>
     <string name="call_report_unavailable">No log found for this call</string>
     <string name="vault_make_private">Click to change your Vault Drive to true zero knowledge encryption</string>
-    <string name="location_make_private">Make your location history private, so that only you and your emergency contacts can read it</string>
+    <string name="location_make_private_title">Make your location history private</string>
+    <string name="location_make_private_body">Only you and your emergency contacts will be able to read it.</string>
+    <string name="location_make_private_action">Make private</string>
+    <string name="location_make_private_later">Remind me in a week</string>
     <string name="location_app_sign_in_title">Sign in again to use emergency access</string>
     <string name="location_app_sign_in_body">Location needs one more sign-in on this device to share your history with your emergency contacts and read theirs. Nothing on this device is deleted.</string>
-    <string name="location_sign_in_again_title">Sign in again to keep your location history</string>
-    <string name="location_sign_in_again_body">Your location history is now private, and this device needs one more sign-in to get its key. Until then, new positions stay on this device.</string>
     <string name="file_preview_docx_simplified">Simplified preview</string>
     <string name="file_preview_markdown_raw">Show raw text</string>
     <string name="file_preview_markdown_formatted">Show formatted</string>

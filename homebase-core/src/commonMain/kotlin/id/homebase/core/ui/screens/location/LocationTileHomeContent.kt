@@ -67,7 +67,8 @@ fun LocationTileHomeContent(
     onOpenHistory: () -> Unit,
     onOpenLiveSharing: () -> Unit,
     onOpenSettings: () -> Unit,
-    privateDriveBanners: @Composable () -> Unit = {},
+    prompts: @Composable () -> Unit = {},
+    suggestion: @Composable () -> Unit = {},
 ) {
     val tiles = deriveLocationTiles(uiState, Clock.System.now().toEpochMilliseconds())
     val faces = locatableFaces(uiState)
@@ -83,7 +84,7 @@ fun LocationTileHomeContent(
     ) {
         Spacer(modifier = Modifier.height(12.dp))
         Column(modifier = Modifier.widthIn(max = 560.dp)) {
-            privateDriveBanners()
+            prompts()
             AnimatedVisibility(
                 visible = tiles.permissionBanner,
                 enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
@@ -205,6 +206,7 @@ fun LocationTileHomeContent(
                 )
             }
             if (faces.isNotEmpty()) LocatableFacesCard(faces, onClick = onOpenEmergency, modifier = Modifier.padding(top = 12.dp))
+            suggestion()
         }
         Spacer(modifier = Modifier.height(24.dp))
     }
