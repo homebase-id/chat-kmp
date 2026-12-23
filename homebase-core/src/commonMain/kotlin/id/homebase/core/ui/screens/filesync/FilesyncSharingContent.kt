@@ -67,7 +67,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -211,14 +210,8 @@ internal const val FILESYNC_SHARED_WITH_FAILED_TAG = "filesyncSharedWithFailed"
 
 /** Whom to share the files with, and how; first asks to turn sharing on when it's off. */
 @Composable
-internal fun FilesyncShareWithSheet(sharing: FilesyncSharingState, snackbarHostState: SnackbarHostState, onTurnOn: () -> Unit, onAction: (FilesyncUiAction) -> Unit) {
-    AdaptiveSheet(
-        onDismiss = { onAction(FilesyncUiAction.DismissShareWith) },
-        dismissible = !sharing.sending,
-        expandFully = true,
-        maxWidth = 420.dp,
-        snackbarHostState = snackbarHostState,
-    ) {
+internal fun FilesyncShareWithSheet(sharing: FilesyncSharingState, onTurnOn: () -> Unit, onAction: (FilesyncUiAction) -> Unit) {
+    AdaptiveSheet(onDismiss = { onAction(FilesyncUiAction.DismissShareWith) }, dismissible = !sharing.sending, expandFully = true, maxWidth = 420.dp) {
         Column(modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (sharing.on) {
                 PersonPicker(sharing, onTurnOn, onAction)
@@ -836,13 +829,12 @@ internal fun FilesyncSharedFilesSheet(
     sharing: FilesyncSharingState,
     transfer: FilesyncTransfer?,
     uploads: List<FilesyncUpload>,
-    snackbarHostState: SnackbarHostState,
     onAction: (FilesyncUiAction) -> Unit,
 ) {
     val sharer = sharing.sharer ?: return
     val sharerName = LocalPeopleNames.current[sharer]
     val writes = rememberSharedWrites(onAction)
-    AdaptiveSheet(onDismiss = { onAction(FilesyncUiAction.CloseShareView) }, maxWidth = 520.dp, snackbarHostState = snackbarHostState) {
+    AdaptiveSheet(onDismiss = { onAction(FilesyncUiAction.CloseShareView) }, maxWidth = 520.dp) {
         Column(modifier = Modifier.padding(bottom = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = if (isDialog) 0.dp else 12.dp, bottom = 12.dp)) {
                 val path = sharing.sharerPath

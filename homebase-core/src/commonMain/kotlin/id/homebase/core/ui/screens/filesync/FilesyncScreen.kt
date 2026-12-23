@@ -4,6 +4,7 @@ import id.homebase.core.contacts.LocalPeopleNames
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.LazyListState
+import id.homebase.core.widget.ProvideScreenSnackbar
 import id.homebase.core.widget.ScreenSnackbarHost
 import id.homebase.core.widget.BusyLabel
 import id.homebase.resources.filesync_restoring
@@ -202,12 +203,23 @@ internal fun BrowserDropZone(scope: FilesyncBrowserScope, modifier: Modifier = M
 
 private val DriveDropWording = FileDropWording(MR.string.filesync_drop_title, MR.string.filesync_drop_hint, MR.string.filesync_drop_folders_title)
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenWebDrop: () -> Unit, onSendToChat: (path: String, name: String) -> Unit) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    ProvideScreenSnackbar(snackbarHostState) { FilesyncScreenContent(viewModel, places, snackbarHostState, onOpenWebDrop, onSendToChat) }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun FilesyncScreenContent(
+    viewModel: FilesyncViewModel,
+    places: FilesyncPlaces,
+    snackbarHostState: SnackbarHostState,
+    onOpenWebDrop: () -> Unit,
+    onSendToChat: (path: String, name: String) -> Unit,
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val uploads by viewModel.uploads.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { SnackbarHostState() }
 
     val signIn = rememberSignInAgainLauncher(viewModel.setUp)
     val openSharingPage = rememberSharingPageOpener(signIn) { viewModel.onAction(FilesyncUiAction.SharingPageBlocked(it)) }
@@ -262,7 +274,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
             onDismiss = { viewModel.onAction(FilesyncUiAction.DismissDelete) },
         )
     }
-    uiState.movePicker?.let { FilesyncMoveSheet(it, snackbarHostState, viewModel::onAction) }
+    uiState.movePicker?.let { FilesyncMoveSheet(it, viewModel::onAction) }
     uiState.sharing.losingAccess?.let { people ->
         ConfirmDialog(
             title = stringResource(MR.string.filesync_move_losing_title),
@@ -274,7 +286,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
         )
     }
     uiState.shareChooser?.let { FilesyncShareSheet(it, onShare = { target -> viewModel.onAction(FilesyncUiAction.ShareTo(target)) }, onDismiss = { viewModel.onAction(FilesyncUiAction.DismissShare) }) }
-    if (uiState.sharing.shareWith != null) FilesyncShareWithSheet(uiState.sharing, snackbarHostState, onTurnOn = { viewModel.turnOnSharing()?.let(openSharingPage) }, viewModel::onAction)
+    if (uiState.sharing.shareWith != null) FilesyncShareWithSheet(uiState.sharing, onTurnOn = { viewModel.turnOnSharing()?.let(openSharingPage) }, viewModel::onAction)
     // Wide windows show them in the browser's centre.
     // Inside one of the sharer's folders, what goes there; at their top, everything on its way to them.
     val sharer = uiState.sharing.sharer
@@ -282,7 +294,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
     val sharedUploads = remember(uploads, sharer, sharedFolder) {
         if (sharer == null) emptyList() else uploads.filter { it.owner == sharer && (sharedFolder == null || it.parentId == sharedFolder) }
     }
-    if (!isExpandedLayout()) FilesyncSharedFilesSheet(uiState.sharing, uiState.transfer, sharedUploads, snackbarHostState, viewModel::onAction)
+    if (!isExpandedLayout()) FilesyncSharedFilesSheet(uiState.sharing, uiState.transfer, sharedUploads, viewModel::onAction)
     var askRestore by remember { mutableStateOf<FilesyncNode?>(null) }
     askRestore?.let { node ->
         ConfirmDialog(
@@ -339,7 +351,7 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
     LaunchedEffect(searching) { if (searching) searchFocus.requestFocus() }
     var infoFor by remember { mutableStateOf<FilesyncNode?>(null) }
     infoFor?.let { node ->
-        AdaptiveSheet(onDismiss = { infoFor = null }, snackbarHostState = scope.snackbarHostState) {
+        AdaptiveSheet(onDismiss = { infoFor = null }) {
             FilesyncInfoContent(
                 node = node,
                 where = crumbNames(uiState.path),

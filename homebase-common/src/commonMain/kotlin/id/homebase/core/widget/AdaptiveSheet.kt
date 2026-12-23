@@ -27,7 +27,9 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.rememberBottomSheetState
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -138,7 +140,6 @@ internal data class SheetMeasure(val fullHeight: Int, val sheetHeight: Int, val 
  * @param contentWindowInsets compact branch only. Content that sizes itself off the sheet's own
  *   height (`fillMaxHeight(fraction)`) must pass zero here — the default insets pad inside the
  *   draggable surface, so height tracks position and the anchors oscillate on fling.
- * @param snackbarHostState shown over the top of the content while it's open, in place of the screen's [ScreenSnackbarHost].
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -151,7 +152,6 @@ fun AdaptiveSheet(
     edge: AdaptiveSheetEdge? = null,
     contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.modalWindowInsets },
     dragHandle: Boolean = true,
-    snackbarHostState: SnackbarHostState? = null,
     content: @Composable AdaptiveSheetScope.() -> Unit,
 ) {
     ReportOverlay()
@@ -203,7 +203,7 @@ fun AdaptiveSheet(
                         .heightIn(max = 680.dp),
                 ) {
                     // Stands in for the drag handle's height: sheet content pads start/end/bottom only.
-                    Box(Modifier.padding(top = 24.dp)) { WithSnackbar(snackbarHostState) { wideScope.content() } }
+                    Box(Modifier.padding(top = 24.dp)) { WithScreenSnackbar { wideScope.content() } }
                 }
             }
         }
@@ -255,34 +255,43 @@ fun AdaptiveSheet(
                 shouldDismissOnClickOutside = dismissible,
             ),
         ) {
-            MaterialTheme(motionScheme = motion) { WithSnackbar(snackbarHostState) { sheetScope.content() } }
+            MaterialTheme(motionScheme = motion) { WithScreenSnackbar { sheetScope.content() } }
         } }
     }
 }
 
-// How many open sheets draw each host; one state, so a message up as a sheet closes carries on on the screen.
-private val drawnBySheets = mutableStateMapOf<SnackbarHostState, Int>()
+private class ScreenSnackbar(val hostState: SnackbarHostState) {
+    val openSheets = mutableStateListOf<Any>()
+}
 
-/** A screen's own snackbar: drawn by an open [AdaptiveSheet] given the same state instead, so it shows once and in sight. */
+private val LocalScreenSnackbar = staticCompositionLocalOf<ScreenSnackbar?> { null }
+
+/** Every [AdaptiveSheet] in [content] shows [hostState]'s messages while it's the top one open: under it, the screen's are out of sight. */
+@Composable
+fun ProvideScreenSnackbar(hostState: SnackbarHostState, content: @Composable () -> Unit) {
+    val snackbar = remember(hostState) { ScreenSnackbar(hostState) }
+    CompositionLocalProvider(LocalScreenSnackbar provides snackbar, content = content)
+}
+
+/** A screen's own snackbar host: it steps aside while a sheet shows its messages. */
 @Composable
 fun ScreenSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier) {
-    if (hostState !in drawnBySheets) SnackbarHost(hostState, modifier)
+    val snackbar = LocalScreenSnackbar.current
+    if (snackbar?.hostState != hostState || snackbar.openSheets.isEmpty()) SnackbarHost(hostState, modifier)
 }
 
 @Composable
-private fun WithSnackbar(host: SnackbarHostState?, content: @Composable () -> Unit) {
-    if (host == null) return content()
-    DisposableEffect(host) {
-        drawnBySheets[host] = (drawnBySheets[host] ?: 0) + 1
-        onDispose {
-            val left = drawnBySheets.getValue(host) - 1
-            if (left == 0) drawnBySheets.remove(host) else drawnBySheets[host] = left
-        }
+private fun WithScreenSnackbar(content: @Composable () -> Unit) {
+    val snackbar = LocalScreenSnackbar.current ?: return content()
+    val sheet = remember { Any() }
+    DisposableEffect(snackbar) {
+        snackbar.openSheets += sheet
+        onDispose { snackbar.openSheets -= sheet }
     }
-    // Over the top: at the bottom it covers the buttons, and given its own room it moves them.
     Box {
         content()
-        SnackbarHost(host, modifier = Modifier.align(Alignment.TopCenter))
+        // Over the top: at the bottom it covers the buttons, and given its own room it moves them.
+        if (snackbar.openSheets.lastOrNull() === sheet) SnackbarHost(snackbar.hostState, Modifier.align(Alignment.TopCenter))
     }
 }
 
