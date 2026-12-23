@@ -43,6 +43,18 @@ class AppDrivesTest {
     }
 
     @Test
+    fun anAppsConnectionsAreReachedByItsIdOnlyWhileItIsSignedIn() = runTest {
+        val location = client("location")
+        val apps = AppClients(mapOf("location" to location))
+        assertNull(apps.connectionsOf(location.session.app.id))
+
+        // A locked start hadn't read it: it's loaded first.
+        location.session.loadAgain = { location.session.show(AppSignIns(OdinId("frodo.test"), mapOf("location" to signIn("a")))) }
+        assertSame(location.connections, apps.connectionsOf(location.session.app.id))
+        assertNull(apps.connectionsOf(Uuid.random()))
+    }
+
+    @Test
     fun aDriveHasOneOwningApp() {
         assertFailsWith<IllegalArgumentException> { AppDrives(listOf(drive to client("location"), drive to client("vault"))) }
     }
