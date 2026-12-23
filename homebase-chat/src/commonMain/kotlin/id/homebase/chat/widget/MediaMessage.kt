@@ -137,6 +137,11 @@ fun MediaMessage(
     // hide the crisp local image we now render during send. Skip the scrim for it — the inner card
     // still receives isUploading so it renders the local source instead of a failing drive fetch.
     val isLinkPreview = remember(payloads) { payloads.isSoloLinkPreview() }
+    // A document renders as a compact file card, not a media tile. It must hug its
+    // content — no media height (neither the maxHeight fill nor the minHeight floor),
+    // or the card floats atop a grey void (#1103). It is too short for the upload scrim,
+    // so it shows the progress in its own row instead.
+    val isDocument = remember(payloads) { payloads.singleOrNull()?.rendersAsDocumentCard() == true }
 
     val soloBadgedQuality = remember(payloads) {
         payloads.singleOrNull()?.badgedQuality()
@@ -170,10 +175,6 @@ fun MediaMessage(
                     aspect != null &&
                     Dimens.MediaBubble.maxHeight.value * aspect <
                     Dimens.MediaBubble.minWidthWithContent.value
-                // A document renders as a compact file card, not a media tile. It must hug its
-                // content — no media height (neither the maxHeight fill nor the minHeight floor),
-                // or the card floats atop a grey void (#1103).
-                val isDocument = remember(payloads) { payloads[0].rendersAsDocumentCard() }
                 // Capped here, not inside AudioPlayerWidget, so the bubble background is capped too.
                 val isAudio = remember(payloads) { payloads[0].isAudio() }
                 val sizedModifier = when {
@@ -238,6 +239,7 @@ fun MediaMessage(
                     isDownloading = downloadingFiles.contains("${messageId}_${payloads[0].key}"),
                     messageId = messageId,
                     isUploading = uploadStatus != null,
+                    uploadStatus = uploadStatus,
                     audioSender = audioSender,
                 )
             }
@@ -265,7 +267,7 @@ fun MediaMessage(
             }
         }
 
-        val overlayStatus = uploadStatus?.takeIf { !isLinkPreview && it.showsMediaOverlay(LocalUploadConnected.current) }
+        val overlayStatus = uploadStatus?.takeIf { !isLinkPreview && !isDocument && it.showsMediaOverlay(LocalUploadConnected.current) }
         val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
         AnimatedContent(
             targetState = overlayStatus,
