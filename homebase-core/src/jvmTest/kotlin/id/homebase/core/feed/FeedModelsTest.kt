@@ -24,6 +24,7 @@ import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.PrimaryMediaFile
 import id.homebase.core.feed.services.ReactAccess
 import id.homebase.core.feed.services.decodeReactionEmoji
+import id.homebase.core.feed.services.previewAuthor
 import id.homebase.core.feed.services.previewBody
 import id.homebase.core.feed.services.toCommentItem
 import id.homebase.core.feed.services.toFeedPostItem
@@ -410,5 +411,14 @@ class FeedModelsTest {
     @Test
     fun previewBody_malformedJson_returnsBlank() {
         assertEquals("", commentPreview("just some text").previewBody())
+    }
+
+    // odin-core restamps the preview with whoever reacted to the comment (sam here), not the commenter.
+    @Test
+    fun previewAuthor_prefersAuthorInContent() {
+        val content = """{"authorOdinId":"queralt.dominion.id","body":"Congrats!"}"""
+        assertEquals("queralt.dominion.id", commentPreview(content).previewAuthor())
+        assertEquals("sam.homebase.id", commentPreview("""{"body":"Congrats!"}""").previewAuthor())
+        assertEquals("sam.homebase.id", commentPreview("""{"authorOdinId":"not a domain","body":"x"}""").previewAuthor())
     }
 }

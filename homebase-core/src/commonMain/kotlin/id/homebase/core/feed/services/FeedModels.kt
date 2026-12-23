@@ -263,6 +263,15 @@ fun CommentPreview.previewBody(): String {
     }.getOrDefault("")
 }
 
+// odin-core stamps the preview's odinId with whoever last touched the comment (a reactor, or the post owner for an
+// inbox-routed comment); the author in the content is the web's source too.
+fun CommentPreview.previewAuthor(): String {
+    val claimed = if (isEncrypted || content.isBlank()) null else runCatching {
+        OdinSystemSerializer.deserialize<PostCommentContent>(content).authorOdinId
+    }.getOrNull()
+    return claimed?.takeIf { OdinId.isValid(it) } ?: odinId
+}
+
 class PostMediaSource(val driveId: Uuid, val peer: PeerFileRef?)
 
 fun feedPeerRef(odinId: OdinId, globalTransitId: Uuid) = PeerFileRef(odinId, globalTransitId, FEED_APP.slug)
