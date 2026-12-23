@@ -54,8 +54,10 @@ class PaneBackStackTest {
     }
 
     @Test
-    fun `the cropper Settings opens is a pane`() {
+    fun `what the Settings pane opens is a pane`() {
         val navHost = File("src/commonMain/kotlin/id/homebase/core/ui/navigation/AppNavHost.kt").readText()
-        assertTrue("paneDestination<Route.Crop>" in navHost)
+        for (route in listOf("Crop", "DeveloperMenu", "DevCallLab", "DevScheduledPushTest", "Defragmenter", "EmailModeSwitch")) {
+            assertTrue("paneDestination<Route.$route>" in navHost, route)
+        }
     }
 }

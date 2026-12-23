@@ -2455,7 +2455,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.EmailModeSwitch> {
+                            paneDestination<Route.EmailModeSwitch>(onDismiss = { navController.popBackStack() }) {
                                 // As the secrets screen: the mode is set on Email's own sign-in.
                                 if (emailNeedsSetUp) LaunchedEffect(Unit) { navController.popBackStack() }
                                 if (emailViewModel != null && emailSignedIn) {
@@ -2560,7 +2560,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.DeveloperMenu> {
+                            paneDestination<Route.DeveloperMenu>(onDismiss = { navController.popBackStack() }) {
                                 if (isAuthenticated) {
                                     DeveloperMenuScreen(
                                         viewModel = koinViewModel(),
@@ -2573,13 +2573,13 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.DevCallLab> {
+                            paneDestination<Route.DevCallLab>(onDismiss = { navController.popBackStack() }) {
                                 if (isAuthenticated) {
                                     CallLabScreen(onBackClick = { navController.popBackStack() })
                                 }
                             }
 
-                            composable<Route.DevScheduledPushTest> {
+                            paneDestination<Route.DevScheduledPushTest>(onDismiss = { navController.popBackStack() }) {
                                 if (isAuthenticated) {
                                     DeveloperScheduledPushTestScreen(
                                         viewModel = koinViewModel(),
@@ -2657,7 +2657,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.Defragmenter> {
+                            paneDestination<Route.Defragmenter>(onDismiss = { navController.popBackStack() }) {
                                 if (isAuthenticated) {
                                     DefragmenterScreen(
                                         viewModel = koinViewModel(),
