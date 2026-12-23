@@ -1,6 +1,9 @@
 package id.homebase.core.util
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.delay
 import kotlinx.datetime.offsetIn
 import id.homebase.resources.MR
 import id.homebase.resources.day_friday
@@ -135,10 +138,18 @@ internal fun timeAgo(elapsedMs: Long): Pair<PluralStringResource, Int>? {
 }
 
 @Composable
-fun formatTimeAgo(timestamp: Instant): String =
-    timeAgo((Clock.System.now() - timestamp).inWholeMilliseconds)
+fun formatTimeAgo(timestamp: Instant): String {
+    // Ticks so a screen left open keeps aging the label instead of freezing at its first value.
+    val now by produceState(Clock.System.now()) {
+        while (true) {
+            delay(30_000)
+            value = Clock.System.now()
+        }
+    }
+    return timeAgo((now - timestamp).inWholeMilliseconds)
         ?.let { (plural, count) -> pluralStringResource(plural, count, count) }
         ?: stringResource(MR.string.time_ago_just_now)
+}
 
 @Composable
 fun formatMessageTimestamp(timestamp: Instant): String {
