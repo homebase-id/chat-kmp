@@ -27,11 +27,15 @@ import platform.AVFoundation.AVVideoCodecKey
 import platform.AVFoundation.AVVideoCodecTypeH264
 import platform.AVFoundation.AVVideoHeightKey
 import platform.AVFoundation.AVVideoWidthKey
+import platform.CoreMedia.CMFormatDescriptionGetMediaType
+import platform.CoreMedia.CMSampleBufferGetFormatDescription
 import platform.CoreMedia.CMSampleBufferGetImageBuffer
 import platform.CoreMedia.CMSampleBufferGetPresentationTimeStamp
 import platform.CoreMedia.CMSampleBufferRef
 import platform.CoreMedia.CMTime
 import platform.CoreMedia.CMTimeCompare
+import platform.CoreMedia.CMTimeGetSeconds
+import platform.CoreMedia.kCMMediaType_Audio
 import platform.CoreVideo.CVPixelBufferGetHeight
 import platform.CoreVideo.CVPixelBufferGetWidth
 import platform.Foundation.NSError
@@ -54,6 +58,7 @@ internal class VideoRecorder :
     private class Take(val url: NSURL, val audio: Boolean, val notBefore: CValue<CMTime>, val callbacks: Callbacks) {
         var writer: AVAssetWriter? = null
         var startTime: CValue<CMTime>? = null
+        var firstAudioTime: CValue<CMTime>? = null
         var videoInput: AVAssetWriterInput? = null
         var audioInput: AVAssetWriterInput? = null
         var lastVideoTime: CValue<CMTime>? = null
@@ -87,17 +92,28 @@ internal class VideoRecorder :
     override fun captureOutput(output: AVCaptureOutput, didOutputSampleBuffer: CMSampleBufferRef?, fromConnection: AVCaptureConnection) {
         val take = take ?: return
         val buffer = didOutputSampleBuffer ?: return
-        if (output === audioOutput) {
-            take.audioInput?.takeIf { it.readyForMoreMediaData }?.appendSampleBuffer(buffer)
+        // Not `output === audioOutput`: Kotlin/Native wraps each ObjC reference anew, so it never matched and audio reached the video input, which throws.
+        val format = CMSampleBufferGetFormatDescription(buffer) ?: return
+        if (CMFormatDescriptionGetMediaType(format) == kCMMediaType_Audio) {
+            appendAudio(take, buffer)
             return
         }
         val writer = take.writer ?: startWriting(take, buffer) ?: return
         val input = take.videoInput ?: return
-        if (input.readyForMoreMediaData && input.appendSampleBuffer(buffer)) {
+        val writing = writer.status == AVAssetWriterStatusWriting
+        if (writing && input.readyForMoreMediaData && input.appendSampleBuffer(buffer)) {
             take.lastVideoTime = CMSampleBufferGetPresentationTimeStamp(buffer)
         } else if (writer.status != AVAssetWriterStatusWriting) {
             finish(take)
         }
+    }
+
+    private fun appendAudio(take: Take, buffer: CMSampleBufferRef) {
+        val writer = take.writer ?: return
+        val input = take.audioInput ?: return
+        if (writer.status != AVAssetWriterStatusWriting || !input.readyForMoreMediaData) return
+        if (take.firstAudioTime == null) take.firstAudioTime = CMSampleBufferGetPresentationTimeStamp(buffer)
+        if (!input.appendSampleBuffer(buffer) && writer.status != AVAssetWriterStatusWriting) finish(take)
     }
 
     private fun startWriting(take: Take, buffer: CMSampleBufferRef): AVAssetWriter? {
@@ -154,6 +170,12 @@ internal class VideoRecorder :
         val start = take.startTime
         // One frame makes a zero-length movie.
         if (writer == null || end == null || start == null || CMTimeCompare(end, start) <= 0 || writer.status != AVAssetWriterStatusWriting) {
+            if (writer != null) {
+                Logger.e(tag = TAG) {
+                    "Take unusable: status=${writer.status} error=${writer.error?.localizedDescription} " +
+                        "firstVideo=${start?.seconds()} lastVideo=${end?.seconds()} firstAudio=${take.firstAudioTime?.seconds()}"
+                }
+            }
             if (writer?.status == AVAssetWriterStatusWriting) writer.cancelWriting()
             take.callbacks.onFinished(take.url, false, writer?.error)
             return
@@ -162,9 +184,12 @@ internal class VideoRecorder :
         take.audioInput?.markAsFinished()
         writer.endSessionAtSourceTime(end)
         writer.finishWritingWithCompletionHandler {
+            if (writer.status != AVAssetWriterStatusCompleted) Logger.e(tag = TAG) { "Finish failed: status=${writer.status} error=${writer.error?.localizedDescription}" }
             take.callbacks.onFinished(take.url, writer.status == AVAssetWriterStatusCompleted, writer.error)
         }
     }
 }
 
 private const val TAG = "VideoRecorder"
+
+private fun CValue<CMTime>.seconds() = CMTimeGetSeconds(this)
