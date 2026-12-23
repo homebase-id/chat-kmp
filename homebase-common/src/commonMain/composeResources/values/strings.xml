@@ -1016,7 +1016,12 @@
     <string name="chat_groodle_vote_maybe">Maybe</string>
     <string name="chat_groodle_winner">Leading</string>
     <string name="chat_groodle_tally">%1$d yes · %2$d maybe · %3$d no</string>
-    <string name="chat_groodle_scheduled_in_zone">Scheduled: %1$s %2$s</string>
+    <string name="chat_groodle_organized_by_name">Organized by %1$s</string>
+    <string name="chat_groodle_time_range">%1$s – %2$s</string>
+    <string name="chat_groodle_time_in_zone">%1$s in %2$s</string>
+    <string name="chat_groodle_no_votes">No votes yet</string>
+    <string name="chat_groodle_answered">You've answered %1$d of %2$d</string>
+    <string name="chat_groodle_answered_all">You've answered every time</string>
     <string name="chat_groodle_err_times_missing">Set a time for every option.</string>
     <string name="chat_groodle_err_duplicate">Two options have the same date and time.</string>
     <string name="chat_groodle_send">Send Groodle</string>

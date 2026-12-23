@@ -1,6 +1,8 @@
 package id.homebase.core.util
 
+import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toNSDate
+import kotlinx.datetime.toNSTimeZone
 import platform.Foundation.NSDateFormatter
 import platform.Foundation.NSDateFormatterMediumStyle
 import platform.Foundation.NSDateFormatterNoStyle
@@ -15,10 +17,11 @@ actual fun formatShortDate(instant: Instant): String {
     return formatter.stringFromDate(instant.toNSDate())
 }
 
-actual fun formatTime(instant: Instant): String {
+actual fun formatTime(instant: Instant, zone: TimeZone): String {
     val formatter = NSDateFormatter().apply {
         dateStyle = NSDateFormatterNoStyle
         timeStyle = NSDateFormatterShortStyle
+        timeZone = zone.toNSTimeZone()
     }
     return formatter.stringFromDate(instant.toNSDate())
 }

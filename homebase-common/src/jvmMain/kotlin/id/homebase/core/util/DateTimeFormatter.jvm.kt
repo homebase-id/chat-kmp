@@ -5,6 +5,8 @@ import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 import kotlin.time.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toJavaZoneId
 import kotlin.time.toJavaInstant
 
 actual fun formatShortDate(instant: Instant): String {
@@ -12,9 +14,11 @@ actual fun formatShortDate(instant: Instant): String {
     return DateFormat.getDateInstance(DateFormat.SHORT, Locale.getDefault()).format(date)
 }
 
-actual fun formatTime(instant: Instant): String {
+actual fun formatTime(instant: Instant, zone: TimeZone): String {
     val date = Date.from(instant.toJavaInstant())
-    return DateFormat.getTimeInstance(DateFormat.SHORT, Locale.getDefault()).format(date)
+    return DateFormat.getTimeInstance(DateFormat.SHORT, Locale.getDefault())
+        .apply { timeZone = java.util.TimeZone.getTimeZone(zone.toJavaZoneId()) }
+        .format(date)
 }
 
 actual fun formatMediumDate(instant: Instant): String {
