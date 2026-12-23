@@ -85,7 +85,6 @@ import kotlin.uuid.Uuid
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toInstant
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
@@ -268,7 +267,7 @@ private fun SlotCard(
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(text = slotTimeRange(slot), style = MaterialTheme.typography.bodyLarge)
-                    organizerTime(times)?.let {
+                    organizerTime(slot, times)?.let {
                         Text(
                             text = it,
                             style = MaterialTheme.typography.bodySmall,
@@ -381,6 +380,11 @@ private fun VoteButtons(
     } else {
         listOf(GroodleVote.Choice.YES, GroodleVote.Choice.NO)
     }
+    // Disabled ToggleButtons all look alike, so a closed poll would hide the reader's own answers.
+    val closedPick = ToggleButtonDefaults.colors(
+        disabledContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+        disabledContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    )
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
@@ -396,6 +400,7 @@ private fun VoteButtons(
                 onCheckedChange = { onVote(choice) },
                 enabled = enabled,
                 shapes = connectedButtonShapes(index, choices.size),
+                colors = if (myChoice == choice) closedPick else ToggleButtonDefaults.colors(),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             ) {
                 Icon(imageVector = choice.icon, contentDescription = null, modifier = Modifier.size(ToggleButtonDefaults.IconSize))
@@ -453,12 +458,12 @@ private fun slotTimeRange(slot: GroodleSlot): String {
 
 /** The organizer's wall clock, when their zone isn't the reader's: "10:00 in Oslo", with the day when it differs. */
 @Composable
-private fun organizerTime(times: GroodleSlotTimes): String? {
+private fun organizerTime(slot: GroodleSlot, times: GroodleSlotTimes): String? {
     val authored = times.authoredStartLocal ?: return null
     val zoneId = times.authoredTzId ?: return null
-    // formatTime formats in the device zone, so hand it the instant whose device wall clock is the organizer's;
-    // a time inside the device zone's spring-forward gap shows an hour late.
-    val time = remember(authored) { formatTime(authored.toInstant(TimeZone.currentSystemDefault())) }
+    val time = remember(slot.startUtcMs, zoneId) {
+        formatTime(Instant.fromEpochMilliseconds(slot.startUtcMs), TimeZone.of(zoneId))
+    }
     val clock = if (authored.date == times.viewerStartLocal.date) time else "${dayName(authored.dayOfWeek)} $time"
     return stringResource(MR.string.chat_groodle_time_in_zone, clock, cityName(zoneId))
 }
