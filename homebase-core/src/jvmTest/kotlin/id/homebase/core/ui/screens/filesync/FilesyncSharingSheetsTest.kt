@@ -18,6 +18,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -138,7 +140,7 @@ class FilesyncSharingSheetsTest {
             offered = FilesyncAccess.entries,
             recipients = (1..20).map { FilesyncAudience.Group(Uuid.random(), "Group $it", listOf(OdinId("member$it.example.com"))) },
         )
-        setContent { MaterialTheme { FilesyncShareWithSheet(sharing, onTurnOn = {}) {} } }
+        setContent { MaterialTheme { FilesyncShareWithSheet(sharing, SnackbarHostState(), onTurnOn = {}) {} } }
     }
 
     // boundsInRoot is what's left after clipping: a button cut by the sheet's edge shows less than it measures.
@@ -233,7 +235,7 @@ class FilesyncSharingSheetsTest {
             offered = FilesyncAccess.entries,
             recipients = listOf(FilesyncAudience.Group(Uuid.random(), "Team", listOf(OdinId("zzz.example.com"))), FilesyncAudience.Group(Uuid.random(), "Other", listOf(OdinId("b.example.com")))),
         )
-        setContent { MaterialTheme { ProvidePeopleNames { FilesyncShareWithSheet(sharing, onTurnOn = {}) {} } } }
+        setContent { MaterialTheme { ProvidePeopleNames { FilesyncShareWithSheet(sharing, SnackbarHostState(), onTurnOn = {}) {} } } }
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Alice").fetchSemanticsNodes().isNotEmpty() }
 
         onAllNodes(hasSetTextAction()).onFirst().performTextInput("Ali")
@@ -293,7 +295,7 @@ class FilesyncSharingSheetsTest {
     @Test
     fun aShareWithThoseBeingStoppedWaitsAndOneWithSomeoneElseDoesNot() = runDesktopComposeUiTest(1024, 768) {
         var sharing by mutableStateOf(FilesyncSharingState(on = true, offered = FilesyncAccess.entries, recipients = listOf(both), stoppingAll = both.id))
-        setContent { MaterialTheme { FilesyncShareWithSheet(sharing, onTurnOn = {}) {} } }
+        setContent { MaterialTheme { FilesyncShareWithSheet(sharing, SnackbarHostState(), onTurnOn = {}) {} } }
         onNodeWithText(both.name).performClick()
         onNodeWithTag(FILESYNC_SHARE_SEND_TAG).assertIsNotEnabled()
 
@@ -336,11 +338,27 @@ class FilesyncSharingSheetsTest {
         onNodeWithText("still sees what you share with Todd and Bishwa", substring = true).assertIsDisplayed()
     }
 
+    // The screen's snackbar is under the sheet: a share's failure must show in the sheet.
+    @Test
+    fun aMessageForTheScreenShowsInTheSheetOverIt() = runDesktopComposeUiTest(1024, 768) {
+        val host = SnackbarHostState()
+        val sharing = FilesyncSharingState(on = true, offered = FilesyncAccess.entries, recipients = listOf(todd))
+        setContent {
+            MaterialTheme {
+                FilesyncShareWithSheet(sharing, host, onTurnOn = {}) {}
+                LaunchedEffect(Unit) { host.showSnackbar("Couldn't share with Todd.") }
+            }
+        }
+
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Couldn't share with Todd.").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Couldn't share with Todd.").assertIsDisplayed()
+    }
+
     @Test
     fun grantPermissionInThePickerSaysItsLastPressOpenedNothing() = runDesktopComposeUiTest(1024, 768) {
         var presses = 0
         val sharing = FilesyncSharingState(on = true, offered = emptyList(), pageFailed = true)
-        setContent { MaterialTheme { FilesyncShareWithSheet(sharing, onTurnOn = { presses++ }) {} } }
+        setContent { MaterialTheme { FilesyncShareWithSheet(sharing, SnackbarHostState(), onTurnOn = { presses++ }) {} } }
 
         onNodeWithTag(FILESYNC_PAGE_NOT_OPENED_TAG).performScrollTo().assertIsDisplayed()
         onNodeWithText("Grant permission").performScrollTo().performClick()

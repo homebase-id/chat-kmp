@@ -3,6 +3,7 @@ package id.homebase.core.ui.screens.filesync
 import id.homebase.api.youauth.AppSession
 import id.homebase.core.filesync.FilesyncProtocol
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
@@ -392,7 +393,7 @@ class FilesyncSharingTurnOnTest {
     @Test
     fun theDialogAsksForThePermissionWithAPressInsteadOfSpinning() = runDesktopComposeUiTest(1024, 768) {
         var presses = 0
-        setContent { MaterialTheme { FilesyncShareWithSheet(asked.copy(needsPermission = true), onTurnOn = { presses++ }) {} } }
+        setContent { MaterialTheme { FilesyncShareWithSheet(asked.copy(needsPermission = true), SnackbarHostState(), onTurnOn = { presses++ }) {} } }
 
         onNodeWithText("Drive needs more permission to share files. Your Homebase will ask you to grant it.").assertIsDisplayed()
         onAllNodes(spinners).assertCountEquals(0)
@@ -404,7 +405,7 @@ class FilesyncSharingTurnOnTest {
 
     @Test
     fun theDialogSaysAPressDidntOpenThePage() = runDesktopComposeUiTest(1024, 768) {
-        setContent { MaterialTheme { FilesyncShareWithSheet(asked.copy(pageFailed = true), onTurnOn = {}) {} } }
+        setContent { MaterialTheme { FilesyncShareWithSheet(asked.copy(pageFailed = true), SnackbarHostState(), onTurnOn = {}) {} } }
 
         onNodeWithTag(FILESYNC_PAGE_NOT_OPENED_TAG).assertIsDisplayed()
         onAllNodes(spinners).assertCountEquals(0)
