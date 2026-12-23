@@ -87,6 +87,16 @@
         <meta-data
             android:name="firebase_sessions_enabled"
             android:value="false" />
+        <!-- No splash theme: the call opens straight onto the ring. -->
+        <activity
+            android:name=".calls.CallActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:supportsPictureInPicture="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:theme="@style/Theme.Material3.DayNight.NoActionBar"
+            android:launchMode="singleTop" />
         <activity
             android:exported="true"
             android:name=".MainActivity"
@@ -126,14 +136,6 @@
                 android:resource="@xml/card_nfc_apduservice" />
         </service>
 
-        <service
-            android:name=".calls.HomebaseConnectionService"
-            android:exported="true"
-            android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE">
-            <intent-filter>
-                <action android:name="android.telecom.ConnectionService" />
-            </intent-filter>
-        </service>
         <service
             android:name=".calls.CallForegroundService"
             android:exported="false"

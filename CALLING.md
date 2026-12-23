@@ -253,13 +253,13 @@ speaker, as a video call starts there. `WebRtcJavaVideoUpgradeTest` runs it on t
 ## Platform glue
 
 - **Android**: `DriveFcmService` hands ring/hangup pushes to `CallPushRouter` before the WorkManager hop.
-  `AndroidCallCoordinator` registers a self-managed Telecom account and reports incoming calls
-  (`HomebaseConnectionService`), posts a `CallStyle` full-screen-intent notification (`IncomingCallNotifier`),
+  `AndroidCallCoordinator` registers the app with Telecom through Jetpack core-telecom and hands it every incoming
+  and outgoing call (`TelecomCalls`), posts a `CallStyle` full-screen-intent notification (`IncomingCallNotifier`),
   starts a microphone/camera foreground service while a call is live. `CallRingCoordinator` (homebase-chat) routes
   the pushes into `CallService` and derives every notification/Telecom/foreground-service action from
   `CallService.state` alone, so a hangup mid-lookup or a ring refused while busy cannot leave a ring behind.
   Push events are queued in arrival order inside `CallService` until the identity binds. The launch from the
-  notification may show over the lock screen only until the call ends. Outgoing calls are not Telecom-registered.
+  notification may show over the lock screen only until the call ends.
   "Accept" opens `MainActivity`, asks for the microphone if needed, waits for the call to be `Incoming` and accepts;
   "Decline" sends the decline hangup. A force-stopped app receives no FCM until the user opens it again (Android).
 - **iOS Simulator**: `CallKitBridge.hostsOutgoingCalls()` is false there and `CallKitMirror` then does not register

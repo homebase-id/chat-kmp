@@ -241,7 +241,6 @@ class CallRingCoordinatorTest {
             "MANAGE_OWN_CALLS", "USE_FULL_SCREEN_INTENT", "FOREGROUND_SERVICE_MICROPHONE", "FOREGROUND_SERVICE_CAMERA",
             "RECORD_AUDIO", "POST_NOTIFICATIONS",
         ).forEach { assertTrue("android.permission.$it" in manifest, it) }
-        assertTrue("android.telecom.ConnectionService" in manifest)
         assertTrue("microphone|camera" in manifest)
     }
 

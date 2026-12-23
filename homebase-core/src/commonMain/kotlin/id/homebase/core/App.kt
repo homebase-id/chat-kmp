@@ -26,6 +26,7 @@ import id.homebase.core.ui.navigation.AppNavHost
 import id.homebase.core.ui.navigation.AppViewModel
 import id.homebase.core.ui.navigation.Route
 import id.homebase.core.ui.theme.HomebaseTheme
+import id.homebase.core.ui.screens.feed.resolveIsDark
 import id.homebase.core.session.IdentityScopeProvider
 import org.koin.compose.koinInject
 import androidx.compose.runtime.CompositionLocalProvider
@@ -40,22 +41,17 @@ fun App(
     onNavigatorReady: ((Route) -> Unit) -> Unit = {},
     topInset: Dp = 0.dp,
     hostCallOverlay: Boolean = true,
+    // False while another activity shows the call, so the app never draws a second call screen.
+    showCall: Boolean = true,
 ) {
     remember { StartupLogger.checkpoint("App() first composition") }
     val navController = rememberNavController()
     val youAuthFlowManager: YouAuthFlowManager = koinInject()
-    val userPreferences: UserPreferences = koinInject()
     val crashTrigger: DiagnosticsCrashTrigger = koinInject()
     LaunchedEffect(crashTrigger) { GhostProbe.enabled = crashTrigger.enabled }
     remember { StartupLogger.checkpoint("App() Koin injections done") }
 
-    val prefState by userPreferences.preferenceState.collectAsStateWithLifecycle()
-    val isDarkTheme = if (prefState.theme == ThemeState.System) isSystemInDarkTheme() else if (prefState.theme == ThemeState.Dark) true else false
-
-    HomebaseTheme(
-        darkTheme = isDarkTheme,
-        followsSystemTheme = prefState.theme == ThemeState.System,
-    ) {
+    AppTheme {
         // Resolved OUTSIDE IdentityScopeProvider deliberately. AppViewModel is app-lifetime
         // (it owns credential watching and the auth coordinator, and exists before login), and
         // Koin does not include the scope in a ViewModel's store key — so resolving it inside a
@@ -67,7 +63,7 @@ fun App(
         CallChrome(
             callWindow = if (hostCallOverlay) null else koinInject<CallWindowModel>(),
             topInset = topInset,
-            callHost = { content -> CallHost(viewModel = koinViewModel(), modifier = Modifier.fillMaxSize(), content = content) },
+            callHost = { content -> CallHost(viewModel = koinViewModel(), modifier = Modifier.fillMaxSize(), showCall = showCall, content = content) },
         ) { contentTopInset ->
             IdentityScopeProvider {
                 CompositionLocalProvider(LocalWindowTopInset provides topInset) {
@@ -87,4 +83,21 @@ fun App(
             onNavHostReady(navController)
         }
     }
+}
+
+@Composable
+fun CallOnlyApp() {
+    AppTheme {
+        CallHost(viewModel = koinViewModel(), modifier = Modifier.fillMaxSize()) {}
+    }
+}
+
+@Composable
+private fun AppTheme(content: @Composable () -> Unit) {
+    val theme = koinInject<UserPreferences>().preferenceState.collectAsStateWithLifecycle().value.theme
+    HomebaseTheme(
+        darkTheme = resolveIsDark(theme, isSystemInDarkTheme()),
+        followsSystemTheme = theme == ThemeState.System,
+        content = content,
+    )
 }
