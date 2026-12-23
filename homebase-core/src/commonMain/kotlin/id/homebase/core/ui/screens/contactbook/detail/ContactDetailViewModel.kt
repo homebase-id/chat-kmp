@@ -2,6 +2,7 @@
 
 package id.homebase.core.ui.screens.contactbook.detail
 
+import id.homebase.api.client.BlockingCircle
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.dropWhile
 import kotlin.time.Clock
@@ -619,7 +620,7 @@ class ContactDetailViewModel(
             ContactDetailAction.UnreviewClicked ->
                 _uiState.update { it.copy(unreview = UnreviewState()) }
             ContactDetailAction.UnreviewDismissed ->
-                _uiState.update { it.copy(unreview = null) }
+                _uiState.update { if (it.unreview?.isSubmitting == true) it else it.copy(unreview = null) }
             ContactDetailAction.UnreviewConfirmed -> submitUnreview()
             is ContactDetailAction.CircleClicked -> onCircleClicked(action.circleId)
             ContactDetailAction.CircleDetailDismiss -> onCircleDetailDismiss()
@@ -788,10 +789,14 @@ class ContactDetailViewModel(
     private fun submitUnreview() {
         val odinId = _uiState.value.entry?.odinId ?: return
         val blocking = _uiState.value.unreview?.blockingCircles.orEmpty()
+        val removed = mutableListOf<BlockingCircle>()
         _uiState.update { it.copy(unreview = (it.unreview ?: UnreviewState()).copy(isSubmitting = true, failed = false)) }
         viewModelScope.launch {
             try {
-                blocking.forEach { connectionService.removeFromCircle(Uuid.parse(it.circleId), OdinId(odinId)) }
+                blocking.forEach {
+                    connectionService.removeFromCircle(Uuid.parse(it.circleId), OdinId(odinId))
+                    removed += it
+                }
                 connectionService.clearConnectionReview(OdinId(odinId))
                 _uiState.update { it.copy(unreview = null) }
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
@@ -799,8 +804,8 @@ class ContactDetailViewModel(
             } catch (e: UnreviewBlockedException) {
                 _uiState.update { it.copy(unreview = UnreviewState(blockingCircles = e.circles)) }
             } catch (e: Exception) {
-                Logger.w(e, TAG) { "Un-review of $odinId failed" }
-                _uiState.update { it.copy(unreview = UnreviewState(failed = true)) }
+                Logger.w(e, TAG) { "Un-review of $odinId failed after taking them out of ${removed.size} of ${blocking.size} circles" }
+                _uiState.update { it.copy(unreview = UnreviewState(blockingCircles = blocking - removed.toSet(), failed = true)) }
             }
         }
     }

@@ -2228,6 +2228,8 @@
     <string name="contact_unreview_blocked">%1$s is still in circles that keep them reviewed: %2$s. Taking them out of these circles takes away what they give, then marks %1$s as new.</string>
     <string name="contact_unreview_action">Mark as new</string>
     <string name="contact_unreview_failed">Couldn't clear the review. Please try again.</string>
+    <string name="contact_unreview_remove_failed">Couldn't take %1$s out of every circle, so they're still reviewed. Still in: %2$s. Please try again.</string>
+    <string name="contact_unreview_unnamed_circle">Unnamed circle</string>
     <string name="contact_unreview_busy">Marking as new…</string>
     <string name="contact_unreview_remove_and_confirm">Remove and mark as new</string>
     <string name="contactbook_no_results">No contacts match your search</string>

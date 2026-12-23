@@ -179,6 +179,8 @@ import id.homebase.resources.contact_unreview_remove_and_confirm
 import id.homebase.resources.contact_unreview_busy
 import id.homebase.resources.contact_unreview_failed
 import id.homebase.resources.contact_unreview_title
+import id.homebase.resources.contact_unreview_unnamed_circle
+import id.homebase.resources.contact_unreview_remove_failed
 import org.jetbrains.compose.resources.StringResource
 import androidx.compose.ui.graphics.vector.ImageVector
 import id.homebase.resources.contactbook_detail_rebuild_conversation_hint
@@ -993,6 +995,8 @@ private fun UnreviewDialog(
     onDismiss: () -> Unit,
 ) {
     val blocked = state.blockingCircles.isNotEmpty()
+    val unnamed = stringResource(MR.string.contact_unreview_unnamed_circle)
+    val circleNames = state.blockingCircles.joinToString { it.name?.ifBlank { null } ?: unnamed }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -1006,11 +1010,8 @@ private fun UnreviewDialog(
         text = {
             Text(
                 when {
-                    blocked -> stringResource(
-                        MR.string.contact_unreview_blocked,
-                        displayName,
-                        state.blockingCircles.mapNotNull { it.name }.joinToString(),
-                    )
+                    blocked && state.failed -> stringResource(MR.string.contact_unreview_remove_failed, displayName, circleNames)
+                    blocked -> stringResource(MR.string.contact_unreview_blocked, displayName, circleNames)
                     state.failed -> stringResource(MR.string.contact_unreview_failed)
                     // Says plainly that nothing is revoked. "Remove access" would be a lie:
                     // every circle and grant survives, only the vouching is withdrawn.
