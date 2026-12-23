@@ -1,65 +1,80 @@
 package id.homebase.core.ui.screens.feed.widget
 
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
+import com.mohamedrejeb.richeditor.model.RichTextState
 import id.homebase.api.common.OdinId
+import id.homebase.core.util.pasteText
+import id.homebase.core.util.programmaticBackspace
+import id.homebase.core.util.toMessageMarkdown
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class CommentComposerTextTest {
+    private fun field(text: String, cursor: Int = text.length) =
+        RichTextState().apply { setText(text); selection = TextRange(cursor) }
+
     @Test
     fun insertGoesAtTheCursorAndMovesItPast() {
-        val value = TextFieldValue("Nice!", selection = TextRange(4)).insert("🔥")
-        assertEquals("Nice🔥!", value.text)
-        assertEquals(TextRange(6), value.selection)
+        val state = field("Nice!", cursor = 4).apply { pasteText("🔥") }
+        assertEquals("Nice🔥!", state.annotatedString.text)
+        assertEquals(TextRange(6), state.selection)
     }
 
     @Test
-    fun backspaceRemovesASurrogatePairWhole() {
-        val value = TextFieldValue("a🔥", selection = TextRange(3)).backspace()
-        assertEquals(TextFieldValue("a", selection = TextRange(1)), value)
+    fun insertReplacesTheSelection() {
+        val state = field("Nice!").apply { selection = TextRange(0, 4); pasteText("🔥") }
+        assertEquals("🔥!", state.annotatedString.text)
     }
 
     @Test
-    fun backspaceRemovesAHeartWithItsVariationSelector() {
-        val value = TextFieldValue("a❤️", selection = TextRange(3)).backspace()
-        assertEquals("a", value.text)
-    }
-
-    @Test
-    fun backspaceRemovesSkinToneZwjAndFlagSequencesWhole() {
-        for (glyph in listOf("👍🏽", "👨‍👩‍👧", "🏳️‍🌈")) {
-            assertEquals("a", TextFieldValue("a$glyph", selection = TextRange(1 + glyph.length)).backspace().text, glyph)
+    fun backspaceRemovesEmojiSequencesWhole() {
+        for (glyph in listOf("🔥", "❤️", "👍🏽", "👨‍👩‍👧", "🏳️‍🌈")) {
+            assertEquals("a", field("a$glyph").apply { programmaticBackspace() }.annotatedString.text, glyph)
         }
     }
 
     @Test
-    fun withMentionPrefillsTheMentionAndASpaceWithTheCursorAtTheEnd() {
-        val value = TextFieldValue().withMention(OdinId("frodo.example.com"))
-        assertEquals(TextFieldValue("@frodo.example.com ", selection = TextRange(19)), value)
+    fun prefillMentionPutsTheMentionFirstWithTheCursorAtTheEnd() {
+        val state = field("nice", cursor = 2)
+        assertTrue(state.prefillMention(OdinId("frodo.example.com")))
+        assertEquals("@frodo.example.com nice", state.annotatedString.text)
+        assertEquals(TextRange(23), state.selection)
     }
 
     @Test
-    fun withMentionKeepsWhatTheUserTypedAfterTheMention() {
-        val value = TextFieldValue("nice", selection = TextRange(2)).withMention(OdinId("frodo.example.com"))
-        assertEquals(TextFieldValue("@frodo.example.com nice", selection = TextRange(23)), value)
+    fun prefillMentionDoesNotRepeatAMentionAlreadyTyped() {
+        val state = field("hi @Frodo.example.com there")
+        assertFalse(state.prefillMention(OdinId("frodo.example.com")))
+        assertEquals("hi @Frodo.example.com there", state.annotatedString.text)
     }
 
     @Test
-    fun withMentionDoesNotRepeatAMentionAlreadyTyped() {
-        val typed = TextFieldValue("hi @Frodo.example.com there", selection = TextRange(3))
-        assertEquals(typed, typed.withMention(OdinId("frodo.example.com")))
+    fun removeLeadingTakesTheMentionBackOutAndKeepsWhatWasTypedAfterIt() {
+        val state = field("@frodo.example.com nice").apply { removeLeading("@frodo.example.com ") }
+        assertEquals("nice", state.annotatedString.text)
+        assertEquals(TextRange(4), state.selection)
     }
 
     @Test
-    fun withoutPrefixTakesTheMentionBackOutAndKeepsWhatWasTypedAfterIt() {
-        val value = TextFieldValue("@frodo.example.com nice").withoutPrefix("@frodo.example.com ")
-        assertEquals(TextFieldValue("nice", selection = TextRange(4)), value)
+    fun removeLeadingLeavesTheTextAloneWhenTheUserEditedTheMention() {
+        val state = field("@frodo nice").apply { removeLeading("@frodo.example.com ") }
+        assertEquals("@frodo nice", state.annotatedString.text)
     }
 
     @Test
-    fun withoutPrefixLeavesTheTextAloneWhenTheUserEditedTheMention() {
-        val typed = TextFieldValue("@frodo nice", selection = TextRange(2))
-        assertEquals(typed, typed.withoutPrefix("@frodo.example.com "))
+    fun backspaceDeletesASelectionThatStartsTheText() {
+        val state = field("Nice!").apply { selection = TextRange(0, 4); programmaticBackspace() }
+        assertEquals("!", state.annotatedString.text)
+    }
+
+    @Test
+    fun aReplyMentionKeepsTheDraftsLines() {
+        val state = field("line one\nline two")
+        state.prefillMention(OdinId("frodo.example.com"))
+        assertEquals("@frodo.example.com line one\nline two", state.toMessageMarkdown())
+        state.removeLeading("@frodo.example.com ")
+        assertEquals("line one\nline two", state.toMessageMarkdown())
     }
 }

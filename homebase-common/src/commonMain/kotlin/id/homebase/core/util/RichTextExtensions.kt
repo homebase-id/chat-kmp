@@ -13,15 +13,12 @@ import id.homebase.core.ui.theme.LightColors
 
 fun RichTextState.programmaticBackspace() {
     val selection = this.selection
-    val text = annotatedString.toString()
-    if (selection.start == 0) return
-
-    // 1. If text is selected, delete the selection and stop
     if (!selection.collapsed) {
-        //state.removeText(selection.start, selection.end)
         removeSelectedText()
         return
     }
+    if (selection.start == 0) return
+    val text = annotatedString.toString()
 
     val end = selection.start
     val start = precedingGraphemeStart(text, end)

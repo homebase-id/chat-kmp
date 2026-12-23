@@ -37,17 +37,17 @@ private val POPOVER_MIN_HEIGHT = 200.dp
 private val POPOVER_ANCHOR_GAP = 8.dp
 private val POPOVER_WINDOW_MARGIN = 8.dp
 
-internal class PopoverAnchor {
+class PopoverAnchor {
     var coordinates: LayoutCoordinates? = null
 
     fun topInWindow(): Float? = coordinates?.takeIf { it.isAttached }?.positionInWindow()?.y
 }
 
-internal fun Modifier.popoverAnchor(anchor: PopoverAnchor): Modifier = onPlaced { anchor.coordinates = it }
+fun Modifier.popoverAnchor(anchor: PopoverAnchor): Modifier = onPlaced { anchor.coordinates = it }
 
 // Compose it inside the anchor: a Popup anchors to its parent layout.
 @Composable
-internal fun ComposerPopover(
+fun ComposerPopover(
     expanded: Boolean,
     anchor: PopoverAnchor,
     alignToEnd: Boolean,
