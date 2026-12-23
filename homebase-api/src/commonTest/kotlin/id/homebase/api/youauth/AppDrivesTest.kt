@@ -1,5 +1,8 @@
 package id.homebase.api.youauth
 
+import id.homebase.api.client.UnauthorizedException
+import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.profile.FakeFileOperationsProvider
@@ -43,15 +46,33 @@ class AppDrivesTest {
     }
 
     @Test
-    fun anAppsConnectionsAreReachedByItsIdOnlyWhileItIsSignedIn() = runTest {
+    fun anAppGivesAccessOnlyOnItsOwnSignIn_andTakesItAwayOnChatsWhileNotSignedIn() = runTest {
         val location = client("location")
-        val apps = AppClients(mapOf("location" to location))
-        assertNull(apps.connectionsOf(location.session.app.id))
+        val chat = ConnectionNetworkProvider(http, CredentialsManager())
+
+        assertFailsWith<AppNotSignedIn> { location.changeCircle(chat, takesAway = false) { this } }
+        assertSame(chat, location.changeCircle(chat, takesAway = true) { this })
 
         // A locked start hadn't read it: it's loaded first.
         location.session.loadAgain = { location.session.show(AppSignIns(OdinId("frodo.test"), mapOf("location" to signIn("a")))) }
-        assertSame(location.connections, apps.connectionsOf(location.session.app.id))
-        assertNull(apps.connectionsOf(Uuid.random()))
+        assertSame(location.connections, location.changeCircle(chat, takesAway = false) { this })
+        assertSame(location.connections, location.changeCircle(chat, takesAway = true) { this })
+        assertSame(location, AppClients(mapOf("location" to location)).find(location.session.app.id))
+    }
+
+    @Test
+    fun aRefusedTokenSignsTheAppOut() = runTest {
+        val refusing = HttpClient(MockEngine { respondError(HttpStatusCode.Unauthorized) })
+        val location = AppSession(HomebaseApp("location", Uuid.random(), listOf(drive))).let {
+            AppClient(it, refusing, FakeFileOperationsProvider(), DriveFileProviderCached(refusing, it.credentials, FakeFileOperationsProvider()))
+        }
+        location.session.show(AppSignIns(OdinId("frodo.test"), mapOf("location" to signIn("a"))))
+
+        assertFailsWith<UnauthorizedException> {
+            location.changeCircle(ConnectionNetworkProvider(http, CredentialsManager()), takesAway = false) { throw UnauthorizedException() }
+        }
+        assertEquals(false, location.session.signedIn)
+        refusing.close()
     }
 
     @Test

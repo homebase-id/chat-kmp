@@ -1093,8 +1093,7 @@ val appModule = module {
             eventBus = get(),
             scope = get(),
             cache = get(),
-            appConnections = get<AppClients>()::connectionsOf,
-            contactsSignedIn = { contacts().session.signedIn },
+            appOf = get<AppClients>()::find,
         )
     }
     singleOf(::EmergencyCircleNotifier)

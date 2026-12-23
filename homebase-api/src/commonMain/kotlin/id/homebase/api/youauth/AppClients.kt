@@ -1,5 +1,6 @@
 package id.homebase.api.youauth
 
+import id.homebase.api.client.UnauthorizedException
 import id.homebase.api.client.connections.CircleShareKeyProvider
 import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.follow.FollowProvider
@@ -47,6 +48,20 @@ class AppClient(
 
     suspend fun signOutIfRefused(): Boolean = session.signOutIfRefused { grant.readSecurityContext() }
 
+    /**
+     * A change to one of this app's circles. Giving access needs this app's own sign-in; taking it away falls back to
+     * [chat] while this app isn't signed in here, so someone can always be removed. A refused token signs it out.
+     */
+    suspend fun <T> changeCircle(chat: ConnectionNetworkProvider, takesAway: Boolean, change: suspend ConnectionNetworkProvider.() -> T): T {
+        if (!session.ready()) return if (takesAway) chat.change() else throw AppNotSignedIn(session.app.slug)
+        return try {
+            connections.change()
+        } catch (e: UnauthorizedException) {
+            signOutIfRefused()
+            throw e
+        }
+    }
+
     /** What [config] asks that this app's own registration lacks, read on its own token. */
     suspend fun missingPermissions(identity: OdinId, config: PermissionExtensionConfig): PermissionCheckResult =
         grant.missingPermissions(identity, config)
@@ -76,9 +91,7 @@ class AppClients(apps: Map<String, AppClient> = emptyMap()) {
 
     fun find(clientId: String): AppClient? = apps[clientId.lowercase()]
 
-    /** [appId]'s connections client, its sign-in loaded first; null while it isn't signed in here. */
-    suspend fun connectionsOf(appId: Uuid): ConnectionNetworkProvider? =
-        apps.values.firstOrNull { it.session.app.id == appId }?.takeIf { it.session.ready() }?.connections
+    fun find(appId: Uuid): AppClient? = apps.values.firstOrNull { it.session.app.id == appId }
 }
 
 /** Work for an app this version's sign-in doesn't name: no sign-in here can ever send it. */

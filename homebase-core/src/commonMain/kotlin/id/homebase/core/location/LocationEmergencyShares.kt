@@ -71,7 +71,7 @@ data class LocationFileSharing(val app: String? = null, val globalTransitId: Uui
  * carry a Read share row for it.
  */
 class LocationEmergencyShares(
-    private val apps: AppClients,
+    apps: AppClients,
     // Chat's: it reads the circle, which the Location app may change but not read.
     private val connections: ConnectionNetworkProvider,
     private val scope: CoroutineScope,
@@ -192,12 +192,9 @@ class LocationEmergencyShares(
         }
     }
 
-    /** Adds [odinId] to the Emergency circle, on Location's own sign-in: no other app may give its grants. */
-    suspend fun addContact(odinId: OdinId) = signedIn().addToCircle(CIRCLE, odinId)
+    suspend fun addContact(odinId: OdinId) = location.changeCircle(connections, takesAway = false) { addToCircle(CIRCLE, odinId) }
 
-    suspend fun removeContact(odinId: OdinId) = signedIn().removeFromCircle(CIRCLE, odinId)
-
-    private suspend fun signedIn() = apps.connectionsOf(LOCATION_APP.id) ?: throw AppNotSignedIn(LOCATION_APP.slug)
+    suspend fun removeContact(odinId: OdinId) = location.changeCircle(connections, takesAway = true) { removeFromCircle(CIRCLE, odinId) }
 
     /**
      * Seals the circle's key to the members whose Location drive is zero knowledge now, and shares the files of the

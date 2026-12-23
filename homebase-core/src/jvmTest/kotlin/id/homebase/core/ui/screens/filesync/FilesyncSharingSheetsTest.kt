@@ -99,7 +99,7 @@ class FilesyncSharingSheetsTest {
         val eventBus = EventBus()
         val connections = ConnectionService(
             provider = ConnectionNetworkProvider(http, credentials),
-            appConnections = { null },
+            appOf = { null },
             eventBus = eventBus,
             scope = scope,
             cache = ConnectionCacheRepository(database, credentials),

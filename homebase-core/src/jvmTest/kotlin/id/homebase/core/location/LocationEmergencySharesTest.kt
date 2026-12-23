@@ -269,7 +269,7 @@ class LocationEmergencySharesTest {
     }
 
     @Test
-    fun anEmergencyContactIsAddedAndRemovedOnLocationsOwnSignInOnly() = runTest {
+    fun anEmergencyContactIsAddedOnlyOnLocationsSignIn_andRemovedOnChatsWithoutIt() = runTest {
         signIn()
         shares.addContact(sam)
         shares.removeContact(sam)
@@ -279,7 +279,9 @@ class LocationEmergencySharesTest {
         location.show(null)
         calls.clear()
         assertFailsWith<AppNotSignedIn> { shares.addContact(sam) }
-        assertTrue(calls.none { "/circles/" in it.path })
+        assertTrue(calls.isEmpty())
+        shares.removeContact(sam)
+        assertEquals(listOf("/circles/revoke"), calls.filter { !it.asLocation }.map { it.path.substringAfter("/connections") })
     }
 
     @Test
