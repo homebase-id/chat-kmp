@@ -3,8 +3,12 @@ package id.homebase.chat.groodle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import kotlin.time.Instant
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 
 /** A slot's start in the device zone, plus the organizer's wall clock when their zone differs. */
@@ -35,9 +39,9 @@ fun rememberSlotTimes(slot: GroodleSlot, authoredZoneId: String): GroodleSlotTim
         computeSlotTimes(slot, authoredZoneId, TimeZone.currentSystemDefault())
     }
 
-/** "HH:MM" in 24h, from a LocalDateTime. */
-fun formatHourMinute(local: LocalDateTime): String {
-    val h = local.hour.toString().padStart(2, '0')
-    val m = local.minute.toString().padStart(2, '0')
-    return "$h:$m"
-}
+fun draftSlotStart(date: LocalDate, time: LocalTime, tz: TimeZone): Instant =
+    LocalDateTime(date, time).toInstant(tz)
+
+/** The date picker hands each day over as its UTC midnight. */
+fun isSelectableSlotDay(utcMidnightMs: Long, today: LocalDate): Boolean =
+    utcMidnightMs >= today.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds()

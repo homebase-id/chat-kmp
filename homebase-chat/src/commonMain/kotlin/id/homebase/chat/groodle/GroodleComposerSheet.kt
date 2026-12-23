@@ -40,6 +40,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -69,6 +70,9 @@ import id.homebase.chat.services.ChatMessageSenderService
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.widget.GuardedComposerSheet
 import id.homebase.core.ui.theme.HomebaseTheme
+import id.homebase.core.util.dayShortName
+import id.homebase.core.util.formatMediumDateNoYear
+import id.homebase.core.util.formatTime
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
 import id.homebase.resources.ok
@@ -85,6 +89,7 @@ import id.homebase.resources.chat_groodle_duration_decrease
 import id.homebase.resources.chat_groodle_duration_increase
 import id.homebase.resources.chat_groodle_duration_minutes
 import id.homebase.resources.chat_groodle_err_duplicate
+import id.homebase.resources.chat_groodle_err_past
 import id.homebase.resources.chat_groodle_err_times_missing
 import id.homebase.resources.chat_groodle_field_description
 import id.homebase.resources.chat_groodle_field_title
@@ -100,11 +105,9 @@ import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
-import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -167,11 +170,12 @@ private fun GroodleComposerContent(
     val brand = HomebaseTheme.extendedColors.bubbleSentSurface
 
     val systemTz = remember { TimeZone.currentSystemDefault() }
-    val today = remember { Clock.System.now().toLocalDateTime(systemTz).date }
 
     val title = remember { TextFieldState() }
     val description = remember { TextFieldState() }
     var timezone by remember { mutableStateOf(systemTz.id) }
+    val tz = remember(timezone) { runCatching { TimeZone.of(timezone) }.getOrDefault(systemTz) }
+    val today = remember(tz) { Clock.System.now().toLocalDateTime(tz).date }
     var allowMaybe by remember { mutableStateOf(true) }
     var deadlinePreset by remember { mutableStateOf(DeadlinePreset.H48) }
 
@@ -191,9 +195,15 @@ private fun GroodleComposerContent(
             keys.size != keys.toSet().size
         }
     }
+    val hasPast by remember(tz) {
+        derivedStateOf {
+            val now = Clock.System.now()
+            slots.any { s -> s.startTime?.let { draftSlotStart(s.date, it, tz) <= now } == true }
+        }
+    }
     val isValid by remember {
         derivedStateOf {
-            title.text.isNotBlank() && slots.isNotEmpty() && allTimesSet && !hasDuplicate && !sending
+            title.text.isNotBlank() && slots.isNotEmpty() && allTimesSet && !hasDuplicate && !hasPast && !sending
         }
     }
 
@@ -206,11 +216,9 @@ private fun GroodleComposerContent(
         if (isValid) {
             sending = true
             scope.launch {
-                val tz = runCatching { TimeZone.of(timezone) }.getOrDefault(systemTz)
                 val wireSlots = slots.mapNotNull { draft ->
                     val time = draft.startTime ?: return@mapNotNull null
-                    val startLdt = LocalDateTime(draft.date.year, draft.date.month, draft.date.day, time.hour, time.minute)
-                    val startMs = startLdt.toInstant(tz).toEpochMilliseconds()
+                    val startMs = draftSlotStart(draft.date, time, tz).toEpochMilliseconds()
                     GroodleSlot(startUtcMs = startMs, endUtcMs = startMs + draft.durationMinutes * 60_000L)
                 }.sortedBy { it.startUtcMs }
 
@@ -311,6 +319,7 @@ private fun GroodleComposerContent(
                         slots.forEachIndexed { i, draft ->
                             SlotEditLine(
                                 draft = draft,
+                                tz = tz,
                                 onPickDate = { datePickerForId = draft.id },
                                 onPickTime = { timePickerForId = draft.id },
                                 onDurationChange = { delta ->
@@ -358,6 +367,14 @@ private fun GroodleComposerContent(
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = stringResource(MR.string.chat_groodle_err_duplicate),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        if (hasPast) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(MR.string.chat_groodle_err_past),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.error,
                             )
@@ -445,6 +462,7 @@ private fun GroodleComposerContent(
     if (showAddDate) {
         DatePickerSheet(
             initialDate = today,
+            today = today,
             onConfirm = { date ->
                 showAddDate = false
                 if (slots.size < MAX_SLOTS) {
@@ -466,7 +484,8 @@ private fun GroodleComposerContent(
         val idx = slots.indexOfFirst { it.id == id }
         if (idx >= 0) {
             DatePickerSheet(
-                initialDate = slots[idx].date,
+                initialDate = maxOf(slots[idx].date, today),
+                today = today,
                 onConfirm = { date ->
                     val cur = slots.indexOfFirst { it.id == id }
                     if (cur >= 0) slots[cur] = slots[cur].copy(date = date)
@@ -520,6 +539,7 @@ private fun GroodleComposerContent(
 @Composable
 private fun SlotEditLine(
     draft: SlotDraft,
+    tz: TimeZone,
     onPickDate: () -> Unit,
     onPickTime: () -> Unit,
     onDurationChange: (Int) -> Unit,
@@ -528,7 +548,8 @@ private fun SlotEditLine(
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = formatSlotDate(draft.date),
+                text = "${dayShortName(draft.date.dayOfWeek)}, " +
+                    formatMediumDateNoYear(draft.date.atStartOfDayIn(tz)),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
@@ -538,7 +559,7 @@ private fun SlotEditLine(
             )
             Spacer(Modifier.width(4.dp))
             Text(
-                text = draft.startTime?.let { formatTime(it) } ?: stringResource(MR.string.chat_groodle_set_time),
+                text = draft.startTime?.let { formatTime(draftSlotStart(draft.date, it, tz), tz) } ?: stringResource(MR.string.chat_groodle_set_time),
                 style = MaterialTheme.typography.bodyLarge,
                 color = if (draft.startTime != null) MaterialTheme.colorScheme.onSurface
                 else MaterialTheme.colorScheme.primary,
@@ -596,6 +617,7 @@ private fun DeadlineChip(label: String, selected: Boolean, onClick: () -> Unit) 
 @Composable
 private fun DatePickerSheet(
     initialDate: LocalDate,
+    today: LocalDate,
     onConfirm: (LocalDate) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -605,9 +627,16 @@ private fun DatePickerSheet(
     // Open with nothing selected and no OK button: the first tap on a day both
     // selects AND commits it (single click adds the option). Adding one by
     // mistake is cheap — each row has its own remove button. Only Cancel remains.
+    val selectableDates = remember(today) {
+        object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = isSelectableSlotDay(utcTimeMillis, today)
+            override fun isSelectableYear(year: Int) = year >= today.year
+        }
+    }
     val state = rememberDatePickerState(
         initialSelectedDateMillis = null,
         initialDisplayedMonthMillis = initialMonthMs,
+        selectableDates = selectableDates,
     )
     LaunchedEffect(state.selectedDateMillis) {
         val ms = state.selectedDateMillis ?: return@LaunchedEffect
@@ -632,7 +661,7 @@ private fun TimePickerSheet(
     onConfirm: (LocalTime) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val state = rememberTimePickerState(initialHour = initial.hour, initialMinute = initial.minute, is24Hour = true)
+    val state = rememberTimePickerState(initialHour = initial.hour, initialMinute = initial.minute)
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
@@ -646,17 +675,6 @@ private fun TimePickerSheet(
         text = { TimePicker(state = state) },
     )
 }
-
-/** e.g. "Tue, Jun 16". */
-private fun formatSlotDate(date: LocalDate): String {
-    val dow = date.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }.take(3)
-    val mon = date.month.name.lowercase().replaceFirstChar { it.uppercase() }.take(3)
-    return "$dow, $mon ${date.day}"
-}
-
-/** 24h "HH:mm". */
-private fun formatTime(t: LocalTime): String =
-    t.hour.toString().padStart(2, '0') + ":" + t.minute.toString().padStart(2, '0')
 
 /**
  * Resolves the deadline preset to an absolute UTC instant, clamped so it never

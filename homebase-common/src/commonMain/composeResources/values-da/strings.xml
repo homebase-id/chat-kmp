@@ -971,6 +971,7 @@
     <string name="chat_groodle_answered_all">Du har svaret på alle tidspunkter</string>
     <string name="chat_groodle_err_times_missing">Vælg et tidspunkt for hver mulighed.</string>
     <string name="chat_groodle_err_duplicate">To muligheder har samme dato og tidspunkt.</string>
+    <string name="chat_groodle_err_past">En mulighed ligger i fortiden.</string>
     <string name="chat_groodle_send">Send Groodle</string>
 
     <!-- Shared by the Groodle/Event/Poll composer discard-confirmation guard. -->
