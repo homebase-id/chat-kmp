@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.common.util.formatBytes
+import id.homebase.core.widget.ProvideScreenSnackbar
 import id.homebase.core.widget.SettingsTopBar
 import id.homebase.core.widget.TouchPullToRefreshBox
 import id.homebase.core.util.formatMomentDate
@@ -54,8 +55,20 @@ import kotlin.time.Instant
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FilesyncRecentScreen(viewModel: FilesyncRecentViewModel, places: FilesyncPlaces, onBack: () -> Unit, onOpenWebDrop: () -> Unit, onSendToChat: (path: String, name: String) -> Unit) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    ProvideScreenSnackbar(snackbarHostState) { FilesyncRecentContent(viewModel, places, snackbarHostState, onBack, onOpenWebDrop, onSendToChat) }
+}
+
+@Composable
+private fun FilesyncRecentContent(
+    viewModel: FilesyncRecentViewModel,
+    places: FilesyncPlaces,
+    snackbarHostState: SnackbarHostState,
+    onBack: () -> Unit,
+    onOpenWebDrop: () -> Unit,
+    onSendToChat: (path: String, name: String) -> Unit,
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     FilesyncEventsEffect(viewModel.events, snackbarHostState, onOpenWebDrop = onOpenWebDrop, onSendToChat = onSendToChat) {
         viewModel.onAction(FilesyncRecentAction.PreviewGone(it))
     }

@@ -4,6 +4,8 @@ import id.homebase.core.contacts.LocalPeopleNames
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.LazyListState
+import id.homebase.core.widget.ProvideScreenSnackbar
+import id.homebase.core.widget.ScreenSnackbarHost
 import id.homebase.core.widget.BusyLabel
 import id.homebase.resources.filesync_restoring
 import id.homebase.core.util.onSecondaryPress
@@ -65,7 +67,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -193,9 +194,6 @@ internal class FilesyncBrowserScope(
     val onAction get() = actions.onAction
     val currentRemoved get() = uiState.path.last().removedMs != null
     val currentNotOnComputers get() = uiState.path.any { it.notOnComputers }
-
-    // The share sheet draws these itself while it's open: under it they're out of sight, or shown twice.
-    val screenSnackbarHostState get() = snackbarHostState.takeIf { uiState.sharing.shareWith == null }
 }
 
 // Whatever lands in a deleted folder is out of sight on every device.
@@ -205,12 +203,23 @@ internal fun BrowserDropZone(scope: FilesyncBrowserScope, modifier: Modifier = M
 
 private val DriveDropWording = FileDropWording(MR.string.filesync_drop_title, MR.string.filesync_drop_hint, MR.string.filesync_drop_folders_title)
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenWebDrop: () -> Unit, onSendToChat: (path: String, name: String) -> Unit) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    ProvideScreenSnackbar(snackbarHostState) { FilesyncScreenContent(viewModel, places, snackbarHostState, onOpenWebDrop, onSendToChat) }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun FilesyncScreenContent(
+    viewModel: FilesyncViewModel,
+    places: FilesyncPlaces,
+    snackbarHostState: SnackbarHostState,
+    onOpenWebDrop: () -> Unit,
+    onSendToChat: (path: String, name: String) -> Unit,
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val uploads by viewModel.uploads.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { SnackbarHostState() }
 
     val signIn = rememberSignInAgainLauncher(viewModel.setUp)
     val openSharingPage = rememberSharingPageOpener(signIn) { viewModel.onAction(FilesyncUiAction.SharingPageBlocked(it)) }
@@ -277,7 +286,7 @@ fun FilesyncScreen(viewModel: FilesyncViewModel, places: FilesyncPlaces, onOpenW
         )
     }
     uiState.shareChooser?.let { FilesyncShareSheet(it, onShare = { target -> viewModel.onAction(FilesyncUiAction.ShareTo(target)) }, onDismiss = { viewModel.onAction(FilesyncUiAction.DismissShare) }) }
-    if (uiState.sharing.shareWith != null) FilesyncShareWithSheet(uiState.sharing, snackbarHostState, onTurnOn = { viewModel.turnOnSharing()?.let(openSharingPage) }, viewModel::onAction)
+    if (uiState.sharing.shareWith != null) FilesyncShareWithSheet(uiState.sharing, onTurnOn = { viewModel.turnOnSharing()?.let(openSharingPage) }, viewModel::onAction)
     // Wide windows show them in the browser's centre.
     // Inside one of the sharer's folders, what goes there; at their top, everything on its way to them.
     val sharer = uiState.sharing.sharer
@@ -440,7 +449,7 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                 )
             }
         },
-        snackbarHost = { scope.screenSnackbarHostState?.let { SnackbarHost(it) } },
+        snackbarHost = { ScreenSnackbarHost(scope.snackbarHostState) },
     ) { innerPadding ->
         BrowserDropZone(scope, Modifier.fillMaxSize().padding(innerPadding)) {
             Column(modifier = Modifier.fillMaxSize()) {
