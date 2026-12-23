@@ -27,6 +27,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import id.homebase.api.common.OdinId
+import id.homebase.api.client.contacts.SealWait
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -155,6 +156,8 @@ import id.homebase.resources.filesync_recipient_not_added
 import id.homebase.resources.filesync_not_reviewed_by
 import id.homebase.resources.filesync_not_sealed_yet
 import id.homebase.resources.filesync_share_waiting
+import id.homebase.resources.filesync_share_waiting_not_private
+import id.homebase.resources.filesync_share_waiting_unreachable
 import id.homebase.resources.filesync_share_not_told
 import id.homebase.resources.filesync_stop_all_done
 import id.homebase.resources.filesync_stop_all_failed
@@ -342,7 +345,14 @@ internal fun FilesyncEventsEffect(
                 }
                 is FilesyncUiEvent.NotAdded -> showAbout(MR.string.filesync_recipient_not_added, event.recipients)
                 is FilesyncUiEvent.NotSealedYet -> showAbout(MR.string.filesync_not_sealed_yet, listOf(event.owner))
-                is FilesyncUiEvent.Waiting -> showAbout(MR.string.filesync_share_waiting, event.recipients)
+                is FilesyncUiEvent.Waiting -> showAbout(
+                    when (event.why) {
+                        SealWait.NoDrive -> MR.string.filesync_share_waiting
+                        SealWait.NotPrivate -> MR.string.filesync_share_waiting_not_private
+                        SealWait.Unreachable -> MR.string.filesync_share_waiting_unreachable
+                    },
+                    event.recipients,
+                )
                 is FilesyncUiEvent.NotReviewedBy -> showAbout(MR.string.filesync_not_reviewed_by, listOf(event.owner))
                 is FilesyncUiEvent.NotTold -> showAbout(MR.string.filesync_share_not_told, event.recipients)
                 is FilesyncUiEvent.StoppedSharing -> scope.launch {

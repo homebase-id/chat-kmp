@@ -8,9 +8,8 @@ import id.homebase.api.client.connections.CircleShareKeyProvider
 import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.contacts.ContactKeys
 import id.homebase.api.client.contacts.PeerDrive
-import id.homebase.api.client.contacts.PeerKey
-import id.homebase.api.client.contacts.points
-import id.homebase.api.client.contacts.privateOnly
+import id.homebase.api.client.contacts.SealWait
+import id.homebase.api.client.contacts.privateDriveKeys
 import id.homebase.api.client.connections.mySealedCircleKey
 import id.homebase.api.client.connections.newFileShareRow
 import id.homebase.api.client.connections.shareRow
@@ -366,9 +365,9 @@ class LocationEmergencyShares(
     // Only to a member's own zero-knowledge Location drive: one its server or others hold the key of would share with them too.
     private suspend fun sealPending() {
         val unsealed = shareKeys.getUnsealedMembers(CIRCLE)
-        val keys = contactKeys.driveKeys(unsealed, PEER_DRIVE).mapValues { it.value.privateOnly() }
-        circleKeys.seal(CIRCLE, keys.points(), unsealed)
-        val notPrivate = keys.filterValues { it == PeerKey.NoDrive || it == PeerKey.Unsupported }.keys.toList()
+        val keys = contactKeys.privateDriveKeys(unsealed, PEER_DRIVE)
+        circleKeys.seal(CIRCLE, keys.points, unsealed)
+        val notPrivate = keys.waiting.filterValues { it != SealWait.Unreachable }.keys.toList()
         waiting.value = notPrivate
         if (notPrivate.isNotEmpty()) Logger.i(tag = TAG) { "Not sealed to ${notPrivate.size} emergency contact(s) whose Location drive isn't private yet" }
     }

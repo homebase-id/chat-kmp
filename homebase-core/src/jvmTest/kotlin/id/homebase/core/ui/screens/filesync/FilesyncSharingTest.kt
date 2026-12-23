@@ -1,9 +1,9 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.client.contacts.SealWait
 import id.homebase.api.youauth.DriveKeys
 import id.homebase.api.youauth.AppSession
 import id.homebase.api.client.ClientException
-import id.homebase.api.client.ForbiddenException
 import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.ServerException
@@ -322,7 +322,7 @@ class FilesyncSharingTest {
 
     @Test
     fun sharingAFileGivesSamACircleOfHisOwnWhoseKeyHeAloneCanOpenAndWritesNothingOnHisDrive() = runTest {
-        assertEquals(FilesyncShared(samsCircle, waiting = emptyList()), sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null))
+        assertEquals(FilesyncShared(samsCircle, waiting = emptyMap()), sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null))
 
         // Circles, their keys and shares are written as Filesync; the public key and the circle list are read as the app
         assertTrue(calls.filter { ("/connections/" in it.path && !it.path.endsWith("/with-members")) || it.path.endsWith("/shares") }.all { it.asFilesync })
@@ -392,6 +392,17 @@ class FilesyncSharingTest {
         assertEquals(listOf(merry, pippin), sharing.setGroupMembers(hiking, listOf(sam, merry, pippin)))
 
         assertTrue(additions().all { it.second == listOf("merry.test", "pippin.test") })
+        val sealed = decrypted(calls.single { it.path.endsWith("/share-key/members") }, filesyncSecret).jsonObject["members"]!!.jsonArray
+        assertEquals(listOf("merry.test"), sealed.map { it.jsonObject["odinId"]!!.jsonPrimitive.content })
+    }
+
+    @Test
+    fun someoneWhoseKeyCantBeReadYetStillJoinsTheGroup() = runTest {
+        unsealed = listOf("merry.test", "pippin.test")
+        downPeers = setOf("pippin.test")
+
+        assertEquals(listOf(merry, pippin), sharing.setGroupMembers(hiking, listOf(sam, merry, pippin)))
+
         val sealed = decrypted(calls.single { it.path.endsWith("/share-key/members") }, filesyncSecret).jsonObject["members"]!!.jsonArray
         assertEquals(listOf("merry.test"), sealed.map { it.jsonObject["odinId"]!!.jsonPrimitive.content })
     }
@@ -758,7 +769,7 @@ class FilesyncSharingTest {
     fun someoneWithoutAFilesyncDriveIsSharedWithAndWaitsForTheKey() = runTest {
         samHasFilesync = false
 
-        assertEquals(FilesyncShared(samsCircle, waiting = listOf(sam)), sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null))
+        assertEquals(FilesyncShared(samsCircle, waiting = mapOf(sam to SealWait.NoDrive)), sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null))
         assertEquals(1, calls.count { it.path.endsWith("/shares") })
         assertTrue(calls.none { it.path.endsWith("/share-key/members") })
     }
@@ -777,12 +788,12 @@ class FilesyncSharingTest {
     }
 
     @Test
-    fun aDriveWhoseKeyOthersHoldIsRefusedRatherThanLeftWaiting() = runTest {
+    fun aDriveWhoseKeyOthersHoldIsSharedWithButNotSealedToUntilItIsPrivate() = runTest {
         collaborative = true
 
-        val e = assertFailsWith<FilesyncSharingException.RecipientNotAdded> { sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null) }
-        assertEquals(listOf(sam), e.recipients)
-        assertTrue(calls.none { it.path.endsWith("/shares") })
+        assertEquals(FilesyncShared(samsCircle, waiting = mapOf(sam to SealWait.NotPrivate)), sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null))
+        assertEquals(1, calls.count { it.path.endsWith("/shares") })
+        assertTrue(calls.none { it.path.endsWith("/share-key/members") })
     }
 
     @Test
@@ -808,12 +819,14 @@ class FilesyncSharingTest {
     }
 
     @Test
-    fun aRefusalOrAnUnreachableServerFailsTheShare() = runTest {
+    fun aRefusalOrAnUnreachableServerSharesAndLeavesThePersonWaitingForTheKey() = runTest {
         samGrantsWrite = false
-        assertFailsWith<ForbiddenException> { sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null) }
+        assertEquals(FilesyncShared(samsCircle, waiting = mapOf(sam to SealWait.Unreachable)), sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null))
         samGrantsWrite = true
         samUnreachable = true
-        assertFailsWith<ClientException> { sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null) }
+        assertEquals(FilesyncShared(samsCircle, waiting = mapOf(sam to SealWait.Unreachable)), sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null))
+        assertEquals(2, calls.count { it.path.endsWith("/shares") })
+        assertTrue(calls.none { it.path.endsWith("/share-key/members") })
     }
 
     @Test

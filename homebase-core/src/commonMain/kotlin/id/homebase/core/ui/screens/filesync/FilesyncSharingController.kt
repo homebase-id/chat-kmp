@@ -273,7 +273,8 @@ internal class FilesyncSharingController(
             }
             update { if (shared != null) it.copy(sending = false, shareWith = null) else it.copy(sending = false) }
             val (to, made, description) = shared ?: return@launch
-            send(if (made.waiting.isEmpty()) FilesyncUiEvent.Notice(FilesyncNotice.Shared) else FilesyncUiEvent.Waiting(made.waiting))
+            if (made.waiting.isEmpty()) send(FilesyncUiEvent.Notice(FilesyncNotice.Shared))
+            made.waiting.entries.groupBy({ it.value }, { it.key }).forEach { (why, who) -> send(FilesyncUiEvent.Waiting(who, why)) }
             tell(to.members, description).takeIf { it.isNotEmpty() }?.let { send(FilesyncUiEvent.NotTold(it)) }
             loadRecipients()
             loadSharedIn()

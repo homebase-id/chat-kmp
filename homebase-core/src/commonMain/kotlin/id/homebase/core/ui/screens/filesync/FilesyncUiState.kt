@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.client.contacts.SealWait
 import id.homebase.core.filesync.FilesyncProtocol
 import id.homebase.chat.widget.preview.FilePreviewKind
 import id.homebase.chat.widget.preview.filePreviewKind
@@ -386,8 +387,8 @@ sealed interface FilesyncUiEvent {
     /** [owner] shared files with this identity before it had a Filesync drive; their app hasn't sealed the key here yet. */
     data class NotSealedYet(val owner: OdinId) : FilesyncUiEvent
 
-    /** Shared, but [recipients] haven't set up Filesync: they get the key once they have, the next time this app is online ([FilesyncShareUpkeep]). */
-    data class Waiting(val recipients: List<OdinId>) : FilesyncUiEvent
+    /** Shared, but [recipients] can't be sealed to yet, for [why]: [FilesyncShareUpkeep] seals to them once it can. */
+    data class Waiting(val recipients: List<OdinId>, val why: SealWait) : FilesyncUiEvent
 
     /** Shared, but the chat message telling [recipients] didn't go out. */
     data class NotTold(val recipients: List<OdinId>) : FilesyncUiEvent

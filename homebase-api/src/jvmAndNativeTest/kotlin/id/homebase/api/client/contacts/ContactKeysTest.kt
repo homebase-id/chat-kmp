@@ -141,6 +141,24 @@ class ContactKeysTest {
     }
 
     @Test
+    fun aCirclesKeyIsSealedOnlyToAPrivateDrive_andEveryoneElseWaitsWithWhy() = runBlocking {
+        val samPoint = point()
+        val gandalf = OdinId("gandalf.dotyou.cloud")
+        val friends = mapOf(
+            sam to Friend(ContactKeysAnswer(1, listOf(driveKey(samPoint)))),
+            merry to Friend(ContactKeysAnswer(1, listOf(driveKey(point()).copy(isZeroKnowledge = false)))),
+            pippin to Friend(null, fails = true),
+        )
+        val setup = setup(friends) { throw offline }
+
+        val targets = setup.keys.privateDriveKeys(listOf(sam, merry, pippin, gandalf), PeerDrive.Chat)
+
+        assertEquals(setOf(sam), targets.points.keys)
+        assertContentEquals(samPoint, targets.points.getValue(sam))
+        assertEquals(mapOf(merry to SealWait.NotPrivate, pippin to SealWait.Unreachable, gandalf to SealWait.NoDrive), targets.waiting)
+    }
+
+    @Test
     fun aKeysFileThatSyncsIsTakenInOncePerVersion_andForgetAsksAgain() = runBlocking {
         val first = point()
         val second = point()
