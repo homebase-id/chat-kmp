@@ -226,14 +226,15 @@ class CameraCaptureScreenTest {
     }
 
     @Test
-    fun enteringVideoAsksForTheMicOnce() = runComposeUiTest {
+    fun recordingWithTheMicUnaskedAsksForItInstead() = runComposeUiTest {
         var asked = 0
-        val engine = FakeCameraEngine()
+        val engine = FakeCameraEngine(CaptureMode.Video)
         showCamera(engine, mic = MicPermission(granted = false), onRequestMic = { asked++ })
         assertEquals(0, asked)
-        onNodeWithTag(MODE_VIDEO_TAG).performClick()
+        onNodeWithTag(SHUTTER_TAG).performClick()
         waitForIdle()
         assertEquals(1, asked)
+        assertTrue(engine.calls.none { it.startsWith("record") })
     }
 
     @Test

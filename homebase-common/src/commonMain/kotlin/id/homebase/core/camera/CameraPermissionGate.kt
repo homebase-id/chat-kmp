@@ -46,7 +46,7 @@ object CameraPermissionGate {
 
     /** Video asks for the mic before the camera opens, so a recording never adds it to a running session. */
     fun opensCamera(camera: CameraPermissionState, mic: MicPermission, recordsVideo: Boolean): Boolean =
-        camera == CameraPermissionState.Granted && (!recordsVideo || (mic.granted != null && !mic.needsAsking))
+        camera == CameraPermissionState.Granted && (!recordsVideo || mic.granted == true || mic.isDenied && !mic.asking)
 
     /** Android asks camera and mic in one prompt; iOS asks the mic once the camera is granted. */
     fun cameraAsk(mic: MicPermission, recordsVideo: Boolean, micWithCamera: Boolean): List<PermissionType> =
@@ -62,6 +62,7 @@ data class MicPermission(
     val granted: Boolean? = null,
     val askedThisSession: Boolean = false,
     val permanentlyDenied: Boolean = false,
+    val asking: Boolean = false,
 ) {
     val needsAsking: Boolean get() = granted == false && !askedThisSession
     val isDenied: Boolean get() = granted == false && askedThisSession
@@ -89,6 +90,7 @@ class CameraPermissions internal constructor() {
                 granted = granted,
                 askedThisSession = true,
                 permanentlyDenied = permanentlyDenied && !granted,
+                asking = false,
             )
 
             else -> Unit
@@ -106,13 +108,13 @@ class CameraPermissions internal constructor() {
             manager.launchSettings()
             return
         }
-        mic = mic.copy(askedThisSession = true)
+        mic = mic.copy(askedThisSession = true, asking = true)
         manager.askPermission(PermissionType.RECORD_AUDIO)
     }
 
     internal fun askCamera(permissions: List<PermissionType>) {
         val manager = manager ?: return
-        if (PermissionType.RECORD_AUDIO in permissions) mic = mic.copy(askedThisSession = true)
+        if (PermissionType.RECORD_AUDIO in permissions) mic = mic.copy(askedThisSession = true, asking = true)
         manager.askPermissions(permissions)
     }
 

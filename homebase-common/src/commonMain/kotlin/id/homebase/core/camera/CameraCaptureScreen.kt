@@ -196,7 +196,7 @@ internal fun CameraCaptureScreen(
                 } else {
                     CameraPermissionPane(
                         // Granted but still asking for the mic: show the same wait as the first status read.
-                        state = permissions.camera.takeUnless { it == CameraPermissionState.Granted } ?: CameraPermissionState.Checking,
+                        state = if (permissions.camera == CameraPermissionState.Granted) CameraPermissionState.Checking else permissions.camera,
                         onAction = permissions::retryCamera,
                         onDismiss = onDismiss,
                     )
