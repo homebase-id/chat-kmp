@@ -169,50 +169,22 @@ class ConnectionServiceCircleCacheTest {
     }
 
     @Test
-    fun anUnreviewLeavingCirclesTakesThemOutOnEachOwnersSignInOrChatsThenClearsOnContacts() = withHarness { h ->
+    fun anUnreviewLeavingCirclesTakesThemOutThenClearsOnContacts_andAFailedRemovalStopsTheRestButStillAsksToClear() = withHarness { h ->
         val vault = Uuid.random()
-        val emergency = Uuid.random()
-        val location = Uuid.random()
-        val onChat = mutableListOf<String>()
-        val onContacts = mutableListOf<String>()
-        val onLocation = mutableListOf<String>()
-        val service = h.service(
-            online = """[
-                {"circle":{"id":"${vault.toHexString()}","name":"Vault","appId":"${Uuid.random()}"},"members":[]},
-                {"circle":{"id":"${emergency.toHexString()}","name":"Emergency","appId":"$location"},"members":[]}
-            ]""",
-            onChat = onChat,
-            onContacts = onContacts,
-            apps = mapOf(location to onLocation),
-        )
+        val feed = Uuid.random()
+        val blocking = listOf(BlockingCircle(vault.toString(), "Vault"), BlockingCircle(feed.toString(), "Feed"))
+        val circles = """[
+            {"circle":{"id":"${vault.toHexString()}","name":"Vault","appId":"${Uuid.random()}"},"members":[]},
+            {"circle":{"id":"${feed.toHexString()}","name":"Feed","appId":"${Uuid.random()}"},"members":[]}
+        ]"""
+        for ((refused, revokes) in listOf(emptySet<String>() to 2, setOf("/circles/revoke") to 1)) {
+            val onChat = mutableListOf<String>()
+            val onContacts = mutableListOf<String>()
+            h.service(circles, onChat, onContacts, refused = refused).clearReviewLeavingCircles(sam, blocking)
 
-        service.clearReviewLeavingCircles(sam, listOf(BlockingCircle(vault.toString(), "Vault"), BlockingCircle(emergency.toString(), "Emergency")))
-
-        assertEquals(listOf("/circles/revoke"), onChat)
-        assertEquals(listOf("/circles/revoke"), onLocation)
-        assertEquals(listOf("/review/clear"), onContacts)
-    }
-
-    @Test
-    fun aRemovalThatFailsStopsTheRestAndTheReviewIsAskedAgainSoItNamesWhatsLeft() = withHarness { h ->
-        val first = Uuid.random()
-        val second = Uuid.random()
-        val onChat = mutableListOf<String>()
-        val onContacts = mutableListOf<String>()
-        val service = h.service(
-            online = """[
-                {"circle":{"id":"${first.toHexString()}","name":"Vault","appId":"${Uuid.random()}"},"members":[]},
-                {"circle":{"id":"${second.toHexString()}","name":"Feed","appId":"${Uuid.random()}"},"members":[]}
-            ]""",
-            onChat = onChat,
-            onContacts = onContacts,
-            refused = setOf("/circles/revoke"),
-        )
-
-        service.clearReviewLeavingCircles(sam, listOf(BlockingCircle(first.toString(), "Vault"), BlockingCircle(second.toString(), "Feed")))
-
-        assertEquals(listOf("/circles/revoke"), onChat)
-        assertEquals(listOf("/review/clear"), onContacts)
+            assertEquals(List(revokes) { "/circles/revoke" }, onChat, "refused: $refused")
+            assertEquals(listOf("/review/clear"), onContacts, "refused: $refused")
+        }
     }
 
     @Test

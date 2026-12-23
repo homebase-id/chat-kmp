@@ -1000,6 +1000,9 @@ private fun UnreviewDialog(
     val blocked = state.blockingCircles.isNotEmpty()
     val unnamed = stringResource(MR.string.contact_unreview_unnamed_circle)
     val circleNames = state.blockingCircles.joinToString { it.name?.ifBlank { null } ?: unnamed }
+    val cancel: @Composable () -> Unit = {
+        TextButton(onClick = onDismiss, enabled = !state.isSubmitting) { Text(stringResource(MR.string.cancel)) }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -1023,17 +1026,15 @@ private fun UnreviewDialog(
             )
         },
         // Once refused, the removal is a separate red button on the other side: a second tap on the first can't land on it.
-        confirmButton = {
-            if (blocked) {
-                TextButton(onClick = onDismiss, enabled = !state.isSubmitting) { Text(stringResource(MR.string.cancel)) }
-            } else {
+        confirmButton = if (blocked) cancel else {
+            {
                 TextButton(onClick = onConfirm, enabled = !state.isSubmitting) {
                     BusyLabel(state.isSubmitting, MR.string.contact_unreview_confirm, MR.string.contact_unreview_busy)
                 }
             }
         },
-        dismissButton = {
-            if (blocked) {
+        dismissButton = if (!blocked) cancel else {
+            {
                 TextButton(
                     onClick = onLeaveCircles,
                     enabled = !state.isSubmitting,
@@ -1041,8 +1042,6 @@ private fun UnreviewDialog(
                 ) {
                     BusyLabel(state.isSubmitting, MR.string.contact_unreview_remove_and_confirm, MR.string.contact_unreview_busy)
                 }
-            } else {
-                TextButton(onClick = onDismiss, enabled = !state.isSubmitting) { Text(stringResource(MR.string.cancel)) }
             }
         },
     )

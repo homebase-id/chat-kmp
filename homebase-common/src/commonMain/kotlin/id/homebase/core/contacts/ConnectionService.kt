@@ -419,25 +419,25 @@ class ConnectionService(
     }
 
     /**
-     * Take [odinId] out of [blocking], the circles a refused [clearConnectionReview] named, then clear the review.
-     * Runs in the service's scope, so leaving the screen doesn't stop it halfway. A removal that fails stops the rest,
-     * and the review is asked to clear anyway, so a refusal names the circles still in the way now.
+     * Take [odinId] out of [blocking], the circles a refused [clearConnectionReview] named, then clear the review; in the
+     * service's scope, so leaving the screen doesn't stop it halfway.
      *
-     * @throws UnreviewBlockedException naming those still in the way.
+     * @throws UnreviewBlockedException naming the circles still in the way: a failed removal stops the rest, and the
+     *   review is asked to clear anyway.
      */
     suspend fun clearReviewLeavingCircles(odinId: OdinId, blocking: List<BlockingCircle>) = scope.async {
-        try {
-            for (circle in blocking) {
+        for (circle in blocking) {
+            try {
                 val id = Uuid.parse(circle.circleId)
-                try {
-                    changeCircle(id, takesAway = true) { removeFromCircle(id, odinId) }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Logger.w(e) { "Taking $odinId out of $id before clearing the review failed" }
-                    break
-                }
+                changeCircle(id, takesAway = true) { removeFromCircle(id, odinId) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(e) { "Taking $odinId out of ${circle.circleId} before clearing the review failed" }
+                break
             }
+        }
+        try {
             clearConnectionReview(odinId)
         } catch (e: Exception) {
             if (e !is CancellationException) refresh()

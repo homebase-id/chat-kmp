@@ -788,14 +788,13 @@ class ContactDetailViewModel(
      */
     private fun submitUnreview(leavingCircles: Boolean = false) {
         val odinId = OdinId(_uiState.value.entry?.odinId ?: return)
-        val blocking = _uiState.value.unreview?.blockingCircles.orEmpty()
         _uiState.update { it.copy(unreview = (it.unreview ?: UnreviewState()).copy(isSubmitting = true, failed = false)) }
         viewModelScope.launch {
             try {
-                if (leavingCircles) connectionService.clearReviewLeavingCircles(odinId, blocking)
+                if (leavingCircles) connectionService.clearReviewLeavingCircles(odinId, _uiState.value.unreview?.blockingCircles.orEmpty())
                 else connectionService.clearConnectionReview(odinId)
                 _uiState.update { it.copy(unreview = null) }
-            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: UnreviewBlockedException) {
                 _uiState.update { it.copy(unreview = UnreviewState(blockingCircles = e.circles, failed = leavingCircles)) }
