@@ -92,7 +92,7 @@ internal class VideoRecorder :
     override fun captureOutput(output: AVCaptureOutput, didOutputSampleBuffer: CMSampleBufferRef?, fromConnection: AVCaptureConnection) {
         val take = take ?: return
         val buffer = didOutputSampleBuffer ?: return
-        // Not `output === audioOutput`: Kotlin/Native wraps each ObjC reference anew, so it never matched and audio reached the video input, which throws.
+        // Not `output === audioOutput`: Kotlin/Native wraps each ObjC reference anew, so identity never matches.
         val format = CMSampleBufferGetFormatDescription(buffer) ?: return
         if (CMFormatDescriptionGetMediaType(format) == kCMMediaType_Audio) {
             appendAudio(take, buffer)
@@ -100,8 +100,7 @@ internal class VideoRecorder :
         }
         val writer = take.writer ?: startWriting(take, buffer) ?: return
         val input = take.videoInput ?: return
-        val writing = writer.status == AVAssetWriterStatusWriting
-        if (writing && input.readyForMoreMediaData && input.appendSampleBuffer(buffer)) {
+        if (writer.status == AVAssetWriterStatusWriting && input.readyForMoreMediaData && input.appendSampleBuffer(buffer)) {
             take.lastVideoTime = CMSampleBufferGetPresentationTimeStamp(buffer)
         } else if (writer.status != AVAssetWriterStatusWriting) {
             finish(take)
@@ -175,8 +174,8 @@ internal class VideoRecorder :
                     "Take unusable: status=${writer.status} error=${writer.error?.localizedDescription} " +
                         "firstVideo=${start?.seconds()} lastVideo=${end?.seconds()} firstAudio=${take.firstAudioTime?.seconds()}"
                 }
+                if (writer.status == AVAssetWriterStatusWriting) writer.cancelWriting()
             }
-            if (writer?.status == AVAssetWriterStatusWriting) writer.cancelWriting()
             take.callbacks.onFinished(take.url, false, writer?.error)
             return
         }
@@ -184,8 +183,9 @@ internal class VideoRecorder :
         take.audioInput?.markAsFinished()
         writer.endSessionAtSourceTime(end)
         writer.finishWritingWithCompletionHandler {
-            if (writer.status != AVAssetWriterStatusCompleted) Logger.e(tag = TAG) { "Finish failed: status=${writer.status} error=${writer.error?.localizedDescription}" }
-            take.callbacks.onFinished(take.url, writer.status == AVAssetWriterStatusCompleted, writer.error)
+            val completed = writer.status == AVAssetWriterStatusCompleted
+            if (!completed) Logger.e(tag = TAG) { "Finish failed: status=${writer.status} error=${writer.error?.localizedDescription}" }
+            take.callbacks.onFinished(take.url, completed, writer.error)
         }
     }
 }
