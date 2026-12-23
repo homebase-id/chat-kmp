@@ -171,12 +171,6 @@ class ConnectionService(
                 // HTTP calls that hang on partial connectivity, parking the 11-slot
                 // EventBus buffer and cascading to stall the chat Send path.
                 when (event) {
-                    is BackendEvent.CircleNetworkEvent.ConnectionRequestAccepted -> {
-                        scope.launch {
-                            markConnectedOptimistically(event.acceptedBy)
-                            refresh()
-                        }
-                    }
                     is BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized -> {
                         scope.launch {
                             markConnectedOptimistically(event.identity)
@@ -301,7 +295,7 @@ class ConnectionService(
         }
     }
 
-    private suspend fun markConnectedOptimistically(odinId: OdinId) {
+    internal suspend fun markConnectedOptimistically(odinId: OdinId) {
         _connections.update { current ->
             val synthesized = RedactedIdentityConnectionRegistration(
                 odinId = odinId,

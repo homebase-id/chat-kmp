@@ -100,22 +100,15 @@ class ConnectionRequestService(
                             refresh()
                         }
                     }
-                    is BackendEvent.CircleNetworkEvent.ConnectionRequestAccepted -> {
-                        // This outgoing request was accepted — drop it from the pending list
-                        scope.launch {
-                            removeFromOutgoing(event.acceptedBy)
-                            refresh()
-                            // Connected now: their profile is ours to read.
-                            contactInfo.resync(event.acceptedBy)
-                        }
-                    }
+                    // Both sides get this for every new connection, made here or anywhere else; the
+                    // sender's "accepted" that comes with it is left alone.
                     is BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized -> {
-                        // The incoming request we accepted is now finalized — clear it.
                         scope.launch {
+                            removeFromOutgoing(event.identity)
                             removeFromIncoming(event.identity)
                             refresh()
-                            // Accepting here already resynced, photo too; this catches an accept made elsewhere.
-                            contactInfo.syncContactRecord(event.identity)
+                            // Connected now: their profile is ours to read.
+                            contactInfo.resync(event.identity)
                         }
                     }
                     is BackendEvent.ConnectionOnline -> launchRefresh()
@@ -210,12 +203,12 @@ class ConnectionRequestService(
      * The one send path. The server may fully establish the ICR in a single round trip (if the
      * recipient auto-accepts), and records the send as our review of [recipient]. Applies the
      * local side effects for each outcome so the UI updates immediately:
-     *  - Connected / AcceptedFromExistingIncoming: drop from outgoing and refresh both
-     *    pending-request and connected-identity lists.
+     *  - Connected / AcceptedFromExistingIncoming: drop from outgoing and show them connected; the
+     *    server's ConnectionRequestFinalized event then refreshes the lists and syncs the contact.
      *  - AlreadyConnected: refresh connected-identity list.
      *  - PendingManualApproval / OutgoingRequestAlreadyExists / DuplicateIntroductoryRequest:
      *    show the outgoing request optimistically. The review lands when they accept; the
-     *    ConnectionRequestAccepted event refreshes it then.
+     *    ConnectionRequestFinalized event refreshes it then.
      *  - All other outcomes: no local state change — the caller decides how to surface them.
      */
     suspend fun sendReviewed(
@@ -243,9 +236,7 @@ class ConnectionRequestService(
             AutoConnectOutcome.Connected,
             AutoConnectOutcome.AcceptedFromExistingIncoming -> {
                 removeFromOutgoing(recipient)
-                refresh()
-                connectionService.refresh()
-                contactInfo.resync(recipient)
+                connectionService.markConnectedOptimistically(recipient)
             }
             AutoConnectOutcome.AlreadyConnected -> {
                 connectionService.refresh()
@@ -277,11 +268,8 @@ class ConnectionRequestService(
     }
 
     /**
-     * Accepts an incoming connection request, best-effort saves the sender as a contact, and
-     * refreshes both the pending-request list and the connected-identities list so the list
-     * UI flips "Invited" → (removed) and the conversation's 1:1 status flips to Connected
-     * immediately. The server also emits a websocket event for both sides, but we don't want
-     * the UI to wait on round-trip latency.
+     * Accepts an incoming connection request and shows the sender connected at once; the server's
+     * ConnectionRequestFinalized event then refreshes the lists and syncs the contact.
      *
      * If the sender already withdrew the request (cancel-outgoing's best-effort remote
      * withdrawal beat us here — see [ConnectionRequestProvider.cancelOutgoingRequest]), the
@@ -305,10 +293,8 @@ class ConnectionRequestService(
             }
             throw e
         }
-        contactInfo.resync(senderId)
         removeFromIncoming(senderId)
-        refresh()
-        connectionService.refresh()
+        connectionService.markConnectedOptimistically(senderId)
     }
 
     /**
