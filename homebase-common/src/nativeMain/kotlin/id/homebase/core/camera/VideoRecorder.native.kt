@@ -64,14 +64,19 @@ internal class VideoRecorder :
 
     init {
         videoOutput.alwaysDiscardsLateVideoFrames = false
-        videoOutput.setSampleBufferDelegate(this, queue)
-        audioOutput.setSampleBufferDelegate(this, queue)
+    }
+
+    // Attached only while a take records, so an idle camera doesn't hand every frame to Kotlin.
+    private fun deliver(on: Boolean) {
+        videoOutput.setSampleBufferDelegate(if (on) this else null, if (on) queue else null)
+        audioOutput.setSampleBufferDelegate(if (on) this else null, if (on) queue else null)
     }
 
     /** [portrait] is the shape the capture rotation gives frames; null when unknown. Frames from before it are skipped. */
     fun begin(url: NSURL, audio: Boolean, portrait: Boolean?, callbacks: Callbacks) = dispatch_async(queue) {
         take?.let(::finish)
         take = Take(url, audio, portrait, callbacks)
+        deliver(true)
     }
 
     /** Finishes the take; one that never got a frame finishes unusable, with no error. */
@@ -133,11 +138,13 @@ internal class VideoRecorder :
     private fun fail(take: Take, error: NSError?) {
         Logger.e(tag = TAG) { "Writer failed: ${error?.localizedDescription}" }
         this.take = null
+        deliver(false)
         take.callbacks.onFinished(take.url, false, error)
     }
 
     private fun finish(take: Take) {
         this.take = null
+        deliver(false)
         val writer = take.writer
         val end = take.lastVideoTime
         if (writer == null || end == null || writer.status != AVAssetWriterStatusWriting) {

@@ -197,7 +197,7 @@ internal class IosCameraEngine(
     private var rotationCoordinator: AVCaptureDeviceRotationCoordinator? = null
     private val photoDelegates = mutableSetOf<PhotoCaptureDelegate>()
     private var recording: VideoRecorder.Callbacks? = null
-    // A discarded take until the recorder finishes it, and a new start waits for it.
+    // A discarded take still finishing; a new start waits for it.
     private var discarding: VideoRecorder.Callbacks? = null
     private var startAfterDiscard: (() -> Unit)? = null
     private var recordingResult: CompletableDeferred<PlatformFile?>? = null
@@ -267,7 +267,7 @@ internal class IosCameraEngine(
         _uiState.update { it.copy(hasPhotoFlash = photoFlash) }
     }
 
-    /** Session queue. Running with no input costs nothing; a recording adds the mic to it without touching the camera. */
+    /** Session queue. */
     private fun startAudioSession() {
         // The mic must not stop the user's music; iOS Camera keeps it playing too.
         audioSession.configuresApplicationAudioSessionToMixWithOthers = true
@@ -395,7 +395,7 @@ internal class IosCameraEngine(
             val reason = (note?.userInfo?.get(AVCaptureSessionInterruptionReasonKey) as? NSNumber)?.longValue
             Logger.w(tag = TAG) { "Session interrupted reason=$reason" }
             _uiState.update { it.copy(isBound = false) }
-            // Frames stop until it ends: finish the take as the movie file output did, so stopRecording returns it.
+            // Frames stop: finish the take so stopRecording returns it.
             if (recording != null) onSessionQueue { recorder.stop() }
             _errors.tryEmit(
                 if (reason == AVCaptureSessionInterruptionReasonVideoDeviceInUseByAnotherClient) CameraError.CameraInUse
@@ -618,7 +618,7 @@ internal class IosCameraEngine(
         if (discarding == null) begin() else startAfterDiscard = ::begin
     }
 
-    /** Session queue. The input goes on the audio session alone, so the preview never reconfigures. */
+    /** Session queue. */
     private fun startAudioCapture(): Boolean {
         if (audioInput != null) return true
         val mic = AVCaptureDevice.defaultDeviceWithMediaType(AVMediaTypeAudio) ?: return false
