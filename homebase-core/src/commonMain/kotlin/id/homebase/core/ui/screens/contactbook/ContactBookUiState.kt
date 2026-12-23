@@ -192,7 +192,7 @@ data class ContactBookUiState(
     val contactStates: Map<String, ContactState> = emptyMap(),
     /** True until the circle memberships the three states need have loaded. */
     val statesLoading: Boolean = false,
-    /** How many contacts qualify for one of this app's circles but are not in it. */
+    /** How many contacts qualify for one of the Contacts app's circles but are not in it. */
     val enrollmentCandidateCount: Int = 0,
     /** Pending connection requests (incoming + outgoing), newest first. Rendered as a section at
      *  the top of the list (incoming only) rather than a separate pill. */

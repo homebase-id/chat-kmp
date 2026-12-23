@@ -21,6 +21,7 @@ import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.client.connections.ConnectionNetworkProvider
+import id.homebase.api.client.connections.RedactedCircleDefinition
 import id.homebase.api.client.connections.ConnectionRequestOrigin
 import id.homebase.api.client.connections.ConnectionStatus
 import id.homebase.api.client.identity.PublicIdentityRepository
@@ -61,6 +62,7 @@ import id.homebase.core.ui.screens.contactbook.reviewCircleGroups
 import id.homebase.core.ui.screens.contactbook.components.IncomingRequestSummary
 import id.homebase.core.ui.screens.contactbook.isAccessRevoked
 import id.homebase.core.contacts.pendingRequestDirection
+import id.homebase.core.ui.screens.contactbook.isListedInContactBook
 import id.homebase.core.ui.screens.contactbook.isPersonalKind
 import id.homebase.core.ui.screens.contactbook.CircleMembersUi
 import id.homebase.core.ui.screens.contactbook.model.ContactBookEntry
@@ -294,20 +296,19 @@ class ContactDetailViewModel(
                     )
                 }
                 val pendingIncoming = requestDirection == RequestDirection.INCOMING
-                // User circles only — app default circles are surfaced through the connection
-                // status, not as chips. Real membership comes from circ.circlesFor and pending
-                // deposits from the registration, so both update with the next refresh.
+                // Real membership comes from circ.circlesFor and pending deposits from the
+                // registration, so both update with the next refresh.
                 val pendingCircleIds = registration?.accessGrant?.pendingCircleIds
                     .orEmpty()
                     .map { it.toHexString() }
                     .toSet()
-                val realCircles = domain?.let { d -> circ.circlesFor(d) }.orEmpty()
-                    .filter { it.isPersonalKind() }
+                fun RedactedCircleDefinition.isChip() = isPersonalKind() && isListedInContactBook()
+                val realCircles = domain?.let { d -> circ.circlesFor(d) }.orEmpty().filter { it.isChip() }
                 val realIds = realCircles.map { it.id.lowercase() }.toSet()
                 val pendingMatched = pendingCircleIds
                     .mapNotNull { pid -> circ.circles.map { it.circle }.firstOrNull { it.id.equals(pid, ignoreCase = true) } }
                 val pendingCircles = pendingMatched
-                    .filter { it.isPersonalKind() && it.id.lowercase() !in realIds }
+                    .filter { it.isChip() && it.id.lowercase() !in realIds }
                 // Waiting on the app that owns them to mint the grants. A third list, not merged
                 // into pending: they clear by different means, and only one of them resolves on
                 // its own. Without this they were selected in the review and then rendered
@@ -318,7 +319,10 @@ class ContactDetailViewModel(
                 // stuck. Requiring a local definition would hide exactly that case.
                 val awaitingEntries = registration?.accessGrant?.awaitingApps
                     .orEmpty()
-                    .filter { it.circleIdHex !in realIds && it.circleIdHex !in pendingIds }
+                    .filter { entry ->
+                        entry.circleIdHex !in realIds && entry.circleIdHex !in pendingIds &&
+                            circ.circles.firstOrNull { it.circle.id.equals(entry.circleIdHex, ignoreCase = true) }?.circle?.isListedInContactBook() != false
+                    }
 
                 val circleItems = (
                     realCircles.map {
@@ -615,8 +619,9 @@ class ContactDetailViewModel(
             ContactDetailAction.UnreviewClicked ->
                 _uiState.update { it.copy(unreview = UnreviewState()) }
             ContactDetailAction.UnreviewDismissed ->
-                _uiState.update { it.copy(unreview = null) }
+                _uiState.update { if (it.unreview?.isSubmitting == true) it else it.copy(unreview = null) }
             ContactDetailAction.UnreviewConfirmed -> submitUnreview()
+            ContactDetailAction.UnreviewLeavingCirclesConfirmed -> submitUnreview(leavingCircles = true)
             is ContactDetailAction.CircleClicked -> onCircleClicked(action.circleId)
             ContactDetailAction.CircleDetailDismiss -> onCircleDetailDismiss()
             is ContactDetailAction.CircleEnabledChanged -> onCircleEnabledChanged(action.circleId, action.enabled)
@@ -778,30 +783,22 @@ class ContactDetailViewModel(
     }
 
     /**
-     * Clear the review stamp. Revokes nothing — the contact keeps every circle and every grant,
-     * and only the owner's record of having vouched for them goes away.
-     *
-     * The server refuses while they still hold a review-granted personal circle, and names all of
-     * them, so the dialog can list the set instead of the user discovering it one refusal at a
-     * time.
+     * Clear the review stamp. Revokes nothing, unless [leavingCircles]: then the contact is first taken out of the
+     * circles the server named as blocking it.
      */
-    private fun submitUnreview() {
-        val odinId = _uiState.value.entry?.odinId ?: return
-        _uiState.update { it.copy(unreview = UnreviewState(isSubmitting = true)) }
+    private fun submitUnreview(leavingCircles: Boolean = false) {
+        if (_uiState.value.unreview?.isSubmitting == true) return
+        val odinId = OdinId(_uiState.value.entry?.odinId ?: return)
+        _uiState.update { it.copy(unreview = (it.unreview ?: UnreviewState()).copy(isSubmitting = true, failed = false)) }
         viewModelScope.launch {
             try {
-                connectionService.clearConnectionReview(OdinId(odinId))
+                if (leavingCircles) connectionService.clearReviewLeavingCircles(odinId, _uiState.value.unreview?.blockingCircles.orEmpty())
+                else connectionService.clearConnectionReview(odinId)
                 _uiState.update { it.copy(unreview = null) }
-            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: UnreviewBlockedException) {
-                _uiState.update {
-                    it.copy(
-                        unreview = UnreviewState(
-                            blockingCircles = e.circles.mapNotNull { c -> c.name },
-                        ),
-                    )
-                }
+                _uiState.update { it.copy(unreview = UnreviewState(blockingCircles = e.circles, failed = leavingCircles)) }
             } catch (e: Exception) {
                 Logger.w(e, TAG) { "Un-review of $odinId failed" }
                 _uiState.update { it.copy(unreview = UnreviewState(failed = true)) }

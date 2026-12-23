@@ -42,7 +42,7 @@ fun CirclesTabContent(
     loading: Boolean,
     onAction: (ContactBookUiAction) -> Unit,
     modifier: Modifier = Modifier,
-    /** Contacts who qualify for one of this app's circles and are not in it yet; 0 hides the row. */
+    /** 0 hides the row. */
     candidateCount: Int = 0,
     listState: LazyListState,
     onNewCircle: () -> Unit,

@@ -51,26 +51,7 @@ fun RedactedCircleDefinition.isAmbientCircle(): Boolean =
     grantOn == CircleGrantOn.Connect ||
         grantOn == CircleGrantOn.OwnFlowConnect
 
-/**
- * True for a circle whose membership makes the server refuse to clear a review (error 3012).
- *
- * Mirrors `ClearReviewAsync`: block on Designation == Personal with GrantOn != Connect.
- * Deliberately NOT [isPersonalCircle] — that one also excludes [CircleGrantOn.OwnFlowConnect],
- * and the server does not, so reusing it would let the client offer an un-review the server then
- * rejects.
- *
- * Coarse today for the same reason everything else is: nothing sets Designation to anything but
- * Personal, so in practice this blocks on every circle except the chat one.
- */
-fun RedactedCircleDefinition.blocksUnreview(): Boolean =
-    designation == CircleDesignation.Personal &&
-        grantOn != CircleGrantOn.Connect
-
-/** Every circle membership that would make [clearReview] fail, so the UI can name them all. */
-fun CircleMembershipState.circlesBlockingUnreview(odinId: String): List<RedactedCircleDefinition> =
-    circlesFor(odinId).filter { it.blocksUnreview() }
-
-/** The contact's personal-circle memberships — the list the circle pills render. */
+/** The contact's personal-circle memberships, any app's: what makes their state Circle. */
 fun CircleMembershipState.personalCirclesFor(odinId: String): List<RedactedCircleDefinition> =
     circlesFor(odinId).filter { it.isPersonalCircle() }
 
