@@ -98,7 +98,6 @@ class ConnectionService(
     private val eventBus: EventBus,
     private val scope: CoroutineScope,
     private val cache: ConnectionCacheRepository,
-    /** An app's own connections client, its sign-in loaded; null while that app isn't signed in here. */
     private val appConnections: suspend (appId: Uuid) -> ConnectionNetworkProvider?,
     private val contactsSignedIn: () -> Boolean = { true },
 ) {
@@ -132,12 +131,8 @@ class ConnectionService(
     // real change) collapses into a single refresh once the events go quiet.
     private var debouncedRefreshJob: Job? = null
 
-    /**
-     * The client of the app that owns [circleId], for a screen that shows every app's circles: an app changing its own
-     * circle calls its own client. Chat's circles, and those of an app not signed in here, change on Chat's sign-in.
-     */
+    // Chat's sign-in for Chat's circles and those of an app not signed in here. One not loaded yet is read first.
     private suspend fun ownerOf(circleId: String): ConnectionNetworkProvider {
-        // One not loaded yet is read first: on the wrong sign-in its change is refused.
         val circle = _circles.value.circle(circleId) ?: run { refresh(); _circles.value.circle(circleId) }
         return circle?.circle?.appId?.let { appConnections(it) } ?: provider
     }

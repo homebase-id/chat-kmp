@@ -76,10 +76,9 @@ class AppClients(apps: Map<String, AppClient> = emptyMap()) {
 
     fun find(clientId: String): AppClient? = apps[clientId.lowercase()]
 
-    fun find(appId: Uuid): AppClient? = apps.values.firstOrNull { it.session.app.id == appId }
-
-    /** [appId]'s connections client once its sign-in is loaded, as a locked start may not have; null while it isn't signed in here. */
-    suspend fun connectionsOf(appId: Uuid): ConnectionNetworkProvider? = find(appId)?.takeIf { it.session.ready() }?.connections
+    /** [appId]'s connections client, its sign-in loaded first; null while it isn't signed in here. */
+    suspend fun connectionsOf(appId: Uuid): ConnectionNetworkProvider? =
+        apps.values.firstOrNull { it.session.app.id == appId }?.takeIf { it.session.ready() }?.connections
 }
 
 /** Work for an app this version's sign-in doesn't name: no sign-in here can ever send it. */
