@@ -339,8 +339,8 @@ private fun CenteredMessage(text: String, modifier: Modifier = Modifier) {
 internal fun OutcomeUi.reason(): StringResource = when (kind) {
     EnrollmentOutcomeKind.Enrolled -> MR.string.enroll_outcome_enrolled
     EnrollmentOutcomeKind.Deposited -> MR.string.enroll_outcome_deposited
-    EnrollmentOutcomeKind.Skipped -> when (errorCode) {
-        null, OdinClientErrorCode.NoErrorCode -> MR.string.enroll_outcome_already_member
+    EnrollmentOutcomeKind.Skipped -> when (refusedBecause) {
+        null -> MR.string.enroll_outcome_already_member
         OdinClientErrorCode.ContactNotReviewed -> MR.string.circle_member_add_unreviewed_reason
         OdinClientErrorCode.NotAConnectedIdentity -> MR.string.not_connected
         else -> MR.string.enroll_outcome_skipped

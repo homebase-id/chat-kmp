@@ -15,9 +15,8 @@ class EnrollmentOutcomeReasonTest {
     private fun skipped(code: OdinClientErrorCode?) = OutcomeUi("Merry", EnrollmentOutcomeKind.Skipped, code)
 
     @Test
-    fun aSkipWithNoCodeSaysTheyAreAlreadyInTheCircle() {
+    fun aSkipNothingRefusedSaysTheyAreAlreadyInTheCircle() {
         assertEquals(MR.string.enroll_outcome_already_member, skipped(null).reason())
-        assertEquals(MR.string.enroll_outcome_already_member, skipped(OdinClientErrorCode.NoErrorCode).reason())
     }
 
     @Test
@@ -29,6 +28,6 @@ class EnrollmentOutcomeReasonTest {
 
     @Test
     fun anAddIsStillAnAdd() {
-        assertEquals(MR.string.enroll_outcome_enrolled, OutcomeUi("Merry", EnrollmentOutcomeKind.Enrolled).reason())
+        assertEquals(MR.string.enroll_outcome_enrolled, OutcomeUi("Merry", EnrollmentOutcomeKind.Enrolled, null).reason())
     }
 }

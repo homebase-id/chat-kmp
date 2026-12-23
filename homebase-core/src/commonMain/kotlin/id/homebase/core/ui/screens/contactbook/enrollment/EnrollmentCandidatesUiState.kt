@@ -41,7 +41,8 @@ data class CandidateCircleUi(
 data class OutcomeUi(
     val displayName: String,
     val kind: EnrollmentOutcomeKind,
-    val errorCode: OdinClientErrorCode? = null,
+    /** What refused them; none on a skip means already a member. */
+    val refusedBecause: OdinClientErrorCode?,
 )
 
 @Immutable
