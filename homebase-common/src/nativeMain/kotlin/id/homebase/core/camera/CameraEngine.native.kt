@@ -194,6 +194,9 @@ internal class IosCameraEngine(
     private var rotationCoordinator: AVCaptureDeviceRotationCoordinator? = null
     private val photoDelegates = mutableSetOf<PhotoCaptureDelegate>()
     private var recordingDelegate: RecordingDelegate? = null
+    // A discarded take until AVFoundation finishes it: holds its delegate, and a new start waits for it.
+    private var discarding: RecordingDelegate? = null
+    private var startAfterDiscard: (() -> Unit)? = null
     private var recordingResult: CompletableDeferred<PlatformFile?>? = null
     private val observers = mutableListOf<NSObjectProtocol>()
     private var subjectAreaObserver: NSObjectProtocol? = null
@@ -594,13 +597,18 @@ internal class IosCameraEngine(
         val delegate = RecordingDelegate(
             onStarted = {
                 dispatch_async(dispatch_get_main_queue()) {
-                    _uiState.update { it.copy(isRecording = true, recordingStartedAtMs = Clock.System.now().toEpochMilliseconds()) }
+                    if (!result.isCompleted) {
+                        _uiState.update { it.copy(isRecording = true, recordingStartedAtMs = Clock.System.now().toEpochMilliseconds()) }
+                    } else {
+                        // Discarded before it started, when the discard's stop found nothing recording yet.
+                        onSessionQueue { if (movieOutput.recording) movieOutput.stopRecording() }
+                    }
                 }
             },
             onFinished = { fileUrl, usable, error -> onRecordingFinished(fileUrl, usable, error, result) },
         )
         recordingDelegate = delegate
-        onSessionQueue {
+        fun begin() = onSessionQueue {
             // Only reached when the mic was granted after the session came up; this commit blanks the preview for a frame.
             if (audio && audioInput == null) {
                 session.beginConfiguration()
@@ -611,6 +619,7 @@ internal class IosCameraEngine(
             movieOutput.connectionWithMediaType(AVMediaTypeVideo)?.configure(mirror, angle)
             movieOutput.startRecordingToOutputFileURL(url, recordingDelegate = delegate)
         }
+        if (discarding == null) begin() else startAfterDiscard = ::begin
     }
 
     /** Session queue, inside a commit the session makes anyway, so the mic never costs a reconfiguration of its own. */
@@ -631,6 +640,13 @@ internal class IosCameraEngine(
 
     private fun onRecordingFinished(url: NSURL, usable: Boolean, error: NSError?, result: CompletableDeferred<PlatformFile?>) {
         dispatch_async(dispatch_get_main_queue()) {
+            // Discarded: a take started since may own the recording state now.
+            if (result.isCompleted) {
+                NSFileManager.defaultManager.removeItemAtURL(url, null)
+                discarding = null
+                startAfterDiscard?.also { startAfterDiscard = null }?.invoke()
+                return@dispatch_async
+            }
             recordingDelegate = null
             _uiState.update { it.copy(isRecording = false, recordingStartedAtMs = null) }
             if (error != null) {
@@ -644,12 +660,35 @@ internal class IosCameraEngine(
 
     override suspend fun stopRecording(): PlatformFile? {
         val result = recordingResult ?: return null
+        if (startAfterDiscard != null) {
+            // Stopped while still waiting on a discarded take: it never begins.
+            startAfterDiscard = null
+            recordingDelegate = null
+            recordingResult = null
+            result.complete(null)
+            return null
+        }
         onSessionQueue { if (movieOutput.recording) movieOutput.stopRecording() }
         return try {
             result.await()
         } finally {
             if (recordingResult === result) recordingResult = null
         }
+    }
+
+    override fun discardRecording() {
+        val delegate = recordingDelegate ?: return
+        val result = recordingResult ?: return
+        recordingDelegate = null
+        recordingResult = null
+        result.complete(null)
+        _uiState.update { it.copy(isRecording = false, recordingStartedAtMs = null) }
+        if (startAfterDiscard != null) {
+            startAfterDiscard = null
+            return
+        }
+        discarding = delegate
+        onSessionQueue { if (movieOutput.recording) movieOutput.stopRecording() }
     }
 
     override fun release() {

@@ -627,7 +627,21 @@ internal class AndroidCameraEngine(
         }
     }
 
+    override fun discardRecording() {
+        val active = recording ?: return
+        recording = null
+        recordingResult?.complete(null)
+        recordingResult = null
+        _uiState.update { it.copy(isRecording = false, recordingStartedAtMs = null) }
+        active.stop()
+    }
+
     private fun onRecordEvent(event: VideoRecordEvent, file: File, result: CompletableDeferred<PlatformFile?>) {
+        // A discarded take's late events must not touch the state of the one that may have started since.
+        if (result.isCompleted) {
+            if (event is VideoRecordEvent.Finalize) file.delete()
+            return
+        }
         when (event) {
             is VideoRecordEvent.Start -> _uiState.update { it.copy(isRecording = true) }
 

@@ -501,6 +501,81 @@ class CameraCaptureScreenTest {
     }
 
     @Test
+    fun aHoldStartsRecordingUnseenBeforeTheLongPressShowsIt() = runComposeUiTest {
+        val engine = FakeCameraEngine(CameraUiState(isBound = true, hasFrontLens = true, supportsSimultaneousVideo = true))
+        showCamera(engine)
+        waitForIdle()
+        mainClock.autoAdvance = false
+        onNodeWithTag(SHUTTER_TAG).performTouchInput { down(center) }
+        mainClock.advanceTimeBy(HOLD_PRIME_MS + 50)
+        assertEquals(listOf("record:audio=true"), engine.calls.filter { it.startsWith("record") })
+        onNodeWithTag(TIMER_TAG).assertDoesNotExist()
+
+        mainClock.advanceTimeBy(1_000)
+        mainClock.autoAdvance = true
+        waitForIdle()
+        onNodeWithTag(TIMER_TAG).assertExists()
+        assertEquals(1, engine.calls.count { it.startsWith("record") }, "the hold keeps the take it started: ${engine.calls}")
+
+        onNodeWithTag(SHUTTER_TAG).performTouchInput { up() }
+        waitForIdle()
+        assertTrue("stop" in engine.calls)
+        assertTrue("discard" !in engine.calls)
+    }
+
+    @Test
+    fun aHiddenTakeThatFailsStaysQuietAndTheHoldStartsAFreshOne() = runComposeUiTest {
+        val engine = FakeCameraEngine(CameraUiState(isBound = true, hasFrontLens = true, supportsSimultaneousVideo = true))
+        showCamera(engine)
+        waitForIdle()
+        mainClock.autoAdvance = false
+        onNodeWithTag(SHUTTER_TAG).performTouchInput { down(center) }
+        mainClock.advanceTimeBy(HOLD_PRIME_MS + 50)
+        engine.uiState.update { it.copy(isRecording = false) }
+        engine.errors.tryEmit(CameraError.RecordingFailed("encoder"))
+        mainClock.advanceTimeBy(1_000)
+        mainClock.autoAdvance = true
+        waitForIdle()
+        onNodeWithText("Couldn't save the video").assertDoesNotExist()
+        assertEquals(2, engine.calls.count { it.startsWith("record") }, "${engine.calls}")
+        onNodeWithTag(TIMER_TAG).assertExists()
+    }
+
+    @Test
+    fun aSlowTapInVideoModeStartsOneRecordingWithoutPriming() = runComposeUiTest {
+        val engine = FakeCameraEngine(CaptureMode.Video)
+        showCamera(engine)
+        onNodeWithTag(SHUTTER_TAG).performTouchInput {
+            down(center)
+            advanceEventTime(HOLD_PRIME_MS + 100)
+            move()
+            up()
+        }
+        waitForIdle()
+        assertEquals(listOf("record:audio=true"), engine.calls.filter { it.startsWith("record") || it == "discard" })
+        onNodeWithTag(TIMER_TAG).assertExists()
+    }
+
+    @Test
+    fun aSlowTapDiscardsTheStartedTakeAndTakesAPhoto() = runComposeUiTest {
+        val engine = FakeCameraEngine(CameraUiState(isBound = true, hasFrontLens = true, supportsSimultaneousVideo = true))
+        var delivered: PlatformFile? = null
+        showCamera(engine, onResult = { delivered = it })
+        onNodeWithTag(SHUTTER_TAG).performTouchInput {
+            down(center)
+            advanceEventTime(HOLD_PRIME_MS + 100)
+            move()
+            up()
+        }
+        waitForIdle()
+        val discard = engine.calls.indexOf("discard")
+        assertTrue(discard in 0 until engine.calls.indexOf("photo"), "discarded before the photo: ${engine.calls}")
+        assertTrue("stop" !in engine.calls, "${engine.calls}")
+        assertEquals(null, delivered)
+        onNodeWithTag(TIMER_TAG).assertDoesNotExist()
+    }
+
+    @Test
     fun holdWithoutSimultaneousVideoRebindsToVideoFirst() = runComposeUiTest {
         val engine = FakeCameraEngine()
         showCamera(engine)

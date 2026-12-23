@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -72,6 +73,8 @@ internal fun ShutterButton(
     stateLabel: String?,
     videoAmount: () -> Float,
     onTap: () -> Unit,
+    onHoldPrime: () -> Unit,
+    onHoldCancel: () -> Unit,
     onHoldStart: () -> Boolean,
     onHoldZoom: (Float) -> Unit,
     onHoldEnd: () -> Unit,
@@ -83,6 +86,8 @@ internal fun ShutterButton(
 ) {
     var pressed by remember { mutableStateOf(false) }
     val currentOnTap by rememberUpdatedState(onTap)
+    val currentOnHoldPrime by rememberUpdatedState(onHoldPrime)
+    val currentOnHoldCancel by rememberUpdatedState(onHoldCancel)
     val currentOnHoldStart by rememberUpdatedState(onHoldStart)
     val currentOnHoldZoom by rememberUpdatedState(onHoldZoom)
     val currentOnHoldEnd by rememberUpdatedState(onHoldEnd)
@@ -196,25 +201,31 @@ internal fun ShutterButton(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (!currentEnabled) return@awaitEachGesture
                     pressed = true
+                    var primed = false
                     try {
                         val canHold = currentState.longPressAction(currentHoldEnabled) != null
                         var timedOut = false
-                        val lifted = if (canHold) {
-                            try {
-                                withTimeout(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation() }
-                            } catch (_: PointerEventTimeoutCancellationException) {
-                                timedOut = true
-                                null
-                            }
-                        } else {
-                            waitForUpOrCancellation()
+                        suspend fun AwaitPointerEventScope.upWithin(ms: Long) = try {
+                            withTimeout(ms) { waitForUpOrCancellation() }
+                        } catch (_: PointerEventTimeoutCancellationException) {
+                            null.also { timedOut = true }
+                        }
+                        var lifted = if (canHold) upWithin(HOLD_PRIME_MS) else waitForUpOrCancellation()
+                        if (timedOut) {
+                            timedOut = false
+                            primed = true
+                            currentOnHoldPrime()
+                            lifted = upWithin(viewConfiguration.longPressTimeoutMillis - HOLD_PRIME_MS)
                         }
                         if (lifted != null) {
                             lifted.consume()
+                            if (primed) currentOnHoldCancel()
+                            primed = false
                             currentOnTap()
                             return@awaitEachGesture
                         }
                         if (!timedOut || !currentOnHoldStart()) return@awaitEachGesture
+                        primed = false
 
                         val zoomTravel = size.height * HOLD_ZOOM_TRAVEL_MULTIPLIER
                         followOffset = Offset.Zero
@@ -285,6 +296,8 @@ internal fun ShutterButton(
                         }
                     } finally {
                         pressed = false
+                        // Also when the gesture is cancelled, e.g. the shutter leaves composition on a layout change.
+                        if (primed) currentOnHoldCancel()
                     }
                 }
             },
@@ -338,6 +351,8 @@ internal fun ShutterButton(
     }
 }
 
+// Past a tap's length: the hold's recording starts here, unseen, so the recorder's warm-up overlaps the long-press wait.
+internal const val HOLD_PRIME_MS = 150L
 internal val ShutterSize = 80.dp
 private val InnerSize = 64.dp
 private val RingStroke = 4.dp
