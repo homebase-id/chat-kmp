@@ -167,6 +167,17 @@ class ConnectionServiceCircleCacheTest {
     }
 
     @Test
+    fun enrolmentCandidatesAreAskedOnContactsSignInAndNotAtAllWithoutIt() = withHarness { h ->
+        val onChat = mutableListOf<String>()
+        val onContacts = mutableListOf<String>()
+        runCatching { h.service("[]", onChat, onContacts).getContactsEnrollmentCandidates() }
+        assertEquals(listOf("/circles/enrollment-candidates"), onContacts)
+
+        assertEquals(emptyList(), h.service("[]", onChat, contactsSignedIn = false).getContactsEnrollmentCandidates())
+        assertTrue(onChat.isEmpty())
+    }
+
+    @Test
     fun contactsCirclesChangeHereOnlyOnceContactsIsSignedIn() = withHarness { h ->
         fun owned(appId: String) = RedactedCircleDefinition(id = "aa", name = "c", appId = Uuid.parse(appId))
         val chat = AppConfig.APP.id.toString()

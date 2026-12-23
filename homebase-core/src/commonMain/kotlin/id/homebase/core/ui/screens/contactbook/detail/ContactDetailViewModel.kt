@@ -319,7 +319,10 @@ class ContactDetailViewModel(
                 // stuck. Requiring a local definition would hide exactly that case.
                 val awaitingEntries = registration?.accessGrant?.awaitingApps
                     .orEmpty()
-                    .filter { it.circleIdHex !in realIds && it.circleIdHex !in pendingIds }
+                    .filter { entry ->
+                        entry.circleIdHex !in realIds && entry.circleIdHex !in pendingIds &&
+                            circ.circles.firstOrNull { it.circle.id.equals(entry.circleIdHex, ignoreCase = true) }?.circle?.isListedInContactBook() != false
+                    }
 
                 val circleItems = (
                     realCircles.map {

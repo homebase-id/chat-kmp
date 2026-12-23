@@ -2,7 +2,6 @@
 
 package id.homebase.core.ui.screens.contactbook
 
-import id.homebase.core.config.CONTACTS_APP
 import id.homebase.core.contacts.RequestDirection
 import id.homebase.core.contacts.pendingRequestDirection
 import androidx.lifecycle.ViewModel
@@ -469,7 +468,7 @@ class ContactBookViewModel(
     private fun refreshEnrollmentCandidates() {
         viewModelScope.launch {
             val count = runCatching {
-                connectionService.getEnrollmentCandidates(CONTACTS_APP.id.toString())
+                connectionService.getContactsEnrollmentCandidates()
                     .sumOf { it.candidates.size }
             }.getOrElse { e ->
                 Logger.w(e, "ContactBookViewModel") { "getEnrollmentCandidates failed" }

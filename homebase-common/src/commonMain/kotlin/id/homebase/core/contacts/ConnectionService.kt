@@ -340,13 +340,16 @@ class ConnectionService(
     }
 
     /**
-     * Connections that qualify for one of [appId]'s circles but are not in it yet.
+     * Connections that qualify for one of the Contacts app's circles but are not in it yet; none while Contacts
+     * isn't signed in, since an app may ask only about its own circles.
      *
      * Not cached: a candidate stops being one the moment they are enrolled, and a stale list would
      * offer people who are already members.
      */
-    suspend fun getEnrollmentCandidates(appId: String): List<CircleEnrollmentCandidates> =
-        provider.getEnrollmentCandidates(appId)
+    suspend fun getContactsEnrollmentCandidates(): List<CircleEnrollmentCandidates> {
+        val contacts = appOf(CONTACTS_APP.id)?.takeIf { it.session.ready() } ?: return emptyList()
+        return contacts.connections.getEnrollmentCandidates(CONTACTS_APP.id.toString())
+    }
 
     /** Add several identities to [circleId] at once, refreshing so the new members land. */
     suspend fun addManyToCircle(circleId: String, odinIds: List<String>): EnrollmentResult {
