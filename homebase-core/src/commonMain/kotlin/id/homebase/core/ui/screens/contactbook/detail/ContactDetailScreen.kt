@@ -41,6 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Message
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContactEmergency
@@ -54,7 +55,6 @@ import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.WavingHand
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -1007,7 +1007,7 @@ private fun UnreviewDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = if (blocked) {
-            { Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) }
+            { Icon(Icons.Outlined.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) }
         } else null,
         title = {
             Text(
