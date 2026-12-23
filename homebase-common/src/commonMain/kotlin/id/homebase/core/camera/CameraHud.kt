@@ -220,9 +220,6 @@ internal fun CameraCaptureContent(
     val recordingStartedText = stringResource(MR.string.camera_recording_started)
     val holdEnabled = allowedModes.recordsVideo
 
-    LaunchedEffect(ui.mode, mic.needsAsking) {
-        if (ui.mode == CaptureMode.Video && mic.needsAsking) onRequestMic()
-    }
     LaunchedEffect(engine, mirrorFront) { engine.setMirrorFront(mirrorFront) }
     LaunchedEffect(engine, deviceRotation) { engine.setCaptureRotation(deviceRotation) }
     LaunchedEffect(engine, displayRotation) { engine.setDisplayRotation(displayRotation) }

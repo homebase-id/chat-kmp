@@ -61,7 +61,7 @@ interface CameraEngine {
 @Composable
 expect fun rememberCameraEngine(recordsVideo: Boolean, lens: CameraLens, warm: CameraEngine? = null): CameraEngine
 
-/** Opens the camera on [lens] before its UI composes, as [rememberCameraEngine] would; null when permission isn't granted yet. The caller owns what it returns. */
+/** Opens the camera on [lens] before its UI composes, as [rememberCameraEngine] would; null when permission isn't granted yet, video's mic included: the screen asks for it first, and a camera opened behind that prompt doesn't get its preview. The caller owns what it returns. */
 fun interface CameraWarmer {
     fun warm(recordsVideo: Boolean, lens: CameraLens): CameraEngine?
 }

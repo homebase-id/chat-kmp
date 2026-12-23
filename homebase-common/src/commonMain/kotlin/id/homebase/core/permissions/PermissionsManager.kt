@@ -21,9 +21,13 @@ expect fun createPermissionsManager(
  *   web too, except recording audio, which has no browser recorder in this build.
  * - [launchSettings] opens where the user can change it: the app's settings page on Android and iOS, notification settings
  *   on desktop. Web does nothing: only the browser's own site settings undo a denial.
+ * - [askPermissions] asks several at once and reports each as [askPermission] does. Android shows them as one prompt;
+ *   elsewhere they are asked one after another without waiting for an answer, so ask them in order instead where the
+ *   order matters.
  */
 interface PermissionsManager {
     fun askPermission(permission: PermissionType)
+    fun askPermissions(permissions: List<PermissionType>) = permissions.forEach(::askPermission)
     suspend fun isPermissionGranted(permission: PermissionType): Boolean
     fun launchSettings()
 }

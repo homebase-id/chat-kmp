@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.koin.compose.koinInject
 import platform.AVFoundation.AVAuthorizationStatusAuthorized
+import platform.AVFoundation.AVMediaType
 import platform.AVFoundation.AVCaptureConnection
 import platform.AVFoundation.AVCaptureDevice
 import platform.AVFoundation.AVCaptureDeviceFormat
@@ -151,8 +152,8 @@ actual fun rememberCameraWarmer(): CameraWarmer {
     val fileOps = koinInject<FileOperationsProvider>()
     return remember(fileOps) {
         CameraWarmer { recordsVideo, lens ->
-            val granted = AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeVideo) == AVAuthorizationStatusAuthorized
-            if (granted) IosCameraEngine(fileOps.uploadTempDirectory(), recordsVideo, lens).also { it.start() } else null
+            fun granted(type: AVMediaType) = AVCaptureDevice.authorizationStatusForMediaType(type) == AVAuthorizationStatusAuthorized
+            if (granted(AVMediaTypeVideo) && (!recordsVideo || granted(AVMediaTypeAudio))) IosCameraEngine(fileOps.uploadTempDirectory(), recordsVideo, lens).also { it.start() } else null
         }
     }
 }
