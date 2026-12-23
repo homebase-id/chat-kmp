@@ -1,6 +1,12 @@
 package id.homebase.core.ui.screens.location
 
 import id.homebase.core.config.LOCATION_MINI_APP
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -8,10 +14,14 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.core.location.LocationAppNeeds
+import id.homebase.core.ui.screens.nudge.FloatingNudge
+import id.homebase.core.ui.screens.nudge.FloatingNudgeCard
 import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
-import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
 import id.homebase.core.ui.screens.privatedrive.SignInAgainPrompt
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.util.getUriHandler
@@ -19,9 +29,10 @@ import id.homebase.resources.MR
 import id.homebase.resources.location_app_sign_in_body
 import id.homebase.resources.location_app_sign_in_title
 import id.homebase.resources.location_label
-import id.homebase.resources.location_make_private
-import id.homebase.resources.location_sign_in_again_body
-import id.homebase.resources.location_sign_in_again_title
+import id.homebase.resources.location_make_private_action
+import id.homebase.resources.location_make_private_body
+import id.homebase.resources.location_make_private_later
+import id.homebase.resources.location_make_private_title
 import org.jetbrains.compose.resources.stringResource
 
 /** Location home: the four tiles. A top-level destination (bottom nav stays visible, no back arrow). */
@@ -61,10 +72,16 @@ fun LocationScreen(
                 TopAppBar(title = { Text(stringResource(MR.string.location_label)) })
             },
         ) { innerPadding ->
+            if (!uiState.appStatusChecked || !uiState.permissionsChecked) {
+                Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+                return@Scaffold
+            }
             LocationTileHomeContent(
                 uiState = uiState,
                 innerPadding = innerPadding,
-                privateDriveBanners = {
+                prompts = {
                     // Set up first: its sign-in also brings the drive's key, so the private drive's "Sign in again" waits.
                     when {
                         uiState.appNeeds == LocationAppNeeds.SetUp -> AppSetUpPrompt(
@@ -81,18 +98,23 @@ fun LocationScreen(
                             onSignInAgain = { viewModel.onAction(LocationUiAction.SignInAgainClicked) },
                         )
                     }
-                    PrivateDriveBanners(
-                        // Converting before the Location app is signed in and permitted would leave contacts nothing to read. A
-                        // missing key is the app's own "sign in again" above.
-                        state = uiState.privateDrive.copy(needsSignIn = false)
-                            .let { if (!uiState.appReady || !granted) it.copy(offerMakePrivate = false) else it },
-                        makePrivateText = MR.string.location_make_private,
-                        signInTitle = MR.string.location_sign_in_again_title,
-                        signInBody = MR.string.location_sign_in_again_body,
-                        signIn = signIn,
-                        onMakePrivate = { viewModel.onAction(LocationUiAction.MakePrivateClicked) },
-                        onSignInAgain = { viewModel.onAction(LocationUiAction.SignInAgainClicked) },
-                    )
+                },
+                suggestion = {
+                    // Converting before the Location app is signed in and permitted would leave contacts nothing to read.
+                    FloatingNudge(
+                        visible = uiState.privateDrive.offerMakePrivate && uiState.appReady && granted && !uiState.makePrivateSnoozed,
+                        modifier = Modifier.padding(top = 12.dp),
+                    ) {
+                        FloatingNudgeCard(
+                            icon = Icons.Outlined.Lock,
+                            title = stringResource(MR.string.location_make_private_title),
+                            body = stringResource(MR.string.location_make_private_body),
+                            action = stringResource(MR.string.location_make_private_action),
+                            later = stringResource(MR.string.location_make_private_later),
+                            onAction = { viewModel.onAction(LocationUiAction.MakePrivateClicked) },
+                            onLater = { viewModel.onAction(LocationUiAction.MakePrivateLaterClicked) },
+                        )
+                    }
                 },
                 onOpenEmergency = onOpenEmergency,
                 onOpenHistory = onOpenHistoryOverview,

@@ -17,6 +17,11 @@ data class LocationUiState(
     val appSignInFailed: Boolean = false,
     /** The Location app's sign-in has been checked and needs nothing; its permissions are its gate's. */
     val appReady: Boolean = false,
+    /** The sign-in and this device's permissions have been read once; until then the home waits, so a prompt can't push it down. */
+    val appStatusChecked: Boolean = false,
+    val permissionsChecked: Boolean = false,
+    /** Put off for a week, or not known yet. */
+    val makePrivateSnoozed: Boolean = true,
     // Main-screen state
     val activated: Boolean = false,
     val allowLocationHistory: Boolean = false,
@@ -119,6 +124,7 @@ data class IncomingShareRow(
 
 sealed interface LocationUiAction {
     data object MakePrivateClicked : LocationUiAction
+    data object MakePrivateLaterClicked : LocationUiAction
     data object SignInAgainClicked : LocationUiAction
     data object DismissOnboardingClicked : LocationUiAction
     data class SetAllowLocationHistory(val enabled: Boolean) : LocationUiAction

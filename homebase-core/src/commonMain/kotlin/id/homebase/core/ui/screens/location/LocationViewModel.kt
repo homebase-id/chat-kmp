@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import id.homebase.chat.miniapp.MiniAppGate
+import id.homebase.core.ui.screens.nudge.NudgeSnooze
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
 
 private const val TAG = "LocationViewModel"
@@ -108,6 +109,8 @@ class LocationViewModel(
         )
     )
     val uiState: StateFlow<LocationUiState> = _uiState.asStateFlow()
+
+    private val makePrivateSnooze = NudgeSnooze("location_make_private")
 
     private val _events = MutableSharedFlow<LocationUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<LocationUiEvent> = _events.asSharedFlow()
@@ -175,6 +178,10 @@ class LocationViewModel(
             }
         }
 
+        viewModelScope.launch {
+            val identity = credentialsManager.getActiveDomain()?.domainName ?: return@launch
+            _uiState.update { it.copy(makePrivateSnoozed = makePrivateSnooze.isSnoozed(identity)) }
+        }
         viewModelScope.launch { privateDriveOptIn.signedInAgain.collect { refresh() } }
         // Location signed out or in while the screen is open: its prompt follows.
         viewModelScope.launch { appPermissions.needsSetUp.drop(1).collect { refreshAppStatus() } }
@@ -358,6 +365,12 @@ class LocationViewModel(
             LocationUiAction.MakePrivateClicked ->
                 privateDriveOptIn.makePrivateUrl(LocationPrivateDrive, gate.grant.config.callbackUrl())
                     ?.let { _events.tryEmit(LocationUiEvent.OpenOwnerConsole(it)) }
+            LocationUiAction.MakePrivateLaterClicked -> {
+                _uiState.update { it.copy(makePrivateSnoozed = true) }
+                viewModelScope.launch {
+                    credentialsManager.getActiveDomain()?.let { makePrivateSnooze.remindLater(it.domainName) }
+                }
+            }
             LocationUiAction.SignInAgainClicked -> if (signingIn?.isActive != true) signingIn = viewModelScope.launch {
                 _uiState.update { it.copy(appSignInFailed = false) }
                 privateDriveOptIn.signInAgain(
@@ -511,6 +524,7 @@ class LocationViewModel(
                 alwaysPermanentlyDenied = permanentlyDenied,
                 // A successful grant clears the attempt latch so a future revoke starts fresh.
                 alwaysRequestAttempted = if (granted) false else it.alwaysRequestAttempted,
+                permissionsChecked = true,
             )
         }
         maybeAutoEnableTracking(granted)
@@ -542,10 +556,14 @@ class LocationViewModel(
     private fun refreshAppStatus() {
         appStatus?.cancel()
         appStatus = viewModelScope.launch {
-            credentialsManager.getActiveCredentials() ?: return@launch
+            if (credentialsManager.getActiveCredentials() == null) {
+                _uiState.update { it.copy(appStatusChecked = true) }
+                return@launch
+            }
             val needs = appPermissions.needs()
             _uiState.update {
                 it.copy(
+                    appStatusChecked = true,
                     appNeeds = needs,
                     // A failure to start belonged to the prompt shown then.
                     appSignInFailed = it.appSignInFailed && needs == it.appNeeds,
