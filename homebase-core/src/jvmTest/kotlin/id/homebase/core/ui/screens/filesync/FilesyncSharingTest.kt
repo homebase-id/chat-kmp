@@ -52,6 +52,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
@@ -203,12 +204,12 @@ class FilesyncSharingTest {
         val body = when {
             ceiling && path.endsWith("/connections/circles/add-many") -> {
                 val (circleId, added) = call.addedTo()
-                val refused = if (circleId == editorsCircle.toString()) refusedByAddMany else emptyList()
+                val toEditors = circleId == editorsCircle.toString()
+                val refused = if (toEditors) refusedByAddMany else emptyList()
                 // As the server does: someone already in the circle is skipped, with no reason.
-                val already = if (circleId == editorsCircle.toString()) added.filter { it in editors } else emptyList()
-                if (circleId == editorsCircle.toString()) editorsAre(*(editors + added - refused.toSet()).toTypedArray())
-                val outcomes = refused.map { """{"odinId":"$it","kind":"skipped","errorCode":"$refusedBecause"}""" } +
-                    already.map { """{"odinId":"$it","kind":"skipped"}""" }
+                val already = if (toEditors) added.filter { it in editors } else emptyList()
+                if (toEditors) editorsAre(*(editors + added - refused.toSet()).toTypedArray())
+                val outcomes = refused.map { outcome(it, "skipped", refusedBecause) } + already.map { outcome(it, "skipped") }
                 """{"enrolled":${added.size - refused.size - already.size},"deposited":0,"skipped":${outcomes.size},"outcomes":[${outcomes.joinToString()}]}"""
             }
             ceiling && path.endsWith("/connections/circles/revoke") -> "{}".also {
@@ -258,9 +259,9 @@ class FilesyncSharingTest {
                 }
             path.endsWith("/connections/circles/add-many") ->
                 """{"enrolled":1,"deposited":0,"skipped":0,"outcomes":[${
-                    (refusedByAddMany.map { """{"odinId":"$it","kind":"skipped","errorCode":"$refusedBecause"}""" } +
-                        alreadyMembers.map { """{"odinId":"$it","kind":"skipped"}""" } +
-                        depositedByAddMany.map { """{"odinId":"$it","kind":"deposited"}""" }).joinToString()
+                    (refusedByAddMany.map { outcome(it, "skipped", refusedBecause) } +
+                        alreadyMembers.map { outcome(it, "skipped") } +
+                        depositedByAddMany.map { outcome(it, "deposited") }).joinToString()
                 }]}"""
             "/connections/circles/delete" in path || path.endsWith("/connections/circles/revoke") -> "{}"
             "/peer/" in path && path.endsWith("/share-key") ->
@@ -363,6 +364,9 @@ class FilesyncSharingTest {
     private suspend fun Call.revoked(): Pair<String, String> = decrypted(this, filesyncSecret).jsonObject.let { body ->
         body["circleId"]!!.jsonPrimitive.content to body["odinId"]!!.jsonPrimitive.content
     }
+
+    private fun outcome(odinId: String, kind: String, errorCode: String? = null) =
+        """{"odinId":"$odinId","kind":"$kind"${errorCode?.let { ""","errorCode":"$it"""" }.orEmpty()}}"""
 
     private suspend fun additions() = calls.filter { it.path.endsWith("/add-many") }.map { it.addedTo() }
 
@@ -487,6 +491,7 @@ class FilesyncSharingTest {
         val e = assertFailsWith<FilesyncSharingException.RecipientNotAdded> { sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null) }
 
         assertEquals(listOf(sam), e.recipients)
+        assertFalse(e.reviewFirst)
         assertTrue(calls.none { it.path.endsWith("/shares") })
     }
 

@@ -1,5 +1,6 @@
 package id.homebase.api.client.connections
 
+import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.common.OdinId
 import id.homebase.api.youauth.DrivePermissionSet
@@ -123,9 +124,11 @@ data class EnrollmentResult(
 data class EnrollmentOutcome(
     val odinId: OdinId,
     val kind: EnrollmentOutcomeKind = EnrollmentOutcomeKind.Skipped,
-    /** On a skip, the [id.homebase.api.client.OdinClientErrorCode] that refused them; none means already a member. */
-    val errorCode: String? = null,
-)
+    /** On a skip, what refused them; none means already a member. */
+    val errorCode: OdinClientErrorCode? = null,
+) {
+    val refused: Boolean get() = kind == EnrollmentOutcomeKind.Skipped && errorCode != null
+}
 
 @Serializable(with = EnrollmentOutcomeKindSerializer::class)
 enum class EnrollmentOutcomeKind {
