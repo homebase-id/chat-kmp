@@ -555,10 +555,6 @@ class OutboxSync(
 
                 emitFor(outboxRecord, BackendEvent.OutboxEvent.Failed(e.message ?: "Unknown error"))
             } finally {
-                // No longer running on this worker — whether it completed, failed,
-                // dropped, or the scope was cancelled. (On cancellation the row
-                // stays checked out in the DB but is no longer in flight, so it
-                // correctly reads as a zombie until clearCheckout revives it.)
                 withContext(NonCancellable) {
                     checkoutMutex.withLock {
                         val key = outboxRecord.driveId to outboxRecord.uniqueId
@@ -567,6 +563,10 @@ class OutboxSync(
                 }
                 running.job.complete()
                 running.released.complete(Unit)
+                // No longer running on this worker — whether it completed, failed,
+                // dropped, or the scope was cancelled. (On cancellation the row
+                // stays checked out in the DB but is no longer in flight, so it
+                // correctly reads as a zombie until clearCheckout revives it.)
                 markCheckoutDone(outboxRecord.checkOutStamp)
                 if (outboxRecord.priority >= OUTBOX_BULK_PRIORITY) bulkInFlight.decrementAndGet() else _nonBulkInFlight.update { it - 1 }
             }

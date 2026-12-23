@@ -347,7 +347,7 @@ class ChatMessageActionService(
                     }
                     stoppedCreate = true
                 }
-                // An in-flight *edit* can't be cancelled either, but the file
+                // An in-flight *edit* isn't stopped: the file
                 // exists server-side, so the delete below is sound: it drains
                 // after the edit and removes the file — the same end state the
                 // old unconditional deleteBy produced (it never stopped a
