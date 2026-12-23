@@ -248,6 +248,7 @@ internal fun PostComposeContent(
     val requestClose = { if (!takeOverClose()) onClose() }
     val linkDialog = remember { LinkDialogState() }
     MarkdownLinkDialogHost(caption, linkDialog)
+    val openLinkDialog = remember(caption) { { linkDialog.open(caption) } }
 
     if (dialog) Column(modifier = Modifier.imePadding()) {
         Box {
@@ -264,7 +265,7 @@ internal fun PostComposeContent(
             state = state,
             caption = caption,
             onPost = onPost,
-            onLink = { linkDialog.open(caption) },
+            onLink = openLinkDialog,
             onRemoveAttachment = onRemoveAttachment,
             linkPreview = linkPreview,
             emptyCaptionMinHeight = 360.dp,
@@ -339,7 +340,7 @@ internal fun PostComposeContent(
                 state = state,
                 caption = caption,
                 onPost = onPost,
-                onLink = { linkDialog.open(caption) },
+                onLink = openLinkDialog,
                 onRemoveAttachment = onRemoveAttachment,
                 linkPreview = linkPreview,
                 emptyCaptionMinHeight = 160.dp,
@@ -475,7 +476,7 @@ private fun CaptionField(
                 enterSendsMessage = false,
                 onSend = onPost,
                 onLink = onLink,
-                onFormat = state::applyFormatShortcut,
+                onFormat = remember(state) { state::applyFormatShortcut },
             ),
         decorationBox = { inner ->
             Box {

@@ -154,7 +154,6 @@ class PostComposeViewModel(
         val state = _uiState.value
         if (!state.canPost) return
         val markdown = caption.toMessageMarkdown()
-        if (markdown.isBlank() && state.attachments.isEmpty() && !state.isRepost) return
         _uiState.update { it.copy(isPosting = true) }
 
         viewModelScope.launch {

@@ -50,7 +50,7 @@ private enum class SelectionFormat(val icon: ImageVector, val label: StringResou
     Code(Icons.Outlined.Code, MR.string.chat_markdown_inline_code, ComposerKeyAction.InlineCode),
 }
 
-private fun RichTextState.apply(format: SelectionFormat, onLink: () -> Unit) {
+private fun RichTextState.applyFormat(format: SelectionFormat, onLink: () -> Unit) {
     format.shortcut?.let(::applyFormatShortcut) ?: onLink()
 }
 
@@ -62,17 +62,16 @@ private fun RichTextState.has(format: SelectionFormat): Boolean = when (format) 
     SelectionFormat.Code -> isCodeSpan
 }
 
-/** Formatting for selected text in the system's text menu, on touch; [SelectionFormatBar] is the pointer's. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Modifier.selectionFormattingMenu(state: RichTextState, onLink: () -> Unit): Modifier {
     if (usesPointerUx()) return this
-    val labels = SelectionFormat.entries.associateWith { stringResource(it.label) }
+    val labels = SelectionFormat.entries.map { stringResource(it.label) }
     return appendTextContextMenuComponents {
         if (state.selection.collapsed) return@appendTextContextMenuComponents
         SelectionFormat.entries.forEach { format ->
-            item(key = format, label = labels.getValue(format)) {
-                state.apply(format, onLink)
+            item(key = format, label = labels[format.ordinal]) {
+                state.applyFormat(format, onLink)
                 close()
             }
         }
@@ -84,10 +83,11 @@ fun Modifier.selectionFormattingMenu(state: RichTextState, onLink: () -> Unit): 
 fun SelectionFormatBar(state: RichTextState, layout: TextLayoutResult?, focused: Boolean, onLink: () -> Unit) {
     val selection = state.selection
     if (!focused || selection.collapsed || layout == null || !usesPointerUx()) return
-    val length = layout.layoutInput.text.length
-    val bounds = layout.getPathForRange(selection.min.coerceAtMost(length), selection.max.coerceAtMost(length)).getBounds()
     val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
-    val position = remember(bounds, gap) { AboveSelection(bounds, gap) }
+    val position = remember(layout, selection, gap) {
+        val length = layout.layoutInput.text.length
+        AboveSelection(layout.getPathForRange(selection.min.coerceAtMost(length), selection.max.coerceAtMost(length)).getBounds(), gap)
+    }
     Popup(popupPositionProvider = position) {
         Surface(
             shape = MaterialTheme.shapes.extraLarge,
@@ -97,7 +97,7 @@ fun SelectionFormatBar(state: RichTextState, layout: TextLayoutResult?, focused:
             Row(modifier = Modifier.padding(horizontal = 4.dp)) {
                 SelectionFormat.entries.forEach { format ->
                     RichTextStyleButton(
-                        onClick = { state.apply(format, onLink) },
+                        onClick = { state.applyFormat(format, onLink) },
                         icon = format.icon,
                         isSelected = state.has(format),
                         contentDescription = stringResource(format.label),
