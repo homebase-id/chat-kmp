@@ -1,7 +1,7 @@
 package id.homebase.core.ui.screens.filesync
 
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
+import id.homebase.core.widget.ScreenSnackbarHost
 import id.homebase.core.contacts.ProvidePeopleNames
 import kotlin.test.assertNotNull
 import id.homebase.core.contacts.ContactService
@@ -366,14 +366,14 @@ class FilesyncSharingSheetsTest {
     }
 
     @Test
-    fun aMessageUpAsTheSheetClosesCarriesOnOnTheScreenAndEnds() = runDesktopComposeUiTest(1024, 768) {
+    fun aMessageShowsOnceInTheOpenSheetThenCarriesOnOnTheScreenAndEnds() = runDesktopComposeUiTest(1024, 768) {
         val host = SnackbarHostState()
         val message = "Couldn't share with Todd."
         var open by mutableStateOf(true)
         val sharing = FilesyncSharingState(on = true, offered = FilesyncAccess.entries, recipients = listOf(todd))
         setContent {
             MaterialTheme {
-                if (!open) SnackbarHost(host)
+                ScreenSnackbarHost(host)
                 if (open) FilesyncShareWithSheet(sharing, host, onTurnOn = {}) {}
                 LaunchedEffect(Unit) { host.showSnackbar(message, duration = SnackbarDuration.Short) }
             }
