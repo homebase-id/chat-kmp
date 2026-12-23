@@ -76,15 +76,4 @@ class FilesyncErrorMessageTest {
         }
         onNodeWithText("Couldn't move it. Couldn't reach your Homebase. Check your connection and try again.").assertIsDisplayed()
     }
-
-    @Test
-    fun aMessageGoesToTheSheetOverTheScreenAndOnlyThere() = runDesktopComposeUiTest {
-        val screen = SnackbarHostState()
-        val sheet = SnackbarHostState()
-        setContent {
-            FilesyncEventsEffect(flowOf(FilesyncUiEvent.Error(FilesyncError.UploadFailed)), screen, over = { sheet }, onPreviewGone = {})
-        }
-        waitUntil(timeoutMillis = 5_000) { sheet.currentSnackbarData != null }
-        assertNull(screen.currentSnackbarData)
-    }
 }

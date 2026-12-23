@@ -256,8 +256,6 @@ internal fun rememberSharingPageOpener(signIn: SignInAgainLauncher, onBlocked: (
 internal fun FilesyncEventsEffect(
     events: Flow<FilesyncUiEvent>,
     snackbarHostState: SnackbarHostState,
-    // While a sheet is open over the screen, its own host: the screen's is out of sight, or shown twice.
-    over: () -> SnackbarHostState? = { null },
     onOpenWebDrop: () -> Unit = {},
     onSendToChat: (path: String, name: String) -> Unit = { _, _ -> },
     onUndoRemove: (Set<Uuid>) -> Unit = {},
@@ -266,12 +264,10 @@ internal fun FilesyncEventsEffect(
     onPreviewGone: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val sheet by rememberUpdatedState(over)
-    fun host() = sheet() ?: snackbarHostState
     // The event collector below outlives a composition; it reads the names current when an event lands.
     val names by rememberUpdatedState(LocalPeopleNames.current)
     fun show(message: StringResource) {
-        scope.launch { host().showSnackbar(getString(message)) }
+        scope.launch { snackbarHostState.showSnackbar(getString(message)) }
     }
     var answerShown by remember { mutableStateOf<ServerAnswer?>(null) }
     // Outside the dialog: closing it on Copy must not cancel the copy's confirmation.
@@ -289,12 +285,12 @@ internal fun FilesyncEventsEffect(
                 else -> text
             }
             val details = event.answer?.let { getString(MR.string.details) }
-            val result = host().showSnackbar(told, details, duration = if (details != null) SnackbarDuration.Long else SnackbarDuration.Short)
+            val result = snackbarHostState.showSnackbar(told, details, duration = if (details != null) SnackbarDuration.Long else SnackbarDuration.Short)
             if (result == SnackbarResult.ActionPerformed) answerShown = event.answer
         }
     }
     fun showAbout(message: StringResource, people: List<OdinId>) {
-        scope.launch { host().showSnackbar(getString(message, names.of(people))) }
+        scope.launch { snackbarHostState.showSnackbar(getString(message, names.of(people))) }
     }
     var preview by remember { mutableStateOf<FilesyncPreviewFile?>(null) }
     preview?.let { file -> FilePreviewDialog(file.path, file.name, file.kind, onClose = { preview = null }, onGone = onPreviewGone) }
@@ -311,8 +307,8 @@ internal fun FilesyncEventsEffect(
                     Path(event.path),
                     event.name,
                     deleteAfter = true,
-                    onSuccess = { location -> scope.launch { host().showSavedTo(location) } },
-                    onError = { error -> scope.launch { host().showSaveFailed(error.message) } },
+                    onSuccess = { location -> scope.launch { snackbarHostState.showSavedTo(location) } },
+                    onError = { error -> scope.launch { snackbarHostState.showSaveFailed(error.message) } },
                 )
                 is FilesyncUiEvent.ShareFile -> fileSystemHandler.shareFile(
                     Path(event.path),
@@ -335,14 +331,14 @@ internal fun FilesyncEventsEffect(
                     }
                 )
                 is FilesyncUiEvent.Removed -> scope.launch {
-                    val undo = host().showSnackbar(getString(MR.string.filesync_removed), actionLabel = getString(MR.string.filesync_undo))
+                    val undo = snackbarHostState.showSnackbar(getString(MR.string.filesync_removed), actionLabel = getString(MR.string.filesync_undo))
                     if (undo == SnackbarResult.ActionPerformed) onUndoRemove(event.nodeIds)
                 }
                 is FilesyncUiEvent.Moved -> scope.launch {
-                    host().showSnackbar(getString(MR.string.filesync_moved, event.folderName ?: getString(MR.string.filesync_root)))
+                    snackbarHostState.showSnackbar(getString(MR.string.filesync_moved, event.folderName ?: getString(MR.string.filesync_root)))
                 }
                 is FilesyncUiEvent.ArchiveDamaged -> scope.launch {
-                    host().showSnackbar(getString(MR.string.filesync_archive_damaged, event.name))
+                    snackbarHostState.showSnackbar(getString(MR.string.filesync_archive_damaged, event.name))
                 }
                 is FilesyncUiEvent.NotAdded -> showAbout(MR.string.filesync_recipient_not_added, event.recipients)
                 is FilesyncUiEvent.NotSealedYet -> showAbout(MR.string.filesync_not_sealed_yet, listOf(event.owner))
@@ -350,9 +346,9 @@ internal fun FilesyncEventsEffect(
                 is FilesyncUiEvent.NotReviewedBy -> showAbout(MR.string.filesync_not_reviewed_by, listOf(event.owner))
                 is FilesyncUiEvent.NotTold -> showAbout(MR.string.filesync_share_not_told, event.recipients)
                 is FilesyncUiEvent.StoppedSharing -> scope.launch {
-                    host().showSnackbar(getString(MR.string.filesync_stop_all_done, names[event.audience]))
+                    snackbarHostState.showSnackbar(getString(MR.string.filesync_stop_all_done, names[event.audience]))
                 }
-                is FilesyncUiEvent.PeerSent -> scope.launch { host().showSnackbar(event.outcomes.message(names)) }
+                is FilesyncUiEvent.PeerSent -> scope.launch { snackbarHostState.showSnackbar(event.outcomes.message(names)) }
             }
         }
     }

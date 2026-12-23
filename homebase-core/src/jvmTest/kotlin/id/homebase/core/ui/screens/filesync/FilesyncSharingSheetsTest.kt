@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.filesync
 
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
 import id.homebase.core.contacts.ProvidePeopleNames
 import kotlin.test.assertNotNull
 import id.homebase.core.contacts.ContactService
@@ -356,6 +358,30 @@ class FilesyncSharingSheetsTest {
         val share = onNodeWithTag(FILESYNC_SHARE_SEND_TAG).fetchSemanticsNode().boundsInRoot
         assertTrue(!shown.overlaps(share), "the message at $shown covers the Share button at $share")
         assertTheShareButtonIsWholeAndShown()
+    }
+
+    @Test
+    fun aMessageUpAsTheSheetClosesCarriesOnOnTheScreenAndEnds() = runDesktopComposeUiTest(1024, 768) {
+        val host = SnackbarHostState()
+        val message = "Couldn't share with Todd."
+        var open by mutableStateOf(true)
+        val sharing = FilesyncSharingState(on = true, offered = FilesyncAccess.entries, recipients = listOf(todd))
+        setContent {
+            MaterialTheme {
+                if (!open) SnackbarHost(host)
+                if (open) FilesyncShareWithSheet(sharing, host, onTurnOn = {}) {}
+                LaunchedEffect(Unit) { host.showSnackbar(message, duration = SnackbarDuration.Short) }
+            }
+        }
+        waitUntilExactlyOneExists(hasText(message), timeoutMillis = 5_000)
+
+        open = false
+        waitUntilExactlyOneExists(hasText(message), timeoutMillis = 5_000)
+        waitUntil(timeoutMillis = 10_000) { host.currentSnackbarData == null }
+
+        open = true
+        waitForIdle()
+        onNodeWithText(message).assertDoesNotExist()
     }
 
     @Test
