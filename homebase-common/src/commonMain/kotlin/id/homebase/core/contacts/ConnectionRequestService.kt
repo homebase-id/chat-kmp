@@ -68,14 +68,13 @@ class ConnectionRequestService(
     // Coalesces the two automatic refresh triggers (start()'s post-hydrate path
     // and BackendEvent.ConnectionOnline). On cold boot they fire ~ms apart and
     // would otherwise both launch the same incoming + outgoing HTTP fetches.
-    // Direct refresh() calls (user actions, CircleNetworkEvents) bypass this
-    // guard so they always re-fetch.
+    // Direct refresh() calls bypass this guard so they always re-fetch.
     private var refreshJob: Job? = null
 
     private val settling = MutableStateFlow<Map<OdinId, Job>>(emptyMap())
 
     /**
-     * Shows [odinId] connected at once, then refreshes the requests and syncs their contact [REFRESH_DEBOUNCE_MS] after
+     * Shows [odinId] connected at once, then syncs their contact and refreshes the requests [REFRESH_DEBOUNCE_MS] after
      * the last call for them: one new connection arrives as our own answer and up to two events, the first of them
      * before the server is done.
      */
@@ -86,9 +85,9 @@ class ConnectionRequestService(
         _incomingRequests.update { current -> current.filterNot { it.senderOdinId == odinId } }
         val job = scope.launch {
             delay(REFRESH_DEBOUNCE_MS)
-            refresh()
-            // Connected now: their profile is ours to read.
+            // Connected now: their profile is ours to read. Before the lists, which can be slow.
             contactInfo.resync(odinId)
+            refresh()
         }
         settling.getAndUpdate { it + (odinId to job) }[odinId]?.cancel()
         job.invokeOnCompletion { settling.update { if (it[odinId] === job) it - odinId else it } }

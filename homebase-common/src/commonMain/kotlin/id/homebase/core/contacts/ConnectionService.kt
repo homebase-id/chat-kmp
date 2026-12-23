@@ -125,11 +125,11 @@ class ConnectionService(
 
     // Coalesces the two automatic refresh triggers (start()'s post-hydrate path
     // and BackendEvent.ConnectionOnline). On cold boot they fire ~500ms apart
-    // and would otherwise both hit the network. Direct refresh() calls (user
-    // actions, CircleNetworkEvents) bypass this guard so they always re-fetch.
+    // and would otherwise both hit the network. Direct refresh() calls
+    // bypass this guard so they always re-fetch.
     private var refreshJob: Job? = null
 
-    // Trailing-debounce for push-driven invalidation (ConnectionChanged / CircleDefinitionChanged).
+    // Trailing-debounce for push-driven invalidation (a new connection, ConnectionChanged, CircleDefinitionChanged).
     // Each event reschedules, so a burst (bulk circle edit, or the echo of our own mutation plus the
     // real change) collapses into a single refresh once the events go quiet.
     private val debouncedRefreshJob = MutableStateFlow<Job?>(null)
