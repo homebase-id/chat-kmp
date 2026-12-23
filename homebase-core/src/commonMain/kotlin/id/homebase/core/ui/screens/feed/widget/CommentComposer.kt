@@ -34,8 +34,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -57,7 +55,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -80,7 +77,6 @@ import id.homebase.core.ui.assets.StickerFilled
 import id.homebase.core.ui.assets.StickerOutlined
 import id.homebase.core.util.KeyboardPanelState
 import id.homebase.core.util.keyboardPanelSlot
-import id.homebase.core.util.precedingGraphemeStart
 import id.homebase.core.util.rememberKeyboardPanelState
 import id.homebase.core.util.supportsHoverActions
 import id.homebase.core.widget.EmojiSelection
@@ -99,6 +95,19 @@ import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
 import io.github.vinceglb.filekit.name
 import kotlinx.coroutines.launch
+import com.mohamedrejeb.richeditor.model.RichTextState
+import com.mohamedrejeb.richeditor.ui.material3.RichTextEditor
+import com.mohamedrejeb.richeditor.ui.material3.RichTextEditorDefaults
+import id.homebase.chat.widget.ComposerPopover
+import id.homebase.chat.widget.PopoverAnchor
+import id.homebase.chat.widget.popoverAnchor
+import id.homebase.core.emoji.EmojiShortcodeEffect
+import id.homebase.core.util.programmaticBackspace
+import id.homebase.core.util.usesComposerPopovers
+import id.homebase.core.util.usesPointerUx
+import id.homebase.core.widget.EmojiAutocomplete
+import id.homebase.core.widget.composerKeyHandler
+import id.homebase.core.widget.rememberComposerAutocompleteController
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
@@ -124,8 +133,13 @@ fun CommentComposer(
     val stickerService: StickerService = koinInject()
     val scope = rememberCoroutineScope()
 
-    var field by draft::field
-    val text = field.text
+    val field = draft.field
+    val text = field.annotatedString.text
+    val autocomplete = rememberComposerAutocompleteController()
+    var isFieldFocused by remember { mutableStateOf(false) }
+    val emojiPopover = usesComposerPopovers()
+    var emojiPopoverOpen by remember { mutableStateOf(false) }
+    EmojiShortcodeEffect(field)
     var pickedImage by draft::pickedImage
     var expressionTab by remember { mutableStateOf(ExpressionTab.Emoji) }
     // Send is async and text/pickedImage only clear once it finishes, so without this an impatient second tap
@@ -154,14 +168,10 @@ fun CommentComposer(
     // Taken back out when the reply target changes or is cancelled, so it never mentions the wrong person.
     var prefilledMention by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(replyMention) {
-        prefilledMention?.let { field = field.withoutPrefix(it) }
+        prefilledMention?.let { field.removeLeading(it) }
         prefilledMention = null
         val mention = replyMention ?: return@LaunchedEffect
-        val mentioned = field.withMention(mention)
-        if (mentioned != field) {
-            field = mentioned
-            prefilledMention = "@${mention.domainName} "
-        }
+        if (field.prefillMention(mention)) prefilledMention = "@${mention.domainName} "
     }
 
     val stickers by stickerStream.stickers.collectAsStateWithLifecycle()
@@ -184,7 +194,7 @@ fun CommentComposer(
                         .materializeForUpload(fileOps)
                         .toImageAttachmentInput(fileOps)
                     onSend(body, attachment)
-                    field = TextFieldValue()
+                    field.clear()
                     prefilledMention = null
                 } finally {
                     sending = false
@@ -207,7 +217,7 @@ fun CommentComposer(
                             .toImageAttachmentInput(fileOps)
                     }
                     onSend(body, attachment)
-                    field = TextFieldValue()
+                    field.clear()
                     prefilledMention = null
                     if (pickedImage == image) pickedImage = null
                 } finally {
@@ -218,6 +228,36 @@ fun CommentComposer(
     }
     val motion = MaterialTheme.motionScheme
     val replyBanner = updateTransition(replyingToName, label = "reply-banner")
+
+    // The phone's panel and the desktop popover show the same picker.
+    val expressions: @Composable (Modifier, closePicker: () -> Unit) -> Unit = { pickerModifier, closePicker ->
+        Column(modifier = pickerModifier) {
+            ExpressionTabRow(selected = expressionTab, onSelect = { expressionTab = it })
+            when (expressionTab) {
+                ExpressionTab.Emoji -> EmojiSelection(
+                    modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
+                    messageInputMode = true,
+                    searchFirst = emojiPopover,
+                    onBackSpace = { if (!sending) field.programmaticBackspace() },
+                    onEmojiSelected = { emoji -> if (!sending) field.insertAtSelection(emoji) },
+                )
+                // ponytail: long-press (remove) + import are chat-library affordances not relevant when
+                // picking a sticker for a comment; both are hidden.
+                ExpressionTab.Stickers -> StickerTray(
+                    stickers = stickers,
+                    isLoaded = stickersLoaded,
+                    onStickerSelected = { sticker ->
+                        closePicker()
+                        sendSticker(sticker)
+                    },
+                    onStickerLongPress = {},
+                    onImportClick = {},
+                    showImportTile = false,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                )
+            }
+        }
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         // A phone pattern; pointer devices keep only the field's emoji button.
@@ -230,7 +270,7 @@ fun CommentComposer(
                         .weight(1f)
                         .heightIn(min = 48.dp)
                         .clip(MaterialTheme.shapes.medium)
-                        .clickable(enabled = !sending, role = Role.Button) { field = field.insert(emoji) },
+                        .clickable(enabled = !sending, role = Role.Button) { field.insertAtSelection(emoji) },
                 ) {
                     Text(text = emoji, style = MaterialTheme.typography.titleLarge)
                 }
@@ -322,56 +362,85 @@ fun CommentComposer(
                     IdentityAvatar(odinId = self, displayName = selfName, options = AvatarOptions(size = 32.dp))
                 }
             }
-            TextField(
-                value = field,
-                onValueChange = { field = it },
-                // The send clears the field when it lands, so edits made meanwhile would be lost.
-                readOnly = sending,
-                placeholder = { Text(stringResource(MR.string.feed_comment_hint)) },
-                // Tapping into the field closes the expression panel; the keyboard reclaims the space.
-                modifier = Modifier
-                    .weight(1f)
-                    .focusRequester(fieldFocusRequester)
-                    .onFocusChanged { if (it.isFocused) bottomPanel.closeForKeyboard() },
-                shape = MaterialTheme.shapes.extraLarge,
-                maxLines = 4,
-                textStyle = MaterialTheme.typography.bodyLarge,
-                colors = MaterialTheme.colorScheme.surfaceContainerHighest.let { pill ->
-                    TextFieldDefaults.colors(
-                        focusedContainerColor = pill,
-                        unfocusedContainerColor = pill,
-                        disabledContainerColor = pill,
+            Box(modifier = Modifier.weight(1f)) {
+                RichTextEditor(
+                    state = field,
+                    // The send clears the field when it lands, so edits made meanwhile would be lost.
+                    readOnly = sending,
+                    placeholder = { Text(stringResource(MR.string.feed_comment_hint)) },
+                    // Tapping into the field closes the expression panel; the keyboard reclaims the space.
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(fieldFocusRequester)
+                        .onFocusChanged {
+                            isFieldFocused = it.isFocused
+                            if (it.isFocused) bottomPanel.closeForKeyboard()
+                        }
+                        .composerKeyHandler(
+                            autocomplete = autocomplete,
+                            enterSendsMessage = false,
+                            shiftEnterSends = false,
+                            onSend = { if (hasContent) send() },
+                        ),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    maxLines = 4,
+                    textStyle = MaterialTheme.typography.bodyLarge,
+                    colors = RichTextEditorDefaults.richTextEditorColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent,
                         disabledIndicatorColor = Color.Transparent,
-                    )
-                },
-                trailingIcon = {
-                    Row {
-                        // Opening the panel drops field focus and hides the keyboard so the panel takes its place.
-                        IconButton(onClick = {
-                            if (bottomPanel.isOpen) {
-                                bottomPanel.close()
-                            } else {
-                                keyboard?.hide()
-                                focusManager.clearFocus()
-                                bottomPanel.open()
+                    ),
+                    trailingIcon = {
+                        Row {
+                            val anchor = remember { PopoverAnchor() }
+                            // Opening the panel drops field focus and hides the keyboard so the panel takes its place.
+                            IconButton(
+                                onClick = {
+                                    when {
+                                        emojiPopover -> emojiPopoverOpen = !emojiPopoverOpen
+                                        bottomPanel.isOpen -> bottomPanel.close()
+                                        else -> {
+                                            keyboard?.hide()
+                                            focusManager.clearFocus()
+                                            bottomPanel.open()
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.popoverAnchor(anchor),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Mood,
+                                    contentDescription = stringResource(MR.string.feed_comment_emoji),
+                                )
+                                ComposerPopover(
+                                    expanded = emojiPopoverOpen,
+                                    anchor = anchor,
+                                    alignToEnd = true,
+                                    width = CommentEmojiPopoverWidth,
+                                    onDismissRequest = {
+                                        emojiPopoverOpen = false
+                                        fieldFocusRequester.requestFocus()
+                                    },
+                                ) {
+                                    expressions(Modifier.fillMaxWidth().padding(top = 8.dp)) { emojiPopoverOpen = false }
+                                }
                             }
-                        }) {
-                            Icon(
-                                imageVector = Icons.Outlined.Mood,
-                                contentDescription = stringResource(MR.string.feed_comment_emoji),
-                            )
+                            IconButton(onClick = { imagePicker.launch() }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AddPhotoAlternate,
+                                    contentDescription = stringResource(MR.string.feed_comment_attach_image),
+                                )
+                            }
                         }
-                        IconButton(onClick = { imagePicker.launch() }) {
-                            Icon(
-                                imageVector = Icons.Outlined.AddPhotoAlternate,
-                                contentDescription = stringResource(MR.string.feed_comment_attach_image),
-                            )
-                        }
-                    }
-                },
-            )
+                    },
+                )
+                EmojiAutocomplete(
+                    state = field,
+                    controller = autocomplete,
+                    enabled = isFieldFocused && usesPointerUx(),
+                )
+            }
             AnimatedVisibility(
                 visible = hasContent,
                 enter = expandHorizontally(motion.fastSpatialSpec()) + scaleIn(motion.fastSpatialSpec()) +
@@ -389,31 +458,7 @@ fun CommentComposer(
         }
 
         Box(modifier = Modifier.fillMaxWidth().keyboardPanelSlot(bottomPanel, keyboardHandledByHost)) {
-            if (bottomPanel.isPanelComposed) Column(modifier = Modifier.fillMaxSize()) {
-                ExpressionTabRow(selected = expressionTab, onSelect = { expressionTab = it })
-                when (expressionTab) {
-                    ExpressionTab.Emoji -> EmojiSelection(
-                        modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
-                        messageInputMode = true,
-                        onBackSpace = { if (!sending) field = field.backspace() },
-                        onEmojiSelected = { emoji -> if (!sending) field = field.insert(emoji) },
-                    )
-                    // ponytail: long-press (remove) + import are chat-library affordances not relevant when
-                    // picking a sticker for a comment; both are hidden.
-                    ExpressionTab.Stickers -> StickerTray(
-                        stickers = stickers,
-                        isLoaded = stickersLoaded,
-                        onStickerSelected = { sticker ->
-                            bottomPanel.close()
-                            sendSticker(sticker)
-                        },
-                        onStickerLongPress = {},
-                        onImportClick = {},
-                        showImportTile = false,
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                    )
-                }
-            }
+            if (bottomPanel.isPanelComposed) expressions(Modifier.fillMaxSize()) { bottomPanel.close() }
         }
     }
 }
@@ -429,32 +474,30 @@ class ComposerFocusRequest {
     }
 }
 
-internal fun TextFieldValue.insert(insert: String): TextFieldValue {
-    val start = selection.min
-    return TextFieldValue(
-        text = text.replaceRange(start, selection.max, insert),
-        selection = TextRange(start + insert.length),
-    )
+internal fun RichTextState.insertAtSelection(insert: String) {
+    if (!selection.collapsed) removeSelectedText()
+    addTextAfterSelection(insert)
 }
 
-internal fun TextFieldValue.withMention(odinId: OdinId): TextFieldValue {
-    if (mentionsIdentity(text, odinId.domainName)) return this
-    val prefilled = "@${odinId.domainName} $text"
-    return TextFieldValue(prefilled, selection = TextRange(prefilled.length))
+/** False when the text already mentions [odinId]. */
+internal fun RichTextState.prefillMention(odinId: OdinId): Boolean {
+    val text = annotatedString.text
+    if (mentionsIdentity(text, odinId.domainName)) return false
+    replaceAll("@${odinId.domainName} $text")
+    return true
 }
 
-internal fun TextFieldValue.withoutPrefix(prefix: String): TextFieldValue {
-    if (!text.startsWith(prefix)) return this
-    val rest = text.removePrefix(prefix)
-    return TextFieldValue(rest, selection = TextRange(rest.length))
+internal fun RichTextState.removeLeading(prefix: String) {
+    val text = annotatedString.text
+    if (text.startsWith(prefix)) replaceAll(text.removePrefix(prefix))
 }
 
-internal fun TextFieldValue.backspace(): TextFieldValue {
-    if (!selection.collapsed) return insert("")
-    if (selection.start == 0) return this
-    val start = precedingGraphemeStart(text, selection.start)
-    return TextFieldValue(text = text.removeRange(start, selection.start), selection = TextRange(start))
+private fun RichTextState.replaceAll(text: String) {
+    setText(text)
+    selection = TextRange(text.length)
 }
+
+private val CommentEmojiPopoverWidth = 360.dp
 
 private val CommentQuickEmojis = listOf("❤️", "🙌", "🔥", "👏", "😢", "😍", "😮", "😂")
 
