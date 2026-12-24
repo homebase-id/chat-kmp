@@ -1,10 +1,14 @@
 package id.homebase.chat.widget
 
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.ComposeFoundationFlags
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -93,7 +97,10 @@ class MessageBubbleTextRightClickTest {
         hasMore = false,
     )
 
+    private val back = BackProbe()
+
     private fun ComposeUiTest.show(content: String) = setContent {
+        back.Install()
         KoinIsolatedContext(koin) {
             HomebaseTheme(darkTheme = false) {
                 CompositionLocalProvider(LocalCurrentOdinId provides "me.example.com") {
@@ -146,5 +153,58 @@ class MessageBubbleTextRightClickTest {
         onNodeWithText("Copy link").assertDoesNotExist()
         onNodeWithText("Copy").performClick()
         assertEquals(listOf("hello world"), copiedText)
+    }
+
+    @Test
+    fun backClosesTheMessageMenuAndStaysInTheChat() = runComposeUiTest {
+        show("hello world")
+        onNodeWithTag(ChatBubbleTestTags.CAPTION).performMouseInput { rightClick(center) }
+        waitForIdle()
+        runOnIdle { back.press() }
+        waitForIdle()
+        onNodeWithText("Copy").assertDoesNotExist()
+        assertEquals(0, back.screenBacks)
+    }
+
+    @Test
+    fun backClosesTheReactionBar() = runComposeUiTest {
+        show("hello world")
+        onNodeWithTag(ChatBubbleTestTags.CAPTION).performMouseInput { rightClick(center) }
+        onNodeWithText("React").performClick()
+        waitForIdle()
+        onNodeWithTag("emoji_options_button").assertExists()
+        runOnIdle { back.press() }
+        waitForIdle()
+        onNodeWithTag("emoji_options_button").assertDoesNotExist()
+        assertEquals(0, back.screenBacks)
+    }
+
+    @Test
+    fun backClosesTheTouchReactionBar() = runComposeUiTest {
+        var mode by mutableStateOf(MessagePopupMode.Reaction)
+        setContent {
+            back.Install()
+            KoinIsolatedContext(koin) {
+                HomebaseTheme(darkTheme = false) {
+                    val transition = updateTransition(mode, label = "test")
+                    if (transition.shownMode == MessagePopupMode.Reaction) {
+                        BubbleReactionPopup(
+                            transition = transition,
+                            message = message("hello"),
+                            userDefaultReactions = persistentListOf(),
+                            alignToBubbleEnd = true,
+                            dismissMenu = { mode = MessagePopupMode.None },
+                            onSelectEmoji = {},
+                            onShowAllEmojis = {},
+                        )
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        runOnIdle { back.press() }
+        waitForIdle()
+        assertEquals(MessagePopupMode.None, mode)
+        assertEquals(0, back.screenBacks)
     }
 }
