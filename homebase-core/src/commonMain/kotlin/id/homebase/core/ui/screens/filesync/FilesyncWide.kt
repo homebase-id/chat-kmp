@@ -476,9 +476,11 @@ private suspend fun LazyListState.bringIntoView(index: Int) {
     val first = shown.first()
     val start = shown.firstOrNull { it.index == index }?.offset ?: (first.offset + (index - first.index) * first.size)
     val end = start + first.size
+    // The end padding is the banners' room: a row under them isn't shown.
+    val shownEnd = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
     when {
         start < layoutInfo.viewportStartOffset -> scrollBy((start - layoutInfo.viewportStartOffset).toFloat())
-        end > layoutInfo.viewportEndOffset -> scrollBy((end - layoutInfo.viewportEndOffset).toFloat())
+        end > shownEnd -> scrollBy((end - shownEnd).toFloat())
     }
 }
 
