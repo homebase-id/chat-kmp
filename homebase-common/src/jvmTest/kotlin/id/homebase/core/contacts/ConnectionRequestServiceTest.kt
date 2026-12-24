@@ -160,6 +160,21 @@ class ConnectionRequestServiceTest {
     }
 
     @Test
+    fun aConnectionStillBeingSavedAtSignOutIsNotSynced() = runTest {
+        val h = Harness(this, cacheOn = true)
+        val saved = h.holdWrites()
+        h.bus.emit(ConnectionRequestFinalized(sam))
+        h.connections.connections.first { it.map[sam]?.status == ConnectionStatus.Connected }
+
+        h.bus.emit(SessionEnded)
+        runCurrent()
+        saved.countDown()
+        h.settle()
+
+        h.assertNotCalled("POST /contacts/sync/$sam")
+    }
+
+    @Test
     fun anEarlierSignOutReplayedToANewServiceDoesNotStopItsFirstLoad() = runTest {
         val h = Harness(this, EventBus().apply { emit(SessionEnded) })
         h.pending = sam
@@ -225,6 +240,8 @@ class ConnectionRequestServiceTest {
             withContext(Dispatchers.IO) { held.await(10, TimeUnit.SECONDS) }
             return release
         }
+
+        fun assertNotCalled(call: String) = assertFalse(call in calls.value, "called: ${calls.value}")
 
         suspend fun awaitCall(call: String) {
             withContext(Dispatchers.Default) { withTimeout(10_000) { calls.first { call in it } } }
