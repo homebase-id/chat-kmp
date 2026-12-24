@@ -122,12 +122,13 @@ class FeedCarouselPointerTest {
         items: List<PayloadDescriptor> = payloads,
         minAspect: Float? = FeedMinMediaAspect,
         fillers: Int = 10,
+        width: Int = 400,
     ): LazyListState {
         lateinit var listState: LazyListState
         setContent {
             HomebaseTheme {
                 listState = rememberLazyListState()
-                Box(Modifier.size(400.dp, 700.dp)) {
+                Box(Modifier.size(width.dp, 700.dp)) {
                     LazyColumn(state = listState) {
                         item {
                             MomentMediaGallery(
@@ -246,6 +247,23 @@ class FeedCarouselPointerTest {
             },
         )
         onNodeWithTag(Carousel).assertHeightIsEqualTo(225.dp)
+    }
+
+    // The height cap sets a 560dp square frame in a 1000dp card; the 4:5 photo must crop to fill it.
+    @Test
+    fun aCappedFrameNarrowsToTheFirstItemAndCropsThePage() = runDesktopComposeUiTest(width = 1200, height = 800) {
+        showFeed(
+            List(2) { PayloadDescriptor(key = "pst_mdi$it", contentType = "image/jpeg", previewThumbnail = ThumbnailDescriptor(1000, 1000, "image/png")) },
+            width = 1000,
+            fillers = 0,
+        )
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        val card = onNodeWithTag(Carousel).captureToImage().toPixelMap()
+        val dp = card.width / 1000f
+        val whiteXs = (0 until card.width).filter { x -> card[x, card.height / 2].red > 0.9f }
+        assertTrue(whiteXs.all { it in (210 * dp).toInt()..(790 * dp).toInt() }, "the photo is drawn outside a 560dp frame: $whiteXs")
+        assertTrue(whiteXs.any { it < 276 * dp } && whiteXs.any { it > 724 * dp }, "the photo is letterboxed in the frame: $whiteXs")
     }
 
     private companion object {
