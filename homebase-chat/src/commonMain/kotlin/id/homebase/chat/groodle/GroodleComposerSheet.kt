@@ -515,7 +515,7 @@ private fun GroodleComposerContent(
         val idx = slots.indexOfFirst { it.id == id }
         if (idx >= 0) {
             TimePickerSheet(
-                initial = slots[idx].startTime ?: LocalTime(9, 0),
+                initial = slots[idx].startTime ?: defaultSlotTime(slots[idx].date, now, tz),
                 onConfirm = { time ->
                     val cur = slots.indexOfFirst { it.id == id }
                     if (cur >= 0) slots[cur] = slots[cur].copy(startTime = time)

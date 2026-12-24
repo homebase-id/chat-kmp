@@ -30,4 +30,16 @@ class GroodleTimesTest {
         val start = draftSlotStart(today, LocalTime(9, 30), TimeZone.of("Asia/Kolkata"))
         assertEquals("2026-12-24T04:00:00Z", start.toString())
     }
+
+    @Test
+    fun defaultSlotTimeIsNineUnlessThatHasPassed() {
+        val tz = TimeZone.UTC
+        val morning = draftSlotStart(today, LocalTime(7, 15), tz)
+        val afternoon = draftSlotStart(today, LocalTime(14, 20), tz)
+        val lateNight = draftSlotStart(today, LocalTime(23, 30), tz)
+        assertEquals(LocalTime(9, 0), defaultSlotTime(today, morning, tz))
+        assertEquals(LocalTime(15, 0), defaultSlotTime(today, afternoon, tz))
+        assertEquals(LocalTime(23, 59), defaultSlotTime(today, lateNight, tz))
+        assertEquals(LocalTime(9, 0), defaultSlotTime(LocalDate(2026, 12, 25), afternoon, tz))
+    }
 }

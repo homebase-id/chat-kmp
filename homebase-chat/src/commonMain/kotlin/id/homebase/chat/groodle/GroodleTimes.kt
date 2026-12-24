@@ -45,3 +45,11 @@ fun draftSlotStart(date: LocalDate, time: LocalTime, tz: TimeZone): Instant =
 /** The date picker hands each day over as its UTC midnight. */
 fun isSelectableSlotDay(utcMidnightMs: Long, today: LocalDate): Boolean =
     utcMidnightMs >= today.atStartOfDayIn(TimeZone.UTC).toEpochMilliseconds()
+
+/** 09:00, or on a day where that has passed, the next whole hour (23:59 when none is left). */
+fun defaultSlotTime(date: LocalDate, now: Instant, tz: TimeZone): LocalTime {
+    val nineAm = LocalTime(9, 0)
+    if (draftSlotStart(date, nineAm, tz) > now) return nineAm
+    val hour = now.toLocalDateTime(tz).hour + 1
+    return if (hour < 24) LocalTime(hour, 0) else LocalTime(23, 59)
+}
