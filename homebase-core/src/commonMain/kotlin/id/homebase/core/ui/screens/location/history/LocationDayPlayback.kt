@@ -73,6 +73,22 @@ class DayPlayback internal constructor(
         return realAtStep[lo] + ((realAtStep[lo + 1] - realAtStep[lo]) * frac).toLong()
     }
 
+    /** The inverse of [clockAtProgress], so playback resumes from a scrubbed or paused clock. */
+    fun progressAtClock(clockMs: Long): Float {
+        if (clockMs <= realAtStep[0] || totalAnimMillis == 0) return 0f
+        if (clockMs >= realAtStep.last()) return 1f
+        var lo = 0
+        var hi = realAtStep.size - 1
+        while (lo < hi) {
+            val mid = (lo + hi + 1) ushr 1
+            if (realAtStep[mid] <= clockMs) lo = mid else hi = mid - 1
+        }
+        val span = realAtStep[lo + 1] - realAtStep[lo]
+        val frac = if (span > 0) (clockMs - realAtStep[lo]).toDouble() / span else 0.0
+        val anim = animCumMs[lo] + (animCumMs[lo + 1] - animCumMs[lo]) * frac
+        return (anim / totalAnimMillis).toFloat()
+    }
+
     companion object {
         const val DWELL_RADIUS_M = 75.0
         const val DWELL_MIN_MS = 15 * 60_000L

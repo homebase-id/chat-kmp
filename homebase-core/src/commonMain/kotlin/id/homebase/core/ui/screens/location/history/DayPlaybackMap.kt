@@ -1,11 +1,16 @@
 package id.homebase.core.ui.screens.location.history
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,16 +20,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,8 +48,15 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.location.LocationPreviewProvider
 import id.homebase.api.sync.database.BufferedLocationPoint
@@ -45,6 +66,9 @@ import id.homebase.resources.location_history_devices
 import id.homebase.resources.location_history_distance
 import id.homebase.resources.location_history_empty
 import id.homebase.resources.location_history_enable_tracking
+import id.homebase.resources.location_history_pause
+import id.homebase.resources.location_history_play
+import id.homebase.resources.location_history_replay
 import id.homebase.resources.location_history_span
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -95,28 +119,35 @@ fun DayPlaybackMap(
     // `clockMs` is the single source of truth: the day-instant the map renders.
     var clockMs by remember(dayStartMs) { mutableLongStateOf(dayStartMs) }
     var isScrubbing by remember(dayStartMs) { mutableStateOf(false) }
+    var isPlaying by remember(dayStartMs) { mutableStateOf(false) }
     var autoPlayed by remember(dayStartMs) { mutableStateOf(false) }
-    // Bumped to replay the sweep (rewind-to-start gesture); part of the effect key.
-    var replayToken by remember(dayStartMs) { mutableIntStateOf(0) }
 
     val loading by rememberUpdatedState(isLoading)
 
-    // Auto-play once per day (and again on each replay): a warped sweep.
-    LaunchedEffect(dayStartMs, playback, replayToken) {
+    // Auto-play once per day.
+    LaunchedEffect(dayStartMs, playback) {
         // While loading, `traces` may still be the previous day's: the new day's arrival relaunches this effect.
         snapshotFlow { loading }.first { !it }
         if (playback == null || autoPlayed || isScrubbing) return@LaunchedEffect
         autoPlayed = true
         clockMs = playback.firstFixMs
+        isPlaying = true
+    }
+
+    // A warped sweep from wherever the clock stands; from the start once it has reached the end.
+    LaunchedEffect(playback, isPlaying) {
+        if (playback == null || !isPlaying) return@LaunchedEffect
+        val from = playback.progressAtClock(clockMs).let { if (it >= 1f) 0f else it }
         val total = playback.totalAnimMillis.toLong().coerceAtLeast(1L)
         val startNanos = withFrameNanos { it }
-        while (!isScrubbing) {
+        while (true) {
             val now = withFrameNanos { it }
-            val progress = (((now - startNanos) / 1_000_000).toFloat() / total).coerceIn(0f, 1f)
+            val progress = (from + ((now - startNanos) / 1_000_000).toFloat() / total).coerceIn(0f, 1f)
             clockMs = playback.clockAtProgress(progress)
             if (progress >= 1f) break
         }
-        if (!isScrubbing) clockMs = playback.lastFixMs
+        clockMs = playback.lastFixMs
+        isPlaying = false
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -220,25 +251,24 @@ fun DayPlaybackMap(
             exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
         ) {
             if (playback != null) {
-                Column {
-                    PlaybackScrubber(
-                        clockMs = { clockMs },
-                        dayStartMs = dayStartMs,
-                        onScrub = { v ->
-                            isScrubbing = true
-                            clockMs = dayStartMs + (v * DAY_MS).toLong()
-                        },
-                        onScrubFinished = {
-                            isScrubbing = false
-                            // Released at the far left → rewind and replay the sweep.
-                            val frac = (clockMs - dayStartMs).toFloat() / DAY_MS
-                            if (frac <= REWIND_REPLAY_FRACTION) {
-                                autoPlayed = false
-                                replayToken++
-                            }
-                        },
-                    )
-                }
+                PlaybackScrubber(
+                    clockMs = { clockMs },
+                    dayStartMs = dayStartMs,
+                    isPlaying = isPlaying,
+                    atEnd = { clockMs >= playback.lastFixMs },
+                    onPlayPause = { isPlaying = !isPlaying },
+                    onScrub = { v ->
+                        isScrubbing = true
+                        isPlaying = false
+                        clockMs = dayStartMs + (v * DAY_MS).toLong()
+                    },
+                    onScrubFinished = {
+                        isScrubbing = false
+                        // Released at the far left → rewind and replay the sweep.
+                        val frac = (clockMs - dayStartMs).toFloat() / DAY_MS
+                        if (frac <= REWIND_REPLAY_FRACTION) isPlaying = true
+                    },
+                )
             }
         }
     }
@@ -249,28 +279,113 @@ fun DayPlaybackMap(
 private fun PlaybackScrubber(
     clockMs: () -> Long,
     dayStartMs: Long,
+    isPlaying: Boolean,
+    atEnd: () -> Boolean,
+    onPlayPause: () -> Unit,
     onScrub: (Float) -> Unit,
     onScrubFinished: () -> Unit,
 ) {
     val clock = clockMs()
-    Text(
-        text = formatTime(Instant.fromEpochMilliseconds(clock)),
-        style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        textAlign = TextAlign.Center,
+    val fraction = ((clock - dayStartMs).toFloat() / DAY_MS).coerceIn(0f, 1f)
+    val interaction = remember { MutableInteractionSource() }
+    val dragged by interaction.collectIsDraggedAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val labelScale by animateFloatAsState(
+        targetValue = if (dragged || pressed) 1.15f else 1f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
     )
-    val slider = remember { SliderState() }
-    slider.value = ((clock - dayStartMs).toFloat() / DAY_MS).coerceIn(0f, 1f)
-    Slider(
-        state = slider,
-        onValueChange = onScrub,
-        onValueChangeFinished = onScrubFinished,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-    )
+    val buttonSize = IconButtonDefaults.mediumContainerSize()
+    val colors = SliderDefaults.colors()
+    Column(modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)) {
+        ThumbLabel(
+            fraction = fraction,
+            thumbWidth = ThumbWidth,
+            modifier = Modifier.padding(start = buttonSize.width + ButtonGap, bottom = 4.dp),
+        ) {
+            Text(
+                text = formatTime(Instant.fromEpochMilliseconds(clock)),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.inverseOnSurface,
+                modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = labelScale
+                        scaleY = labelScale
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                    }
+                    .background(MaterialTheme.colorScheme.inverseSurface, CircleShape)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(ButtonGap),
+        ) {
+            FilledTonalIconButton(
+                onClick = onPlayPause,
+                shapes = IconButtonDefaults.shapes(),
+                modifier = Modifier.size(buttonSize),
+            ) {
+                val (icon, description) = when {
+                    isPlaying -> Icons.Default.Pause to MR.string.location_history_pause
+                    atEnd() -> Icons.Default.Replay to MR.string.location_history_replay
+                    else -> Icons.Default.PlayArrow to MR.string.location_history_play
+                }
+                Icon(icon, contentDescription = stringResource(description))
+            }
+            val slider = remember { SliderState() }
+            slider.value = fraction
+            Slider(
+                state = slider,
+                onValueChange = onScrub,
+                onValueChangeFinished = onScrubFinished,
+                interactionSource = interaction,
+                thumb = {
+                    SliderDefaults.Thumb(
+                        interactionSource = interaction,
+                        thumbSize = DpSize(ThumbWidth, 44.dp),
+                    )
+                },
+                track = {
+                    SliderDefaults.Track(
+                        sliderState = it,
+                        modifier = Modifier
+                            .height(24.dp)
+                            .drawWithContent {
+                                drawContent()
+                                // 6:00, 12:00 and 18:00, so the day's shape reads at a glance.
+                                for (quarter in 1..3) {
+                                    val at = quarter / 4f
+                                    drawCircle(
+                                        color = if (at < it.value) colors.activeTickColor else colors.inactiveTickColor,
+                                        radius = 2.dp.toPx(),
+                                        center = Offset(at * size.width, size.height / 2),
+                                    )
+                                }
+                            },
+                        drawStopIndicator = null,
+                        trackCornerSize = 12.dp,
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+private val ThumbWidth = 4.dp
+private val ButtonGap = 8.dp
+
+// Centres the label over the slider's thumb, which travels thumbWidth / 2 in from each edge, and keeps it inside the row.
+@Composable
+private fun ThumbLabel(fraction: Float, thumbWidth: Dp, modifier: Modifier, content: @Composable () -> Unit) {
+    Layout(content = content, modifier = modifier.fillMaxWidth()) { measurables, constraints ->
+        val label = measurables.single().measure(constraints.copy(minWidth = 0))
+        val width = constraints.maxWidth
+        val half = thumbWidth.toPx() / 2
+        val centre = half + fraction * (width - 2 * half)
+        val x = (centre - label.width / 2f).roundToInt().coerceIn(0, (width - label.width).coerceAtLeast(0))
+        layout(width, label.height) { label.place(x, 0) }
+    }
 }
 
 /**

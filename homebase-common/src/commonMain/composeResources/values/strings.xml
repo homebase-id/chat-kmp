@@ -2139,6 +2139,9 @@
     <string name="location_history_delete_text">This permanently removes all location history recorded for this day. This can't be undone.</string>
     <string name="location_history_distance">%1$s km</string>
     <string name="location_history_span">%1$s – %2$s</string>
+    <string name="location_history_play">Play the day</string>
+    <string name="location_history_pause">Pause</string>
+    <string name="location_history_replay">Play the day again</string>
 
     <!-- Contact Book (contact manager add-on) -->
     <string name="contactbook_label">Contacts</string>
