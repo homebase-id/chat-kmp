@@ -61,7 +61,7 @@ class ChatMessageStream(
     private val payloadReader: PayloadReader,
     private val optimisticWriter: OptimisticWriter,
     private val serverHistory: ChatServerHistory,
-    // Where headers are mapped to messages; tests pass their own dispatcher to stay in virtual time.
+    // Where conversation loads run and headers are mapped; tests pass their own dispatcher to stay in virtual time.
     private val mapDispatcher: CoroutineDispatcher = Dispatchers.Default,
     // Wired in DI, not resolved here: ChatMessageActionService -> MessageLookup -> ChatMessageStream is a cycle.
     private val pinMessage: suspend (messageId: Uuid, dependencyUniqueId: Uuid?) -> Unit = { _, _ -> },
@@ -259,7 +259,9 @@ class ChatMessageStream(
     // Loads the latest [PaginatedConversationState.PAGE_SIZE] messages and stores
     // them as a window with hasOlderMessages = result.hasMoreRows. Older messages
     // are paged in via loadOlderMessages when the user scrolls near the top.
-    suspend fun loadConversation(conversationId: Uuid) {
+    // On the open path the caller is the main thread, busy with the pane transition: each resume
+    // there waits for a free frame, so the whole load runs off it and comes back once.
+    suspend fun loadConversation(conversationId: Uuid): Unit = withContext(mapDispatcher) {
         val start = TimeSource.Monotonic.markNow()
         Logger.d("ChatMessageStream: loadConversation($conversationId)")
         // Register the load before reading: until setInitialWindow runs there is no
@@ -315,7 +317,7 @@ class ChatMessageStream(
         // still pins, and populate the pinned bar — mirrors loadConversationAroundMessage.
         // Read the finalized window so a merged raced write is included; runs on both the
         // raced and common paths. Dismissed messages carry AutoPinDismissedTag and are skipped.
-        val windowMessages = paginatedState.getWindow(conversationId)?.messages ?: return
+        val windowMessages = paginatedState.getWindow(conversationId)?.messages ?: return@withContext
         surfacedListeners.runAll(windowMessages)
         refreshPinnedFor(conversationId)
     }
@@ -503,13 +505,13 @@ class ChatMessageStream(
      * explicit jump use the false result to tell the user the target is gone,
      * rather than silently landing on the latest page.
      */
-    suspend fun loadConversationAroundMessage(conversationId: Uuid, messageUniqueId: Uuid): Boolean {
+    suspend fun loadConversationAroundMessage(conversationId: Uuid, messageUniqueId: Uuid): Boolean = withContext(mapDispatcher) {
         val target = getMessage(messageUniqueId) ?: run {
             Logger.d(tag = "ChatPaging") {
                 "loadAround($conversationId, $messageUniqueId) anchor not in DB; falling back to loadConversation"
             }
             loadConversation(conversationId)
-            return false
+            return@withContext false
         }
         // Same read-then-register race as loadConversation, and this is the path a
         // scroll-anchored open takes (#1135).
@@ -524,7 +526,7 @@ class ChatMessageStream(
         if (racedConcurrentWrite) {
             seedWindowAround(conversationId, messageUniqueId, target, merge = true)
         }
-        return true
+        true
     }
 
     /**
