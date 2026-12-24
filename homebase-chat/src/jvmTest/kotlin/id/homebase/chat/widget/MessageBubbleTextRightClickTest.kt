@@ -5,7 +5,11 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.navigationevent.NavigationEventInput
@@ -176,6 +180,55 @@ class MessageBubbleTextRightClickTest {
         runOnIdle { back.press() }
         waitForIdle()
         onNodeWithText("Copy").assertDoesNotExist()
+        assertEquals(0, screenBacks)
+    }
+
+    @Test
+    fun backClosesTheReactionBar() = runComposeUiTest {
+        show("hello world")
+        onNodeWithTag(ChatBubbleTestTags.CAPTION).performMouseInput { rightClick(center) }
+        onNodeWithText("React").performClick()
+        waitForIdle()
+        onNodeWithTag("emoji_options_button").assertExists()
+        runOnIdle { back.press() }
+        waitForIdle()
+        onNodeWithTag("emoji_options_button").assertDoesNotExist()
+        assertEquals(0, screenBacks)
+    }
+
+    @Test
+    fun backClosesTheTouchReactionBar() = runComposeUiTest {
+        var mode by mutableStateOf(MessagePopupMode.Reaction)
+        setContent {
+            @Suppress("DEPRECATION")
+            val dispatcher = LocalNavigationEventDispatcherOwner.current!!.navigationEventDispatcher
+            DisposableEffect(dispatcher) {
+                dispatcher.addInput(back)
+                onDispose { dispatcher.removeInput(back) }
+            }
+            @Suppress("DEPRECATION")
+            androidx.compose.ui.backhandler.BackHandler { screenBacks++ }
+            KoinIsolatedContext(koin) {
+                HomebaseTheme(darkTheme = false) {
+                    val transition = updateTransition(mode, label = "test")
+                    if (transition.shownMode == MessagePopupMode.Reaction) {
+                        BubbleReactionPopup(
+                            transition = transition,
+                            message = message("hello"),
+                            userDefaultReactions = persistentListOf(),
+                            alignToBubbleEnd = true,
+                            dismissMenu = { mode = MessagePopupMode.None },
+                            onSelectEmoji = {},
+                            onShowAllEmojis = {},
+                        )
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        runOnIdle { back.press() }
+        waitForIdle()
+        assertEquals(MessagePopupMode.None, mode)
         assertEquals(0, screenBacks)
     }
 }

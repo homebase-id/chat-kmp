@@ -474,9 +474,7 @@ internal fun ReceivedMessagePopup(
             // which only has icons (and therefore a size) on desktop. Mobile renders the
             // bar from the bubble itself via BubbleReactionPopup.
             if (policy.allowInlineReactions && usesPointerUx()) {
-                Popup(
-                    onDismissRequest = dismissMenu
-                ) {
+                MenuPopup(at = null, open = transition.targetState != MessagePopupMode.None, onDismissRequest = dismissMenu) {
                     transition.PopupContent { reactionBar(Modifier) { Modifier } }
                 }
             }
@@ -661,9 +659,7 @@ internal fun SentMessagePopup(
         MessagePopupMode.Reaction -> {
             // Desktop-only anchor — see ReceivedMessagePopup.
             if (policy.allowInlineReactions && usesPointerUx()) {
-                Popup(
-                    onDismissRequest = dismissMenu
-                ) {
+                MenuPopup(at = null, open = transition.targetState != MessagePopupMode.None, onDismissRequest = dismissMenu) {
                     transition.PopupContent { reactionBar(Modifier) { Modifier } }
                 }
             }
@@ -840,6 +836,7 @@ fun BubbleReactionPopup(
     Popup(
         popupPositionProvider = rememberAboveBubblePositionProvider(alignToBubbleEnd),
         onDismissRequest = dismissMenu,
+        properties = PopupProperties(focusable = transition.targetState != MessagePopupMode.None),
     ) {
         transition.PopupContent(TransformOrigin(if (growsFromRight) 1f else 0f, 1f)) {
             ReactionMenu(
