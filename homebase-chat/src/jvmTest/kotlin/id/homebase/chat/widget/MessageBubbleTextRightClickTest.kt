@@ -5,6 +5,11 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.navigationevent.NavigationEventInput
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -45,7 +50,7 @@ import kotlin.test.assertEquals
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-@OptIn(ExperimentalTestApi::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalTestApi::class, ExperimentalFoundationApi::class, InternalComposeUiApi::class, ExperimentalComposeUiApi::class)
 class MessageBubbleTextRightClickTest {
 
     private val koin = koinApplication {
@@ -93,7 +98,21 @@ class MessageBubbleTextRightClickTest {
         hasMore = false,
     )
 
+    private var screenBacks = 0
+
+    private val back = object : NavigationEventInput() {
+        fun press() = dispatchOnBackCompleted()
+    }
+
     private fun ComposeUiTest.show(content: String) = setContent {
+        @Suppress("DEPRECATION")
+        val dispatcher = LocalNavigationEventDispatcherOwner.current!!.navigationEventDispatcher
+        DisposableEffect(dispatcher) {
+            dispatcher.addInput(back)
+            onDispose { dispatcher.removeInput(back) }
+        }
+        @Suppress("DEPRECATION")
+        androidx.compose.ui.backhandler.BackHandler { screenBacks++ }
         KoinIsolatedContext(koin) {
             HomebaseTheme(darkTheme = false) {
                 CompositionLocalProvider(LocalCurrentOdinId provides "me.example.com") {
@@ -146,5 +165,17 @@ class MessageBubbleTextRightClickTest {
         onNodeWithText("Copy link").assertDoesNotExist()
         onNodeWithText("Copy").performClick()
         assertEquals(listOf("hello world"), copiedText)
+    }
+
+    // The desktop window turns Esc into this back event.
+    @Test
+    fun backClosesTheMessageMenuAndStaysInTheChat() = runComposeUiTest {
+        show("hello world")
+        onNodeWithTag(ChatBubbleTestTags.CAPTION).performMouseInput { rightClick(center) }
+        waitForIdle()
+        runOnIdle { back.press() }
+        waitForIdle()
+        onNodeWithText("Copy").assertDoesNotExist()
+        assertEquals(0, screenBacks)
     }
 }

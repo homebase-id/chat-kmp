@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.moments.MomentMenuEntry
 import id.homebase.core.ui.assets.HomebaseIcons
@@ -481,7 +482,7 @@ internal fun ReceivedMessagePopup(
             }
         }
         MessagePopupMode.Menu -> {
-            MenuPopup(at = at, onDismissRequest = dismissMenu) {
+            MenuPopup(at = at, open = transition.targetState != MessagePopupMode.None, onDismissRequest = dismissMenu) {
                 transition.PopupContent { actionMenu(Unit) }
             }
         }
@@ -668,7 +669,7 @@ internal fun SentMessagePopup(
             }
         }
         MessagePopupMode.Menu -> {
-            MenuPopup(at = at, onDismissRequest = dismissMenu) {
+            MenuPopup(at = at, open = transition.targetState != MessagePopupMode.None, onDismissRequest = dismissMenu) {
                 transition.PopupContent { actionMenu(Unit) }
             }
         }
@@ -696,12 +697,14 @@ internal fun SentMessagePopup(
 }
 
 @Composable
-private fun MenuPopup(at: Offset?, onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
+private fun MenuPopup(at: Offset?, open: Boolean, onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
+    // Focusable so Back and Esc reach it; not while closing, so a Reply or Edit refocus lands.
+    val properties = PopupProperties(focusable = open)
     if (at == null) {
-        Popup(onDismissRequest = onDismissRequest, content = content)
+        Popup(onDismissRequest = onDismissRequest, properties = properties, content = content)
     } else {
         val provider = remember(at) { AtPointerPositionProvider(at.round()) }
-        Popup(popupPositionProvider = provider, onDismissRequest = onDismissRequest, content = content)
+        Popup(popupPositionProvider = provider, onDismissRequest = onDismissRequest, properties = properties, content = content)
     }
 }
 
@@ -1018,7 +1021,8 @@ fun ConversationItemMenuPopup(
     onArchive: () -> Unit,
 ) {
     Popup(
-        onDismissRequest = dismissMenu
+        onDismissRequest = dismissMenu,
+        properties = PopupProperties(focusable = true),
     ) {
         Column {
             Surface(

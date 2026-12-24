@@ -1,6 +1,12 @@
 package id.homebase.chat.widget
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.navigationevent.NavigationEventInput
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
@@ -14,10 +20,11 @@ import id.homebase.core.avatars.ConversationAvatarModel
 import id.homebase.core.ui.theme.HomebaseTheme
 import org.koin.compose.KoinIsolatedContext
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-@OptIn(ExperimentalTestApi::class)
+@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalComposeUiApi::class)
 class ConversationItemRightClickTest {
     private val row = EnrichedConversationUiModel(
         conversation = ConversationUiModel(
@@ -39,24 +46,52 @@ class ConversationItemRightClickTest {
         missingConnections = emptyList(),
     )
 
-    @Test
-    fun right_click_opens_the_row_menu() = runComposeUiTest {
-        setContent {
-            KoinIsolatedContext(OfflineAvatarKoin) {
-                HomebaseTheme(darkTheme = false) {
-                    ConversationItem(
-                        enrichedData = row,
-                        onClick = {},
-                        onArchiveClick = {},
-                        onContactClick = {},
-                        isSelected = false,
-                    )
-                }
+    private var screenBacks = 0
+
+    private val back = object : NavigationEventInput() {
+        fun press() = dispatchOnBackCompleted()
+    }
+
+    private fun ComposeUiTest.showRow() = setContent {
+        @Suppress("DEPRECATION")
+        val dispatcher = LocalNavigationEventDispatcherOwner.current!!.navigationEventDispatcher
+        DisposableEffect(dispatcher) {
+            dispatcher.addInput(back)
+            onDispose { dispatcher.removeInput(back) }
+        }
+        @Suppress("DEPRECATION")
+        androidx.compose.ui.backhandler.BackHandler { screenBacks++ }
+        KoinIsolatedContext(OfflineAvatarKoin) {
+            HomebaseTheme(darkTheme = false) {
+                ConversationItem(
+                    enrichedData = row,
+                    onClick = {},
+                    onArchiveClick = {},
+                    onContactClick = {},
+                    isSelected = false,
+                )
             }
         }
+    }
+
+    @Test
+    fun right_click_opens_the_row_menu() = runComposeUiTest {
+        showRow()
         onAllNodes(hasText("Archive")).assertCountEquals(0)
         onNodeWithText("Fellowship").performMouseInput { rightClick() }
         waitForIdle()
         onAllNodes(hasText("Archive")).assertCountEquals(1)
+    }
+
+    // The desktop window turns Esc into this back event.
+    @Test
+    fun back_closes_the_row_menu_and_stays_on_the_list() = runComposeUiTest {
+        showRow()
+        onNodeWithText("Fellowship").performMouseInput { rightClick() }
+        waitForIdle()
+        runOnIdle { back.press() }
+        waitForIdle()
+        onAllNodes(hasText("Archive")).assertCountEquals(0)
+        assertEquals(0, screenBacks)
     }
 }
