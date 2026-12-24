@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -57,7 +58,7 @@ fun MomentMediaGallery(
     // Set while the host card is shrunk for the comments sheet.
     fitToContent: Boolean = false,
     // Null = Moments. The feed passes FeedMinMediaAspect: very tall portraits are clamped, the carousel takes the first
-    // item's frame in black.
+    // item's frame.
     minAspect: Float? = null,
     // A followed post's media is read from the author's drive; no default, so no caller can drop it.
     peer: PeerFileRef?,
@@ -66,54 +67,57 @@ fun MomentMediaGallery(
 ) {
     if (payloads.isEmpty()) return
 
-    Box(modifier = modifier.fillMaxWidth().clip(shape)) {
-        if (payloads.size == 1) {
-            SingleImageLayout(
-                payload = payloads[0],
-                fileId = fileId,
-                driveId = driveId,
-                keyHeader = keyHeader,
-                isEncrypted = isEncrypted,
-                previewThumbnail = previewThumbnail
-                    ?: payloads[0].previewThumbnail?.toEmbeddedThumb(),
-                onMediaClick = onMediaClick,
-                onMediaLongPress = onMediaLongPress,
-                onDoubleTap = onDoubleTap,
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
-                messageId = messageId,
-                downloadingFiles = downloadingFiles,
-                isUploading = isUploading,
-                fitToContent = fitToContent,
-                minAspect = minAspect,
-                peer = peer,
-                cropToCell = cropToCell,
-            )
-        } else {
-            MomentMediaCarousel(
-                payloads = payloads,
-                fileId = fileId,
-                driveId = driveId,
-                previewThumbnail = previewThumbnail,
-                keyHeader = keyHeader,
-                isEncrypted = isEncrypted,
-                messageId = messageId,
-                downloadingFiles = downloadingFiles,
-                isUploading = isUploading,
-                isMuted = isMuted,
-                onToggleMute = onToggleMute,
-                onMediaClick = onMediaClick,
-                onMediaLongPress = onMediaLongPress,
-                onDoubleTap = onDoubleTap,
-                sharedTransitionScope = sharedTransitionScope,
-                animatedVisibilityScope = animatedVisibilityScope,
-                autoplayActive = autoplayActive,
-                onVisiblePayloadChanged = onVisiblePayloadChanged,
-                onVideoTap = onVideoTap,
-                fitToContent = fitToContent,
-                minAspect = minAspect,
-                peer = peer,
-            )
+    // A carousel capped by the window height is narrower than the card: centred, with the shape on the frame.
+    Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.clip(shape)) {
+            if (payloads.size == 1) {
+                SingleImageLayout(
+                    payload = payloads[0],
+                    fileId = fileId,
+                    driveId = driveId,
+                    keyHeader = keyHeader,
+                    isEncrypted = isEncrypted,
+                    previewThumbnail = previewThumbnail
+                        ?: payloads[0].previewThumbnail?.toEmbeddedThumb(),
+                    onMediaClick = onMediaClick,
+                    onMediaLongPress = onMediaLongPress,
+                    onDoubleTap = onDoubleTap,
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    messageId = messageId,
+                    downloadingFiles = downloadingFiles,
+                    isUploading = isUploading,
+                    fitToContent = fitToContent,
+                    minAspect = minAspect,
+                    peer = peer,
+                    cropToCell = cropToCell,
+                )
+            } else {
+                MomentMediaCarousel(
+                    payloads = payloads,
+                    fileId = fileId,
+                    driveId = driveId,
+                    previewThumbnail = previewThumbnail,
+                    keyHeader = keyHeader,
+                    isEncrypted = isEncrypted,
+                    messageId = messageId,
+                    downloadingFiles = downloadingFiles,
+                    isUploading = isUploading,
+                    isMuted = isMuted,
+                    onToggleMute = onToggleMute,
+                    onMediaClick = onMediaClick,
+                    onMediaLongPress = onMediaLongPress,
+                    onDoubleTap = onDoubleTap,
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    autoplayActive = autoplayActive,
+                    onVisiblePayloadChanged = onVisiblePayloadChanged,
+                    onVideoTap = onVideoTap,
+                    fitToContent = fitToContent,
+                    minAspect = minAspect,
+                    peer = peer,
+                )
+            }
         }
     }
 }
