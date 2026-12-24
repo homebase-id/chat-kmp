@@ -1,6 +1,16 @@
 package id.homebase.core.ui.screens.location
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
+import id.homebase.resources.location_locate_confirm_busy
+import id.homebase.resources.location_locate_reason_label
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +23,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -75,122 +84,148 @@ fun EmergencyLocateSheet(
     var ambush by remember { mutableStateOf(false) }
     var windowMenuOpen by remember { mutableStateOf(false) }
 
-    AdaptiveSheet(onDismiss = onDismiss, dismissible = !submitting) {
+    AdaptiveSheet(onDismiss = onDismiss, dismissible = !submitting, expandFully = true) {
         LaunchedEffect(closeRequested) { if (closeRequested) dismiss() }
         Column(
             modifier = Modifier
-                .verticalScroll(rememberScrollState())
                 .imePadding()
-                .padding(start = 24.dp, end = 24.dp, top = if (isDialog) 0.dp else 16.dp, bottom = 16.dp),
+                .padding(start = 24.dp, end = 24.dp, top = if (isDialog) 0.dp else 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(
-                text = stringResource(MR.string.location_locate_panel_title),
-                style = MaterialTheme.typography.titleLarge,
-            )
-
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = stringResource(MR.string.location_locate_panel_explainer, contact.name),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(16.dp),
-                )
-            }
-
-            OutlinedTextField(
-                value = explanation,
-                onValueChange = { explanation = it },
-                placeholder = { Text(stringResource(MR.string.location_locate_reason_hint)) },
-                minLines = 3,
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !submitting,
-                shape = MaterialTheme.shapes.large,
-            )
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = lastPointAgeMs?.let {
-                        stringResource(MR.string.location_locate_last_point, locateAgeLabel(it))
-                    } ?: stringResource(MR.string.location_locate_last_point_none),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Box {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = !submitting) { windowMenuOpen = true }
-                            .padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(MR.string.location_locate_window_label),
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = windowOptionLabel(windowHours),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Icon(
-                            imageVector = Icons.Default.ArrowDropDown,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = windowMenuOpen,
-                        onDismissRequest = { windowMenuOpen = false },
-                    ) {
-                        options.forEach { hours ->
-                            DropdownMenuItem(
-                                text = { Text(windowOptionLabel(hours)) },
-                                onClick = {
-                                    windowHours = hours
-                                    windowMenuOpen = false
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Column(
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(MR.string.location_locate_ambush_label),
-                        style = MaterialTheme.typography.bodyLarge,
+                Text(
+                    text = stringResource(MR.string.location_locate_panel_title, contact.name),
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        text = stringResource(MR.string.location_locate_ambush_explainer),
+                        text = stringResource(MR.string.location_locate_panel_explainer, contact.name),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                OutlinedTextField(
+                    value = explanation,
+                    onValueChange = { explanation = it },
+                    label = { Text(stringResource(MR.string.location_locate_reason_label)) },
+                    placeholder = { Text(stringResource(MR.string.location_locate_reason_hint, contact.name)) },
+                    minLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !submitting,
+                    shape = MaterialTheme.shapes.large,
+                )
+
+                Column {
+                    Box {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = !submitting) { windowMenuOpen = true }
+                                .padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = stringResource(MR.string.location_locate_window_label),
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = windowOptionLabel(windowHours),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Icon(
+                                imageVector = Icons.Default.ArrowDropDown,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = windowMenuOpen,
+                            onDismissRequest = { windowMenuOpen = false },
+                        ) {
+                            options.forEach { hours ->
+                                DropdownMenuItem(
+                                    text = { Text(windowOptionLabel(hours)) },
+                                    onClick = {
+                                        windowHours = hours
+                                        windowMenuOpen = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = lastPointAgeMs?.let {
+                            stringResource(MR.string.location_locate_last_point, locateAgeLabel(it))
+                        } ?: stringResource(MR.string.location_locate_last_point_none),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
-                    checked = ambush,
-                    onCheckedChange = { ambush = it },
-                    enabled = !submitting,
-                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(MR.string.location_locate_ambush_label),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = stringResource(MR.string.location_locate_ambush_explainer, contact.name),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = ambush,
+                        onCheckedChange = { ambush = it },
+                        enabled = !submitting,
+                    )
+                }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Button(
+                onClick = { onConfirm(explanation.trim(), windowHours, ambush) },
+                enabled = !submitting && explanation.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                    disabledContainerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
+                    disabledContentColor = MaterialTheme.colorScheme.error.copy(alpha = 0.6f),
+                ),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
             ) {
-                Box(modifier = Modifier.weight(1f))
-                TextButton(onClick = { dismiss() }, enabled = !submitting) {
-                    Text(stringResource(MR.string.cancel))
-                }
-                Button(
-                    onClick = { onConfirm(explanation.trim(), windowHours, ambush) },
-                    enabled = !submitting && explanation.isNotBlank(),
-                ) {
+                if (submitting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = LocalContentColor.current,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(MR.string.location_locate_confirm_busy))
+                } else {
                     Text(stringResource(MR.string.location_locate_confirm))
+                }
+            }
+            if (isDialog) {
+                TextButton(
+                    onClick = { dismiss() },
+                    enabled = !submitting,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(MR.string.cancel))
                 }
             }
         }
