@@ -14,9 +14,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.OnApplyWindowInsetsListener
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.coroutines.resume
 
 @Composable
 actual fun keyboardHeightAsState(): State<Int> {
@@ -56,21 +55,17 @@ actual fun rememberAwaitKeyboardControl(): suspend () -> Unit {
 
 @RequiresApi(Build.VERSION_CODES.R)
 internal suspend fun WindowInsetsController.awaitImeControl() {
-    var listener: WindowInsetsController.OnControllableInsetsChangedListener? = null
+    val controlled = CompletableDeferred<Unit>()
+    val listener = WindowInsetsController.OnControllableInsetsChangedListener { _, typeMask ->
+        if (typeMask and WindowInsets.Type.ime() != 0) controlled.complete(Unit)
+    }
+    // Called back at once with the types the window controls now.
+    addOnControllableInsetsChangedListener(listener)
     try {
         // Bounded: in split-screen Android 11 may never hand the app window the keyboard's control.
-        withTimeoutOrNull(500) {
-            suspendCancellableCoroutine { cont ->
-                val onChange = WindowInsetsController.OnControllableInsetsChangedListener { _, typeMask ->
-                    if (typeMask and WindowInsets.Type.ime() != 0 && cont.isActive) cont.resume(Unit)
-                }
-                listener = onChange
-                // Called back at once with the types the window controls now.
-                addOnControllableInsetsChangedListener(onChange)
-            }
-        }
+        withTimeoutOrNull(500) { controlled.await() }
     } finally {
         // Not from inside the callback: that runs in the platform's loop over its listeners.
-        listener?.let(::removeOnControllableInsetsChangedListener)
+        removeOnControllableInsetsChangedListener(listener)
     }
 }
