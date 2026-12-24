@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
@@ -74,7 +75,7 @@ class ConnectionRequestService(
     private var refreshJob: Job? = null
 
     // What one session starts, cancelled at logout.
-    private val session = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
+    private val session = scope + SupervisorJob(scope.coroutineContext[Job])
 
     private val settling = MutableStateFlow<Map<OdinId, Job>>(emptyMap())
 
