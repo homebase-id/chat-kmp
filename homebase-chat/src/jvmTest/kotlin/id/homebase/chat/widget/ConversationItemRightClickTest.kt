@@ -1,12 +1,7 @@
 package id.homebase.chat.widget
 
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.navigationevent.NavigationEventInput
-import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
@@ -24,7 +19,7 @@ import kotlin.test.assertEquals
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalTestApi::class)
 class ConversationItemRightClickTest {
     private val row = EnrichedConversationUiModel(
         conversation = ConversationUiModel(
@@ -46,21 +41,10 @@ class ConversationItemRightClickTest {
         missingConnections = emptyList(),
     )
 
-    private var screenBacks = 0
-
-    private val back = object : NavigationEventInput() {
-        fun press() = dispatchOnBackCompleted()
-    }
+    private val back = BackProbe()
 
     private fun ComposeUiTest.showRow() = setContent {
-        @Suppress("DEPRECATION")
-        val dispatcher = LocalNavigationEventDispatcherOwner.current!!.navigationEventDispatcher
-        DisposableEffect(dispatcher) {
-            dispatcher.addInput(back)
-            onDispose { dispatcher.removeInput(back) }
-        }
-        @Suppress("DEPRECATION")
-        androidx.compose.ui.backhandler.BackHandler { screenBacks++ }
+        back.Install()
         KoinIsolatedContext(OfflineAvatarKoin) {
             HomebaseTheme(darkTheme = false) {
                 ConversationItem(
@@ -83,7 +67,6 @@ class ConversationItemRightClickTest {
         onAllNodes(hasText("Archive")).assertCountEquals(1)
     }
 
-    // The desktop window turns Esc into this back event.
     @Test
     fun back_closes_the_row_menu_and_stays_on_the_list() = runComposeUiTest {
         showRow()
@@ -92,6 +75,6 @@ class ConversationItemRightClickTest {
         runOnIdle { back.press() }
         waitForIdle()
         onAllNodes(hasText("Archive")).assertCountEquals(0)
-        assertEquals(0, screenBacks)
+        assertEquals(0, back.screenBacks)
     }
 }

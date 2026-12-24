@@ -4,42 +4,26 @@ import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
 import androidx.compose.ui.unit.dp
-import androidx.navigationevent.NavigationEventInput
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalTestApi::class)
 class PopupWithScrimBackTest {
 
     private var mode by mutableStateOf(MessagePopupMode.All)
-    private var screenBacks = 0
-
-    private val back = object : NavigationEventInput() {
-        fun press() = dispatchOnBackCompleted()
-    }
+    private val back = BackProbe()
 
     @Test
     fun `back closes the long-press menu and stays in the conversation`() = runSkikoComposeUiTest {
         setContent {
-            @Suppress("DEPRECATION")
-            val dispatcher = LocalNavigationEventDispatcherOwner.current!!.navigationEventDispatcher
-            DisposableEffect(dispatcher) {
-                dispatcher.addInput(back)
-                onDispose { dispatcher.removeInput(back) }
-            }
-            @Suppress("DEPRECATION")
-            androidx.compose.ui.backhandler.BackHandler { screenBacks++ }
+            back.Install()
             MaterialTheme {
                 val transition = updateTransition(mode, label = "test")
                 if (transition.shownMode != MessagePopupMode.None) {
@@ -55,6 +39,6 @@ class PopupWithScrimBackTest {
         waitForIdle()
 
         assertEquals<MessagePopupMode>(MessagePopupMode.None, mode)
-        assertEquals(0, screenBacks)
+        assertEquals(0, back.screenBacks)
     }
 }

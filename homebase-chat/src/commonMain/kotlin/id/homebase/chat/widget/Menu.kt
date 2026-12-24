@@ -474,13 +474,13 @@ internal fun ReceivedMessagePopup(
             // which only has icons (and therefore a size) on desktop. Mobile renders the
             // bar from the bubble itself via BubbleReactionPopup.
             if (policy.allowInlineReactions && usesPointerUx()) {
-                MenuPopup(at = null, open = transition.targetState != MessagePopupMode.None, onDismissRequest = dismissMenu) {
+                MenuPopup(transition, at = null, onDismissRequest = dismissMenu) {
                     transition.PopupContent { reactionBar(Modifier) { Modifier } }
                 }
             }
         }
         MessagePopupMode.Menu -> {
-            MenuPopup(at = at, open = transition.targetState != MessagePopupMode.None, onDismissRequest = dismissMenu) {
+            MenuPopup(transition, at = at, onDismissRequest = dismissMenu) {
                 transition.PopupContent { actionMenu(Unit) }
             }
         }
@@ -659,13 +659,13 @@ internal fun SentMessagePopup(
         MessagePopupMode.Reaction -> {
             // Desktop-only anchor — see ReceivedMessagePopup.
             if (policy.allowInlineReactions && usesPointerUx()) {
-                MenuPopup(at = null, open = transition.targetState != MessagePopupMode.None, onDismissRequest = dismissMenu) {
+                MenuPopup(transition, at = null, onDismissRequest = dismissMenu) {
                     transition.PopupContent { reactionBar(Modifier) { Modifier } }
                 }
             }
         }
         MessagePopupMode.Menu -> {
-            MenuPopup(at = at, open = transition.targetState != MessagePopupMode.None, onDismissRequest = dismissMenu) {
+            MenuPopup(transition, at = at, onDismissRequest = dismissMenu) {
                 transition.PopupContent { actionMenu(Unit) }
             }
         }
@@ -693,9 +693,13 @@ internal fun SentMessagePopup(
 }
 
 @Composable
-private fun MenuPopup(at: Offset?, open: Boolean, onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
-    // Focusable so Back and Esc reach it; not while closing, so a Reply or Edit refocus lands.
-    val properties = PopupProperties(focusable = open)
+private fun MenuPopup(
+    transition: Transition<MessagePopupMode>,
+    at: Offset?,
+    onDismissRequest: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val properties = transition.popupProperties
     if (at == null) {
         Popup(onDismissRequest = onDismissRequest, properties = properties, content = content)
     } else {
@@ -729,6 +733,10 @@ enum class MessagePopupMode {
 // While the popup animates out the target is already None; keep drawing the one that was open.
 internal val Transition<MessagePopupMode>.shownMode: MessagePopupMode
     get() = if (targetState != MessagePopupMode.None) targetState else currentState
+
+// Focusable so Back and Esc reach it; not while closing, so a Reply or Edit refocus lands.
+private val Transition<MessagePopupMode>.popupProperties: PopupProperties
+    get() = PopupProperties(focusable = targetState != MessagePopupMode.None)
 
 @Composable
 private fun Transition<MessagePopupMode>.PopupContent(
@@ -836,7 +844,7 @@ fun BubbleReactionPopup(
     Popup(
         popupPositionProvider = rememberAboveBubblePositionProvider(alignToBubbleEnd),
         onDismissRequest = dismissMenu,
-        properties = PopupProperties(focusable = transition.targetState != MessagePopupMode.None),
+        properties = transition.popupProperties,
     ) {
         transition.PopupContent(TransformOrigin(if (growsFromRight) 1f else 0f, 1f)) {
             ReactionMenu(
