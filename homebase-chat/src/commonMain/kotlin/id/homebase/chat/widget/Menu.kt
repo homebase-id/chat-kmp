@@ -773,7 +773,7 @@ private fun <T> signalReveal(delayMillis: Int) = tween<T>(200, delayMillis, dece
 
 private fun <T> signalHide() = tween<T>(150, easing = decelerate(2f))
 
-private val AccelerateDecelerate = Easing { cos((it + 1f) * PI).toFloat() / 2f + 0.5f }
+internal val AccelerateDecelerate = Easing { cos((it + 1f) * PI).toFloat() / 2f + 0.5f }
 
 // Signal-iOS ContextMenuController: a 0.4s spring with damping 0.8 moves the preview and grows the menu.
 private fun <T> iosSpring(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.8f, stiffness = 160f)
