@@ -192,10 +192,6 @@ fun MediaMessage(
                                 min = Dimens.MediaBubble.audioMinWidth,
                                 max = Dimens.MediaBubble.audioMaxWidth,
                             )
-                            .heightIn(
-                                min = Dimens.MediaBubble.minHeight,
-                                max = Dimens.MediaBubble.maxHeight,
-                            )
                     narrowCaptioned ->
                         widthModifier.size(
                             width = Dimens.MediaBubble.minWidthWithContent,

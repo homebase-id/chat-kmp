@@ -942,6 +942,43 @@ class BubbleLayoutInvariantTest {
     }
 
     /**
+     * A voice note or file card is not a photo: its time sits in a row below the card, never on
+     * the card under the photo scrim, where it greyed the card and covered the download button.
+     * A photo keeps the time on the image.
+     */
+    @Test
+    fun cardTimestamp_belowCard_photoTimestamp_onImage() = runComposeUiTest {
+        val failures = mutableListOf<String>()
+        for (sent in listOf(true, false)) for (reply in listOf(false, true)) {
+            val who = (if (sent) "sent" else "recv") + if (reply) "+reply" else ""
+            val cards = listOf(
+                Case("audio/$who", sent, images = 0, caption = Caption.NONE, reply = reply, audio = true),
+                Case("doc/$who", sent, images = 0, caption = Caption.NONE, reply = reply, document = true),
+            )
+            for (case in cards) {
+                render(case, width = phoneWidth)
+                val media = boundsOf(ChatBubbleTestTags.MEDIA)
+                val time = boundsOf(ChatBubbleTestTags.TIMESTAMP)
+                val bubble = boundsOf(ChatBubbleTestTags.BUBBLE)
+                if (time.top.value < media.bottom.value - tol)
+                    failures += "[${case.name}] time top ${time.top.value}dp overlaps the card (bottom ${media.bottom.value}dp)"
+                if (time.bottom.value > bubble.bottom.value + tol)
+                    failures += "[${case.name}] time bottom ${time.bottom.value}dp is outside the bubble (${bubble.bottom.value}dp)"
+                if (time.right.value > bubble.right.value + tol || time.right.value < bubble.right.value - 16f)
+                    failures += "[${case.name}] time is not at the bubble's end: ${time.right.value} vs ${bubble.right.value}"
+            }
+            val photo = Case("img/$who", sent, images = 1, caption = Caption.NONE, reply = reply)
+            render(photo, width = phoneWidth)
+            val media = boundsOf(ChatBubbleTestTags.MEDIA)
+            val time = boundsOf(ChatBubbleTestTags.TIMESTAMP)
+            if (time.bottom.value > media.bottom.value + tol || time.top.value < media.top.value)
+                failures += "[${photo.name}] photo time left the image: time=${time.top.value}..${time.bottom.value} " +
+                    "media=${media.top.value}..${media.bottom.value}"
+        }
+        assertTrue(failures.isEmpty(), "card timestamp failures:\n" + failures.joinToString("\n"))
+    }
+
+    /**
      * A text-only bubble (no media) renders with a caption and no media node — sanity
      * that the tags/harness behave at the 0-image corner of the matrix.
      */
