@@ -55,6 +55,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CompletableJob
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -160,6 +164,9 @@ sealed interface CancelOutcome {
 
     /** No row for (driveId, uniqueId) — already sent, dropped, or never queued. */
     data object NothingPending : CancelOutcome
+
+    /** [OutboxSync.stopUpload] stopped a running upload and removed its row; the server may still have taken it. */
+    data object Stopped : CancelOutcome
 }
 
 class OutboxSync(
@@ -203,6 +210,15 @@ class OutboxSync(
     private val counterMutex = Mutex()
 
     private val checkoutMutex = Mutex()
+
+    private class RunningUpload(val job: CompletableJob, val isCreate: Boolean) {
+        val released = CompletableDeferred<Unit>()
+        var stopRequested = false
+        var stopped = false
+    }
+
+    // Registered under checkoutMutex together with the checkout, so a checked-out row missing here has no worker in this process.
+    private val runningUploads = HashMap<Pair<Uuid, Uuid>, RunningUpload>()
     private val latestWriteMutex = Mutex()
 
     // Held for as long as any worker is draining, so iOS doesn't suspend the process
@@ -297,11 +313,20 @@ class OutboxSync(
     }
 
     // Everything else first and outside the hold check, so a slow check can never delay a chat message.
-    private suspend fun checkoutNext(): Outbox? {
-        if (holdBulkSends == null) return checkoutMutex.withLock { checkoutWithinBulkSlots() }
-        checkoutMutex.withLock { databaseManager.outbox.checkout(belowPriority = OUTBOX_BULK_PRIORITY) }?.let { return it }
+    private suspend fun checkoutNext(): Pair<Outbox, RunningUpload>? {
+        if (holdBulkSends == null) return checkoutRunning { checkoutWithinBulkSlots() }
+        checkoutRunning { databaseManager.outbox.checkout(belowPriority = OUTBOX_BULK_PRIORITY) }?.let { return it }
         if (holdsBulkSends()) return null
-        return checkoutMutex.withLock { checkoutWithinBulkSlots() }
+        return checkoutRunning { checkoutWithinBulkSlots() }
+    }
+
+    private suspend fun checkoutRunning(checkout: suspend () -> Outbox?): Pair<Outbox, RunningUpload>? {
+        val worker = currentCoroutineContext()[Job]
+        return checkoutMutex.withLock {
+            checkout()?.let { row ->
+                row to RunningUpload(SupervisorJob(worker), row.uploadType.isCreate()).also { runningUploads[row.driveId to row.uniqueId] = it }
+            }
+        }
     }
 
     // An unanswered check holds: a Wi-Fi-only backup must not start on cellular because the check is stuck.
@@ -319,22 +344,21 @@ class OutboxSync(
         while (true) {
             Logger.i("Popping Outbox")
 
-//            val outboxRecord = databaseManager.outbox.checkout()
-            val outboxRecord = checkoutNext()
-
-            if (outboxRecord == null) {
+            val (outboxRecord, running) = checkoutNext() ?: run {
                 Logger.i("No more items in outbox")
-                break;
+                return
             }
 
-            // Doesn't matter if it's not fully thread safe, semaphore ultimate guard
-            if (activeThreads.value < MAX_SENDING_THREADS)
-                this.send() // Try to spawn a thread for parallel outbox processing
-
-            // Releases so far: one more of what it waits for by its check-in means that sign-in landed meanwhile.
-            val releasesBefore = lastErrorMutex.withLock { signInReleases.toMap() }
+            var releasesBefore = emptyMap<String, Int>()
+            // Nothing that suspends between the checkout and this try: its finally is what releases [running].
             try {
                 if (outboxRecord.priority < OUTBOX_BULK_PRIORITY) _nonBulkInFlight.update { it + 1 }
+                // Doesn't matter if it's not fully thread safe, semaphore ultimate guard
+                if (activeThreads.value < MAX_SENDING_THREADS)
+                    this.send() // Try to spawn a thread for parallel outbox processing
+
+                // Releases so far: one more of what it waits for by its check-in means that sign-in landed meanwhile.
+                releasesBefore = lastErrorMutex.withLock { signInReleases.toMap() }
                 // This row is now genuinely in flight on this worker — record its
                 // checkout stamp as live so Message Info can tell "uploading" from
                 // a dead zombie without guessing at elapsed time.
@@ -348,7 +372,23 @@ class OutboxSync(
                 )
                 Logger.i("OutboxSync: sending uniqueId=${outboxRecord.uniqueId} uploadType=${outboxRecord.uploadTypeLabel()} driveId=${outboxRecord.driveId} attempt=${outboxRecord.checkOutCount + 1}")
 
-                uploader.upload(outboxRecord, eventBus)
+                val stopped = try {
+                    withContext(running.job) { uploader.upload(outboxRecord, eventBus) }
+                    false
+                } catch (e: Throwable) {
+                    // Whatever the engine throws for an aborted request; the worker itself must still be running.
+                    if (!running.job.isCancelled || !currentCoroutineContext().isActive) throw e
+                    true
+                }
+                if (stopped) {
+                    Logger.i("OutboxSync: upload stopped uniqueId=${outboxRecord.uniqueId} uploadType=${outboxRecord.uploadTypeLabel()}")
+                    databaseManager.outbox.deleteByRowId(outboxRecord.rowId)
+                    clearLastUploadError(outboxRecord.driveId, outboxRecord.uniqueId)
+                    deleteEndedRowFiles(outboxRecord)
+                    emitFor(outboxRecord, BackendEvent.OutboxEvent.ItemStopped(outboxRecord.driveId, outboxRecord.uniqueId))
+                    running.stopped = true
+                    continue
+                }
 
                 // if successful we remove it from the database
                 databaseManager.outbox.deleteByRowId(outboxRecord.rowId)
@@ -523,6 +563,14 @@ class OutboxSync(
 
                 emitFor(outboxRecord, BackendEvent.OutboxEvent.Failed(e.message ?: "Unknown error"))
             } finally {
+                withContext(NonCancellable) {
+                    checkoutMutex.withLock {
+                        val key = outboxRecord.driveId to outboxRecord.uniqueId
+                        if (runningUploads[key] === running) runningUploads.remove(key)
+                    }
+                }
+                running.job.complete()
+                running.released.complete(Unit)
                 // No longer running on this worker — whether it completed, failed,
                 // dropped, or the scope was cancelled. (On cancellation the row
                 // stays checked out in the DB but is no longer in flight, so it
@@ -712,6 +760,7 @@ class OutboxSync(
                         is BackendEvent.OutboxEvent.ItemCompleted -> it.driveId to it.uniqueId
                         is BackendEvent.OutboxEvent.ItemFailed -> it.driveId to it.uniqueId
                         is BackendEvent.OutboxEvent.OutboxItemDropped -> it.driveId to it.uniqueId
+                        is BackendEvent.OutboxEvent.ItemStopped -> it.driveId to it.uniqueId
                         else -> null
                     }
                     when {
@@ -1006,6 +1055,34 @@ class OutboxSync(
         // Before returning, so a caller that queues again under this key can't race the cleanup.
         withContext(ioDispatcher) { deleteEndedRowFiles(seen.row) }
         if (isCreate) CancelOutcome.CancelledCreate else CancelOutcome.Cancelled
+    }
+
+    /**
+     * [cancelPending] that first stops a create running on a worker in this process and waits for the worker to let
+     * go of the row. The server may have taken the whole request before the stop: the caller must still delete the
+     * file there by its uniqueId. [CancelOutcome.Stopped] only when this call stopped it; a create that finished first
+     * gives what [cancelPending] gives. A running edit isn't stopped. InFlight(isCreate = true) only when no worker
+     * here holds the create (a zombie).
+     */
+    public suspend fun stopUpload(driveId: Uuid, uniqueId: Uuid): CancelOutcome =
+        withContext(NonCancellable) { stopRunningUpload(driveId, uniqueId) }
+
+    private suspend fun stopRunningUpload(driveId: Uuid, uniqueId: Uuid): CancelOutcome {
+        while (true) {
+            var stopsIt = false
+            // Under the lock, so no worker checks the row out between the look and the cancel.
+            val running = checkoutMutex.withLock {
+                runningUploads[driveId to uniqueId]?.takeIf { it.isCreate }
+                    ?.also { stopsIt = !it.stopRequested; it.stopRequested = true }
+                    ?: return cancelPending(driveId, uniqueId)
+            }
+            if (stopsIt) {
+                Logger.i("OutboxSync: stopping upload uniqueId=$uniqueId")
+                running.job.cancel()
+            }
+            running.released.await()
+            if (stopsIt && running.stopped) return CancelOutcome.Stopped
+        }
     }
 
     /** The rows on [driveId] held for want of a sign-in, now; a row backing off for another reason keeps its wait. */

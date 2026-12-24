@@ -1890,4 +1890,127 @@ class OutboxSyncTest {
         assertEquals(null, db.outbox.selectByDriveAndUnique(replaceDrive, id), "the row is gone")
         assertFalse(fs.exists(file), "a cancelled edit's file goes with it")
     }
+
+    @Test
+    fun stopUploadStopsARunningCreateAndDropsItsRowAndFiles() = runOutboxTest { db ->
+        val fs = FakeFileSystem()
+        val uploadStarted = CompletableDeferred<Unit>()
+        val uploader = object : OutboxUploader {
+            override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) {
+                uploadStarted.complete(Unit)
+                kotlinx.coroutines.delay(600_000)
+                error("the stop should have ended this upload")
+            }
+        }
+        val eventBus = EventBus()
+        val sync = OutboxSync(db, uploader, eventBus, backgroundScope, fileSystem = fs)
+        sync.setOnline(true)
+        val events = mutableListOf<BackendEvent.OutboxEvent>()
+        backgroundScope.launch { eventBus.events.filterIsInstance<BackendEvent.OutboxEvent>().collect { events.add(it) } }
+        val drained = async { eventBus.events.filterIsInstance<BackendEvent.OutboxEvent.Completed>().first() }
+        runCurrent()
+        val id = Uuid.random()
+        val file = fs.file("/cache/outbox-temp/big.enc")
+        sync.tryEnqueue(upload(id, file.toString()), sendNow = false)
+        var watchEnded = false
+        sync.watchAttempt(replaceDrive, id, onProgress = {}, onEnd = { watchEnded = true })
+        sync.send()
+        uploadStarted.await()
+        assertEquals(CancelOutcome.InFlight(isCreate = true), sync.cancelPending(replaceDrive, id))
+
+        assertEquals(CancelOutcome.Stopped, sync.stopUpload(replaceDrive, id))
+        drained.await()
+
+        assertEquals(null, db.outbox.selectByDriveAndUnique(replaceDrive, id), "the stopped create's row is gone")
+        assertFalse(fs.exists(file), "and so is its file")
+        advanceUntilIdle()
+        assertTrue(events.none { it is BackendEvent.OutboxEvent.ItemFailed || it is BackendEvent.OutboxEvent.OutboxItemDropped })
+        assertTrue(BackendEvent.OutboxEvent.ItemStopped(replaceDrive, id) in events)
+        assertTrue(watchEnded, "whoever watched the upload hears that it ended")
+    }
+
+    @Test
+    fun twoStopsOfOneUploadReportItStoppedOnce() = runOutboxTest { db ->
+        val uploadStarted = CompletableDeferred<Unit>()
+        val uploader = object : OutboxUploader {
+            override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) {
+                uploadStarted.complete(Unit)
+                kotlinx.coroutines.awaitCancellation()
+            }
+        }
+        val eventBus = EventBus()
+        val sync = OutboxSync(db, uploader, eventBus, backgroundScope)
+        sync.setOnline(true)
+        val drained = async { eventBus.events.filterIsInstance<BackendEvent.OutboxEvent.Completed>().first() }
+        runCurrent()
+        val id = Uuid.random()
+        sync.tryEnqueue(upload(id), sendNow = false)
+        sync.send()
+        uploadStarted.await()
+
+        val first = async { sync.stopUpload(replaceDrive, id) }
+        val second = async { sync.stopUpload(replaceDrive, id) }
+
+        assertEquals(
+            listOf(CancelOutcome.Stopped, CancelOutcome.NothingPending),
+            listOf(first.await(), second.await()).sortedBy { it != CancelOutcome.Stopped },
+            "only the stop that cancelled it reports it stopped",
+        )
+        drained.await()
+    }
+
+    @Test
+    fun stopUploadOfAnUploadThatAlreadyFinishedIsNotStopped() = runOutboxTest { db ->
+        val eventBus = EventBus()
+        val sync = OutboxSync(db, TestUploader(), eventBus, backgroundScope)
+        sync.setOnline(true)
+        val completed = async { eventBus.events.filterIsInstance<BackendEvent.OutboxEvent.ItemCompleted>().first() }
+        val drained = async { eventBus.events.filterIsInstance<BackendEvent.OutboxEvent.Completed>().first() }
+        runCurrent()
+        val id = Uuid.random()
+        sync.tryEnqueue(upload(id), sendNow = false)
+        sync.send()
+        completed.await()
+
+        assertEquals(CancelOutcome.NothingPending, sync.stopUpload(replaceDrive, id), "a sent create was not stopped")
+        drained.await()
+    }
+
+    @Test
+    fun stopUploadLeavesARunningEditAlone() = runOutboxTest { db ->
+        val uploadStarted = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val uploader = object : OutboxUploader {
+            override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) {
+                uploadStarted.complete(Unit)
+                release.await()
+            }
+        }
+        val eventBus = EventBus()
+        val sync = OutboxSync(db, uploader, eventBus, backgroundScope)
+        sync.setOnline(true)
+        val drained = async { eventBus.events.filterIsInstance<BackendEvent.OutboxEvent.Completed>().first() }
+        runCurrent()
+        val id = Uuid.random()
+        sync.tryEnqueue(replaceDrive, id, priority = 100, uploadType = DriveOutboxUploader.UpdateFile, json = "{}")
+        sync.send()
+        uploadStarted.await()
+
+        assertEquals(CancelOutcome.InFlight(isCreate = false), sync.stopUpload(replaceDrive, id))
+        assertNotNull(db.outbox.selectByDriveAndUnique(replaceDrive, id), "the edit keeps running")
+        release.complete(Unit)
+        drained.await()
+    }
+
+    @Test
+    fun stopUploadLeavesARowNoWorkerHereHolds() = runOutboxTest { db ->
+        val sync = OutboxSync(db, TestUploader(), EventBus(), backgroundScope)
+        val id = Uuid.random()
+        sync.tryEnqueue(upload(id), sendNow = false)
+        assertNotNull(db.outbox.checkout())
+
+        assertEquals(CancelOutcome.InFlight(isCreate = true), sync.stopUpload(replaceDrive, id))
+        assertNotNull(db.outbox.selectByDriveAndUnique(replaceDrive, id))
+        sync.clearCheckout(timeoutMs = 5_000)
+    }
 }

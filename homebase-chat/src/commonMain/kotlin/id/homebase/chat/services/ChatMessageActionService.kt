@@ -20,11 +20,15 @@ import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.client.drives.files.DeleteLocalFilesByFileIdRequest
 import id.homebase.api.sync.database.CancelOutcome
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.sync.database.TombstoneRetention
 import id.homebase.api.sync.database.enqueued
+import id.homebase.chat.data.ConversationUiModel
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.api.client.drives.files.reactions.ReactionContent
@@ -312,8 +316,8 @@ class ChatMessageActionService(
     /**
      * [runAfter] is an outbox row key (see [reactionSetRowKey]) the server delete must wait for,
      * for a caller whose earlier queued write would otherwise race the delete and lose.
-     * False when nothing was deleted: the message or its conversation is gone, its create is uploading right now, or
-     * the delete couldn't be queued.
+     * A create uploading right now is stopped. False when nothing was deleted: the message or its conversation is
+     * gone, its create is checked out by no worker in this process, or the delete couldn't be queued.
      */
     suspend fun deleteMessage(
         messageId: Uuid,
@@ -339,42 +343,64 @@ class ChatMessageActionService(
 
             is CancelOutcome.InFlight -> {
                 if (cancel.isCreate) {
-                    // The create is uploading RIGHT NOW. It can't be stopped
-                    // (the worker already read the row) and the server-assigned
-                    // fileId isn't known yet, so neither a local cancel nor a
-                    // server delete is sound. The old unconditional cancel here
-                    // produced a ghost: the upload completed anyway and the next
-                    // sync resurrected the locally-deleted message. Refuse —
-                    // deleting again once the send confirms (a moment later)
-                    // takes the normal server-delete path below.
-                    Logger.w {
-                        "deleteMessage: create for $messageId is in flight — delete refused; retry after send confirms"
+                    // Resolved before the stop: past it, only the enqueue can still fail.
+                    val conversation = conversationService.getConversation(msg.conversationId) ?: return false
+                    val everyone = deleteRecipients(conversation, deleteForEveryone = true)
+                    val chosen = if (deleteForEveryone) everyone else null
+                    // Once the upload is stopped, the message must go too, even if the screen closes meanwhile.
+                    return withContext(NonCancellable) {
+                        val stop = outboxSync.stopUpload(chatDrive, messageId)
+                        if (stop is CancelOutcome.InFlight && stop.isCreate) {
+                            Logger.w { "deleteMessage: create for $messageId is checked out by no worker here — delete refused" }
+                            return@withContext false
+                        }
+                        // Never confirmed sent, so meant to reach no one even for a delete for me; otherwise the create
+                        // finished before the stop and the user's choice holds.
+                        val unsent = stop == CancelOutcome.Stopped || stop == CancelOutcome.CancelledCreate
+                        deleteStoppedCreate(messageId, if (unsent) everyone else chosen, runAfter, unsent)
                     }
-                    return false
                 }
-                // An in-flight *edit* can't be cancelled either, but the file
+                // An in-flight *edit* isn't stopped: the file
                 // exists server-side, so the delete below is sound: it drains
                 // after the edit and removes the file — the same end state the
                 // old unconditional deleteBy produced (it never stopped a
                 // running edit upload anyway).
             }
 
-            CancelOutcome.Cancelled, CancelOutcome.NothingPending -> Unit
+            CancelOutcome.Cancelled, CancelOutcome.NothingPending, CancelOutcome.Stopped -> Unit
         }
 
         val conversation = conversationService.getConversation(msg.conversationId) ?: return false
+        val recipients = deleteRecipients(conversation, deleteForEveryone)
 
-        // Soft-delete only for now — propagates to other clients via sync.
+        // Soft-delete only for now (hardDelete = false) — propagates to other clients via sync.
         // Hard-delete will be added as a second phase (user invokes delete again on soft-deleted msg).
-        val hardDelete = false
-        val recipients: List<OdinId>? = if (!hardDelete && deleteForEveryone) {
-            val domain = credentialsManager.requireActiveCredentials().domain
-            conversation.participants.filter { it != domain }
-        } else {
-            null
-        }
+        return optimisticWriter.deleteFile(chatDrive, messageId, recipients, hardDelete = false, runAfter) == MutationOutcome.Queued
+    }
 
-        return optimisticWriter.deleteFile(chatDrive, messageId, recipients, hardDelete, runAfter) == MutationOutcome.Queued
+    private suspend fun deleteRecipients(conversation: ConversationUiModel, deleteForEveryone: Boolean): List<OdinId>? {
+        if (!deleteForEveryone) return null
+        val domain = credentialsManager.requireActiveCredentials().domain
+        return conversation.participants.filter { it != domain }
+    }
+
+    private suspend fun deleteStoppedCreate(messageId: Uuid, recipients: List<OdinId>?, runAfter: Uuid?, unsent: Boolean): Boolean {
+        // The server may have taken the whole create before the stop, under a fileId we never learnt.
+        val queued = outboxSync.tryEnqueue(
+            DeleteLocalFilesByFileIdRequest(
+                driveId = chatDrive,
+                fileIds = emptyList(),
+                uniqueIds = listOf(messageId),
+                recipients = recipients,
+            ),
+            dependencyUniqueId = runAfter,
+        )
+        // An unsent message is removed either way, as it would never send nor go away; false says the server copy, if
+        // the create landed, may stay. A sent one is only deleted locally behind a queued server delete.
+        if (!queued.enqueued) Logger.e { "deleteMessage: server delete for stopped create $messageId not queued ($queued)" }
+        val removed = (unsent && optimisticWriter.removeOptimisticFile(chatDrive, messageId)) ||
+            (queued.enqueued && optimisticWriter.writeDeleteAlreadyQueued(chatDrive, messageId) == MutationOutcome.Queued)
+        return removed && queued.enqueued
     }
 
     // An update, not a delete, so the server keeps the header's reactions and the `_vo` opened signal.

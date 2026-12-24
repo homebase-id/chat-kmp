@@ -480,10 +480,25 @@ class DriveOutboxUploader(
     private suspend fun deleteFile(outboxRecord: Outbox) {
         val request = OutboxSerializer.decode<DeleteLocalFilesByFileIdRequest>(outboxRecord)
         senderOf(drive = request.driveId).send {
+            val fileIds = request.fileIds + request.uniqueIds.mapNotNull { uniqueId ->
+                val header = try {
+                    files.getFileHeaderByUid(request.driveId, uniqueId, identityNotFoundOnly = true)
+                } catch (e: NotFoundException) {
+                    // A proxy's 404 says nothing about the file; as NotFound it would drop the row on its first attempt.
+                    throw FileNotThereYetException(uniqueId)
+                }
+                // A create stopped after its last byte may still be committing: look again before deciding it never landed.
+                if (header == null) {
+                    if (outboxRecord.checkOutCount < STOPPED_CREATE_LOOKUPS - 1) throw FileNotThereYetException(uniqueId)
+                    Logger.i("$TAG deleteFile: stopped create never landed uniqueId=$uniqueId")
+                }
+                header?.fileId
+            }
+            if (fileIds.isEmpty()) return@send
             if (request.hardDelete) {
-                request.fileIds.forEach { fileId -> files.hardDeleteFile(request.driveId, fileId, request.recipients) }
+                fileIds.forEach { fileId -> files.hardDeleteFile(request.driveId, fileId, request.recipients) }
             } else {
-                files.deleteFiles(request.driveId, request.fileIds, request.recipients, request.fileSystemType)
+                files.deleteFiles(request.driveId, fileIds, request.recipients, request.fileSystemType)
             }
         }
     }
@@ -723,6 +738,8 @@ class DriveOutboxUploader(
 
     companion object {
         private const val TAG = "DriveOutboxUploader"
+        // On the outbox's backoff: now, 30 s and 90 s later.
+        private const val STOPPED_CREATE_LOOKUPS = 3
         const val UploadNewFile = 1L
         const val UpdateFile = 2L
         const val DeleteFile = 3L

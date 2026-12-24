@@ -7,7 +7,18 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
+import id.homebase.api.client.drives.files.DeleteLocalFilesByFileIdRequest
+import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.sync.database.Outbox
+import id.homebase.api.sync.database.OutboxUploader
+import kotlin.test.assertEquals
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 /**
  * Deleting a chat message must respect what is queued for it:
@@ -61,20 +72,57 @@ class DeleteMessageCancelsPendingTest {
         }
     }
 
-    /**
-     * A create whose upload is IN FLIGHT (row checked out) can't be cancelled —
-     * the worker already read the row, so deleting it wouldn't stop the upload;
-     * it would only remove the local file and let the next sync resurrect the
-     * message as a ghost. deleteMessage must refuse: keep the local file, keep
-     * the row, and enqueue no server delete (the server-assigned fileId isn't
-     * known yet). A second delete after the send confirms takes the normal path.
-     */
     @Test
-    fun delete_inFlightCreate_isRefused_nothingChanges() = runTest {
+    fun delete_uploadingCreate_stopsTheUpload_removesItLocally_andDeletesItOnTheServerByUniqueId() = runTest {
+        val uploadStarted = CompletableDeferred<Unit>()
+        val serverDelete = CompletableDeferred<Outbox>()
+        val uploader = object : OutboxUploader {
+            override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) {
+                if (outboxRecord.uploadType == DriveOutboxUploader.DeleteFile) {
+                    serverDelete.complete(outboxRecord)
+                    return
+                }
+                uploadStarted.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        ChatMessageActionServiceTestFixture(uploader = uploader).use { fixture ->
+            val service = fixture.build(scope = this)
+            val convoId = fixture.seedOneOnOneConversation(other = "alice.test")
+            val messageId = fixture.seedDeletableMessage(conversationId = convoId, isPendingSend = true)
+            fixture.dbm.outbox.insert(
+                driveId = fixture.chatDriveId,
+                uniqueId = messageId,
+                dependencyUniqueId = null,
+                priority = 1L,
+                uploadType = DriveOutboxUploader.UploadNewFile,
+                json = "{}".encodeToByteArray(),
+                filePaths = null,
+            )
+            fixture.outboxSync.send()
+            withContext(Dispatchers.Default) { withTimeout(10_000) { uploadStarted.await() } }
+
+            assertTrue(service.deleteMessage(messageId, deleteForEveryone = true), "deleting an uploading message deletes it")
+
+            assertNull(fixture.dbm.outbox.selectByDriveAndUnique(fixture.chatDriveId, messageId), "the create is stopped and gone")
+            assertNull(
+                fixture.dbm.driveMainIndex.selectHomebaseFileByUnique(fixture.testIdentityId, fixture.chatDriveId, messageId),
+                "the message is gone locally",
+            )
+            val delete = withContext(Dispatchers.Default) { withTimeout(10_000) { serverDelete.await() } }
+            val request = OdinSystemSerializer.deserialize<DeleteLocalFilesByFileIdRequest>(delete.json.decodeToString())
+            assertEquals(listOf(messageId), request.uniqueIds, "the create may have landed: delete it on the server by uniqueId")
+            assertEquals(listOf("alice.test"), request.recipients?.map { it.toString() })
+        }
+    }
+
+    // Checked out with no worker here running it: a zombie that clearCheckout revives, so it can't be stopped.
+    @Test
+    fun delete_createCheckedOutByNoWorker_isRefused_nothingChanges() = runTest {
         ChatMessageActionServiceTestFixture().use { fixture ->
             val service = fixture.build(scope = this)
             val messageId = fixture.seedDeletableMessage(
-                conversationId = Uuid.random(),
+                conversationId = fixture.seedOneOnOneConversation(other = "alice.test"),
                 isPendingSend = true,
             )
             fixture.dbm.outbox.insert(
@@ -86,7 +134,7 @@ class DeleteMessageCancelsPendingTest {
                 json = "{}".encodeToByteArray(),
                 filePaths = null,
             )
-            // Simulate the worker holding the row mid-upload.
+            // Checked out, with no worker running it.
             checkNotNull(fixture.dbm.outbox.checkout())
 
             assertFalse(service.deleteMessage(messageId, deleteForEveryone = true), "a refused delete reports nothing deleted")

@@ -175,6 +175,12 @@ sealed interface BackendEvent {
             val uniqueId: Uuid
         ) : OutboxEvent  // Only raised by Drive.sync()
 
+        /** The upload was stopped by [id.homebase.api.sync.database.OutboxSync.stopUpload] and its row removed. */
+        data class ItemStopped(
+            val driveId: Uuid,
+            val uniqueId: Uuid,
+        ) : OutboxEvent
+
         /** Fired when an optimistic write is rolled back because the message never reached
          *  the outbox (e.g. tryEnqueue failed). Distinct from a deleted file. */
         data class OptimisticRollback(
