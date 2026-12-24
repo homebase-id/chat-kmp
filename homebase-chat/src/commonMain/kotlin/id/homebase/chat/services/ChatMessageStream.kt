@@ -259,8 +259,7 @@ class ChatMessageStream(
     // Loads the latest [PaginatedConversationState.PAGE_SIZE] messages and stores
     // them as a window with hasOlderMessages = result.hasMoreRows. Older messages
     // are paged in via loadOlderMessages when the user scrolls near the top.
-    // On the open path the caller is the main thread, busy with the pane transition: each resume
-    // there waits for a free frame, so the whole load runs off it and comes back once.
+    // The caller is the main thread mid pane transition, where every resume waits a frame: resume it once.
     suspend fun loadConversation(conversationId: Uuid): Unit = withContext(mapDispatcher) {
         val start = TimeSource.Monotonic.markNow()
         Logger.d("ChatMessageStream: loadConversation($conversationId)")

@@ -28,6 +28,8 @@ class ChatMessageStreamOpenHopsTest {
             dispatches.incrementAndGet()
             thread.execute(block)
         }
+
+        fun close() = thread.shutdown()
     }
 
     @Test
@@ -42,6 +44,7 @@ class ChatMessageStreamOpenHopsTest {
         }
 
         assertEquals(1, caller.dispatches.get())
+        caller.close()
         fixture.close()
     }
 
@@ -57,6 +60,7 @@ class ChatMessageStreamOpenHopsTest {
         }
 
         assertEquals(1, caller.dispatches.get())
+        caller.close()
         fixture.close()
     }
 }
