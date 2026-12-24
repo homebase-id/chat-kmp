@@ -39,6 +39,7 @@ import id.homebase.resources.location_make_private_body
 import id.homebase.resources.location_make_private_later
 import id.homebase.resources.location_make_private_title
 import id.homebase.resources.settings
+import id.homebase.resources.location_settings_needs_set_up
 import kotlin.time.Clock
 import org.koin.compose.koinInject
 import id.homebase.api.client.location.LocationPreviewProvider
@@ -85,15 +86,17 @@ fun LocationScreen(
                         val needsSetUp = uiState.permissionsChecked && !deriveLocationTiles(uiState, Clock.System.now().toEpochMilliseconds()).settingsOn
                         IconButton(onClick = onOpenSettings) {
                             BadgedBox(badge = { if (needsSetUp) Badge() }) {
-                                Icon(Icons.Outlined.Settings, contentDescription = stringResource(MR.string.settings))
+                                Icon(
+                                    Icons.Outlined.Settings,
+                                    contentDescription = stringResource(if (needsSetUp) MR.string.location_settings_needs_set_up else MR.string.settings),
+                                )
                             }
                         }
                     },
                 )
             },
         ) { innerPadding ->
-            // The people row sits above the feature rows; waiting for it keeps them from jumping.
-            if (!uiState.appStatusChecked || !uiState.permissionsChecked || !uiState.whoICanLocateLoaded) {
+            if (!uiState.appStatusChecked || !uiState.permissionsChecked) {
                 Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }

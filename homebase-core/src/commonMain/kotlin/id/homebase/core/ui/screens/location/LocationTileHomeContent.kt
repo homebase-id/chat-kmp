@@ -113,7 +113,6 @@ fun LocationTileHomeContent(
             }
 
             HomeMapCard(uiState = uiState, fetchTile = fetchTile, onClick = onOpenHistory)
-            if (faces.isNotEmpty()) LocatableFacesCard(faces, onClick = onOpenEmergency, modifier = Modifier.padding(top = 12.dp))
             Column(
                 modifier = Modifier.padding(top = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
@@ -183,6 +182,8 @@ fun LocationTileHomeContent(
                     onClick = onOpenLiveSharing,
                 )
             }
+            // Below the rows: the card arrives and grows after the first frame, and nothing under it moves.
+            if (faces.isNotEmpty()) LocatableFacesCard(faces, onClick = onOpenEmergency, modifier = Modifier.padding(top = 12.dp))
             suggestion()
         }
         Spacer(modifier = Modifier.height(24.dp))

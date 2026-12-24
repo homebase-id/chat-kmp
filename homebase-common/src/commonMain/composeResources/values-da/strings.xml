@@ -1606,6 +1606,7 @@
     <string name="location_tile_live_off">Ingen deler lige nu</string>
     <string name="location_home_last_positions">Hvor dine enheder sidst blev set</string>
     <string name="location_home_today">Hvor du har været i dag</string>
+    <string name="location_settings_needs_set_up">Indstillinger, skal sættes op</string>
     <string name="location_attention_cd">En nødkontakt kræver opmærksomhed</string>
     <string name="location_emergency_helper">Personer, du kan lokalisere, vises, når de tilføjer dig til deres nødkreds. Tryk på en person for at anmode om deres lokation i en nødsituation.</string>
     <string name="location_history_overview_helper">Din lokationshistorik optages på denne enhed og gemmes krypteret på dit drev. Tryk på kortet for at gennemse dag for dag, eller på en enhed for at finde den.</string>
