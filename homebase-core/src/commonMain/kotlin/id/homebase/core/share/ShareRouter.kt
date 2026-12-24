@@ -2,8 +2,8 @@ package id.homebase.core.share
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.file.systemFileSystem
+import id.homebase.chat.moments.MomentShareViewModel
 import id.homebase.chat.services.builder.attachmentsOf
-import id.homebase.chat.services.builder.isPhotoOrVideo
 import id.homebase.core.notifications.AppNavigator
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversation.Source
 import id.homebase.core.session.IdentitySessionScope
@@ -174,4 +174,4 @@ private fun isForAnApp(d: SharedContentDescriptor) = d.allTargetConversationIds(
 
 internal fun isAppShare(d: SharedContentDescriptor) = d.fileNames.isNotEmpty() && isForAnApp(d)
 
-internal fun isMomentShare(d: SharedContentDescriptor) = isAppShare(d) && d.mimeTypes.all { isPhotoOrVideo(it) }
+internal fun isMomentShare(d: SharedContentDescriptor) = isAppShare(d) && MomentShareViewModel.canHold(d.mimeTypes)

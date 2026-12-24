@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import UniformTypeIdentifiers
 import os
@@ -23,18 +24,26 @@ struct SharedContentSaver {
     /// Gates "Share as moment": a moment takes only photos and videos.
     static func hasOnlyMedia(in extensionContext: NSExtensionContext) -> Bool {
         hasFiles(in: extensionContext)
-            && !anyAttachment(in: extensionContext) { isFile($0) && !isMedia($0) }
+            && !anyAttachment(in: extensionContext) { isFile($0) && !fitsMoment($0) }
     }
 
-    private static func isMedia(_ provider: NSItemProvider) -> Bool {
-        provider.conforms(to: .image) || provider.conforms(to: .movie)
+    // The app refuses videos AVFoundation can't open (MKV, WebM) and files staged without a photo or video MIME type.
+    private static func fitsMoment(_ provider: NSItemProvider) -> Bool {
+        let media = provider.registeredTypeIdentifiers
+            .compactMap { UTType($0) }
+            .filter { $0.conforms(to: .image) || $0.conforms(to: .movie) }
+        return !media.isEmpty && media.allSatisfy { type in
+            guard type.preferredFilenameExtension != nil else { return true }
+            guard let mimeType = type.preferredMIMEType else { return false }
+            return mimeType.hasPrefix("image/") || AVURLAsset.isPlayableExtendedMIMEType(mimeType)
+        }
     }
 
     // Same branch order as save(), so a row shows exactly when save() would stage a file.
     private static func isFile(_ provider: NSItemProvider) -> Bool {
         if provider.conforms(to: .url) { return provider.conforms(to: .fileURL) }
         if provider.conforms(to: .plainText) { return false }
-        return isMedia(provider) || provider.conforms(to: .data)
+        return provider.conforms(to: .image) || provider.conforms(to: .movie) || provider.conforms(to: .data)
     }
 
     private static func anyAttachment(

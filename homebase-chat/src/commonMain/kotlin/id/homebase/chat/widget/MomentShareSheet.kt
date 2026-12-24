@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -84,7 +85,7 @@ fun MomentShareHost(viewModel: MomentShareViewModel, snackbar: SnackbarHostState
             snackbar.showSnackbar(event.message())
         }
     }
-    state?.let { MomentShareSheet(it, viewModel::choose, viewModel::share, viewModel::dismiss) }
+    state?.let { key(it.id) { MomentShareSheet(it, viewModel::choose, viewModel::share, viewModel::dismiss) } }
 }
 
 suspend fun MomentShareEvent.message(): String = when (this) {
@@ -113,6 +114,7 @@ private fun MomentShareSheet(
     val youLabel = stringResource(MR.string.you)
     val chosen = state.chosen
     val sending = state.sending
+    val description = rememberTextFieldState(state.initialDescription)
     AdaptiveSheet(onDismiss = onDismiss, dismissible = !sending, expandFully = true) {
         if (chosen == null) {
             val search = rememberTextFieldState()
@@ -134,7 +136,6 @@ private fun MomentShareSheet(
                 )
             }
         } else {
-            val description = rememberTextFieldState(state.initialDescription)
             Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 24.dp, bottom = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { onChoose(null) }, enabled = !sending) {

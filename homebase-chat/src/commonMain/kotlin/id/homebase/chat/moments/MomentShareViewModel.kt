@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class MomentShareUiState(
+    /** One per [MomentShareViewModel.open]: the next share gets a sheet of its own. */
+    val id: Int = 0,
     /** Null while they're read. */
     val recipients: List<RecipientGroupModel>? = null,
     /** No session to list chats for: the sheet asks for a sign-in. */
@@ -89,6 +91,7 @@ class MomentShareViewModel(
 
     private var picks: MomentPicks? = null
     private var listing: Job? = null
+    private var opened = 0
 
     fun open(picks: MomentPicks) {
         if (_uiState.value != null) return
@@ -98,7 +101,7 @@ class MomentShareViewModel(
             return
         }
         this.picks = picks
-        _uiState.value = MomentShareUiState(initialDescription = picks.description.toDescription().orEmpty())
+        _uiState.value = MomentShareUiState(id = ++opened, initialDescription = picks.description.toDescription().orEmpty())
         listing = viewModelScope.launch {
             recipients.collect { groups -> _uiState.update { it?.copy(recipients = groups.orEmpty(), signedOut = groups == null) } }
         }
@@ -170,19 +173,22 @@ class MomentShareViewModel(
         dismiss()
     }
 
-    private companion object {
-        const val TAG = "MomentShareViewModel"
+    companion object {
+        /** Whether [open] takes a share of these types. */
+        fun canHold(contentTypes: List<String>): Boolean = refusal(contentTypes) == null
+
+        private const val TAG = "MomentShareViewModel"
 
         // A segmented video's playlist rides as a payload of its own.
-        fun payloadsOf(contentType: String) = if (VideoCompressionService.canRead(contentType)) 2 else 1
+        private fun payloadsOf(contentType: String) = if (VideoCompressionService.canRead(contentType)) 2 else 1
 
-        fun failureOf(e: Exception): MomentShareEvent = when (e) {
+        private fun failureOf(e: Exception): MomentShareEvent = when (e) {
             is MomentSourceGone, is SourceUnavailableException -> MomentShareEvent.SourceGone
             is MomentVideoNotConverted -> MomentShareEvent.VideoNotConverted
             else -> MomentShareEvent.Failed(FailureKind.of(e), e.serverReason())
         }
 
-        fun refusal(contentTypes: List<String>): MomentShareEvent? {
+        private fun refusal(contentTypes: List<String>): MomentShareEvent? {
             val notMedia = contentTypes.count { !isPhotoOrVideo(it) }
             return when {
                 notMedia > 0 -> MomentShareEvent.NotPhotoOrVideo(notMedia)

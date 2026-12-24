@@ -316,6 +316,7 @@ final class SharedContentSaverTests: XCTestCase {
 
         XCTAssertTrue(offersMoment([image, movie, text]))
         XCTAssertFalse(offersMoment([image, pdf]))
+        XCTAssertFalse(offersMoment([dataProvider(movieBytes, UTType(filenameExtension: "mkv")!)]), "the app can't open MKV")
         XCTAssertFalse(offersMoment([pdf]))
         XCTAssertFalse(offersMoment([text]))
     }

@@ -363,6 +363,17 @@ class ShareRouterTest {
     }
 
     @Test
+    fun moreThanAMomentHoldsOpensThePickerWithTheFilesKept() = runBlocking<Unit> {
+        stageMoment(*Array(26) { "s1/$it/photo.jpg" to "image/jpeg" })
+
+        router.route(ShareDestination.Moments)
+
+        assertNull(momentFlow.takePicks())
+        assertTrue(assertNotNull(processor.readPendingContent()).fileNames.all { File(processor.resolveFilePath(it)).exists() })
+        assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
+    }
+
+    @Test
     fun vaultWithNothingStagedOpensThePicker() = runBlocking<Unit> {
         router.route(ShareDestination.Vault)
         assertNull(vaultFlow.consume())
