@@ -42,6 +42,15 @@ expect fun keyboardHeightAsState(): State<Int>
  */
 expect fun KeyEvent.isImeComposing(): Boolean
 
+/**
+ * Waits until this window may ask for the soft keyboard; focus a text field after it when it opens straight after a menu
+ * or dialog closes. Only Android 11 waits, for the window to get the keyboard's control: asked before that, Android 11
+ * keeps re-showing the keyboard at every later system-bar change. Returns at once on other Android versions, iOS,
+ * desktop and web.
+ */
+@Composable
+expect fun rememberAwaitKeyboardControl(): suspend () -> Unit
+
 fun Modifier.dismissKeyboardOnTap(): Modifier = composed {
     val focusManager = LocalFocusManager.current
     this.pointerInput(Unit) {

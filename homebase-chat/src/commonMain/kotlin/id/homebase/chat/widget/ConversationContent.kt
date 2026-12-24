@@ -176,6 +176,7 @@ import id.homebase.core.util.keyboardPanelAnchoredList
 import id.homebase.core.util.keyboardPanelSlot
 import id.homebase.core.util.rememberKeyboardPanelState
 import id.homebase.core.util.programmaticBackspace
+import id.homebase.core.util.rememberAwaitKeyboardControl
 import id.homebase.core.util.toMessageMarkdown
 import id.homebase.core.widget.ReactionsBottomSheet
 import id.homebase.core.widget.HomebaseVerticalScrollbar
@@ -329,8 +330,11 @@ fun ConversationContent(
     var dropPreview by remember { mutableStateOf<FileDropPreview?>(null) }
     val foldersOnlyDropMessage = stringResource(MR.string.chat_drop_files_none_usable)
 
+    val awaitKeyboardControl = rememberAwaitKeyboardControl()
     LaunchedEffect(uiState.isSearchActive) {
         if (uiState.isSearchActive) {
+            // Search opens from the conversation menu, whose window has only just closed.
+            awaitKeyboardControl()
             focusRequesterSearch.requestFocus()
         }
     }
