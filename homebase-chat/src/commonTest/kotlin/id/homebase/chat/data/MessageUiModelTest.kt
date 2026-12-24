@@ -90,18 +90,22 @@ class MessageUiModelTest {
     }
 
     @Test
-    fun voiceNoteOrCaptionlessImage_offersNoCopyOrEdit() {
+    fun voiceNote_offersNoCopyOrEdit() {
         val voiceNote = message(
             alice, alice, Uuid.random(), content = "",
             payloads = listOf(PayloadDescriptor(key = "pld_voice1", contentType = "audio/mp4")),
         )
+        val policy = voiceNote.actionPolicy
+        assertFalse(policy.allowCopy || policy.allowEdit)
+        assertFalse(voiceNote.isEditableBy(alice))
+        assertTrue(policy.allowReply && policy.allowForward && policy.allowShare && policy.allowInlineReactions)
+    }
+
+    @Test
+    fun captionlessImage_offersNoCopyButKeepsEditToAddACaption() {
         val plainImage = message(alice, alice, Uuid.random(), content = "", payloads = listOf(payload(false)))
-        for (msg in listOf(voiceNote, plainImage)) {
-            val policy = msg.actionPolicy
-            assertFalse(policy.allowCopy || policy.allowEdit)
-            assertFalse(msg.isEditableBy(alice))
-            assertTrue(policy.allowReply && policy.allowForward && policy.allowShare && policy.allowInlineReactions)
-        }
+        assertFalse(plainImage.actionPolicy.allowCopy)
+        assertTrue(plainImage.isEditableBy(alice))
     }
 
     @Test

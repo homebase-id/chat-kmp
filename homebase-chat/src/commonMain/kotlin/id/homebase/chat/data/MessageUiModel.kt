@@ -161,8 +161,9 @@ data class MessageUiModel(
     val actionPolicy: ActionPolicy by lazy {
         messageContent?.actions ?: when {
             stickerPayloadKey != null -> ActionPolicy.Sticker
-            !content.hasContent() -> ActionPolicy.MediaOnly
-            else -> ActionPolicy.Standard
+            content.hasContent() -> ActionPolicy.Standard
+            soleMediaPayload()?.isAudio() == true -> ActionPolicy.VoiceNote
+            else -> ActionPolicy.Captionless
         }
     }
 

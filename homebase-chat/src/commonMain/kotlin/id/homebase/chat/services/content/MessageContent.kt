@@ -365,7 +365,10 @@ data class ActionPolicy(
 
         val Sticker = Standard.copy(allowEdit = false, allowShare = false, allowCopy = false)
 
-        val MediaOnly = Standard.copy(allowEdit = false, allowCopy = false)
+        // Edit stays: it is how a caption gets added later.
+        val Captionless = Standard.copy(allowCopy = false)
+
+        val VoiceNote = Captionless.copy(allowEdit = false)
 
         val StructuredOneShot = ActionPolicy(
             allowEdit = false,
