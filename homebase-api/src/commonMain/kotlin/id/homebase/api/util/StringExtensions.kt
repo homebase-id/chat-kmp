@@ -10,6 +10,8 @@ private val namedEntities = mapOf(
     "trade" to '™', "euro" to '€', "pound" to '£', "yen" to '¥',
 )
 
+private fun Int.isScalarValue() = this in 1..0x10FFFF && this !in 0xD800..0xDFFF
+
 private fun codePointToString(cp: Int): String {
     return if (cp <= 0xFFFF) {
         Char(cp).toString()
@@ -31,12 +33,12 @@ fun String.decodeHtmlEntities(): String {
         when {
             decimal.isNotEmpty() -> {
                 val cp = decimal.toIntOrNull()
-                if (cp != null && cp in 1..0x10FFFF) codePointToString(cp)
+                if (cp != null && cp.isScalarValue()) codePointToString(cp)
                 else match.value
             }
             hex.isNotEmpty() -> {
                 val cp = hex.toIntOrNull(16)
-                if (cp != null && cp in 1..0x10FFFF) codePointToString(cp)
+                if (cp != null && cp.isScalarValue()) codePointToString(cp)
                 else match.value
             }
             named.isNotEmpty() -> namedEntities[named]?.toString() ?: match.value

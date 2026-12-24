@@ -49,6 +49,11 @@ class DecodeHtmlEntitiesTest {
     fun handles_emoji_surrogate_pair_from_numeric_entity() {
         assertEquals("😀", "&#128512;".decodeHtmlEntities())
     }
+
+    @Test
+    fun leaves_a_surrogate_code_point_undecoded() {
+        assertEquals("Hi &#xD800; &#56320; there", "Hi &#xD800; &#56320; there".decodeHtmlEntities())
+    }
 }
 
 class SanitizePreviewTextTest {
