@@ -109,6 +109,7 @@ class PrivateDriveOptIn(
             },
         app.driveKeys.lockedDrives,
     ) { offerMakePrivate, locked -> offerMakePrivate?.let { PrivateDriveState(needsSignIn = drive.alias in locked, offerMakePrivate = it) } }
+        .distinctUntilChanged()
 
     fun state(drive: PrivateDrive): Flow<PrivateDriveState> = appDrives.appOf(drive.alias)?.let { app ->
         val identity = signedInIdentity?.domainName ?: return@let appDriveState(drive, app).shownFirst(null) {}
@@ -116,7 +117,7 @@ class PrivateDriveOptIn(
     } ?: combine(
         ZkKeyStore.lockedDrives,
         ZkKeyStore.zeroKnowledgeDrives,
-        userPreferences.preferenceState.map { it.showDeveloperMenu }.distinctUntilChanged(),
+        developer,
     ) { locked, zeroKnowledge, developer -> privateDriveState(drive, locked, zeroKnowledge, developer) }.distinctUntilChanged()
 
     fun currentState(drive: PrivateDrive): PrivateDriveState = if (appDrives.appOf(drive.alias) != null) {
