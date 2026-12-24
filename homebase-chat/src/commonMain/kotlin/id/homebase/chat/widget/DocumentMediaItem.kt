@@ -1,5 +1,6 @@
 package id.homebase.chat.widget
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -20,6 +22,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +31,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.drives.files.PayloadDescriptor
+import id.homebase.chat.conversationlist.UploadStatus
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.ui.theme.Dimens
@@ -37,6 +41,7 @@ import id.homebase.resources.MR
 import id.homebase.resources.chat_message_download_file
 import id.homebase.resources.chat_message_file_type_icon
 import id.homebase.resources.chat_message_pdf_preview
+import id.homebase.resources.cd_upload_complete
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -49,11 +54,14 @@ fun DocumentMediaItem(
     isDownloading: Boolean = false,
     previewImageData: HomebaseImageData? = null,
     showDownloadButton: Boolean = true,
+    uploadStatus: UploadStatus? = null,
 ) {
     // An older markdown document's name is its whole descriptor content, which appContent() returns.
     val fileName = payload.filename() ?: payload.appContent()?.takeIf { it.isNotBlank() } ?: payload.key
     val fileSize = payload.bytesWritten?.formatFileSize() ?: ""
     val fileIcon = fileKindOf(payload.contentType, fileName).icon
+    val upload = uploadStatus?.takeIf { it.showsMediaOverlay(LocalUploadConnected.current) }
+    val subtitle = upload?.statusLabel() ?: fileSize
 
     Column(
         modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(Dimens.Message.cornerRadius))
@@ -83,12 +91,16 @@ fun DocumentMediaItem(
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = fileIcon,
-                    contentDescription = stringResource(MR.string.chat_message_file_type_icon),
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(24.dp)
-                )
+                if (upload != null) {
+                    UploadIndicator(upload)
+                } else {
+                    Icon(
+                        imageVector = fileIcon,
+                        contentDescription = stringResource(MR.string.chat_message_file_type_icon),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -102,16 +114,16 @@ fun DocumentMediaItem(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (fileSize.isNotEmpty()) {
+                if (subtitle.isNotEmpty()) {
                     Text(
-                        text = fileSize,
+                        text = subtitle,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            if (showDownloadButton) {
+            if (showDownloadButton && upload == null) {
                 Spacer(modifier = Modifier.width(8.dp))
 
                 IconButton(onClick = { onDownloadClick() }, modifier = Modifier.size(40.dp).testTag("downloadButton")) {
@@ -132,5 +144,36 @@ fun DocumentMediaItem(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun UploadIndicator(status: UploadStatus) {
+    val fraction = when (status) {
+        is UploadStatus.Processing -> status.progress.takeIf { it > 0f }
+        is UploadStatus.Uploading -> status.progress.takeIf { it < 1f }
+        else -> null
+    }
+    when {
+        status == UploadStatus.Completed -> Icon(
+            imageVector = Icons.Default.CheckCircle,
+            contentDescription = stringResource(MR.string.cd_upload_complete),
+            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+        fraction != null -> {
+            val progress by animateFloatAsState(fraction, MaterialTheme.motionScheme.defaultEffectsSpec())
+            CircularProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.size(24.dp),
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f),
+                strokeWidth = 2.dp,
+            )
+        }
+        else -> CircularProgressIndicator(
+            modifier = Modifier.size(24.dp),
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            strokeWidth = 2.dp,
+        )
     }
 }
