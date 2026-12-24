@@ -31,7 +31,7 @@ internal enum class ShareEntry(val alias: String?, val destination: ShareDestina
     }
 }
 
-/** Keeps an app's share row enabled exactly while the app is on and has a share flow; Chat's and Moment's rows are always on. */
+/** Keeps an app's share row enabled exactly while the app is on and has a share flow. */
 internal class ShareAliasSync(private val context: Context) {
 
     fun apply(destinations: Set<ShareDestination>) {
