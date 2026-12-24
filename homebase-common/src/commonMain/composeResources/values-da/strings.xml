@@ -1647,6 +1647,8 @@
     <string name="location_history_delete_text">Dette fjerner permanent al lokationshistorik optaget for denne dag. Dette kan ikke fortrydes.</string>
     <string name="location_history_distance">%1$s km</string>
     <string name="location_history_span">%1$s – %2$s</string>
+    <string name="location_history_play">Afspil dagen</string>
+    <string name="location_history_replay">Afspil dagen igen</string>
 
     <!-- Contact Book (contact manager add-on) -->
     <string name="contactbook_label">Kontakter</string>
