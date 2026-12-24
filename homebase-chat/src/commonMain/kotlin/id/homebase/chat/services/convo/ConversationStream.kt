@@ -732,7 +732,7 @@ class ConversationStream(
     }
 
     private suspend fun lastActiveMessage(conversationId: Uuid): Pair<MessageUiModel?, Long?> {
-        val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
+        val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null to null
         val last = dbm.chatReadCount.selectLastActiveMessage(identityId, conversationId) ?: return null to null
         return mapToMessageData(last.first, credentialsManager) to last.second
     }
