@@ -130,6 +130,7 @@ data class MessageUiModel(
     private fun soleMediaPayload(): PayloadDescriptor? = payloads
         ?.filter {
             it.key != ChatProtocol.PAYLOAD_KEY_MESSAGE_WEB &&
+                it.key != ChatProtocol.PAYLOAD_KEY_LINKS &&
                 it.key != ChatProtocol.DefaultPayloadKey &&
                 !it.isInternalDescriptor()
         }

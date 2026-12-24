@@ -4,6 +4,7 @@ import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
+import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.MessageAppData
 import id.homebase.chat.services.XorIdUtil
 import id.homebase.chat.services.content.ActionPolicy
@@ -86,6 +87,15 @@ class MessageUiModelTest {
         val captioned = message(alice, alice, Uuid.random(), content = "hi", payloads = listOf(payload(true)))
         assertEquals(ActionPolicy.Standard, plain.actionPolicy)
         assertEquals(ActionPolicy.Standard, captioned.actionPolicy)
+    }
+
+    @Test
+    fun linkPreviewImage_isNotOfferedForCopyImage() {
+        val link = PayloadDescriptor(key = ChatProtocol.PAYLOAD_KEY_LINKS, contentType = "image/jpeg")
+        val linkOnly = message(alice, alice, Uuid.random(), payloads = listOf(link))
+        val photoAndLink = message(alice, alice, Uuid.random(), payloads = listOf(payload(false), link))
+        assertEquals(null, linkOnly.copyImageTarget(null))
+        assertEquals("pld_key01", photoAndLink.copyImageTarget(null))
     }
 
     @Test

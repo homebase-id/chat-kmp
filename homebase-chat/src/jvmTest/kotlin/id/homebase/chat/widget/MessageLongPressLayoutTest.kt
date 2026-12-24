@@ -18,10 +18,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SkikoComposeUiTest
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -31,7 +35,8 @@ class MessageLongPressLayoutTest {
     private var visible by mutableStateOf(true)
     private lateinit var handback: BubbleHandback
 
-    // Row at (0,0)-(40,40); the overlay is offset (30,10), so its lifted bubble rests at (30,50)-(70,90).
+    // Row at (0,0)-(40,40); the overlay is offset (30,10), so the bubble, kept level with the row but not above
+    // the overlay's top, rests at (30,10)-(70,50).
     private fun SkikoComposeUiTest.setUpRowAndOverlay() {
         setContent {
             MaterialTheme {
@@ -43,6 +48,7 @@ class MessageLongPressLayoutTest {
                     AnimatedVisibility(visible, enter = EnterTransition.None, exit = ExitTransition.None) {
                         Box(Modifier.offset(30.dp, 10.dp)) {
                             MessageLongPressLayout(
+                                handback = handback,
                                 alignEnd = false,
                                 reactionMenu = null,
                                 bubble = { HandbackBubble(handback) },
@@ -63,7 +69,7 @@ class MessageLongPressLayoutTest {
 
             assertTrue(handback.hidden)
             assertFalse(redAt(10, 10), "the real row is still drawn under the overlay")
-            assertTrue(redAt(50, 70), "the recorded bubble should be drawn at the lifted spot")
+            assertTrue(redAt(50, 30), "the recorded bubble should be drawn at the lifted spot")
         }
 
     @Test
@@ -78,15 +84,115 @@ class MessageLongPressLayoutTest {
             onNodeWithTag(MENU).assertExists("the menu's 220ms shrink should still be running")
             assertTrue(handback.hidden, "the row must stay hidden until the snapshot is home")
             assertTrue(redAt(10, 10), "the snapshot should be back over the row")
-            assertFalse(redAt(50, 70), "only one bubble may be visible")
+            assertFalse(redAt(50, 30), "only one bubble may be visible")
 
             mainClock.autoAdvance = true
             waitForIdle()
 
             assertFalse(handback.hidden, "the row was never restored after the overlay closed")
             assertTrue(redAt(10, 10), "the restored row should draw its own content")
-            assertFalse(redAt(50, 70))
+            assertFalse(redAt(50, 30))
         }
+
+    @Test
+    fun `a tall bubble is shrunk to fit between the reaction bar and the menu`() = runSkikoComposeUiTest {
+        setContent {
+            MaterialTheme {
+                val tall = rememberBubbleHandback()
+                tall.active = true
+                Box(Modifier.size(200.dp).testTag(ROOT)) {
+                    Box(Modifier.size(40.dp, 180.dp).handbackSource(tall).background(Color.Red))
+                    AnimatedVisibility(true, enter = EnterTransition.None, exit = ExitTransition.None) {
+                        MessageLongPressLayout(
+                            handback = tall,
+                            alignEnd = false,
+                            reactionMenu = { _, _ -> Box(Modifier.size(100.dp, 30.dp).testTag(BAR)) },
+                            bubble = { Box(Modifier.testTag(BUBBLE)) { HandbackBubble(tall) } },
+                            actionMenu = { Box(Modifier.size(80.dp, 60.dp).testTag(MENU)) },
+                        )
+                    }
+                }
+            }
+        }
+        waitForIdle()
+
+        val bar = onNodeWithTag(BAR).getBoundsInRoot()
+        val bubble = onNodeWithTag(BUBBLE).getBoundsInRoot()
+        val menu = onNodeWithTag(MENU).getBoundsInRoot()
+        assertTrue(bar.top >= 0.dp, "the reaction bar is pushed off the top: $bar")
+        assertTrue(bubble.top >= bar.bottom, "the reaction bar covers the bubble: $bar over $bubble")
+        assertTrue(menu.top >= bubble.bottom, "the menu covers the bubble: $menu over $bubble")
+        assertTrue(menu.bottom <= 200.dp, "the menu runs off the bottom: $menu")
+        assertTrue(bubble.height < 180.dp && bubble.height > 0.dp, "the bubble should be shrunk, not cut: $bubble")
+    }
+
+    @Test
+    fun `in a short window the menu keeps room next to a tall bubble`() = runSkikoComposeUiTest {
+        setContent {
+            MaterialTheme {
+                val tall = rememberBubbleHandback()
+                tall.active = true
+                Box(Modifier.size(200.dp, 150.dp)) {
+                    Box(Modifier.size(40.dp, 180.dp).handbackSource(tall).background(Color.Red))
+                    AnimatedVisibility(true, enter = EnterTransition.None, exit = ExitTransition.None) {
+                        MessageLongPressLayout(
+                            handback = tall,
+                            alignEnd = false,
+                            reactionMenu = { _, _ -> Box(Modifier.size(100.dp, 30.dp)) },
+                            bubble = { HandbackBubble(tall) },
+                            actionMenu = { Box(Modifier.size(80.dp, 200.dp).testTag(MENU)) },
+                        )
+                    }
+                }
+            }
+        }
+        waitForIdle()
+
+        val menu = onNodeWithTag(MENU).getBoundsInRoot()
+        assertTrue(menu.height >= 40.dp, "the menu is squeezed out by the bubble: $menu")
+    }
+
+    @Test
+    fun `a message with room around it stays where it was, the bar just above and the menu just below`() =
+        runSkikoComposeUiTest {
+            val (bar, bubble, menu) = placeRowAt(rowTopDp = 150)
+
+            assertEquals(150.dp, bubble.top, "the bubble should stay level with its row: $bubble")
+            assertEquals(138.dp, bar.bottom, "the bar should sit 12dp above the bubble: $bar")
+            assertEquals(202.dp, menu.top, "the menu should sit 12dp below the bubble: $menu")
+        }
+
+    @Test
+    fun `a message near the bottom is lifted only as far as the menu needs`() = runSkikoComposeUiTest {
+        val (bar, bubble, menu) = placeRowAt(rowTopDp = 340)
+
+        assertEquals(400.dp, menu.bottom, "the menu should end at the bottom edge: $menu")
+        assertEquals(288.dp, bubble.top, "the bubble should be lifted just enough: $bubble")
+        assertEquals(276.dp, bar.bottom, "the bar should stay 12dp above the bubble: $bar")
+    }
+
+    private fun SkikoComposeUiTest.placeRowAt(rowTopDp: Int): List<DpRect> {
+        setContent {
+            MaterialTheme {
+                val row = rememberBubbleHandback()
+                row.active = true
+                Box(Modifier.size(200.dp, 400.dp)) {
+                    Box(Modifier.offset(y = rowTopDp.dp).size(40.dp).handbackSource(row))
+                    AnimatedVisibility(true, enter = EnterTransition.None, exit = ExitTransition.None) {
+                        MessageLongPressLayout(
+                            handback = row,
+                            alignEnd = false,
+                            reactionMenu = { _, _ -> Box(Modifier.size(100.dp, 30.dp).testTag(BAR)) },
+                            bubble = { Box(Modifier.testTag(BUBBLE)) { HandbackBubble(row) } },
+                            actionMenu = { Box(Modifier.size(80.dp, 60.dp).testTag(MENU)) },
+                        )
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        return listOf(BAR, BUBBLE, MENU).map { onNodeWithTag(it).getBoundsInRoot() }
+    }
 
     private fun SkikoComposeUiTest.redAt(xDp: Int, yDp: Int): Boolean {
         val pixels = onNodeWithTag(ROOT).captureToImage().toPixelMap()
@@ -98,5 +204,7 @@ class MessageLongPressLayoutTest {
     private companion object {
         const val ROOT = "root"
         const val MENU = "menu"
+        const val BAR = "bar"
+        const val BUBBLE = "bubble"
     }
 }
