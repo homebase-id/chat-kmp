@@ -1,33 +1,50 @@
 package id.homebase.core.ui.screens.location
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.ShareLocation
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import id.homebase.core.ui.theme.HomebaseTheme
+import id.homebase.resources.location_live_now
+import id.homebase.resources.location_live_open_chats
+import id.homebase.resources.location_live_stop
+import id.homebase.resources.location_live_updated_ago
+import id.homebase.resources.location_tile_live_off
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.LocationSearching
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -56,7 +73,6 @@ import id.homebase.core.widget.SettingsSectionHeader
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
 import id.homebase.resources.live_location_age_minutes
-import id.homebase.resources.location_dashboard_live_empty
 import id.homebase.resources.location_dashboard_live_open
 import id.homebase.resources.location_dashboard_live_section
 import id.homebase.resources.location_dashboard_share_until
@@ -73,12 +89,13 @@ import id.homebase.resources.stop_sharing
 import kotlin.time.Instant
 import org.jetbrains.compose.resources.stringResource
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LocationLiveSharingScreen(
     viewModel: LocationViewModel,
     onNavigateBack: () -> Unit,
     onOpenLiveMap: () -> Unit,
+    onOpenChats: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -106,161 +123,153 @@ fun LocationLiveSharingScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Spacer(modifier = Modifier.height(0.dp))
-            Text(
-                text = stringResource(MR.string.location_live_helper),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (!uiState.liveSharingVisible) {
+                LiveSharingEmpty(onOpenChats)
+                return@Column
+            }
+            FilledTonalButton(
+                onClick = onOpenLiveMap,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 56.dp),
+            ) {
+                Icon(Icons.Outlined.Map, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(MR.string.location_dashboard_live_open))
+            }
 
-            if (uiState.liveSharingVisible) {
-                Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenLiveMap)) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.LocationOn,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            text = stringResource(MR.string.location_dashboard_live_open),
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
+            val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+            val sectionEnter = expandVertically(spatial) + fadeIn(effects)
+            val sectionExit = shrinkVertically(spatial) + fadeOut(effects)
+            AnimatedVisibility(
+                visible = uiState.incomingShares.isNotEmpty(),
+                enter = sectionEnter,
+                exit = sectionExit,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                    SettingsSectionHeader(
+                        title = stringResource(MR.string.location_dashboard_sharing_with_you),
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+                    )
+                    uiState.incomingShares.forEachIndexed { index, row ->
+                        key(row.odinId) {
+                            IncomingShareRowItem(row, index, uiState.incomingShares.size, onOpenLiveMap)
+                        }
                     }
                 }
+            }
 
-                val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
-                val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
-                val sectionEnter = expandVertically(spatial) + fadeIn(effects)
-                val sectionExit = shrinkVertically(spatial) + fadeOut(effects)
-                AnimatedVisibility(
-                    visible = uiState.outgoingShares.isNotEmpty(),
-                    enter = sectionEnter,
-                    exit = sectionExit,
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        var confirmStopAll by remember { mutableStateOf(false) }
-                        SettingsSectionHeader(
-                            title = stringResource(MR.string.location_dashboard_sharing_with),
-                            modifier = Modifier.padding(horizontal = 4.dp),
-                        )
-                        Card(modifier = Modifier.fillMaxWidth().animateContentSize(spatial)) {
-                            Column {
-                                uiState.outgoingShares.forEachIndexed { index, row ->
-                                    key(row.odinId) {
-                                        if (index > 0) HorizontalDivider()
-                                        OutgoingShareRowItem(
-                                            row = row,
-                                            onStop = { viewModel.onAction(LocationUiAction.StopSharingWith(row.odinId)) },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        TextButton(onClick = { confirmStopAll = true }) {
-                            Text(text = stringResource(MR.string.location_dashboard_stop_everyone))
-                        }
-                        if (confirmStopAll) {
-                            AlertDialog(
-                                onDismissRequest = { confirmStopAll = false },
-                                title = { Text(stringResource(MR.string.location_dashboard_stop_confirm_title)) },
-                                text = { Text(stringResource(MR.string.location_dashboard_stop_confirm_body)) },
-                                confirmButton = {
-                                    TextButton(onClick = {
-                                        confirmStopAll = false
-                                        viewModel.onAction(LocationUiAction.StopSharingWithEveryone)
-                                    }) { Text(stringResource(MR.string.stop_sharing)) }
-                                },
-                                dismissButton = {
-                                    TextButton(onClick = { confirmStopAll = false }) {
-                                        Text(stringResource(MR.string.cancel))
-                                    }
-                                },
+            AnimatedVisibility(
+                visible = uiState.outgoingShares.isNotEmpty(),
+                enter = sectionEnter,
+                exit = sectionExit,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                    var confirmStopAll by remember { mutableStateOf(false) }
+                    SettingsSectionHeader(
+                        title = stringResource(MR.string.location_dashboard_sharing_with),
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+                    )
+                    uiState.outgoingShares.forEachIndexed { index, row ->
+                        key(row.odinId) {
+                            OutgoingShareRowItem(
+                                row = row,
+                                index = index,
+                                count = uiState.outgoingShares.size,
+                                onStop = { viewModel.onAction(LocationUiAction.StopSharingWith(row.odinId)) },
                             )
                         }
                     }
-                }
-
-                AnimatedVisibility(
-                    visible = uiState.incomingShares.isNotEmpty(),
-                    enter = sectionEnter,
-                    exit = sectionExit,
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SettingsSectionHeader(
-                            title = stringResource(MR.string.location_dashboard_sharing_with_you),
-                            modifier = Modifier.padding(horizontal = 4.dp),
-                        )
-                        Card(modifier = Modifier.fillMaxWidth().animateContentSize(spatial)) {
-                            Column {
-                                uiState.incomingShares.forEachIndexed { index, row ->
-                                    key(row.odinId) {
-                                        if (index > 0) HorizontalDivider()
-                                        IncomingShareRowItem(row = row)
-                                    }
-                                }
-                            }
+                    if (uiState.outgoingShares.size > 1) {
+                        TextButton(
+                            onClick = { confirmStopAll = true },
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                            modifier = Modifier.padding(top = 4.dp),
+                        ) {
+                            Text(text = stringResource(MR.string.location_dashboard_stop_everyone))
                         }
                     }
-                }
-            } else {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.LocationSearching,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = stringResource(MR.string.location_dashboard_live_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    if (confirmStopAll) {
+                        AlertDialog(
+                            onDismissRequest = { confirmStopAll = false },
+                            title = { Text(stringResource(MR.string.location_dashboard_stop_confirm_title)) },
+                            text = { Text(stringResource(MR.string.location_dashboard_stop_confirm_body)) },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    confirmStopAll = false
+                                    viewModel.onAction(LocationUiAction.StopSharingWithEveryone)
+                                }) { Text(stringResource(MR.string.stop_sharing)) }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { confirmStopAll = false }) {
+                                    Text(stringResource(MR.string.cancel))
+                                }
+                            },
                         )
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = stringResource(MR.string.location_live_helper),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+            )
         }
     }
 }
 
 @Composable
+private fun LiveSharingEmpty(onOpenChats: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.ShareLocation,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(36.dp),
+            )
+        }
+        Text(
+            text = stringResource(MR.string.location_tile_live_off),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            text = stringResource(MR.string.location_live_helper),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        FilledTonalButton(onClick = onOpenChats, modifier = Modifier.padding(top = 8.dp)) {
+            Text(stringResource(MR.string.location_live_open_chats))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
 private fun OutgoingShareRowItem(
     row: OutgoingShareRow,
+    index: Int,
+    count: Int,
     onStop: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        IdentityAvatar(
-            odinId = OdinId(row.odinId),
-            displayName = row.name,
-            options = AvatarOptions(size = 40.dp),
-        )
-        Column(modifier = Modifier.weight(1f)) {
+    SegmentedListItem(
+        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
+        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        leadingContent = {
+            IdentityAvatar(odinId = OdinId(row.odinId), displayName = row.name, options = AvatarOptions(size = 40.dp))
+        },
+        supportingContent = {
             Text(
-                text = row.name,
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            Text(
-                text = if (row.untilMs == LIVE_SHARE_INDEFINITE) {
+                if (row.untilMs == LIVE_SHARE_INDEFINITE) {
                     stringResource(MR.string.location_dashboard_share_until_stopped)
                 } else {
                     stringResource(
@@ -268,45 +277,45 @@ private fun OutgoingShareRowItem(
                         formatUntilTime(Instant.fromEpochMilliseconds(row.untilMs)),
                     )
                 },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-        IconButton(onClick = onStop) {
-            Icon(
-                imageVector = Icons.Default.Close,
-                contentDescription = stringResource(MR.string.location_dashboard_stop_one_cd, row.name),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        },
+        trailingContent = {
+            val stopDescription = stringResource(MR.string.location_dashboard_stop_one_cd, row.name)
+            OutlinedButton(onClick = onStop, modifier = Modifier.semantics { contentDescription = stopDescription }) {
+                Text(stringResource(MR.string.location_live_stop))
+            }
+        },
+    ) {
+        Text(row.name)
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun IncomingShareRowItem(row: IncomingShareRow) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        IdentityAvatar(
-            odinId = OdinId(row.odinId),
-            displayName = row.name,
-            options = AvatarOptions(size = 40.dp),
-        )
-        Text(
-            text = row.name,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f),
-        )
-        if (row.ageMs > AGE_LABEL_AFTER_MS) {
+private fun IncomingShareRowItem(row: IncomingShareRow, index: Int, count: Int, onOpenLiveMap: () -> Unit) {
+    val live = row.ageMs <= AGE_LABEL_AFTER_MS
+    SegmentedListItem(
+        onClick = onOpenLiveMap,
+        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
+        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        leadingContent = {
+            BadgedBox(badge = { if (live) Badge(containerColor = HomebaseTheme.extendedColors.liveSharing) }) {
+                IdentityAvatar(odinId = OdinId(row.odinId), displayName = row.name, options = AvatarOptions(size = 40.dp))
+            }
+        },
+        supportingContent = {
             Text(
-                text = stringResource(MR.string.live_location_age_minutes, (row.ageMs / 60_000L).toInt()),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                if (live) {
+                    stringResource(MR.string.location_live_now)
+                } else {
+                    stringResource(MR.string.location_live_updated_ago, stringResource(MR.string.live_location_age_minutes, (row.ageMs / 60_000L).toInt()))
+                },
             )
-        }
+        },
+        trailingContent = {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+        },
+    ) {
+        Text(row.name)
     }
 }

@@ -8,6 +8,8 @@ import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.chat.data.EmergencyLocateNotice
+import kotlin.test.assertEquals
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertNotNull
@@ -150,5 +152,19 @@ class MessageMapperEmbargoTest {
         val header = buildStatusHeader(author = peerDomain, embargoUntilMs = null)
         val result = mapToMessageData(header, createTestCredentialsManager()) { if (it == OdinId(peerDomain)) "Pippin Took" else it.domainName }
         assertContains(assertNotNull(result).content, "Pippin Took")
+    }
+
+    @Test
+    fun aReceivedNoticeCarriesWhoAskedAndWhy() = runTest {
+        val header = buildStatusHeader(author = peerDomain, embargoUntilMs = null)
+        val notice = mapToMessageData(header, createTestCredentialsManager()) { if (it == OdinId(peerDomain)) "Pippin Took" else it.domainName }
+            ?.emergencyLocate
+        assertEquals(EmergencyLocateNotice(OdinId(peerDomain), "Pippin Took", "car broke down, need to find them"), notice)
+    }
+
+    @Test
+    fun yourOwnRequestStaysALine() = runTest {
+        val header = buildStatusHeader(author = testDomain, embargoUntilMs = null)
+        assertNull(assertNotNull(mapToMessageData(header, createTestCredentialsManager())).emergencyLocate)
     }
 }

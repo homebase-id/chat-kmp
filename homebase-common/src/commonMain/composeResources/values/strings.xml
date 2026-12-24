@@ -564,6 +564,8 @@
     <string name="system_emergency_contact_revoked_you_unknown">You removed an emergency contact</string>
     <string name="system_emergency_locate_requested">%1$s activated the emergency function and requested your location data: %2$s</string>
     <string name="system_emergency_locate_requested_unknown">%1$s activated the emergency function and requested your location data</string>
+    <string name="chat_emergency_locate_label">Emergency location</string>
+    <string name="chat_emergency_locate_title">%1$s used the emergency function to see your location</string>
     <string name="system_emergency_locate_requested_you">You requested %1$s's emergency location data: %2$s</string>
     <string name="system_emergency_locate_requested_you_unknown">You requested %1$s's emergency location data</string>
     <string name="system_group_heal_local_cleanup_both">Removed broken local copies (group + admins) as part of heal</string>
@@ -2075,13 +2077,12 @@
     <string name="location_sharing_indicator_cd">Live location active</string>
     <string name="location_dashboard_live_section">Live location sharing</string>
     <string name="location_dashboard_live_open">Open live map</string>
-    <string name="location_dashboard_live_empty">There's no live location data at the moment.</string>
     <string name="location_maps_off_title">Maps are turned off</string>
     <string name="location_maps_off_cta">Turn on maps</string>
     <string name="location_dashboard_sharing_with">You're sharing with</string>
     <string name="location_dashboard_sharing_with_you">Sharing with you</string>
-    <string name="location_dashboard_share_until">until %1$s</string>
-    <string name="location_dashboard_share_until_stopped">until stopped</string>
+    <string name="location_dashboard_share_until">Until %1$s</string>
+    <string name="location_dashboard_share_until_stopped">Until you stop</string>
     <string name="location_dashboard_stop_one_cd">Stop sharing with %1$s</string>
     <string name="location_dashboard_stop_everyone">Stop sharing with everyone</string>
     <string name="location_dashboard_stop_confirm_title">Stop all sharing?</string>
@@ -2107,6 +2108,10 @@
     <string name="location_history_overview_helper">Your location history is recorded on this device and stored encrypted on your drive. Tap the map to browse day by day, or a device to find it.</string>
     <string name="location_history_overview_needs_permission">Grant location permission in Settings to start tracking.</string>
     <string name="location_live_helper">Start sharing your live location from a conversation. Shares end automatically at the time you chose.</string>
+    <string name="location_live_open_chats">Open chats</string>
+    <string name="location_live_stop">Stop</string>
+    <string name="location_live_now">Live now</string>
+    <string name="location_live_updated_ago">Updated %1$s ago</string>
     <string name="location_settings_helper">Tracking, permissions and map display for this device.</string>
     <string name="share_live_location">Share live location</string>
     <string name="live_share_back">Share your live location</string>

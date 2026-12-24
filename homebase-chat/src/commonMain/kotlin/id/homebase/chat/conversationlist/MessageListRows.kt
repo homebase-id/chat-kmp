@@ -43,7 +43,7 @@ internal fun messageListRows(
     val rows = runs.map { run ->
         val first = run.messages[0]
         when {
-            first.isStatusMessage -> MessageListContentModel.System(first.content, first.userDate, systemIndex++)
+            first.isStatusMessage -> MessageListContentModel.System(first.content, first.userDate, systemIndex++, first.emergencyLocate)
             run.isMomentLine -> MessageListContentModel.Moment(
                 run.messages.map { it.id }, first.creditedTo(self), first.displayName, first.isFromActiveUser(self), first.userDate,
             )

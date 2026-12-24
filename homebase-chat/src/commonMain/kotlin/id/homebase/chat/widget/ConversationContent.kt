@@ -1213,7 +1213,8 @@ fun ConversationContent(
                                         Box(
                                             modifier = if (animationsEnabled) Modifier.animateItem() else Modifier
                                         ) {
-                                            MessagesSystemMessage(text = item.text)
+                                            val notice = item.emergencyLocate
+                                            if (notice != null) EmergencyLocateNoticeRow(notice) else MessagesSystemMessage(text = item.text)
                                         }
                                     }
 
