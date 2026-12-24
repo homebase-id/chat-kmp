@@ -1583,13 +1583,12 @@
     <string name="location_sharing_indicator_cd">Live-placering aktiv</string>
     <string name="location_dashboard_live_section">Deling af live-placering</string>
     <string name="location_dashboard_live_open">Åbn live-kort</string>
-    <string name="location_dashboard_live_empty">Der er ingen live-placeringsdata i øjeblikket.</string>
     <string name="location_maps_off_title">Kort er slået fra</string>
     <string name="location_maps_off_cta">Slå kort til</string>
     <string name="location_dashboard_sharing_with">Du deler med</string>
     <string name="location_dashboard_sharing_with_you">Deler med dig</string>
-    <string name="location_dashboard_share_until">indtil %1$s</string>
-    <string name="location_dashboard_share_until_stopped">indtil den stoppes</string>
+    <string name="location_dashboard_share_until">Indtil %1$s</string>
+    <string name="location_dashboard_share_until_stopped">Indtil du stopper</string>
     <string name="location_dashboard_stop_one_cd">Stop deling med %1$s</string>
     <string name="location_dashboard_stop_everyone">Stop deling med alle</string>
     <string name="location_dashboard_stop_confirm_title">Stop al deling?</string>
@@ -1615,6 +1614,10 @@
     <string name="location_history_overview_helper">Din lokationshistorik optages på denne enhed og gemmes krypteret på dit drev. Tryk på kortet for at gennemse dag for dag, eller på en enhed for at finde den.</string>
     <string name="location_history_overview_needs_permission">Giv lokationstilladelse under Indstillinger for at starte sporing.</string>
     <string name="location_live_helper">Start deling af din live-lokation fra en samtale. Delinger stopper automatisk på det tidspunkt, du valgte.</string>
+    <string name="location_live_open_chats">Åbn chats</string>
+    <string name="location_live_stop">Stop</string>
+    <string name="location_live_now">Live nu</string>
+    <string name="location_live_updated_ago">Opdateret for %1$s siden</string>
     <string name="location_settings_helper">Sporing, tilladelser og kortvisning for denne enhed.</string>
     <string name="share_live_location">Del live-placering</string>
     <string name="live_share_back">Del din live-placering</string>
