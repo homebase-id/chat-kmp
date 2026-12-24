@@ -394,6 +394,7 @@ import id.homebase.core.config.LOCATION_MINI_APP
 import id.homebase.core.config.CONTACTS_MINI_APP
 import id.homebase.core.config.FEED_MINI_APP
 import id.homebase.core.ui.screens.feed.FeedTimelineViewModel
+import id.homebase.core.widget.WithTooltip
 
 // Set on the ChatList entry by the rail's Archive action; the list pane owns the archived
 // view as state, so it cannot be reached by navigating to a route.
@@ -2964,22 +2965,24 @@ internal fun RailItem(
         if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
         MaterialTheme.motionScheme.defaultEffectsSpec(),
     )
-    Box(
-        modifier = Modifier.size(RailIndicatorSize).clip(NavigationIndicatorShape).background(
-            indicatorColor
-        ).selectable(selected = selected, role = Role.Tab, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        TopLevelNavIcon(
-            topLevelRoute = topLevelRoute,
-            selected = selected,
-            showCallsBadge = showCallsBadge,
-            showEmailBadge = showEmailBadge,
-            showLocationBadge = showLocationBadge,
-            size = RailIconSize,
-            tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    WithTooltip(stringResource(topLevelRoute.labelRes)) {
+        Box(
+            modifier = Modifier.size(RailIndicatorSize).clip(NavigationIndicatorShape).background(
+                indicatorColor
+            ).selectable(selected = selected, role = Role.Tab, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            TopLevelNavIcon(
+                topLevelRoute = topLevelRoute,
+                selected = selected,
+                showCallsBadge = showCallsBadge,
+                showEmailBadge = showEmailBadge,
+                showLocationBadge = showLocationBadge,
+                size = RailIconSize,
+                tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -2990,7 +2993,7 @@ private fun RailActionItem(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
-) {
+) = WithTooltip(contentDescription) {
     Box(
         modifier = Modifier.size(RailIndicatorSize).clip(NavigationIndicatorShape)
             .clickable(role = Role.Button, onClick = onClick),

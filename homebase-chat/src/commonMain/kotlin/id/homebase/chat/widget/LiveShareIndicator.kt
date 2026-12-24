@@ -18,6 +18,7 @@ import id.homebase.resources.location_sharing_indicator_cd
 import kotlinx.coroutines.delay
 import kotlin.time.Clock
 import org.jetbrains.compose.resources.stringResource
+import id.homebase.core.widget.WithTooltip
 
 /**
  * The purple "you're sharing your live location" pin for the chat top bars (#816). Renders an
@@ -51,11 +52,14 @@ fun LiveShareIndicator(
     }
     if (nowMs >= untilMs) return
 
-    IconButton(onClick = onClick, modifier = modifier) {
-        Icon(
-            imageVector = Icons.Default.LocationOn,
-            contentDescription = stringResource(MR.string.location_sharing_indicator_cd),
-            tint = HomebaseTheme.extendedColors.liveSharing,
-        )
+    val label = stringResource(MR.string.location_sharing_indicator_cd)
+    WithTooltip(label, modifier) {
+        IconButton(onClick = onClick) {
+            Icon(
+                imageVector = Icons.Default.LocationOn,
+                contentDescription = label,
+                tint = HomebaseTheme.extendedColors.liveSharing,
+            )
+        }
     }
 }

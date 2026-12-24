@@ -259,6 +259,7 @@ import org.koin.compose.koinInject
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
+import id.homebase.core.widget.WithTooltip
 
 /** Upper bound on waiting for an own send to appear in the list before the
  *  follow token is consumed unscrolled (the send failed or was gated out). */
@@ -816,11 +817,11 @@ fun ConversationContent(
                 },
                 navigationIcon = {
                     if (showBackButton && !uiState.isSearchActive) {
-                        IconButton(onClick = onBackClick) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(MR.string.menu_back)
-                            )
+                        val back = stringResource(MR.string.menu_back)
+                        WithTooltip(back) {
+                            IconButton(onClick = onBackClick) {
+                                Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = back)
+                            }
                         }
                     }
                 },
@@ -838,11 +839,11 @@ fun ConversationContent(
                         uiState.unseenMoments?.takeIf { it.unseenCount > 0 }?.let { moments ->
                             MomentsButton(moments.unseenCount) { onUiAction(ConversationListUiAction.OpenMoment(listOf(moments.openAt))) }
                         }
-                        IconButton(onClick = { showConversationMenu = true }) {
-                            Icon(
-                                imageVector = Icons.Default.MoreVert,
-                                contentDescription = stringResource(MR.string.chat_options)
-                            )
+                        val options = stringResource(MR.string.chat_options)
+                        WithTooltip(options) {
+                            IconButton(onClick = { showConversationMenu = true }) {
+                                Icon(imageVector = Icons.Default.MoreVert, contentDescription = options)
+                            }
                         }
                         ConversationMenu(
                             showMenu = showConversationMenu,
