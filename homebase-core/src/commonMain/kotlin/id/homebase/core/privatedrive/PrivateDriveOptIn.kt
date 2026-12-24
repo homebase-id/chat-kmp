@@ -18,6 +18,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.flow.MutableSharedFlow
 import id.homebase.api.youauth.AppDrives
 import id.homebase.api.youauth.AppClient
 import id.homebase.api.youauth.PermissionCallback
@@ -93,19 +94,22 @@ class PrivateDriveOptIn(
     // An app's drive is known only once its grant is read from the server, seconds after a start.
     private val shownDrives = ShownPrivateDrives()
 
+    // lockedDrives drops a read that locks what an unreachable one did, so a reread tells the banners itself.
+    private val reread = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
     private val developer get() = userPreferences.preferenceState.map { it.showDeveloperMenu }.distinctUntilChanged()
 
     // Chat's keys may not hold an app's own drive; a missing sign-in is the app's Set up, never this drive's.
-    // Null until the grant answers, or while it can't be reached: not known, rather than not private. The developer menu is applied by state().
-    private fun appDriveState(drive: PrivateDrive, app: AppClient): Flow<ReadDriveState?> = combine(
+    // Not known until the grant answers, or while it can't be reached, rather than not private. The developer menu is applied by state().
+    private fun appDriveState(drive: PrivateDrive, app: AppClient): Flow<ReadDriveState> = combine(
         app.session.signIn,
         app.session.needsSetUp,
-        signedInAgain.onStart { emit(Unit) },
+        merge(signedInAgain, reread).onStart { emit(Unit) },
         app.driveKeys.lockedDrives,
     ) { token, needsSetUp, _, locked -> Triple(token, needsSetUp, locked) }
         .transformLatest { (token, needsSetUp, locked) ->
             // Shows what's remembered under this sign-in until it answers, never an earlier sign-in's.
-            emit(null)
+            emit(ReadDriveState(token, null))
             // A start that hasn't read the app's sign-in yet doesn't know either.
             if (token == null && !needsSetUp) return@transformLatest
             val read = if (token == null) PrivateDriveState() else try {
@@ -124,8 +128,8 @@ class PrivateDriveOptIn(
 
     fun state(drive: PrivateDrive): Flow<PrivateDriveState> = appDrives.appOf(drive.alias)?.let { app ->
         val identity = signedInIdentity?.domainName
-        val states = appDriveState(drive, app).shownFirst({ identity?.let { shownDrives.of(it, drive.alias, app.session.signIn.value) } }) { read ->
-            identity?.let { shownDrives.remember(it, drive.alias, read.signIn, read.state) }
+        val states = appDriveState(drive, app).shownFirst({ identity?.let { shownDrives.of(it, drive.alias, app.session.signIn.value) } }) { signIn, state ->
+            identity?.let { shownDrives.remember(it, drive.alias, signIn, state) }
         }
         combine(states, developer) { state, developer -> state.offeredTo(drive, developer) }.distinctUntilChanged()
     } ?: combine(
@@ -158,7 +162,7 @@ class PrivateDriveOptIn(
             throw e
         } catch (e: Exception) {
             false
-        }
+        }.also { reread.tryEmit(Unit) }
     }
 
     /** [app]'s Set up and the sign-in after it, ended by this sign-in's own result, not another's. */
@@ -287,17 +291,24 @@ internal class ShownPrivateDrives(
     private fun fingerprint(signIn: String) = HashUtil.sha256Sync(signIn.encodeToByteArray()).take(8).toByteArray().toHexString()
 }
 
-/** What was last [shown] first, then the live state, remembered as it comes; a live state not known shows what is [shown] by then, under the sign-in known by then. */
-internal fun Flow<ReadDriveState?>.shownFirst(shown: () -> PrivateDriveState?, remember: (ReadDriveState) -> Unit): Flow<PrivateDriveState> = flow {
+/**
+ * What was last [shown] first, then the live state, remembered as it comes. A live state not known keeps the newest one
+ * read under the same sign-in, else shows what is [shown] by then, under the sign-in known by then.
+ */
+internal fun Flow<ReadDriveState>.shownFirst(shown: () -> PrivateDriveState?, remember: (signIn: String?, PrivateDriveState) -> Unit): Flow<PrivateDriveState> = flow {
     shown()?.let { emit(it) }
+    var last: ReadDriveState? = null
     collect { live ->
-        live?.takeIf { it.known }?.let(remember)
-        emit(live?.state ?: shown() ?: PrivateDriveState())
+        live.state?.let { state ->
+            if (live.known) remember(live.signIn, state)
+            last = live
+        }
+        emit(live.state ?: last?.takeIf { it.signIn == live.signIn }?.state ?: shown() ?: PrivateDriveState())
     }
 }.distinctUntilChanged()
 
-// A failed read's guess ([known] false) is shown but not opened with next time.
-internal data class ReadDriveState(val signIn: String?, val state: PrivateDriveState, val known: Boolean = true)
+// [state] null: not known yet. A failed read's guess ([known] false) is shown but not opened with next time.
+internal data class ReadDriveState(val signIn: String?, val state: PrivateDriveState?, val known: Boolean = true)
 
 internal fun PrivateDriveState.offeredTo(drive: PrivateDrive, developer: Boolean) =
     copy(offerMakePrivate = offerMakePrivate && (developer || drive.offeredToEveryone))
