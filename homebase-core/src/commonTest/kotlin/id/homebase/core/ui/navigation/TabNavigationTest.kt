@@ -93,12 +93,11 @@ class TabNavigationTest {
         assertEquals(listOf("conversation"), nav.stack())
     }
 
-    // An app without a bar item lights Apps, where it lives, not nothing.
     @Test
     fun an_app_without_a_bar_item_lights_apps() = runComposeUiTest {
         val nav = host()
         val bar = listOf(TopLevelRoute.Chat, TopLevelRoute.Feed, TopLevelRoute.Apps)
-        fun lit() = bar.selectedFor(nav.currentBackStack.value.currentTabRoot()?.destination)
+        fun lit(items: List<TopLevelRoute> = bar) = items.selectedFor(nav.currentBackStack.value.currentTabRoot()?.destination)
 
         assertEquals(TopLevelRoute.Chat, lit())
         act { nav.openApp(Route.Feed) }
@@ -106,7 +105,7 @@ class TabNavigationTest {
         act { nav.openApp(Route.Home) }
         act { nav.openApp(Route.Location) }
         assertEquals(TopLevelRoute.Apps, lit())
-        assertEquals(TopLevelRoute.Location, (bar + TopLevelRoute.Location).selectedFor(nav.currentBackStack.value.currentTabRoot()?.destination))
+        assertEquals(TopLevelRoute.Location, lit(bar + TopLevelRoute.Location))
     }
 
     @Test
