@@ -126,39 +126,43 @@ fun FindDeviceScreen(
                 }
             }
         } else {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .consumeWindowInsets(innerPadding)
                     .padding(innerPadding),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                val trace = uiState.deviceTrace
-                when {
-                    uiState.isLoading && trace == null ->
-                        CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                // The card sits under the map, not over it: the fit could otherwise put the last-seen pin under it.
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    val trace = uiState.deviceTrace
+                    when {
+                        uiState.isLoading && trace == null ->
+                            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
 
-                    trace == null ->
-                        Text(
-                            text = stringResource(MR.string.location_find_no_location),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                        )
+                        trace == null ->
+                            Text(
+                                text = stringResource(MR.string.location_find_no_location),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                            )
 
-                    else ->
-                        LocationTraceCanvas(
-                            traces = listOf(trace),
-                            showMapTiles = uiState.showMapTiles,
-                            fetchTile = { z, x, y -> previewProvider.getTilePng(z, x, y) },
-                            highlightLast = true,
-                            modifier = Modifier.fillMaxSize().clipToBounds(),
-                        )
+                        else ->
+                            LocationTraceCanvas(
+                                traces = listOf(trace),
+                                showMapTiles = uiState.showMapTiles,
+                                fetchTile = { z, x, y -> previewProvider.getTilePng(z, x, y) },
+                                highlightLast = true,
+                                modifier = Modifier.fillMaxSize().clipToBounds(),
+                            )
+                    }
                 }
                 Surface(
                     shape = MaterialTheme.shapes.extraLarge,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     shadowElevation = 3.dp,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp).widthIn(max = 480.dp).fillMaxWidth(),
+                    modifier = Modifier.padding(16.dp).widthIn(max = 480.dp).fillMaxWidth(),
                 ) {
                     Column(Modifier.padding(vertical = 8.dp)) {
                         val lastFix = uiState.device?.lastFix
