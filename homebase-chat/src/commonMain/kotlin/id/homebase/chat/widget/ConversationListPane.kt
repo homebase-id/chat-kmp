@@ -174,6 +174,7 @@ fun ConversationListPane(
     val listState = rememberLazyListState()
     // Its own state, so opening Archived neither lands mid-list nor costs the main list its place.
     val archivedListState = rememberLazyListState()
+    val searchListState = rememberLazyListState()
     val enterFade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val exitFade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val resize = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()
@@ -493,7 +494,13 @@ fun ConversationListPane(
                 },
             ) { archived ->
                 Box {
-                    val shownListState = if (archived) archivedListState else listState
+                    val searchContent = uiState.searchContent?.takeIf { searchActive }
+                    val content = searchContent ?: uiState.conversationsContent
+                    val shownListState = when {
+                        archived -> archivedListState
+                        searchContent != null -> searchListState
+                        else -> listState
+                    }
                     LazyColumn(
                         modifier = Modifier.fillMaxSize().padding(innerPadding)
                             .consumeWindowInsets(innerPadding),
@@ -539,7 +546,7 @@ fun ConversationListPane(
                                 }
                             }
                         }
-                        when (uiState.conversationsContent) {
+                        when (content) {
                             is ConversationListContentState.Loading -> {
                                 item {
                                     Column(
@@ -602,7 +609,7 @@ fun ConversationListPane(
                                         Text(
                                             text = stringResource(
                                                 MR.string.chat_search_result_empty,
-                                                uiState.conversationsContent.query
+                                                content.query
                                             )
                                         )
                                     }
@@ -611,7 +618,7 @@ fun ConversationListPane(
 
                             is ConversationListContentState.Items -> {
                                 items(
-                                    uiState.conversationsContent.list,
+                                    content.list,
                                     key = { listItem ->
                                         when (listItem) {
                                             is ConversationListContentModel.Conversation ->

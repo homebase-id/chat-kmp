@@ -900,13 +900,7 @@ class ConversationListViewModel(
         // Listen for search query changes
         viewModelScope.launch {
             snapshotFlow { conversationSearchTextState.text.toString() }.debounce(300)
-                .collectLatest {
-                    if (uiState.value.conversationsContent is ConversationListContentState.Items
-                        || uiState.value.conversationsContent is ConversationListContentState.EmptySearch
-                    ) {
-                        updateListContent()
-                    }
-                }
+                .collectLatest { updateSearchContent() }
         }
 
         // Listen for message search query changes
@@ -1842,12 +1836,7 @@ class ConversationListViewModel(
         }
     }
 
-    /**
-     * Search results share [ConversationListUiState.conversationsContent] with the conversation
-     * list, and their #1 row has nothing to do with the list's — never snapshot one.
-     */
     private fun snapshotListTop() {
-        if (conversationSearchTextState.text.isNotEmpty()) return
         val items =
             _uiState.value.conversationsContent as? ConversationListContentState.Items ?: return
         val topId = resolveTopConversationId(items.list) ?: return
@@ -1870,91 +1859,107 @@ class ConversationListViewModel(
     private fun updateListContent() {
         viewModelScope.launch {
             try {
-                val searchQuery = conversationSearchTextState.text.toString()
-                val filterByUnread = uiState.value.filterByUnread
-                val conversationsPool =
-                    if (filterByUnread) uiState.value.activeConversations.filter {
-                        it.conversation.unreadCount > 0 || it.conversation.id == uiState.value.selectedConversationId
-                    }
-                    else uiState.value.activeConversations
+                val conversationsPool = conversationsPool()
+                val items = mutableListOf<ConversationListContentModel>()
+                val pinnedItems = conversationsPool
+                    .filter { it.conversation.isPinned }
+                    .map { conv -> ConversationListContentModel.Conversation(conv) }
+                    .toPersistentList()
+                if (pinnedItems.isNotEmpty()) {
+                    items.add(ConversationListContentModel.Header(MR.string.chat_search_result_pinned))
+                    items.addAll(pinnedItems)
+                }
 
-                if (searchQuery.isEmpty()) {
-                    val items = mutableListOf<ConversationListContentModel>()
-                    val pinnedItems = conversationsPool
-                        .filter { it.conversation.isPinned }
-                        .map { conv -> ConversationListContentModel.Conversation(conv) }
-                        .toPersistentList()
+                val normalItems = conversationsPool
+                    .filter {
+                        !it.conversation.isPinned && (it.conversation.conversationState == ConversationState.Active
+                                || it.conversation.conversationState == ConversationState.Left
+                                || it.conversation.conversationState == ConversationState.RejoinPending
+                                || it.conversation.conversationState == ConversationState.Removed)
+                    }
+                    .map { conv -> ConversationListContentModel.Conversation(conv) }
+                    .toPersistentList()
+                val archivedCount =
+                    conversationsPool.count { it.conversation.conversationState == ConversationState.Archived }
+
+                if (normalItems.isNotEmpty()) {
                     if (pinnedItems.isNotEmpty()) {
-                        items.add(ConversationListContentModel.Header(MR.string.chat_search_result_pinned))
-                        items.addAll(pinnedItems)
+                        items.add(ConversationListContentModel.Header(MR.string.chat_search_result_conversations))
                     }
+                    items.addAll(normalItems)
+                }
 
-                    val normalItems = conversationsPool
-                        .filter {
-                            !it.conversation.isPinned && (it.conversation.conversationState == ConversationState.Active
-                                    || it.conversation.conversationState == ConversationState.Left
-                                    || it.conversation.conversationState == ConversationState.RejoinPending
-                                    || it.conversation.conversationState == ConversationState.Removed)
-                        }
-                        .map { conv -> ConversationListContentModel.Conversation(conv) }
-                        .toPersistentList()
-                    val archivedCount =
-                        conversationsPool.count { it.conversation.conversationState == ConversationState.Archived }
+                _uiState.update {
+                    it.copy(
+                        conversationsContent = if (items.isEmpty()) ConversationListContentState.Empty
+                        else ConversationListContentState.Items(items.toPersistentList()),
+                        archivedCount = archivedCount
+                    )
+                }
+            } catch (e: Exception) {
+                Logger.w(throwable = e, tag = TAG) { "load conversations failed" }
+                sendEvent(ShowErrorMessage(MR.string.chat_error_load_conversations, e))
+            }
+        }
+        updateSearchContent()
+    }
 
-                    if (normalItems.isNotEmpty()) {
-                        if (pinnedItems.isNotEmpty()) {
-                            items.add(ConversationListContentModel.Header(MR.string.chat_search_result_conversations))
-                        }
-                        items.addAll(normalItems)
-                    }
+    private fun conversationsPool(): List<EnrichedConversationUiModel> {
+        val state = uiState.value
+        return if (state.filterByUnread) state.activeConversations.filter {
+            it.conversation.unreadCount > 0 || it.conversation.id == state.selectedConversationId
+        } else state.activeConversations
+    }
 
-                    _uiState.update {
-                        it.copy(
-                            conversationsContent = if (items.isEmpty()) ConversationListContentState.Empty
-                            else ConversationListContentState.Items(items.toPersistentList()),
-                            archivedCount = archivedCount
+    private fun updateSearchContent() {
+        val searchQuery = conversationSearchTextState.text.toString()
+        if (searchQuery.isEmpty()) {
+            _uiState.update { it.copy(searchContent = null) }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val filterByUnread = uiState.value.filterByUnread
+                val result = mutableListOf<ConversationListContentModel>()
+
+                val conversations = conversationsPool().filter { conversation ->
+                    conversation.matchesConversationQuery(searchQuery)
+                }.toPersistentList()
+                if (conversations.isNotEmpty()) {
+                    result.add(
+                        ConversationListContentModel.Header(
+                            MR.string.chat_search_result_conversations
                         )
-                    }
-                } else {
-                    val result = mutableListOf<ConversationListContentModel>()
+                    )
+                    result.addAll(
+                        conversations.map { ConversationListContentModel.Conversation(it) })
+                }
 
-                    val conversations = conversationsPool.filter { conversation ->
-                        conversation.matchesConversationQuery(searchQuery)
-                    }.toPersistentList()
-                    if (conversations.isNotEmpty()) {
+                // Only search for message if filter by unread conversations filter is not
+                // enabled
+                if (!filterByUnread) {
+                    val messages = chatMessageStream.searchMessages(searchQuery).records
+                    if (messages.isNotEmpty()) {
                         result.add(
                             ConversationListContentModel.Header(
-                                MR.string.chat_search_result_conversations
+                                MR.string.chat_search_result_messages
                             )
                         )
-                        result.addAll(
-                            conversations.map { ConversationListContentModel.Conversation(it) })
+                        result.addAll(messages.map { ConversationListContentModel.Message(it) })
                     }
+                }
 
-                    // Only search for message if filter by unread conversations filter is not
-                    // enabled
-                    if (!filterByUnread) {
-                        val messages = chatMessageStream.searchMessages(searchQuery).records
-                        if (messages.isNotEmpty()) {
-                            result.add(
-                                ConversationListContentModel.Header(
-                                    MR.string.chat_search_result_messages
-                                )
-                            )
-                            result.addAll(messages.map { ConversationListContentModel.Message(it) })
-                        }
-                    }
-
-                    _uiState.update {
-                        it.copy(
-                            conversationsContent = if (result.isEmpty()) ConversationListContentState.EmptySearch(
-                                searchQuery
-                            )
-                            else ConversationListContentState.Items(
-                                result.toPersistentList()
-                            )
+                // A slow search for an older query must not land over a newer one, or over a cleared field.
+                if (conversationSearchTextState.text.toString() != searchQuery) return@launch
+                _uiState.update {
+                    it.copy(
+                        searchContent = if (result.isEmpty()) ConversationListContentState.EmptySearch(
+                            searchQuery
                         )
-                    }
+                        else ConversationListContentState.Items(
+                            result.toPersistentList()
+                        )
+                    )
                 }
             } catch (e: Exception) {
                 Logger.w(throwable = e, tag = TAG) { "load conversations failed" }
