@@ -9,8 +9,9 @@ import kotlin.uuid.Uuid
 
 /**
  * Projection helpers for the group-info file health diagnostic. Pure
- * functions over a single [HomebaseFile] (or null for "no row"); all the
- * branching that decides what each diagnostic row displays lives here so
+ * functions over a single [HomebaseFile] (or null for "no row"), plus
+ * [loadGroupFilesDiagnostic], which takes the server read as a lambda; all
+ * the branching that decides what each diagnostic row displays lives here so
  * it can be unit-tested without ViewModel scaffolding.
  *
  * Notes on the rules:
