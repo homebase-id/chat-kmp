@@ -8,8 +8,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -425,7 +425,7 @@ private val OptionSpacing = 16.dp
 private val MinOptionSpacing = 4.dp
 
 /** Spacing that fits every option, or else ends the visible row on half an option so the row reads as scrollable. */
-internal fun attachmentOptionArrangement(rowWidth: Dp, count: Int): Arrangement.Horizontal {
+private fun attachmentOptionArrangement(rowWidth: Dp, count: Int): Arrangement.Horizontal {
     if (OptionEdgePadding * 2 + OptionWidth * count + OptionSpacing * (count - 1) <= rowWidth) {
         return Arrangement.spacedBy(OptionSpacing, Alignment.CenterHorizontally)
     }
