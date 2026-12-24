@@ -148,28 +148,20 @@ fun LocationHistoryOverviewScreen(
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         val emptyCenter = uiState.devices.latestFix()
-                        val mapBehind = uiState.showMapTiles && emptyCenter != null
-                        if (uiState.todayTraces.isNotEmpty() || mapBehind) {
-                            LocationTraceCanvas(
-                                traces = uiState.todayTraces,
-                                showMapTiles = uiState.showMapTiles,
-                                fetchTile = { z, x, y -> previewProvider.getTilePng(z, x, y) },
-                                interactive = false,
-                                emptyCenter = emptyCenter,
-                            )
-                        }
+                        LocationTraceCanvas(
+                            traces = uiState.todayTraces,
+                            showMapTiles = uiState.showMapTiles,
+                            fetchTile = { z, x, y -> previewProvider.getTilePng(z, x, y) },
+                            interactive = false,
+                            emptyCenter = emptyCenter,
+                        )
                         if (uiState.todayTraces.isEmpty()) {
-                            val message = @Composable {
+                            MapEmptyState(onMap = uiState.showMapTiles && emptyCenter != null) {
                                 Text(
                                     text = stringResource(MR.string.location_dashboard_empty_today),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                            }
-                            if (mapBehind) {
-                                MapEmptyMessage(modifier = Modifier.align(Alignment.BottomStart), content = message)
-                            } else {
-                                Box(modifier = Modifier.align(Alignment.Center).padding(24.dp)) { message() }
                             }
                         }
                     }

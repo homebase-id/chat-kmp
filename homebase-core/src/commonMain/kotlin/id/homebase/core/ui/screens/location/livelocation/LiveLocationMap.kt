@@ -40,7 +40,6 @@ fun LiveLocationMap(
     showMapTiles: Boolean,
     fetchTile: suspend (zoom: Int, x: Int, y: Int) -> ByteArray?,
     modifier: Modifier = Modifier,
-    /** Where to centre the map while no one is on it. */
     emptyCenter: BufferedLocationPoint? = null,
 ) {
     // Precompute unit-space coords once per emission (cheap; N is small).

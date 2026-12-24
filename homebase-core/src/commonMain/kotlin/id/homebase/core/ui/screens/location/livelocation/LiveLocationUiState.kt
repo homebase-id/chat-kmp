@@ -31,7 +31,6 @@ data class LiveMarker(
 data class LiveLocationUiState(
     val markers: List<LiveMarker> = emptyList(),
     val showMapTiles: Boolean = true,
-    /** Where the owner's devices were last seen, to centre the map while no one is on it. */
     val emptyCenter: BufferedLocationPoint? = null,
 )
 

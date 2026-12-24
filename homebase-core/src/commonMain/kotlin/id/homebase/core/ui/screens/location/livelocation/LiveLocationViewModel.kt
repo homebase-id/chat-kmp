@@ -13,7 +13,6 @@ import id.homebase.core.location.LocationService
 import id.homebase.core.location.tracking.DemandReason
 import id.homebase.core.location.tracking.LocationPointStore
 import id.homebase.core.ui.screens.location.devices.LocationDeviceDirectory
-import id.homebase.core.ui.screens.location.devices.latestFix
 import id.homebase.api.sync.database.BufferedLocationPoint
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -60,9 +59,7 @@ class LiveLocationViewModel(
             ownOdinId.value = runCatching { credentialsManager.getActiveCredentials()?.domain }.getOrNull()
         }
         viewModelScope.launch {
-            lastKnownFix.value = runCatching { deviceDirectory.loadDevices().latestFix() }
-                .onFailure { logger.w(it) { "loadDevices failed" } }
-                .getOrNull()
+            lastKnownFix.value = deviceDirectory.loadLatestFix()
         }
     }
 

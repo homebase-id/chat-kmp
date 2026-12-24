@@ -26,6 +26,8 @@ import id.homebase.core.ui.screens.location.model.LocationDeviceProfile
 import id.homebase.core.ui.screens.location.model.LocationTrackCodec
 import id.homebase.core.config.locationLabeledDrive
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * One tracking device of this identity, assembled from its profile file
@@ -45,7 +47,6 @@ data class LocationDeviceInfo(
     val shortId: String get() = deviceId.toString().take(4)
 }
 
-/** Where the owner was last seen by any device: centres a map that has nothing else to show. */
 fun List<LocationDeviceInfo>.latestFix(): BufferedLocationPoint? = mapNotNull { it.lastFix }.maxByOrNull { it.t }
 
 /**
@@ -84,8 +85,33 @@ class LocationDeviceDirectory(
             .mapNotNull { p -> runCatching { Uuid.parse(p.deviceId) }.getOrNull()?.let { it to p } }
             .toMap()
 
-        // Freshest position per device: newest hour files first, the first
-        // point-bearing file per device wins.
+        val lastFixByDevice = lastFixByDevice(queryBatch)
+        val ownId = deviceId.value
+
+        val allIds = profiles.keys + lastFixByDevice.keys
+        return allIds.map { id ->
+            val profile = profiles[id]
+            LocationDeviceInfo(
+                deviceId = id,
+                name = profile?.name ?: if (id == ownId) deviceDisplayName() else null,
+                platform = profile?.platform ?: if (id == ownId) devicePlatform() else "",
+                lastFix = lastFixByDevice[id],
+                isThisDevice = id == ownId,
+            )
+        }.sortedWith(
+            compareByDescending<LocationDeviceInfo> { it.isThisDevice }
+                .thenByDescending { it.lastFix?.t ?: 0L }
+        )
+    }
+
+    /** The newest position any of the owner's devices reported: centres a map that has nothing else to show. */
+    suspend fun loadLatestFix(): BufferedLocationPoint? = withContext(Dispatchers.Default) {
+        val creds = credentialsManager.getActiveCredentials() ?: return@withContext null
+        lastFixByDevice(QueryBatch(creds.getIdentityId())).values.maxByOrNull { it.t }
+    }
+
+    // Freshest position per device: newest hour files first, the first point-bearing file per device wins.
+    private suspend fun lastFixByDevice(queryBatch: QueryBatch): Map<Uuid, BufferedLocationPoint> {
         val lastFixByDevice = mutableMapOf<Uuid, BufferedLocationPoint>()
         runCatching {
             queryBatch.queryBatchAsync(
@@ -111,21 +137,7 @@ class LocationDeviceDirectory(
             val current = lastFixByDevice[ownId]
             if (current == null || latest.t > current.t) lastFixByDevice[ownId] = latest
         }
-
-        val allIds = profiles.keys + lastFixByDevice.keys
-        return allIds.map { id ->
-            val profile = profiles[id]
-            LocationDeviceInfo(
-                deviceId = id,
-                name = profile?.name ?: if (id == ownId) deviceDisplayName() else null,
-                platform = profile?.platform ?: if (id == ownId) devicePlatform() else "",
-                lastFix = lastFixByDevice[id],
-                isThisDevice = id == ownId,
-            )
-        }.sortedWith(
-            compareByDescending<LocationDeviceInfo> { it.isThisDevice }
-                .thenByDescending { it.lastFix?.t ?: 0L }
-        )
+        return lastFixByDevice
     }
 
     /**
