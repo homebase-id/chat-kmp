@@ -73,6 +73,7 @@ import id.homebase.core.share.SharedContentType
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.core.contacts.ContactService
+import id.homebase.chat.services.builder.isPhotoOrVideo
 import id.homebase.chat.widget.MediaAttachmentEditor
 import id.homebase.chat.widget.MessageTextFieldForAttachment
 import id.homebase.core.auth.AuthConnectionCoordinator
@@ -345,12 +346,16 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                             showNewPostOption = !chatOnly && feedVisible && remember(sharedContent) {
                                 feedShareDraft(sharedContent.text, sharedContent.files.map { it.path to it.mimeType }) != null
                             },
+                            // A moment lives in a chat, so the Chat row offers it too.
+                            showMomentOption = sharedContent.hasFiles && sharedContent.files.all { isPhotoOrVideo(it.mimeType) },
                             onTargetSelected = { target ->
                                 when (target) {
                                     is ShareTarget.Conversations ->
                                         onConversationsPicked(target.ids, sharedContent)
                                     ShareTarget.NewWebDrop ->
                                         startNewWebDrop(sharedContent)
+                                    ShareTarget.Moment ->
+                                        startApp(ShareDestination.Moments, sharedContent)
                                     ShareTarget.NewPost ->
                                         startApp(ShareDestination.Feed, sharedContent)
                                 }

@@ -34,6 +34,8 @@ data class MomentShareUiState(
     val signedOut: Boolean = false,
     val chosen: RecipientModel? = null,
     val sending: Boolean = false,
+    /** What the description starts as. */
+    val description: String = "",
     /** Why the last Share failed, shown in the sheet: the app's snackbar is behind it. */
     val failure: MomentShareEvent? = null,
 )
@@ -47,8 +49,16 @@ sealed interface MomentShareEvent {
     data class Failed(val kind: FailureKind, val reason: String?) : MomentShareEvent
 }
 
-/** What an app shares as a moment: each pick's type, known before anything is read, and the files, read on Share. */
-class MomentPicks(val contentTypes: List<String>, val read: suspend () -> List<AttachmentInput>)
+/**
+ * What an app shares as a moment: each pick's type, known before anything is read, and the files, read on Share.
+ * With [onClosed] a send leaves the files for another try, and [onClosed] deletes them once the sheet is done.
+ */
+class MomentPicks(
+    val contentTypes: List<String>,
+    val description: String = "",
+    val onClosed: (() -> Unit)? = null,
+    val read: suspend () -> List<AttachmentInput>,
+)
 
 /** Outcomes a closed sheet never showed, for the app's own snackbar. */
 object OutlivedMomentShares {
@@ -64,7 +74,7 @@ object OutlivedMomentShares {
 class MomentShareViewModel(
     /** Null when there is no session to list them for. */
     private val recipients: Flow<List<RecipientGroupModel>?>,
-    private val send: suspend (RecipientModel, description: String, List<AttachmentInput>) -> Unit,
+    private val send: suspend (RecipientModel, description: String, List<AttachmentInput>, keepFiles: Boolean) -> Unit,
     /** The app's: a send the person started finishes even if they leave. */
     private val scope: CoroutineScope,
 ) : ViewModel() {
@@ -79,9 +89,13 @@ class MomentShareViewModel(
 
     fun open(picks: MomentPicks) {
         if (_uiState.value != null) return
-        refusal(picks.contentTypes)?.let { deliver(it); return }
+        refusal(picks.contentTypes)?.let {
+            picks.onClosed?.invoke()
+            deliver(it)
+            return
+        }
         this.picks = picks
-        _uiState.value = MomentShareUiState()
+        _uiState.value = MomentShareUiState(description = picks.description)
         listing = viewModelScope.launch {
             recipients.collect { groups -> _uiState.update { it?.copy(recipients = groups.orEmpty(), signedOut = groups == null) } }
         }
@@ -98,18 +112,20 @@ class MomentShareViewModel(
     private fun close() {
         listing?.cancel()
         listing = null
+        picks?.onClosed?.invoke()
+        picks = null
         _uiState.value = null
     }
 
     fun share(description: String) {
         val state = _uiState.value ?: return
         val recipient = state.chosen ?: return
-        val read = picks?.read ?: return
+        val picks = picks ?: return
         if (state.sending) return
         _uiState.value = state.copy(sending = true, failure = null)
         scope.launch {
             val outcome = try {
-                send(recipient, description, read())
+                send(recipient, description, picks.read(), picks.onClosed != null)
                 close()
                 MomentShareEvent.Shared(recipient)
             } catch (e: CancellationException) {

@@ -771,6 +771,8 @@
     <string name="share_picker_title">Del til</string>
     <string name="share_picker_next">Næste</string>
     <string name="share_picker_send">Send</string>
+    <string name="share_picker_moment">Del som moment</string>
+    <string name="share_picker_moment_subtitle">Vælg en chat at dele det i</string>
     <string name="share_picker_filesync">Upload til Drive</string>
     <string name="share_picker_filesync_subtitle">Vælg en mappe til filerne</string>
     <string name="share_picker_new_webdrop">Nyt WebDrop</string>
@@ -3985,7 +3987,7 @@
     <string name="chat_moment_share_unreachable">Kunne ikke nå din Homebase for at dele momentet. Tjek din forbindelse, og prøv igen.</string>
     <string name="chat_moment_share_busy">Din Homebase har travlt og kunne ikke dele momentet. Prøv igen om lidt.</string>
     <string name="chat_moment_share_sign_in">Kunne ikke dele momentet: log ind igen for at nå din Homebase.</string>
-    <string name="chat_moment_source_gone">Kunne ikke dele momentet: et foto eller en video i det er ikke længere på din Homebase.</string>
+    <string name="chat_moment_source_gone">Kunne ikke dele momentet: et foto eller en video i det er ikke længere tilgængeligt.</string>
     <string name="chat_moment_share_to">Del som moment i</string>
     <string name="chat_moment_share_in">Del som moment i %1$s</string>
     <string name="chat_moment_description">Beskrivelse (valgfri)</string>

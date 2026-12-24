@@ -84,7 +84,9 @@ enum class ShareDestination {
     Vault,
     Feed,
     WebDrop,
+    /** A moment in a chat; the person picks the chat in the app. */
+    Moments,
 }
 
 // Add an app once ShareRouter opens its flow; until then its row would hand off to the generic picker.
-val routedShareDestinations = setOf(ShareDestination.Filesync, ShareDestination.Vault, ShareDestination.Feed, ShareDestination.WebDrop)
+val routedShareDestinations = setOf(ShareDestination.Filesync, ShareDestination.Vault, ShareDestination.Feed, ShareDestination.WebDrop, ShareDestination.Moments)

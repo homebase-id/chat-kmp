@@ -2,6 +2,8 @@ package id.homebase.core.share
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.file.systemFileSystem
+import id.homebase.chat.services.builder.AttachmentInput
+import id.homebase.chat.services.builder.isPhotoOrVideo
 import id.homebase.core.notifications.AppNavigator
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversation.Source
 import id.homebase.core.session.IdentitySessionScope
@@ -29,6 +31,7 @@ class ShareRouter(
     private val webDropShareFlowState: WebDropShareFlowState,
     private val filesyncShareFlowState: FilesyncShareFlowState,
     private val vaultShareFlowState: VaultShareFlowState,
+    private val momentShareFlowState: MomentShareFlowState,
     private val feedEnabled: StateFlow<Boolean>,
     private val identitySession: IdentitySessionScope,
     private val scope: CoroutineScope,
@@ -43,6 +46,7 @@ class ShareRouter(
             ShareDestination.Feed -> feed()
             ShareDestination.Filesync -> scope.launch { filesync() }
             ShareDestination.Vault -> scope.launch { vault() }
+            ShareDestination.Moments -> scope.launch { moment() }
         }
     }
 
@@ -129,6 +133,18 @@ class ShareRouter(
         navigator.navigateToFilesyncShare()
     }
 
+    private suspend fun moment() {
+        val descriptor = shareContentProcessor.claimPendingContent(::isMomentShare)
+        if (descriptor == null) {
+            Logger.w(tag = TAG) { "Moment share: no pending photos or videos" }
+            return navigator.navigateToSharePicker()
+        }
+        val attachments = descriptor.fileNames.zip(descriptor.mimeTypes) { name, mime ->
+            AttachmentInput(shareContentProcessor.resolveFilePath(name), mime, displayName = name.substringAfterLast('/'))
+        }
+        momentShareFlowState.setDraft(attachments, share = descriptor)
+    }
+
     // Vault cleans up the claimed share once its files are added or the add is cancelled.
     private suspend fun vault() {
         val descriptor = shareContentProcessor.claimPendingContent(::isAppShare)
@@ -162,3 +178,5 @@ class ShareRouter(
 private fun isForAnApp(d: SharedContentDescriptor) = d.allTargetConversationIds().none { Uuid.parseOrNull(it) != null }
 
 internal fun isAppShare(d: SharedContentDescriptor) = d.fileNames.isNotEmpty() && isForAnApp(d)
+
+internal fun isMomentShare(d: SharedContentDescriptor) = isAppShare(d) && d.mimeTypes.all { isPhotoOrVideo(it) }

@@ -13,6 +13,7 @@ import kotlinx.serialization.json.Json
 
 fun activatedShareDestinations(vault: Boolean, filesync: Boolean, feed: Boolean, webDrop: Boolean): List<ShareDestination> =
     listOfNotNull(
+        ShareDestination.Moments,
         ShareDestination.Filesync.takeIf { filesync },
         ShareDestination.Vault.takeIf { vault },
         ShareDestination.Feed.takeIf { feed },

@@ -39,6 +39,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Redeem
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -93,6 +94,8 @@ import id.homebase.resources.groups
 import id.homebase.resources.number_of_members
 import id.homebase.resources.recents
 import id.homebase.resources.sending_to_conversations
+import id.homebase.resources.share_picker_moment
+import id.homebase.resources.share_picker_moment_subtitle
 import id.homebase.resources.share_picker_new_post
 import id.homebase.resources.share_picker_new_post_subtitle
 import id.homebase.resources.share_picker_new_webdrop
@@ -121,6 +124,7 @@ fun SharePickerScreen(
     isSending: Boolean,
     showNewWebDropOption: Boolean,
     showNewPostOption: Boolean,
+    showMomentOption: Boolean,
     onTargetSelected: (ShareTarget) -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -278,6 +282,13 @@ fun SharePickerScreen(
             HorizontalDivider()
 
             // Actions, not selectable rows: they dispatch at once instead of joining the multi-select set.
+            NewTargetOption(
+                visible = showMomentOption && !isSending && conversationsData.dataReady,
+                icon = Icons.Outlined.AutoAwesome,
+                title = MR.string.share_picker_moment,
+                subtitle = MR.string.share_picker_moment_subtitle,
+                onClick = { onTargetSelected(ShareTarget.Moment) },
+            )
             NewTargetOption(
                 visible = showNewWebDropOption && !isSending && conversationsData.dataReady,
                 icon = Icons.Outlined.Redeem,

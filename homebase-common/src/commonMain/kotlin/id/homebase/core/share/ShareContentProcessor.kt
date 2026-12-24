@@ -18,7 +18,7 @@ import okio.Path.Companion.toPath
 class ShareContentProcessor(
     private val cacheStorage: ShareCacheStorage,
 ) {
-    // A destination this build no longer has (Moments) falls back to the default, Chat.
+    // A destination this build doesn't have falls back to the default, Chat.
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val claimLock = Mutex()
     // Guarded by claimLock: a share claimed before the startup sweep ran is no longer pending, yet still in use.

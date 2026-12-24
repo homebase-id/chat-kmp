@@ -274,9 +274,9 @@ final class SharedContentSaverTests: XCTestCase {
     }
 
     func testRowsAreOnlyThoseActivated() {
-        let rows = ShareDestinationRow.offered(activated: ["Vault", "Feed"], hasFiles: true)
+        let rows = ShareDestinationRow.offered(activated: ["Vault", "Feed"], hasFiles: true, hasOnlyMedia: true)
         XCTAssertEqual(rows.map { $0.id }, ["Vault", "Feed"])
-        XCTAssertEqual(ShareDestinationRow.offered(activated: [], hasFiles: true).count, 0)
+        XCTAssertEqual(ShareDestinationRow.offered(activated: [], hasFiles: true, hasOnlyMedia: true).count, 0)
     }
 
     func testAVCardCountsAsAFileForTheFileApps() {
@@ -293,9 +293,31 @@ final class SharedContentSaverTests: XCTestCase {
 
     func testFileOnlyAppsAreHiddenWhenTheShareHasNoFile() {
         let rows = ShareDestinationRow.offered(
-            activated: ["Filesync", "Vault", "Feed", "WebDrop"], hasFiles: false
+            activated: ["Moments", "Filesync", "Vault", "Feed", "WebDrop"], hasFiles: false, hasOnlyMedia: false
         )
         XCTAssertEqual(rows.map { $0.id }, ["Feed"])
+    }
+
+    func testAMomentIsOfferedOnlyWhenEveryFileIsAPhotoOrVideo() {
+        func offersMoment(_ providers: [NSItemProvider]) -> Bool {
+            let item = NSExtensionItem()
+            item.attachments = providers
+            let context = StubExtensionContext([item])
+            return ShareDestinationRow.offered(
+                activated: ["Moments"],
+                hasFiles: SharedContentSaver.hasFiles(in: context),
+                hasOnlyMedia: SharedContentSaver.hasOnlyMedia(in: context)
+            ).map { $0.id } == ["Moments"]
+        }
+        let image = dataProvider(pngBytes, .png)
+        let movie = dataProvider(movieBytes, .mpeg4Movie)
+        let pdf = dataProvider(opaqueBytes, .pdf)
+        let text = NSItemProvider(item: "hi" as NSString, typeIdentifier: UTType.plainText.identifier)
+
+        XCTAssertTrue(offersMoment([image, movie, text]))
+        XCTAssertFalse(offersMoment([image, pdf]))
+        XCTAssertFalse(offersMoment([pdf]))
+        XCTAssertFalse(offersMoment([text]))
     }
 
     // MARK: - Write failures (#1309)

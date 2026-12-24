@@ -825,6 +825,8 @@
     <string name="share_picker_title">Share to</string>
     <string name="share_picker_next">Next</string>
     <string name="share_picker_send">Send</string>
+    <string name="share_picker_moment">Share as moment</string>
+    <string name="share_picker_moment_subtitle">Pick a chat to share it in</string>
     <string name="share_picker_filesync">Upload to Drive</string>
     <string name="share_picker_filesync_subtitle">Pick a folder for the files</string>
     <string name="share_picker_new_webdrop">New WebDrop</string>
@@ -4145,7 +4147,7 @@
     <string name="chat_moment_share_unreachable">Couldn't reach your Homebase to share the moment. Check your connection and try again.</string>
     <string name="chat_moment_share_busy">Your Homebase is busy and couldn't share the moment. Try again in a moment.</string>
     <string name="chat_moment_share_sign_in">Couldn't share the moment: sign in again to reach your Homebase.</string>
-    <string name="chat_moment_source_gone">Couldn't share the moment: a photo or video in it isn't on your Homebase any more.</string>
+    <string name="chat_moment_source_gone">Couldn't share the moment: a photo or video in it is no longer available.</string>
     <string name="chat_moment_share_to">Share as a moment in</string>
     <string name="chat_moment_share_in">Share as a moment in %1$s</string>
     <string name="chat_moment_description">Description (optional)</string>

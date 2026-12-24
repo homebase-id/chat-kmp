@@ -66,8 +66,9 @@ class ShareRouterTest {
     private val webDropFlow = WebDropShareFlowState(processor)
     private val filesyncFlow = FilesyncShareFlowState(processor)
     private val vaultFlow = VaultShareFlowState(processor)
+    private val momentFlow = MomentShareFlowState(processor)
     private val feedEnabled = MutableStateFlow(true)
-    private val router = ShareRouter(navigator, processor, webDropFlow, filesyncFlow, vaultFlow, feedEnabled, session, CoroutineScope(Dispatchers.Unconfined))
+    private val router = ShareRouter(navigator, processor, webDropFlow, filesyncFlow, vaultFlow, momentFlow, feedEnabled, session, CoroutineScope(Dispatchers.Unconfined))
     private val vaultSaver = InAppShare(processor, router, JvmFileOperationsProvider())
 
     @BeforeTest
@@ -99,7 +100,8 @@ class ShareRouterTest {
     @Test
     fun everyRoutedAppOpensItsOwnFlow() = runBlocking<Unit> {
         session.open("frodo.dotyou.cloud")
-        routedShareDestinations.forEach { destination ->
+        // A moment opens from its draft, with no navigation of its own.
+        (routedShareDestinations - ShareDestination.Moments).forEach { destination ->
             // Each app claims the share it opens, so each needs its own.
             processor.writeContent(
                 SharedContentDescriptor(contentType = SharedContentType.FILE, text = "x", fileNames = listOf("s1/0/a.pdf"), mimeTypes = listOf("application/pdf"))
@@ -318,6 +320,46 @@ class ShareRouterTest {
         assertNotNull(processor.readPendingContent())
         assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
         assertFalse(isAppShare(assertNotNull(processor.readPendingContent())), "so the picker no longer offers Vault")
+    }
+
+    private fun stageMoment(vararg files: Pair<String, String>, text: String? = null) {
+        files.forEach { (name, _) -> File(processor.resolveFilePath(name)).apply { parentFile.mkdirs() }.writeText("x") }
+        processor.writeContent(
+            SharedContentDescriptor(
+                SharedContentType.MIXED, text = text, fileNames = files.map { it.first }, mimeTypes = files.map { it.second },
+                targetConversationId = "__moment__", destination = ShareDestination.Moments,
+            )
+        )
+    }
+
+    @Test
+    fun aMomentShareIsHeldForTheChatPickerAndItsFilesGoOnceTheSheetCloses() = runBlocking<Unit> {
+        stageMoment("s1/0/photo.jpg" to "image/jpeg", "s1/1/clip.mp4" to "video/mp4", text = "Kyoto")
+
+        router.route(ShareDestination.Moments)
+
+        val picks = assertNotNull(momentFlow.takePicks())
+        assertEquals("Kyoto", picks.description)
+        assertEquals(listOf("image/jpeg", "video/mp4"), picks.contentTypes)
+        val files = picks.read()
+        assertEquals(listOf("photo.jpg", "clip.mp4"), files.map { it.displayName })
+        assertTrue(files.all { File(it.filePath).exists() })
+        assertNull(nothingMore(), "the app opens the sheet over whatever is on screen")
+
+        assertNotNull(picks.onClosed).invoke()
+
+        assertFalse(files.any { File(it.filePath).exists() })
+    }
+
+    @Test
+    fun aMomentShareWithAnythingButPhotosAndVideosOpensThePicker() = runBlocking<Unit> {
+        stageMoment("s1/0/photo.jpg" to "image/jpeg", "s1/1/report.pdf" to "application/pdf")
+
+        router.route(ShareDestination.Moments)
+
+        assertNull(momentFlow.takePicks())
+        assertNotNull(processor.readPendingContent(), "the picker's other rows can still take it")
+        assertEquals(NotificationNavigationEvent.OpenSharePicker, next())
     }
 
     @Test

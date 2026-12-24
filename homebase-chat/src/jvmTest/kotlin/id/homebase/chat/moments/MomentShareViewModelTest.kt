@@ -51,7 +51,7 @@ class MomentShareViewModelTest {
     @AfterTest
     fun reset() = Dispatchers.resetMain()
 
-    private class Sent(val recipient: RecipientModel, val description: String, val attachments: List<AttachmentInput>)
+    private class Sent(val recipient: RecipientModel, val description: String, val attachments: List<AttachmentInput>, val keepFiles: Boolean)
 
     private fun kotlinx.coroutines.test.TestScope.viewModel(
         sent: MutableList<Sent>,
@@ -59,9 +59,9 @@ class MomentShareViewModelTest {
         recipients: List<RecipientGroupModel>? = listOf(RecipientGroupModel(RecipientType.Contacts, listOf(anna))),
     ) = MomentShareViewModel(
         recipients = flowOf(recipients),
-        send = { recipient, description, attachments ->
+        send = { recipient, description, attachments, keepFiles ->
             fail?.let { throw it }
-            sent += Sent(recipient, description, attachments)
+            sent += Sent(recipient, description, attachments, keepFiles)
         },
         scope = backgroundScope,
     )
@@ -82,6 +82,7 @@ class MomentShareViewModelTest {
         assertEquals(anna, sent.single().recipient)
         assertEquals("Kyoto", sent.single().description)
         assertEquals(files, sent.single().attachments)
+        assertFalse(sent.single().keepFiles)
         assertNull(viewModel.uiState.value)
     }
 
@@ -99,6 +100,42 @@ class MomentShareViewModelTest {
         assertFalse(state.sending)
         viewModel.choose(null)
         assertNull(viewModel.uiState.value!!.failure)
+    }
+
+    @Test
+    fun filesWithNoSecondSourceOutliveAFailedShareAndGoWhenTheSheetCloses() = runTest(UnconfinedTestDispatcher()) {
+        var closed = 0
+        var failing = true
+        val kept = mutableListOf<Boolean>()
+        val viewModel = MomentShareViewModel(
+            recipients = flowOf(listOf(RecipientGroupModel(RecipientType.Contacts, listOf(anna)))),
+            send = { _, _, _, keepFiles -> kept += keepFiles; if (failing) throw SourceUnavailableException("/a.jpg") },
+            scope = backgroundScope,
+        )
+        viewModel.open(MomentPicks(listOf("image/jpeg"), description = "Kyoto", onClosed = { closed++ }) { files })
+        assertEquals("Kyoto", viewModel.uiState.value!!.description)
+        viewModel.choose(anna)
+        viewModel.share("Kyoto")
+        assertEquals(0, closed)
+
+        failing = false
+        viewModel.share("Kyoto")
+
+        assertEquals(listOf(true, true), kept)
+        assertEquals(1, closed)
+        assertNull(viewModel.uiState.value)
+    }
+
+    @Test
+    fun aDismissedOrRefusedShareGivesItsFilesUp() = runTest(UnconfinedTestDispatcher()) {
+        var closed = 0
+        val viewModel = viewModel(sent = mutableListOf())
+        viewModel.open(MomentPicks(listOf("image/jpeg"), onClosed = { closed++ }) { files })
+        viewModel.dismiss()
+        assertEquals(1, closed)
+
+        viewModel.open(MomentPicks(List(26) { "image/jpeg" }, onClosed = { closed++ }) { files })
+        assertEquals(2, closed)
     }
 
     @Test
@@ -131,7 +168,7 @@ class MomentShareViewModelTest {
     @Test
     fun thePickerFollowsTheListAsItArrives() = runTest(UnconfinedTestDispatcher()) {
         val listed = MutableStateFlow<List<RecipientGroupModel>?>(emptyList())
-        val viewModel = MomentShareViewModel(listed, { _, _, _ -> }, backgroundScope)
+        val viewModel = MomentShareViewModel(listed, { _, _, _, _ -> }, backgroundScope)
         viewModel.open(MomentPicks(listOf("image/jpeg")) { files })
         assertEquals(emptyList(), viewModel.uiState.value!!.recipients)
 
@@ -186,7 +223,7 @@ class MomentShareViewModelTest {
         val gate = CompletableDeferred<Unit>()
         val viewModel = MomentShareViewModel(
             recipients = flowOf(listOf(RecipientGroupModel(RecipientType.Contacts, listOf(anna)))),
-            send = { _, _, _ -> gate.await(); fail?.let { throw it } },
+            send = { _, _, _, _ -> gate.await(); fail?.let { throw it } },
             scope = backgroundScope,
         )
         val store = ViewModelStore().apply { put("share", viewModel) }

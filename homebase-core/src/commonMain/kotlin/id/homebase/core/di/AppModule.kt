@@ -207,6 +207,7 @@ import id.homebase.core.ui.screens.contactbook.settings.ContactBookSettingsViewM
 import id.homebase.core.ui.screens.vault.VaultService
 import id.homebase.core.ui.screens.vault.VaultStream
 import id.homebase.core.ui.screens.vault.settings.VaultSettingsViewModel
+import id.homebase.core.share.MomentShareFlowState
 import id.homebase.core.share.InAppShare
 import id.homebase.core.ui.screens.vault.VaultUploaderService
 import id.homebase.core.vault.VaultFileSaver
@@ -824,6 +825,7 @@ val appModule = module {
                 get<WebDropShareFlowState>().clear()
                 get<FilesyncShareFlowState>().clear()
                 get<VaultShareFlowState>().clear()
+                get<MomentShareFlowState>().clear()
             },
             clearPlatformCaches = {
                 get<CardTileStore>().clear()
@@ -1253,7 +1255,7 @@ val appModule = module {
             httpClient = get(),
         )
     }
-    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get(), get<FeedPreferences>().iconVisible, get(), get()) }
+    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get(), get(), get<FeedPreferences>().iconVisible, get(), get()) }
     single { IncomingLinks(get<NotificationService>(), get(), get()) }
     single<NotificationMessageResolver> {
         ChatNotificationMessageResolver(
@@ -1329,6 +1331,7 @@ val appModule = module {
     single { WebDropShareFlowState(get()) }
     single { FilesyncShareFlowState(get()) }
     single { VaultShareFlowState(get()) }
+    single { MomentShareFlowState(get()) }
 
     // Sticker library (saved "My Stickers" tray) — mirrors the Vault singles. The
     // Stickers drive is optional/on-demand (mounted lazily by StickerService), so it

@@ -20,11 +20,21 @@ struct SharedContentSaver {
         anyAttachment(in: extensionContext, where: isFile)
     }
 
+    /// Gates "Share as moment": a moment takes only photos and videos.
+    static func hasOnlyMedia(in extensionContext: NSExtensionContext) -> Bool {
+        hasFiles(in: extensionContext)
+            && !anyAttachment(in: extensionContext) { isFile($0) && !isMedia($0) }
+    }
+
+    private static func isMedia(_ provider: NSItemProvider) -> Bool {
+        provider.conforms(to: .image) || provider.conforms(to: .movie)
+    }
+
     // Same branch order as save(), so a row shows exactly when save() would stage a file.
     private static func isFile(_ provider: NSItemProvider) -> Bool {
         if provider.conforms(to: .url) { return provider.conforms(to: .fileURL) }
         if provider.conforms(to: .plainText) { return false }
-        return provider.conforms(to: .image) || provider.conforms(to: .movie) || provider.conforms(to: .data)
+        return isMedia(provider) || provider.conforms(to: .data)
     }
 
     private static func anyAttachment(
