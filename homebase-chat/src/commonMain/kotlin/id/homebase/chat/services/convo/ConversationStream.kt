@@ -723,31 +723,18 @@ class ConversationStream(
         _conversations.value = current.copy(items = updated)
     }
 
-    /** The preview falls back to the newest message still shown, or to none. */
     private suspend fun showLastActiveMessage(conversationId: Uuid) {
+        val (msg, userDateMs) = lastActiveMessage(conversationId)
+        val domain = credentialsManager.getActiveDomain()
+        _conversations.update { current ->
+            current.copy(items = current.items.map { if (it.id == conversationId) it.withLastActiveMessage(msg, userDateMs, domain) else it })
+        }
+    }
+
+    private suspend fun lastActiveMessage(conversationId: Uuid): Pair<MessageUiModel?, Long?> {
         val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
-        val domain = credentialsManager.requireActiveDomain()
-        val last = dbm.chatReadCount.selectLastActiveMessage(identityId, conversationId)
-        val current = _conversations.value
-        _conversations.value = current.copy(
-            items = current.items.map { ui ->
-                when {
-                    ui.id != conversationId -> ui
-                    last == null -> ui.copy(
-                        lastMessage = " ",
-                        lastMessageDeliveryStatus = null,
-                        lastMessageIsPendingSend = false,
-                        lastMessageIsDeleted = false,
-                        lastMessageFirstPayload = null,
-                        lastMessageHasMultiplePayloads = false,
-                        lastMessageContent = null,
-                        lastMessageIsFromActiveUser = false,
-                        lastMessageSender = null,
-                    )
-                    else -> mapper.applyLastMessage(ui, last.first, domain, sqlUserDateMs = last.second)
-                }
-            }
-        )
+        val last = dbm.chatReadCount.selectLastActiveMessage(identityId, conversationId) ?: return null to null
+        return mapToMessageData(last.first, credentialsManager) to last.second
     }
 
     override suspend fun loadConversation(conversationId: Uuid) {
@@ -1141,14 +1128,17 @@ class ConversationStream(
             msgByConversation[convoId] = msg to row.msgUserDateMs
         }
         val selfId = ChatProtocol.ConversationWithYourselfId
-        if (msgByConversation[selfId]?.first?.isSoftDeleted() == true) {
-            val last = dbm.chatReadCount.selectLastActiveMessage(c.getIdentityId(), selfId)
-            if (last == null) msgByConversation.remove(selfId) else msgByConversation[selfId] = last.first to last.second
-        }
+        val selfFallback = if (msgByConversation[selfId]?.first?.isSoftDeleted() == true) {
+            msgByConversation.remove(selfId)
+            lastActiveMessage(selfId)
+        } else null
 
         val current = _conversations.value
         val toUnarchive = ArrayList<Pair<Uuid, Instant>>()
         val updated = current.items.map { ui ->
+            if (ui.id == selfId && selfFallback != null) {
+                return@map ui.withLastActiveMessage(selfFallback.first, selfFallback.second, domain)
+            }
             val pair = msgByConversation[ui.id] ?: return@map ui
             val patched = mapper.applyLastMessage(ui, pair.first, domain, sqlUserDateMs = pair.second)
             val archivedAt = patched.archivedAt
