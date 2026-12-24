@@ -18,9 +18,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SkikoComposeUiTest
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -88,6 +90,37 @@ class MessageLongPressLayoutTest {
             assertFalse(redAt(50, 70))
         }
 
+    @Test
+    fun `a tall bubble is shrunk to fit between the reaction bar and the menu`() = runSkikoComposeUiTest {
+        setContent {
+            MaterialTheme {
+                val tall = rememberBubbleHandback()
+                tall.active = true
+                Box(Modifier.size(200.dp).testTag(ROOT)) {
+                    Box(Modifier.size(40.dp, 180.dp).handbackSource(tall).background(Color.Red))
+                    AnimatedVisibility(true, enter = EnterTransition.None, exit = ExitTransition.None) {
+                        MessageLongPressLayout(
+                            alignEnd = false,
+                            reactionMenu = { _, _ -> Box(Modifier.size(100.dp, 30.dp).testTag(BAR)) },
+                            bubble = { Box(Modifier.testTag(BUBBLE)) { HandbackBubble(tall) } },
+                            actionMenu = { Box(Modifier.size(80.dp, 60.dp).testTag(MENU)) },
+                        )
+                    }
+                }
+            }
+        }
+        waitForIdle()
+
+        val bar = onNodeWithTag(BAR).getBoundsInRoot()
+        val bubble = onNodeWithTag(BUBBLE).getBoundsInRoot()
+        val menu = onNodeWithTag(MENU).getBoundsInRoot()
+        assertTrue(bar.top >= 0.dp, "the reaction bar is pushed off the top: $bar")
+        assertTrue(bubble.top >= bar.bottom, "the reaction bar covers the bubble: $bar over $bubble")
+        assertTrue(menu.top >= bubble.bottom, "the menu covers the bubble: $menu over $bubble")
+        assertTrue(menu.bottom <= 200.dp, "the menu runs off the bottom: $menu")
+        assertTrue(bubble.height < 180.dp && bubble.height > 0.dp, "the bubble should be shrunk, not cut: $bubble")
+    }
+
     private fun SkikoComposeUiTest.redAt(xDp: Int, yDp: Int): Boolean {
         val pixels = onNodeWithTag(ROOT).captureToImage().toPixelMap()
         val scale = pixels.width / 200f
@@ -98,5 +131,7 @@ class MessageLongPressLayoutTest {
     private companion object {
         const val ROOT = "root"
         const val MENU = "menu"
+        const val BAR = "bar"
+        const val BUBBLE = "bubble"
     }
 }

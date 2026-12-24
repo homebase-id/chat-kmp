@@ -20,11 +20,14 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -365,15 +368,8 @@ internal fun ReceivedMessagePopup(
                 tonalElevation = 6.dp
             ) {
                 Column(
-                    modifier = Modifier.width(IntrinsicSize.Max)
+                    modifier = Modifier.width(IntrinsicSize.Max).verticalScroll(rememberScrollState())
                 ) {
-                    currentMomentEntry?.let { entry -> MomentMenuItem(entry) { currentOnMoment() } }
-                    ListItemActionNormalIcon(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = onMessageInfo,
-                        text = stringResource(MR.string.chat_message_info),
-                        imageVector = Icons.Default.Info,
-                    )
                     if (onReply != null) {
                         ListItemActionNormalIcon(
                             modifier = Modifier.fillMaxWidth(),
@@ -431,7 +427,14 @@ internal fun ReceivedMessagePopup(
                             imageVector = Icons.Filled.Image,
                         )
                     }
+                    ListItemActionNormalIcon(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onMessageInfo,
+                        text = stringResource(MR.string.chat_message_info),
+                        imageVector = Icons.Default.Info,
+                    )
                     if (policy.allowPin) PinMenuItem(message.isPinned, onTogglePin)
+                    currentMomentEntry?.let { entry -> MomentMenuItem(entry) { currentOnMoment() } }
                     ListItemActionNormalIcon(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = onDelete,
@@ -494,11 +497,7 @@ internal fun ReceivedMessagePopup(
                     alignEnd = false,
                     reactionMenu = reactionBar.takeIf { policy.allowInlineReactions },
                     bubble = {
-                        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            HandbackBubble(handback)
-                            Spacer(modifier = Modifier.height(8.dp))
-                        }
+                        Box(modifier = Modifier.padding(horizontal = 16.dp)) { HandbackBubble(handback) }
                     },
                     actionMenu = { actionMenu(Unit) },
                 )
@@ -552,21 +551,22 @@ internal fun SentMessagePopup(
                 tonalElevation = 4.dp
             ) {
                 Column(
-                    modifier = Modifier.width(IntrinsicSize.Max)
+                    modifier = Modifier.width(IntrinsicSize.Max).verticalScroll(rememberScrollState())
                 ) {
-                    currentMomentEntry?.let { entry -> MomentMenuItem(entry) { currentOnMoment() } }
-                    ListItemActionNormalIcon(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = onMessageInfo,
-                        text = stringResource(MR.string.chat_message_info),
-                        imageVector = Icons.Default.Info,
-                    )
                     if (onReply != null) {
                         ListItemActionNormalIcon(
                             modifier = Modifier.fillMaxWidth(),
                             onClick = onReply,
                             text = stringResource(MR.string.chat_message_reply),
                             imageVector = Icons.AutoMirrored.Filled.Reply,
+                        )
+                    }
+                    if (onEdit != null) {
+                        ListItemActionNormalIcon(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = onEdit,
+                            text = stringResource(MR.string.chat_message_edit),
+                            imageVector = Icons.Filled.Edit,
                         )
                     }
                     if (currentReact != null) {
@@ -618,21 +618,6 @@ internal fun SentMessagePopup(
                             imageVector = Icons.Filled.Image,
                         )
                     }
-                    if (onEdit != null) {
-                        ListItemActionNormalIcon(
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = onEdit,
-                            text = stringResource(MR.string.chat_message_edit),
-                            imageVector = Icons.Filled.Edit,
-                        )
-                    }
-                    if (policy.allowPin) PinMenuItem(message.isPinned, onTogglePin)
-                    ListItemActionNormalIcon(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = onDelete,
-                        text = stringResource(MR.string.delete),
-                        imageVector = Icons.Filled.Delete,
-                    )
                     if (isMobile() && onShare != null) {
                         ListItemActionNormalIcon(
                             onClick = onShare,
@@ -640,6 +625,20 @@ internal fun SentMessagePopup(
                             imageVector = Icons.Default.Share,
                         )
                     }
+                    ListItemActionNormalIcon(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onMessageInfo,
+                        text = stringResource(MR.string.chat_message_info),
+                        imageVector = Icons.Default.Info,
+                    )
+                    if (policy.allowPin) PinMenuItem(message.isPinned, onTogglePin)
+                    currentMomentEntry?.let { entry -> MomentMenuItem(entry) { currentOnMoment() } }
+                    ListItemActionNormalIcon(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onDelete,
+                        text = stringResource(MR.string.delete),
+                        imageVector = Icons.Filled.Delete,
+                    )
                 }
             }
         }
@@ -681,11 +680,7 @@ internal fun SentMessagePopup(
                     alignEnd = true,
                     reactionMenu = reactionBar.takeIf { policy.allowInlineReactions },
                     bubble = {
-                        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            HandbackBubble(handback)
-                            Spacer(modifier = Modifier.height(8.dp))
-                        }
+                        Box(modifier = Modifier.padding(horizontal = 16.dp)) { HandbackBubble(handback) }
                     },
                     actionMenu = { actionMenu(Unit) },
                 )
@@ -757,8 +752,9 @@ internal fun <T> signalFly() = tween<T>(200, easing = AccelerateDecelerate)
 
 private val AccelerateDecelerate = Easing { cos((it + 1f) * PI).toFloat() / 2f + 0.5f }
 
-// The bubble sits directly above the action menu; the reaction bar sits above both with a gap
-// of up to 140dp that the bubble fills. Placed in one pass so the first frame is already final.
+// Reaction bar, bubble and menu stacked with no overlap, centred inside the system bars, as in
+// Signal's ReactionOverlayPlacement; a bubble too tall to fit is shrunk, a menu too tall scrolls.
+// Placed in one pass so the first frame is already final.
 @Composable
 internal fun AnimatedVisibilityScope.MessageLongPressLayout(
     alignEnd: Boolean,
@@ -797,21 +793,28 @@ internal fun AnimatedVisibilityScope.MessageLongPressLayout(
                 ) { actionMenu() }
             },
         ),
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
     ) { (reactionMeasurables, bubbleMeasurables, actionMeasurables), constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val gap = 12.dp.roundToPx()
         val reaction = reactionMeasurables.firstOrNull()?.measure(loose)
-        val bubblePlaceable = bubbleMeasurables.first().measure(loose)
-        val action = actionMeasurables.first().measure(loose)
-        val gap = if (reaction != null) minOf(bubblePlaceable.height, 140.dp.roundToPx()) else 0
-        val columnHeight = (reaction?.height ?: 0) + gap + action.height
+        val reactionSpace = reaction?.let { it.height + gap } ?: 0
+        val bubbleMeasurable = bubbleMeasurables.first()
+        val bubbleFloor = minOf(bubbleMeasurable.maxIntrinsicHeight(loose.maxWidth), 120.dp.roundToPx())
+        val action = actionMeasurables.first().measure(
+            loose.copy(maxHeight = (loose.maxHeight - reactionSpace - gap - bubbleFloor).coerceAtLeast(0)),
+        )
+        val bubblePlaceable = bubbleMeasurable.measure(
+            loose.copy(maxHeight = (loose.maxHeight - reactionSpace - gap - action.height).coerceAtLeast(0)),
+        )
+        val columnHeight = reactionSpace + bubblePlaceable.height + gap + action.height
         val top = (constraints.maxHeight - columnHeight) / 2
-        val actionTop = top + (reaction?.height ?: 0) + gap
+        val bubbleTop = top + reactionSpace
         fun Placeable.x() = if (alignEnd) constraints.maxWidth - width else 0
         layout(constraints.maxWidth, constraints.maxHeight) {
-            bubblePlaceable.placeRelative(bubblePlaceable.x(), actionTop - bubblePlaceable.height)
+            bubblePlaceable.placeRelative(bubblePlaceable.x(), bubbleTop)
             reaction?.placeRelative(reaction.x(), top)
-            action.placeRelative(action.x(), actionTop)
+            action.placeRelative(action.x(), bubbleTop + bubblePlaceable.height + gap)
         }
     }
 }
