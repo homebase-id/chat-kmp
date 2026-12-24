@@ -120,9 +120,8 @@ class PrivateDriveOptIn(
 
     fun state(drive: PrivateDrive): Flow<PrivateDriveState> = appDrives.appOf(drive.alias)?.let { app ->
         val identity = signedInIdentity?.domainName
-        val states = if (identity == null) appDriveState(drive, app).shownFirst({ null }) {}
-        else appDriveState(drive, app).shownFirst({ shownDrives.of(identity, drive.alias, app.session.signIn.value) }) {
-            shownDrives.remember(identity, drive.alias, it.signIn, it.state)
+        val states = appDriveState(drive, app).shownFirst({ identity?.let { shownDrives.of(it, drive.alias, app.session.signIn.value) } }) { read ->
+            identity?.let { shownDrives.remember(it, drive.alias, read.signIn, read.state) }
         }
         combine(states, developer) { state, developer -> state.offeredTo(drive, developer) }.distinctUntilChanged()
     } ?: combine(
@@ -131,10 +130,10 @@ class PrivateDriveOptIn(
         developer,
     ) { locked, zeroKnowledge, developer -> privateDriveState(drive, locked, zeroKnowledge, developer) }.distinctUntilChanged()
 
-    fun currentState(drive: PrivateDrive): PrivateDriveState = if (appDrives.appOf(drive.alias) != null) {
-        signedInIdentity?.let { shownDrives.of(it.domainName, drive.alias, appDrives.appOf(drive.alias)?.session?.signIn?.value) }?.offeredTo(drive, userPreferences.preferenceState.value.showDeveloperMenu)
+    fun currentState(drive: PrivateDrive): PrivateDriveState = appDrives.appOf(drive.alias)?.let { app ->
+        signedInIdentity?.let { shownDrives.of(it.domainName, drive.alias, app.session.signIn.value) }?.offeredTo(drive, userPreferences.preferenceState.value.showDeveloperMenu)
             ?: PrivateDriveState()
-    } else privateDriveState(
+    } ?: privateDriveState(
         drive,
         ZkKeyStore.lockedDrives.value,
         ZkKeyStore.zeroKnowledgeDrives.value,
@@ -294,8 +293,7 @@ internal fun Flow<ReadDriveState?>.shownFirst(shown: () -> PrivateDriveState?, r
     }
 }.distinctUntilChanged()
 
-/** An app drive's [state], read under the app's [signIn]. */
-internal class ReadDriveState(val signIn: String?, val state: PrivateDriveState)
+internal data class ReadDriveState(val signIn: String?, val state: PrivateDriveState)
 
 internal fun PrivateDriveState.offeredTo(drive: PrivateDrive, developer: Boolean) =
     copy(offerMakePrivate = offerMakePrivate && (developer || drive.offeredToEveryone))
