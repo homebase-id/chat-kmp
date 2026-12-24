@@ -8,6 +8,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -50,6 +52,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
@@ -666,6 +670,17 @@ fun MessageBubbleRaw(
         }
     }
 
+    val bubbleTapGestures = Modifier.pointerInput(message.id, onDoubleClick != null) {
+        detectTapGestures(
+            onLongPress = { handleLongClick() },
+            onDoubleTap = onDoubleClick?.let { react -> { _ -> react() } },
+        )
+    }
+    // The link watcher makes the caption a hit target, hiding it from the overlay below, so it takes the overlay's gestures too.
+    val captionModifier = Modifier
+        .testTag(ChatBubbleTestTags.CAPTION)
+        .ifTrue(usesTouchUx()) { bubbleTapGestures.longPressOverLinks(message.id) { handleLongClick() } }
+
     val onMediaLongPress: (PayloadDescriptor, Offset) -> Unit = { payload, _ ->
         handleLongClick { onMediaLongClick?.invoke(payload) ?: onLongClick() }
     }
@@ -773,16 +788,7 @@ fun MessageBubbleRaw(
             // Surface's combinedClickable above never sees a second tap — the double-tap
             // has to be handled here too, not only there.
             if (supportsTouchGestures()) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .pointerInput(message.id, onDoubleClick != null) {
-                            detectTapGestures(
-                                onLongPress = { handleLongClick() },
-                                onDoubleTap = onDoubleClick?.let { react -> { _ -> react() } },
-                            )
-                        }
-                )
+                Box(modifier = Modifier.matchParentSize().then(bubbleTapGestures))
             }
 
             if (isStickerBubble && !message.isDeleted) {
@@ -980,7 +986,7 @@ fun MessageBubbleRaw(
                         SelectableOnDesktop(enabled = !message.isDeleted) {
                             ChatMarkdown(
                                 content = bodyText,
-                                modifier = Modifier.testTag(ChatBubbleTestTags.CAPTION),
+                                modifier = captionModifier,
                                 color = contentColor,
                                 style = MaterialTheme.typography.bodyLarge,
                                 searchQuery = effectiveSearchQuery,
@@ -1127,7 +1133,7 @@ fun MessageBubbleRaw(
                                     ) {
                                         ChatMarkdown(
                                             content = bodyText,
-                                            modifier = Modifier.testTag(ChatBubbleTestTags.CAPTION),
+                                            modifier = captionModifier,
                                             color = contentColor,
                                             style = MaterialTheme.typography.bodyLarge,
                                             searchQuery = effectiveSearchQuery,
@@ -1503,6 +1509,27 @@ private fun BoxScope.MediaTimestampOverlay(
                 }
             }
         }
+    }
+}
+
+// A link's own clickable consumes the down, so the bubble's long-press detectors never start over one:
+// watch from the Initial pass, and once the press is long, eat the rest so the link doesn't open on release.
+private fun Modifier.longPressOverLinks(key: Any?, onLongPress: () -> Unit) = pointerInput(key) {
+    awaitEachGesture {
+        val down = awaitFirstDown(pass = PointerEventPass.Initial)
+        if (down.type != PointerType.Touch) return@awaitEachGesture
+        val endedEarly = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            do {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+            } while (change != null && change.pressed && !change.isConsumed &&
+                (change.position - down.position).getDistance() <= viewConfiguration.touchSlop)
+        } != null
+        if (endedEarly) return@awaitEachGesture
+        onLongPress()
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            event.changes.forEach { it.consume() }
+        } while (event.changes.any { it.pressed })
     }
 }
 
