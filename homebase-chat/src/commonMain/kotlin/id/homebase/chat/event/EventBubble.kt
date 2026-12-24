@@ -199,7 +199,7 @@ fun EventBubble(
                     text = stringResource(
                         MR.string.chat_event_scheduled_in_zone,
                         authoredDayTime,
-                        shortZone(times.authoredTzId),
+                        cityName(times.authoredTzId),
                     ),
                     style = MaterialTheme.typography.labelSmall,
                     color = effectiveContent.copy(alpha = 0.6f),
@@ -250,7 +250,7 @@ private fun TimeRow(
             append(formatEventTime(endLocal, tz))
         }
         append(' ')
-        append(shortZone(tz.id))
+        append(cityName(tz.id))
     }
     IconRow(icon = Icons.Default.Schedule, text = timeText, contentColor = contentColor)
 }
@@ -334,11 +334,3 @@ private fun LiveStatusPill(phase: LiveStatus) {
         )
     }
 }
-
-/** Best-effort short zone label. "Europe/Copenhagen" -> "Copenhagen", "UTC" -> "UTC". */
-private fun shortZone(tz: String): String {
-    val slash = tz.lastIndexOf('/')
-    val tail = if (slash >= 0) tz.substring(slash + 1) else tz
-    return tail.replace('_', ' ')
-}
-

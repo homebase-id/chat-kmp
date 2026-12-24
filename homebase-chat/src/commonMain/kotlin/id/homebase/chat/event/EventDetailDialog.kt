@@ -661,7 +661,7 @@ private fun HeroHeader(
                 Spacer(Modifier.height(2.dp))
                 val authoredDayTime = "${dayShortName(times.authoredStartLocal.dayOfWeek)} " +
                     formatEventTime(times.authoredStartLocal, TimeZone.of(times.authoredTzId))
-                val authoredZoneShort = times.authoredTzId.substringAfterLast('/').replace('_', ' ')
+                val authoredZoneShort = cityName(times.authoredTzId)
                 Text(
                     text = stringResource(
                         MR.string.chat_event_scheduled_in_zone,
@@ -776,7 +776,7 @@ private fun RsvpButton(
 private fun formatHero(start: LocalDateTime, end: LocalDateTime?, tz: TimeZone): String {
     val dow = dayShortName(start.dayOfWeek)
     val startTime = formatEventTime(start, tz)
-    val tzShort = tz.id.substringAfterLast('/').replace('_', ' ')
+    val tzShort = cityName(tz.id)
     return if (end == null) {
         "$dow · $startTime $tzShort"
     } else {
