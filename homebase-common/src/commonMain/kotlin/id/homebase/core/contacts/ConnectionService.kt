@@ -350,7 +350,10 @@ class ConnectionService(
         }
         runCatching {
             cache.upsert(odinId, ConnectionCacheRepository.STATUS_CONNECTED)
-        }.onFailure { Logger.w(it) { "ConnectionService: optimistic cache upsert failed" } }
+        }.onFailure {
+            if (it is CancellationException) throw it
+            Logger.w(it) { "ConnectionService: optimistic cache upsert failed" }
+        }
     }
 
     fun get(odinId: OdinId): RedactedIdentityConnectionRegistration? {

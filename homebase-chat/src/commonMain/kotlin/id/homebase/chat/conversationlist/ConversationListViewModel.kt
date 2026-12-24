@@ -1465,7 +1465,11 @@ class ConversationListViewModel(
                 // writing it here would cause a needless recomposition every
                 // 300 ms while the user is reading.
                 val anchor = action.anchorMessageId
-                if (anchor != null) {
+                if (action.atEnd) {
+                    viewModelScope.launch {
+                        userPreferences.setConversationScrollAnchor(action.conversationId.toString(), null)
+                    }
+                } else if (anchor != null) {
                     viewModelScope.launch {
                         userPreferences.setConversationScrollAnchor(
                             action.conversationId.toString(), anchor

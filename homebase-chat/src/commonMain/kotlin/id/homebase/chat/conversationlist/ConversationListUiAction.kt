@@ -166,11 +166,15 @@ sealed interface ConversationListUiAction {
      * `anchorMessageId == null` means the pane couldn't resolve the visible
      * window to a real message (empty list, all-non-message rows) and the VM
      * should ignore the dispatch.
+     *
+     * [atEnd]: the list's end is in view, so the next open lands on the newest message, not an anchor that has
+     * since scrolled up.
      */
     data class SaveScrollPosition(
         val conversationId: Uuid,
         val anchorMessageId: Uuid?,
         val firstVisibleItemScrollOffset: Int,
+        val atEnd: Boolean = false,
     ) : ConversationListUiAction
 
     data object ClearScrollTrigger : ConversationListUiAction

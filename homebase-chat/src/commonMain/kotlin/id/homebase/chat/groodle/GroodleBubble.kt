@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.drives.files.ReactionSummary
 import id.homebase.api.common.OdinId
+import id.homebase.core.util.formatUntilTime
 import id.homebase.resources.MR
 import id.homebase.resources.chat_groodle_closed
 import id.homebase.resources.chat_groodle_closes_in
@@ -48,13 +49,12 @@ import id.homebase.resources.chat_groodle_unparseable
 import id.homebase.resources.chat_groodle_you_voted
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.delay
-import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -168,7 +168,7 @@ fun GroodleBubble(
                 val deadlineText = if (isClosed) {
                     stringResource(MR.string.chat_groodle_closed)
                 } else {
-                    stringResource(MR.string.chat_groodle_closes_in, rememberDeadlineLabel(deadline))
+                    stringResource(MR.string.chat_groodle_closes_in, formatUntilTime(Instant.fromEpochMilliseconds(deadline)))
                 }
                 Text(
                     text = deadlineText,
@@ -217,20 +217,5 @@ private fun VotedHint(hasVoted: Boolean, isClosed: Boolean, contentColor: Color)
             fontWeight = if (hasVoted) FontWeight.SemiBold else FontWeight.Normal,
             color = tint,
         )
-    }
-}
-
-/** Absolute deadline in the viewer's local zone, e.g. "May 14 · 14:00". */
-@Composable
-private fun rememberDeadlineLabel(deadlineUtcMs: Long): String {
-    val local = rememberViewerLocalDateTime(deadlineUtcMs)
-    return "${local.month.name.take(3)} ${local.day} · ${formatHourMinute(local)}"
-}
-
-@Composable
-private fun rememberViewerLocalDateTime(utcMs: Long): LocalDateTime {
-    val tz = kotlinx.datetime.TimeZone.currentSystemDefault()
-    return remember(utcMs, tz) {
-        kotlin.time.Instant.fromEpochMilliseconds(utcMs).toLocalDateTime(tz)
     }
 }

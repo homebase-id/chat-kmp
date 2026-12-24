@@ -20,7 +20,10 @@ import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +32,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
@@ -70,6 +74,9 @@ class ConnectionRequestService(
     // Direct refresh() calls bypass this guard so they always re-fetch.
     private var refreshJob: Job? = null
 
+    // What one session starts, cancelled at logout.
+    private val session = scope + SupervisorJob(scope.coroutineContext[Job])
+
     private val settling = MutableStateFlow<Map<OdinId, Job>>(emptyMap())
 
     /**
@@ -77,12 +84,12 @@ class ConnectionRequestService(
      * the last call for them: one new connection arrives as our own answer and up to two events, the first of them
      * before the server is done.
      */
-    private fun newlyConnected(odinId: OdinId, madeHere: Boolean = false): Job = scope.launch {
+    private fun newlyConnected(odinId: OdinId, madeHere: Boolean = false): Job = session.launch {
         // Its cache row replaces the request's: there is one per person.
         connectionService.showConnected(odinId, reviewed = madeHere)
         _outgoingRequests.update { current -> current.filterNot { it.recipientOdinId == odinId } }
         _incomingRequests.update { current -> current.filterNot { it.senderOdinId == odinId } }
-        val job = scope.launch {
+        val job = session.launch {
             connectionService.awaitQuiet()
             // Connected now: their profile is ours to read. Before the lists, which can be slow.
             contactInfo.resync(odinId)
@@ -94,22 +101,31 @@ class ConnectionRequestService(
 
     private fun launchRefresh() {
         if (refreshJob?.isActive == true) return
-        refreshJob = scope.launch { refresh() }
+        refreshJob = session.launch { refresh() }
     }
 
     fun start() {
         if (started) return
         started = true
-        scope.launch {
+        session.launch {
             hydrateFromCache()
             launchRefresh()
         }
     }
 
+    private fun reset() {
+        session.coroutineContext.cancelChildren()
+        started = false
+        _incomingRequests.value = emptyList()
+        _outgoingRequests.value = emptyList()
+        _isLoaded.value = false
+    }
+
     init {
         val atStart = contactsSignIn.value
         scope.launch { contactsSignIn.dropWhile { it == atStart }.filterNotNull().collect { launchRefresh() } }
-        scope.launch {
+        // Undispatched, so a replayed SessionEnded is handled before anyone can call start().
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             eventBus.events.collect { event ->
                 // Never do blocking IO inside a SharedFlow collect body: on partial
                 // connectivity `refresh()` hangs in an HTTP call, which parks the
@@ -117,7 +133,7 @@ class ConnectionRequestService(
                 // (OutboxSync.tryEnqueue emits ItemEnqueued on the same bus).
                 when (event) {
                     is BackendEvent.CircleNetworkEvent.ConnectionRequestReceived -> {
-                        scope.launch {
+                        session.launch {
                             markIncomingOptimistically(event.sender)
                             refresh()
                         }
@@ -129,7 +145,7 @@ class ConnectionRequestService(
                         newlyConnected(event.identity)
                     }
                     is BackendEvent.ConnectionOnline -> launchRefresh()
-                    is BackendEvent.SessionEnded -> settling.value.values.forEach { it.cancel() }
+                    is BackendEvent.SessionEnded -> reset()
                     else -> {}
                 }
             }
@@ -151,6 +167,8 @@ class ConnectionRequestService(
             Logger.d(tag = "ConnectionRequestService") {
                 "hydrated cache incoming=${cachedIncoming?.size ?: 0} outgoing=${cachedOutgoing?.size ?: 0}"
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.w(e) { "ConnectionRequestService: cache hydration failed" }
         }
@@ -168,15 +186,11 @@ class ConnectionRequestService(
         }
         if (incoming != null) {
             _incomingRequests.update { incoming }
-            runCatching {
-                cache.persistIncomingRequests(incoming.map { it.senderOdinId })
-            }.onFailure { Logger.w(it) { "ConnectionRequestService: cache persist incoming failed" } }
+            writeCache("persist incoming") { persistIncomingRequests(incoming.map { it.senderOdinId }) }
         }
         if (outgoing != null) {
             _outgoingRequests.update { outgoing }
-            runCatching {
-                cache.persistOutgoingRequests(outgoing.map { it.recipientOdinId })
-            }.onFailure { Logger.w(it) { "ConnectionRequestService: cache persist outgoing failed" } }
+            writeCache("persist outgoing") { persistOutgoingRequests(outgoing.map { it.recipientOdinId }) }
         }
         if (incomingOk || outgoingOk) _isLoaded.value = true
     }
@@ -345,9 +359,7 @@ class ConnectionRequestService(
                 ),
             )
         }
-        runCatching {
-            cache.upsert(sender, ConnectionCacheRepository.STATUS_INCOMING_PENDING)
-        }.onFailure { Logger.w(it) { "ConnectionRequestService: cache upsert incoming failed" } }
+        writeCache("upsert incoming") { upsert(sender, ConnectionCacheRepository.STATUS_INCOMING_PENDING) }
     }
 
     private suspend fun markOutgoingOptimistically(recipient: OdinId) {
@@ -363,21 +375,28 @@ class ConnectionRequestService(
                 ),
             )
         }
-        runCatching {
-            cache.upsert(recipient, ConnectionCacheRepository.STATUS_OUTGOING_PENDING)
-        }.onFailure { Logger.w(it) { "ConnectionRequestService: cache upsert outgoing failed" } }
+        writeCache("upsert outgoing") { upsert(recipient, ConnectionCacheRepository.STATUS_OUTGOING_PENDING) }
     }
 
     private suspend fun removeFromIncoming(sender: OdinId) {
         _incomingRequests.update { current -> current.filterNot { it.senderOdinId == sender } }
-        runCatching { cache.remove(sender) }
-            .onFailure { Logger.w(it) { "ConnectionRequestService: cache remove incoming failed" } }
+        writeCache("remove incoming") { remove(sender) }
     }
 
     private suspend fun removeFromOutgoing(recipient: OdinId) {
         _outgoingRequests.update { current -> current.filterNot { it.recipientOdinId == recipient } }
-        runCatching { cache.remove(recipient) }
-            .onFailure { Logger.w(it) { "ConnectionRequestService: cache remove outgoing failed" } }
+        writeCache("remove outgoing") { remove(recipient) }
+    }
+
+    // A failed write is only logged, but a cancelled one must stop the caller: it may be a logout.
+    private suspend fun writeCache(what: String, write: suspend ConnectionCacheRepository.() -> Unit) {
+        try {
+            cache.write()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Logger.w(e) { "ConnectionRequestService: cache $what failed" }
+        }
     }
 
     fun mapToIncomingModel(serverResponse: IncomingConnectionRequestResponse): IncomingConnectionRequestUiModel {

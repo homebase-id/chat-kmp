@@ -1026,6 +1026,7 @@
     <string name="chat_groodle_answered_all">You've answered every time</string>
     <string name="chat_groodle_err_times_missing">Set a time for every option.</string>
     <string name="chat_groodle_err_duplicate">Two options have the same date and time.</string>
+    <string name="chat_groodle_err_past">An option is in the past.</string>
     <string name="chat_groodle_send">Send Groodle</string>
 
     <!-- Shared by the Groodle/Event/Poll composer discard-confirmation guard. -->

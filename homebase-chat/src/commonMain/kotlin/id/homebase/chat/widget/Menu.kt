@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.moments.MomentMenuEntry
 import id.homebase.core.ui.assets.HomebaseIcons
@@ -473,15 +474,13 @@ internal fun ReceivedMessagePopup(
             // which only has icons (and therefore a size) on desktop. Mobile renders the
             // bar from the bubble itself via BubbleReactionPopup.
             if (policy.allowInlineReactions && usesPointerUx()) {
-                Popup(
-                    onDismissRequest = dismissMenu
-                ) {
+                MenuPopup(transition, at = null, onDismissRequest = dismissMenu) {
                     transition.PopupContent { reactionBar(Modifier) { Modifier } }
                 }
             }
         }
         MessagePopupMode.Menu -> {
-            MenuPopup(at = at, onDismissRequest = dismissMenu) {
+            MenuPopup(transition, at = at, onDismissRequest = dismissMenu) {
                 transition.PopupContent { actionMenu(Unit) }
             }
         }
@@ -660,15 +659,13 @@ internal fun SentMessagePopup(
         MessagePopupMode.Reaction -> {
             // Desktop-only anchor — see ReceivedMessagePopup.
             if (policy.allowInlineReactions && usesPointerUx()) {
-                Popup(
-                    onDismissRequest = dismissMenu
-                ) {
+                MenuPopup(transition, at = null, onDismissRequest = dismissMenu) {
                     transition.PopupContent { reactionBar(Modifier) { Modifier } }
                 }
             }
         }
         MessagePopupMode.Menu -> {
-            MenuPopup(at = at, onDismissRequest = dismissMenu) {
+            MenuPopup(transition, at = at, onDismissRequest = dismissMenu) {
                 transition.PopupContent { actionMenu(Unit) }
             }
         }
@@ -696,12 +693,18 @@ internal fun SentMessagePopup(
 }
 
 @Composable
-private fun MenuPopup(at: Offset?, onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
+private fun MenuPopup(
+    transition: Transition<MessagePopupMode>,
+    at: Offset?,
+    onDismissRequest: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val properties = transition.popupProperties
     if (at == null) {
-        Popup(onDismissRequest = onDismissRequest, content = content)
+        Popup(onDismissRequest = onDismissRequest, properties = properties, content = content)
     } else {
         val provider = remember(at) { AtPointerPositionProvider(at.round()) }
-        Popup(popupPositionProvider = provider, onDismissRequest = onDismissRequest, content = content)
+        Popup(popupPositionProvider = provider, onDismissRequest = onDismissRequest, properties = properties, content = content)
     }
 }
 
@@ -730,6 +733,10 @@ enum class MessagePopupMode {
 // While the popup animates out the target is already None; keep drawing the one that was open.
 internal val Transition<MessagePopupMode>.shownMode: MessagePopupMode
     get() = if (targetState != MessagePopupMode.None) targetState else currentState
+
+// Focusable so Back and Esc reach it; not while closing, so a Reply or Edit refocus lands.
+private val Transition<MessagePopupMode>.popupProperties: PopupProperties
+    get() = PopupProperties(focusable = targetState != MessagePopupMode.None)
 
 @Composable
 private fun Transition<MessagePopupMode>.PopupContent(
@@ -837,6 +844,7 @@ fun BubbleReactionPopup(
     Popup(
         popupPositionProvider = rememberAboveBubblePositionProvider(alignToBubbleEnd),
         onDismissRequest = dismissMenu,
+        properties = transition.popupProperties,
     ) {
         transition.PopupContent(TransformOrigin(if (growsFromRight) 1f else 0f, 1f)) {
             ReactionMenu(
@@ -1018,7 +1026,8 @@ fun ConversationItemMenuPopup(
     onArchive: () -> Unit,
 ) {
     Popup(
-        onDismissRequest = dismissMenu
+        onDismissRequest = dismissMenu,
+        properties = PopupProperties(focusable = true),
     ) {
         Column {
             Surface(

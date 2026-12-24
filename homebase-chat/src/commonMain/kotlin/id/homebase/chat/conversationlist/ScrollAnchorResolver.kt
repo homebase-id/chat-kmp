@@ -66,22 +66,17 @@ internal fun resolveAnchorIndex(
  * After a "scroll to latest" reload swaps the in-memory window to the newest
  * page, the Pane's [androidx.compose.foundation.lazy.LazyListState] still
  * points at the stale history index it had while the user was paged backwards.
- * Produce an explicit bottom anchor (`triggerScroll = true`) at the last
- * message so [id.homebase.chat.widget.ConversationMessagesPane]'s
- * scroll-trigger effect jumps to the newest message instead of leaving the
- * user mid-window. Returns `null` when there are no message rows to land on.
- *
- * Walks back from the end to the last [MessageListContentModel.Message] rather
- * than using `lastIndex`: after the reload `hasNewerMessages` is false so there
- * is no trailing `LoadingNewer` row, but this stays correct even if the model
- * list ever ends in a separator or other non-message row.
+ * Produce an explicit anchor (`triggerScroll = true`) at the list's end so
+ * [id.homebase.chat.widget.ConversationMessagesPane]'s scroll-trigger effect
+ * shows all of the newest message instead of leaving the user mid-window.
+ * Returns `null` when there are no message rows to land on.
  */
 internal fun resolveScrollToLatestPosition(
     messages: List<MessageListContentModel>,
 ): ScrollPosition? {
-    val lastMessageIndex = messages.indexOfLast { it is MessageListContentModel.Message || it is MessageListContentModel.Moment }
-    if (lastMessageIndex < 0) return null
-    return ScrollPosition(firstVisibleItemIndex = lastMessageIndex, triggerScroll = true)
+    if (messages.none { it is MessageListContentModel.Message || it is MessageListContentModel.Moment }) return null
+    // LazyColumn clamps it to its last row, the zero-height list end: an index of the newest row would top-align it.
+    return ScrollPosition(firstVisibleItemIndex = Int.MAX_VALUE, triggerScroll = true)
 }
 
 /**
