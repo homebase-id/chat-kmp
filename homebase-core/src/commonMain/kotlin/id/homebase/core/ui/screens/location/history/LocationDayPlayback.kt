@@ -135,13 +135,21 @@ class DayPlayback internal constructor(
                         .coerceAtMost(MOVING_STEP_CAP_MS)
                 }
             }
-            // Each maximal run of idle steps collapses to a single beat.
+            // Each maximal run of idle steps collapses to a single beat, spread over the run's real time
+            // so a clock scrubbed into a stay maps back into the beat (progressAtClock).
             var k = 0
             while (k < n) {
                 if (!moving[k]) {
                     val runStart = k
                     while (k < n && !moving[k]) k++
-                    animStep[runStart] = IDLE_BEAT_MS.toDouble()
+                    val runMs = (events[k].t - events[runStart].t).toDouble()
+                    if (runMs <= 0) {
+                        animStep[runStart] = IDLE_BEAT_MS.toDouble()
+                    } else {
+                        for (i in runStart until k) {
+                            animStep[i] = IDLE_BEAT_MS * (events[i + 1].t - events[i].t) / runMs
+                        }
+                    }
                 } else k++
             }
 

@@ -108,6 +108,15 @@ class LocationDayPlaybackTest {
         }
     }
 
+    // Scrubbed into the parked stay, Play must start at the scrubbed time, not the stay's end.
+    @Test
+    fun a_clock_inside_a_stay_maps_back_to_itself() {
+        val pb = warpDay()
+        val insideStay = 4 * min + 7 * 30 * min + 10 * min
+        val back = pb.clockAtProgress(pb.progressAtClock(insideStay))
+        assertTrue(kotlin.math.abs(back - insideStay) < 2 * min, "resumed at $back, scrubbed to $insideStay")
+    }
+
     @Test
     fun idle_is_compressed_so_movement_gets_the_budget() {
         val pb = warpDay()
