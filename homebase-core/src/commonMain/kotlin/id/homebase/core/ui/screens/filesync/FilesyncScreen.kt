@@ -102,7 +102,10 @@ import id.homebase.core.ui.screens.filesync.components.filesyncInstallHere
 import id.homebase.core.util.isExpandedLayout
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.privatedrive.PrivateDriveState
+import id.homebase.core.ui.screens.privatedrive.BottomPrivateDriveBanners
+import id.homebase.core.ui.screens.privatedrive.FloatingButtonClearance
 import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
+import id.homebase.core.ui.screens.privatedrive.rememberBannerHeight
 import id.homebase.core.ui.screens.privatedrive.SignInAgainLauncher
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.widget.AdaptiveSheet
@@ -335,7 +338,7 @@ private fun FilesyncScreenContent(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
-private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
+internal fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
     val uiState = scope.uiState
     // Open already when the wide layout left a search behind, so it's never applied out of sight.
     var searching by remember(uiState.path.last().nodeId) { mutableStateOf(uiState.query.isNotEmpty()) }
@@ -346,6 +349,7 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
     }
     ScreenBackHandler(enabled = searching, onBack = closeSearch)
     val selecting = uiState.selecting
+    val fabShown = !scope.currentRemoved && !selecting
     // After the search's, so Back clears a selection made in the results before it closes the search.
     ScreenBackHandler(enabled = selecting) { scope.onAction(FilesyncUiAction.ClearSelection) }
     LaunchedEffect(searching) { if (searching) searchFocus.requestFocus() }
@@ -441,7 +445,7 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
         },
         floatingActionButton = {
             // Whatever lands in a deleted folder is out of sight on every device.
-            if (!scope.currentRemoved && !selecting) {
+            if (fabShown) {
                 ExtendedFloatingActionButton(
                     onClick = scope.onUpload,
                     icon = { Icon(Icons.Outlined.UploadFile, contentDescription = null) },
@@ -462,7 +466,6 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                     onSort = { scope.onAction(FilesyncUiAction.SortBy(it)) },
                     onClearTag = { name -> scope.onAction(FilesyncUiAction.FilterTag(name)) },
                 )
-                FilesyncPrivateDriveBanners(uiState.privateDrive, scope.signIn, scope.actions)
                 if (scope.currentRemoved) DeletedFolderBanner(scope)
                 if (scope.currentNotOnComputers) NotOnComputersBanner()
                 uiState.transfer?.takeIf { it.isZip }?.let { FilesyncArchiveBar(it, onCancel = { scope.onAction(FilesyncUiAction.CancelTransfer) }) }
@@ -474,11 +477,12 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                 ) {
                     // Each folder opens at its top, as the wide browser's does.
                     val compactList = rememberSaveable(uiState.path.last().nodeId, saver = LazyListState.Saver) { LazyListState() }
+                    var bannerHeight by rememberBannerHeight()
                     BrowserListBody(scope) {
                         val names = LocalPeopleNames.current
                         val sharers = remember(uiState.rootSharers, names) { names.sorted(uiState.rootSharers) }
                         // Bottom padding keeps the last row's buttons clear of the upload button.
-                        LazyColumn(state = compactList, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+                        LazyColumn(state = compactList, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp + bannerHeight)) {
                             if (scope.uploads.isNotEmpty()) {
                                 item(key = "uploads") {
                                     UploadStrip(scope.uploads, scope.onAction, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
@@ -496,6 +500,9 @@ private fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                         }
                     }
                     HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), compactList)
+                    BottomPrivateDriveBanners(onHeight = { bannerHeight = it }, clearance = if (fabShown) FloatingButtonClearance else 0.dp) {
+                        FilesyncPrivateDriveBanners(uiState.privateDrive, scope.signIn, scope.actions)
+                    }
                 }
             }
         }

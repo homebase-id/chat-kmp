@@ -4,7 +4,10 @@ package id.homebase.core.ui.screens.vault
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import id.homebase.core.ui.screens.privatedrive.BottomPrivateDriveBanners
+import id.homebase.core.ui.screens.privatedrive.FloatingButtonClearance
 import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
+import id.homebase.core.ui.screens.privatedrive.rememberBannerHeight
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.resources.vault_make_private
@@ -15,6 +18,7 @@ import androidx.compose.animation.SharedTransitionLayout
 import id.homebase.core.ui.viewerOverScreen
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Spacer
@@ -295,6 +299,12 @@ fun VaultScreen(
             )
         }
         val showGridChrome = uiState.fullScreenOverlay == null && uiState.pendingEditor == null
+        val hasEntries = uiState.sections.isNotEmpty() || uiState.unsortedEntries.isNotEmpty()
+        val fabShown = hasEntries && showGridChrome
+        // Not fabShown: the grid stays in sight while the button fades out for an editor or overlay.
+        val fabClearance = if (hasEntries) FloatingButtonClearance else 0.dp
+        // Above the AnimatedContent, so the overlay doesn't reset it.
+        var bannerHeight by rememberBannerHeight()
         val motion = MaterialTheme.motionScheme
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -321,7 +331,7 @@ fun VaultScreen(
             },
             floatingActionButton = {
                 AnimatedVisibility(
-                    visible = (uiState.sections.isNotEmpty() || uiState.unsortedEntries.isNotEmpty()) && showGridChrome,
+                    visible = fabShown,
                     enter = fadeIn(motion.defaultEffectsSpec()),
                     exit = fadeOut(motion.defaultEffectsSpec()),
                 ) {
@@ -340,8 +350,40 @@ fun VaultScreen(
                     transitionSpec = { viewerOverScreen(opening = targetState != null) },
                     contentKey = { it?.let { "gallery" } },
                 ) { overlay ->
-                    if (overlay == null) {
-                        Column(contentModifier) {
+                    if (overlay == null) Box(contentModifier) {
+                        VaultContent(
+                            sections = uiState.sections,
+                            unsortedEntries = uiState.unsortedEntries,
+                            isLoading = uiState.isLoading,
+                            isSyncing = uiState.isSyncing,
+                            localAttachmentStore = localAttachmentStore,
+                            onEntryClick = {
+                                viewModel.onAction(VaultUiAction.EntryClicked(it))
+                            },
+                            onAddEntry = { section ->
+                                activeSectionForEntry = section
+                                showImageAddSheet = true
+                            },
+                            onFilesDropped = { section, files ->
+                                viewModel.onAction(VaultUiAction.AddEntryToSection(section.sectionId, files))
+                            },
+                            onMoveUp = {
+                                viewModel.onAction(VaultUiAction.MoveSectionUp(it))
+                            },
+                            onMoveDown = {
+                                viewModel.onAction(VaultUiAction.MoveSectionDown(it))
+                            },
+                            onRenameSection = { sectionToRename = it },
+                            onDeleteSection = { sectionToDelete = it },
+                            onAddSection = { showNewSectionSheet = true },
+                            modifier = Modifier.fillMaxSize(),
+                            bottomPadding = bannerHeight + fabClearance,
+                            lazyListState = vaultListState,
+                            sectionRowStates = sectionRowStates,
+                            sharedTransitionScope = this@SharedTransitionLayout,
+                            animatedVisibilityScope = this@AnimatedContent,
+                        )
+                        BottomPrivateDriveBanners(onHeight = { bannerHeight = it }, clearance = fabClearance) {
                             PrivateDriveBanners(
                                 state = uiState.privateDrive,
                                 makePrivateText = MR.string.vault_make_private,
@@ -350,37 +392,6 @@ fun VaultScreen(
                                 signIn = signIn,
                                 onMakePrivate = { viewModel.onAction(VaultUiAction.MakePrivate) },
                                 onSignInAgain = { viewModel.onAction(VaultUiAction.SignInAgain) },
-                            )
-                            VaultContent(
-                                sections = uiState.sections,
-                                unsortedEntries = uiState.unsortedEntries,
-                                isLoading = uiState.isLoading,
-                                isSyncing = uiState.isSyncing,
-                                localAttachmentStore = localAttachmentStore,
-                                onEntryClick = {
-                                    viewModel.onAction(VaultUiAction.EntryClicked(it))
-                                },
-                                onAddEntry = { section ->
-                                    activeSectionForEntry = section
-                                    showImageAddSheet = true
-                                },
-                                onFilesDropped = { section, files ->
-                                    viewModel.onAction(VaultUiAction.AddEntryToSection(section.sectionId, files))
-                                },
-                                onMoveUp = {
-                                    viewModel.onAction(VaultUiAction.MoveSectionUp(it))
-                                },
-                                onMoveDown = {
-                                    viewModel.onAction(VaultUiAction.MoveSectionDown(it))
-                                },
-                                onRenameSection = { sectionToRename = it },
-                                onDeleteSection = { sectionToDelete = it },
-                                onAddSection = { showNewSectionSheet = true },
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
-                                lazyListState = vaultListState,
-                                sectionRowStates = sectionRowStates,
-                                sharedTransitionScope = this@SharedTransitionLayout,
-                                animatedVisibilityScope = this@AnimatedContent,
                             )
                         }
                     } else if (overlay is VaultOverlay.Gallery) {

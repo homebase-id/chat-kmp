@@ -1,6 +1,8 @@
 package id.homebase.core.ui.screens.privatedrive
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,10 +21,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import id.homebase.chat.miniapp.MiniAppBrowser
 import id.homebase.core.auth.BrowserLauncher
@@ -75,7 +82,7 @@ fun rememberSignInAgainLauncher(optIn: PrivateDriveOptIn = koinInject()): SignIn
     return remember(launch, optIn) { SignInAgainLauncher(launch, optIn::completeSignIn) }
 }
 
-/** Both banners a mini-app on a private-capable drive shows above its content, as [state] asks. */
+/** Both banners a mini-app on a private-capable drive shows below its content, as [state] asks; over a list, with [BottomPrivateDriveBanners]. */
 @Composable
 fun PrivateDriveBanners(
     state: PrivateDriveState,
@@ -98,6 +105,27 @@ fun PrivateDriveBanners(
             onSignInAgain = onSignInAgain,
         )
     }
+}
+
+// A 56 dp floating button and Scaffold's 16 dp margin.
+val FloatingButtonClearance = 72.dp
+
+// Saved with the list's scroll: back at 0 on return, a list at its end would scroll back by the banners' height.
+@Composable
+fun rememberBannerHeight(): MutableState<Dp> = rememberSaveable(stateSaver = Saver({ it.value }, { it.dp })) { mutableStateOf(0.dp) }
+
+/**
+ * Draws [banners] over the bottom of the box, [clearance] above its edge (a floating button's room). They arrive after a
+ * read, so taking space would move what's already drawn; [onHeight] gives a list the room to scroll its end clear.
+ */
+@Composable
+fun BoxScope.BottomPrivateDriveBanners(onHeight: (Dp) -> Unit, clearance: Dp = 0.dp, banners: @Composable ColumnScope.() -> Unit) {
+    val density = LocalDensity.current
+    Column(
+        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = clearance)
+            .onSizeChanged { onHeight(with(density) { it.height.toDp() }) },
+        content = banners,
+    )
 }
 
 @Composable

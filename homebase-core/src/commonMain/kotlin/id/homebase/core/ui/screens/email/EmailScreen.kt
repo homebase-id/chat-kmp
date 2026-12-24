@@ -104,17 +104,6 @@ fun EmailScreen(
                 .consumeWindowInsets(innerPadding)
                 .padding(innerPadding),
         ) {
-            if (installed) {
-                PrivateDriveBanners(
-                    state = uiState.privateDrive,
-                    makePrivateText = MR.string.email_make_private,
-                    signInTitle = MR.string.email_sign_in_again_title,
-                    signInBody = MR.string.email_sign_in_again_body,
-                    signIn = signIn,
-                    onMakePrivate = { viewModel.onAction(EmailUiAction.MakePrivate) },
-                    onSignInAgain = { viewModel.onAction(EmailUiAction.SignInAgain) },
-                )
-            }
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 val body = emailBody(
                     resolving = uiState.isResolving,
@@ -189,6 +178,17 @@ fun EmailScreen(
                         )
                     }
                 }
+            }
+            if (installed) {
+                PrivateDriveBanners(
+                    state = uiState.privateDrive,
+                    makePrivateText = MR.string.email_make_private,
+                    signInTitle = MR.string.email_sign_in_again_title,
+                    signInBody = MR.string.email_sign_in_again_body,
+                    signIn = signIn,
+                    onMakePrivate = { viewModel.onAction(EmailUiAction.MakePrivate) },
+                    onSignInAgain = { viewModel.onAction(EmailUiAction.SignInAgain) },
+                )
             }
         }
     }
