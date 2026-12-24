@@ -86,7 +86,6 @@ import id.homebase.resources.chat_event_rsvp_maybe
 import id.homebase.resources.chat_event_rsvp_no
 import id.homebase.resources.chat_event_rsvp_summary
 import id.homebase.resources.chat_event_rsvp_yes
-import id.homebase.resources.chat_event_scheduled_in_zone
 import id.homebase.resources.menu_back
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -658,15 +657,8 @@ private fun HeroHeader(
             }
             if (times.authoredStartLocal != null && times.authoredTzId != null) {
                 Spacer(Modifier.height(2.dp))
-                val authoredDayTime = "${dayShortName(times.authoredStartLocal.dayOfWeek)} " +
-                    formatEventTime(times.authoredStartLocal)
-                val authoredZoneShort = cityName(times.authoredTzId)
                 Text(
-                    text = stringResource(
-                        MR.string.chat_event_scheduled_in_zone,
-                        authoredDayTime,
-                        authoredZoneShort,
-                    ),
+                    text = scheduledInZoneLabel(times.authoredStartLocal, times.authoredTzId),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                 )

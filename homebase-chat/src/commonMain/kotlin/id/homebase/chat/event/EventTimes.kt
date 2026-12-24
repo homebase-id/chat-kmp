@@ -2,12 +2,16 @@ package id.homebase.chat.event
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import id.homebase.core.util.dayShortName
 import id.homebase.core.util.formatTime
+import id.homebase.resources.MR
+import id.homebase.resources.chat_event_scheduled_in_zone
 import kotlin.time.Instant
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * Viewer-first timezone view of an Event.
@@ -56,6 +60,10 @@ fun computeEventTimes(descriptor: EventDescriptor, viewerTz: TimeZone): EventTim
 
 /** Read in UTC so a wall-clock in a DST gap, or a zone the platform formatter doesn't know, still prints as picked. */
 internal fun formatEventTime(local: LocalDateTime): String = formatTime(local.toInstant(TimeZone.UTC), TimeZone.UTC)
+
+@Composable
+internal fun scheduledInZoneLabel(local: LocalDateTime, tzId: String): String =
+    stringResource(MR.string.chat_event_scheduled_in_zone, "${dayShortName(local.dayOfWeek)} ${formatEventTime(local)}", cityName(tzId))
 
 @Composable
 fun rememberEventTimes(descriptor: EventDescriptor): EventTimes =

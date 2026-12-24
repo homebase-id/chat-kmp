@@ -48,7 +48,6 @@ import id.homebase.resources.MR
 import id.homebase.resources.chat_event_live_now
 import id.homebase.resources.chat_event_past
 import id.homebase.resources.chat_event_starting_soon
-import id.homebase.resources.chat_event_scheduled_in_zone
 import id.homebase.resources.chat_event_unparseable
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
@@ -193,13 +192,8 @@ fun EventBubble(
             TimeRow(startLocal = startLocal, endLocal = endLocal, timezone = times.viewerTz.id, contentColor = effectiveContent)
             if (times.authoredStartLocal != null && times.authoredTzId != null) {
                 Spacer(Modifier.height(2.dp))
-                val authoredDayTime = "${dayShortName(times.authoredStartLocal.dayOfWeek)} ${formatEventTime(times.authoredStartLocal)}"
                 Text(
-                    text = stringResource(
-                        MR.string.chat_event_scheduled_in_zone,
-                        authoredDayTime,
-                        cityName(times.authoredTzId),
-                    ),
+                    text = scheduledInZoneLabel(times.authoredStartLocal, times.authoredTzId),
                     style = MaterialTheme.typography.labelSmall,
                     color = effectiveContent.copy(alpha = 0.6f),
                 )
