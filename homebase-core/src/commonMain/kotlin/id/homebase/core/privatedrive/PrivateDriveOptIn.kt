@@ -260,7 +260,7 @@ internal class ShownPrivateDrives(
     private fun key(identity: String, alias: Uuid) = "private_drive_shown_${identity}_$alias"
 
     // The token itself isn't kept outside the secure store.
-    private fun fingerprint(signIn: String) = HashUtil.sha256Sync(signIn.encodeToByteArray()).take(8).toByteArray().toHexString()
+    private fun fingerprint(signIn: String) = HashUtil.sha256Sync(signIn.encodeToByteArray()).copyOf(8).toHexString()
 }
 
 /**
