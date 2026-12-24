@@ -109,14 +109,13 @@ data class HomebaseExtendedColors(
         /** Camera record red — the light error role in both themes; the dark one reads pink over a preview. */
         val cameraRecord: androidx.compose.ui.graphics.Color,
         val onCameraRecord: androidx.compose.ui.graphics.Color,
-        /** Location traces, one per device, on the themed surface when map tiles are off; over tiles use [MapTraceColorsOnTiles]. */
+        /** Location traces, one per device; map tiles follow the theme, so these suit them too. */
         val mapTraces: List<androidx.compose.ui.graphics.Color>,
 )
 
-/** OSM tiles stay light in both themes, so traces over them keep the light-theme inks. */
-val MapTraceColorsOnTiles = listOf(LightColors.Primary, HomebaseBrand.Purple, HomebaseBrand.Green, LightColors.Error)
+private val MapTraceColorsOnTiles = listOf(LightColors.Primary, HomebaseBrand.Purple, HomebaseBrand.Green, LightColors.Error)
 
-/** Under the tiles, so those inks keep a light ground while tiles load or when they fail. */
+/** Under light-theme tiles, so traces keep a light ground while tiles load or when they fail. */
 val MapTileBackdrop = LightColors.Surface3
 
 private val LightExtendedColors =

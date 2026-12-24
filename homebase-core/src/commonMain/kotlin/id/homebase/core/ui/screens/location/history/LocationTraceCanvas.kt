@@ -19,7 +19,7 @@ import id.homebase.core.location.map.TiledMapView
 import id.homebase.core.ui.screens.location.emptyMapBbox
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.ui.theme.MapTileBackdrop
-import id.homebase.core.ui.theme.MapTraceColorsOnTiles
+import id.homebase.core.location.map.mapTilesDark
 import kotlin.math.max
 import kotlin.math.min
 
@@ -76,14 +76,16 @@ fun LocationTraceCanvas(
             doubleArrayOf(minX, minY, maxX, maxY)
         } else emptyCenter?.let(::emptyMapBbox)
     }
-    val traceColors = if (showMapTiles) MapTraceColorsOnTiles else HomebaseTheme.extendedColors.mapTraces
-    val halo = if (showMapTiles) Color.White else MaterialTheme.colorScheme.surfaceContainerHighest
+    val tilesDark = mapTilesDark()
+    val traceColors = HomebaseTheme.extendedColors.mapTraces
+    val halo = if (showMapTiles && !tilesDark) Color.White else MaterialTheme.colorScheme.surfaceContainerHighest
+    val backdrop = if (tilesDark) MaterialTheme.colorScheme.surfaceContainerHighest else MapTileBackdrop
 
     TiledMapView(
         bbox = bbox,
         showMapTiles = showMapTiles,
         fetchTile = fetchTile,
-        modifier = if (showMapTiles && bbox != null) modifier.background(MapTileBackdrop) else modifier,
+        modifier = if (showMapTiles && bbox != null) modifier.background(backdrop) else modifier,
         interactive = interactive,
         resetViewportOn = traces,
         onDrawOverlay = { project ->

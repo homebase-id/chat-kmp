@@ -25,7 +25,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -184,6 +187,7 @@ fun TiledMapView(
             }
     }
 
+    val tileFilter = if (mapTilesDark()) DarkTileFilter else null
     Box(modifier = modifier.fillMaxSize().onSizeChanged { canvasSize = it }.then(gestureModifier)) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val vp = camera.effective ?: return@Canvas
@@ -204,6 +208,7 @@ fun TiledMapView(
                         height = (bottomRight.y - topLeft.y).roundToInt().coerceAtLeast(1),
                     ),
                     alpha = alpha,
+                    colorFilter = tileFilter,
                 )
             }
             fun drawWhole(key: MapTileKey, bitmap: ImageBitmap) =
@@ -244,3 +249,20 @@ fun TiledMapView(
         }
     }
 }
+
+/** True when [TiledMapView] tints its tiles dark, so overlays should use dark-ground colours. */
+@Composable
+fun mapTilesDark(): Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
+// Inverts lightness but keeps hue (CSS invert + hue-rotate 180deg) into 12%..85%, so OSM's light
+// tiles read as a dark map: water stays blue, parks green, roads stay a shade above the ground.
+private val DarkTileFilter = ColorFilter.colorMatrix(
+    ColorMatrix(
+        floatArrayOf(
+            0.419f, -1.044f, -0.105f, 0f, 216.8f,
+            -0.311f, -0.314f, -0.105f, 0f, 216.8f,
+            -0.311f, -1.044f, 0.625f, 0f, 216.8f,
+            0f, 0f, 0f, 1f, 0f,
+        ),
+    ),
+)
