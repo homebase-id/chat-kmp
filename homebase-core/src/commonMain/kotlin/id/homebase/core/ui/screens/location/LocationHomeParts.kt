@@ -48,6 +48,7 @@ import org.jetbrains.compose.resources.stringResource
 internal fun HomeMapCard(
     uiState: LocationUiState,
     fetchTile: suspend (zoom: Int, x: Int, y: Int) -> ByteArray?,
+    sharedTransition: Boolean,
     onClick: () -> Unit,
 ) {
     val idle = uiState.todayTraces.isEmpty()
@@ -59,7 +60,7 @@ internal fun HomeMapCard(
     Card(
         onClick = onClick,
         shape = MaterialTheme.shapes.extraLarge,
-        modifier = Modifier.fillMaxWidth().navSharedBounds(LocationMapCardKey),
+        modifier = Modifier.fillMaxWidth().then(if (sharedTransition) Modifier.navSharedBounds(LocationMapCardKey) else Modifier),
     ) {
         val mapModifier = Modifier.fillMaxWidth().height(180.dp).clipToBounds()
         if (idle && lastPositions.isEmpty()) {

@@ -1,6 +1,5 @@
 package id.homebase.core.ui.screens.location
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -142,12 +141,12 @@ fun LocationHistoryOverviewScreen(
                 }
 
                 Card(
+                    onClick = onOpenHistory,
                     shape = MaterialTheme.shapes.extraLarge,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(220.dp)
-                        .navSharedBounds(LocationMapCardKey)
-                        .clickable(onClick = onOpenHistory),
+                        .navSharedBounds(LocationMapCardKey),
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         val emptyCenter = uiState.devices.latestFix()
