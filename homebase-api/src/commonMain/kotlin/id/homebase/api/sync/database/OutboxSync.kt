@@ -213,6 +213,7 @@ class OutboxSync(
 
     private class RunningUpload(val job: CompletableJob, val isCreate: Boolean) {
         val released = CompletableDeferred<Unit>()
+        var stopRequested = false
         var stopped = false
     }
 
@@ -1068,14 +1069,19 @@ class OutboxSync(
 
     private suspend fun stopRunningUpload(driveId: Uuid, uniqueId: Uuid): CancelOutcome {
         while (true) {
+            var stopsIt = false
             // Under the lock, so no worker checks the row out between the look and the cancel.
             val running = checkoutMutex.withLock {
-                runningUploads[driveId to uniqueId]?.takeIf { it.isCreate } ?: return cancelPending(driveId, uniqueId)
+                runningUploads[driveId to uniqueId]?.takeIf { it.isCreate }
+                    ?.also { stopsIt = !it.stopRequested; it.stopRequested = true }
+                    ?: return cancelPending(driveId, uniqueId)
             }
-            Logger.i("OutboxSync: stopping upload uniqueId=$uniqueId")
-            running.job.cancel()
+            if (stopsIt) {
+                Logger.i("OutboxSync: stopping upload uniqueId=$uniqueId")
+                running.job.cancel()
+            }
             running.released.await()
-            if (running.stopped) return CancelOutcome.Stopped
+            if (stopsIt && running.stopped) return CancelOutcome.Stopped
         }
     }
 

@@ -1930,6 +1930,36 @@ class OutboxSyncTest {
     }
 
     @Test
+    fun twoStopsOfOneUploadReportItStoppedOnce() = runOutboxTest { db ->
+        val uploadStarted = CompletableDeferred<Unit>()
+        val uploader = object : OutboxUploader {
+            override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) {
+                uploadStarted.complete(Unit)
+                kotlinx.coroutines.awaitCancellation()
+            }
+        }
+        val eventBus = EventBus()
+        val sync = OutboxSync(db, uploader, eventBus, backgroundScope)
+        sync.setOnline(true)
+        val drained = async { eventBus.events.filterIsInstance<BackendEvent.OutboxEvent.Completed>().first() }
+        runCurrent()
+        val id = Uuid.random()
+        sync.tryEnqueue(upload(id), sendNow = false)
+        sync.send()
+        uploadStarted.await()
+
+        val first = async { sync.stopUpload(replaceDrive, id) }
+        val second = async { sync.stopUpload(replaceDrive, id) }
+
+        assertEquals(
+            listOf(CancelOutcome.Stopped, CancelOutcome.NothingPending),
+            listOf(first.await(), second.await()).sortedBy { it != CancelOutcome.Stopped },
+            "only the stop that cancelled it reports it stopped",
+        )
+        drained.await()
+    }
+
+    @Test
     fun stopUploadOfAnUploadThatAlreadyFinishedIsNotStopped() = runOutboxTest { db ->
         val eventBus = EventBus()
         val sync = OutboxSync(db, TestUploader(), eventBus, backgroundScope)
