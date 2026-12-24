@@ -3,6 +3,7 @@ package id.homebase.core.util
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.delay
 import kotlinx.datetime.offsetIn
 import id.homebase.resources.MR
@@ -55,10 +56,24 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
+internal val LocalClock = staticCompositionLocalOf<Clock> { Clock.System }
+
+/** The clock as state, re-read on each minute boundary until [until], so a label left on screen follows the time. */
+@Composable
+private fun currentTime(until: Instant = Instant.DISTANT_FUTURE): Instant {
+    val clock = LocalClock.current
+    val now by produceState(clock.now(), clock, until) {
+        while (value < until) {
+            delay(60_000 - value.toEpochMilliseconds().mod(60_000L))
+            value = clock.now()
+        }
+    }
+    return now
+}
 
 @Composable
 fun formatTimestamp(timestamp: Instant): String {
-    val now = Clock.System.now()
+    val now = currentTime()
     val diff = now - timestamp
 
     val nowDate = now.toLocalDateTime(TimeZone.currentSystemDefault()).date
@@ -91,7 +106,7 @@ fun formatTimestamp(timestamp: Instant): String {
 @Composable
 fun formatMomentDate(timestamp: Instant): String {
     val zone = TimeZone.currentSystemDefault()
-    val nowDate = Clock.System.now().toLocalDateTime(zone).date
+    val nowDate = currentTime().toLocalDateTime(zone).date
     val tsDate = timestamp.toLocalDateTime(zone).date
     val daysDiff = nowDate.toEpochDays() - tsDate.toEpochDays()
 
@@ -111,7 +126,7 @@ fun formatMomentDate(timestamp: Instant): String {
 @Composable
 fun formatUntilTime(timestamp: Instant): String {
     val zone = TimeZone.currentSystemDefault()
-    val nowDate = Clock.System.now().toLocalDateTime(zone).date
+    val nowDate = currentTime().toLocalDateTime(zone).date
     val tsDate = timestamp.toLocalDateTime(zone).date
     val time = formatTime(timestamp)
     return when {
@@ -153,7 +168,7 @@ fun formatTimeAgo(timestamp: Instant): String {
 
 @Composable
 fun formatMessageTimestamp(timestamp: Instant): String {
-    val now = Clock.System.now()
+    val now = currentTime(until = timestamp + 1.hours)
     val diff = now - timestamp
 
     return when {
