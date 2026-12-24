@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
@@ -219,10 +220,10 @@ internal fun FloatingPaneContainer(
                 modifier = sizing
                     .focusRequester(focusRequester)
                     .focusable()
-                    .onPreviewKeyEvent { event ->
-                        if (dismissRequested) {
-                            true
-                        } else if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
+                    .onPreviewKeyEvent { dismissRequested }
+                    // Bubbling, not preview: a focused child that uses Escape (a suggestion list) claims it first.
+                    .onKeyEvent { event ->
+                        if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
                             requestDismiss()
                             true
                         } else {

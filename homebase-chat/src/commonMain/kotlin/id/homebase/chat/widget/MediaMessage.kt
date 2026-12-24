@@ -56,6 +56,7 @@ import id.homebase.resources.upload_percent
 import id.homebase.resources.upload_preparing
 import id.homebase.resources.upload_segmenting
 import id.homebase.resources.upload_sending
+import id.homebase.resources.upload_step_percent
 import id.homebase.resources.upload_uploading
 import kotlinx.collections.immutable.ImmutableMap
 import org.jetbrains.compose.resources.stringResource
@@ -137,6 +138,11 @@ fun MediaMessage(
     // hide the crisp local image we now render during send. Skip the scrim for it — the inner card
     // still receives isUploading so it renders the local source instead of a failing drive fetch.
     val isLinkPreview = remember(payloads) { payloads.isSoloLinkPreview() }
+    // A document renders as a compact file card, not a media tile. It must hug its
+    // content — no media height (neither the maxHeight fill nor the minHeight floor),
+    // or the card floats atop a grey void (#1103). It is too short for the upload scrim,
+    // so it shows the progress in its own row instead.
+    val isDocument = remember(payloads) { payloads.singleOrNull()?.rendersAsDocumentCard() == true }
 
     val soloBadgedQuality = remember(payloads) {
         payloads.singleOrNull()?.badgedQuality()
@@ -170,10 +176,6 @@ fun MediaMessage(
                     aspect != null &&
                     Dimens.MediaBubble.maxHeight.value * aspect <
                     Dimens.MediaBubble.minWidthWithContent.value
-                // A document renders as a compact file card, not a media tile. It must hug its
-                // content — no media height (neither the maxHeight fill nor the minHeight floor),
-                // or the card floats atop a grey void (#1103).
-                val isDocument = remember(payloads) { payloads[0].rendersAsDocumentCard() }
                 // Capped here, not inside AudioPlayerWidget, so the bubble background is capped too.
                 val isAudio = remember(payloads) { payloads[0].isAudio() }
                 val sizedModifier = when {
@@ -238,6 +240,7 @@ fun MediaMessage(
                     isDownloading = downloadingFiles.contains("${messageId}_${payloads[0].key}"),
                     messageId = messageId,
                     isUploading = uploadStatus != null,
+                    uploadStatus = uploadStatus,
                     audioSender = audioSender,
                 )
             }
@@ -265,7 +268,7 @@ fun MediaMessage(
             }
         }
 
-        val overlayStatus = uploadStatus?.takeIf { !isLinkPreview && it.showsMediaOverlay(LocalUploadConnected.current) }
+        val overlayStatus = uploadStatus?.takeIf { !isLinkPreview && !isDocument && it.showsMediaOverlay(LocalUploadConnected.current) }
         val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
         AnimatedContent(
             targetState = overlayStatus,
@@ -311,6 +314,19 @@ fun VideoProcessingPhase.uploadLabel(): String = when (this) {
     VideoProcessingPhase.SEGMENTING -> stringResource(MR.string.upload_segmenting)
     VideoProcessingPhase.ENCRYPTING -> stringResource(MR.string.upload_encrypting)
     VideoProcessingPhase.COMPLETE -> stringResource(MR.string.upload_sending)
+}
+
+@Composable
+internal fun UploadStatus.statusLabel(): String = when (this) {
+    UploadStatus.Preparing -> stringResource(MR.string.upload_preparing)
+    UploadStatus.Sending -> stringResource(MR.string.upload_sending)
+    is UploadStatus.Processing ->
+        if (progress > 0f) stringResource(MR.string.upload_step_percent, phase.uploadLabel(), (progress * 100).toInt())
+        else phase.uploadLabel()
+    is UploadStatus.Uploading ->
+        if (progress >= 1f) stringResource(MR.string.upload_finalizing)
+        else stringResource(MR.string.upload_step_percent, stringResource(MR.string.upload_uploading), (progress * 100).toInt())
+    UploadStatus.Completed -> stringResource(MR.string.upload_done)
 }
 
 @Composable

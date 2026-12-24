@@ -15,6 +15,11 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
@@ -115,10 +120,17 @@ class BubbleLayoutInvariantTest {
     }
 
     @Composable
-    private fun Host(width: Dp = columnWidth, content: @Composable () -> Unit) {
+    private fun Host(
+        width: Dp = columnWidth,
+        layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+        content: @Composable () -> Unit,
+    ) {
         KoinApplication(configuration = koin) {
             HomebaseTheme(darkTheme = false) {
-                CompositionLocalProvider(LocalCurrentOdinId provides "me.example.com") {
+                CompositionLocalProvider(
+                    LocalCurrentOdinId provides "me.example.com",
+                    LocalLayoutDirection provides layoutDirection,
+                ) {
                     Box(Modifier.width(width)) { content() }
                 }
             }
@@ -171,6 +183,7 @@ class BubbleLayoutInvariantTest {
         // previewThumbnail/aspect and a non-image contentType, so it renders as the
         // compact DocumentMediaItem file card — the #1103 regression dimension.
         val document: Boolean = false,
+        val documentName: String = "server.log",
         // A single voice-note payload instead of images. Renders via AudioPlayerWidget,
         // which has no intrinsic width and fills whatever the bubble offers.
         val audio: Boolean = false,
@@ -188,11 +201,11 @@ class BubbleLayoutInvariantTest {
 
     // A document attachment: no thumbnail, non-media contentType. Renders via
     // DocumentMediaItem (icon + name + size), which hugs its content.
-    private fun documentPayload() = PayloadDescriptor(
+    private fun documentPayload(name: String) = PayloadDescriptor(
         key = "chat_file0",
         contentType = "text/plain",
         iv = Base64Bytes(ByteArray(16)),
-        descriptorContent = "server.log",
+        descriptorContent = name,
         bytesWritten = 3_300_000,
     )
 
@@ -249,7 +262,7 @@ class BubbleLayoutInvariantTest {
             reactionPreview = null,
             previewThumbnail = null,
             payloads = when {
-                document -> listOf(documentPayload()).toPersistentList()
+                document -> listOf(documentPayload(documentName)).toPersistentList()
                 audio -> listOf(audioPayload()).toPersistentList()
                 linkPreview -> listOf(linkPreviewPayload()).toPersistentList()
                 else -> (0 until images).map { imagePayload(it, aspect) }.toPersistentList()
@@ -269,8 +282,9 @@ class BubbleLayoutInvariantTest {
         width: Dp = columnWidth,
         showVoiceNoteSender: Boolean = false,
         uploadStatus: UploadStatus? = null,
+        layoutDirection: LayoutDirection = LayoutDirection.Ltr,
     ) = setContent {
-        Host(width) {
+        Host(width, layoutDirection) {
             MessageBubbleRaw(
                 message = case.message(),
                 replyMessages = quoted?.let { persistentMapOf(quotedId to it) } ?: persistentMapOf(),
@@ -593,6 +607,34 @@ class BubbleLayoutInvariantTest {
                     failures += "[file/$cap/${if (sent) "sent" else "recv"}] document got media height=$h (>= minHeight=$floor); expected a compact file card"
             }
         assertTrue(failures.isEmpty(), "document compact-card failures:\n" + failures.joinToString("\n"))
+    }
+
+    @Test
+    fun uploadingDocument_progressBesideName_notOverIt() = runComposeUiTest {
+        val name = "tikli-marketing-kit-final-version-for-the-launch.zip"
+        val failures = mutableListOf<String>()
+        for (dir in LayoutDirection.entries)
+            for (width in listOf(phoneWidth, desktopWidth)) {
+                val label = "$dir/${width.value}"
+                render(
+                    Case(label, sent = true, images = 0, caption = Caption.NONE, document = true, documentName = name),
+                    width = width,
+                    uploadStatus = UploadStatus.Uploading(progress = 0.61f),
+                    layoutDirection = dir,
+                )
+                val nameBounds = onNodeWithText(name, useUnmergedTree = true).getUnclippedBoundsInRoot()
+                val rings = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo), useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                if (rings.isEmpty()) failures += "[$label] no upload progress shown"
+                for (ring in rings) {
+                    val r = with(density) { ring.boundsInRoot.let { DpRect(it.left.toDp(), it.top.toDp(), it.right.toDp(), it.bottom.toDp()) } }
+                    if (r.left.value < nameBounds.right.value - tol && nameBounds.left.value < r.right.value - tol)
+                        failures += "[$label] progress ring x=${r.left}..${r.right} overlaps the name x=${nameBounds.left}..${nameBounds.right}"
+                }
+                if (onAllNodesWithText("Uploading… 61%", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+                    failures += "[$label] no \"Uploading… 61%\" label"
+            }
+        assertTrue(failures.isEmpty(), "uploading document failures:\n" + failures.joinToString("\n"))
     }
 
     @Test

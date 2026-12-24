@@ -63,7 +63,6 @@ import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.authorOdinId
 import id.homebase.core.feed.services.mediaSource
 import id.homebase.core.feed.services.toPostAudience
-import id.homebase.core.feed.services.previewAuthor
 import id.homebase.core.feed.services.previewBody
 import id.homebase.core.ui.screens.moments.widget.MaxFeedMediaAspect
 import id.homebase.core.ui.screens.moments.widget.MomentMediaItem
@@ -247,8 +246,6 @@ fun PostCard(
         if (showCommentPreview) {
             PostCommentPreview(
                 summary = post.reactionPreview,
-                postHost = post.dataSource?.takeIf { it.payloadsAreRemote && OdinId.isValid(it.identity) }
-                    ?.let { OdinId(it.identity) } ?: post.authorOdinId,
                 displayNames = displayNames,
                 onViewAll = onOpenComments,
                 modifier = textEdges.padding(bottom = 6.dp),
@@ -387,7 +384,6 @@ private fun ArticleLabel(color: Color, modifier: Modifier = Modifier) {
 @Composable
 private fun PostCommentPreview(
     summary: ReactionSummary?,
-    postHost: OdinId?,
     displayNames: Map<OdinId, String>,
     onViewAll: () -> Unit,
     modifier: Modifier = Modifier,
@@ -396,10 +392,9 @@ private fun PostCommentPreview(
     // Drop media-only / unparseable rows rather than show an empty line.
     val shown = summary?.comments.orEmpty()
         .map { comment ->
-            val author = comment.previewAuthor(postHost)
-            val name = author.takeIf { OdinId.isValid(it) }
+            val name = comment.odinId.takeIf { OdinId.isValid(it) }
                 ?.let { displayNames[OdinId(it)]?.takeIf { n -> n.isNotBlank() } }
-            (name ?: author) to if (comment.isEncrypted) encryptedLabel else comment.previewBody()
+            (name ?: comment.odinId) to if (comment.isEncrypted) encryptedLabel else comment.previewBody()
         }
         .filter { it.second.isNotBlank() }
         .takeLast(3)

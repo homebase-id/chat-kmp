@@ -41,6 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Message
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContactEmergency
@@ -182,6 +183,7 @@ import id.homebase.resources.contact_unreview_failed
 import id.homebase.resources.contact_unreview_title
 import id.homebase.resources.contact_unreview_unnamed_circle
 import id.homebase.resources.contact_unreview_remove_failed
+import id.homebase.resources.contact_unreview_remove_failed_title
 import org.jetbrains.compose.resources.StringResource
 import androidx.compose.ui.graphics.vector.ImageVector
 import id.homebase.resources.contactbook_detail_rebuild_conversation_hint
@@ -1005,17 +1007,24 @@ private fun UnreviewDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
+        icon = if (blocked) {
+            { Icon(Icons.Outlined.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) }
+        } else null,
         title = {
             Text(
                 stringResource(
-                    if (blocked) MR.string.contact_unreview_blocked_title
-                    else MR.string.contact_unreview_title
+                    when {
+                        blocked && state.failed -> MR.string.contact_unreview_remove_failed_title
+                        blocked -> MR.string.contact_unreview_blocked_title
+                        else -> MR.string.contact_unreview_title
+                    }
                 )
             )
         },
         text = {
             Text(
-                when {
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                text = when {
                     blocked && state.failed -> stringResource(MR.string.contact_unreview_remove_failed, displayName, circleNames)
                     blocked -> stringResource(MR.string.contact_unreview_blocked, displayName, circleNames)
                     state.failed -> stringResource(MR.string.contact_unreview_failed)

@@ -52,6 +52,7 @@ import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.LocalAttachmentContext
 import id.homebase.chat.services.localImageOnly
 import id.homebase.chat.services.imageStandIn
+import id.homebase.chat.conversationlist.UploadStatus
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.chat.services.collectContext
 import id.homebase.common.widget.VideoInfoOverlay
@@ -120,6 +121,7 @@ fun MediaItem(
     isDownloading: Boolean = false,
     messageId: Uuid? = null,
     isUploading: Boolean = false,
+    uploadStatus: UploadStatus? = null,
     audioSender: VoiceNoteSender? = null,
 ) {
     val contentType = payload.contentType ?: ""
@@ -511,6 +513,7 @@ fun MediaItem(
                 isDownloading = isDownloading,
                 previewImageData = pdfPreviewData,
                 showDownloadButton = false,
+                uploadStatus = uploadStatus,
             )
         }
 
@@ -522,6 +525,7 @@ fun MediaItem(
                 onLongPress = { onLongPress?.invoke(Offset.Zero) },
                 isDownloading = isDownloading,
                 showDownloadButton = chatChipPreviewKind(contentType, payload.filename() ?: payload.key, payload.bytesWritten).let { it != FilePreviewKind.Text && it != FilePreviewKind.Markdown },
+                uploadStatus = uploadStatus,
             )
         }
 

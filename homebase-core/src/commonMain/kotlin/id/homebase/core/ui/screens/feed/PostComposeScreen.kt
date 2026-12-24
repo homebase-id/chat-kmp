@@ -105,7 +105,11 @@ import id.homebase.core.util.rememberCameraManager
 import id.homebase.core.widget.DiscardChangesDialog
 import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.core.widget.WithTooltip
+import id.homebase.core.util.usesPointerUx
+import id.homebase.core.widget.EmojiAutocomplete
 import id.homebase.core.widget.composerKeyHandler
+import id.homebase.core.widget.rememberComposerAutocompleteController
+import id.homebase.core.emoji.EmojiShortcodeEffect
 import id.homebase.resources.MR
 import id.homebase.resources.feed_compose_add_media
 import id.homebase.resources.feed_compose_add_pdf
@@ -461,38 +465,43 @@ private fun CaptionField(
     )
     var focused by remember { mutableStateOf(false) }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    BasicRichTextEditor(
-        state = state,
-        enabled = enabled,
-        textStyle = textStyle,
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        onTextLayout = { layout = it },
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .onFocusChanged { focused = it.isFocused }
-            .selectionFormattingMenu(state, onLink)
-            .composerKeyHandler(
-                enterSendsMessage = false,
-                shiftEnterSends = false,
-                onSend = onPost,
-                onLink = onLink,
-                onFormat = remember(state) { state::applyFormatShortcut },
-            ),
-        decorationBox = { inner ->
-            Box {
-                if (state.annotatedString.isEmpty()) {
-                    Text(
-                        text = placeholder,
-                        style = textStyle,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+    val autocomplete = rememberComposerAutocompleteController()
+    EmojiShortcodeEffect(state)
+    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        BasicRichTextEditor(
+            state = state,
+            enabled = enabled,
+            textStyle = textStyle,
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            onTextLayout = { layout = it },
+            modifier = modifier
+                .fillMaxWidth()
+                .onFocusChanged { focused = it.isFocused }
+                .selectionFormattingMenu(state, onLink)
+                .composerKeyHandler(
+                    autocomplete = autocomplete,
+                    enterSendsMessage = false,
+                    shiftEnterSends = false,
+                    onSend = onPost,
+                    onLink = onLink,
+                    onFormat = remember(state) { state::applyFormatShortcut },
+                ),
+            decorationBox = { inner ->
+                Box {
+                    if (state.annotatedString.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            style = textStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    inner()
+                    SelectionFormatBar(state, layout, focused, onLink)
                 }
-                inner()
-                SelectionFormatBar(state, layout, focused, onLink)
-            }
-        },
-    )
+            },
+        )
+        EmojiAutocomplete(state = state, controller = autocomplete, enabled = focused && usesPointerUx())
+    }
 }
 
 @Composable

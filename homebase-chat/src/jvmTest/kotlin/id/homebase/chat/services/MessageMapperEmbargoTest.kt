@@ -9,6 +9,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.serialization.OdinSystemSerializer
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -142,5 +143,12 @@ class MessageMapperEmbargoTest {
         val cm = createTestCredentialsManager()
         val header = buildStatusHeader(author = peerDomain, embargoUntilMs = null)
         assertNotNull(mapToMessageData(header, cm), "non-ambush notice renders immediately")
+    }
+
+    @Test
+    fun aNoticeNamesThePersonAsTheResolverDoes() = runTest {
+        val header = buildStatusHeader(author = peerDomain, embargoUntilMs = null)
+        val result = mapToMessageData(header, createTestCredentialsManager()) { if (it == OdinId(peerDomain)) "Pippin Took" else it.domainName }
+        assertContains(assertNotNull(result).content, "Pippin Took")
     }
 }

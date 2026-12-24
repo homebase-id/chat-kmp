@@ -320,9 +320,7 @@ class ConversationMapper(
         domain: OdinId,
         sqlUserDateMs: Long? = null,
     ): ConversationUiModel {
-        val msg = mapToMessageData(lastMsgFile, credentialsManager) {
-            it.fileMetadata.originalAuthor?.domainName ?: ""
-        } ?: return ui
+        val msg = mapToMessageData(lastMsgFile, credentialsManager) ?: return ui
         return ui.updateWithLatestMessage(
             msg,
             domain,
