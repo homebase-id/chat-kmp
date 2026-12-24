@@ -3,6 +3,7 @@ package id.homebase.chat.widget
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -328,6 +329,7 @@ fun LinkPreviewCard(
     modifier: Modifier = Modifier,
     imageMaxHeight: Dp = ImageMaxHeight,
     onOpen: ((url: String) -> Unit)? = null,
+    onLongPress: (() -> Unit)? = null,
     payloadContentType: String? = null,
     peer: PeerFileRef? = null,
 ) {
@@ -378,7 +380,7 @@ fun LinkPreviewCard(
         modifier = modifier.fillMaxWidth()
             .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(Dimens.Message.cornerRadius))
             .clip(RoundedCornerShape(Dimens.Message.cornerRadius))
-            .clickable { onOpen?.invoke(url) ?: uriHandler.openUri(url) },
+            .combinedClickable(onLongClick = onLongPress) { onOpen?.invoke(url) ?: uriHandler.openUri(url) },
     ) {
         if (descriptor.hasImage) {
             if (pendingModel != null) {

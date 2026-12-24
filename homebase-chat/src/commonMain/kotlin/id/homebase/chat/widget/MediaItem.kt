@@ -179,6 +179,7 @@ fun MediaItem(
                     isUploading = isUploading,
                     localImagePath = (localContext as? LocalAttachmentContext.Image)?.localFilePath,
                     modifier = baseModifier,
+                    onLongPress = onLongPress?.let { lp -> { lp(Offset.Zero) } },
                     payloadContentType = payload.contentType,
                 )
             } else {
