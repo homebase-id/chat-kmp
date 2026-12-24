@@ -76,6 +76,7 @@ import id.homebase.core.contacts.ContactService
 import id.homebase.chat.moments.MomentShareViewModel
 import id.homebase.chat.widget.MediaAttachmentEditor
 import id.homebase.chat.widget.MessageTextFieldForAttachment
+import id.homebase.chat.widget.message
 import id.homebase.core.auth.AuthConnectionCoordinator
 import id.homebase.core.clipboard.platformFileFromPath
 import id.homebase.imageeditor.ui.CropEditorUiEvent
@@ -148,6 +149,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
     private val contactOverrideStore: ContactOverrideStore by inject()
 
     private var isSending by mutableStateOf(false)
+    private var pickerNotice by mutableStateOf<String?>(null)
     private var isProcessing by mutableStateOf(false)
     private var screenState by mutableStateOf<ShareScreenState>(ShareScreenState.Picking)
     private var editorAttachments by mutableStateOf<List<AttachmentPendingFile>>(emptyList())
@@ -277,7 +279,11 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
         }
 
         val entry = ShareEntry.of(intent.component)
-        val entryDestination = entry.destination
+        val refusal = entry.refusal(sharedContent.files.map { it.mimeType })
+        if (refusal != null) {
+            lifecycleScope.launch { pickerNotice = refusal.message() }
+        }
+        val entryDestination = entry.destination.takeIf { refusal == null }
         if (entryDestination != null && entryDestination != ShareDestination.Chat && sharedContact == null && directShareConvoId == null) {
             Logger.d(tag = COLD_TAG) { "initShareFlow: entry=$entry skips the picker" }
             if (!sharedContent.hasFiles && entryDestination != ShareDestination.Feed) {
@@ -338,6 +344,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                             ownerSessionRepository = ownerSessionRepository,
                             credentialsManager = credentialsManager,
                             sharedContent = sharedContent,
+                            notice = pickerNotice,
                             hasFiles = sharedContent.hasFiles,
                             isSending = isSending,
                             // Same rule for WebDrop: a drop IS its files.

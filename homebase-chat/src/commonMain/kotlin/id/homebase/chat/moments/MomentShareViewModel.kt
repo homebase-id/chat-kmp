@@ -188,7 +188,8 @@ class MomentShareViewModel(
             else -> MomentShareEvent.Failed(FailureKind.of(e), e.serverReason())
         }
 
-        private fun refusal(contentTypes: List<String>): MomentShareEvent? {
+        /** Why [open] would turn a share of these types away, or null. */
+        fun refusal(contentTypes: List<String>): MomentShareEvent? {
             val notMedia = contentTypes.count { !isPhotoOrVideo(it) }
             return when {
                 notMedia > 0 -> MomentShareEvent.NotPhotoOrVideo(notMedia)

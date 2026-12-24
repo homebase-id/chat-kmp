@@ -3,6 +3,8 @@ package id.homebase.feed.share
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import id.homebase.chat.moments.MomentShareEvent
+import id.homebase.chat.moments.MomentShareViewModel
 import id.homebase.core.config.vaultLabeledDrive
 import id.homebase.core.config.webDropLabeledDrive
 import id.homebase.core.feed.FeedPreferences
@@ -24,6 +26,10 @@ internal enum class ShareEntry(val alias: String?, val destination: ShareDestina
     Vault("ShareAliasVault", ShareDestination.Vault),
     Feed("ShareAliasFeed", ShareDestination.Feed),
     WebDrop("ShareAliasWebDrop", ShareDestination.WebDrop);
+
+    /** Why this row can't take files of these types, for the picker to open instead. */
+    fun refusal(mimeTypes: List<String>): MomentShareEvent? =
+        if (this == Moment) MomentShareViewModel.refusal(mimeTypes) else null
 
     companion object {
         fun of(component: ComponentName?): ShareEntry =

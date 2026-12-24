@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import id.homebase.chat.moments.MomentShareEvent
 import id.homebase.core.share.ShareDestination
 import id.homebase.core.share.activatedShareDestinations
 import org.junit.Test
@@ -12,6 +13,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -64,6 +67,17 @@ class ShareEntryTest {
         ShareAliasSync(context).apply(activatedShareDestinations(vault = false, filesync = false, feed = false, webDrop = false).toSet())
 
         assertTrue(ShareEntry.Moment in targetsFor(Intent.ACTION_SEND, "video/mp4"))
+    }
+
+    @Test
+    fun `only the moment row turns files away and says why`() {
+        val tooMany = List(26) { "image/jpeg" }
+        val withPdf = listOf("image/jpeg", "application/pdf")
+
+        assertIs<MomentShareEvent.TooMany>(ShareEntry.Moment.refusal(tooMany))
+        assertEquals(MomentShareEvent.NotPhotoOrVideo(1), ShareEntry.Moment.refusal(withPdf))
+        assertNull(ShareEntry.Moment.refusal(listOf("image/jpeg")))
+        assertNull(ShareEntry.Chat.refusal(tooMany + withPdf))
     }
 
     @Test

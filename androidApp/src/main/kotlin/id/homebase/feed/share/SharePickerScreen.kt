@@ -121,6 +121,7 @@ fun SharePickerScreen(
     ownerSessionRepository: OwnerSessionRepository,
     credentialsManager: CredentialsManager,
     sharedContent: SharedContent,
+    notice: String?,
     hasFiles: Boolean,
     isSending: Boolean,
     showNewWebDropOption: Boolean,
@@ -279,6 +280,14 @@ fun SharePickerScreen(
                 sharedContent = sharedContent,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
+            notice?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                )
+            }
 
             HorizontalDivider()
 
