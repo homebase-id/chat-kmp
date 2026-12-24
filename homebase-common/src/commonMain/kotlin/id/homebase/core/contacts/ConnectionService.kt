@@ -29,10 +29,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import co.touchlab.kermit.Logger
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
 /** Debounce window for push-driven refreshes — long enough to swallow a fan-out burst, short
@@ -123,14 +128,14 @@ class ConnectionService(
 
     // Coalesces the two automatic refresh triggers (start()'s post-hydrate path
     // and BackendEvent.ConnectionOnline). On cold boot they fire ~500ms apart
-    // and would otherwise both hit the network. Direct refresh() calls (user
-    // actions, CircleNetworkEvents) bypass this guard so they always re-fetch.
+    // and would otherwise both hit the network. Direct refresh() calls
+    // bypass this guard so they always re-fetch.
     private var refreshJob: Job? = null
 
-    // Trailing-debounce for push-driven invalidation (ConnectionChanged / CircleDefinitionChanged).
+    // Trailing-debounce for push-driven invalidation (a new connection, ConnectionChanged, CircleDefinitionChanged).
     // Each event reschedules, so a burst (bulk circle edit, or the echo of our own mutation plus the
     // real change) collapses into a single refresh once the events go quiet.
-    private var debouncedRefreshJob: Job? = null
+    private val debouncedRefreshJob = MutableStateFlow<Job?>(null)
 
     // Chat's own circles, and those of an app this version doesn't know, change on Chat's sign-in.
     private suspend fun <T> changeCircle(circleId: String, takesAway: Boolean, change: suspend ConnectionNetworkProvider.() -> T): T {
@@ -151,13 +156,31 @@ class ConnectionService(
         refreshJob = scope.launch { refresh() }
     }
 
+    private val connecting = MutableStateFlow<Set<OdinId>>(emptySet())
+
+    /** Runs [call], our own send to or accept of [odinId]: its answer comes after the events for the connection it makes. */
+    internal suspend fun <T> connecting(odinId: OdinId, call: suspend () -> T): T {
+        connecting.update { it + odinId }
+        try {
+            return call()
+        } finally {
+            connecting.update { it - odinId }
+        }
+    }
+
+    /** Waits out [REFRESH_DEBOUNCE_MS], and a [connecting] still to answer, but not a stalled one. */
+    internal suspend fun awaitQuiet() {
+        delay(REFRESH_DEBOUNCE_MS)
+        withTimeoutOrNull(5.seconds) { connecting.first { it.isEmpty() } }
+    }
+
     /** Coalesces a burst of push events into one refresh [REFRESH_DEBOUNCE_MS] after the last one. */
     private fun scheduleRefresh() {
-        debouncedRefreshJob?.cancel()
-        debouncedRefreshJob = scope.launch {
-            delay(REFRESH_DEBOUNCE_MS)
+        val job = scope.launch {
+            awaitQuiet()
             refresh()
         }
+        debouncedRefreshJob.getAndUpdate { job }?.cancel()
     }
 
     init {
@@ -172,16 +195,10 @@ class ConnectionService(
                 // EventBus buffer and cascading to stall the chat Send path.
                 when (event) {
                     is BackendEvent.CircleNetworkEvent.ConnectionRequestAccepted -> {
-                        scope.launch {
-                            markConnectedOptimistically(event.acceptedBy)
-                            refresh()
-                        }
+                        scope.launch { showConnected(event.acceptedBy) }
                     }
                     is BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized -> {
-                        scope.launch {
-                            markConnectedOptimistically(event.identity)
-                            refresh()
-                        }
+                        scope.launch { showConnected(event.identity) }
                     }
                     // When the websocket comes back after an offline window, reconcile
                     // against the server — covers the airplane-mode-off case.
@@ -225,8 +242,7 @@ class ConnectionService(
     fun reset() {
         refreshJob?.cancel()
         refreshJob = null
-        debouncedRefreshJob?.cancel()
-        debouncedRefreshJob = null
+        debouncedRefreshJob.getAndUpdate { null }?.cancel()
         started = false
         _connections.value = ConnectionState(isLoaded = false, map = emptyMap())
         _circles.value = CircleMembershipState()
@@ -264,6 +280,7 @@ class ConnectionService(
                 val circlesDeferred = async {
                     runCatching { provider.getCirclesWithMembers() }
                         .getOrElse { e ->
+                            if (e is CancellationException) throw e
                             Logger.w(e) { "ConnectionService: getCirclesWithMembers failed" }
                             null
                         }
@@ -291,6 +308,8 @@ class ConnectionService(
                     )
                 }.onFailure { Logger.w(it) { "ConnectionService: cache persist failed" } }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.e(e) {
                 "ConnectionService.refresh failed: ${e.message}"
@@ -301,9 +320,17 @@ class ConnectionService(
         }
     }
 
-    private suspend fun markConnectedOptimistically(odinId: OdinId) {
+    /** Shows [odinId] connected at once, and [reviewed] if we just did; the real registration follows with the refresh. */
+    internal suspend fun showConnected(odinId: OdinId, reviewed: Boolean = false) {
+        markConnectedOptimistically(odinId, reviewed)
+        scheduleRefresh()
+    }
+
+    private suspend fun markConnectedOptimistically(odinId: OdinId, reviewed: Boolean) {
+        val reviewedAt = if (reviewed) Clock.System.now().toEpochMilliseconds() else null
         _connections.update { current ->
-            val synthesized = RedactedIdentityConnectionRegistration(
+            val known = current.map[odinId]?.takeIf { it.status == ConnectionStatus.Connected }
+            val synthesized = known?.copy(reviewedAt = known.reviewedAt ?: reviewedAt) ?: RedactedIdentityConnectionRegistration(
                 odinId = odinId,
                 status = ConnectionStatus.Connected,
                 accessGrant = null,
@@ -314,6 +341,7 @@ class ConnectionService(
                 connectionRequestOrigin = id.homebase.api.client.connections.ConnectionRequestOrigin.None,
                 hasVerificationHash = false,
                 rku = false,
+                reviewedAt = reviewedAt,
             )
             ConnectionState(
                 isLoaded = true,
@@ -322,7 +350,10 @@ class ConnectionService(
         }
         runCatching {
             cache.upsert(odinId, ConnectionCacheRepository.STATUS_CONNECTED)
-        }.onFailure { Logger.w(it) { "ConnectionService: optimistic cache upsert failed" } }
+        }.onFailure {
+            if (it is CancellationException) throw it
+            Logger.w(it) { "ConnectionService: optimistic cache upsert failed" }
+        }
     }
 
     fun get(odinId: OdinId): RedactedIdentityConnectionRegistration? {

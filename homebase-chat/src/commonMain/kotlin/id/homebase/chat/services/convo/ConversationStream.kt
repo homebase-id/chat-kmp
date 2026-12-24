@@ -430,20 +430,8 @@ class ConversationStream(
         }
     }
 
-    private suspend fun resolveDisplayName(file: HomebaseFile): String {
-        val author = file.fileMetadata.originalAuthor ?: return ""
-
-        // The logged-in user isn't in their own contacts, so contactService
-        // resolves their odinId to the raw domain name. Use the owner session's
-        // resolved display name for own messages instead (falls through to the
-        // contact/domain path until the session's site data has loaded, or when
-        // it carries no displayName).
-        if (author == credentialsManager.requireActiveDomain()) {
-            ownerSessionRepository.user.value?.ownName?.let { return it }
-        }
-
-        return contactService.resolveByOdinId(author).name
-    }
+    private suspend fun resolveDisplayName(odinId: OdinId): String =
+        contactService.displayNameOf(odinId, credentialsManager.requireActiveDomain(), ownerSessionRepository.user.value?.ownName)
 
     private suspend fun processMessageBatchIncrementally(messageFiles: List<HomebaseFile>) {
         if (messageFiles.isEmpty()) throw IllegalArgumentException("It can't be empty")

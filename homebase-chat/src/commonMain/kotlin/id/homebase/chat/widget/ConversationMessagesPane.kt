@@ -106,6 +106,7 @@ internal fun ConversationMessagesPane(
     // list at each emission — so the index → anchor resolution always uses the
     // currently-rendered window, not a stale one.
     val latestMessages = rememberUpdatedState(uiState.messages)
+    val hasNewerState = rememberUpdatedState(uiState.hasNewerMessages)
 
     // Save scroll position when it changes
     LaunchedEffect(listState) {
@@ -118,13 +119,21 @@ internal fun ConversationMessagesPane(
         // reconstruct LazyListState from prefs with MAX_VALUE again, re-arming
         // the same race we just closed in ConversationContent.kt.
         snapshotFlow {
-            listState.boundedFirstVisibleItemIndex(listState.layoutInfo.totalItemsCount) to
-                listState.firstVisibleItemScrollOffset
+            val info = listState.layoutInfo
+            Triple(
+                listState.boundedFirstVisibleItemIndex(info.totalItemsCount),
+                listState.firstVisibleItemScrollOffset,
+                info.visibleItemsInfo.lastOrNull()?.index == info.totalItemsCount - 1,
+            )
         }.debounce(300) // Only save after 300ms of no scrolling
-            .collect { (index, offset) ->
+            .collect { (index, offset, atEnd) ->
                 // Only save if we're still viewing the same conversation, messages are loaded,
                 // and not restoring
-                if (index != null && !uiState.isLoadingMessages) {
+                if (index == null || uiState.isLoadingMessages) return@collect
+                // Paged into history, the window's end is not the chat's.
+                if (atEnd && !hasNewerState.value) {
+                    onUiAction(SaveScrollPosition(conversationId, anchorMessageId = null, firstVisibleItemScrollOffset = 0, atEnd = true))
+                } else {
                     val anchorId = resolveAnchorMessageId(latestMessages.value, index)
                     if (anchorId != null) {
                         Logger.i("Scroll changed: id=${conversationId} -> anchor=$anchorId offset=$offset (idx=$index)")
@@ -152,7 +161,6 @@ internal fun ConversationMessagesPane(
     // — snapshotFlow's structural dedup makes that O(1), unlike a list-shaped
     // emission which would re-cost a full equals on every scroll tick.
     val hasOlderState = rememberUpdatedState(uiState.hasOlderMessages)
-    val hasNewerState = rememberUpdatedState(uiState.hasNewerMessages)
     val isLoadingOlderState = rememberUpdatedState(uiState.isLoadingOlder)
     val isLoadingNewerState = rememberUpdatedState(uiState.isLoadingNewer)
     LaunchedEffect(listState, conversation.conversation.id) {

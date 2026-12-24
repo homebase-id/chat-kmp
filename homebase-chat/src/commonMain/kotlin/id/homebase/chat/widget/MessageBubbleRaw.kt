@@ -8,12 +8,13 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -50,6 +51,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
@@ -666,6 +669,17 @@ fun MessageBubbleRaw(
         }
     }
 
+    val bubbleTapGestures = Modifier.pointerInput(message.id, onDoubleClick != null) {
+        detectTapGestures(
+            onLongPress = { handleLongClick() },
+            onDoubleTap = onDoubleClick?.let { react -> { _ -> react() } },
+        )
+    }
+    // The link watcher makes the caption a hit target, hiding it from the overlay below, so it takes the overlay's gestures too.
+    val captionModifier = Modifier
+        .testTag(ChatBubbleTestTags.CAPTION)
+        .ifTrue(usesTouchUx()) { bubbleTapGestures.longPressOverLinks(message.id) { handleLongClick() } }
+
     val onMediaLongPress: (PayloadDescriptor, Offset) -> Unit = { payload, _ ->
         handleLongClick { onMediaLongClick?.invoke(payload) ?: onLongClick() }
     }
@@ -688,6 +702,9 @@ fun MessageBubbleRaw(
             (filteredPayloads[0].descriptorInfo() as? DescriptorContent.ImageFile)?.isSticker == true
     }
     val isStickerBubble = isSticker && mediaOnly
+    val isCard = remember(filteredPayloads) {
+        filteredPayloads.singleOrNull()?.let { it.isAudio() || it.rendersAsDocumentCard() } == true
+    }
 
     val backgroundColor =
         if (emojiOnly) Color.Unspecified
@@ -773,22 +790,13 @@ fun MessageBubbleRaw(
             // Surface's combinedClickable above never sees a second tap — the double-tap
             // has to be handled here too, not only there.
             if (supportsTouchGestures()) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .pointerInput(message.id, onDoubleClick != null) {
-                            detectTapGestures(
-                                onLongPress = { handleLongClick() },
-                                onDoubleTap = onDoubleClick?.let { react -> { _ -> react() } },
-                            )
-                        }
-                )
+                Box(modifier = Modifier.matchParentSize().then(bubbleTapGestures))
             }
 
             if (isStickerBubble && !message.isDeleted) {
                 // Stickers render exactly like emoji-only messages: a bare image floating
                 // on the wallpaper with a tucked, scrim-free timestamp. This deliberately
-                // bypasses MediaMessage's media chrome and MediaTimestampOverlay's gray
+                // bypasses MediaMessage's media chrome and MediaWithTimestamp's gray
                 // scrim — see StickerMessage. Non-sticker media-only messages fall through
                 // to the unchanged path below.
                 StickerMessage(
@@ -815,7 +823,17 @@ fun MessageBubbleRaw(
                     uploadStatus = uploadStatus,
                 )
             } else if (mediaOnly && !message.isDeleted) {
-                Box(modifier = Modifier.wrapContentWidth()) {
+                MediaWithTimestamp(
+                    isCard = isCard,
+                    showTimestamp = showMessageFooter,
+                    messageInfoText = messageInfoText,
+                    sentByYou = sentByYou,
+                    isPendingSend = isPendingSend,
+                    deliveryStatus = message.messageAppData.deliveryStatus,
+                    contentColor = contentColor,
+                    pendingSince = message.userDate,
+                    modifier = Modifier.wrapContentWidth(),
+                ) {
                     MediaMessage(
                         payloads = filteredPayloads.toPersistentList(),
                         fileId = message.fileId,
@@ -835,15 +853,6 @@ fun MessageBubbleRaw(
                         uploadStatus = uploadStatus,
                         audioSender = voiceNoteSender,
                     )
-                    MediaTimestampOverlay(
-                        showTimestamp = showMessageFooter,
-                        messageInfoText = messageInfoText,
-                        sentByYou = sentByYou,
-                        isPendingSend = isPendingSend,
-                        deliveryStatus = message.messageAppData.deliveryStatus,
-                        contentColor = contentColor,
-                        pendingSince = message.userDate,
-                    )
                 }
             } else if (replyMediaOnly && !message.isDeleted) {
                 val reply = message.messageAppData.replyPreview!!
@@ -856,7 +865,16 @@ fun MessageBubbleRaw(
                             replyMessage = replyMessages[reply.replyUniqueId],
                             driveId = chatTargetDrive.alias,
                         )
-                        Box {
+                        MediaWithTimestamp(
+                            isCard = isCard,
+                            showTimestamp = showMessageFooter,
+                            messageInfoText = messageInfoText,
+                            sentByYou = sentByYou,
+                            isPendingSend = isPendingSend,
+                            deliveryStatus = message.messageAppData.deliveryStatus,
+                            contentColor = contentColor,
+                            pendingSince = message.userDate,
+                        ) {
                             MediaMessage(
                                 payloads = filteredPayloads.toPersistentList(),
                                 fileId = message.fileId,
@@ -875,15 +893,6 @@ fun MessageBubbleRaw(
                                 downloadingFiles = downloadingFiles,
                                 uploadStatus = uploadStatus,
                                 audioSender = voiceNoteSender,
-                            )
-                            MediaTimestampOverlay(
-                                showTimestamp = showMessageFooter,
-                                messageInfoText = messageInfoText,
-                                sentByYou = sentByYou,
-                                isPendingSend = isPendingSend,
-                                deliveryStatus = message.messageAppData.deliveryStatus,
-                                contentColor = contentColor,
-                                pendingSince = message.userDate,
                             )
                         }
                     },
@@ -980,7 +989,7 @@ fun MessageBubbleRaw(
                         SelectableOnDesktop(enabled = !message.isDeleted) {
                             ChatMarkdown(
                                 content = bodyText,
-                                modifier = Modifier.testTag(ChatBubbleTestTags.CAPTION),
+                                modifier = captionModifier,
                                 color = contentColor,
                                 style = MaterialTheme.typography.bodyLarge,
                                 searchQuery = effectiveSearchQuery,
@@ -1127,7 +1136,7 @@ fun MessageBubbleRaw(
                                     ) {
                                         ChatMarkdown(
                                             content = bodyText,
-                                            modifier = Modifier.testTag(ChatBubbleTestTags.CAPTION),
+                                            modifier = captionModifier,
                                             color = contentColor,
                                             style = MaterialTheme.typography.bodyLarge,
                                             searchQuery = effectiveSearchQuery,
@@ -1459,50 +1468,124 @@ fun MessageBubbleRaw(
     }
 }
 
+// A voice note or file card is not a photo: the dark scrim greys it and covers its buttons,
+// so its time goes in a row below it, on the card's own surface.
 @Composable
-private fun BoxScope.MediaTimestampOverlay(
+private fun MediaWithTimestamp(
+    isCard: Boolean,
     messageInfoText: String,
     sentByYou: Boolean,
     isPendingSend: Boolean,
     deliveryStatus: Int,
     contentColor: Color,
     pendingSince: Instant?,
-    showTimestamp: Boolean = true,
+    showTimestamp: Boolean,
+    modifier: Modifier = Modifier,
+    media: @Composable () -> Unit,
 ) {
-    if (!showTimestamp) return
-    Box(modifier = Modifier.matchParentSize().align(Alignment.BottomStart)) {
-        Box(
-            modifier = Modifier.fillMaxWidth().height(40.dp)
-                .align(Alignment.BottomStart).background(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            Color.Black.copy(alpha = 0.6f),
-                        )
-                    )
-                ),
-        ) {
-            Row(
-                modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                MomentSparkleIfInMoments()
-                Text(
-                    text = messageInfoText,
-                    style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Content),
-                    color = HomebaseTheme.extendedColors.bubbleSentOnSurface.copy(alpha = 0.7f),
+    if (isCard) {
+        Column(modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+            media()
+            if (showTimestamp) {
+                val color = MaterialTheme.colorScheme.onSurfaceVariant
+                MediaTimestampRow(
+                    messageInfoText = messageInfoText,
+                    sentByYou = sentByYou,
+                    isPendingSend = isPendingSend,
+                    deliveryStatus = deliveryStatus,
+                    textColor = color,
+                    statusColor = color,
+                    pendingSince = pendingSince,
+                    modifier = Modifier.align(Alignment.End).padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
                 )
-                if (sentByYou) {
-                    Spacer(modifier = Modifier.width(4.dp))
-                    DeliveryStatus(
-                        isPendingSend = isPendingSend,
-                        deliveryStatus = deliveryStatus,
-                        contentColor = contentColor.copy(alpha = 0.7f),
-                        pendingSince = pendingSince,
-                    )
+            }
+        }
+    } else {
+        Box(modifier = modifier) {
+            media()
+            if (showTimestamp) {
+                Box(
+                    modifier = Modifier.matchParentSize().align(Alignment.BottomStart)
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().height(40.dp)
+                            .align(Alignment.BottomStart).background(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        Color.Black.copy(alpha = 0.6f),
+                                    )
+                                )
+                            ),
+                    ) {
+                        MediaTimestampRow(
+                            messageInfoText = messageInfoText,
+                            sentByYou = sentByYou,
+                            isPendingSend = isPendingSend,
+                            deliveryStatus = deliveryStatus,
+                            textColor = HomebaseTheme.extendedColors.bubbleSentOnSurface.copy(alpha = 0.7f),
+                            statusColor = contentColor.copy(alpha = 0.7f),
+                            pendingSince = pendingSince,
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MediaTimestampRow(
+    messageInfoText: String,
+    sentByYou: Boolean,
+    isPendingSend: Boolean,
+    deliveryStatus: Int,
+    textColor: Color,
+    statusColor: Color,
+    pendingSince: Instant?,
+    modifier: Modifier,
+) {
+    Row(
+        modifier = modifier.testTag(ChatBubbleTestTags.TIMESTAMP),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        MomentSparkleIfInMoments()
+        Text(
+            text = messageInfoText,
+            style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Content),
+            color = textColor,
+        )
+        if (sentByYou) {
+            Spacer(modifier = Modifier.width(4.dp))
+            DeliveryStatus(
+                isPendingSend = isPendingSend,
+                deliveryStatus = deliveryStatus,
+                contentColor = statusColor,
+                pendingSince = pendingSince,
+            )
+        }
+    }
+}
+
+// A link's own clickable consumes the down, so the bubble's long-press detectors never start over one:
+// watch from the Initial pass, and once the press is long, eat the rest so the link doesn't open on release.
+private fun Modifier.longPressOverLinks(key: Any?, onLongPress: () -> Unit) = pointerInput(key) {
+    awaitEachGesture {
+        val down = awaitFirstDown(pass = PointerEventPass.Initial)
+        if (down.type != PointerType.Touch) return@awaitEachGesture
+        val endedEarly = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            do {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+            } while (change != null && change.pressed && !change.isConsumed &&
+                (change.position - down.position).getDistance() <= viewConfiguration.touchSlop)
+        } != null
+        if (endedEarly) return@awaitEachGesture
+        onLongPress()
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            event.changes.forEach { it.consume() }
+        } while (event.changes.any { it.pressed })
     }
 }
 

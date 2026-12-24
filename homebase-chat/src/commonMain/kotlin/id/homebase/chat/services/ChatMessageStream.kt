@@ -16,6 +16,7 @@ import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.client.withRetry
 import id.homebase.api.common.BatchResult
+import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.DatabaseManager
@@ -1072,20 +1073,8 @@ class ChatMessageStream(
         return fullMessage
     }
 
-    private suspend fun resolveDisplayName(file: HomebaseFile): String {
-        val author = file.fileMetadata.originalAuthor ?: return ""
-
-        // The logged-in user isn't in their own contacts, so contactService
-        // resolves their odinId to the raw domain name. Use the owner session's
-        // resolved display name for own messages instead (falls through to the
-        // contact/domain path until the session's site data has loaded, or when
-        // it carries no displayName).
-        if (author == credentialsManager.requireActiveDomain()) {
-            ownerDisplayName()?.let { return it }
-        }
-
-        return contactService.resolveByOdinId(author).name
-    }
+    private suspend fun resolveDisplayName(odinId: OdinId): String =
+        contactService.displayNameOf(odinId, credentialsManager.requireActiveDomain(), ownerDisplayName())
 
 }
 

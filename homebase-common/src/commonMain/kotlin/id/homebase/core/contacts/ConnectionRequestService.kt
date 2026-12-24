@@ -20,14 +20,19 @@ import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 
@@ -66,28 +71,61 @@ class ConnectionRequestService(
     // Coalesces the two automatic refresh triggers (start()'s post-hydrate path
     // and BackendEvent.ConnectionOnline). On cold boot they fire ~ms apart and
     // would otherwise both launch the same incoming + outgoing HTTP fetches.
-    // Direct refresh() calls (user actions, CircleNetworkEvents) bypass this
-    // guard so they always re-fetch.
+    // Direct refresh() calls bypass this guard so they always re-fetch.
     private var refreshJob: Job? = null
+
+    // What one session starts, cancelled at logout.
+    private val session = scope + SupervisorJob(scope.coroutineContext[Job])
+
+    private val settling = MutableStateFlow<Map<OdinId, Job>>(emptyMap())
+
+    /**
+     * Shows [odinId] connected at once, then syncs their contact and refreshes the requests once it's quiet after
+     * the last call for them: one new connection arrives as our own answer and up to two events, the first of them
+     * before the server is done.
+     */
+    private fun newlyConnected(odinId: OdinId, madeHere: Boolean = false): Job = session.launch {
+        // Its cache row replaces the request's: there is one per person.
+        connectionService.showConnected(odinId, reviewed = madeHere)
+        _outgoingRequests.update { current -> current.filterNot { it.recipientOdinId == odinId } }
+        _incomingRequests.update { current -> current.filterNot { it.senderOdinId == odinId } }
+        val job = session.launch {
+            connectionService.awaitQuiet()
+            // Connected now: their profile is ours to read. Before the lists, which can be slow.
+            contactInfo.resync(odinId)
+            refresh()
+        }
+        settling.getAndUpdate { it + (odinId to job) }[odinId]?.cancel()
+        job.invokeOnCompletion { settling.update { if (it[odinId] === job) it - odinId else it } }
+    }
 
     private fun launchRefresh() {
         if (refreshJob?.isActive == true) return
-        refreshJob = scope.launch { refresh() }
+        refreshJob = session.launch { refresh() }
     }
 
     fun start() {
         if (started) return
         started = true
-        scope.launch {
+        session.launch {
             hydrateFromCache()
             launchRefresh()
         }
     }
 
+    private fun reset() {
+        session.coroutineContext.cancelChildren()
+        started = false
+        _incomingRequests.value = emptyList()
+        _outgoingRequests.value = emptyList()
+        _isLoaded.value = false
+    }
+
     init {
         val atStart = contactsSignIn.value
         scope.launch { contactsSignIn.dropWhile { it == atStart }.filterNotNull().collect { launchRefresh() } }
-        scope.launch {
+        // Undispatched, so a replayed SessionEnded is handled before anyone can call start().
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             eventBus.events.collect { event ->
                 // Never do blocking IO inside a SharedFlow collect body: on partial
                 // connectivity `refresh()` hangs in an HTTP call, which parks the
@@ -95,30 +133,19 @@ class ConnectionRequestService(
                 // (OutboxSync.tryEnqueue emits ItemEnqueued on the same bus).
                 when (event) {
                     is BackendEvent.CircleNetworkEvent.ConnectionRequestReceived -> {
-                        scope.launch {
+                        session.launch {
                             markIncomingOptimistically(event.sender)
                             refresh()
                         }
                     }
                     is BackendEvent.CircleNetworkEvent.ConnectionRequestAccepted -> {
-                        // This outgoing request was accepted — drop it from the pending list
-                        scope.launch {
-                            removeFromOutgoing(event.acceptedBy)
-                            refresh()
-                            // Connected now: their profile is ours to read.
-                            contactInfo.resync(event.acceptedBy)
-                        }
+                        newlyConnected(event.acceptedBy)
                     }
                     is BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized -> {
-                        // The incoming request we accepted is now finalized — clear it.
-                        scope.launch {
-                            removeFromIncoming(event.identity)
-                            refresh()
-                            // Accepting here already resynced, photo too; this catches an accept made elsewhere.
-                            contactInfo.syncContactRecord(event.identity)
-                        }
+                        newlyConnected(event.identity)
                     }
                     is BackendEvent.ConnectionOnline -> launchRefresh()
+                    is BackendEvent.SessionEnded -> reset()
                     else -> {}
                 }
             }
@@ -140,6 +167,8 @@ class ConnectionRequestService(
             Logger.d(tag = "ConnectionRequestService") {
                 "hydrated cache incoming=${cachedIncoming?.size ?: 0} outgoing=${cachedOutgoing?.size ?: 0}"
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.w(e) { "ConnectionRequestService: cache hydration failed" }
         }
@@ -157,15 +186,11 @@ class ConnectionRequestService(
         }
         if (incoming != null) {
             _incomingRequests.update { incoming }
-            runCatching {
-                cache.persistIncomingRequests(incoming.map { it.senderOdinId })
-            }.onFailure { Logger.w(it) { "ConnectionRequestService: cache persist incoming failed" } }
+            writeCache("persist incoming") { persistIncomingRequests(incoming.map { it.senderOdinId }) }
         }
         if (outgoing != null) {
             _outgoingRequests.update { outgoing }
-            runCatching {
-                cache.persistOutgoingRequests(outgoing.map { it.recipientOdinId })
-            }.onFailure { Logger.w(it) { "ConnectionRequestService: cache persist outgoing failed" } }
+            writeCache("persist outgoing") { persistOutgoingRequests(outgoing.map { it.recipientOdinId }) }
         }
         if (incomingOk || outgoingOk) _isLoaded.value = true
     }
@@ -210,8 +235,7 @@ class ConnectionRequestService(
      * The one send path. The server may fully establish the ICR in a single round trip (if the
      * recipient auto-accepts), and records the send as our review of [recipient]. Applies the
      * local side effects for each outcome so the UI updates immediately:
-     *  - Connected / AcceptedFromExistingIncoming: drop from outgoing and refresh both
-     *    pending-request and connected-identity lists.
+     *  - Connected / AcceptedFromExistingIncoming: see [newlyConnected].
      *  - AlreadyConnected: refresh connected-identity list.
      *  - PendingManualApproval / OutgoingRequestAlreadyExists / DuplicateIntroductoryRequest:
      *    show the outgoing request optimistically. The review lands when they accept; the
@@ -222,7 +246,9 @@ class ConnectionRequestService(
         recipient: OdinId,
         message: String?,
         circleIds: List<Uuid>,
-    ): ConnectionRequestResult {
+    ): ConnectionRequestResult = connectionService.connecting(recipient) { send(recipient, message, circleIds) }
+
+    private suspend fun send(recipient: OdinId, message: String?, circleIds: List<Uuid>): ConnectionRequestResult {
         val result = try {
             connectionRequestProvider.sendReviewed(
                 SendReviewedConnectionRequest(
@@ -241,12 +267,7 @@ class ConnectionRequestService(
         }
         when (result.outcome) {
             AutoConnectOutcome.Connected,
-            AutoConnectOutcome.AcceptedFromExistingIncoming -> {
-                removeFromOutgoing(recipient)
-                refresh()
-                connectionService.refresh()
-                contactInfo.resync(recipient)
-            }
+            AutoConnectOutcome.AcceptedFromExistingIncoming -> newlyConnected(recipient, madeHere = true).join()
             AutoConnectOutcome.AlreadyConnected -> {
                 connectionService.refresh()
                 // No transition: their photo is no more suspect than a second ago.
@@ -277,11 +298,7 @@ class ConnectionRequestService(
     }
 
     /**
-     * Accepts an incoming connection request, best-effort saves the sender as a contact, and
-     * refreshes both the pending-request list and the connected-identities list so the list
-     * UI flips "Invited" → (removed) and the conversation's 1:1 status flips to Connected
-     * immediately. The server also emits a websocket event for both sides, but we don't want
-     * the UI to wait on round-trip latency.
+     * Accepts an incoming connection request and shows the sender connected at once ([newlyConnected]).
      *
      * If the sender already withdrew the request (cancel-outgoing's best-effort remote
      * withdrawal beat us here — see [ConnectionRequestProvider.cancelOutgoingRequest]), the
@@ -292,7 +309,9 @@ class ConnectionRequestService(
     suspend fun acceptIncomingRequest(
         senderId: OdinId,
         circleIds: List<Uuid> = emptyList()
-    ) {
+    ) = connectionService.connecting(senderId) { accept(senderId, circleIds) }
+
+    private suspend fun accept(senderId: OdinId, circleIds: List<Uuid>) {
         try {
             connectionRequestProvider.acceptIncomingRequest(
                 senderId,
@@ -305,10 +324,7 @@ class ConnectionRequestService(
             }
             throw e
         }
-        contactInfo.resync(senderId)
-        removeFromIncoming(senderId)
-        refresh()
-        connectionService.refresh()
+        newlyConnected(senderId, madeHere = true).join()
     }
 
     /**
@@ -343,9 +359,7 @@ class ConnectionRequestService(
                 ),
             )
         }
-        runCatching {
-            cache.upsert(sender, ConnectionCacheRepository.STATUS_INCOMING_PENDING)
-        }.onFailure { Logger.w(it) { "ConnectionRequestService: cache upsert incoming failed" } }
+        writeCache("upsert incoming") { upsert(sender, ConnectionCacheRepository.STATUS_INCOMING_PENDING) }
     }
 
     private suspend fun markOutgoingOptimistically(recipient: OdinId) {
@@ -361,21 +375,28 @@ class ConnectionRequestService(
                 ),
             )
         }
-        runCatching {
-            cache.upsert(recipient, ConnectionCacheRepository.STATUS_OUTGOING_PENDING)
-        }.onFailure { Logger.w(it) { "ConnectionRequestService: cache upsert outgoing failed" } }
+        writeCache("upsert outgoing") { upsert(recipient, ConnectionCacheRepository.STATUS_OUTGOING_PENDING) }
     }
 
     private suspend fun removeFromIncoming(sender: OdinId) {
         _incomingRequests.update { current -> current.filterNot { it.senderOdinId == sender } }
-        runCatching { cache.remove(sender) }
-            .onFailure { Logger.w(it) { "ConnectionRequestService: cache remove incoming failed" } }
+        writeCache("remove incoming") { remove(sender) }
     }
 
     private suspend fun removeFromOutgoing(recipient: OdinId) {
         _outgoingRequests.update { current -> current.filterNot { it.recipientOdinId == recipient } }
-        runCatching { cache.remove(recipient) }
-            .onFailure { Logger.w(it) { "ConnectionRequestService: cache remove outgoing failed" } }
+        writeCache("remove outgoing") { remove(recipient) }
+    }
+
+    // A failed write is only logged, but a cancelled one must stop the caller: it may be a logout.
+    private suspend fun writeCache(what: String, write: suspend ConnectionCacheRepository.() -> Unit) {
+        try {
+            cache.write()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Logger.w(e) { "ConnectionRequestService: cache $what failed" }
+        }
     }
 
     fun mapToIncomingModel(serverResponse: IncomingConnectionRequestResponse): IncomingConnectionRequestUiModel {

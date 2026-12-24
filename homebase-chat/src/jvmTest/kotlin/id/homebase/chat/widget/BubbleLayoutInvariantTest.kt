@@ -18,7 +18,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
@@ -123,13 +125,16 @@ class BubbleLayoutInvariantTest {
     private fun Host(
         width: Dp = columnWidth,
         layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+        fontScale: Float? = null,
         content: @Composable () -> Unit,
     ) {
         KoinApplication(configuration = koin) {
             HomebaseTheme(darkTheme = false) {
+                val density = LocalDensity.current
                 CompositionLocalProvider(
                     LocalCurrentOdinId provides "me.example.com",
                     LocalLayoutDirection provides layoutDirection,
+                    LocalDensity provides if (fontScale == null) density else Density(density.density, fontScale),
                 ) {
                     Box(Modifier.width(width)) { content() }
                 }
@@ -283,8 +288,9 @@ class BubbleLayoutInvariantTest {
         showVoiceNoteSender: Boolean = false,
         uploadStatus: UploadStatus? = null,
         layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+        fontScale: Float? = null,
     ) = setContent {
-        Host(width, layoutDirection) {
+        Host(width, layoutDirection, fontScale) {
             MessageBubbleRaw(
                 message = case.message(),
                 replyMessages = quoted?.let { persistentMapOf(quotedId to it) } ?: persistentMapOf(),
@@ -939,6 +945,63 @@ class BubbleLayoutInvariantTest {
                 failures += "[${case.name}] image is ${imageWidth}x${imageHeight}dp, expected 2:1 up to 180dp tall"
         }
         assertTrue(failures.isEmpty(), "link preview block-caption failures:\n" + failures.joinToString("\n"))
+    }
+
+    /**
+     * A voice note or file card is not a photo: its time sits in a row below the card, never on
+     * the card under the photo scrim, where it greyed the card and covered the download button.
+     * A photo keeps the time on the image.
+     */
+    @Test
+    fun cardTimestamp_belowCard_photoTimestamp_onImage() = runComposeUiTest {
+        val failures = mutableListOf<String>()
+        for (sent in listOf(true, false)) for (reply in listOf(false, true)) {
+            val who = (if (sent) "sent" else "recv") + if (reply) "+reply" else ""
+            val cards = listOf(
+                Case("audio/$who", sent, images = 0, caption = Caption.NONE, reply = reply, audio = true),
+                Case("doc/$who", sent, images = 0, caption = Caption.NONE, reply = reply, document = true),
+            )
+            for (case in cards) {
+                render(case, width = phoneWidth)
+                val media = boundsOf(ChatBubbleTestTags.MEDIA)
+                val time = boundsOf(ChatBubbleTestTags.TIMESTAMP)
+                val bubble = boundsOf(ChatBubbleTestTags.BUBBLE)
+                if (time.top.value < media.bottom.value - tol)
+                    failures += "[${case.name}] time top ${time.top.value}dp overlaps the card (bottom ${media.bottom.value}dp)"
+                if (time.bottom.value > bubble.bottom.value + tol)
+                    failures += "[${case.name}] time bottom ${time.bottom.value}dp is outside the bubble (${bubble.bottom.value}dp)"
+                if (time.right.value > bubble.right.value + tol || time.right.value < bubble.right.value - 16f)
+                    failures += "[${case.name}] time is not at the bubble's end: ${time.right.value} vs ${bubble.right.value}"
+            }
+            val photo = Case("img/$who", sent, images = 1, caption = Caption.NONE, reply = reply)
+            render(photo, width = phoneWidth)
+            val media = boundsOf(ChatBubbleTestTags.MEDIA)
+            val time = boundsOf(ChatBubbleTestTags.TIMESTAMP)
+            if (time.bottom.value > media.bottom.value + tol || time.top.value < media.top.value)
+                failures += "[${photo.name}] photo time left the image: time=${time.top.value}..${time.bottom.value} " +
+                    "media=${media.top.value}..${media.bottom.value}"
+        }
+        assertTrue(failures.isEmpty(), "card timestamp failures:\n" + failures.joinToString("\n"))
+    }
+
+    /** A label the card squeezes is shorter than its text scaled up from 1x: that is the clipping. */
+    @Test
+    fun voiceNote_uploadOverlay_fitsCard_atLargeFont() = runComposeUiTest {
+        val failures = mutableListOf<String>()
+        var labelHeightAt1x = 0f
+        for (fontScale in listOf(1f, 1.5f, 2f)) {
+            val case = Case("audio/$fontScale", sent = true, images = 0, caption = Caption.NONE, audio = true)
+            render(case, width = phoneWidth, uploadStatus = UploadStatus.Preparing, fontScale = fontScale)
+            val media = boundsOf(ChatBubbleTestTags.MEDIA)
+            val label = onNodeWithText("Preparing\u2026", useUnmergedTree = true).getUnclippedBoundsInRoot()
+            val labelHeight = label.bottom.value - label.top.value
+            if (fontScale == 1f) labelHeightAt1x = labelHeight
+            if (labelHeight < labelHeightAt1x * fontScale - tol)
+                failures += "[${case.name}] upload label squeezed to ${labelHeight}dp, needs ${labelHeightAt1x * fontScale}dp"
+            if (label.bottom.value > media.bottom.value + tol)
+                failures += "[${case.name}] upload label bottom ${label.bottom.value}dp is below the card (${media.bottom.value}dp)"
+        }
+        assertTrue(failures.isEmpty(), "voice note upload overlay failures:\n" + failures.joinToString("\n"))
     }
 
     /**
