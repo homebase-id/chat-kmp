@@ -4,6 +4,8 @@ package id.homebase.core.ui.screens.vault
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import id.homebase.core.ui.screens.privatedrive.BottomPrivateDriveBanners
+import id.homebase.core.ui.screens.privatedrive.FloatingButtonClearance
 import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.widget.ScreenBackHandler
@@ -15,12 +17,12 @@ import androidx.compose.animation.SharedTransitionLayout
 import id.homebase.core.ui.viewerOverScreen
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
@@ -296,6 +298,7 @@ fun VaultScreen(
             )
         }
         val showGridChrome = uiState.fullScreenOverlay == null && uiState.pendingEditor == null
+        val fabShown = (uiState.sections.isNotEmpty() || uiState.unsortedEntries.isNotEmpty()) && showGridChrome
         val motion = MaterialTheme.motionScheme
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -320,28 +323,9 @@ fun VaultScreen(
                     )
                 }
             },
-            bottomBar = {
-                AnimatedVisibility(
-                    visible = showGridChrome,
-                    enter = fadeIn(motion.defaultEffectsSpec()),
-                    exit = fadeOut(motion.defaultEffectsSpec()),
-                ) {
-                    Column(Modifier.navigationBarsPadding()) {
-                        PrivateDriveBanners(
-                            state = uiState.privateDrive,
-                            makePrivateText = MR.string.vault_make_private,
-                            signInTitle = MR.string.vault_sign_in_again_title,
-                            signInBody = MR.string.vault_sign_in_again_body,
-                            signIn = signIn,
-                            onMakePrivate = { viewModel.onAction(VaultUiAction.MakePrivate) },
-                            onSignInAgain = { viewModel.onAction(VaultUiAction.SignInAgain) },
-                        )
-                    }
-                }
-            },
             floatingActionButton = {
                 AnimatedVisibility(
-                    visible = (uiState.sections.isNotEmpty() || uiState.unsortedEntries.isNotEmpty()) && showGridChrome,
+                    visible = fabShown,
                     enter = fadeIn(motion.defaultEffectsSpec()),
                     exit = fadeOut(motion.defaultEffectsSpec()),
                 ) {
@@ -360,7 +344,8 @@ fun VaultScreen(
                     transitionSpec = { viewerOverScreen(opening = targetState != null) },
                     contentKey = { it?.let { "gallery" } },
                 ) { overlay ->
-                    if (overlay == null) {
+                    if (overlay == null) Box(contentModifier) {
+                        var bannerHeight by remember { mutableStateOf(0.dp) }
                         VaultContent(
                             sections = uiState.sections,
                             unsortedEntries = uiState.unsortedEntries,
@@ -386,12 +371,24 @@ fun VaultScreen(
                             onRenameSection = { sectionToRename = it },
                             onDeleteSection = { sectionToDelete = it },
                             onAddSection = { showNewSectionSheet = true },
-                            modifier = contentModifier,
+                            modifier = Modifier.fillMaxSize(),
+                            bottomPadding = bannerHeight + if (fabShown) FloatingButtonClearance else 0.dp,
                             lazyListState = vaultListState,
                             sectionRowStates = sectionRowStates,
                             sharedTransitionScope = this@SharedTransitionLayout,
                             animatedVisibilityScope = this@AnimatedContent,
                         )
+                        BottomPrivateDriveBanners(onHeight = { bannerHeight = it }, clearance = if (fabShown) FloatingButtonClearance else 0.dp) {
+                            PrivateDriveBanners(
+                                state = uiState.privateDrive,
+                                makePrivateText = MR.string.vault_make_private,
+                                signInTitle = MR.string.vault_sign_in_again_title,
+                                signInBody = MR.string.vault_sign_in_again_body,
+                                signIn = signIn,
+                                onMakePrivate = { viewModel.onAction(VaultUiAction.MakePrivate) },
+                                onSignInAgain = { viewModel.onAction(VaultUiAction.SignInAgain) },
+                            )
+                        }
                     } else if (overlay is VaultOverlay.Gallery) {
                         VaultGalleryScreen(
                             file = overlay.file,

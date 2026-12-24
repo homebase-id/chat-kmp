@@ -1,6 +1,7 @@
 package id.homebase.core.ui.screens.filesync
 
 import androidx.compose.material3.LinearProgressIndicator
+import id.homebase.core.ui.screens.privatedrive.BottomPrivateDriveBanners
 import id.homebase.core.contacts.LocalPeopleNames
 import id.homebase.core.widget.ScreenSnackbarHost
 import id.homebase.core.widget.HomebaseVerticalScrollbar
@@ -13,6 +14,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -421,8 +423,13 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
                         if (uiState.checkingDelete) LinearProgressIndicator(Modifier.fillMaxWidth())
                         TableHeader(uiState.sort, uiState.selected.size, uiState.visible.size, columns, scope.onAction)
                         Box(modifier = Modifier.weight(1f)) {
+                            var bannerHeight by remember { mutableStateOf(0.dp) }
                             BrowserListBody(scope) {
-                                LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = FilesyncRowInset, vertical = 4.dp)) {
+                                LazyColumn(
+                                    state = listState,
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = FilesyncRowInset, vertical = 4.dp),
+                                    contentPadding = PaddingValues(bottom = bannerHeight),
+                                ) {
                                     val several = uiState.selected.size > 1
                                     items(uiState.visible, key = { it.nodeId.toString() }) { node ->
                                         val selected = node.nodeId in uiState.selection.ids
@@ -445,8 +452,10 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
                                 }
                             }
                             HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), listState)
+                            BottomPrivateDriveBanners(onHeight = { bannerHeight = it }) {
+                                FilesyncPrivateDriveBanners(uiState.privateDrive, scope.signIn, scope.actions)
+                            }
                         }
-                        FilesyncPrivateDriveBanners(uiState.privateDrive, scope.signIn, scope.actions)
                         HorizontalDivider()
                         Footer(uiState)
                     }
