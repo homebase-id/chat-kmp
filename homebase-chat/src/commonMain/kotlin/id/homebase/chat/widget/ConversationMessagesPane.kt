@@ -128,9 +128,10 @@ internal fun ConversationMessagesPane(
             .collect { (index, offset, atEnd) ->
                 // Only save if we're still viewing the same conversation, messages are loaded,
                 // and not restoring
-                if (index != null && !uiState.isLoadingMessages && atEnd) {
+                if (index == null || uiState.isLoadingMessages) return@collect
+                if (atEnd) {
                     onUiAction(SaveScrollPosition(conversationId, anchorMessageId = null, firstVisibleItemScrollOffset = 0, atEnd = true))
-                } else if (index != null && !uiState.isLoadingMessages) {
+                } else {
                     val anchorId = resolveAnchorMessageId(latestMessages.value, index)
                     if (anchorId != null) {
                         Logger.i("Scroll changed: id=${conversationId} -> anchor=$anchorId offset=$offset (idx=$index)")
