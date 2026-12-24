@@ -36,6 +36,7 @@ import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.resources.MR
 import id.homebase.resources.location_dashboard_empty_today
 import id.homebase.resources.location_home_last_positions
+import id.homebase.resources.location_home_today
 import id.homebase.resources.location_tile_badge_count
 import id.homebase.resources.location_tile_off
 import id.homebase.resources.location_tile_on
@@ -59,23 +60,30 @@ internal fun HomeMapCard(
         shape = MaterialTheme.shapes.extraLarge,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        LocationTraceCanvas(
-            traces = if (idle) lastPositions else uiState.todayTraces,
-            showMapTiles = uiState.showMapTiles,
-            fetchTile = fetchTile,
-            interactive = false,
-            modifier = Modifier.fillMaxWidth().height(180.dp).clipToBounds(),
-        )
-        if (idle) {
-            Text(
-                text = stringResource(
-                    if (lastPositions.isEmpty()) MR.string.location_dashboard_empty_today else MR.string.location_home_last_positions,
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        val mapModifier = Modifier.fillMaxWidth().height(180.dp).clipToBounds()
+        if (idle && lastPositions.isEmpty()) {
+            Box(mapModifier.background(MaterialTheme.colorScheme.surfaceContainerHighest))
+        } else {
+            LocationTraceCanvas(
+                traces = if (idle) lastPositions else uiState.todayTraces,
+                showMapTiles = uiState.showMapTiles,
+                fetchTile = fetchTile,
+                interactive = false,
+                modifier = mapModifier,
             )
         }
+        Text(
+            text = stringResource(
+                when {
+                    !idle -> MR.string.location_home_today
+                    lastPositions.isEmpty() -> MR.string.location_dashboard_empty_today
+                    else -> MR.string.location_home_last_positions
+                },
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        )
     }
 }
 

@@ -82,7 +82,7 @@ fun LocationScreen(
                 TopAppBar(
                     title = { Text(stringResource(MR.string.location_label)) },
                     actions = {
-                        val needsSetUp = !deriveLocationTiles(uiState, Clock.System.now().toEpochMilliseconds()).settingsOn
+                        val needsSetUp = uiState.permissionsChecked && !deriveLocationTiles(uiState, Clock.System.now().toEpochMilliseconds()).settingsOn
                         IconButton(onClick = onOpenSettings) {
                             BadgedBox(badge = { if (needsSetUp) Badge() }) {
                                 Icon(Icons.Outlined.Settings, contentDescription = stringResource(MR.string.settings))
@@ -92,7 +92,8 @@ fun LocationScreen(
                 )
             },
         ) { innerPadding ->
-            if (!uiState.appStatusChecked || !uiState.permissionsChecked) {
+            // The people row sits above the feature rows; waiting for it keeps them from jumping.
+            if (!uiState.appStatusChecked || !uiState.permissionsChecked || !uiState.whoICanLocateLoaded) {
                 Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
