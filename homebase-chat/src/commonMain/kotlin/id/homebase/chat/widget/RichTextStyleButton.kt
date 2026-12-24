@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import id.homebase.core.widget.WithTooltip
 
 @Composable
 fun RichTextStyleButton(
@@ -21,7 +22,7 @@ fun RichTextStyleButton(
     tint: Color? = null,
     enabled: Boolean = true,
     isSelected: Boolean = false,
-) {
+) = WithTooltip(contentDescription) {
     IconButton(
         modifier = Modifier
             // Workaround to prevent the rich editor
