@@ -106,15 +106,15 @@ class PrivateDriveOptIn(
         .mapLatest { (token, needsSetUp, locked) ->
             // A start that hasn't read the app's sign-in yet doesn't know either.
             if (token == null && !needsSetUp) return@mapLatest null
-            val zeroKnowledge = token == null || try {
+            val zeroKnowledge = if (token == null) true else try {
                 app.driveKeys.isZeroKnowledgeDrive(drive.alias)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (e.isTransientNetworkFailure()) return@mapLatest null
-                true
+                null
             }
-            ReadDriveState(token, PrivateDriveState(needsSignIn = drive.alias in locked, offerMakePrivate = !zeroKnowledge))
+            ReadDriveState(token, PrivateDriveState(needsSignIn = drive.alias in locked, offerMakePrivate = zeroKnowledge == false), known = zeroKnowledge != null)
         }
         .distinctUntilChanged()
 
@@ -283,17 +283,17 @@ internal class ShownPrivateDrives(
     private fun fingerprint(signIn: String) = HashUtil.sha256Sync(signIn.encodeToByteArray()).take(8).toByteArray().toHexString()
 }
 
-/** What was last [shown] first, read as each collection starts, then the live state, remembered as it comes; a live state not known keeps the last one. */
+/** What was last [shown] first, then the live state, remembered as it comes; a live state not known shows what is [shown] by then, under the sign-in known by then. */
 internal fun Flow<ReadDriveState?>.shownFirst(shown: () -> PrivateDriveState?, remember: (ReadDriveState) -> Unit): Flow<PrivateDriveState> = flow {
-    var last = shown()
-    last?.let { emit(it) }
+    shown()?.let { emit(it) }
     collect { live ->
-        live?.let { remember(it); last = it.state }
-        emit(live?.state ?: last ?: PrivateDriveState())
+        live?.takeIf { it.known }?.let(remember)
+        emit(live?.state ?: shown() ?: PrivateDriveState())
     }
 }.distinctUntilChanged()
 
-internal data class ReadDriveState(val signIn: String?, val state: PrivateDriveState)
+// A failed read's guess ([known] false) is shown but not opened with next time.
+internal data class ReadDriveState(val signIn: String?, val state: PrivateDriveState, val known: Boolean = true)
 
 internal fun PrivateDriveState.offeredTo(drive: PrivateDrive, developer: Boolean) =
     copy(offerMakePrivate = offerMakePrivate && (developer || drive.offeredToEveryone))
