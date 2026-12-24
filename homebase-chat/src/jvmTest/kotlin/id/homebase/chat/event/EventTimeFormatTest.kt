@@ -1,9 +1,12 @@
 package id.homebase.chat.event
 
+import id.homebase.core.util.uses24HourClock
 import java.util.Locale
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
@@ -40,5 +43,13 @@ class EventTimeFormatTest {
     fun zonePickerClockFollowsTheLocale() {
         Locale.setDefault(Locale.US)
         assertEquals("3:48 PM", normalized(currentTimeInZone(tz.id, afternoon.toInstant(tz))))
+    }
+
+    @Test
+    fun thePickerClockMatchesTheLabels() {
+        Locale.setDefault(Locale.US)
+        assertFalse(uses24HourClock())
+        Locale.setDefault(Locale.GERMANY)
+        assertTrue(uses24HourClock())
     }
 }

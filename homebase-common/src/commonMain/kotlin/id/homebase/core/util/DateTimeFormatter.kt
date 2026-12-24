@@ -9,6 +9,10 @@ expect fun formatShortDate(instant: Instant): String
 /** [instant] as the locale's short time on [zone]'s clock (the device's by default), e.g. "3:07 PM" or "15.07". Never blank. */
 expect fun formatTime(instant: Instant, zone: TimeZone = TimeZone.currentSystemDefault()): String
 
+/** Whether [formatTime] prints a 24-hour clock, so a time picker can match the labels around it. */
+fun uses24HourClock(): Boolean =
+    formatTime(Instant.fromEpochSeconds(13 * 3600L), TimeZone.UTC).mapNotNull { it.digitToIntOrNull() }.take(2) == listOf(1, 3)
+
 /**
  * Locale-aware medium date, e.g. "May 8, 2026" / "8 May 2026" / "8. Mai 2026".
  * Use for absolute dates in feed cards / lists where year is meaningful.

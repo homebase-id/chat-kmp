@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import id.homebase.api.client.location.WebMercator
 import id.homebase.api.media.MediaLocation
 import id.homebase.core.location.map.rememberMapCameraState
+import id.homebase.core.util.uses24HourClock
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
 import id.homebase.resources.ok
@@ -97,7 +98,7 @@ internal fun EditTimeDialogs(at: Instant, zone: TimeZone, onSave: (Instant) -> U
             DatePicker(state = state, title = { Text(stringResource(MR.string.photobase_info_edit_time), Modifier.offset(x = 24.dp, y = 16.dp)) })
         }
     } else {
-        val state = rememberTimePickerState(initialHour = local.hour, initialMinute = local.minute)
+        val state = rememberTimePickerState(initialHour = local.hour, initialMinute = local.minute, is24Hour = uses24HourClock())
         AlertDialog(
             onDismissRequest = onDismiss,
             title = { Text(stringResource(MR.string.photobase_info_edit_time)) },

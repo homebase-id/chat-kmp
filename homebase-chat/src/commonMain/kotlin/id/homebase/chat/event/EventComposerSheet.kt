@@ -85,6 +85,7 @@ import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.api.file.contentType
 import id.homebase.core.util.dayShortName
 import id.homebase.core.util.formatMediumDate
+import id.homebase.core.util.uses24HourClock
 import id.homebase.core.util.rememberCameraManager
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
@@ -911,6 +912,7 @@ private fun TimePickerSheet(
     val state = rememberTimePickerState(
         initialHour = initial.hour,
         initialMinute = initial.minute,
+        is24Hour = uses24HourClock(),
     )
     AlertDialog(
         onDismissRequest = onDismiss,
