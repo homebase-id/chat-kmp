@@ -15,6 +15,7 @@ import androidx.core.view.OnApplyWindowInsetsListener
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 @Composable
@@ -54,15 +55,22 @@ actual fun rememberAwaitKeyboardControl(): suspend () -> Unit {
 }
 
 @RequiresApi(Build.VERSION_CODES.R)
-internal suspend fun WindowInsetsController.awaitImeControl() = suspendCancellableCoroutine { cont ->
-    val listener = object : WindowInsetsController.OnControllableInsetsChangedListener {
-        override fun onControllableInsetsChanged(controller: WindowInsetsController, typeMask: Int) {
-            if (typeMask and WindowInsets.Type.ime() == 0) return
-            controller.removeOnControllableInsetsChangedListener(this)
-            if (cont.isActive) cont.resume(Unit)
+internal suspend fun WindowInsetsController.awaitImeControl() {
+    var listener: WindowInsetsController.OnControllableInsetsChangedListener? = null
+    try {
+        // Bounded: in split-screen Android 11 may never hand the app window the keyboard's control.
+        withTimeoutOrNull(500) {
+            suspendCancellableCoroutine { cont ->
+                val onChange = WindowInsetsController.OnControllableInsetsChangedListener { _, typeMask ->
+                    if (typeMask and WindowInsets.Type.ime() != 0 && cont.isActive) cont.resume(Unit)
+                }
+                listener = onChange
+                // Called back at once with the types the window controls now.
+                addOnControllableInsetsChangedListener(onChange)
+            }
         }
+    } finally {
+        // Not from inside the callback: that runs in the platform's loop over its listeners.
+        listener?.let(::removeOnControllableInsetsChangedListener)
     }
-    cont.invokeOnCancellation { removeOnControllableInsetsChangedListener(listener) }
-    // Called back at once with the types the window controls now.
-    addOnControllableInsetsChangedListener(listener)
 }

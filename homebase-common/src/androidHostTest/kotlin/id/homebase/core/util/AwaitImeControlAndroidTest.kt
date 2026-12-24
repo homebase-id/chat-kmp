@@ -6,6 +6,8 @@ import android.view.WindowInsetsController.OnControllableInsetsChangedListener
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -38,7 +40,9 @@ class AwaitImeControlAndroidTest {
 
         fun change(types: Int) {
             controllable = types
-            listeners.toList().forEach { it.onControllableInsetsChanged(controller, types) }
+            // Forward over a cached size, as a platform loop might: a listener removing itself here would throw.
+            val size = listeners.size
+            for (i in 0 until size) listeners[i].onControllableInsetsChanged(controller, types)
         }
     }
 
@@ -61,10 +65,21 @@ class AwaitImeControlAndroidTest {
     }
 
     @Test
+    fun givesUpWhenControlNeverComes() = runTest {
+        val fake = FakeController(controllable = 0)
+        val wait = async(start = CoroutineStart.UNDISPATCHED) { fake.controller.awaitImeControl() }
+        advanceTimeBy(499)
+        assertFalse(wait.isCompleted)
+        advanceTimeBy(2)
+        assertTrue(wait.isCompleted)
+        assertTrue(fake.listeners.isEmpty())
+    }
+
+    @Test
     fun cancellingStopsListening() = runTest {
         val fake = FakeController(controllable = 0)
         val wait = async(start = CoroutineStart.UNDISPATCHED) { fake.controller.awaitImeControl() }
-        wait.cancel()
+        wait.cancelAndJoin()
         assertTrue(fake.listeners.isEmpty())
     }
 }
