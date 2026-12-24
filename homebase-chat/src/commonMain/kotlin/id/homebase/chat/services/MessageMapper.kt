@@ -252,7 +252,7 @@ suspend fun mapToMessageData(
                 if (status.statusMessage == StatusMessage.EmergencyLocateRequested && author != null && author != domain) {
                     emergencyLocate = EmergencyLocateNotice(
                         author = author,
-                        name = displayNameResolver(author),
+                        name = "",
                         reason = status.emergencyLocateExplanation?.takeIf { it.isNotBlank() },
                     )
                 }
@@ -364,7 +364,7 @@ suspend fun mapToMessageData(
             isManuallyPinned = isManuallyPinned,
             isMomentHidden = isMomentHidden,
             messageContent = messageContent,
-            emergencyLocate = emergencyLocate,
+            emergencyLocate = emergencyLocate?.copy(name = displayName),
             dataType = appData.dataType ?: 0,
             hasMore = hasMore
         )
