@@ -259,7 +259,7 @@ import org.koin.compose.koinInject
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
-import id.homebase.core.widget.WithTooltip
+import id.homebase.core.widget.HoverTooltip
 
 /** Upper bound on waiting for an own send to appear in the list before the
  *  follow token is consumed unscrolled (the send failed or was gated out). */
@@ -818,7 +818,7 @@ fun ConversationContent(
                 navigationIcon = {
                     if (showBackButton && !uiState.isSearchActive) {
                         val back = stringResource(MR.string.menu_back)
-                        WithTooltip(back) {
+                        HoverTooltip(back) {
                             IconButton(onClick = onBackClick) {
                                 Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = back)
                             }
@@ -840,7 +840,7 @@ fun ConversationContent(
                             MomentsButton(moments.unseenCount) { onUiAction(ConversationListUiAction.OpenMoment(listOf(moments.openAt))) }
                         }
                         val options = stringResource(MR.string.chat_options)
-                        WithTooltip(options) {
+                        HoverTooltip(options) {
                             IconButton(onClick = { showConversationMenu = true }) {
                                 Icon(imageVector = Icons.Default.MoreVert, contentDescription = options)
                             }

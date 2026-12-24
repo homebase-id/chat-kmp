@@ -394,7 +394,7 @@ import id.homebase.core.config.LOCATION_MINI_APP
 import id.homebase.core.config.CONTACTS_MINI_APP
 import id.homebase.core.config.FEED_MINI_APP
 import id.homebase.core.ui.screens.feed.FeedTimelineViewModel
-import id.homebase.core.widget.WithTooltip
+import id.homebase.core.widget.HoverTooltip
 
 // Set on the ChatList entry by the rail's Archive action; the list pane owns the archived
 // view as state, so it cannot be reached by navigating to a route.
@@ -2965,7 +2965,7 @@ internal fun RailItem(
         if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
         MaterialTheme.motionScheme.defaultEffectsSpec(),
     )
-    WithTooltip(stringResource(topLevelRoute.labelRes)) {
+    HoverTooltip(stringResource(topLevelRoute.labelRes)) {
         Box(
             modifier = Modifier.size(RailIndicatorSize).clip(NavigationIndicatorShape).background(
                 indicatorColor
@@ -2993,7 +2993,7 @@ private fun RailActionItem(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
-) = WithTooltip(contentDescription) {
+) = HoverTooltip(contentDescription) {
     Box(
         modifier = Modifier.size(RailIndicatorSize).clip(NavigationIndicatorShape)
             .clickable(role = Role.Button, onClick = onClick),

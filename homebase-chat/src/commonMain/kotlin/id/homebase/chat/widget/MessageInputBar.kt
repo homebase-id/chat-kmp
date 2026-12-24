@@ -223,7 +223,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlin.math.roundToInt
-import id.homebase.core.widget.WithTooltip
+import id.homebase.core.widget.HoverTooltip
 
 internal const val COMPOSER_EXPAND_TOGGLE_TAG = "composer_expand_toggle"
 internal const val ATTACHMENT_CAPTION_FIELD_TAG = "attachment_caption_field"
@@ -530,7 +530,7 @@ fun MessageTextFieldExpanded(
             )
             if (!editExistingMode) {
                 val attach = stringResource(MR.string.chat_message_attachment_options)
-                WithTooltip(attach) {
+                HoverTooltip(attach) {
                     AttachmentPopoverButton(
                         actions = attachmentActions,
                         alignToEnd = false,
@@ -848,7 +848,7 @@ fun MessageTextFieldCompact(
                                             ) { hasText ->
                                                 if (hasText) {
                                                     val attach = stringResource(MR.string.chat_message_attachment_options)
-                                                    WithTooltip(attach) {
+                                                    HoverTooltip(attach) {
                                                         AttachmentPopoverButton(
                                                             actions = attachmentActions,
                                                             alignToEnd = true,
@@ -1293,7 +1293,7 @@ private fun EmojiToggleButton(
     onEmojiClick: () -> Unit,
     onKeyboardClick: () -> Unit,
     modifier: Modifier = Modifier,
-) = WithTooltip(contentDescription) {
+) = HoverTooltip(contentDescription) {
     if (showingEmojiSheet || popoverContent == null) {
         IconButton(onClick = if (showingEmojiSheet) onKeyboardClick else onEmojiClick, modifier = modifier) {
             Crossfade(showingEmojiSheet, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) { sheet ->
@@ -1603,7 +1603,7 @@ fun MessageTextFieldForAttachment(
 @Composable
 private fun ComposerExpandToggle(expanded: Boolean, onToggle: () -> Unit) {
     val label = stringResource(if (expanded) MR.string.collapse else MR.string.expand)
-    WithTooltip(label) {
+    HoverTooltip(label) {
         IconButton(
             onClick = onToggle,
             modifier = Modifier.testTag(COMPOSER_EXPAND_TOGGLE_TAG),

@@ -49,7 +49,7 @@ import id.homebase.resources.call_lobby_start
 import id.homebase.resources.cancel
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
-import id.homebase.core.widget.WithTooltip
+import id.homebase.core.widget.HoverTooltip
 
 /** The open conversation's [CallStarter], or null where its peer can't be called. */
 val LocalCallStarter = compositionLocalOf<CallStarter?> { null }
@@ -170,13 +170,13 @@ fun rememberCallStarter(conversation: EnrichedConversationUiModel): CallStarter?
 fun CallActionButtons(starter: CallStarter?) {
     starter ?: return
     val voice = stringResource(MR.string.call_button_voice)
-    WithTooltip(voice) {
+    HoverTooltip(voice) {
         IconButton(enabled = starter.idle, onClick = { starter.start(false) }) {
             Icon(Icons.Default.Call, contentDescription = voice)
         }
     }
     val video = stringResource(MR.string.call_button_video)
-    WithTooltip(video) {
+    HoverTooltip(video) {
         IconButton(enabled = starter.idle, onClick = { starter.start(true) }) {
             Icon(Icons.Default.Videocam, contentDescription = video)
         }

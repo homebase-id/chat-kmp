@@ -11,12 +11,12 @@ import androidx.compose.runtime.Composable
 import id.homebase.resources.MR
 import id.homebase.resources.chat_moments_new
 import org.jetbrains.compose.resources.pluralStringResource
-import id.homebase.core.widget.WithTooltip
+import id.homebase.core.widget.HoverTooltip
 
 @Composable
 internal fun MomentsButton(unseenCount: Int, onOpen: () -> Unit) {
     val label = pluralStringResource(MR.plurals.chat_moments_new, unseenCount, unseenCount)
-    WithTooltip(label) {
+    HoverTooltip(label) {
         IconButton(onClick = onOpen) {
             BadgedBox(badge = { Badge() }) {
                 Icon(
