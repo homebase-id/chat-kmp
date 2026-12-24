@@ -8,6 +8,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -56,6 +57,7 @@ fun LiveLocationMarker(marker: LiveMarker, modifier: Modifier = Modifier) {
             null
         }
         val ringModifier = Modifier
+            .graphicsLayer() // keeps the pulse from redrawing the map under it every frame
             .drawBehind {
                 val t = pulse?.value ?: return@drawBehind
                 drawCircle(pulseColor.copy(alpha = 0.35f * (1f - t)), radius = size.minDimension / 2 * (1f + t))

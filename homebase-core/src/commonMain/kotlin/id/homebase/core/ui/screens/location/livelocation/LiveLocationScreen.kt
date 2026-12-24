@@ -211,7 +211,7 @@ fun LiveLocationScreen(
                             modifier = Modifier.align(Alignment.BottomCenter),
                         )
                         AnimatedVisibility(
-                            visible = uiState.markers.isEmpty(),
+                            visible = uiState.markers.isEmpty() && uiState.sharingWithCount == 0,
                             enter = fadeIn(fadeSpec),
                             exit = fadeOut(fadeSpec),
                         ) {
