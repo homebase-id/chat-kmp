@@ -83,6 +83,9 @@ import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.widget.GuardedComposerSheet
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.api.file.contentType
+import id.homebase.core.util.dayShortName
+import id.homebase.core.util.formatMediumDate
+import id.homebase.core.util.uses24HourClock
 import id.homebase.core.util.rememberCameraManager
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
@@ -639,13 +642,13 @@ private fun DateTimeLine(
 ) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            text = formatFriendlyDate(local),
+            text = eventDateLabel(local.date),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClick = onPickDate).padding(vertical = 6.dp),
         )
         Text(
-            text = formatTime(local),
+            text = formatEventTime(local),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onPickTime).padding(vertical = 6.dp, horizontal = 4.dp),
@@ -653,16 +656,9 @@ private fun DateTimeLine(
     }
 }
 
-/** e.g. "Tue, Jun 16, 2026". */
-private fun formatFriendlyDate(d: LocalDateTime): String {
-    val dow = d.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }.take(3)
-    val mon = d.month.name.lowercase().replaceFirstChar { it.uppercase() }.take(3)
-    return "$dow, $mon ${d.day}, ${d.year}"
-}
-
-/** 24h "HH:mm". */
-private fun formatTime(d: LocalDateTime): String =
-    d.hour.toString().padStart(2, '0') + ":" + d.minute.toString().padStart(2, '0')
+@Composable
+private fun eventDateLabel(date: LocalDate): String =
+    "${dayShortName(date.dayOfWeek)}, " + formatMediumDate(date.atStartOfDayIn(TimeZone.currentSystemDefault()))
 
 /**
  * Pure split of an event's [start]→[end] span: total minutes and whether the two fall on
@@ -740,7 +736,7 @@ private fun eventDurationLabel(start: LocalDateTime, end: LocalDateTime, tz: Tim
     return if (parts.sameDay) {
         durationMinutesLabel(parts.totalMinutes)
     } else {
-        stringResource(MR.string.chat_event_ends_at, "${formatFriendlyDate(end)} ${formatTime(end)}")
+        stringResource(MR.string.chat_event_ends_at, "${eventDateLabel(end.date)} ${formatEventTime(end)}")
     }
 }
 
@@ -916,7 +912,7 @@ private fun TimePickerSheet(
     val state = rememberTimePickerState(
         initialHour = initial.hour,
         initialMinute = initial.minute,
-        is24Hour = true,
+        is24Hour = uses24HourClock(),
     )
     AlertDialog(
         onDismissRequest = onDismiss,

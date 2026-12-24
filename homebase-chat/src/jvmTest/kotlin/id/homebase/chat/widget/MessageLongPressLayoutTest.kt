@@ -94,6 +94,38 @@ class MessageLongPressLayoutTest {
             assertFalse(redAt(50, 30))
         }
 
+    // The Android press shrink scales the row around its centre, so the copy must appear exactly there.
+    @Test
+    fun `the snapshot starts at the pressed size around the row's centre`() = runSkikoComposeUiTest {
+        var shown by mutableStateOf(false)
+        setContent {
+            MaterialTheme {
+                handback = rememberBubbleHandback()
+                handback.active = true
+                Box(Modifier.size(200.dp).background(Color.White).testTag(ROOT)) {
+                    Box(Modifier.size(160.dp).handbackSource(handback).background(Color.Red))
+                    AnimatedVisibility(shown, enter = EnterTransition.None, exit = ExitTransition.None) {
+                        MessageLongPressLayout(
+                            handback = handback,
+                            alignEnd = false,
+                            reactionMenu = null,
+                            bubble = { HandbackBubble(handback) },
+                            actionMenu = { Box(Modifier.size(1.dp)) },
+                        )
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        mainClock.autoAdvance = false
+        shown = true
+        mainClock.advanceTimeByFrame()
+
+        assertTrue(handback.hidden)
+        assertFalse(redAt(1, 1), "0.95 around the centre leaves a 4dp margin at the top-left")
+        assertTrue(redAt(154, 154), "0.95 around the centre reaches 156dp")
+    }
+
     @Test
     fun `a tall bubble is shrunk to fit between the reaction bar and the menu`() = runSkikoComposeUiTest {
         setContent {

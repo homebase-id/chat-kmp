@@ -81,11 +81,10 @@ internal fun currentOffsetLabel(zoneId: String, now: Instant = Clock.System.now(
     return offsetLabel(now, tz)
 }
 
-/** Current wall-clock time in `zoneId` at `now`, as 24h "HH:mm" (empty if the zone is invalid). */
+/** Empty if the zone is invalid. */
 internal fun currentTimeInZone(zoneId: String, now: Instant = Clock.System.now()): String {
     val tz = runCatching { TimeZone.of(zoneId) }.getOrNull() ?: return ""
-    val t = now.toLocalDateTime(tz).time
-    return t.hour.toString().padStart(2, '0') + ":" + t.minute.toString().padStart(2, '0')
+    return formatEventTime(now.toLocalDateTime(tz))
 }
 
 /** Last IANA segment with underscores → spaces. UTC and other no-slash zones pass through. */

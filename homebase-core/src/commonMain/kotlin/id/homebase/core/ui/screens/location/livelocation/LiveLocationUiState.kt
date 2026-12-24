@@ -15,6 +15,7 @@ data class LiveMarker(
     val lon: Double,
     /** Whose avatar to render (via IdentityAvatar); null only when own identity is unknown. */
     val odinId: OdinId?,
+    val name: String,
     val initials: String,
     /** Age of this position (now − receivedAt) in ms; drives the staleness label. */
     val ageMs: Long,
@@ -32,6 +33,7 @@ data class LiveLocationUiState(
     val markers: List<LiveMarker> = emptyList(),
     val showMapTiles: Boolean = true,
     val emptyCenter: BufferedLocationPoint? = null,
+    val sharingWithCount: Int = 0,
 )
 
 /** A dot older than 2 minutes gets a small "Nm" age label beside it. Fresher dots show none. */

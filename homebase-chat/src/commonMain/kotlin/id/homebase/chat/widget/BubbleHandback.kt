@@ -102,8 +102,9 @@ internal fun AnimatedVisibilityScope.HandbackBubble(handback: BubbleHandback) {
             .onGloballyPositioned { slotPosition = it.positionOnScreen() }
             .graphicsLayer {
                 val remaining = handback.rowPosition() - slotPosition
-                translationX = remaining.x * (1f - progress)
-                translationY = remaining.y * (1f - progress)
+                // The entry scale is centred, as the row's press shrink is; the origin stays top-left for the fit.
+                translationX = remaining.x * (1f - progress) + size.width * (1f - scale) / 2f
+                translationY = remaining.y * (1f - progress) + size.height * (1f - scale) / 2f
                 val shrink = 1f + (fit - 1f) * progress
                 scaleX = scale * shrink
                 scaleY = scale * shrink

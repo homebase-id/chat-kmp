@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
@@ -57,7 +58,7 @@ fun MomentMediaGallery(
     // Set while the host card is shrunk for the comments sheet.
     fitToContent: Boolean = false,
     // Null = Moments. The feed passes FeedMinMediaAspect: very tall portraits are clamped, the carousel takes the first
-    // item's frame in black.
+    // item's frame.
     minAspect: Float? = null,
     // A followed post's media is read from the author's drive; no default, so no caller can drop it.
     peer: PeerFileRef?,
@@ -66,7 +67,8 @@ fun MomentMediaGallery(
 ) {
     if (payloads.isEmpty()) return
 
-    Box(modifier = modifier.fillMaxWidth().clip(shape)) {
+    // A carousel capped by the window height is narrower than the card: centred, with the shape on the frame.
+    Box(modifier = modifier.fillMaxWidth().wrapContentWidth().clip(shape)) {
         if (payloads.size == 1) {
             SingleImageLayout(
                 payload = payloads[0],

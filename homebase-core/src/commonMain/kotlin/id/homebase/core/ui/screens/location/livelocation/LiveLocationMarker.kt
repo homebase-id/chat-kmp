@@ -1,7 +1,14 @@
 package id.homebase.core.ui.screens.location.livelocation
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -39,7 +46,24 @@ fun LiveLocationMarker(marker: LiveMarker, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        val ringModifier = Modifier.border(2.dp, ringColor, CircleShape).clip(CircleShape)
+        val pulseColor = MaterialTheme.colorScheme.primary
+        val pulse = if (marker.isSelf) {
+            rememberInfiniteTransition().animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(PULSE_MS, easing = LinearOutSlowInEasing)),
+            )
+        } else {
+            null
+        }
+        val ringModifier = Modifier
+            .graphicsLayer() // keeps the pulse from redrawing the map under it every frame
+            .drawBehind {
+                val t = pulse?.value ?: return@drawBehind
+                drawCircle(pulseColor.copy(alpha = 0.35f * (1f - t)), radius = size.minDimension / 2 * (1f + t))
+            }
+            .border(2.dp, ringColor, CircleShape)
+            .clip(CircleShape)
         val avatarOptions = AvatarOptions(size = LiveMarkerSize)
         val odinId = marker.odinId
         if (odinId != null) {
@@ -69,6 +93,8 @@ fun LiveLocationMarker(marker: LiveMarker, modifier: Modifier = Modifier) {
         }
     }
 }
+
+private const val PULSE_MS = 2_000
 
 /** contentDescription for a marker — "You" for self, "<name>'s live location" otherwise. */
 @Composable

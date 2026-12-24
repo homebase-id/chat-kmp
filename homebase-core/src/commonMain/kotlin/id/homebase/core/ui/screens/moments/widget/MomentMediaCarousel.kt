@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
@@ -34,9 +35,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
@@ -49,7 +47,6 @@ import id.homebase.resources.MR
 import id.homebase.resources.media_carousel_next
 import id.homebase.resources.media_carousel_previous
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.stringResource
 import kotlin.uuid.Uuid
 
@@ -77,7 +74,7 @@ private const val CarouselAspectRatio = 4f / 5f
  * same short letterbox. The trade-off: a landscape image in a portrait
  * carousel is letterboxed; for users who care, they can post a
  * single-payload moment which keeps its natural aspect via [SingleImageLayout].
- * The feed instead sizes the frame from the first item, as Instagram does.
+ * The feed instead sizes the frame from the first item and crops every page to it, as Instagram does.
  *
  * Videos: the page renders [MomentInlineVideoTile] in place, so the user can
  * play any video without leaving the feed. Only one video plays at a time per
@@ -182,17 +179,8 @@ fun MomentMediaCarousel(
         modifier = when {
             fitToContent -> modifier.fillMaxSize()
             minAspect == null -> modifier.fillMaxWidth().aspectRatio(aspect)
-            else -> {
-                val maxHeight = feedMediaMaxHeight()
-                // Media-viewer black, not a theme role, so the letterbox reads as part of the media block.
-                modifier.fillMaxWidth().background(Color.Black).layout { measurable, constraints ->
-                    val height = constraints.constrainHeight(
-                        minOf((constraints.maxWidth / aspect).roundToInt(), maxHeight.roundToPx()),
-                    )
-                    val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, height))
-                    layout(constraints.maxWidth, height) { placeable.place(0, 0) }
-                }
-            }
+            // Capped by the window height, aspectRatio narrows the frame to the first item rather than letterbox it.
+            else -> modifier.heightIn(max = feedMediaMaxHeight()).aspectRatio(aspect)
         }.hoverable(hoverSource),
     ) {
         HorizontalPager(
@@ -241,7 +229,7 @@ fun MomentMediaCarousel(
                     // suppress native player controls so horizontal swipes
                     // reach the carousel pager cleanly.
                     tapMode = MomentVideoTapMode.ButtonOnly,
-                    fitToContent = fitToContent || minAspect != null,
+                    fitToContent = fitToContent,
                 )
             } else {
                 MomentMediaItem(
@@ -254,8 +242,8 @@ fun MomentMediaCarousel(
                         ?: previewThumbnail,
                     modifier = Modifier.fillMaxSize(),
                     stepUpToPayload = pagerState.settledPage == pageIndex,
-                    // Fit, as the full-screen viewer draws.
-                    preserveAspectRatio = true,
+                    // The feed crops every page to the frame, as Instagram does; Moments draws each whole.
+                    preserveAspectRatio = fitToContent || minAspect == null,
                     shape = RectangleShape,
                     onClick = onMediaClick?.let { handler -> { handler(payload) } },
                     onDoubleTap = onDoubleTap,

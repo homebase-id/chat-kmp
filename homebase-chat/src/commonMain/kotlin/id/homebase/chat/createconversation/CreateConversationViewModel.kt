@@ -17,6 +17,7 @@ import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.core.contacts.ContactUiModel
 import id.homebase.chat.data.ConversationUiModel
+import id.homebase.chat.selectmembers.filterAndGroup
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.convo.ConversationStream
@@ -182,22 +183,8 @@ internal fun filterAndGroup(
         )
     }
 
-    val filtered = if (query.isEmpty()) {
-        contacts
-    } else {
-        contacts.filter {
-            it.name.contains(query, ignoreCase = true) ||
-                it.odinId.toString().contains(query, ignoreCase = true)
-        }
-    }
-        .distinctBy { it.odinId }
-        // Never list the signed-in user as a normal contact — self routes to Note to Self above.
-        .filter { it.odinId != self?.odinId }
-    val groups = filtered.groupBy {
-        it.name.firstOrNull()?.uppercase() ?: "#"
-    }.map { (initial, groupContacts) ->
-        ContactGroup(initial = initial, contacts = groupContacts)
-    }.sortedBy { it.initial }
+    // Never list the signed-in user as a normal contact — self routes to Note to Self above.
+    val groups = contacts.filter { it.odinId != self?.odinId }.filterAndGroup(query)
     result.add(CreateConversationListItem.Contacts(groups))
 
     // Existing group conversations, matchable by group name or by a member's
