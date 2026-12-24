@@ -1061,6 +1061,8 @@
     <string name="chat_markdown_bold">Fed</string>
     <string name="chat_markdown_italic">Kursiv</string>
     <string name="chat_markdown_strikethrough">Gennemstreget</string>
+    <string name="chat_markdown_bulleted_list">Punktopstilling</string>
+    <string name="chat_markdown_numbered_list">Nummereret liste</string>
     <string name="chat_markdown_link_dialog_title">Indsæt link</string>
     <string name="chat_markdown_link_dialog_text">Tekst</string>
     <string name="chat_markdown_link_dialog_url">URL</string>

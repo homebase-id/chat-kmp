@@ -17,10 +17,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 fun RichTextStyleButton(
     onClick: () -> Unit,
     icon: ImageVector,
+    contentDescription: String,
     tint: Color? = null,
     enabled: Boolean = true,
     isSelected: Boolean = false,
-    contentDescription: String? = null,
 ) {
     IconButton(
         modifier = Modifier
@@ -40,7 +40,7 @@ fun RichTextStyleButton(
     ) {
         Icon(
             icon,
-            contentDescription = contentDescription ?: icon.name,
+            contentDescription = contentDescription,
             tint = tint ?: LocalContentColor.current,
             modifier = Modifier
                 .background(

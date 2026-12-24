@@ -1232,6 +1232,8 @@
     <string name="chat_markdown_bold">Bold</string>
     <string name="chat_markdown_italic">Italic</string>
     <string name="chat_markdown_strikethrough">Strikethrough</string>
+    <string name="chat_markdown_bulleted_list">Bulleted list</string>
+    <string name="chat_markdown_numbered_list">Numbered list</string>
     <string name="chat_markdown_link_dialog_title">Insert link</string>
     <string name="chat_markdown_link_dialog_text">Text</string>
     <string name="chat_markdown_link_dialog_url">URL</string>
