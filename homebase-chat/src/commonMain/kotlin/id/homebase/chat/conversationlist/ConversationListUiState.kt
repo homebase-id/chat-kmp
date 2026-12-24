@@ -49,7 +49,7 @@ import kotlin.uuid.Uuid
 data class ConversationListUiState(
     val activeConversations: ImmutableList<EnrichedConversationUiModel> = persistentListOf(),
     val conversationsContent: ConversationListContentState = ConversationListContentState.Loading,
-    /** Null while the search field is empty. Kept apart from [conversationsContent] so closing search shows the list untouched. */
+    // Apart from conversationsContent, so closing search finds the list untouched; null while the field is empty.
     val searchContent: ConversationListContentState? = null,
     val archivedCount: Int = 0,
     val selectedConversationId: Uuid? = null,
