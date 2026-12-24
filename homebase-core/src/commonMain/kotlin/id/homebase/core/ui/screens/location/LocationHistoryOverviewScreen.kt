@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import id.homebase.core.ui.navigation.navSharedBounds
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.location.LocationPreviewProvider
@@ -141,9 +142,11 @@ fun LocationHistoryOverviewScreen(
                 }
 
                 Card(
+                    shape = MaterialTheme.shapes.extraLarge,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(220.dp)
+                        .navSharedBounds(LocationMapCardKey)
                         .clickable(onClick = onOpenHistory),
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
