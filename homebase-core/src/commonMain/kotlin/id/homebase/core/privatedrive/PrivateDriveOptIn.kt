@@ -97,7 +97,7 @@ class PrivateDriveOptIn(
 
     // Chat's keys may not hold an app's own drive; a missing sign-in is the app's Set up, never this drive's.
     // Null while the grant couldn't be reached: not known, rather than not private. The developer menu is applied by state().
-    private fun appDriveState(drive: PrivateDrive, app: AppClient): Flow<PrivateDriveState?> = combine(
+    private fun appDriveState(drive: PrivateDrive, app: AppClient): Flow<ReadDriveState?> = combine(
         app.session.signIn,
         app.session.needsSetUp,
         signedInAgain.onStart { emit(Unit) },
@@ -114,16 +114,15 @@ class PrivateDriveOptIn(
                 if (e.isTransientNetworkFailure()) return@mapLatest null
                 true
             }
-            PrivateDriveState(needsSignIn = drive.alias in locked, offerMakePrivate = !zeroKnowledge)
+            ReadDriveState(token, PrivateDriveState(needsSignIn = drive.alias in locked, offerMakePrivate = !zeroKnowledge))
         }
         .distinctUntilChanged()
 
     fun state(drive: PrivateDrive): Flow<PrivateDriveState> = appDrives.appOf(drive.alias)?.let { app ->
         val identity = signedInIdentity?.domainName
-        val signIn = app.session.signIn
         val states = if (identity == null) appDriveState(drive, app).shownFirst({ null }) {}
-        else appDriveState(drive, app).shownFirst({ shownDrives.of(identity, drive.alias, signIn.value) }) {
-            shownDrives.remember(identity, drive.alias, signIn.value, it)
+        else appDriveState(drive, app).shownFirst({ shownDrives.of(identity, drive.alias, app.session.signIn.value) }) {
+            shownDrives.remember(identity, drive.alias, it.signIn, it.state)
         }
         combine(states, developer) { state, developer -> state.offeredTo(drive, developer) }.distinctUntilChanged()
     } ?: combine(
@@ -286,14 +285,17 @@ internal class ShownPrivateDrives(
 }
 
 /** What was last [shown] first, read as each collection starts, then the live state, remembered as it comes; a live state not known keeps the last one. */
-internal fun Flow<PrivateDriveState?>.shownFirst(shown: () -> PrivateDriveState?, remember: (PrivateDriveState) -> Unit): Flow<PrivateDriveState> = flow {
+internal fun Flow<ReadDriveState?>.shownFirst(shown: () -> PrivateDriveState?, remember: (ReadDriveState) -> Unit): Flow<PrivateDriveState> = flow {
     var last = shown()
     last?.let { emit(it) }
     collect { live ->
-        live?.let { remember(it); last = it }
-        emit(live ?: last ?: PrivateDriveState())
+        live?.let { remember(it); last = it.state }
+        emit(live?.state ?: last ?: PrivateDriveState())
     }
 }.distinctUntilChanged()
+
+/** An app drive's [state], read under the app's [signIn]. */
+internal class ReadDriveState(val signIn: String?, val state: PrivateDriveState)
 
 internal fun PrivateDriveState.offeredTo(drive: PrivateDrive, developer: Boolean) =
     copy(offerMakePrivate = offerMakePrivate && (developer || drive.offeredToEveryone))
