@@ -336,7 +336,7 @@ sealed interface MessageContent {
  * action on a boolean instead of `when (content)` ladders that grow each
  * time a new content kind lands.
  *
- * [Standard] = full chat-action surface (text + media messages).
+ * [Standard] = full chat-action surface (messages with text).
  * [StructuredOneShot] = locked down to kind-specific interaction (events
  * RSVP via the detail dialog; polls vote; etc.). No edit, reply, forward,
  * share, inline reactions, or per-emoji reactor breakdown.
