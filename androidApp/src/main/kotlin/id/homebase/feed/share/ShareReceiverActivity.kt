@@ -354,10 +354,8 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                                         onConversationsPicked(target.ids, sharedContent)
                                     ShareTarget.NewWebDrop ->
                                         startNewWebDrop(sharedContent)
-                                    ShareTarget.Moment ->
-                                        startApp(ShareDestination.Moments, sharedContent)
-                                    ShareTarget.NewPost ->
-                                        startApp(ShareDestination.Feed, sharedContent)
+                                    is ShareTarget.App ->
+                                        startApp(target.destination, sharedContent)
                                 }
                             },
                             onCancel = { finish() },

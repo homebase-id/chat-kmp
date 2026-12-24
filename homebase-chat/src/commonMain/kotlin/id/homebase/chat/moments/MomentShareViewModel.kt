@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -34,8 +35,7 @@ data class MomentShareUiState(
     val signedOut: Boolean = false,
     val chosen: RecipientModel? = null,
     val sending: Boolean = false,
-    /** What the description starts as. */
-    val description: String = "",
+    val initialDescription: String = "",
     /** Why the last Share failed, shown in the sheet: the app's snackbar is behind it. */
     val failure: MomentShareEvent? = null,
 )
@@ -51,12 +51,13 @@ sealed interface MomentShareEvent {
 
 /**
  * What an app shares as a moment: each pick's type, known before anything is read, and the files, read on Share.
- * With [onClosed] a send leaves the files for another try, and [onClosed] deletes them once the sheet is done.
+ * [afterAttempt] gets what [read] returned once a send has ended, sent or failed; [onClosed] runs when no more will follow.
  */
 class MomentPicks(
     val contentTypes: List<String>,
     val description: String = "",
-    val onClosed: (() -> Unit)? = null,
+    val afterAttempt: (List<AttachmentInput>) -> Unit = {},
+    val onClosed: () -> Unit = {},
     val read: suspend () -> List<AttachmentInput>,
 )
 
@@ -74,7 +75,7 @@ object OutlivedMomentShares {
 class MomentShareViewModel(
     /** Null when there is no session to list them for. */
     private val recipients: Flow<List<RecipientGroupModel>?>,
-    private val send: suspend (RecipientModel, description: String, List<AttachmentInput>, keepFiles: Boolean) -> Unit,
+    private val send: suspend (RecipientModel, description: String, List<AttachmentInput>) -> Unit,
     /** The app's: a send the person started finishes even if they leave. */
     private val scope: CoroutineScope,
 ) : ViewModel() {
@@ -90,15 +91,23 @@ class MomentShareViewModel(
     fun open(picks: MomentPicks) {
         if (_uiState.value != null) return
         refusal(picks.contentTypes)?.let {
-            picks.onClosed?.invoke()
+            picks.onClosed()
             deliver(it)
             return
         }
         this.picks = picks
-        _uiState.value = MomentShareUiState(description = picks.description)
+        _uiState.value = MomentShareUiState(initialDescription = picks.description.toDescription().orEmpty())
         listing = viewModelScope.launch {
             recipients.collect { groups -> _uiState.update { it?.copy(recipients = groups.orEmpty(), signedOut = groups == null) } }
         }
+    }
+
+    /** Opens what [next] gives in place of a sheet still waiting for its chat, once a running send has ended. */
+    suspend fun openInstead(next: () -> MomentPicks?) {
+        _uiState.first { it?.sending != true }
+        val picks = next() ?: return
+        dismiss()
+        open(picks)
     }
 
     fun choose(recipient: RecipientModel?) =
@@ -125,7 +134,12 @@ class MomentShareViewModel(
         _uiState.value = state.copy(sending = true, failure = null)
         scope.launch {
             val outcome = try {
-                send(recipient, description, picks.read(), picks.onClosed != null)
+                val files = picks.read()
+                try {
+                    send(recipient, description, files)
+                } finally {
+                    picks.afterAttempt(files)
+                }
                 close()
                 MomentShareEvent.Shared(recipient)
             } catch (e: CancellationException) {

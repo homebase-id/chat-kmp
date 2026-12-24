@@ -101,7 +101,7 @@ class ShareRouterTest {
     fun everyRoutedAppOpensItsOwnFlow() = runBlocking<Unit> {
         session.open("frodo.dotyou.cloud")
         // A moment opens from its draft, with no navigation of its own.
-        (routedShareDestinations - ShareDestination.Moments).forEach { destination ->
+        (ShareDestination.entries - ShareDestination.Chat - ShareDestination.Moments).forEach { destination ->
             // Each app claims the share it opens, so each needs its own.
             processor.writeContent(
                 SharedContentDescriptor(contentType = SharedContentType.FILE, text = "x", fileNames = listOf("s1/0/a.pdf"), mimeTypes = listOf("application/pdf"))
@@ -346,7 +346,7 @@ class ShareRouterTest {
         assertTrue(files.all { File(it.filePath).exists() })
         assertNull(nothingMore(), "the app opens the sheet over whatever is on screen")
 
-        assertNotNull(picks.onClosed).invoke()
+        picks.onClosed()
 
         assertFalse(files.any { File(it.filePath).exists() })
     }

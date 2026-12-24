@@ -1,6 +1,7 @@
 package id.homebase.photobase.ui
 
 import id.homebase.api.video.playableContentType
+import id.homebase.chat.moments.MomentPicks
 import id.homebase.chat.moments.MomentSourceGone
 import id.homebase.chat.moments.MomentVideoNotConverted
 import id.homebase.api.video.isHlsVideo
@@ -26,6 +27,11 @@ class PhotoMomentFiles(
     private val download: suspend (PhotoGalleryItem) -> String?,
     private val deleteFile: (path: String) -> Unit,
 ) {
+    fun picks(items: List<PhotoGalleryItem>) = MomentPicks(
+        contentTypes = items.map { it.payload.playableContentType.orEmpty() },
+        afterAttempt = { files -> files.forEach { deleteFile(it.filePath) } },
+    ) { read(items) }
+
     /** The files go to the caller; on a failure none is left behind. Throws [MomentSourceGone] or [MomentVideoNotConverted]. */
     suspend fun read(items: List<PhotoGalleryItem>): List<AttachmentInput> {
         val downloaded = mutableListOf<String>()

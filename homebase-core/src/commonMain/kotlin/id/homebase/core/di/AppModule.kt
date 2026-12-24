@@ -32,6 +32,8 @@ import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.files.RecipientSeals
 import id.homebase.api.client.drives.upload.DriveUploadProvider
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -1191,8 +1193,9 @@ val appModule = module {
     singleOf(::ProfileCardSender)
     viewModel {
         MomentShareViewModel(
-            recipients = get<ChatRecipients>().groups(RecipientOrder.RecentChats),
-            send = get<MomentShareService>()::share,
+            // Resolved on use: the app's root holds one of these from its first frame.
+            recipients = flow { emitAll(get<ChatRecipients>().groups(RecipientOrder.RecentChats)) },
+            send = { recipient, description, files -> get<MomentShareService>().share(recipient, description, files) },
             scope = get(),
         )
     }
@@ -2234,7 +2237,7 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
         exportForShare = PhotoShareExport(downloads, get())::export,
         saveToDevice = deviceSave::save,
         discardRefused = deviceSave::discard,
-        momentFiles = PhotoMomentFiles(download = { downloads.exportOriginal(it, "moment_src_") }, deleteFile = { fileOps.deleteTempFile(it) })::read,
+        momentPicks = PhotoMomentFiles(download = { downloads.exportOriginal(it, "moment_src_") }, deleteFile = { fileOps.deleteTempFile(it) })::picks,
     )
 }
 

@@ -11,9 +11,7 @@ import id.homebase.api.client.serverReason
 import id.homebase.api.sync.DriveState
 import id.homebase.api.video.isHlsVideo
 import id.homebase.chat.conversationlist.FullScreenOverlay
-import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.chat.moments.MomentPicks
-import id.homebase.api.video.playableContentType
 import id.homebase.core.util.AlbumSaveResult
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.photobase.gallery.LibraryDays
@@ -225,11 +223,11 @@ class PhotoGalleryViewModel(
     private val outlived: (PhotoGalleryEvent.SaveOutcome) -> Boolean = OutlivedSaves::offer,
     /** Deletes a refused save's file nothing took: it's the decrypted original. */
     private val discardRefused: (AlbumSaveResult.Refused) -> Unit = {},
-    private val momentFiles: (suspend (List<PhotoGalleryItem>) -> List<AttachmentInput>)? = null,
+    private val momentPicks: ((List<PhotoGalleryItem>) -> MomentPicks)? = null,
 ) : ViewModel() {
     val canShare: Boolean get() = exportForShare != null
     val canSave: Boolean get() = saveToDevice != null
-    val canShareAsMoment: Boolean get() = momentFiles != null
+    val canShareAsMoment: Boolean get() = momentPicks != null
 
     private val shelf = gallery.shelf
     private val album = gallery as? PhotoGallery.Album
@@ -399,15 +397,10 @@ class PhotoGalleryViewModel(
         if (!state.picked().held) return null
         val newestFirst = state.loaded.entries.sortedByDescending { it.key }.flatMap { (_, day) -> day.filter { it.fileId in state.selected } }
         val items = if (state.newestFirst) newestFirst else newestFirst.asReversed()
-        return momentPicks(items)
+        return momentPicks?.invoke(items)
     }
 
-    fun itemForMoment(item: PhotoGalleryItem): MomentPicks? = momentPicks(listOf(item))
-
-    private fun momentPicks(items: List<PhotoGalleryItem>): MomentPicks? {
-        val read = momentFiles ?: return null
-        return MomentPicks(items.map { it.payload.playableContentType.orEmpty() }) { read(items) }
-    }
+    fun itemForMoment(item: PhotoGalleryItem): MomentPicks? = momentPicks?.invoke(listOf(item))
 
     // A save outcome the screen never took goes to the app (onUndeliveredElement).
     override fun onCleared() {

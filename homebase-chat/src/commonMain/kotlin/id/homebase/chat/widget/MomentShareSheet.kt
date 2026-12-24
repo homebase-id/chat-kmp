@@ -135,7 +135,7 @@ private fun MomentShareSheet(
                 )
             }
         } else {
-            val description = rememberTextFieldState(state.description)
+            val description = rememberTextFieldState(state.initialDescription)
             Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 24.dp, bottom = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { onChoose(null) }, enabled = !sending) {

@@ -828,11 +828,7 @@ fun AppNavHost(
     LaunchedEffect(momentShare) {
         sharedMoment.pending.filterNotNull().collect {
             navController.awaitChatList()
-            momentShare.uiState.first { it?.sending != true }
-            val picks = sharedMoment.takePicks() ?: return@collect
-            // A newer share replaces one still waiting for its chat.
-            momentShare.dismiss()
-            momentShare.open(picks)
+            momentShare.openInstead(sharedMoment::takePicks)
         }
     }
 

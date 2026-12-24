@@ -18,7 +18,7 @@ fun activatedShareDestinations(vault: Boolean, filesync: Boolean, feed: Boolean,
         ShareDestination.Vault.takeIf { vault },
         ShareDestination.Feed.takeIf { feed },
         ShareDestination.WebDrop.takeIf { webDrop },
-    ).filter { it in routedShareDestinations }
+    )
 
 /** Writes the share extension's cache; ConversationStream rewrites it when conversations, contacts or [activatedDestinations] change. */
 class ShareConversationCacheWriter(

@@ -85,6 +85,7 @@ import id.homebase.core.widget.StyledSearchTextField
 import androidx.compose.ui.graphics.vector.ImageVector
 import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.core.ui.assets.RssFeedOutlined
+import id.homebase.core.share.ShareDestination
 import id.homebase.resources.MR
 import id.homebase.resources.chat_search_placeholder
 import id.homebase.resources.contactbook_self_you
@@ -287,7 +288,7 @@ fun SharePickerScreen(
                 icon = Icons.Outlined.AutoAwesome,
                 title = MR.string.share_picker_moment,
                 subtitle = MR.string.share_picker_moment_subtitle,
-                onClick = { onTargetSelected(ShareTarget.Moment) },
+                onClick = { onTargetSelected(ShareTarget.App(ShareDestination.Moments)) },
             )
             NewTargetOption(
                 visible = showNewWebDropOption && !isSending && conversationsData.dataReady,
@@ -301,7 +302,7 @@ fun SharePickerScreen(
                 icon = HomebaseIcons.RssFeedOutlined,
                 title = MR.string.share_picker_new_post,
                 subtitle = MR.string.share_picker_new_post_subtitle,
-                onClick = { onTargetSelected(ShareTarget.NewPost) },
+                onClick = { onTargetSelected(ShareTarget.App(ShareDestination.Feed)) },
             )
 
             val mode = when {
