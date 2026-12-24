@@ -82,11 +82,26 @@ class MessageUiModelTest {
     }
 
     @Test
-    fun plainImageOrCaptionedSticker_keepsStandardPolicy() {
-        val plain = message(alice, alice, Uuid.random(), content = "", payloads = listOf(payload(false)))
-        val captioned = message(alice, alice, Uuid.random(), content = "hi", payloads = listOf(payload(true)))
-        assertEquals(ActionPolicy.Standard, plain.actionPolicy)
-        assertEquals(ActionPolicy.Standard, captioned.actionPolicy)
+    fun captionedImageOrSticker_keepsStandardPolicy() {
+        val captionedImage = message(alice, alice, Uuid.random(), content = "hi", payloads = listOf(payload(false)))
+        val captionedSticker = message(alice, alice, Uuid.random(), content = "hi", payloads = listOf(payload(true)))
+        assertEquals(ActionPolicy.Standard, captionedImage.actionPolicy)
+        assertEquals(ActionPolicy.Standard, captionedSticker.actionPolicy)
+    }
+
+    @Test
+    fun voiceNoteOrCaptionlessImage_offersNoCopyOrEdit() {
+        val voiceNote = message(
+            alice, alice, Uuid.random(), content = "",
+            payloads = listOf(PayloadDescriptor(key = "pld_voice1", contentType = "audio/mp4")),
+        )
+        val plainImage = message(alice, alice, Uuid.random(), content = "", payloads = listOf(payload(false)))
+        for (msg in listOf(voiceNote, plainImage)) {
+            val policy = msg.actionPolicy
+            assertFalse(policy.allowCopy || policy.allowEdit)
+            assertFalse(msg.isEditableBy(alice))
+            assertTrue(policy.allowReply && policy.allowForward && policy.allowShare && policy.allowInlineReactions)
+        }
     }
 
     @Test

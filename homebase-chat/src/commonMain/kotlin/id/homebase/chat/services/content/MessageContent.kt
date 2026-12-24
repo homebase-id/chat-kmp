@@ -365,6 +365,9 @@ data class ActionPolicy(
 
         val Sticker = Standard.copy(allowEdit = false, allowShare = false, allowCopy = false)
 
+        // No text: a voice note or a captionless photo, video or file has nothing to copy or edit.
+        val MediaOnly = Standard.copy(allowEdit = false, allowCopy = false)
+
         val StructuredOneShot = ActionPolicy(
             allowEdit = false,
             allowReply = false,
