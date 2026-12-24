@@ -158,12 +158,13 @@ data class MessageUiModel(
     fun copyImageTarget(menuImageKey: String?): String? =
         (menuImageKey ?: soleMediaPayload()?.key)?.takeIf(::canCopyImage)
 
-    val actionPolicy: ActionPolicy
-        get() = messageContent?.actions ?: when {
+    val actionPolicy: ActionPolicy by lazy {
+        messageContent?.actions ?: when {
             stickerPayloadKey != null -> ActionPolicy.Sticker
             !content.hasContent() -> ActionPolicy.MediaOnly
             else -> ActionPolicy.Standard
         }
+    }
 
     // The exit cutoff, asked by the rendered list, the pinned bar and the jump
     // coordinator alike — three copies of `userDate <= exitedAt` would drift.
