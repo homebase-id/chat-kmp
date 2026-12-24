@@ -299,6 +299,7 @@ fun VaultScreen(
         }
         val showGridChrome = uiState.fullScreenOverlay == null && uiState.pendingEditor == null
         val fabShown = (uiState.sections.isNotEmpty() || uiState.unsortedEntries.isNotEmpty()) && showGridChrome
+        val fabClearance = if (fabShown) FloatingButtonClearance else 0.dp
         val motion = MaterialTheme.motionScheme
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -372,13 +373,13 @@ fun VaultScreen(
                             onDeleteSection = { sectionToDelete = it },
                             onAddSection = { showNewSectionSheet = true },
                             modifier = Modifier.fillMaxSize(),
-                            bottomPadding = bannerHeight + if (fabShown) FloatingButtonClearance else 0.dp,
+                            bottomPadding = bannerHeight + fabClearance,
                             lazyListState = vaultListState,
                             sectionRowStates = sectionRowStates,
                             sharedTransitionScope = this@SharedTransitionLayout,
                             animatedVisibilityScope = this@AnimatedContent,
                         )
-                        BottomPrivateDriveBanners(onHeight = { bannerHeight = it }, clearance = if (fabShown) FloatingButtonClearance else 0.dp) {
+                        BottomPrivateDriveBanners(onHeight = { bannerHeight = it }, clearance = fabClearance) {
                             PrivateDriveBanners(
                                 state = uiState.privateDrive,
                                 makePrivateText = MR.string.vault_make_private,
