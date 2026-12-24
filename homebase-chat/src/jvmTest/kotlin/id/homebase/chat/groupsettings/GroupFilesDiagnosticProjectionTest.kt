@@ -11,7 +11,10 @@ import id.homebase.api.client.drives.files.FileMetadata
 import id.homebase.api.client.drives.files.LocalAppMetadata
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
+import id.homebase.chat.services.ChatProtocol
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.test.assertNull
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -223,4 +226,20 @@ class GroupFilesDiagnosticProjectionTest {
         priority = 100,
         fileByteCount = 100,
     )
+
+    @Test
+    fun diagnostic_isHiddenAndNotFetched_unlessTheDeveloperMenuIsOn() = runTest {
+        val convoId = Uuid.random()
+        val asked = mutableListOf<Uuid>()
+
+        val hidden = loadGroupFilesDiagnostic(false, convoId, mainFile = null, adminFile = null) { asked += it; null }
+
+        assertNull(hidden)
+        assertTrue(asked.isEmpty(), "asked the server for $asked with the developer menu off")
+
+        val shown = loadGroupFilesDiagnostic(true, convoId, mainFile = null, adminFile = null) { asked += it; null }
+
+        assertEquals(convoId, shown?.conversationId)
+        assertEquals(setOf(convoId, ChatProtocol.getAdminFileUniqueId(convoId)), asked.toSet())
+    }
 }

@@ -50,9 +50,9 @@ data class GroupSettingsUiState(
      *  overlay. Cleared on error; on success the screen pops via the [Back] event. */
     val isLeaving: Boolean = false,
     /** Local-only DB-vs-own-server diagnostic for this group's two files (main + admin).
-     *  Populated by [GroupSettingsViewModel.loadTransferHistory]; null while loading and
-     *  on non-group / legacy-group conversations (legacy groups inline admins, so a
-     *  separate "DB-admin: absent" row would be a false positive). */
+     *  Populated by [GroupSettingsViewModel.loadTransferHistory]; null while loading, while
+     *  the developer menu is off, and on non-group / legacy-group conversations (legacy
+     *  groups inline admins, so a separate "DB-admin: absent" row would be a false positive). */
     val filesDiagnostic: GroupFilesDiagnostic? = null,
     /** Media/files/audio/dice/location shared in this group, for the "Recent media"
      *  strip + "See all" (#1157 — groups previously showed none of this, only 1:1 did).

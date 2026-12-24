@@ -41,6 +41,7 @@ import kotlinx.coroutines.sync.withPermit
 import id.homebase.core.contacts.ContactConnectionState
 import id.homebase.core.contacts.ContactService
 import id.homebase.core.config.chatTargetDrive
+import id.homebase.core.settings.UserPreferences
 import id.homebase.core.ui.navigation.Route
 import id.homebase.core.util.buildConnectToIdentityUrl
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,6 +64,7 @@ class GroupSettingsViewModel(
     private val driveFileProvider: DriveFileProvider,
     private val peerDriveQueryProvider: PeerDriveQueryProvider,
     private val chatMessageStream: ChatMessageStream,
+    private val userPreferences: UserPreferences,
 ) : ViewModel() {
 
     val route = savedStateHandle.toRoute<Route.GroupSettings>()
@@ -532,61 +534,25 @@ class GroupSettingsViewModel(
         val mainTransfer = fetchTransferIfAuthor("main", domain, mainFile)
         val adminTransfer = fetchTransferIfAuthor("admin", domain, adminFile)
 
-        // DB-vs-own-server diagnostic. Local rows come from the file reads
-        // above (already in memory). Server rows are fetched directly from
-        // the user's own drive — `getFileHeaderByUid` hits
-        // `/drives/{driveId}/files/by-uid/{uniqueId}/header` and returns
-        // null on 404, so we get the truth regardless of whether drive-sync
-        // is current. The two GETs run in parallel; they're cheap (header
-        // only, no payloads) and only fire when this screen is open.
-        val dbGroup = toDbRow(mainFile)
-        val dbAdmin = toDbRow(adminFile)
-        val expectedMainUniqueId = conversation.id // main file's uniqueId == conversationId by construction
-        val expectedAdminUniqueId = ChatProtocol.getAdminFileUniqueId(conversation.id)
-
-        val (serverMainFile, serverAdminFile) = try {
-            coroutineScope {
-                val main = async {
-                    runCatching {
-                        driveFileProvider.getFileHeaderByUid(chatTargetDrive.alias, expectedMainUniqueId)
-                    }.onFailure {
-                        Logger.w(throwable = it) { "loadTransferHistory: getFileHeaderByUid(main) failed for ${conversation.id}" }
-                    }.getOrNull()
-                }
-                val admin = async {
-                    runCatching {
-                        driveFileProvider.getFileHeaderByUid(chatTargetDrive.alias, expectedAdminUniqueId)
-                    }.onFailure {
-                        Logger.w(throwable = it) { "loadTransferHistory: getFileHeaderByUid(admin) failed for ${conversation.id}" }
-                    }.getOrNull()
-                }
-                listOf(main, admin).awaitAll().let { it[0] to it[1] }
-            }
-        } catch (e: Exception) {
-            Logger.w(throwable = e) { "loadTransferHistory: parallel server header fetch failed for ${conversation.id}" }
-            null to null
-        }
-
-        val diagnostic = GroupFilesDiagnostic(
+        val diagnostic = loadGroupFilesDiagnostic(
+            showDeveloperMenu = userPreferences.showDeveloperMenu,
             conversationId = conversation.id,
-            expectedMainUniqueId = expectedMainUniqueId,
-            expectedAdminUniqueId = expectedAdminUniqueId,
-            dbGroup = dbGroup,
-            dbAdmin = dbAdmin,
-            serverGroup = toServerRow(serverMainFile),
-            serverAdmin = toServerRow(serverAdminFile),
-        )
+            mainFile = mainFile,
+            adminFile = adminFile,
+        ) { uniqueId -> driveFileProvider.getFileHeaderByUid(chatTargetDrive.alias, uniqueId) }
 
         Logger.d {
             "loadTransferHistory: ${conversation.id} mainAuthored=${mainTransfer != null} mainEntries=${mainTransfer?.size} " +
                     "adminAuthored=${adminTransfer != null} adminEntries=${adminTransfer?.size} " +
                     "main=${renderTransferMap(mainTransfer)} admin=${renderTransferMap(adminTransfer)}"
         }
-        Logger.i {
-            "GroupSettings: filesDiagnostic conversationId=${conversation.id} " +
-                "dbGroup=${describeDb(diagnostic.dbGroup)} dbAdmin=${describeDb(diagnostic.dbAdmin)} " +
-                "serverGroup=${describeServer(diagnostic.serverGroup)} serverAdmin=${describeServer(diagnostic.serverAdmin)} " +
-                "expectedMainUid=${diagnostic.expectedMainUniqueId} expectedAdminUid=${diagnostic.expectedAdminUniqueId}"
+        if (diagnostic != null) {
+            Logger.i {
+                "GroupSettings: filesDiagnostic conversationId=${conversation.id} " +
+                    "dbGroup=${describeDb(diagnostic.dbGroup)} dbAdmin=${describeDb(diagnostic.dbAdmin)} " +
+                    "serverGroup=${describeServer(diagnostic.serverGroup)} serverAdmin=${describeServer(diagnostic.serverAdmin)} " +
+                    "expectedMainUid=${diagnostic.expectedMainUniqueId} expectedAdminUid=${diagnostic.expectedAdminUniqueId}"
+            }
         }
 
         _uiState.update {
