@@ -669,6 +669,10 @@ fun MessageBubbleRaw(
         }
     }
 
+    val captionModifier = Modifier
+        .testTag(ChatBubbleTestTags.CAPTION)
+        .ifTrue(supportsTouchGestures()) { Modifier.longPressOverLinks(message.id) { handleLongClick() } }
+
     val onMediaLongPress: (PayloadDescriptor, Offset) -> Unit = { payload, _ ->
         handleLongClick { onMediaLongClick?.invoke(payload) ?: onLongClick() }
     }
@@ -983,9 +987,7 @@ fun MessageBubbleRaw(
                         SelectableOnDesktop(enabled = !message.isDeleted) {
                             ChatMarkdown(
                                 content = bodyText,
-                                modifier = Modifier
-                                    .testTag(ChatBubbleTestTags.CAPTION)
-                                    .ifTrue(supportsTouchGestures()) { Modifier.longPressOverLinks(message.id) { handleLongClick() } },
+                                modifier = captionModifier,
                                 color = contentColor,
                                 style = MaterialTheme.typography.bodyLarge,
                                 searchQuery = effectiveSearchQuery,
@@ -1132,9 +1134,7 @@ fun MessageBubbleRaw(
                                     ) {
                                         ChatMarkdown(
                                             content = bodyText,
-                                            modifier = Modifier
-                                                .testTag(ChatBubbleTestTags.CAPTION)
-                                                .ifTrue(supportsTouchGestures()) { Modifier.longPressOverLinks(message.id) { handleLongClick() } },
+                                            modifier = captionModifier,
                                             color = contentColor,
                                             style = MaterialTheme.typography.bodyLarge,
                                             searchQuery = effectiveSearchQuery,
