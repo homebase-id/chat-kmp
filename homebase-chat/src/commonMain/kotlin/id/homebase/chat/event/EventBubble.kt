@@ -48,7 +48,6 @@ import id.homebase.resources.MR
 import id.homebase.resources.chat_event_live_now
 import id.homebase.resources.chat_event_past
 import id.homebase.resources.chat_event_starting_soon
-import id.homebase.resources.chat_event_scheduled_in_zone
 import id.homebase.resources.chat_event_unparseable
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
@@ -193,13 +192,8 @@ fun EventBubble(
             TimeRow(startLocal = startLocal, endLocal = endLocal, timezone = times.viewerTz.id, contentColor = effectiveContent)
             if (times.authoredStartLocal != null && times.authoredTzId != null) {
                 Spacer(Modifier.height(2.dp))
-                val authoredDayTime = "${dayShortName(times.authoredStartLocal.dayOfWeek)} ${formatTime(times.authoredStartLocal)}"
                 Text(
-                    text = stringResource(
-                        MR.string.chat_event_scheduled_in_zone,
-                        authoredDayTime,
-                        shortZone(times.authoredTzId),
-                    ),
+                    text = scheduledInZoneLabel(times.authoredStartLocal, times.authoredTzId),
                     style = MaterialTheme.typography.labelSmall,
                     color = effectiveContent.copy(alpha = 0.6f),
                 )
@@ -243,13 +237,13 @@ private fun TimeRow(
     val timeText = buildString {
         append(dayShortName(startLocal.dayOfWeek))
         append(" · ")
-        append(formatTime(startLocal))
+        append(formatEventTime(startLocal))
         if (endLocal != null) {
             append("–")
-            append(formatTime(endLocal))
+            append(formatEventTime(endLocal))
         }
         append(' ')
-        append(shortZone(timezone))
+        append(cityName(timezone))
     }
     IconRow(icon = Icons.Default.Schedule, text = timeText, contentColor = contentColor)
 }
@@ -333,17 +327,3 @@ private fun LiveStatusPill(phase: LiveStatus) {
         )
     }
 }
-
-private fun formatTime(local: LocalDateTime): String {
-    val h = local.hour.toString().padStart(2, '0')
-    val m = local.minute.toString().padStart(2, '0')
-    return "$h:$m"
-}
-
-/** Best-effort short zone label. "Europe/Copenhagen" -> "Copenhagen", "UTC" -> "UTC". */
-private fun shortZone(tz: String): String {
-    val slash = tz.lastIndexOf('/')
-    val tail = if (slash >= 0) tz.substring(slash + 1) else tz
-    return tail.replace('_', ' ')
-}
-
