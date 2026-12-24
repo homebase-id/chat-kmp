@@ -2118,6 +2118,7 @@ fun AppNavHost(
                                         viewModel = locationViewModel,
                                         onNavigateBack = { navController.popBackStack() },
                                         onOpenLiveMap = { navController.navigate(Route.LocationLive) },
+                                        onOpenChats = { navController.openApp(Route.ChatList) },
                                     )
                                 }
                             }
