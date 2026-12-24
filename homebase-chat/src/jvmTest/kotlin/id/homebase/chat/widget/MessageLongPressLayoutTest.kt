@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -156,18 +157,18 @@ class MessageLongPressLayoutTest {
         runSkikoComposeUiTest {
             val (bar, bubble, menu) = placeRowAt(rowTopDp = 150)
 
-            assertTrue(bubble.top == 150.dp, "the bubble should stay level with its row: $bubble")
-            assertTrue(bar.bottom == 138.dp, "the bar should sit 12dp above the bubble: $bar")
-            assertTrue(menu.top == 202.dp, "the menu should sit 12dp below the bubble: $menu")
+            assertEquals(150.dp, bubble.top, "the bubble should stay level with its row: $bubble")
+            assertEquals(138.dp, bar.bottom, "the bar should sit 12dp above the bubble: $bar")
+            assertEquals(202.dp, menu.top, "the menu should sit 12dp below the bubble: $menu")
         }
 
     @Test
     fun `a message near the bottom is lifted only as far as the menu needs`() = runSkikoComposeUiTest {
         val (bar, bubble, menu) = placeRowAt(rowTopDp = 340)
 
-        assertTrue(menu.bottom == 400.dp, "the menu should end at the bottom edge: $menu")
-        assertTrue(bubble.top == 288.dp, "the bubble should be lifted just enough: $bubble")
-        assertTrue(bar.bottom == 276.dp, "the bar should stay 12dp above the bubble: $bar")
+        assertEquals(400.dp, menu.bottom, "the menu should end at the bottom edge: $menu")
+        assertEquals(288.dp, bubble.top, "the bubble should be lifted just enough: $bubble")
+        assertEquals(276.dp, bar.bottom, "the bar should stay 12dp above the bubble: $bar")
     }
 
     private fun SkikoComposeUiTest.placeRowAt(rowTopDp: Int): List<DpRect> {
