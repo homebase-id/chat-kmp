@@ -17,6 +17,7 @@ import id.homebase.api.image.ImageMetadata
 import id.homebase.chat.event.EventDescriptor
 import id.homebase.api.video.VideoProcessingPhase
 import id.homebase.core.contacts.ContactUiModel
+import id.homebase.chat.data.EmergencyLocateNotice
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.moments.ConversationMoments
 import id.homebase.chat.moments.MomentThumbnail
@@ -322,7 +323,12 @@ enum class MessageClusterPosition {
 sealed class MessageListContentModel(val id: String) {
     data object Header : MessageListContentModel("header")
     data class Section(val date: LocalDate) : MessageListContentModel(date.toString())
-    data class System(val text: String, val userDate: Instant, val index: Int) : MessageListContentModel("system-$index")
+    data class System(
+        val text: String,
+        val userDate: Instant,
+        val index: Int,
+        val emergencyLocate: EmergencyLocateNotice? = null,
+    ) : MessageListContentModel("system-$index")
 
     /** One status line for moments in a row by one sharer; keyed by the first so the row survives the run growing. */
     data class Moment(
