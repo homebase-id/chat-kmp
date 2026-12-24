@@ -5,11 +5,12 @@ import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.OdinApiException
 import id.homebase.api.client.connections.AppCircleKeys
 import id.homebase.api.client.connections.ConnectionNetworkProvider
-import id.homebase.api.client.connections.MemberDriveKey
-import id.homebase.api.client.connections.memberDriveKeys
+import id.homebase.api.client.contacts.ContactKeys
+import id.homebase.api.client.contacts.PeerDrive
+import id.homebase.api.client.contacts.SealWait
+import id.homebase.api.client.contacts.privateDriveKeys
 import id.homebase.api.client.connections.mySealedCircleKey
 import id.homebase.api.client.connections.newFileShareRow
-import id.homebase.api.client.connections.points
 import id.homebase.api.client.connections.shareRow
 import id.homebase.api.client.connections.grantsReadable
 import id.homebase.api.client.connections.withDriveGrant
@@ -75,6 +76,7 @@ class LocationEmergencyShares(
     // Chat's: it reads the circle, which the Location app may change but not read.
     private val connections: ConnectionNetworkProvider,
     private val scope: CoroutineScope,
+    private val contactKeys: ContactKeys,
     // A sign-in again may bring the key of a drive just made private: its contacts are sealed to and its days shared.
     signedInAgain: Flow<Unit> = emptyFlow(),
     // The circle key per identity, so a flush in a process woken in the background (an emergency-locate push) has it.
@@ -358,16 +360,11 @@ class LocationEmergencyShares(
         return true
     }
 
-    // Only to a member's own zero-knowledge Location drive: one its server or others hold the key of would share with them too.
     private suspend fun sealPending() {
         val unsealed = location.shareKeys.getUnsealedMembers(CIRCLE)
-        // A 403 may be this app's own missing permission, and most 400s an unreachable server: neither counted as theirs.
-        val keys = location.peerQuery.memberDriveKeys(
-            unsealed, LOCATION_APP.slug, LOCATION_DRIVE_SLUG, lenient = true,
-            forbidden = MemberDriveKey.Unknown, otherBadRequest = MemberDriveKey.Unknown,
-        )
-        circleKeys.seal(CIRCLE, keys.points(), unsealed)
-        val notPrivate = keys.filterValues { it == MemberDriveKey.NoDrive || it == MemberDriveKey.Unsupported }.keys.toList()
+        val keys = contactKeys.privateDriveKeys(unsealed, PEER_DRIVE)
+        circleKeys.seal(CIRCLE, keys.points, unsealed)
+        val notPrivate = keys.waiting.filterValues { it != SealWait.Unreachable }.keys.toList()
         waiting.value = notPrivate
         if (notPrivate.isNotEmpty()) Logger.i(tag = TAG) { "Not sealed to ${notPrivate.size} emergency contact(s) whose Location drive isn't private yet" }
     }
@@ -411,6 +408,7 @@ class LocationEmergencyShares(
         const val PAGE = 500
         val DRIVE: Uuid = locationLabeledDrive.drive.alias
         val CIRCLE: Uuid = Uuid.parseHex(EMERGENCY_LOCATION_CIRCLE_ID)
+        val PEER_DRIVE = PeerDrive(LOCATION_APP.slug, LOCATION_DRIVE_SLUG)
         val READ = DrivePermission.Read.value
 
         // The Location drive's own window for the time-boxed read, as the server sets it today.

@@ -8,6 +8,9 @@ import kotlin.coroutines.cancellation.CancellationException
 /** A locked or sealed value that doesn't open with the key given, or isn't one. Thrown alike on every platform. */
 class ZkOpenException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
+/** A recipient point that can't be sealed to: not on P-384, or not a point. Thrown alike on every platform. */
+class ZkSealException(cause: Throwable) : Exception("Can't seal to this point", cause)
+
 // WebCrypto rejects a bad tag or key as a kotlin.Throwable, not an Exception, so callers catching Exception miss it.
 internal inline fun <T> opening(open: () -> T): T =
     try {
@@ -50,6 +53,20 @@ object ZkSeal {
 
     fun keyId(recipientPoint: ByteArray): UInt = Crc32c.calculateCrc32c(0u, recipientPoint)
 
+    /** The id odin-core names a drive key by: the one a value sealed to it carries. */
+    fun driveKeyId(recipientPoint: ByteArray): String = "zkseal1:${keyId(recipientPoint)}"
+
+    /** Whether [point] is an uncompressed P-384 point a value can be sealed to, on every platform. */
+    suspend fun canSealTo(point: ByteArray): Boolean {
+        if (point.size != POINT_LENGTH || point[0] != 0x04.toByte()) return false
+        return try {
+            seal(byteArrayOf(0), point)
+            true
+        } catch (e: ZkSealException) {
+            false
+        }
+    }
+
     suspend fun seal(data: ByteArray, recipientPoint: ByteArray): ByteArray {
         val (head, key) = agree(VERSION, recipientPoint)
         return head + ZkLock.lock(data, key)
@@ -64,9 +81,15 @@ object ZkSeal {
 
     /** `version ‖ key id ‖ throwaway point`, and the AES key it agrees with [recipientPoint]. */
     internal suspend fun agree(version: Byte, recipientPoint: ByteArray): Pair<ByteArray, ByteArray> {
-        val recipient = ecdh.publicKeyDecoder(EC.Curve.P384).decodeFromByteArray(EC.PublicKey.Format.RAW.Uncompressed, recipientPoint)
         val throwaway = ecdh.keyPairGenerator(EC.Curve.P384).generateKey()
-        val secret = throwaway.privateKey.sharedSecretGenerator().generateSharedSecretToByteArray(recipient)
+        val secret = try {
+            val recipient = ecdh.publicKeyDecoder(EC.Curve.P384).decodeFromByteArray(EC.PublicKey.Format.RAW.Uncompressed, recipientPoint)
+            throwaway.privateKey.sharedSecretGenerator().generateSharedSecretToByteArray(recipient)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            throw ZkSealException(e)
+        }
         val head = byteArrayOf(version) + ByteArrayUtil.uInt32ToBytes(keyId(recipientPoint)) +
             throwaway.publicKey.encodeToByteArray(EC.PublicKey.Format.RAW.Uncompressed)
         return head to key(secret)

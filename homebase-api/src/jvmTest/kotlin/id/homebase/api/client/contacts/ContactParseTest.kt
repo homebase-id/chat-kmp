@@ -54,6 +54,15 @@ class ContactParseTest {
     )
 
     @Test
+    fun aKeysFileOnTheContactsDriveIsNoContact() {
+        val keysFile = fileFor(ContactContent(odinId = "sam.dotyou.cloud")).let {
+            it.copy(fileMetadata = it.fileMetadata.copy(appData = it.fileMetadata.appData.copy(fileType = ContactKeys.KEYS_FILE_TYPE)))
+        }
+
+        assertNull(keysFile.toContact())
+    }
+
+    @Test
     fun fullContact_preservesServerContentVerbatim() {
         val content = ContactContent(
             odinId = "sam.dotyou.cloud",

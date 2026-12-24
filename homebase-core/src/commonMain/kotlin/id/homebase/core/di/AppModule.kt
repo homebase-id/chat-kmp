@@ -3,6 +3,7 @@
 package id.homebase.core.di
 
 import id.homebase.api.di.ContactsCredentials
+import id.homebase.api.client.contacts.ContactKeys
 import id.homebase.api.client.mail.MailProvider
 import id.homebase.api.client.drives.files.PayloadDownloadService
 import id.homebase.api.coroutines.backgroundCpuDispatcher
@@ -29,6 +30,7 @@ import id.homebase.api.coroutines.supervisedScope
 import id.homebase.api.coroutines.ioDispatcher
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.client.drives.files.DriveFileProvider
+import id.homebase.api.client.drives.files.RecipientSeals
 import id.homebase.api.client.drives.upload.DriveUploadProvider
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -560,6 +562,7 @@ val appModule = module {
     // region Location add-on
     single { LocationPreferences(get()) }
     single { DeveloperPreferences(get()) }
+    single { RecipientSeals(get<ContactKeys>()) { get<DeveloperPreferences>().sealChatSends.value } }
     single { LocationDeviceId() }
     single<DeviceSensors> { createDeviceSensors() }
     single { LocationPointStore(databaseManager = get(), deviceSensors = get()) }
@@ -657,7 +660,11 @@ val appModule = module {
             emergencyShares = get(),
         )
     }
-    single { LocationEmergencyShares(get(), get(), get(), get<PrivateDriveOptIn>().signedInAgain) }
+    single {
+        // Location's own sign-in: the one an emergency wake has ready.
+        val keys = ContactKeys(get(), get<AppClients>().of(LOCATION_APP.slug).session.credentials, get())
+        LocationEmergencyShares(get(), get(), get(), keys, get<PrivateDriveOptIn>().signedInAgain)
+    }
     single { LocationAppPermissions(get(), get()) }
     single {
         LocationTrackingCoordinator(
@@ -974,6 +981,8 @@ val appModule = module {
                 get<OldMomentsToPhotos>().start()
                 // Likewise: it takes the sealed key headers files arrive with, so it's in place before the first sync.
                 get<KeyHeaderTransformQueue>()
+                // Likewise: it takes in friends' keys files as they sync, so a send seals with no network.
+                get<ContactKeys>()
 
                 // Let ChatMessageStream skip messages for left conversations
                 get<ChatMessageStream>().isConversationLeft = { conversationId ->

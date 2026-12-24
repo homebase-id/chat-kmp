@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.filesync
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.contacts.SealWait
 import id.homebase.api.common.OdinId
 import id.homebase.api.util.truncateToCodePoints
 import id.homebase.chat.fileshare.FileShareDescriptor
@@ -273,7 +274,8 @@ internal class FilesyncSharingController(
             }
             update { if (shared != null) it.copy(sending = false, shareWith = null) else it.copy(sending = false) }
             val (to, made, description) = shared ?: return@launch
-            send(if (made.waiting.isEmpty()) FilesyncUiEvent.Notice(FilesyncNotice.Shared) else FilesyncUiEvent.Waiting(made.waiting))
+            if (made.waiting.isEmpty()) send(FilesyncUiEvent.Notice(FilesyncNotice.Shared))
+            sendWaiting(made.waiting)
             tell(to.members, description).takeIf { it.isNotEmpty() }?.let { send(FilesyncUiEvent.NotTold(it)) }
             loadRecipients()
             loadSharedIn()
@@ -392,8 +394,9 @@ internal class FilesyncSharingController(
 
     fun setGroupMembers(group: FilesyncAudience.Group, members: List<OdinId>) {
         scope.launch {
-            val added = attempt("changing ${group.circleId}'s members", FilesyncError.GroupFailed) { sharing.setGroupMembers(group, members) }
-            if (!added.isNullOrEmpty()) tellAboutGroup(group, added)
+            val joined = attempt("changing ${group.circleId}'s members", FilesyncError.GroupFailed) { sharing.setGroupMembers(group, members) }
+            if (joined != null) sendWaiting(joined.waiting)
+            if (!joined?.members.isNullOrEmpty()) tellAboutGroup(group, joined.members)
             // Read back, so a change that only partly went through shows as it is.
             val recipients = guarded { sharing.audiences() } ?: return@launch
             update { s ->
@@ -408,6 +411,9 @@ internal class FilesyncSharingController(
     }
 
     // A new member sees everything shared with the group, so they're told what that is.
+    private suspend fun sendWaiting(waiting: Map<OdinId, SealWait>) =
+        waiting.entries.groupBy({ it.value }, { it.key }).forEach { (why, who) -> send(FilesyncUiEvent.Waiting(who, why)) }
+
     private suspend fun tellAboutGroup(group: FilesyncAudience.Group, added: List<OdinId>) {
         val shared = guarded { sharing.sharedWithAudience(group) }?.takeIf { it.isNotEmpty() } ?: return
         val top = sharedLevel(shared.map { it.node }, parent = null)
@@ -533,7 +539,7 @@ internal class FilesyncSharingController(
             send(FilesyncUiEvent.NotReviewedBy(e.owner))
             null
         } catch (e: FilesyncSharingException.NotSealedYet) {
-            send(FilesyncUiEvent.NotSealedYet(e.owner))
+            send(FilesyncUiEvent.NotSealedYet(e.owner, e.untilPrivate))
             null
         }
     }

@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.api.client.contacts.SealWait
 import id.homebase.api.youauth.DriveKeys
 import id.homebase.api.youauth.AppSession
 import id.homebase.api.client.connections.EnrollmentOutcome
@@ -159,9 +160,9 @@ class FilesyncSharingTest {
 
     // FilesyncSharing sends requests in parallel, so the mock engine records and counts from several threads at once.
     private val calls = CopyOnWriteArrayList<Call>()
-    private var samReady = true
     private var notReady = emptySet<String>()
     private var samGrantsWrite = true
+    private var samUnreachable = false
     private var samHasFilesync = true
     private var frodoReviewedUs = true
     private var downPeers = emptySet<String>()
@@ -244,13 +245,14 @@ class FilesyncSharingTest {
             }
             revokesRefused && path.endsWith("/connections/circles/revoke") ->
                 return@MockEngine respond("""{"title":"refused","errorCode":"argumentError"}""", io.ktor.http.HttpStatusCode.BadRequest, json)
+            "/contacts/" in path && path.endsWith("/keys") -> return@MockEngine respond("""{"title":"Not found"}""", io.ktor.http.HttpStatusCode.NotFound, json)
             path.endsWith("/apps/filesync/drives/filesync/public-key") ->
                 if (!samGrantsWrite) return@MockEngine respond("""{"title":"Write access is required"}""", io.ktor.http.HttpStatusCode.Forbidden, json)
-                else if (!samHasFilesync) return@MockEngine respond("""{"title":"Not found"}""", io.ktor.http.HttpStatusCode.NotFound, json)
+                else if (samUnreachable) return@MockEngine respond("""{"title":"Failed while calling remote identity"}""", io.ktor.http.HttpStatusCode.BadRequest, json)
                 else if (downPeers.any { "/peer/$it/" in path }) return@MockEngine respond("""{"title":"down"}""", io.ktor.http.HttpStatusCode.ServiceUnavailable, json)
                 else if (collaborative) """{"publicKeyJwk":${Json.encodeToString(samsJwk)},"publicKeyCrc32":0,"isZeroKnowledge":true,"sharingModel":"collaborative"}"""
-                else if (samReady && notReady.none { "/peer/$it/" in path }) """{"publicKeyJwk":${Json.encodeToString(samsJwk)},"publicKeyCrc32":0,"isZeroKnowledge":true,"sharingModel":"selectiveShare"}"""
-                else return@MockEngine respond("""{"title":"no such drive","errorCode":"invalidRequest"}""", io.ktor.http.HttpStatusCode.BadRequest, json)
+                else if (samHasFilesync && notReady.none { "/peer/$it/" in path }) """{"publicKeyJwk":${Json.encodeToString(samsJwk)},"publicKeyCrc32":0,"isZeroKnowledge":true,"sharingModel":"selectiveShare"}"""
+                else return@MockEngine respond("""{"title":"no such drive","errorCode":"invalidDrive"}""", io.ktor.http.HttpStatusCode.BadRequest, json)
             path.endsWith("/connections/circles/create") ->
                 when (decrypted(call, filesyncSecret).jsonObject["slug"]!!.jsonPrimitive.content) {
                     FilesyncProtocol.CircleSlug -> "\"$recipientsCircle\""
@@ -312,11 +314,12 @@ class FilesyncSharingTest {
     private val upload = DriveUploadProvider(http, filesyncSession.credentials, NoFiles)
     // Drive's own keys: Chat's store doesn't hold the Filesync drive's.
     private var writeOnlyKey: ByteArray? = null
+    private var ownDrivePrivate = true
     private val driveKeys = object : DriveKeys {
         override suspend fun lockingKey(alias: Uuid): ByteArray? = null
         override suspend fun openingKey(alias: Uuid): ByteArray? = null
         override suspend fun sealedOpeningKey(alias: Uuid): ByteArray? = writeOnlyKey.takeIf { alias == FilesyncProtocol.DriveAlias }
-        override suspend fun isZeroKnowledgeDrive(alias: Uuid) = false
+        override suspend fun isZeroKnowledgeDrive(alias: Uuid) = ownDrivePrivate
     }
     private val sharing = filesyncSharing(http, appCredentials, filesyncSession, upload, driveKeys)
 
@@ -331,7 +334,7 @@ class FilesyncSharingTest {
 
     @Test
     fun sharingAFileGivesSamACircleOfHisOwnWhoseKeyHeAloneCanOpenAndWritesNothingOnHisDrive() = runTest {
-        assertEquals(FilesyncShared(samsCircle, waiting = emptyList()), sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null))
+        assertEquals(FilesyncShared(samsCircle, waiting = emptyMap()), sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null))
 
         // Circles, their keys and shares are written as Filesync; the public key and the circle list are read as the app
         assertTrue(calls.filter { ("/connections/" in it.path && !it.path.endsWith("/with-members")) || it.path.endsWith("/shares") }.all { it.asFilesync })
@@ -377,7 +380,7 @@ class FilesyncSharingTest {
     fun addingToAGroupLetsTheNewMemberInAndNamesThemForTelling() = runTest {
         unsealed = listOf("merry.test")
 
-        assertEquals(listOf(merry), sharing.setGroupMembers(hiking, listOf(sam, merry)))
+        assertEquals(FilesyncJoined(listOf(merry), emptyMap()), sharing.setGroupMembers(hiking, listOf(sam, merry)))
 
         val added = additions()
         assertEquals(listOf(recipientsCircle.toString() to listOf("merry.test"), groupCircle.toString() to listOf("merry.test")), added)
@@ -397,13 +400,18 @@ class FilesyncSharingTest {
     }
 
     @Test
-    fun someoneAddedWithoutFilesyncJoinsAndOnlyTheReadyAreSealedTo() = runTest {
-        unsealed = listOf("merry.test", "pippin.test")
+    fun someoneAddedWithoutFilesyncOrWhoseServerIsDownJoinsAndOnlyTheReadyAreSealedTo() = runTest {
+        val gandalf = OdinId("gandalf.test")
+        unsealed = listOf("merry.test", "pippin.test", "gandalf.test")
         notReady = setOf("pippin.test")
+        downPeers = setOf("gandalf.test")
 
-        assertEquals(listOf(merry, pippin), sharing.setGroupMembers(hiking, listOf(sam, merry, pippin)))
+        assertEquals(
+            FilesyncJoined(listOf(merry, pippin, gandalf), mapOf(pippin to SealWait.NoDrive, gandalf to SealWait.Unreachable)),
+            sharing.setGroupMembers(hiking, listOf(sam, merry, pippin, gandalf)),
+        )
 
-        assertTrue(additions().all { it.second == listOf("merry.test", "pippin.test") })
+        assertTrue(additions().all { it.second == listOf("merry.test", "pippin.test", "gandalf.test") })
         val sealed = decrypted(calls.single { it.path.endsWith("/share-key/members") }, filesyncSecret).jsonObject["members"]!!.jsonArray
         assertEquals(listOf("merry.test"), sealed.map { it.jsonObject["odinId"]!!.jsonPrimitive.content })
     }
@@ -423,6 +431,14 @@ class FilesyncSharingTest {
         sharing.share(listOf(file), toSam, FilesyncAccess.Edit, expiresAt = null)
 
         assertEquals(1, calls.count { it.path.endsWith("/share-key") && it.request.method == HttpMethod.Put })
+    }
+
+    @Test
+    fun aShareDoesntNameSomeoneSealedToBeforeAsWaiting() = runTest {
+        unsealed = emptyList()
+        downPeers = setOf("sam.test")
+
+        assertEquals(FilesyncShared(samsCircle, waiting = emptyMap()), sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null))
     }
 
     @Test
@@ -828,7 +844,7 @@ class FilesyncSharingTest {
     fun someoneWithoutAFilesyncDriveIsSharedWithAndWaitsForTheKey() = runTest {
         samHasFilesync = false
 
-        assertEquals(FilesyncShared(samsCircle, waiting = listOf(sam)), sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null))
+        assertEquals(FilesyncShared(samsCircle, waiting = mapOf(sam to SealWait.NoDrive)), sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null))
         assertEquals(1, calls.count { it.path.endsWith("/shares") })
         assertTrue(calls.none { it.path.endsWith("/share-key/members") })
     }
@@ -847,12 +863,12 @@ class FilesyncSharingTest {
     }
 
     @Test
-    fun aDriveWhoseKeyOthersHoldIsRefusedRatherThanLeftWaiting() = runTest {
+    fun aDriveWhoseKeyOthersHoldIsSharedWithButNotSealedToUntilItIsPrivate() = runTest {
         collaborative = true
 
-        val e = assertFailsWith<FilesyncSharingException.RecipientNotAdded> { sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null) }
-        assertEquals(listOf(sam), e.recipients)
-        assertTrue(calls.none { it.path.endsWith("/shares") })
+        assertEquals(FilesyncShared(samsCircle, waiting = mapOf(sam to SealWait.NotPrivate)), sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null))
+        assertEquals(1, calls.count { it.path.endsWith("/shares") })
+        assertTrue(calls.none { it.path.endsWith("/share-key/members") })
     }
 
     @Test
@@ -878,12 +894,14 @@ class FilesyncSharingTest {
     }
 
     @Test
-    fun anOlderServersRefusalsAlsoMeanNoDriveYet() = runTest {
-        samReady = false
-        assertEquals(listOf(sam), sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null).waiting)
-        samReady = true
+    fun aRefusalOrAnUnreachableServerSharesAndLeavesThePersonWaitingForTheKey() = runTest {
         samGrantsWrite = false
-        assertEquals(listOf(sam), sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null).waiting)
+        assertEquals(FilesyncShared(samsCircle, waiting = mapOf(sam to SealWait.Unreachable)), sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null))
+        samGrantsWrite = true
+        samUnreachable = true
+        assertEquals(FilesyncShared(samsCircle, waiting = mapOf(sam to SealWait.Unreachable)), sharing.share(listOf(file), toSam, FilesyncAccess.View, expiresAt = null))
+        assertEquals(2, calls.count { it.path.endsWith("/shares") })
+        assertTrue(calls.none { it.path.endsWith("/share-key/members") })
     }
 
     @Test
@@ -1136,7 +1154,10 @@ class FilesyncSharingTest {
     fun filesWhoseKeyTheOwnerHasntSealedHereYetSaySo() = runTest {
         sharedPages += """{"searchResults":[${fromFrodo(samsCircle)}],"hasMoreRows":false}"""
 
-        assertFailsWith<FilesyncSharingException.NotSealedYet> { sharing.sharedBy(frodo) }
+        assertEquals(false, assertFailsWith<FilesyncSharingException.NotSealedYet> { sharing.sharedBy(frodo) }.untilPrivate)
+        ownDrivePrivate = false
+        sharedPages += """{"searchResults":[${fromFrodo(samsCircle)}],"hasMoreRows":false}"""
+        assertEquals(true, assertFailsWith<FilesyncSharingException.NotSealedYet> { sharing.sharedBy(frodo) }.untilPrivate, "until this Drive is private")
     }
 
     @Test
@@ -1353,7 +1374,7 @@ class FilesyncSharingTest {
 
     @Test
     fun aGroupIsMadeEvenWithMembersWhoHaventSetUpFilesync() = runTest {
-        samReady = false
+        samHasFilesync = false
 
         assertEquals(listOf(merry, sam), sharing.createGroup("Hiking", listOf(sam, merry)).members)
     }

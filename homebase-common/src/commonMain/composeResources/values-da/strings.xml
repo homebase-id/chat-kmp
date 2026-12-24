@@ -1394,6 +1394,8 @@
     <string name="dev_menu_force_sync">Gennemtving fuld synkronisering</string>
     <string name="dev_menu_profile_card">Profilkort</string>
     <string name="dev_menu_profile_card_desc">Vis dit profilkort i Indstillinger og profileditoren.</string>
+    <string name="dev_menu_seal_chat_sends">Forsegl chatbeskeder</string>
+    <string name="dev_menu_seal_chat_sends_desc">Lås hver besked til modtagernes egne nøgler på denne enhed, før den sendes. Mangler en nøgle, sendes beskeden som normalt.</string>
     <string name="dev_menu_frame_hitch_logging">Log hak i brugerfladen</string>
     <string name="dev_menu_frame_hitch_logging_desc">Skriv en linje i loggen for hvert 10. sekund, hvor skærmen hakkede. Bruger lidt batteri.</string>
     <string name="dev_menu_clear_data">Ryd alle data</string>
@@ -3677,7 +3679,10 @@
     <string name="filesync_recipient_not_added">Kunne ikke dele med %1$s. Tjek, at I er forbundet.</string>
     <string name="filesync_recipient_not_reviewed">Kunne ikke dele med %1$s. Gennemgå dem i Kontakter først.</string>
     <string name="filesync_share_waiting">Delt. %1$s har ikke sat Drive op endnu: når de har, kan de åbne filerne, næste gang din Homebase-app er online.</string>
+    <string name="filesync_share_waiting_not_private">Delt. %1$s kan ikke åbne filerne, før deres Drive er privat: hjælp dem med at opdatere Homebase og gøre det privat. Så kan de åbne dem, næste gang din Homebase-app er online.</string>
+    <string name="filesync_share_waiting_unreachable">Delt. Kunne endnu ikke se, om %1$s kan åbne filerne: Homebase tjekker igen, næste gang din Homebase-app er online.</string>
     <string name="filesync_not_sealed_yet">%1$s's app er ikke færdig med at dele med dig endnu. Det sker, næste gang deres Homebase-app er online.</string>
+    <string name="filesync_not_sealed_until_private">%1$s har delt filer med dig, men de kan ikke åbnes, før dit Drive er privat. Gør det privat i Drive, så åbner de, næste gang %1$ss Homebase-app er online.</string>
     <string name="filesync_sharing_title">Slå deling til</string>
     <string name="filesync_sharing_body">Deling logger også denne enhed ind på Drive, så den kan dele dine filer. Din browser åbner, så du kan bekræfte.</string>
     <string name="filesync_sharing_turn_on">Slå deling til</string>

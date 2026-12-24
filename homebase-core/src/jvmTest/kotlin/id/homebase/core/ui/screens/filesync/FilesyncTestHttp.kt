@@ -11,7 +11,9 @@ import id.homebase.api.client.connections.CircleShareKeyProvider
 import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.upload.DriveUploadProvider
-import id.homebase.api.client.peer.PeerDriveQueryProvider
+import id.homebase.api.client.contacts.ContactKeys
+import id.homebase.api.sync.database.DatabaseManager
+import id.homebase.core.feed.newInMemoryJdbcDriver
 import id.homebase.api.crypto.AesCbc
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.storage.KeyValueStore
@@ -52,7 +54,7 @@ internal fun filesyncSharing(
     FilesyncSharing(
         AppClient(session, http, NoFiles, DriveFileProviderCached(http, session.credentials, NoFiles)),
         ConnectionNetworkProvider(http, credentials), CircleShareKeyProvider(http, credentials),
-        PeerDriveQueryProvider(http, credentials), DriveQueryProvider(http, credentials),
+        ContactKeys(http, credentials, DatabaseManager({ newInMemoryJdbcDriver() })), DriveQueryProvider(http, credentials),
         DriveQueryProvider(http, session.credentials, driveKeys), upload, driveKeys,
     )
 
