@@ -29,7 +29,7 @@ class NoteToSelfDeleteLeavesNoTraceTest {
         )
         assertEquals(MutationOutcome.Queued, outcome)
 
-        // The live batch either drops the message or, before the fix, turns it into a tombstone.
+        // Waits for the live batch, which either drops the message or leaves a tombstone.
         withContext(Dispatchers.Default) {
             withTimeout(5_000) {
                 while (fixture.stream.messageInWindow(noteToSelf, id)?.isDeleted == false) delay(10)
