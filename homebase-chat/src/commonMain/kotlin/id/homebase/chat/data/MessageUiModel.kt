@@ -128,6 +128,9 @@ data class MessageUiModel(
 
     fun isEditableBy(domain: OdinId?): Boolean = isAuthoredBy(domain) && actionPolicy.allowEdit
 
+    /** Every delete in Note to Self is a delete for me, so it leaves no tombstone. */
+    val leavesNoTrace: Boolean get() = isDeleted && conversationId == ChatProtocol.ConversationWithYourselfId
+
     private fun soleMediaPayload(): PayloadDescriptor? = payloads
         ?.filter {
             it.key != ChatProtocol.PAYLOAD_KEY_MESSAGE_WEB &&

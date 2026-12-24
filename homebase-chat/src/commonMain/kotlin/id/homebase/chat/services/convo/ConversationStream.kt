@@ -698,6 +698,7 @@ class ConversationStream(
         m: MessageUiModel,
         sqlUserDateMs: Long,
     ) {
+        if (m.leavesNoTrace) return showLastActiveMessage(c.id)
         val sqlUserDate = Instant.fromEpochMilliseconds(sqlUserDateMs)
         val domain = credentialsManager.getActiveDomain()
 
@@ -720,6 +721,33 @@ class ConversationStream(
         }
 
         _conversations.value = current.copy(items = updated)
+    }
+
+    /** The preview falls back to the newest message still shown, or to none. */
+    private suspend fun showLastActiveMessage(conversationId: Uuid) {
+        val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
+        val domain = credentialsManager.requireActiveDomain()
+        val last = dbm.chatReadCount.selectLastActiveMessage(identityId, conversationId)
+        val current = _conversations.value
+        _conversations.value = current.copy(
+            items = current.items.map { ui ->
+                when {
+                    ui.id != conversationId -> ui
+                    last == null -> ui.copy(
+                        lastMessage = " ",
+                        lastMessageDeliveryStatus = null,
+                        lastMessageIsPendingSend = false,
+                        lastMessageIsDeleted = false,
+                        lastMessageFirstPayload = null,
+                        lastMessageHasMultiplePayloads = false,
+                        lastMessageContent = null,
+                        lastMessageIsFromActiveUser = false,
+                        lastMessageSender = null,
+                    )
+                    else -> mapper.applyLastMessage(ui, last.first, domain, sqlUserDateMs = last.second)
+                }
+            }
+        )
     }
 
     override suspend fun loadConversation(conversationId: Uuid) {
@@ -1111,6 +1139,11 @@ class ConversationStream(
             val convoId = row.conversation.fileMetadata.appData.uniqueId ?: continue
             val msg = row.message ?: continue
             msgByConversation[convoId] = msg to row.msgUserDateMs
+        }
+        val selfId = ChatProtocol.ConversationWithYourselfId
+        if (msgByConversation[selfId]?.first?.isSoftDeleted() == true) {
+            val last = dbm.chatReadCount.selectLastActiveMessage(c.getIdentityId(), selfId)
+            if (last == null) msgByConversation.remove(selfId) else msgByConversation[selfId] = last.first to last.second
         }
 
         val current = _conversations.value
