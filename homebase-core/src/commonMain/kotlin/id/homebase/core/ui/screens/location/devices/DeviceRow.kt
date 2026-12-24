@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import id.homebase.core.util.formatTimeAgo
 import id.homebase.resources.MR
@@ -38,11 +39,7 @@ fun DeviceRow(device: LocationDeviceInfo, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(
-            imageVector = when (device.platform) {
-                "desktop" -> Icons.Outlined.Computer
-                "web" -> Icons.Outlined.Language
-                else -> Icons.Outlined.Smartphone
-            },
+            imageVector = deviceIcon(device.platform),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(28.dp),
@@ -68,4 +65,10 @@ fun DeviceRow(device: LocationDeviceInfo, onClick: () -> Unit) {
             )
         }
     }
+}
+
+internal fun deviceIcon(platform: String): ImageVector = when (platform) {
+    "desktop" -> Icons.Outlined.Computer
+    "web" -> Icons.Outlined.Language
+    else -> Icons.Outlined.Smartphone
 }
