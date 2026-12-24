@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
@@ -34,9 +35,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
@@ -49,7 +47,6 @@ import id.homebase.resources.MR
 import id.homebase.resources.media_carousel_next
 import id.homebase.resources.media_carousel_previous
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.stringResource
 import kotlin.uuid.Uuid
 
@@ -182,18 +179,8 @@ fun MomentMediaCarousel(
         modifier = when {
             fitToContent -> modifier.fillMaxSize()
             minAspect == null -> modifier.fillMaxWidth().aspectRatio(aspect)
-            else -> {
-                val maxHeight = feedMediaMaxHeight()
-                modifier.layout { measurable, constraints ->
-                    val naturalHeight = (constraints.maxWidth / aspect).roundToInt()
-                    val height = constraints.constrainHeight(minOf(naturalHeight, maxHeight.roundToPx()))
-                    // Capped: narrow to the first item's aspect rather than letterbox it.
-                    val width = if (height < naturalHeight) minOf(constraints.maxWidth, (height * aspect).roundToInt())
-                    else constraints.maxWidth
-                    val placeable = measurable.measure(Constraints.fixed(width, height))
-                    layout(width, height) { placeable.place(0, 0) }
-                }
-            }
+            // Capped by the window height, aspectRatio narrows the frame to the first item rather than letterbox it.
+            else -> modifier.heightIn(max = feedMediaMaxHeight()).aspectRatio(aspect)
         }.hoverable(hoverSource),
     ) {
         HorizontalPager(
