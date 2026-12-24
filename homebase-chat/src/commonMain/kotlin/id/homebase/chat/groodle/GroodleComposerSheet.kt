@@ -53,7 +53,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -178,10 +177,11 @@ private fun GroodleComposerContent(
     val description = remember { TextFieldState() }
     var timezone by remember { mutableStateOf(systemTz.id) }
     val tz = remember(timezone) { runCatching { TimeZone.of(timezone) }.getOrDefault(systemTz) }
-    val now by produceState(Clock.System.now()) {
+    var now by remember { mutableStateOf(Clock.System.now()) }
+    LaunchedEffect(Unit) {
         while (true) {
             delay(30.seconds)
-            value = Clock.System.now()
+            now = Clock.System.now()
         }
     }
     val today by remember(tz) { derivedStateOf { now.toLocalDateTime(tz).date } }
@@ -221,6 +221,7 @@ private fun GroodleComposerContent(
     LaunchedEffect(hasUnsavedContent) { onUnsavedContentChange(hasUnsavedContent) }
 
     val doSend: () -> Unit = {
+        now = Clock.System.now()
         if (isValid) {
             sending = true
             scope.launch {
@@ -553,11 +554,12 @@ private fun SlotEditLine(
     onDurationChange: (Int) -> Unit,
     onRemove: () -> Unit,
 ) {
+    val dateLabel = "${dayShortName(draft.date.dayOfWeek)}, " +
+        formatMediumDateNoYear(draft.date.atStartOfDayIn(TimeZone.currentSystemDefault()))
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "${dayShortName(draft.date.dayOfWeek)}, " +
-                    formatMediumDateNoYear(draft.date.atStartOfDayIn(TimeZone.currentSystemDefault())),
+                text = dateLabel,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
