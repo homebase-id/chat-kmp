@@ -564,8 +564,8 @@
     <string name="system_emergency_contact_revoked_you_unknown">You removed an emergency contact</string>
     <string name="system_emergency_locate_requested">%1$s activated the emergency function and requested your location data: %2$s</string>
     <string name="system_emergency_locate_requested_unknown">%1$s activated the emergency function and requested your location data</string>
-    <string name="chat_emergency_locate_label">Emergency location request</string>
-    <string name="chat_emergency_locate_title">%1$s asked for your location</string>
+    <string name="chat_emergency_locate_label">Emergency location</string>
+    <string name="chat_emergency_locate_title">%1$s used the emergency function to see your location</string>
     <string name="system_emergency_locate_requested_you">You requested %1$s's emergency location data: %2$s</string>
     <string name="system_emergency_locate_requested_you_unknown">You requested %1$s's emergency location data</string>
     <string name="system_group_heal_local_cleanup_both">Removed broken local copies (group + admins) as part of heal</string>
