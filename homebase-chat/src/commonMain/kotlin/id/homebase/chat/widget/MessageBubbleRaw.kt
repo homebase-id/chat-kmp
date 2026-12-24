@@ -679,8 +679,7 @@ fun MessageBubbleRaw(
     // The link watcher makes the caption a hit target, hiding it from the overlay below, so it takes the overlay's gestures too.
     val captionModifier = Modifier
         .testTag(ChatBubbleTestTags.CAPTION)
-        .ifTrue(usesTouchUx()) { bubbleTapGestures }
-        .ifTrue(supportsTouchGestures()) { Modifier.longPressOverLinks(message.id) { handleLongClick() } }
+        .ifTrue(usesTouchUx()) { bubbleTapGestures.longPressOverLinks(message.id) { handleLongClick() } }
 
     val onMediaLongPress: (PayloadDescriptor, Offset) -> Unit = { payload, _ ->
         handleLongClick { onMediaLongClick?.invoke(payload) ?: onLongClick() }
@@ -1517,12 +1516,13 @@ private fun BoxScope.MediaTimestampOverlay(
 // watch from the Initial pass, and once the press is long, eat the rest so the link doesn't open on release.
 private fun Modifier.longPressOverLinks(key: Any?, onLongPress: () -> Unit) = pointerInput(key) {
     awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val down = awaitFirstDown(pass = PointerEventPass.Initial)
         if (down.type != PointerType.Touch) return@awaitEachGesture
         val endedEarly = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
             do {
                 val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
-            } while (change != null && change.pressed && (change.position - down.position).getDistance() <= viewConfiguration.touchSlop)
+            } while (change != null && change.pressed && !change.isConsumed &&
+                (change.position - down.position).getDistance() <= viewConfiguration.touchSlop)
         } != null
         if (endedEarly) return@awaitEachGesture
         onLongPress()
