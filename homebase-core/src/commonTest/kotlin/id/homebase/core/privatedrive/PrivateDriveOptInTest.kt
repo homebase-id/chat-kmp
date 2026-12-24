@@ -3,6 +3,11 @@
 package id.homebase.core.privatedrive
 
 import id.homebase.core.filesync.FilesyncProtocol
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.uuid.ExperimentalUuidApi
@@ -71,5 +76,50 @@ class PrivateDriveOptInTest {
         val drive = PrivateDrive(alias, emptyList())
         assertEquals(PrivateDriveState(needsSignIn = true), privateDriveState(drive, setOf(alias), setOf(alias), developer = false))
         assertEquals(PrivateDriveState(), privateDriveState(drive, setOf(Uuid.random()), setOf(alias), developer = false))
+    }
+
+    @Test
+    fun aScreenOpensWithTheBannersLastShownBeforeTheGrantIsRead() = runTest {
+        val stored = mutableMapOf<String, String>()
+        val shown = ShownPrivateDrives(stored::get) { key, value -> stored[key] = value }
+        val alias = VaultPrivateDrive.alias
+        val grantRead = CompletableDeferred<Unit>()
+        val live = flow {
+            grantRead.await()
+            emit(PrivateDriveState(offerMakePrivate = true))
+        }
+
+        // The first start: nothing known, and the banner is learnt from the grant.
+        grantRead.complete(Unit)
+        assertEquals(listOf(PrivateDriveState(offerMakePrivate = true)), live.shownFirst(shown.of("frodo.dotyou.cloud", alias)) {
+            shown.remember("frodo.dotyou.cloud", alias, it)
+        }.toList())
+
+        // The next start: shown before the grant answers, which never comes here.
+        val nextStart = flow<PrivateDriveState> { CompletableDeferred<Unit>().await() }
+        assertEquals(PrivateDriveState(offerMakePrivate = true), nextStart.shownFirst(shown.of("frodo.dotyou.cloud", alias)) {}.first())
+        assertEquals(null, shown.of("samwise.dotyou.cloud", alias))
+    }
+
+    @Test
+    fun aChangedBannerReplacesTheOneShownAndIsRememberedForTheNextStart() = runTest {
+        val stored = mutableMapOf<String, String>()
+        val shown = ShownPrivateDrives(stored::get) { key, value -> stored[key] = value }
+        val alias = FilesyncPrivateDrive.alias
+        shown.remember("frodo.dotyou.cloud", alias, PrivateDriveState(offerMakePrivate = true))
+
+        val states = flow { emit(PrivateDriveState(needsSignIn = true)) }
+            .shownFirst(shown.of("frodo.dotyou.cloud", alias)) { shown.remember("frodo.dotyou.cloud", alias, it) }.toList()
+
+        assertEquals(listOf(PrivateDriveState(offerMakePrivate = true), PrivateDriveState(needsSignIn = true)), states)
+        assertEquals(PrivateDriveState(needsSignIn = true), shown.of("frodo.dotyou.cloud", alias))
+    }
+
+    @Test
+    fun aGrantThatCouldNotBeReadKeepsTheBannersShown() = runTest {
+        val offline = flow<PrivateDriveState?> { emit(null) }
+
+        assertEquals(listOf(PrivateDriveState(offerMakePrivate = true)), offline.shownFirst(PrivateDriveState(offerMakePrivate = true)) {}.toList())
+        assertEquals(listOf(PrivateDriveState()), offline.shownFirst(null) {}.toList())
     }
 }
