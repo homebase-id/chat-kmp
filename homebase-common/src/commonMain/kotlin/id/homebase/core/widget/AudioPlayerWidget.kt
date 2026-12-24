@@ -73,6 +73,10 @@ private val SenderAvatarOptions = AvatarOptions(size = SENDER_AVATAR_SIZE)
 
 private val SENDER_AVATAR_GAP = 8.dp
 
+private val SPEED_CHIP_GAP = 6.dp
+private val SPEED_CHIP_HEIGHT = 22.dp
+private val HIDDEN_SPEED_CHIP_HALF = (SPEED_CHIP_GAP + SPEED_CHIP_HEIGHT) / 2
+
 @Immutable
 data class VoiceNoteSender(
     val odinId: OdinId,
@@ -247,6 +251,8 @@ fun AudioPlayerWidget(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier.widthIn(min = 40.dp),
         ) {
+            // The hidden chip keeps its height, split around the timer, so starting playback doesn't resize the player.
+            if (!bubble.isCurrent) Spacer(modifier = Modifier.height(HIDDEN_SPEED_CHIP_HALF))
             Text(
                 // Counts down while playing, like Signal: what is left to listen to is the
                 // useful number mid-note, and it lands back on the full length when it ends.
@@ -261,11 +267,13 @@ fun AudioPlayerWidget(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (bubble.isCurrent) {
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(SPEED_CHIP_GAP))
                 SpeedChip(
                     speed = bubble.speed,
                     onClick = { playback.setSpeed(nextSpeed(bubble.speed)) },
                 )
+            } else {
+                Spacer(modifier = Modifier.height(HIDDEN_SPEED_CHIP_HALF))
             }
         }
     }
@@ -289,7 +297,7 @@ private fun SpeedChip(speed: Float, onClick: () -> Unit) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(width = 40.dp, height = 22.dp)
+            .size(width = 40.dp, height = SPEED_CHIP_HEIGHT)
             .clip(MaterialTheme.shapes.small)
             .background(MaterialTheme.colorScheme.secondaryContainer)
             .clickable(onClick = onClick)
