@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.fillMaxSize
@@ -774,12 +776,13 @@ internal fun <T> longPressFly(): FiniteAnimationSpec<T> = if (isIos()) iosSpring
 internal fun <T> longPressReturn(): FiniteAnimationSpec<T> = if (isIos()) iosSpring() else signalHide()
 
 // Signal-Android keeps the bar 32dp under the status bar; Signal-iOS keeps everything 8pt inside the screen.
+// Top and bottom only: side insets would move the bubble off its row.
 @Composable
 private fun longPressInsets(): WindowInsets = when {
     isAndroid() -> WindowInsets.safeDrawing.add(WindowInsets(top = 32.dp))
-    isIos() -> WindowInsets.safeDrawing.union(WindowInsets(8.dp, 8.dp, 8.dp, 8.dp))
+    isIos() -> WindowInsets.safeDrawing.union(WindowInsets(top = 8.dp, bottom = 8.dp))
     else -> WindowInsets.safeDrawing
-}
+}.only(WindowInsetsSides.Vertical)
 
 @Composable
 private fun longPressMenuMotion(alignEnd: Boolean): Pair<EnterTransition, ExitTransition> {
