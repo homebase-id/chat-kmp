@@ -92,7 +92,7 @@ internal fun GhostProbeEffect(conversationKey: Any, items: List<Any>, listState:
             delay(2_000)
             val listKeys = currentItems.mapTo(HashSet(), ::messageListKey)
             val visible = listState.layoutInfo.visibleItemsInfo
-            val orphaned = visible.count { it.key !in listKeys }
+            val orphaned = visible.count { it.key !in listKeys && it.key != LIST_END_KEY }
             Logger.i(tag = TAG) { "key=$key +2s visibleItems=${visible.size} laidOutKeysNotInList=$orphaned" }
         }
     }

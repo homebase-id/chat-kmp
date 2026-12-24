@@ -2278,7 +2278,9 @@ internal fun LazyListState.requestJumpStart(index: Int) {
 }
 
 // Zero height and last: scrolling to the last index shows all of a tall newest row, and that index is visible only once the row is.
-internal fun LazyListScope.listEnd() = item(key = "list-end", contentType = "list-end") {}
+internal fun LazyListScope.listEnd() = item(key = LIST_END_KEY, contentType = LIST_END_KEY) {}
+
+internal const val LIST_END_KEY = "list-end"
 
 private data class ListEndSample(val total: Int, val overflow: Int?, val atEnd: Boolean, val firstIndex: Int, val firstOffset: Int)
 
