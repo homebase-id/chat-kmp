@@ -34,7 +34,6 @@ import id.homebase.api.client.drives.files.DriveFileOperationsProvider
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.files.PayloadDownloadService
 import id.homebase.api.client.drives.files.DriveOutboxUploader
-import id.homebase.api.client.drives.files.RecipientSeals
 import id.homebase.api.client.notifications.ScheduledPushOutboxUploader
 import id.homebase.api.sync.database.CompositeOutboxUploader
 import id.homebase.api.client.drives.files.reactions.DriveFileGroupReactionProvider
@@ -118,7 +117,7 @@ val apiModule = module {
     // Composite outbox uploader: drive transit + the scheduled-push shim (offline-durable
     // schedule/cancel of reminder pushes, reconciled against the server via tagId; see
     // ScheduledPushOutboxUploader).
-    single { DriveOutboxUploader(get(), get(), get(), get(), get(), get(), get(), get(), get(), RecipientSeals(get<ContactKeys>()).takeIf { RecipientSeals.ENABLED }) }
+    single { DriveOutboxUploader(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { ScheduledPushOutboxUploader(get()) }
     single<OutboxUploader> { CompositeOutboxUploader(get(), get()) }
     // Explicit `single` (not `singleOf`) because the ctor's background-assertion factory is

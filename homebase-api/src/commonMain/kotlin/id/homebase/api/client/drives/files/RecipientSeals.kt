@@ -13,35 +13,32 @@ import kotlin.uuid.Uuid
 
 /**
  * Seals a Chat file's key to each recipient's own Chat drive key, so their server takes it as a deposit it can't have
- * locked for them. A recipient without a key is left out of the send.
+ * locked for them. Nothing is sealed while [enabled] says no.
  */
-class RecipientSeals(private val keysOf: suspend (List<OdinId>) -> Map<OdinId, PeerKey>) {
+class RecipientSeals(
+    private val keysOf: suspend (List<OdinId>) -> Map<OdinId, PeerKey>,
+    private val enabled: () -> Boolean,
+) {
 
-    constructor(contactKeys: ContactKeys) : this({ contactKeys.driveKeys(it, PeerDrive.Chat) })
+    constructor(contactKeys: ContactKeys, enabled: () -> Boolean) : this({ contactKeys.driveKeys(it, PeerDrive.Chat) }, enabled)
 
     /**
-     * [keyHeader] sealed for each recipient, in their order: the send goes to these alone, since odin-core takes a
-     * Server Share drive's send without one and would lock the key for the rest itself. Null for a send from another
-     * drive; throws when nobody was sealed for only because a server didn't answer, so the outbox tries again.
+     * [keyHeader] sealed for each recipient, in their order. Null when the file goes out unsealed: from another drive, or
+     * with a recipient whose key can't be had, since odin-core takes a seal for every recipient or for none. Our server
+     * then locks the key for them, which it can only while the Chat drive isn't private.
      */
     suspend fun seal(driveId: Uuid, recipients: List<OdinId>, keyHeader: KeyHeader): Map<OdinId, EncryptedKeyHeader>? {
-        if (driveId != SystemDriveConstants.chatDrive.alias || recipients.isEmpty()) return null
+        if (!enabled() || driveId != SystemDriveConstants.chatDrive.alias || recipients.isEmpty()) return null
         val keys = keysOf(recipients.distinct())
-        val sealed = keys.mapNotNull { (recipient, key) -> (key as? PeerKey.Ready)?.let { recipient to sealKeyHeader(keyHeader, it.key.bytes) } }.toMap()
-        val left = keys.filterValues { it !is PeerKey.Ready }
-        if (left.isEmpty()) return sealed
-        Logger.w(tag = TAG) { "Left out of the send, no Chat drive key: ${left.entries.joinToString { "${it.key} (${it.value})" }}" }
-        if (sealed.isEmpty() && left.values.any { it is PeerKey.Unknown }) throw RecipientKeysUnreachable(left.keys)
-        return sealed
+        val without = keys.filterValues { it !is PeerKey.Ready }
+        if (without.isNotEmpty()) {
+            Logger.w(tag = TAG) { "Sent unsealed, no Chat drive key: ${without.entries.joinToString { "${it.key} (${it.value})" }}" }
+            return null
+        }
+        return keys.mapValues { (_, key) -> sealKeyHeader(keyHeader, (key as PeerKey.Ready).key.bytes) }
     }
 
-    companion object {
-        /** Flip to seal Chat's sends while testing; off, every send goes out as before. */
-        const val ENABLED = false
-
-        private const val TAG = "RecipientSeals"
+    private companion object {
+        const val TAG = "RecipientSeals"
     }
 }
-
-class RecipientKeysUnreachable(recipients: Collection<OdinId>) :
-    IllegalStateException("No recipient's Chat drive key could be read: ${recipients.joinToString()}")

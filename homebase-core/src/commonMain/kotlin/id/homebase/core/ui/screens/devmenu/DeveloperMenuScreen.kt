@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.outlined.ContactPage
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Call
@@ -98,6 +99,8 @@ import id.homebase.resources.dev_menu_frame_hitch_logging
 import id.homebase.resources.dev_menu_frame_hitch_logging_desc
 import id.homebase.resources.dev_menu_profile_card
 import id.homebase.resources.dev_menu_profile_card_desc
+import id.homebase.resources.dev_menu_seal_chat_sends
+import id.homebase.resources.dev_menu_seal_chat_sends_desc
 import id.homebase.resources.dev_menu_network_captive_portal
 import id.homebase.resources.dev_menu_network_copy
 import id.homebase.resources.dev_menu_network_last_good_ip
@@ -297,6 +300,17 @@ fun DeveloperMenuUi(
                     checked = uiState.profileCardEnabled,
                     onCheckedChange = {
                         onAction(DeveloperMenuUiAction.SetProfileCardEnabled(it))
+                    },
+                ),
+            )
+            SettingsRow(
+                icon = Icons.Outlined.Lock,
+                title = stringResource(MR.string.dev_menu_seal_chat_sends),
+                supportingText = stringResource(MR.string.dev_menu_seal_chat_sends_desc),
+                action = SettingsRowAction.Toggle(
+                    checked = uiState.sealChatSends,
+                    onCheckedChange = {
+                        onAction(DeveloperMenuUiAction.SetSealChatSends(it))
                     },
                 ),
             )

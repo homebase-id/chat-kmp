@@ -18,7 +18,6 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.uuid.Uuid
 
@@ -33,25 +32,32 @@ class RecipientSealsTest {
 
     private fun ready(point: ByteArray) = PeerKey.Ready(PublicKey("P-384", point, ""), isZeroKnowledge = false, sharingModel = null)
 
+    private fun seals(enabled: Boolean = true, keysOf: suspend (List<OdinId>) -> Map<OdinId, PeerKey>) = RecipientSeals(keysOf) { enabled }
+
+    private suspend fun point() = keyPair().publicKey.encodeToByteArray(EC.PublicKey.Format.RAW)
+
+    private fun message(recipients: List<OdinId>, isEncrypted: Boolean = true) = UploadFileRequest(
+        driveId = chat,
+        keyHeader = KeyHeader.newRandom16(),
+        metadata = UploadFileMetadata(allowDistribution = true, isEncrypted = isEncrypted, appData = UploadAppFileMetaData(fileType = 7878)),
+        transitOptions = TransitOptions(recipients = recipients),
+    )
+
     @Test
-    fun eachRecipientGetsTheKeySealedToTheirDrive_andOneWithoutAKeyIsLeftOut() = runTest {
+    fun eachRecipientGetsTheKeySealedToTheirDrive() = runTest {
         val samKeys = keyPair()
-        val merryPoint = keyPair().publicKey.encodeToByteArray(EC.PublicKey.Format.RAW)
+        val merryPoint = point()
         val asked = mutableListOf<List<OdinId>>()
-        val seals = RecipientSeals { recipients ->
+        val seals = seals { recipients ->
             asked += recipients
-            mapOf(
-                sam to ready(samKeys.publicKey.encodeToByteArray(EC.PublicKey.Format.RAW)),
-                merry to ready(merryPoint),
-                pippin to PeerKey.Unknown(null),
-            )
+            mapOf(sam to ready(samKeys.publicKey.encodeToByteArray(EC.PublicKey.Format.RAW)), merry to ready(merryPoint))
         }
         val fileKey = KeyHeader.newRandom16()
 
-        val sealed = seals.seal(chat, listOf(sam, merry, pippin, sam), fileKey)!!
+        val sealed = seals.seal(chat, listOf(sam, merry, sam), fileKey)!!
 
-        assertEquals(listOf(listOf(sam, merry, pippin)), asked, "sam is asked for once")
-        assertEquals(listOf(sam, merry), sealed.keys.toList(), "pippin's server didn't answer")
+        assertEquals(listOf(listOf(sam, merry)), asked, "sam is asked for once")
+        assertEquals(listOf(sam, merry), sealed.keys.toList())
         val samHeader = sealed.getValue(sam)
         assertEquals(EncryptionType.Sealed, samHeader.type)
         assertContentEquals(fileKey.iv, samHeader.iv)
@@ -60,35 +66,31 @@ class RecipientSealsTest {
     }
 
     @Test
-    fun withNobodySealedForTheSendIsTriedAgainOnlyIfAServerDidNotAnswer() = runTest {
-        val unreachable = RecipientSeals { mapOf(sam to PeerKey.NoDrive, merry to PeerKey.Unknown(null)) }
-        assertFailsWith<RecipientKeysUnreachable> { unreachable.seal(chat, listOf(sam, merry), KeyHeader.newRandom16()) }
+    fun aSendWithARecipientWhoseKeyCannotBeHadGoesUnsealedToEveryone() = runTest {
+        val samPoint = point()
+        val request = message(listOf(sam, pippin))
 
-        val noDrives = RecipientSeals { mapOf(sam to PeerKey.NoDrive, merry to PeerKey.Unsupported) }
-        assertEquals(emptyMap(), noDrives.seal(chat, listOf(sam, merry), KeyHeader.newRandom16()))
+        listOf(PeerKey.NoDrive, PeerKey.Unsupported, PeerKey.Unknown(null)).forEach { pippins ->
+            assertEquals(request, request.sealedForRecipients(seals { mapOf(sam to ready(samPoint), pippin to pippins) }), "$pippins")
+        }
     }
 
     @Test
-    fun aSendFromAnotherDriveIsNotSealed() = runTest {
-        assertNull(RecipientSeals { error("not asked") }.seal(Uuid.random(), listOf(sam), KeyHeader.newRandom16()))
+    fun nothingIsSealedOrAskedForWhileOff_orFromAnotherDrive_orUnencrypted() = runTest {
+        val request = message(listOf(sam))
+        assertEquals(request, request.sealedForRecipients(seals(enabled = false) { error("not asked") }))
+        assertNull(seals { error("not asked") }.seal(Uuid.random(), listOf(sam), KeyHeader.newRandom16()))
+        val plain = message(listOf(sam), isEncrypted = false)
+        assertEquals(plain, plain.sealedForRecipients(seals { error("not asked") }), "an unencrypted file has no key to seal")
     }
 
     @Test
-    fun anUploadSendsOnlyToWhoItSealedFor() = runTest {
-        val point = keyPair().publicKey.encodeToByteArray(EC.PublicKey.Format.RAW)
-        val seals = RecipientSeals { mapOf(sam to ready(point), pippin to PeerKey.NoDrive) }
-        val request = UploadFileRequest(
-            driveId = chat,
-            keyHeader = KeyHeader.newRandom16(),
-            metadata = UploadFileMetadata(allowDistribution = true, isEncrypted = true, appData = UploadAppFileMetaData(fileType = 7878)),
-            transitOptions = TransitOptions(recipients = listOf(sam, pippin)),
-        )
+    fun anUploadCarriesASealForEachRecipient() = runTest {
+        val points = listOf(sam, merry).associateWith { ready(point()) }
 
-        val sent = request.sealedForRecipients(seals).transitOptions!!
+        val sent = message(listOf(sam, merry)).sealedForRecipients(seals { points }).transitOptions!!
 
-        assertEquals(listOf(sam), sent.recipients)
-        assertEquals(setOf(sam), sent.recipientKeyHeaders!!.keys)
-        val plain = request.copy(metadata = request.metadata.copy(isEncrypted = false))
-        assertEquals(plain, plain.sealedForRecipients(seals), "an unencrypted file has no key to seal")
+        assertEquals(listOf(sam, merry), sent.recipients)
+        assertEquals(setOf(sam, merry), sent.recipientKeyHeaders!!.keys)
     }
 }
