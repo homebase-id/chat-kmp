@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -90,7 +91,7 @@ class ListEndTest {
         assertFalse(state.canScrollForward)
     }
 
-    @androidx.compose.runtime.Composable
+    @Composable
     private fun WrappingRow(area: Float) {
         // Narrower is taller, as wrapped text is.
         BoxWithConstraints(Modifier.fillMaxWidth()) {
