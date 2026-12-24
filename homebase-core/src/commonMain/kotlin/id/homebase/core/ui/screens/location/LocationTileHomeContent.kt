@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,26 +21,24 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ShareLocation
 import androidx.compose.material.icons.outlined.Sos
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import id.homebase.core.location.LocationMapProvider
 import id.homebase.resources.MR
 import id.homebase.resources.location_dashboard_history_section
 import id.homebase.resources.location_dashboard_live_section
 import id.homebase.resources.location_dashboard_perm_banner
-import id.homebase.resources.location_map_none
-import id.homebase.resources.location_map_osm
 import id.homebase.resources.location_tile_emergency_stale
 import id.homebase.resources.location_tile_emergency_stale_cd
 import id.homebase.resources.location_tile_emergency_status
@@ -54,11 +51,10 @@ import id.homebase.resources.location_tile_live_off
 import id.homebase.resources.location_tile_live_status
 import id.homebase.resources.location_tile_press_to_activate
 import id.homebase.resources.location_tile_press_to_set_up
-import id.homebase.resources.location_tile_settings_status
-import id.homebase.resources.location_tile_settings_title
 import kotlin.time.Clock
 import org.jetbrains.compose.resources.stringResource
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LocationTileHomeContent(
     uiState: LocationUiState,
@@ -67,6 +63,7 @@ fun LocationTileHomeContent(
     onOpenHistory: () -> Unit,
     onOpenLiveSharing: () -> Unit,
     onOpenSettings: () -> Unit,
+    fetchTile: suspend (zoom: Int, x: Int, y: Int) -> ByteArray? = { _, _, _ -> null },
     prompts: @Composable () -> Unit = {},
     suggestion: @Composable () -> Unit = {},
 ) {
@@ -115,9 +112,15 @@ fun LocationTileHomeContent(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                LocationTile(
-                    style = LocationTileStyle.Emergency,
+            HomeMapCard(uiState = uiState, fetchTile = fetchTile, onClick = onOpenHistory)
+            if (faces.isNotEmpty()) LocatableFacesCard(faces, onClick = onOpenEmergency, modifier = Modifier.padding(top = 12.dp))
+            Column(
+                modifier = Modifier.padding(top = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+            ) {
+                FeatureRow(
+                    index = 0,
+                    style = FeatureStyle.Emergency,
                     icon = Icons.Outlined.Sos,
                     title = stringResource(MR.string.location_tile_emergency_title),
                     on = tiles.emergencyOn,
@@ -137,10 +140,10 @@ fun LocationTileHomeContent(
                         tiles.staleCount,
                     ),
                     onClick = onOpenEmergency,
-                    modifier = Modifier.weight(1f).aspectRatio(1f),
                 )
-                LocationTile(
-                    style = LocationTileStyle.History,
+                FeatureRow(
+                    index = 1,
+                    style = FeatureStyle.History,
                     icon = Icons.Outlined.History,
                     title = stringResource(MR.string.location_dashboard_history_section),
                     on = tiles.historyOn,
@@ -161,15 +164,10 @@ fun LocationTileHomeContent(
                         else -> stringResource(MR.string.location_tile_history_viewer_off)
                     },
                     onClick = onOpenHistory,
-                    modifier = Modifier.weight(1f).aspectRatio(1f),
                 )
-            }
-            Row(
-                modifier = Modifier.padding(top = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                LocationTile(
-                    style = LocationTileStyle.Live,
+                FeatureRow(
+                    index = 2,
+                    style = FeatureStyle.Live,
                     icon = Icons.Outlined.ShareLocation,
                     title = stringResource(MR.string.location_dashboard_live_section),
                     on = tiles.liveOn,
@@ -183,29 +181,8 @@ fun LocationTileHomeContent(
                         stringResource(MR.string.location_tile_live_off)
                     },
                     onClick = onOpenLiveSharing,
-                    modifier = Modifier.weight(1f).aspectRatio(1f),
-                )
-                val mapLabel = stringResource(
-                    when (uiState.mapProvider) {
-                        LocationMapProvider.None -> MR.string.location_map_none
-                        LocationMapProvider.OpenStreetMap -> MR.string.location_map_osm
-                    }
-                )
-                LocationTile(
-                    style = LocationTileStyle.Settings,
-                    icon = Icons.Outlined.Settings,
-                    title = stringResource(MR.string.location_tile_settings_title),
-                    on = tiles.settingsOn,
-                    statusText = if (tiles.settingsOn) {
-                        stringResource(MR.string.location_tile_settings_status, mapLabel)
-                    } else {
-                        pressToSetUp
-                    },
-                    onClick = onOpenSettings,
-                    modifier = Modifier.weight(1f).aspectRatio(1f),
                 )
             }
-            if (faces.isNotEmpty()) LocatableFacesCard(faces, onClick = onOpenEmergency, modifier = Modifier.padding(top = 12.dp))
             suggestion()
         }
         Spacer(modifier = Modifier.height(24.dp))

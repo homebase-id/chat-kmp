@@ -2098,6 +2098,7 @@
     <string name="location_tile_live_status">Sharing with %1$d · %2$d sharing with you</string>
     <string name="location_tile_live_off">No one is sharing right now</string>
     <string name="location_tile_settings_status">Map: %1$s</string>
+    <string name="location_home_last_positions">Where your devices were last seen</string>
     <string name="location_attention_cd">Emergency contact needs attention</string>
     <string name="location_emergency_helper">People you can locate appear when they add you to their emergency circle. Tap a person to request their location in an emergency.</string>
     <string name="location_history_overview_helper">Your location history is recorded on this device and stored encrypted on your drive. Tap the map to browse day by day, or a device to find it.</string>
