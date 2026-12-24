@@ -35,6 +35,8 @@ data class MomentShareUiState(
     val signedOut: Boolean = false,
     val chosen: RecipientModel? = null,
     val sending: Boolean = false,
+    /** Share was tapped at least once, so only the person closes the sheet without the moment sent. */
+    val attempted: Boolean = false,
     val initialDescription: String = "",
     /** Why the last Share failed, shown in the sheet: the app's snackbar is behind it. */
     val failure: MomentShareEvent? = null,
@@ -102,9 +104,9 @@ class MomentShareViewModel(
         }
     }
 
-    /** Opens what [next] gives in place of a sheet still waiting for its chat, once a running send has ended. */
+    /** Opens what [next] gives in place of a sheet never sent from; after an attempt it waits until that sheet is closed. */
     suspend fun openInstead(next: () -> MomentPicks?) {
-        _uiState.first { it?.sending != true }
+        _uiState.first { it?.attempted != true }
         val picks = next() ?: return
         dismiss()
         open(picks)
@@ -131,7 +133,7 @@ class MomentShareViewModel(
         val recipient = state.chosen ?: return
         val picks = picks ?: return
         if (state.sending) return
-        _uiState.value = state.copy(sending = true, failure = null)
+        _uiState.value = state.copy(sending = true, attempted = true, failure = null)
         scope.launch {
             val outcome = try {
                 val files = picks.read()
@@ -153,6 +155,7 @@ class MomentShareViewModel(
                 _uiState.update { it?.copy(sending = false) }
             }
             if (outcome !is MomentShareEvent.Shared) _uiState.update { it?.copy(failure = outcome) }
+            if (!viewModelScope.isActive) close()
             deliver(outcome)
         }
     }
@@ -164,6 +167,7 @@ class MomentShareViewModel(
 
     override fun onCleared() {
         _events.cancel()
+        dismiss()
     }
 
     private companion object {

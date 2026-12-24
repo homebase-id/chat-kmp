@@ -7,9 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -57,6 +55,7 @@ import id.homebase.resources.chat_moment_signed_out
 import id.homebase.resources.chat_moment_no_chats
 import id.homebase.chat.conversationlist.RecipientModel
 import id.homebase.chat.conversationlist.matching
+import id.homebase.chat.composer.maxCodePoints
 import id.homebase.chat.moments.MomentDescriptor
 import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.resources.MR
@@ -161,7 +160,7 @@ private fun MomentShareSheet(
                     state = description,
                     enabled = !sending,
                     label = { Text(stringResource(MR.string.chat_moment_description)) },
-                    inputTransformation = InputTransformation.maxLengthReject(MomentDescriptor.MAX_DESCRIPTION_CODEPOINTS),
+                    inputTransformation = maxCodePoints(MomentDescriptor.MAX_DESCRIPTION_CODEPOINTS),
                     lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
                     modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp).testTag("momentShareDescription"),
                 )

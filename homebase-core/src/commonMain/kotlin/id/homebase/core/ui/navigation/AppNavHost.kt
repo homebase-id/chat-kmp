@@ -823,12 +823,13 @@ fun AppNavHost(
     }
 
     val sharedMoment = koinInject<MomentShareFlowState>()
-    val momentShare = koinViewModel<MomentShareViewModel>()
-    MomentShareHost(momentShare, snackbarHostState, onShared = {})
-    LaunchedEffect(momentShare) {
-        sharedMoment.pending.filterNotNull().collect {
-            navController.awaitChatList()
-            momentShare.openInstead(sharedMoment::takePicks)
+    identityViewModels.identityViewModel<MomentShareViewModel>()?.let { momentShare ->
+        MomentShareHost(momentShare, snackbarHostState, onShared = {})
+        LaunchedEffect(momentShare) {
+            sharedMoment.pending.filterNotNull().collect {
+                navController.awaitChatList()
+                momentShare.openInstead(sharedMoment::takePicks)
+            }
         }
     }
 

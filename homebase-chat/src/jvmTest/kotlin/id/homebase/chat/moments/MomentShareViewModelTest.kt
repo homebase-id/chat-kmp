@@ -165,6 +165,50 @@ class MomentShareViewModelTest {
     }
 
     @Test
+    fun aNewerShareWaitsUntilTheFailedOneIsClosed() = runTest(UnconfinedTestDispatcher()) {
+        var closed = 0
+        val viewModel = viewModel(sent = mutableListOf(), fail = SourceUnavailableException("/a.jpg"))
+        viewModel.open(MomentPicks(listOf("image/jpeg"), description = "a", onClosed = { closed++ }) { files })
+        viewModel.choose(anna)
+        viewModel.share("a")
+
+        val opening = launch { viewModel.openInstead { MomentPicks(listOf("image/jpeg"), description = "b") { files } } }
+        assertEquals(MomentShareEvent.SourceGone, viewModel.uiState.value!!.failure)
+        viewModel.choose(null)
+        assertEquals("a", viewModel.uiState.value!!.initialDescription, "another chat can still be picked for it")
+        assertEquals(0, closed)
+
+        viewModel.dismiss()
+        opening.join()
+
+        assertEquals(1, closed)
+        assertEquals("b", viewModel.uiState.value!!.initialDescription)
+        assertNull(viewModel.uiState.value!!.failure)
+    }
+
+    @Test
+    fun signingOutClosesTheSheetAndGivesItsFilesUpAfterARunningSendToo() = runTest(UnconfinedTestDispatcher()) {
+        var closed = 0
+        fun picks() = MomentPicks(listOf("image/jpeg"), onClosed = { closed++ }) { files }
+        val waiting = viewModel(sent = mutableListOf())
+        waiting.open(picks())
+        ViewModelStore().apply { put("share", waiting) }.clear()
+        assertNull(waiting.uiState.value)
+        assertEquals(1, closed)
+
+        val gate = CompletableDeferred<Unit>()
+        val sending = MomentShareViewModel(flowOf(emptyList()), { _, _, _ -> gate.await(); throw MomentSourceGone() }, backgroundScope)
+        sending.open(picks())
+        sending.choose(anna)
+        sending.share("")
+        ViewModelStore().apply { put("share", sending) }.clear()
+        assertEquals(1, closed, "the send still reads them")
+        gate.complete(Unit)
+        assertEquals(2, closed)
+        assertEquals(MomentShareEvent.SourceGone, OutlivedMomentShares.outcomes.first())
+    }
+
+    @Test
     fun aFailureNamesItsKindAndNeverTheExceptionsOwnText() = runTest(UnconfinedTestDispatcher()) {
         fun failureOf(e: Exception): MomentShareEvent? {
             val viewModel = viewModel(sent = mutableListOf(), fail = e)
