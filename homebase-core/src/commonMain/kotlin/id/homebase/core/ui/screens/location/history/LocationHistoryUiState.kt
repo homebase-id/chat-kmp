@@ -12,7 +12,10 @@ data class LocationHistoryUiState(
     val allowLocationHistory: Boolean = false,
     /** Peer mode: the contact's last known position, whichever day is shown. */
     val peerLastFix: BufferedLocationPoint? = null,
-)
+    val ownLastFix: BufferedLocationPoint? = null,
+) {
+    val emptyCenter: BufferedLocationPoint? get() = peerLastFix ?: ownLastFix
+}
 
 sealed interface LocationHistoryUiAction {
     data class SelectDay(val dayStartMs: Long) : LocationHistoryUiAction

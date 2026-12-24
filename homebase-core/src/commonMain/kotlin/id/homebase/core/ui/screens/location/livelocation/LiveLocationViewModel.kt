@@ -12,6 +12,8 @@ import id.homebase.core.location.LocationPreferences
 import id.homebase.core.location.LocationService
 import id.homebase.core.location.tracking.DemandReason
 import id.homebase.core.location.tracking.LocationPointStore
+import id.homebase.core.ui.screens.location.devices.LocationDeviceDirectory
+import id.homebase.api.sync.database.BufferedLocationPoint
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -38,12 +40,14 @@ class LiveLocationViewModel(
     private val pointStore: LocationPointStore,
     private val credentialsManager: CredentialsManager,
     private val locationService: LocationService,
+    private val deviceDirectory: LocationDeviceDirectory,
     private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : ViewModel() {
 
     private val logger = Logger.withTag("LiveRelay")
 
     private val ownOdinId = MutableStateFlow<OdinId?>(null)
+    private val lastKnownFix = MutableStateFlow<BufferedLocationPoint?>(null)
 
     // Hold GPS while the live map is open so the user's own dot appears — without enabling location
     // history (the #841 coupling fix). No-op where GPS is unavailable / permission not yet granted;
@@ -53,6 +57,9 @@ class LiveLocationViewModel(
     init {
         viewModelScope.launch {
             ownOdinId.value = runCatching { credentialsManager.getActiveCredentials()?.domain }.getOrNull()
+        }
+        viewModelScope.launch {
+            lastKnownFix.value = deviceDirectory.loadLatestFix()
         }
     }
 
@@ -77,7 +84,7 @@ class LiveLocationViewModel(
     }
 
     val uiState: StateFlow<LiveLocationUiState> =
-        combine(receiveStore.positions, ownOdinId, pointStore.lastPoint, ticker) { positions, ownId, myFix, _ ->
+        combine(receiveStore.positions, ownOdinId, pointStore.lastPoint, lastKnownFix, ticker) { positions, ownId, myFix, lastKnown, _ ->
             val now = nowMs()
             val others = positions.values
                 .map { lp ->
@@ -102,6 +109,7 @@ class LiveLocationViewModel(
             LiveLocationUiState(
                 markers = assignClusters(listOfNotNull(self) + others),
                 showMapTiles = locationPreferences.mapProvider.value == LocationMapProvider.OpenStreetMap,
+                emptyCenter = lastKnown,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LiveLocationUiState())
 

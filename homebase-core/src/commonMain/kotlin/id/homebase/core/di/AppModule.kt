@@ -1547,6 +1547,7 @@ val appModule = module {
             pointStore = get(),
             credentialsManager = get(),
             locationService = get(),
+            deviceDirectory = get(),
         )
     }
     viewModel { params ->

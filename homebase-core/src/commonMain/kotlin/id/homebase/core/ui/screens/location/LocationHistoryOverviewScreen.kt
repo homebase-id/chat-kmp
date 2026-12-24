@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.location.LocationPreviewProvider
 import id.homebase.core.ui.screens.location.devices.DeviceRow
+import id.homebase.core.ui.screens.location.devices.latestFix
 import id.homebase.core.ui.screens.location.history.LocationTraceCanvas
 import id.homebase.core.widget.SettingsSectionHeader
 import id.homebase.resources.MR
@@ -146,20 +147,22 @@ fun LocationHistoryOverviewScreen(
                         .clickable(onClick = onOpenHistory),
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
+                        val emptyCenter = uiState.devices.latestFix()
+                        LocationTraceCanvas(
+                            traces = uiState.todayTraces,
+                            showMapTiles = uiState.showMapTiles,
+                            fetchTile = { z, x, y -> previewProvider.getTilePng(z, x, y) },
+                            interactive = false,
+                            emptyCenter = emptyCenter,
+                        )
                         if (uiState.todayTraces.isEmpty()) {
-                            Text(
-                                text = stringResource(MR.string.location_dashboard_empty_today),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                            )
-                        } else {
-                            LocationTraceCanvas(
-                                traces = uiState.todayTraces,
-                                showMapTiles = uiState.showMapTiles,
-                                fetchTile = { z, x, y -> previewProvider.getTilePng(z, x, y) },
-                                interactive = false,
-                            )
+                            MapEmptyState(onMap = uiState.showMapTiles && emptyCenter != null) {
+                                Text(
+                                    text = stringResource(MR.string.location_dashboard_empty_today),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
