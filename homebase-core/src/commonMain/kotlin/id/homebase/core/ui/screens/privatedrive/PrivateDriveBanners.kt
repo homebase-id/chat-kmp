@@ -80,7 +80,7 @@ fun rememberSignInAgainLauncher(optIn: PrivateDriveOptIn = koinInject()): SignIn
     return remember(launch, optIn) { SignInAgainLauncher(launch, optIn::completeSignIn) }
 }
 
-/** Both banners a mini-app on a private-capable drive shows, as [state] asks; placed with [BottomPrivateDriveBanners]. */
+/** Both banners a mini-app on a private-capable drive shows below its content, as [state] asks; over a list, with [BottomPrivateDriveBanners]. */
 @Composable
 fun PrivateDriveBanners(
     state: PrivateDriveState,
