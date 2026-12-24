@@ -1,8 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
 import androidx.compose.material3.LinearProgressIndicator
-import id.homebase.core.ui.screens.privatedrive.BottomPrivateDriveBanners
-import id.homebase.core.ui.screens.privatedrive.rememberBannerHeight
 import id.homebase.core.contacts.LocalPeopleNames
 import id.homebase.core.widget.ScreenSnackbarHost
 import id.homebase.core.widget.HomebaseVerticalScrollbar
@@ -15,7 +13,6 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -418,19 +415,15 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
                                 Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp),
                             )
                         }
+                        FilesyncPrivateDriveBanners(uiState.privateDrive, scope.signIn, scope.actions)
                         if (scope.currentRemoved) DeletedFolderBanner(scope)
                         if (scope.currentNotOnComputers) NotOnComputersBanner()
                         uiState.transfer?.takeIf { it.isZip }?.let { FilesyncArchiveBar(it, onCancel = { scope.onAction(FilesyncUiAction.CancelTransfer) }) }
                         if (uiState.checkingDelete) LinearProgressIndicator(Modifier.fillMaxWidth())
                         TableHeader(uiState.sort, uiState.selected.size, uiState.visible.size, columns, scope.onAction)
                         Box(modifier = Modifier.weight(1f)) {
-                            var bannerHeight by rememberBannerHeight()
                             BrowserListBody(scope) {
-                                LazyColumn(
-                                    state = listState,
-                                    modifier = Modifier.fillMaxSize().padding(horizontal = FilesyncRowInset, vertical = 4.dp),
-                                    contentPadding = PaddingValues(bottom = bannerHeight),
-                                ) {
+                                LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = FilesyncRowInset, vertical = 4.dp)) {
                                     val several = uiState.selected.size > 1
                                     items(uiState.visible, key = { it.nodeId.toString() }) { node ->
                                         val selected = node.nodeId in uiState.selection.ids
@@ -453,9 +446,6 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
                                 }
                             }
                             HomebaseVerticalScrollbar(Modifier.align(Alignment.CenterEnd).fillMaxHeight(), listState)
-                            BottomPrivateDriveBanners(onHeight = { bannerHeight = it }) {
-                                FilesyncPrivateDriveBanners(uiState.privateDrive, scope.signIn, scope.actions)
-                            }
                         }
                         HorizontalDivider()
                         Footer(uiState)
@@ -477,11 +467,9 @@ private suspend fun LazyListState.bringIntoView(index: Int) {
     val first = shown.first()
     val start = shown.firstOrNull { it.index == index }?.offset ?: (first.offset + (index - first.index) * first.size)
     val end = start + first.size
-    // The end padding is the banners' room: a row under them isn't shown.
-    val shownEnd = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
     when {
         start < layoutInfo.viewportStartOffset -> scrollBy((start - layoutInfo.viewportStartOffset).toFloat())
-        end > shownEnd -> scrollBy((end - shownEnd).toFloat())
+        end > layoutInfo.viewportEndOffset -> scrollBy((end - layoutInfo.viewportEndOffset).toFloat())
     }
 }
 
