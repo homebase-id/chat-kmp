@@ -123,7 +123,7 @@ fun List<ContactUiModel>.filterAndGroup(query: String): List<ContactGroup> {
             )
         }
     }.distinctBy { it.odinId }
-    return contacts.groupBy {
+    return contacts.sortedBy { it.name.ifBlank { it.odinId.domainName }.lowercase() }.groupBy {
         it.name.firstOrNull()?.uppercase() ?: "#"
     }.map { (initial, contacts) ->
         ContactGroup(
