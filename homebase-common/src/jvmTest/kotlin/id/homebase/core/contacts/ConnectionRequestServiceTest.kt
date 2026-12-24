@@ -13,6 +13,7 @@ import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.api.client.contacts.ContactsProvider
 import id.homebase.api.client.eventbus.BackendEvent.CircleNetworkEvent.ConnectionRequestAccepted
 import id.homebase.api.client.eventbus.BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized
+import id.homebase.api.client.eventbus.BackendEvent.SessionEnded
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
@@ -27,6 +28,8 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -46,11 +49,13 @@ import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 
 class ConnectionRequestServiceTest {
 
     private val sam = OdinId("sam.homebase.id")
+    private val merry = OdinId("merry.homebase.id")
 
     @Test
     fun aConnectionMadeHereSyncsThePersonOnceWithBothItsEvents() = runTest {
@@ -108,9 +113,81 @@ class ConnectionRequestServiceTest {
         h.assertEachDoneOnce()
     }
 
-    private inner class Harness(private val test: TestScope) {
-        val bus = EventBus(replay = 2)
+    @Test
+    fun signingOutDropsTheRequestsAndTheNextSignInLoadsItsOwn() = runTest {
+        val h = Harness(this)
+        h.pending = sam
+        h.requests.start()
+        h.awaitShown(sam)
+
+        h.bus.emit(SessionEnded)
+        runCurrent()
+
+        h.assertNothingShown()
+        h.pending = merry
+        h.requests.start()
+        h.awaitShown(merry)
+    }
+
+    @Test
+    fun requestsStillBeingReadAtSignOutAreNotShown() = runTest {
+        val h = Harness(this)
+        h.pending = sam
+        h.onRead = { delay(2_000) }
+        h.requests.start()
+        h.awaitCall("GET /connections/requests")
+
+        h.bus.emit(SessionEnded)
+        h.settle()
+
+        h.assertNothingShown()
+    }
+
+    @Test
+    fun requestsStillBeingSavedAtSignOutAreNotShown() = runTest {
+        val h = Harness(this, cacheOn = true)
+        h.pending = sam
+        val saved = h.holdWrites()
+        h.requests.start()
+        withContext(Dispatchers.Default) { withTimeout(10_000) { h.requests.incomingRequests.first { it.isNotEmpty() } } }
+
+        h.bus.emit(SessionEnded)
+        runCurrent()
+        saved.countDown()
+        h.settle()
+
+        h.assertNothingShown()
+    }
+
+    @Test
+    fun aConnectionStillBeingSavedAtSignOutIsNotSynced() = runTest {
+        val h = Harness(this, cacheOn = true)
+        val saved = h.holdWrites()
+        h.bus.emit(ConnectionRequestFinalized(sam))
+        h.connections.connections.first { it.map[sam]?.status == ConnectionStatus.Connected }
+
+        h.bus.emit(SessionEnded)
+        runCurrent()
+        saved.countDown()
+        h.settle()
+
+        h.assertNotCalled("POST /contacts/sync/$sam")
+    }
+
+    @Test
+    fun anEarlierSignOutReplayedToANewServiceDoesNotStopItsFirstLoad() = runTest {
+        val h = Harness(this, EventBus().apply { emit(SessionEnded) })
+        h.pending = sam
+
+        h.requests.start()
+
+        h.awaitShown(sam)
+    }
+
+    private inner class Harness(private val test: TestScope, val bus: EventBus = EventBus(replay = 2), cacheOn: Boolean = false) {
         var onSend: suspend () -> Unit = {}
+        var onRead: suspend () -> Unit = {}
+        var pending: OdinId? = null
         private val calls = MutableStateFlow<List<String>>(emptyList())
         private val credentials = CredentialsManager().apply {
             runBlocking { setActiveCredentials(ApiCredentials.create(OdinId("frodo.homebase.id"), "token", SecureByteArray(ByteArray(16)))) }
@@ -121,11 +198,15 @@ class ConnectionRequestServiceTest {
                 val path = request.url.encodedPath.substringAfter("/api/v2")
                 calls.update { it + "${request.method.value} $path" }
                 if (path.endsWith("/send-reviewed")) onSend()
+                if (path.endsWith("/requests")) onRead()
                 val body = when {
                     path.endsWith("/send-reviewed") -> """{"outcome":1}"""
                     path.endsWith("/with-members") -> "[]"
                     path.endsWith("/connected") ->
                         """{"results":[{"odinId":"$sam","status":"connected","created":1,"lastUpdated":1,"connectionRequestOrigin":"identityOwner","hasVerificationHash":true,"rku":false}]}"""
+                    path.endsWith("/requests") -> pending?.let {
+                        """{"totalPages":1,"results":[{"senderOdinId":"$it","recipient":"$it","receivedTimestampMilliseconds":1,"connectionRequestOrigin":"identityOwner","direction":"incoming"}]}"""
+                    } ?: """{"totalPages":1,"results":[]}"""
                     request.method == HttpMethod.Get -> """{"results":[]}"""
                     else -> "{}"
                 }
@@ -134,8 +215,8 @@ class ConnectionRequestServiceTest {
         }))
         private val dbm = DatabaseManager({ JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { OdinDatabase.Schema.create(it) } })
 
-        // Signed out, so it never leaves virtual time for the database.
-        private val cache = ConnectionCacheRepository(dbm, CredentialsManager())
+        // Signed out unless [cacheOn], so it never leaves virtual time for the database.
+        private val cache = ConnectionCacheRepository(dbm, if (cacheOn) credentials else CredentialsManager())
         val connections = ConnectionService(ConnectionNetworkProvider(http, credentials), bus, test.backgroundScope, cache) { null }
         val requests = ConnectionRequestService(
             ConnectionRequestProvider(http, credentials), contactInfo(), connections, bus, test.backgroundScope, cache, MutableStateFlow("signed in"),
@@ -146,14 +227,45 @@ class ConnectionRequestServiceTest {
                 "GET /connections/blocked", "GET /connections/circles/with-members", "GET /connections/connected",
                 "GET /connections/requests", "GET /connections/requests", "POST /contacts/sync/$sam",
             )
-            withContext(Dispatchers.Default) { withTimeout(10_000) { calls.first { "POST /contacts/sync/$sam" in it } } }
-            // Room for one too many: advanceUntilIdle doesn't wait for the background scope.
-            repeat(5) {
-                withContext(Dispatchers.Default) { delay(20) }
-                test.advanceTimeBy(1_000)
-                test.runCurrent()
-            }
+            awaitCall("POST /contacts/sync/$sam")
+            settle()
             assertEquals(expected, calls.value.filter { it in expected }.sorted())
+        }
+
+        /** Holds the database's one writer until the latch is released. */
+        suspend fun holdWrites(): CountDownLatch {
+            val held = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            test.backgroundScope.launch(Dispatchers.Default) { dbm.withWrite { held.countDown(); release.await(10, TimeUnit.SECONDS) } }
+            withContext(Dispatchers.IO) { held.await(10, TimeUnit.SECONDS) }
+            return release
+        }
+
+        fun assertNotCalled(call: String) = assertFalse(call in calls.value, "called: ${calls.value}")
+
+        suspend fun awaitCall(call: String) {
+            withContext(Dispatchers.Default) { withTimeout(10_000) { calls.first { call in it } } }
+        }
+
+        // Room for one too many: advanceUntilIdle doesn't wait for the background scope.
+        suspend fun settle() = repeat(5) {
+            withContext(Dispatchers.Default) { delay(20) }
+            test.advanceTimeBy(1_000)
+            test.runCurrent()
+        }
+
+        suspend fun awaitShown(person: OdinId) = withContext(Dispatchers.Default) {
+            withTimeout(10_000) {
+                requests.incomingRequests.first { shown -> shown.map { it.senderOdinId } == listOf(person) }
+                requests.outgoingRequests.first { shown -> shown.map { it.recipientOdinId } == listOf(person) }
+                requests.isLoaded.first { it }
+            }
+        }
+
+        fun assertNothingShown() {
+            assertEquals(emptyList(), requests.incomingRequests.value)
+            assertEquals(emptyList(), requests.outgoingRequests.value)
+            assertFalse(requests.isLoaded.value)
         }
 
         // Its constructor, and its profile cache, are internal to homebase-api.
