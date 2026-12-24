@@ -78,9 +78,7 @@ import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.Layout
@@ -747,7 +745,7 @@ enum class MessagePopupMode {
 internal val Transition<MessagePopupMode>.shownMode: MessagePopupMode
     get() = if (targetState != MessagePopupMode.None) targetState else currentState
 
-// Focusable so Back and Esc reach it; not while closing, so a Reply or Edit refocus lands.
+// Focusable so Back, Esc and screen readers stay in it; not while closing, so a Reply or Edit refocus lands.
 private val Transition<MessagePopupMode>.popupProperties: PopupProperties
     get() = PopupProperties(focusable = targetState != MessagePopupMode.None)
 
@@ -1121,7 +1119,6 @@ fun ConversationItemMenuPopup(
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun PopupWithScrim(
     transition: Transition<MessagePopupMode>,
@@ -1129,10 +1126,9 @@ internal fun PopupWithScrim(
     content: @Composable AnimatedVisibilityScope.() -> Unit
 ) {
     val motion = MaterialTheme.motionScheme
-    // The Popup isn't focusable, so without this Back reaches the screen's handler and leaves the chat.
-    @Suppress("DEPRECATION") BackHandler(enabled = transition.targetState != MessagePopupMode.None, onBack = onDismissRequest)
     Popup(
-        onDismissRequest = onDismissRequest
+        onDismissRequest = onDismissRequest,
+        properties = transition.popupProperties,
     ) {
         // Each child animates itself, so the scrim fade doesn't multiply into the menus' alpha.
         transition.AnimatedVisibility(
