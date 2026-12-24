@@ -69,6 +69,17 @@ class ContactServiceTest {
         assertEquals(mapOf(saved to "Sam"), service.names.value)
     }
 
+    @Test
+    fun aNameIsTheContactsOrOnesOwnOrElseTheIdentity() = withService { service ->
+        awaitMerged(service)
+        val me = OdinId("self.homebase.id")
+
+        assertEquals("Sam", service.displayNameOf(saved, owner = me, ownName = "Frodo"))
+        assertEquals("Frodo", service.displayNameOf(me, owner = me, ownName = "Frodo"))
+        assertEquals(me.domainName, service.displayNameOf(me, owner = me, ownName = null))
+        assertEquals("gollum.homebase.id", service.displayNameOf(OdinId("gollum.homebase.id"), owner = me, ownName = "Frodo"))
+    }
+
     // Saved row enriched as Connected means the repository and the connection map have both landed.
     private suspend fun awaitMerged(service: ContactService): List<ContactUiModel> =
         withTimeout(10_000) {

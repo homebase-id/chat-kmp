@@ -39,6 +39,7 @@ import id.homebase.chat.services.messagePayloadImage
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.forGridTile
 import id.homebase.core.ui.navigation.navSharedBounds
+import id.homebase.core.ui.theme.withEmojiFont
 import id.homebase.resources.MR
 import id.homebase.resources.chat_moment_shared
 import id.homebase.resources.chat_moment_shared_you
@@ -112,7 +113,7 @@ fun MessagesSystemMessage(text: String) {
             tonalElevation = 0.dp,
         ) {
             Text(
-                text = text,
+                text = text.withEmojiFont(),
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
