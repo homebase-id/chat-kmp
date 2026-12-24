@@ -122,12 +122,14 @@ class FeedCarouselPointerTest {
         items: List<PayloadDescriptor> = payloads,
         minAspect: Float? = FeedMinMediaAspect,
         fillers: Int = 10,
+        width: Int = 400,
+        cropToCell: Boolean = false,
     ): LazyListState {
         lateinit var listState: LazyListState
         setContent {
             HomebaseTheme {
                 listState = rememberLazyListState()
-                Box(Modifier.size(400.dp, 700.dp)) {
+                Box(Modifier.size(width.dp, 700.dp)) {
                     LazyColumn(state = listState) {
                         item {
                             MomentMediaGallery(
@@ -145,6 +147,7 @@ class FeedCarouselPointerTest {
                                 downloadingFiles = emptySet(),
                                 minAspect = minAspect,
                                 peer = null,
+                                cropToCell = cropToCell,
                             )
                         }
                         items(fillers) { Box(Modifier.fillMaxWidth().height(300.dp)) }
@@ -246,6 +249,18 @@ class FeedCarouselPointerTest {
             },
         )
         onNodeWithTag(Carousel).assertHeightIsEqualTo(225.dp)
+    }
+
+    // Wide enough that the height cap, not the 4:5 first photo, sets the frame.
+    @Test
+    fun aWideTimelineCarouselHasNoBarsBesideThePhoto() = runDesktopComposeUiTest(width = 1200, height = 800) {
+        showFeed(width = 1000, fillers = 0, cropToCell = true)
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        val frame = onNodeWithTag(Carousel).captureToImage().toPixelMap()
+        assertTrue(frame.width > frame.height * 4 / 5, "the frame should be wider than the photo's aspect")
+        val edge = (0 until frame.width / 10).flatMap { x -> (0 until frame.height).map { y -> frame[x, y] } }
+        assertTrue(edge.any { it.red > 0.5f }, "the frame's left edge is all black: the photo is letterboxed")
     }
 
     private companion object {

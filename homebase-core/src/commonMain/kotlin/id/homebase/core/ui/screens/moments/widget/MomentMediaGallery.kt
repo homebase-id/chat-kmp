@@ -61,7 +61,7 @@ fun MomentMediaGallery(
     minAspect: Float? = null,
     // A followed post's media is read from the author's drive; no default, so no caller can drop it.
     peer: PeerFileRef?,
-    // Feed timeline only: a single photo fills its cell, cropped past [minAspect] or the height cap.
+    // Feed timeline only: the media fills its cell, cropped past [minAspect] or the height cap.
     cropToCell: Boolean = false,
 ) {
     if (payloads.isEmpty()) return
@@ -113,6 +113,7 @@ fun MomentMediaGallery(
                 fitToContent = fitToContent,
                 minAspect = minAspect,
                 peer = peer,
+                cropToCell = cropToCell,
             )
         }
     }

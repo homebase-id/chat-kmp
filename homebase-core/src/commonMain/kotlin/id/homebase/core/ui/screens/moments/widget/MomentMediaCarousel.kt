@@ -77,7 +77,7 @@ private const val CarouselAspectRatio = 4f / 5f
  * same short letterbox. The trade-off: a landscape image in a portrait
  * carousel is letterboxed; for users who care, they can post a
  * single-payload moment which keeps its natural aspect via [SingleImageLayout].
- * The feed instead sizes the frame from the first item, as Instagram does.
+ * The feed instead sizes the frame from the first item, as Instagram does; its timeline crops every page to it.
  *
  * Videos: the page renders [MomentInlineVideoTile] in place, so the user can
  * play any video without leaving the feed. Only one video plays at a time per
@@ -122,6 +122,7 @@ fun MomentMediaCarousel(
     // Feed only: the frame follows the first item.
     minAspect: Float? = null,
     peer: PeerFileRef?,
+    cropToCell: Boolean = false,
 ) {
     if (payloads.isEmpty()) return
 
@@ -241,7 +242,7 @@ fun MomentMediaCarousel(
                     // suppress native player controls so horizontal swipes
                     // reach the carousel pager cleanly.
                     tapMode = MomentVideoTapMode.ButtonOnly,
-                    fitToContent = fitToContent || minAspect != null,
+                    fitToContent = fitToContent || (minAspect != null && !cropToCell),
                 )
             } else {
                 MomentMediaItem(
@@ -254,8 +255,7 @@ fun MomentMediaCarousel(
                         ?: previewThumbnail,
                     modifier = Modifier.fillMaxSize(),
                     stepUpToPayload = pagerState.settledPage == pageIndex,
-                    // Fit, as the full-screen viewer draws.
-                    preserveAspectRatio = true,
+                    preserveAspectRatio = fitToContent || !cropToCell,
                     shape = RectangleShape,
                     onClick = onMediaClick?.let { handler -> { handler(payload) } },
                     onDoubleTap = onDoubleTap,
