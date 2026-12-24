@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.MutableSharedFlow
 import id.homebase.api.youauth.AppDrives
-import id.homebase.api.youauth.AppClient
+import id.homebase.api.youauth.AppDriveKeys
 import id.homebase.api.youauth.PermissionCallback
 import id.homebase.api.common.OdinId
 import co.touchlab.kermit.Logger
@@ -83,7 +83,6 @@ val LocationPrivateDrive = PrivateDrive(
 data class PrivateDriveState(val needsSignIn: Boolean = false, val offerMakePrivate: Boolean = false)
 
 /** A mini-app's way to make its drive zero knowledge in the owner console, and to sign in again for the key. */
-@OptIn(ExperimentalCoroutinesApi::class)
 class PrivateDriveOptIn(
     private val youAuthFlowManager: YouAuthFlowManager,
     private val userPreferences: UserPreferences,
@@ -99,36 +98,9 @@ class PrivateDriveOptIn(
 
     private val developer get() = userPreferences.preferenceState.map { it.showDeveloperMenu }.distinctUntilChanged()
 
-    // Chat's keys may not hold an app's own drive; a missing sign-in is the app's Set up, never this drive's.
-    // Not known until the grant answers, or while it can't be reached, rather than not private. The developer menu is applied by state().
-    private fun appDriveState(drive: PrivateDrive, app: AppClient): Flow<ReadDriveState> = combine(
-        app.session.signIn,
-        app.session.needsSetUp,
-        merge(signedInAgain, reread).onStart { emit(Unit) },
-        app.driveKeys.lockedDrives,
-    ) { token, needsSetUp, _, locked -> Triple(token, needsSetUp, locked) }
-        .transformLatest { (token, needsSetUp, locked) ->
-            // Shows what's remembered under this sign-in until it answers, never an earlier sign-in's.
-            emit(ReadDriveState(token, null))
-            // A start that hasn't read the app's sign-in yet doesn't know either.
-            if (token == null && !needsSetUp) return@transformLatest
-            val read = if (token == null) PrivateDriveState() else try {
-                // Locked as this read found it: lockedDrives may not have answered for a new sign-in yet.
-                val zeroKnowledge = app.driveKeys.isZeroKnowledgeDrive(drive.alias)
-                PrivateDriveState(needsSignIn = zeroKnowledge && app.driveKeys.openingKey(drive.alias) == null, offerMakePrivate = !zeroKnowledge)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (e.isTransientNetworkFailure()) return@transformLatest
-                null
-            }
-            emit(ReadDriveState(token, read ?: PrivateDriveState(needsSignIn = drive.alias in locked), known = read != null))
-        }
-        .distinctUntilChanged()
-
     fun state(drive: PrivateDrive): Flow<PrivateDriveState> = appDrives.appOf(drive.alias)?.let { app ->
         val identity = signedInIdentity?.domainName
-        val states = appDriveState(drive, app).shownFirst({ identity?.let { shownDrives.of(it, drive.alias, app.session.signIn.value) } }) { signIn, state ->
+        val states = appDriveState(drive, app.session, app.driveKeys, merge(signedInAgain, reread)).shownFirst({ identity?.let { shownDrives.of(it, drive.alias, app.session.signIn.value) } }) { signIn, state ->
             identity?.let { shownDrives.remember(it, drive.alias, signIn, state) }
         }
         combine(states, developer) { state, developer -> state.offeredTo(drive, developer) }.distinctUntilChanged()
@@ -306,6 +278,34 @@ internal fun Flow<ReadDriveState>.shownFirst(shown: () -> PrivateDriveState?, re
         emit(live.state ?: last?.takeIf { it.signIn == live.signIn }?.state ?: shown() ?: PrivateDriveState())
     }
 }.distinctUntilChanged()
+
+// Chat's keys may not hold an app's own drive; a missing sign-in is the app's Set up, never this drive's.
+// Not known until the grant answers, or while it can't be reached, rather than not private. The developer menu is applied by state().
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun appDriveState(drive: PrivateDrive, session: AppSession, keys: AppDriveKeys, rereads: Flow<Unit>): Flow<ReadDriveState> = combine(
+    session.signIn,
+    session.needsSetUp,
+    rereads.onStart { emit(Unit) },
+    keys.lockedDrives,
+) { token, needsSetUp, _, locked -> Triple(token, needsSetUp, locked) }
+    .transformLatest { (token, needsSetUp, locked) ->
+        // Shows what's remembered under this sign-in until it answers, never an earlier sign-in's.
+        emit(ReadDriveState(token, null))
+        // A start that hasn't read the app's sign-in yet doesn't know either.
+        if (token == null && !needsSetUp) return@transformLatest
+        val read = if (token == null) PrivateDriveState() else try {
+            // Locked as this read found it: lockedDrives may not have answered for a new sign-in yet.
+            val zeroKnowledge = keys.isZeroKnowledgeDrive(drive.alias)
+            PrivateDriveState(needsSignIn = zeroKnowledge && keys.openingKey(drive.alias) == null, offerMakePrivate = !zeroKnowledge)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (e.isTransientNetworkFailure()) return@transformLatest
+            null
+        }
+        emit(ReadDriveState(token, read ?: PrivateDriveState(needsSignIn = drive.alias in locked), known = read != null))
+    }
+    .distinctUntilChanged()
 
 // [state] null: not known yet. A failed read's guess ([known] false) is shown but not opened with next time.
 internal data class ReadDriveState(val signIn: String?, val state: PrivateDriveState?, val known: Boolean = true)
