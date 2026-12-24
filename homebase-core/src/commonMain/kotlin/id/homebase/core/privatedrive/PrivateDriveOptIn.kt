@@ -15,7 +15,7 @@ import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.mapLatest
 import id.homebase.api.youauth.AppDrives
 import id.homebase.api.youauth.AppClient
@@ -96,8 +96,12 @@ class PrivateDriveOptIn(
     // Chat's keys may not hold an app's own drive; a missing sign-in is the app's Set up, never this drive's.
     // Null while the grant couldn't be read: not known, rather than not private.
     private fun appDriveState(drive: PrivateDrive, app: AppClient): Flow<PrivateDriveState?> = combine(
-        combine(app.session.signIn, signedInAgain.onStart { emit(Unit) }, developer) { token, _, developer -> token to developer }
-            .mapLatest { (token, developer) ->
+        combine(app.session.signIn, app.session.needsSetUp, signedInAgain.onStart { emit(Unit) }, developer) { token, needsSetUp, _, developer ->
+            Triple(token, needsSetUp, developer)
+        }
+            .mapLatest { (token, needsSetUp, developer) ->
+                // A start that hasn't read the app's sign-in yet doesn't know either.
+                if (token == null && !needsSetUp) return@mapLatest null
                 val zeroKnowledge = token == null || try {
                     app.driveKeys.isZeroKnowledgeDrive(drive.alias)
                 } catch (e: CancellationException) {
@@ -112,8 +116,8 @@ class PrivateDriveOptIn(
         .distinctUntilChanged()
 
     fun state(drive: PrivateDrive): Flow<PrivateDriveState> = appDrives.appOf(drive.alias)?.let { app ->
-        val identity = signedInIdentity?.domainName ?: return@let appDriveState(drive, app).shownFirst(null) {}
-        appDriveState(drive, app).shownFirst(shownDrives.of(identity, drive.alias)) { shownDrives.remember(identity, drive.alias, it) }
+        val identity = signedInIdentity?.domainName ?: return@let appDriveState(drive, app).shownFirst({ null }) {}
+        appDriveState(drive, app).shownFirst({ shownDrives.of(identity, drive.alias) }) { shownDrives.remember(identity, drive.alias, it) }
     } ?: combine(
         ZkKeyStore.lockedDrives,
         ZkKeyStore.zeroKnowledgeDrives,
@@ -263,11 +267,15 @@ internal class ShownPrivateDrives(
     private fun key(identity: String, alias: Uuid) = "private_drive_shown_${identity}_$alias"
 }
 
-/** [shown] first, without waiting for the live state, which is remembered as it comes; a live state not known keeps [shown]. */
-internal fun Flow<PrivateDriveState?>.shownFirst(shown: PrivateDriveState?, remember: (PrivateDriveState) -> Unit): Flow<PrivateDriveState> {
-    val live = onEach { it?.let(remember) }.map { it ?: shown ?: PrivateDriveState() }
-    return (if (shown == null) live else live.onStart { emit(shown) }).distinctUntilChanged()
-}
+/** What was last [shown] first, read as each collection starts, then the live state, remembered as it comes; a live state not known keeps the last one. */
+internal fun Flow<PrivateDriveState?>.shownFirst(shown: () -> PrivateDriveState?, remember: (PrivateDriveState) -> Unit): Flow<PrivateDriveState> = flow {
+    var last = shown()
+    last?.let { emit(it) }
+    collect { live ->
+        live?.let { remember(it); last = it }
+        emit(live ?: last ?: PrivateDriveState())
+    }
+}.distinctUntilChanged()
 
 internal fun privateDriveState(drive: PrivateDrive, locked: Set<Uuid>, zeroKnowledge: Set<Uuid>, developer: Boolean) =
     PrivateDriveState(needsSignIn = drive.alias in locked, offerMakePrivate = (developer || drive.offeredToEveryone) && drive.alias !in zeroKnowledge)
