@@ -706,32 +706,31 @@ internal fun SentMessagePopup(
 }
 
 @Composable
-private fun MenuPopup(
+internal fun MenuPopup(
     transition: Transition<MessagePopupMode>,
     at: Offset?,
     onDismissRequest: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val properties = transition.popupProperties
-    if (at == null) {
-        Popup(onDismissRequest = onDismissRequest, properties = properties, content = content)
-    } else {
-        val provider = remember(at) { AtPointerPositionProvider(at.round()) }
-        Popup(popupPositionProvider = provider, onDismissRequest = onDismissRequest, properties = properties, content = content)
-    }
+    val provider = remember(at) { MenuPositionProvider(at?.round()) }
+    Popup(popupPositionProvider = provider, onDismissRequest = onDismissRequest, properties = transition.popupProperties, content = content)
 }
 
-private class AtPointerPositionProvider(private val point: IntOffset) : PopupPositionProvider {
+/** Opens at [point] in window coordinates, or at the anchor's top start edge; above it when there is no room below. */
+internal class MenuPositionProvider(private val point: IntOffset?) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
         windowSize: IntSize,
         layoutDirection: LayoutDirection,
         popupContentSize: IntSize,
     ): IntOffset {
-        val x = if (layoutDirection == LayoutDirection.Rtl) point.x - popupContentSize.width else point.x
+        val rtl = layoutDirection == LayoutDirection.Rtl
+        val origin = point ?: IntOffset(if (rtl) anchorBounds.right else anchorBounds.left, anchorBounds.top)
+        val x = if (rtl) origin.x - popupContentSize.width else origin.x
+        val y = if (origin.y + popupContentSize.height > windowSize.height) origin.y - popupContentSize.height else origin.y
         return IntOffset(
             x.coerceAtMost(windowSize.width - popupContentSize.width).coerceAtLeast(0),
-            point.y.coerceAtMost(windowSize.height - popupContentSize.height).coerceAtLeast(0),
+            y.coerceAtMost(windowSize.height - popupContentSize.height).coerceAtLeast(0),
         )
     }
 }
