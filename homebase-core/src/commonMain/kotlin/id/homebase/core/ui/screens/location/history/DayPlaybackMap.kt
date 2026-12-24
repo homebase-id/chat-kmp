@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.location.LocationPreviewProvider
 import id.homebase.api.sync.database.BufferedLocationPoint
+import id.homebase.core.ui.screens.location.MapEmptyMessage
 import id.homebase.core.util.formatTime
 import id.homebase.resources.MR
 import id.homebase.resources.location_history_devices
@@ -83,6 +84,8 @@ fun DayPlaybackMap(
     /** Tap target for the empty-state "turn on location tracking" link. Null ⇒ no link (the link is
      *  only meaningful for one's own history, so non-history callers leave it null). */
     onEnableTracking: (() -> Unit)? = null,
+    /** Where to centre the map on a day with no points: the subject's last known position. */
+    emptyCenter: BufferedLocationPoint? = null,
 ) {
     val previewProvider = koinInject<LocationPreviewProvider>()
     // Playback model + stats derive from the day's points (cheap, O(points)).
@@ -136,14 +139,12 @@ fun DayPlaybackMap(
                     fetchTile = { z, x, y -> previewProvider.getTilePng(z, x, y) },
                     playbackClockMs = if (playback != null) ({ clockMs }) else null,
                     dwellStops = playback?.stops ?: emptyList(),
+                    emptyCenter = emptyCenter,
                 )
                 if (isLoading) {
                     CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                 } else if (isEmpty) {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
+                    val message = @Composable {
                         Text(
                             text = stringResource(MR.string.location_history_empty),
                             style = MaterialTheme.typography.bodyLarge,
@@ -163,6 +164,14 @@ fun DayPlaybackMap(
                                 modifier = Modifier.clickable { onEnableTracking() },
                             )
                         }
+                    }
+                    if (showMapTiles && emptyCenter != null) {
+                        MapEmptyMessage(modifier = Modifier.align(Alignment.BottomCenter), content = message)
+                    } else {
+                        Column(
+                            modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) { message() }
                     }
                 }
             }

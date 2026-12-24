@@ -12,6 +12,8 @@ data class LocationHistoryUiState(
     val allowLocationHistory: Boolean = false,
     /** Peer mode: the contact's last known position, whichever day is shown. */
     val peerLastFix: BufferedLocationPoint? = null,
+    /** Own mode: the newest position any of the owner's devices reported. */
+    val ownLastFix: BufferedLocationPoint? = null,
 )
 
 sealed interface LocationHistoryUiAction {

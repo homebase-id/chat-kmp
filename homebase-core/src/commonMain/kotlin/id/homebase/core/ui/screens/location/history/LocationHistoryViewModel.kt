@@ -7,6 +7,7 @@ import id.homebase.core.location.LocationMapProvider
 import id.homebase.core.location.LocationPreferences
 import id.homebase.core.location.emergency.EmergencyLocateStore
 import id.homebase.core.ui.screens.location.devices.LocationDeviceDirectory
+import id.homebase.core.ui.screens.location.devices.latestFix
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,6 +55,12 @@ class LocationHistoryViewModel(
                     }
             }
         } else {
+            viewModelScope.launch {
+                val fix = runCatching { deviceDirectory.loadDevices().latestFix() }
+                    .onFailure { logger.w(it) { "loadDevices failed" } }
+                    .getOrNull()
+                _uiState.update { it.copy(ownLastFix = fix) }
+            }
             viewModelScope.launch {
                 locationPreferences.allowLocationHistory.collect { enabled ->
                     _uiState.update { it.copy(allowLocationHistory = enabled) }

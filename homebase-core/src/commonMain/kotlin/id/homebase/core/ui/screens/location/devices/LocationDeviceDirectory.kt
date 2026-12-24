@@ -45,6 +45,9 @@ data class LocationDeviceInfo(
     val shortId: String get() = deviceId.toString().take(4)
 }
 
+/** Where the owner was last seen by any device: centres a map that has nothing else to show. */
+fun List<LocationDeviceInfo>.latestFix(): BufferedLocationPoint? = mapNotNull { it.lastFix }.maxByOrNull { it.t }
+
 /**
  * Read-side directory over the Location drive's local index: which devices
  * exist, where they last were, and the day traces both the dashboard preview

@@ -36,6 +36,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.location.LocationPreviewProvider
+import id.homebase.core.ui.screens.location.MapEmptyMessage
 import id.homebase.core.ui.screens.location.MapsOffState
 import id.homebase.core.permissions.PermissionStatus
 import id.homebase.core.permissions.PermissionType
@@ -158,24 +159,31 @@ fun LiveLocationScreen(
                             markers = uiState.markers,
                             showMapTiles = true,
                             fetchTile = { z, x, y -> previewProvider.getTilePng(z, x, y) },
+                            emptyCenter = uiState.emptyCenter,
                         )
+                        val emptyText = @Composable {
+                            Text(
+                                text = stringResource(MR.string.live_location_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         AnimatedVisibility(
                             visible = uiState.markers.isEmpty(),
                             enter = fadeIn(fadeSpec),
                             exit = fadeOut(fadeSpec),
+                            modifier = Modifier.align(Alignment.BottomCenter),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(MaterialTheme.colorScheme.surface),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = stringResource(MR.string.live_location_empty),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(24.dp),
-                                )
+                            if (uiState.emptyCenter != null) {
+                                MapEmptyMessage(content = emptyText)
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(MaterialTheme.colorScheme.surface)
+                                        .padding(24.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) { emptyText() }
                             }
                         }
                     }
