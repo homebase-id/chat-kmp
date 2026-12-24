@@ -17,7 +17,7 @@ import id.homebase.api.client.isTransientNetworkFailure
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.transformLatest
 import id.homebase.api.youauth.AppDrives
 import id.homebase.api.youauth.AppClient
 import id.homebase.api.youauth.PermissionCallback
@@ -96,25 +96,29 @@ class PrivateDriveOptIn(
     private val developer get() = userPreferences.preferenceState.map { it.showDeveloperMenu }.distinctUntilChanged()
 
     // Chat's keys may not hold an app's own drive; a missing sign-in is the app's Set up, never this drive's.
-    // Null while the grant couldn't be reached: not known, rather than not private. The developer menu is applied by state().
+    // Null until the grant answers, or while it can't be reached: not known, rather than not private. The developer menu is applied by state().
     private fun appDriveState(drive: PrivateDrive, app: AppClient): Flow<ReadDriveState?> = combine(
         app.session.signIn,
         app.session.needsSetUp,
         signedInAgain.onStart { emit(Unit) },
         app.driveKeys.lockedDrives,
     ) { token, needsSetUp, _, locked -> Triple(token, needsSetUp, locked) }
-        .mapLatest { (token, needsSetUp, locked) ->
+        .transformLatest { (token, needsSetUp, locked) ->
+            // Shows what's remembered under this sign-in until it answers, never an earlier sign-in's.
+            emit(null)
             // A start that hasn't read the app's sign-in yet doesn't know either.
-            if (token == null && !needsSetUp) return@mapLatest null
-            val zeroKnowledge = if (token == null) true else try {
-                app.driveKeys.isZeroKnowledgeDrive(drive.alias)
+            if (token == null && !needsSetUp) return@transformLatest
+            val read = if (token == null) PrivateDriveState() else try {
+                // Locked as this read found it: lockedDrives may not have answered for a new sign-in yet.
+                val zeroKnowledge = app.driveKeys.isZeroKnowledgeDrive(drive.alias)
+                PrivateDriveState(needsSignIn = zeroKnowledge && app.driveKeys.openingKey(drive.alias) == null, offerMakePrivate = !zeroKnowledge)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (e.isTransientNetworkFailure()) return@mapLatest null
+                if (e.isTransientNetworkFailure()) return@transformLatest
                 null
             }
-            ReadDriveState(token, PrivateDriveState(needsSignIn = drive.alias in locked, offerMakePrivate = zeroKnowledge == false), known = zeroKnowledge != null)
+            emit(ReadDriveState(token, read ?: PrivateDriveState(needsSignIn = drive.alias in locked), known = read != null))
         }
         .distinctUntilChanged()
 
