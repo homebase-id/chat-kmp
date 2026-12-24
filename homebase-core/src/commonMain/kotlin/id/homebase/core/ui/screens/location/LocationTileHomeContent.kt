@@ -32,6 +32,10 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -112,7 +116,17 @@ fun LocationTileHomeContent(
                 }
             }
 
-            HomeMapCard(uiState = uiState, fetchTile = fetchTile, onClick = onOpenHistory)
+            // Only a tap on the card itself grows it into the History map; the History row opens it plainly.
+            var openedFromCard by rememberSaveable { mutableStateOf(false) }
+            HomeMapCard(
+                uiState = uiState,
+                fetchTile = fetchTile,
+                sharedTransition = openedFromCard,
+                onClick = {
+                    openedFromCard = true
+                    onOpenHistory()
+                },
+            )
             Column(
                 modifier = Modifier.padding(top = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
@@ -162,7 +176,10 @@ fun LocationTileHomeContent(
                         uiState.trackingAvailable -> stringResource(MR.string.location_tile_press_to_activate)
                         else -> stringResource(MR.string.location_tile_history_viewer_off)
                     },
-                    onClick = onOpenHistory,
+                    onClick = {
+                        openedFromCard = false
+                        onOpenHistory()
+                    },
                 )
                 FeatureRow(
                     index = 2,

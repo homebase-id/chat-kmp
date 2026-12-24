@@ -2096,7 +2096,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.LocationHistoryOverview> {
+                            scoped<Route.LocationHistoryOverview> {
                                 if (locationViewModel != null) {
                                     LocationHistoryOverviewScreen(
                                         viewModel = locationViewModel,
