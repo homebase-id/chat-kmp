@@ -5,6 +5,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,12 +37,7 @@ class PopupWithScrimBackTest {
         setContent {
             back.Install()
             MaterialTheme {
-                val transition = updateTransition(mode, label = "test")
-                if (transition.shownMode != MessagePopupMode.None) {
-                    PopupWithScrim(transition, onDismissRequest = { mode = MessagePopupMode.None }) {
-                        Box(Modifier.size(40.dp))
-                    }
-                }
+                LongPressMenu()
             }
         }
         waitForIdle()
@@ -63,22 +59,28 @@ class PopupWithScrimBackTest {
                 val chat = remember { FocusRequester() }
                 Box(Modifier.size(40.dp).focusRequester(chat).onKeyEvent { chatKeys++; true }.focusable())
                 LaunchedEffect(Unit) { chat.requestFocus() }
-                val transition = updateTransition(mode, label = "test")
-                if (transition.shownMode != MessagePopupMode.None) {
-                    PopupWithScrim(transition, onDismissRequest = { mode = MessagePopupMode.None }) {
-                        Box(Modifier.size(40.dp))
-                    }
-                }
+                LongPressMenu()
             }
         }
+        fun pressA() = runOnIdle { scene.sendKeyEvent(KeyEvent(Key.A, KeyEventType.KeyDown)) }
         waitForIdle()
-        runOnIdle { scene.sendKeyEvent(KeyEvent(Key.A, KeyEventType.KeyDown)) }
+        pressA()
         assertEquals(1, chatKeys)
 
         mode = MessagePopupMode.All
         waitForIdle()
-        runOnIdle { scene.sendKeyEvent(KeyEvent(Key.A, KeyEventType.KeyDown)) }
+        pressA()
 
         assertEquals(1, chatKeys)
+    }
+
+    @Composable
+    private fun LongPressMenu() {
+        val transition = updateTransition(mode, label = "test")
+        if (transition.shownMode != MessagePopupMode.None) {
+            PopupWithScrim(transition, onDismissRequest = { mode = MessagePopupMode.None }) {
+                Box(Modifier.size(40.dp))
+            }
+        }
     }
 }
