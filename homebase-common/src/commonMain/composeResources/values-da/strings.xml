@@ -1594,7 +1594,6 @@
     <string name="location_dashboard_stop_confirm_title">Stop al deling?</string>
     <string name="location_dashboard_stop_confirm_body">Dette afslutter alle live-placeringsdelinger, du har startet.</string>
     <string name="location_tile_emergency_title">Nødlokation</string>
-    <string name="location_tile_settings_title">Indstillinger</string>
     <string name="location_tile_press_to_activate">Tryk for at aktivere</string>
     <string name="location_tile_press_to_set_up">Tryk for at sætte op</string>
     <string name="location_tile_on">Til</string>
@@ -1608,7 +1607,9 @@
     <string name="location_tile_history_viewer_off">Slå sporing til på din telefon</string>
     <string name="location_tile_live_status">Deler med %1$d · %2$d deler med dig</string>
     <string name="location_tile_live_off">Ingen deler lige nu</string>
-    <string name="location_tile_settings_status">Kort: %1$s</string>
+    <string name="location_home_last_positions">Hvor dine enheder sidst blev set</string>
+    <string name="location_home_today">Hvor du har været i dag</string>
+    <string name="location_settings_needs_set_up">Indstillinger, skal sættes op</string>
     <string name="location_attention_cd">En nødkontakt kræver opmærksomhed</string>
     <string name="location_emergency_helper">Personer, du kan lokalisere, vises, når de tilføjer dig til deres nødkreds. Tryk på en person for at anmode om deres lokation i en nødsituation.</string>
     <string name="location_history_overview_helper">Din lokationshistorik optages på denne enhed og gemmes krypteret på dit drev. Tryk på kortet for at gennemse dag for dag, eller på en enhed for at finde den.</string>

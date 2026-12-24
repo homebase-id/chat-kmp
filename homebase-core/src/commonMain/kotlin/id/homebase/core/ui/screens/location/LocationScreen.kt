@@ -6,6 +6,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
@@ -33,9 +38,14 @@ import id.homebase.resources.location_make_private_action
 import id.homebase.resources.location_make_private_body
 import id.homebase.resources.location_make_private_later
 import id.homebase.resources.location_make_private_title
+import id.homebase.resources.settings
+import id.homebase.resources.location_settings_needs_set_up
+import kotlin.time.Clock
+import org.koin.compose.koinInject
+import id.homebase.api.client.location.LocationPreviewProvider
 import org.jetbrains.compose.resources.stringResource
 
-/** Location home: the four tiles. A top-level destination (bottom nav stays visible, no back arrow). */
+/** Location home: the map, the people you can locate and the three features. A top-level destination (bottom nav stays visible, no back arrow). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocationScreen(
@@ -49,6 +59,7 @@ fun LocationScreen(
     val granted = viewModel.gate.state.collectAsStateWithLifecycle().value.granted
     val signIn = rememberSignInAgainLauncher()
     val uriHandler = getUriHandler()
+    val previewProvider = koinInject<LocationPreviewProvider>()
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
@@ -69,7 +80,20 @@ fun LocationScreen(
     ) { _ ->
         Scaffold(
             topBar = {
-                TopAppBar(title = { Text(stringResource(MR.string.location_label)) })
+                TopAppBar(
+                    title = { Text(stringResource(MR.string.location_label)) },
+                    actions = {
+                        val needsSetUp = uiState.permissionsChecked && !deriveLocationTiles(uiState, Clock.System.now().toEpochMilliseconds()).settingsOn
+                        IconButton(onClick = onOpenSettings) {
+                            BadgedBox(badge = { if (needsSetUp) Badge() }) {
+                                Icon(
+                                    Icons.Outlined.Settings,
+                                    contentDescription = stringResource(if (needsSetUp) MR.string.location_settings_needs_set_up else MR.string.settings),
+                                )
+                            }
+                        }
+                    },
+                )
             },
         ) { innerPadding ->
             if (!uiState.appStatusChecked || !uiState.permissionsChecked) {
@@ -81,6 +105,7 @@ fun LocationScreen(
             LocationTileHomeContent(
                 uiState = uiState,
                 innerPadding = innerPadding,
+                fetchTile = { z, x, y -> previewProvider.getTilePng(z, x, y) },
                 prompts = {
                     if (uiState.appNeeds == LocationAppNeeds.SetUp) AppSetUpPrompt(
                         apps = listOf(LOCATION_MINI_APP),
