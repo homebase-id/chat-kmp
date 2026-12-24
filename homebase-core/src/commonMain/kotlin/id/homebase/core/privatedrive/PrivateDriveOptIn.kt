@@ -28,6 +28,7 @@ import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.api.youauth.YouAuthState
 import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.api.storage.SharedPreferences
+import id.homebase.api.crypto.HashUtil
 import id.homebase.core.config.AppConfig
 import id.homebase.core.config.MiniApp
 import id.homebase.core.config.returnUrl
@@ -95,33 +96,35 @@ class PrivateDriveOptIn(
     private val developer get() = userPreferences.preferenceState.map { it.showDeveloperMenu }.distinctUntilChanged()
 
     // Chat's keys may not hold an app's own drive; a missing sign-in is the app's Set up, never this drive's.
-    // Null while the grant couldn't be reached: not known, rather than not private.
+    // Null while the grant couldn't be reached: not known, rather than not private. The developer menu is applied by state().
     private fun appDriveState(drive: PrivateDrive, app: AppClient): Flow<PrivateDriveState?> = combine(
-        combine(app.session.signIn, app.session.needsSetUp, signedInAgain.onStart { emit(Unit) }, developer) { token, needsSetUp, _, developer ->
-            Triple(token, needsSetUp, developer)
-        }
-            .mapLatest { (token, needsSetUp, developer) ->
-                // A start that hasn't read the app's sign-in yet doesn't know either.
-                if (token == null && !needsSetUp) return@mapLatest null
-                val zeroKnowledge = token == null || try {
-                    app.driveKeys.isZeroKnowledgeDrive(drive.alias)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    if (e.isTransientNetworkFailure()) return@mapLatest null
-                    true
-                }
-                (developer || drive.offeredToEveryone) && !zeroKnowledge
-            },
+        app.session.signIn,
+        app.session.needsSetUp,
+        signedInAgain.onStart { emit(Unit) },
         app.driveKeys.lockedDrives,
-    ) { offerMakePrivate, locked -> offerMakePrivate?.let { PrivateDriveState(needsSignIn = drive.alias in locked, offerMakePrivate = it) } }
+    ) { token, needsSetUp, _, locked -> Triple(token, needsSetUp, locked) }
+        .mapLatest { (token, needsSetUp, locked) ->
+            // A start that hasn't read the app's sign-in yet doesn't know either.
+            if (token == null && !needsSetUp) return@mapLatest null
+            val zeroKnowledge = token == null || try {
+                app.driveKeys.isZeroKnowledgeDrive(drive.alias)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e.isTransientNetworkFailure()) return@mapLatest null
+                true
+            }
+            PrivateDriveState(needsSignIn = drive.alias in locked, offerMakePrivate = !zeroKnowledge)
+        }
         .distinctUntilChanged()
 
     fun state(drive: PrivateDrive): Flow<PrivateDriveState> = appDrives.appOf(drive.alias)?.let { app ->
         val identity = signedInIdentity?.domainName
+        val signIn = app.session.signIn
         val states = if (identity == null) appDriveState(drive, app).shownFirst({ null }) {}
-        else appDriveState(drive, app).shownFirst({ shownDrives.of(identity, drive.alias) }) { shownDrives.remember(identity, drive.alias, it) }
-        // What was shown is kept while the grant can't be reached; the developer menu is known now.
+        else appDriveState(drive, app).shownFirst({ shownDrives.of(identity, drive.alias, signIn.value) }) {
+            shownDrives.remember(identity, drive.alias, signIn.value, it)
+        }
         combine(states, developer) { state, developer -> state.offeredTo(drive, developer) }.distinctUntilChanged()
     } ?: combine(
         ZkKeyStore.lockedDrives,
@@ -130,7 +133,7 @@ class PrivateDriveOptIn(
     ) { locked, zeroKnowledge, developer -> privateDriveState(drive, locked, zeroKnowledge, developer) }.distinctUntilChanged()
 
     fun currentState(drive: PrivateDrive): PrivateDriveState = if (appDrives.appOf(drive.alias) != null) {
-        signedInIdentity?.let { shownDrives.of(it.domainName, drive.alias) }?.offeredTo(drive, userPreferences.preferenceState.value.showDeveloperMenu)
+        signedInIdentity?.let { shownDrives.of(it.domainName, drive.alias, appDrives.appOf(drive.alias)?.session?.signIn?.value) }?.offeredTo(drive, userPreferences.preferenceState.value.showDeveloperMenu)
             ?: PrivateDriveState()
     } else privateDriveState(
         drive,
@@ -259,18 +262,27 @@ internal suspend fun setUpEnded(
     ended.await().let { if (it == SetUpOutcome.SignedIn && !signedIn()) SetUpOutcome.Failed else it }
 }
 
-/** What each app drive's banners last showed, per identity, for a screen to open with until the grant is read again. */
+/**
+ * What each app drive's banners last showed, per identity and the app's sign-in they were read under, for a screen to open
+ * with until the grant is read again. A sign-in not read yet can't be told apart, so it opens with the last one.
+ */
 internal class ShownPrivateDrives(
     private val get: (String) -> String? = SharedPreferences::getString,
     private val put: (String, String) -> Unit = SharedPreferences::putString,
 ) {
-    fun of(identity: String, alias: Uuid): PrivateDriveState? = get(key(identity, alias))?.split(',')?.let {
-        PrivateDriveState(needsSignIn = it.first() == "true", offerMakePrivate = it.last() == "true")
+    fun of(identity: String, alias: Uuid, signIn: String?): PrivateDriveState? {
+        val (readUnder, needsSignIn, notPrivate) = get(key(identity, alias))?.split(',')?.takeIf { it.size == 3 } ?: return null
+        if (signIn != null && readUnder != fingerprint(signIn)) return null
+        return PrivateDriveState(needsSignIn = needsSignIn == "true", offerMakePrivate = notPrivate == "true")
     }
 
-    fun remember(identity: String, alias: Uuid, state: PrivateDriveState) = put(key(identity, alias), "${state.needsSignIn},${state.offerMakePrivate}")
+    fun remember(identity: String, alias: Uuid, signIn: String?, state: PrivateDriveState) =
+        put(key(identity, alias), "${signIn?.let(::fingerprint).orEmpty()},${state.needsSignIn},${state.offerMakePrivate}")
 
     private fun key(identity: String, alias: Uuid) = "private_drive_shown_${identity}_$alias"
+
+    // The token itself isn't kept outside the secure store.
+    private fun fingerprint(signIn: String) = HashUtil.sha256Sync(signIn.encodeToByteArray()).take(8).toByteArray().toHexString()
 }
 
 /** What was last [shown] first, read as each collection starts, then the live state, remembered as it comes; a live state not known keeps the last one. */
@@ -283,7 +295,7 @@ internal fun Flow<PrivateDriveState?>.shownFirst(shown: () -> PrivateDriveState?
     }
 }.distinctUntilChanged()
 
-private fun PrivateDriveState.offeredTo(drive: PrivateDrive, developer: Boolean) =
+internal fun PrivateDriveState.offeredTo(drive: PrivateDrive, developer: Boolean) =
     copy(offerMakePrivate = offerMakePrivate && (developer || drive.offeredToEveryone))
 
 internal fun privateDriveState(drive: PrivateDrive, locked: Set<Uuid>, zeroKnowledge: Set<Uuid>, developer: Boolean) =
