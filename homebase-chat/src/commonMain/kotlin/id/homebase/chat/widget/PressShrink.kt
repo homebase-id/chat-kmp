@@ -24,11 +24,7 @@ internal const val PRESS_SHRINK_DELAY_MS = 100L
 private val accelerateDecelerate = Easing { (cos((it + 1) * PI) / 2 + 0.5).toFloat() }
 private val pressShrinkSpec = tween<Float>(durationMillis = 300, easing = accelerateDecelerate)
 
-/**
- * Signal Android's long-press feedback: shrinks to [PRESS_SHRINK_SCALE] [PRESS_SHRINK_DELAY_MS] after
- * the finger goes down, and back on release or once the finger moves past touch slop (a scroll or
- * swipe took over). Only observes, never consumes. Android only, as in Signal; iOS has none.
- */
+// Signal Android's long-press feedback (Signal-iOS has none). Past touch slop a scroll or swipe took over.
 internal fun Modifier.shrinkWhilePressed(
     scale: Animatable<Float, AnimationVector1D>,
     enabled: Boolean,
