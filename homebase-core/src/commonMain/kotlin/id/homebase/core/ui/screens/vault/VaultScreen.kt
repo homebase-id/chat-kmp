@@ -298,8 +298,10 @@ fun VaultScreen(
             )
         }
         val showGridChrome = uiState.fullScreenOverlay == null && uiState.pendingEditor == null
-        val fabShown = (uiState.sections.isNotEmpty() || uiState.unsortedEntries.isNotEmpty()) && showGridChrome
-        val fabClearance = if (fabShown) FloatingButtonClearance else 0.dp
+        val hasEntries = uiState.sections.isNotEmpty() || uiState.unsortedEntries.isNotEmpty()
+        val fabShown = hasEntries && showGridChrome
+        // Not fabShown: the grid stays in sight while the button fades out for an editor or overlay.
+        val fabClearance = if (hasEntries) FloatingButtonClearance else 0.dp
         val motion = MaterialTheme.motionScheme
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
