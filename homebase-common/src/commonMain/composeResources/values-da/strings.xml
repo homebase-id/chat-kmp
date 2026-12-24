@@ -1394,7 +1394,7 @@
     <string name="dev_menu_profile_card">Profilkort</string>
     <string name="dev_menu_profile_card_desc">Vis dit profilkort i Indstillinger og profileditoren.</string>
     <string name="dev_menu_seal_chat_sends">Forsegl chatbeskeder</string>
-    <string name="dev_menu_seal_chat_sends_desc">Lås hver besked til modtagernes egne nøgler på denne enhed, før den sendes.</string>
+    <string name="dev_menu_seal_chat_sends_desc">Lås hver besked til modtagernes egne nøgler på denne enhed, før den sendes. Mangler en nøgle, sendes beskeden som normalt.</string>
     <string name="dev_menu_frame_hitch_logging">Log hak i brugerfladen</string>
     <string name="dev_menu_frame_hitch_logging_desc">Skriv en linje i loggen for hvert 10. sekund, hvor skærmen hakkede. Bruger lidt batteri.</string>
     <string name="dev_menu_clear_data">Ryd alle data</string>

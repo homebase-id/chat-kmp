@@ -5,7 +5,11 @@ import dev.whyoleg.cryptography.algorithms.EC
 import dev.whyoleg.cryptography.algorithms.ECDH
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.SystemDriveConstants
+import id.homebase.api.client.drives.upload.FileUpdateInstructionSet
 import id.homebase.api.client.drives.upload.TransitOptions
+import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
+import id.homebase.api.client.drives.upload.UpdateLocale
+import id.homebase.api.client.drives.upload.UpdateManifest
 import id.homebase.api.client.drives.upload.UploadAppFileMetaData
 import id.homebase.api.client.drives.upload.UploadFileMetadata
 import id.homebase.api.client.drives.upload.UploadFileRequest
@@ -92,5 +96,24 @@ class RecipientSealsTest {
 
         assertEquals(listOf(sam, merry), sent.recipients)
         assertEquals(setOf(sam, merry), sent.recipientKeyHeaders!!.keys)
+    }
+
+    @Test
+    fun anEditIsSealedUnderItsOwnKeyHeader_orGoesUnsealedToEveryone() = runTest {
+        val samPoint = point()
+        val edit = UpdateFileByUniqueIdRequest(
+            driveId = chat,
+            uniqueId = Uuid.random(),
+            keyHeader = KeyHeader.newRandom16(),
+            instructions = FileUpdateInstructionSet(ByteArray(16), UpdateLocale.Local, listOf(sam), UpdateManifest(emptyList())),
+            metadata = UploadFileMetadata(allowDistribution = true, isEncrypted = true, appData = UploadAppFileMetaData(fileType = 7878)),
+        )
+
+        val sent = edit.sealedForRecipients(seals { mapOf(sam to ready(samPoint)) }).instructions
+
+        assertEquals(listOf(sam), sent.recipients)
+        assertContentEquals(edit.keyHeader!!.iv, sent.recipientKeyHeaders!!.getValue(sam).iv)
+        assertEquals(edit, edit.sealedForRecipients(seals { mapOf(sam to PeerKey.Unknown(null)) }))
+        assertEquals(edit, edit.sealedForRecipients(seals(enabled = false) { error("not asked") }))
     }
 }

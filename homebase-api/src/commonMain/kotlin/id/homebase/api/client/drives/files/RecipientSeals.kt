@@ -25,7 +25,7 @@ class RecipientSeals(
     /**
      * [keyHeader] sealed for each recipient, in their order. Null when the file goes out unsealed: from another drive, or
      * with a recipient whose key can't be had, since odin-core takes a seal for every recipient or for none. Our server
-     * then locks the key for them, which it can only while the Chat drive isn't private.
+     * then locks the key for them, which must end before anyone's Chat drive, ours or a recipient's, can be private.
      */
     suspend fun seal(driveId: Uuid, recipients: List<OdinId>, keyHeader: KeyHeader): Map<OdinId, EncryptedKeyHeader>? {
         if (!enabled() || driveId != SystemDriveConstants.chatDrive.alias || recipients.isEmpty()) return null
