@@ -64,7 +64,7 @@ import org.jetbrains.compose.resources.stringResource
  * The emergency locate request panel (slide-up on phones, dialog on wide layouts):
  * explainer with the contact's name, required free-text justification, how-far-back
  * selection floored at the peer's last-data-point age + 1h (capped 4 days), and the
- * Ambush toggle (delay the notice to the person by 24h — receiver-side embargo).
+ * toggle that delays the notice to the person by 24h (receiver-side embargo).
  *
  * Pure input collector: validation is local (non-blank explanation), the actual
  * send+fetch runs in LocationViewModel via [onConfirm].
