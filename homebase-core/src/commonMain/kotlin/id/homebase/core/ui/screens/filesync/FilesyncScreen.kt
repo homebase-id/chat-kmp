@@ -105,6 +105,7 @@ import id.homebase.core.privatedrive.PrivateDriveState
 import id.homebase.core.ui.screens.privatedrive.BottomPrivateDriveBanners
 import id.homebase.core.ui.screens.privatedrive.FloatingButtonClearance
 import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
+import id.homebase.core.ui.screens.privatedrive.rememberBannerHeight
 import id.homebase.core.ui.screens.privatedrive.SignInAgainLauncher
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.widget.AdaptiveSheet
@@ -476,7 +477,7 @@ internal fun FilesyncCompactBrowser(scope: FilesyncBrowserScope) {
                 ) {
                     // Each folder opens at its top, as the wide browser's does.
                     val compactList = rememberSaveable(uiState.path.last().nodeId, saver = LazyListState.Saver) { LazyListState() }
-                    var bannerHeight by remember { mutableStateOf(0.dp) }
+                    var bannerHeight by rememberBannerHeight()
                     BrowserListBody(scope) {
                         val names = LocalPeopleNames.current
                         val sharers = remember(uiState.rootSharers, names) { names.sorted(uiState.rootSharers) }

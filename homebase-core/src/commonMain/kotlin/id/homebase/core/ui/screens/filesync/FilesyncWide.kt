@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.filesync
 
 import androidx.compose.material3.LinearProgressIndicator
 import id.homebase.core.ui.screens.privatedrive.BottomPrivateDriveBanners
+import id.homebase.core.ui.screens.privatedrive.rememberBannerHeight
 import id.homebase.core.contacts.LocalPeopleNames
 import id.homebase.core.widget.ScreenSnackbarHost
 import id.homebase.core.widget.HomebaseVerticalScrollbar
@@ -423,7 +424,7 @@ internal fun FilesyncWideBrowser(scope: FilesyncBrowserScope) {
                         if (uiState.checkingDelete) LinearProgressIndicator(Modifier.fillMaxWidth())
                         TableHeader(uiState.sort, uiState.selected.size, uiState.visible.size, columns, scope.onAction)
                         Box(modifier = Modifier.weight(1f)) {
-                            var bannerHeight by remember { mutableStateOf(0.dp) }
+                            var bannerHeight by rememberBannerHeight()
                             BrowserListBody(scope) {
                                 LazyColumn(
                                     state = listState,

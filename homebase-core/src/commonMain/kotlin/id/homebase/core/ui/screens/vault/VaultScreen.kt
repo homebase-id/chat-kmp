@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import id.homebase.core.ui.screens.privatedrive.BottomPrivateDriveBanners
 import id.homebase.core.ui.screens.privatedrive.FloatingButtonClearance
 import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
+import id.homebase.core.ui.screens.privatedrive.rememberBannerHeight
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.widget.ScreenBackHandler
 import id.homebase.resources.vault_make_private
@@ -302,6 +303,8 @@ fun VaultScreen(
         val fabShown = hasEntries && showGridChrome
         // Not fabShown: the grid stays in sight while the button fades out for an editor or overlay.
         val fabClearance = if (hasEntries) FloatingButtonClearance else 0.dp
+        // Above the AnimatedContent, so the overlay doesn't reset it.
+        var bannerHeight by rememberBannerHeight()
         val motion = MaterialTheme.motionScheme
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -348,7 +351,6 @@ fun VaultScreen(
                     contentKey = { it?.let { "gallery" } },
                 ) { overlay ->
                     if (overlay == null) Box(contentModifier) {
-                        var bannerHeight by remember { mutableStateOf(0.dp) }
                         VaultContent(
                             sections = uiState.sections,
                             unsortedEntries = uiState.unsortedEntries,

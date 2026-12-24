@@ -21,6 +21,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,6 +109,10 @@ fun PrivateDriveBanners(
 
 // A 56 dp floating button and Scaffold's 16 dp margin.
 val FloatingButtonClearance = 72.dp
+
+// Saved with the list's scroll: back at 0 on return, a list at its end would scroll back by the banners' height.
+@Composable
+fun rememberBannerHeight(): MutableState<Dp> = rememberSaveable(stateSaver = Saver({ it.value }, { it.dp })) { mutableStateOf(0.dp) }
 
 /**
  * Draws [banners] over the bottom of the box, [clearance] above its edge (a floating button's room). They arrive after a
