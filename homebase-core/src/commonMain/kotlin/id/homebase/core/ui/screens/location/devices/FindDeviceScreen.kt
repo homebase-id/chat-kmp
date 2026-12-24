@@ -1,6 +1,21 @@
 package id.homebase.core.ui.screens.location.devices
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import id.homebase.resources.location_device_no_fix
+import id.homebase.resources.location_device_this_device
+import id.homebase.core.util.formatTimeAgo
+import kotlin.time.Instant
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -16,10 +31,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -52,7 +65,7 @@ import org.koin.compose.koinInject
  * point emphasized) and an honest freshness note — the position is only as
  * current as the device's last upload plus this device's last sync.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun FindDeviceScreen(
     viewModel: FindDeviceViewModel,
@@ -94,17 +107,17 @@ fun FindDeviceScreen(
         },
     ) { innerPadding ->
         if (uiState.deviceId == null) {
-            // ── Picker ──
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .consumeWindowInsets(innerPadding)
                     .padding(innerPadding)
+                    .padding(16.dp)
                     .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
             ) {
                 uiState.devices.forEachIndexed { index, device ->
-                    if (index > 0) HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                    DeviceRow(device = device, onClick = { onOpenDevice(device.deviceId) })
+                    FindDeviceRow(device, index, uiState.devices.size) { onOpenDevice(device.deviceId) }
                 }
                 if (uiState.isLoading && uiState.devices.isEmpty()) {
                     CircularProgressIndicator(
@@ -113,61 +126,96 @@ fun FindDeviceScreen(
                 }
             }
         } else {
-            // ── Locate one device ──
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .consumeWindowInsets(innerPadding)
                     .padding(innerPadding),
             ) {
-                val lastFix = uiState.device?.lastFix
-                val motion = MaterialTheme.motionScheme
-                AnimatedVisibility(
-                    visible = lastFix != null,
-                    enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
-                    exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
-                ) {
-                    if (lastFix != null) LastSeenRow(lastFix)
+                val trace = uiState.deviceTrace
+                when {
+                    uiState.isLoading && trace == null ->
+                        CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+
+                    trace == null ->
+                        Text(
+                            text = stringResource(MR.string.location_find_no_location),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                        )
+
+                    else ->
+                        LocationTraceCanvas(
+                            traces = listOf(trace),
+                            showMapTiles = uiState.showMapTiles,
+                            fetchTile = { z, x, y -> previewProvider.getTilePng(z, x, y) },
+                            highlightLast = true,
+                            modifier = Modifier.fillMaxSize().clipToBounds(),
+                        )
                 }
-                // Card clips and insets the map so it doesn't run into the
-                // last-seen header above or the freshness note below.
-                Card(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                Surface(
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shadowElevation = 3.dp,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp).widthIn(max = 480.dp).fillMaxWidth(),
                 ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        val trace = uiState.deviceTrace
-                        when {
-                            uiState.isLoading && trace == null ->
-                                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-
-                            trace == null ->
-                                Text(
-                                    text = stringResource(MR.string.location_find_no_location),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                                )
-
-                            else ->
-                                LocationTraceCanvas(
-                                    traces = listOf(trace),
-                                    showMapTiles = uiState.showMapTiles,
-                                    fetchTile = { z, x, y -> previewProvider.getTilePng(z, x, y) },
-                                    highlightLast = true,
-                                )
+                    Column(Modifier.padding(vertical = 8.dp)) {
+                        val lastFix = uiState.device?.lastFix
+                        val motion = MaterialTheme.motionScheme
+                        AnimatedVisibility(
+                            visible = lastFix != null,
+                            enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+                            exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+                        ) {
+                            if (lastFix != null) LastSeenRow(lastFix)
                         }
+                        Text(
+                            text = stringResource(MR.string.location_find_freshness),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
                     }
                 }
-                Text(
-                    text = stringResource(MR.string.location_find_freshness),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp),
-                )
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun FindDeviceRow(device: LocationDeviceInfo, index: Int, count: Int, onClick: () -> Unit) {
+    SegmentedListItem(
+        onClick = onClick,
+        shapes = ListItemDefaults.segmentedShapes(index = index, count = count),
+        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        leadingContent = {
+            Box(
+                modifier = Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(deviceIcon(device.platform), contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+        },
+        supportingContent = {
+            Text(
+                device.lastFix?.let { formatTimeAgo(Instant.fromEpochMilliseconds(it.t)) }
+                    ?: stringResource(MR.string.location_device_no_fix),
+            )
+        },
+        trailingContent = if (device.isThisDevice) {
+            {
+                Text(
+                    text = stringResource(MR.string.location_device_this_device),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        } else {
+            null
+        },
+    ) {
+        Text(device.name ?: stringResource(MR.string.location_device_unnamed, device.shortId))
     }
 }
