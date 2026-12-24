@@ -1,0 +1,38 @@
+package id.homebase.chat.event
+
+import java.util.Locale
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
+
+class EventTimeFormatTest {
+    private val originalLocale = Locale.getDefault()
+    private val tz = TimeZone.of("Europe/Copenhagen")
+    private val afternoon = LocalDateTime(2026, 12, 25, 15, 48)
+
+    @AfterTest
+    fun restoreLocale() = Locale.setDefault(originalLocale)
+
+    private fun normalized(s: String) = s.replace('\u202F', ' ').replace('\u00A0', ' ')
+
+    @Test
+    fun eventTimeIsTwelveHourInAUsLocale() {
+        Locale.setDefault(Locale.US)
+        assertEquals("3:48 PM", normalized(formatEventTime(afternoon, tz)))
+    }
+
+    @Test
+    fun eventTimeIsTwentyFourHourInAGermanLocale() {
+        Locale.setDefault(Locale.GERMANY)
+        assertEquals("15:48", formatEventTime(afternoon, tz))
+    }
+
+    @Test
+    fun zonePickerClockFollowsTheLocale() {
+        Locale.setDefault(Locale.US)
+        assertEquals("3:48 PM", normalized(currentTimeInZone(tz.id, afternoon.toInstant(tz))))
+    }
+}

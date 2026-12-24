@@ -58,6 +58,7 @@ import kotlin.uuid.Uuid
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -190,10 +191,10 @@ fun EventBubble(
             // zone is surfaced below as "Scheduled: …" only when it differs —
             // that way cross-zone viewers read the event like a local calendar
             // entry without losing the organizer's intended wall-clock.
-            TimeRow(startLocal = startLocal, endLocal = endLocal, timezone = times.viewerTz.id, contentColor = effectiveContent)
+            TimeRow(startLocal = startLocal, endLocal = endLocal, tz = times.viewerTz, contentColor = effectiveContent)
             if (times.authoredStartLocal != null && times.authoredTzId != null) {
                 Spacer(Modifier.height(2.dp))
-                val authoredDayTime = "${dayShortName(times.authoredStartLocal.dayOfWeek)} ${formatTime(times.authoredStartLocal)}"
+                val authoredDayTime = "${dayShortName(times.authoredStartLocal.dayOfWeek)} ${formatEventTime(times.authoredStartLocal, TimeZone.of(times.authoredTzId))}"
                 Text(
                     text = stringResource(
                         MR.string.chat_event_scheduled_in_zone,
@@ -237,19 +238,19 @@ fun EventBubble(
 private fun TimeRow(
     startLocal: LocalDateTime,
     endLocal: LocalDateTime?,
-    timezone: String,
+    tz: TimeZone,
     contentColor: androidx.compose.ui.graphics.Color,
 ) {
     val timeText = buildString {
         append(dayShortName(startLocal.dayOfWeek))
         append(" · ")
-        append(formatTime(startLocal))
+        append(formatEventTime(startLocal, tz))
         if (endLocal != null) {
             append("–")
-            append(formatTime(endLocal))
+            append(formatEventTime(endLocal, tz))
         }
         append(' ')
-        append(shortZone(timezone))
+        append(shortZone(tz.id))
     }
     IconRow(icon = Icons.Default.Schedule, text = timeText, contentColor = contentColor)
 }
@@ -332,12 +333,6 @@ private fun LiveStatusPill(phase: LiveStatus) {
             fontWeight = FontWeight.SemiBold,
         )
     }
-}
-
-private fun formatTime(local: LocalDateTime): String {
-    val h = local.hour.toString().padStart(2, '0')
-    val m = local.minute.toString().padStart(2, '0')
-    return "$h:$m"
 }
 
 /** Best-effort short zone label. "Europe/Copenhagen" -> "Copenhagen", "UTC" -> "UTC". */

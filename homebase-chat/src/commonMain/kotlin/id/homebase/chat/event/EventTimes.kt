@@ -2,9 +2,11 @@ package id.homebase.chat.event
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import id.homebase.core.util.formatTime
 import kotlin.time.Instant
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 
 /**
@@ -51,6 +53,8 @@ fun computeEventTimes(descriptor: EventDescriptor, viewerTz: TimeZone): EventTim
         authoredTzId = if (zonesDiffer) authoredTz.id else null,
     )
 }
+
+internal fun formatEventTime(local: LocalDateTime, tz: TimeZone): String = formatTime(local.toInstant(tz), tz)
 
 @Composable
 fun rememberEventTimes(descriptor: EventDescriptor): EventTimes =

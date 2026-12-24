@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import id.homebase.core.util.formatTime
 import id.homebase.core.util.offsetLabel
 import id.homebase.resources.MR
 import id.homebase.resources.menu_back
@@ -59,7 +60,6 @@ import id.homebase.resources.chat_event_tz_suggested
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -81,11 +81,10 @@ internal fun currentOffsetLabel(zoneId: String, now: Instant = Clock.System.now(
     return offsetLabel(now, tz)
 }
 
-/** Current wall-clock time in `zoneId` at `now`, as 24h "HH:mm" (empty if the zone is invalid). */
+/** Empty if the zone is invalid. */
 internal fun currentTimeInZone(zoneId: String, now: Instant = Clock.System.now()): String {
     val tz = runCatching { TimeZone.of(zoneId) }.getOrNull() ?: return ""
-    val t = now.toLocalDateTime(tz).time
-    return t.hour.toString().padStart(2, '0') + ":" + t.minute.toString().padStart(2, '0')
+    return formatTime(now, tz)
 }
 
 /** Last IANA segment with underscores → spaces. UTC and other no-slash zones pass through. */

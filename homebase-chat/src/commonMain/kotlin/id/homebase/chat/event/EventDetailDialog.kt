@@ -92,6 +92,7 @@ import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
@@ -651,7 +652,7 @@ private fun HeroHeader(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = formatHero(startLocal, endLocal, times.viewerTz.id),
+                    text = formatHero(startLocal, endLocal, times.viewerTz),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -659,8 +660,7 @@ private fun HeroHeader(
             if (times.authoredStartLocal != null && times.authoredTzId != null) {
                 Spacer(Modifier.height(2.dp))
                 val authoredDayTime = "${dayShortName(times.authoredStartLocal.dayOfWeek)} " +
-                    times.authoredStartLocal.hour.toString().padStart(2, '0') + ":" +
-                    times.authoredStartLocal.minute.toString().padStart(2, '0')
+                    formatEventTime(times.authoredStartLocal, TimeZone.of(times.authoredTzId))
                 val authoredZoneShort = times.authoredTzId.substringAfterLast('/').replace('_', ' ')
                 Text(
                     text = stringResource(
@@ -773,17 +773,14 @@ private fun RsvpButton(
 }
 
 @Composable
-private fun formatHero(start: LocalDateTime, end: LocalDateTime?, tz: String): String {
+private fun formatHero(start: LocalDateTime, end: LocalDateTime?, tz: TimeZone): String {
     val dow = dayShortName(start.dayOfWeek)
-    val sh = start.hour.toString().padStart(2, '0')
-    val sm = start.minute.toString().padStart(2, '0')
-    val tzShort = tz.substringAfterLast('/').replace('_', ' ')
+    val startTime = formatEventTime(start, tz)
+    val tzShort = tz.id.substringAfterLast('/').replace('_', ' ')
     return if (end == null) {
-        "$dow · $sh:$sm $tzShort"
+        "$dow · $startTime $tzShort"
     } else {
-        val eh = end.hour.toString().padStart(2, '0')
-        val em = end.minute.toString().padStart(2, '0')
-        "$dow · $sh:$sm – $eh:$em $tzShort"
+        "$dow · $startTime – ${formatEventTime(end, tz)} $tzShort"
     }
 }
 
