@@ -426,8 +426,9 @@ private val MinOptionSpacing = 4.dp
 
 /** Spacing that fits every option, or else ends the visible row on half an option so the row reads as scrollable. */
 private fun attachmentOptionArrangement(rowWidth: Dp, count: Int): Arrangement.Horizontal {
-    if (OptionEdgePadding * 2 + OptionWidth * count + OptionSpacing * (count - 1) <= rowWidth) {
-        return Arrangement.spacedBy(OptionSpacing, Alignment.CenterHorizontally)
+    val fitSpacing = (rowWidth - OptionEdgePadding * 2 - OptionWidth * count) / (count - 1)
+    if (fitSpacing >= MinOptionSpacing) {
+        return Arrangement.spacedBy(fitSpacing.coerceAtMost(OptionSpacing), Alignment.CenterHorizontally)
     }
     val untilPeek = rowWidth - OptionEdgePadding - OptionWidth / 2
     val wholeOptions = (untilPeek / (OptionWidth + MinOptionSpacing)).toInt().coerceAtLeast(1)
