@@ -7,6 +7,7 @@ import id.homebase.core.location.LocationMapProvider
 import id.homebase.core.location.LocationPreferences
 import id.homebase.core.location.emergency.EmergencyLocateStore
 import id.homebase.core.ui.screens.location.devices.LocationDeviceDirectory
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,6 +44,8 @@ class LocationHistoryViewModel(
         )
     )
     val uiState: StateFlow<LocationHistoryUiState> = _uiState.asStateFlow()
+
+    private var ownLastFixJob: Job? = null
 
     init {
         if (peerDomain != null) {
@@ -92,7 +95,8 @@ class LocationHistoryViewModel(
     }
 
     private fun refreshOwnLastFix() {
-        viewModelScope.launch {
+        ownLastFixJob?.cancel()
+        ownLastFixJob = viewModelScope.launch {
             val fix = deviceDirectory.loadLatestFix()
             _uiState.update { it.copy(ownLastFix = fix) }
         }
