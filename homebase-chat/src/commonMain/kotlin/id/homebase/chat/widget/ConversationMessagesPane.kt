@@ -118,13 +118,19 @@ internal fun ConversationMessagesPane(
         // reconstruct LazyListState from prefs with MAX_VALUE again, re-arming
         // the same race we just closed in ConversationContent.kt.
         snapshotFlow {
-            listState.boundedFirstVisibleItemIndex(listState.layoutInfo.totalItemsCount) to
-                listState.firstVisibleItemScrollOffset
+            val info = listState.layoutInfo
+            Triple(
+                listState.boundedFirstVisibleItemIndex(info.totalItemsCount),
+                listState.firstVisibleItemScrollOffset,
+                info.visibleItemsInfo.lastOrNull()?.index == info.totalItemsCount - 1,
+            )
         }.debounce(300) // Only save after 300ms of no scrolling
-            .collect { (index, offset) ->
+            .collect { (index, offset, atEnd) ->
                 // Only save if we're still viewing the same conversation, messages are loaded,
                 // and not restoring
-                if (index != null && !uiState.isLoadingMessages) {
+                if (index != null && !uiState.isLoadingMessages && atEnd) {
+                    onUiAction(SaveScrollPosition(conversationId, anchorMessageId = null, firstVisibleItemScrollOffset = 0, atEnd = true))
+                } else if (index != null && !uiState.isLoadingMessages) {
                     val anchorId = resolveAnchorMessageId(latestMessages.value, index)
                     if (anchorId != null) {
                         Logger.i("Scroll changed: id=${conversationId} -> anchor=$anchorId offset=$offset (idx=$index)")

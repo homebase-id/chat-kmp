@@ -149,8 +149,8 @@ class ScrollAnchorResolverTest {
     }
 
     @Test
-    fun scrollToLatest_landsOnAMomentLineWhenItIsLast() {
+    fun scrollToLatest_landsWhenTheOnlyRowIsAMomentLine() {
         val line = MessageListContentModel.Moment(listOf(Uuid.random()), alice, "Alice", false, baseTime)
-        assertEquals(1, resolveScrollToLatestPosition(listOf(message(), line))?.firstVisibleItemIndex)
+        assertEquals(Int.MAX_VALUE, resolveScrollToLatestPosition(listOf(line))?.firstVisibleItemIndex)
     }
 }

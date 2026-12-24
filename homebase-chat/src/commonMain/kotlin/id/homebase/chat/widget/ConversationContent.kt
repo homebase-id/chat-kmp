@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -454,10 +455,10 @@ fun ConversationContent(
                         messages = messagesForOwnSend.value,
                         pendingOutgoing = pendingForOwnSend.value,
                         conversationId = conversation.conversation.id,
-                        laidOutItemCount = listState.layoutInfo.totalItemsCount,
+                        laidOutItemCount = listState.layoutInfo.totalItemsCount - 1, // without listEnd
                     ) ?: -1
                 }.first { it > 0 }
-                listState.animateScrollToItemUnlessPreempted(target - 1)
+                listState.animateScrollToItemUnlessPreempted(target) // listEnd's index
             }
         }
         onUiAction(ConversationListUiAction.ConsumeScrollToLatestRequest)
@@ -1367,6 +1368,7 @@ fun ConversationContent(
                             if (uiState.messages.size == 1 && pendingForConvo.isEmpty()) {
                                 item { EmptyListItem(stringResource(MR.string.chat_no_messages)) }
                             }
+                            listEnd()
                         }
                         }
                         HomebaseVerticalScrollbar(
@@ -2275,6 +2277,9 @@ internal fun LazyListState.requestJumpStart(index: Int) {
     else if (index > from + JUMP_ANIMATED_ROWS) requestScrollToItem(index - JUMP_ANIMATED_ROWS)
 }
 
+// Zero height and last: scrolling to the last index shows all of a tall newest row, and that index is visible only once the row is.
+internal fun LazyListScope.listEnd() = item(key = "list-end", contentType = "list-end") {}
+
 private data class ListEndSample(val total: Int, val overflow: Int?, val atEnd: Boolean, val firstIndex: Int, val firstOffset: Int)
 
 @Composable
@@ -2370,7 +2375,7 @@ internal fun KeepListEndInView(listState: LazyListState, key: Any?) {
  * its scroll compensation cancels the animation — so it finishes on a mid-history
  * row. Re-aim until the list really ends in view.
  */
-private suspend fun LazyListState.animateScrollToNewestItem() {
+internal suspend fun LazyListState.animateScrollToNewestItem() {
     repeat(SCROLL_TO_NEWEST_ATTEMPTS) {
         val target = layoutInfo.totalItemsCount - 1
         if (target < 0) return
