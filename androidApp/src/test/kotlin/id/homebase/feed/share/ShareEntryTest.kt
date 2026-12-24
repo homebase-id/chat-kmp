@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import id.homebase.core.share.ShareDestination
+import id.homebase.core.share.activatedShareDestinations
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -54,6 +55,16 @@ class ShareEntryTest {
 
         sync.apply(emptySet())
         assertEquals(PackageManager.COMPONENT_ENABLED_STATE_DISABLED, pm.getComponentEnabledSetting(aliasComponent(ShareEntry.Vault)))
+    }
+
+    @Test
+    fun `the moment row is there from the install on`() {
+        assertTrue(ShareEntry.Moment in targetsFor(Intent.ACTION_SEND, "image/jpeg"))
+        assertTrue(ShareEntry.Moment in targetsFor(Intent.ACTION_SEND_MULTIPLE, "*/*"), "photos and videos together")
+
+        ShareAliasSync(context).apply(activatedShareDestinations(vault = false, filesync = false, feed = false, webDrop = false).toSet())
+
+        assertTrue(ShareEntry.Moment in targetsFor(Intent.ACTION_SEND, "video/mp4"))
     }
 
     @Test

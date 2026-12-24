@@ -19,6 +19,7 @@ private const val ALIAS_PACKAGE = "id.homebase.feed.share"
 internal enum class ShareEntry(val alias: String?, val destination: ShareDestination?) {
     Homebase(null, null),
     Chat("ShareAliasChat", ShareDestination.Chat),
+    Moment("ShareAliasMoment", ShareDestination.Moments),
     Filesync("ShareAliasFilesync", ShareDestination.Filesync),
     Vault("ShareAliasVault", ShareDestination.Vault),
     Feed("ShareAliasFeed", ShareDestination.Feed),
@@ -30,7 +31,7 @@ internal enum class ShareEntry(val alias: String?, val destination: ShareDestina
     }
 }
 
-/** Keeps an app's share row enabled exactly while the app is on and has a share flow; Chat's row is always on. */
+/** Keeps an app's share row enabled exactly while the app is on and has a share flow; Chat's and Moment's rows are always on. */
 internal class ShareAliasSync(private val context: Context) {
 
     fun apply(destinations: Set<ShareDestination>) {
