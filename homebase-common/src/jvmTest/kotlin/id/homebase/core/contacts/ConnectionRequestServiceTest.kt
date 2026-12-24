@@ -28,6 +28,8 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -142,6 +144,22 @@ class ConnectionRequestServiceTest {
     }
 
     @Test
+    fun requestsStillBeingSavedAtSignOutAreNotShown() = runTest {
+        val h = Harness(this, cacheOn = true)
+        h.pending = sam
+        val saved = h.holdWrites()
+        h.requests.start()
+        withContext(Dispatchers.Default) { withTimeout(10_000) { h.requests.incomingRequests.first { it.isNotEmpty() } } }
+
+        h.bus.emit(SessionEnded)
+        runCurrent()
+        saved.countDown()
+        h.settle()
+
+        h.assertNothingShown()
+    }
+
+    @Test
     fun anEarlierSignOutReplayedToANewServiceDoesNotStopItsFirstLoad() = runTest {
         val h = Harness(this, EventBus().apply { emit(SessionEnded) })
         h.pending = sam
@@ -151,7 +169,7 @@ class ConnectionRequestServiceTest {
         h.awaitShown(sam)
     }
 
-    private inner class Harness(private val test: TestScope, val bus: EventBus = EventBus(replay = 2)) {
+    private inner class Harness(private val test: TestScope, val bus: EventBus = EventBus(replay = 2), cacheOn: Boolean = false) {
         var onSend: suspend () -> Unit = {}
         var onRead: suspend () -> Unit = {}
         var pending: OdinId? = null
@@ -182,8 +200,8 @@ class ConnectionRequestServiceTest {
         }))
         private val dbm = DatabaseManager({ JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { OdinDatabase.Schema.create(it) } })
 
-        // Signed out, so it never leaves virtual time for the database.
-        private val cache = ConnectionCacheRepository(dbm, CredentialsManager())
+        // Signed out unless [cacheOn], so it never leaves virtual time for the database.
+        private val cache = ConnectionCacheRepository(dbm, if (cacheOn) credentials else CredentialsManager())
         val connections = ConnectionService(ConnectionNetworkProvider(http, credentials), bus, test.backgroundScope, cache) { null }
         val requests = ConnectionRequestService(
             ConnectionRequestProvider(http, credentials), contactInfo(), connections, bus, test.backgroundScope, cache, MutableStateFlow("signed in"),
@@ -197,6 +215,15 @@ class ConnectionRequestServiceTest {
             awaitCall("POST /contacts/sync/$sam")
             settle()
             assertEquals(expected, calls.value.filter { it in expected }.sorted())
+        }
+
+        /** Holds the database's one writer until the latch is released. */
+        suspend fun holdWrites(): CountDownLatch {
+            val held = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            test.backgroundScope.launch(Dispatchers.Default) { dbm.withWrite { held.countDown(); release.await(10, TimeUnit.SECONDS) } }
+            withContext(Dispatchers.IO) { held.await(10, TimeUnit.SECONDS) }
+            return release
         }
 
         suspend fun awaitCall(call: String) {

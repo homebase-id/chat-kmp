@@ -186,15 +186,11 @@ class ConnectionRequestService(
         }
         if (incoming != null) {
             _incomingRequests.update { incoming }
-            runCatching {
-                cache.persistIncomingRequests(incoming.map { it.senderOdinId })
-            }.onFailure { Logger.w(it) { "ConnectionRequestService: cache persist incoming failed" } }
+            writeCache("persist incoming") { persistIncomingRequests(incoming.map { it.senderOdinId }) }
         }
         if (outgoing != null) {
             _outgoingRequests.update { outgoing }
-            runCatching {
-                cache.persistOutgoingRequests(outgoing.map { it.recipientOdinId })
-            }.onFailure { Logger.w(it) { "ConnectionRequestService: cache persist outgoing failed" } }
+            writeCache("persist outgoing") { persistOutgoingRequests(outgoing.map { it.recipientOdinId }) }
         }
         if (incomingOk || outgoingOk) _isLoaded.value = true
     }
@@ -363,9 +359,7 @@ class ConnectionRequestService(
                 ),
             )
         }
-        runCatching {
-            cache.upsert(sender, ConnectionCacheRepository.STATUS_INCOMING_PENDING)
-        }.onFailure { Logger.w(it) { "ConnectionRequestService: cache upsert incoming failed" } }
+        writeCache("upsert incoming") { upsert(sender, ConnectionCacheRepository.STATUS_INCOMING_PENDING) }
     }
 
     private suspend fun markOutgoingOptimistically(recipient: OdinId) {
@@ -381,21 +375,28 @@ class ConnectionRequestService(
                 ),
             )
         }
-        runCatching {
-            cache.upsert(recipient, ConnectionCacheRepository.STATUS_OUTGOING_PENDING)
-        }.onFailure { Logger.w(it) { "ConnectionRequestService: cache upsert outgoing failed" } }
+        writeCache("upsert outgoing") { upsert(recipient, ConnectionCacheRepository.STATUS_OUTGOING_PENDING) }
     }
 
     private suspend fun removeFromIncoming(sender: OdinId) {
         _incomingRequests.update { current -> current.filterNot { it.senderOdinId == sender } }
-        runCatching { cache.remove(sender) }
-            .onFailure { Logger.w(it) { "ConnectionRequestService: cache remove incoming failed" } }
+        writeCache("remove incoming") { remove(sender) }
     }
 
     private suspend fun removeFromOutgoing(recipient: OdinId) {
         _outgoingRequests.update { current -> current.filterNot { it.recipientOdinId == recipient } }
-        runCatching { cache.remove(recipient) }
-            .onFailure { Logger.w(it) { "ConnectionRequestService: cache remove outgoing failed" } }
+        writeCache("remove outgoing") { remove(recipient) }
+    }
+
+    // A failed write is only logged, but a cancelled one must stop the caller: it may be a logout.
+    private suspend fun writeCache(what: String, write: suspend ConnectionCacheRepository.() -> Unit) {
+        try {
+            cache.write()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Logger.w(e) { "ConnectionRequestService: cache $what failed" }
+        }
     }
 
     fun mapToIncomingModel(serverResponse: IncomingConnectionRequestResponse): IncomingConnectionRequestUiModel {
