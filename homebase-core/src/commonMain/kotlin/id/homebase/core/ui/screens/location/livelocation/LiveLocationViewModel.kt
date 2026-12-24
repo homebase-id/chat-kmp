@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import id.homebase.api.client.liverelay.LiveShareRoster
+import id.homebase.chat.services.livelocation.LiveLocationShareService
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
@@ -41,6 +43,7 @@ class LiveLocationViewModel(
     private val credentialsManager: CredentialsManager,
     private val locationService: LocationService,
     private val deviceDirectory: LocationDeviceDirectory,
+    private val shareService: LiveLocationShareService,
     private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : ViewModel() {
 
@@ -75,6 +78,10 @@ class LiveLocationViewModel(
      */
     fun onPermissionGranted() = locationService.refreshGpsHold()
 
+    fun stopSharing() {
+        viewModelScope.launch { shareService.stopAll() }
+    }
+
     // Re-emits so age labels update and stale dots drop without a new store packet.
     private val ticker = flow {
         while (true) {
@@ -84,7 +91,13 @@ class LiveLocationViewModel(
     }
 
     val uiState: StateFlow<LiveLocationUiState> =
-        combine(receiveStore.positions, ownOdinId, pointStore.lastPoint, lastKnownFix, ticker) { positions, ownId, myFix, lastKnown, _ ->
+        combine(
+            combine(receiveStore.positions, shareService.recipients, ::Pair),
+            ownOdinId,
+            pointStore.lastPoint,
+            lastKnownFix,
+            ticker,
+        ) { (positions, roster), ownId, myFix, lastKnown, _ ->
             val now = nowMs()
             val others = positions.values
                 .map { lp ->
@@ -99,6 +112,7 @@ class LiveLocationViewModel(
                         lat = lp.point.lat,
                         lon = lp.point.lon,
                         odinId = lp.senderOdinId,
+                        name = contact.name.ifEmpty { lp.senderOdinId.domainName },
                         initials = contact.avatarInitials,
                         ageMs = now - lp.receivedAtMs,
                     )
@@ -110,6 +124,7 @@ class LiveLocationViewModel(
                 markers = assignClusters(listOfNotNull(self) + others),
                 showMapTiles = locationPreferences.mapProvider.value == LocationMapProvider.OpenStreetMap,
                 emptyCenter = lastKnown,
+                sharingWithCount = LiveShareRoster.liveRecipientIds(roster, now).size,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LiveLocationUiState())
 
@@ -145,6 +160,7 @@ class LiveLocationViewModel(
             lat = lat,
             lon = lon,
             odinId = ownId,
+            name = "",
             initials = contact?.avatarInitials.orEmpty(),
             ageMs = if (fixTimeMs != null) now - fixTimeMs else 0L,
             isSelf = true,

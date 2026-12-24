@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.location.livelocation
 
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.wrapContentSize
@@ -21,6 +22,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.geometry.Offset
 import id.homebase.api.client.location.WebMercator
 import id.homebase.api.sync.database.BufferedLocationPoint
+import id.homebase.core.location.map.MapCameraState
 import id.homebase.core.location.map.TiledMapView
 import id.homebase.core.ui.screens.location.emptyMapBbox
 import kotlin.math.cos
@@ -41,6 +43,9 @@ fun LiveLocationMap(
     fetchTile: suspend (zoom: Int, x: Int, y: Int) -> ByteArray?,
     modifier: Modifier = Modifier,
     emptyCenter: BufferedLocationPoint? = null,
+    cameraState: MapCameraState? = null,
+    recenterKey: Int = 0,
+    onMarkerClick: (LiveMarker) -> Unit = {},
 ) {
     // Precompute unit-space coords once per emission (cheap; N is small).
     val unitByKey = remember(markers) {
@@ -56,7 +61,8 @@ fun LiveLocationMap(
                 if (x < minX) minX = x; if (x > maxX) maxX = x
                 if (y < minY) minY = y; if (y > maxY) maxY = y
             }
-            doubleArrayOf(minX, minY, maxX, maxY)
+            // Extra room at the bottom keeps the lowest dot clear of the info card.
+            doubleArrayOf(minX, minY, maxX, maxY + (maxY - minY) * 0.4)
         }
     }
 
@@ -67,7 +73,8 @@ fun LiveLocationMap(
         modifier = modifier,
         // An empty map can't be panned, so the first marker still fits the view.
         interactive = unitByKey.isNotEmpty(),
-        resetViewportOn = Unit, // preserve pan/zoom across store updates
+        resetViewportOn = recenterKey, // stable across store updates, so pan/zoom survives them
+        cameraState = cameraState,
         markerContent = { project, ready ->
             if (ready) {
                 markers.forEach { marker ->
@@ -88,6 +95,7 @@ fun LiveLocationMap(
                                         (o.y - half + fan.y).roundToInt(),
                                     )
                                 }
+                                .clickable { onMarkerClick(marker) }
                                 .clearAndSetSemantics { contentDescription = cd },
                         ) {
                             LiveLocationMarker(marker)

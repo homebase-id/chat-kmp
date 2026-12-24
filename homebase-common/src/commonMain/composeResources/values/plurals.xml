@@ -368,4 +368,8 @@
         <item quantity="one">%1$d device</item>
         <item quantity="other">%1$d devices</item>
     </plurals>
+    <plurals name="live_location_sharing_with">
+        <item quantity="one">Sharing your location with %1$d person</item>
+        <item quantity="other">Sharing your location with %1$d people</item>
+    </plurals>
 </resources>

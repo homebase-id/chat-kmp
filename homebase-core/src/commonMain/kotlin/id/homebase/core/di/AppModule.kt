@@ -1548,6 +1548,7 @@ val appModule = module {
             credentialsManager = get(),
             locationService = get(),
             deviceDirectory = get(),
+            shareService = get(),
         )
     }
     viewModel { params ->
