@@ -55,18 +55,17 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.location.LocationPreviewProvider
 import id.homebase.api.sync.database.BufferedLocationPoint
 import id.homebase.core.util.formatTime
 import id.homebase.resources.MR
+import id.homebase.resources.audio_pause
 import id.homebase.resources.location_history_devices
 import id.homebase.resources.location_history_distance
 import id.homebase.resources.location_history_empty
 import id.homebase.resources.location_history_enable_tracking
-import id.homebase.resources.location_history_pause
 import id.homebase.resources.location_history_play
 import id.homebase.resources.location_history_replay
 import id.homebase.resources.location_history_span
@@ -78,16 +77,13 @@ import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.first
 
-// Releasing the scrubber within this fraction of the left edge counts as a
-// "rewind to start" and replays the animated sweep.
-private const val REWIND_REPLAY_FRACTION = 0.02f
 private const val DAY_MS = 24L * 60 * 60 * 1000
 
 /**
  * Reusable animated playback of **one day** of GPS movement: an inset map that
  * auto-plays a time-warped sweep once (slow through movement, fast through idle),
- * dwell dots, a day-stats row, and a 24-hour scrubber (drag to a time to inspect
- * it; release at the far left to replay). Self-contained — owns its own clock and
+ * dwell dots, a day-stats row, a play/pause button and a 24-hour scrubber (drag to a
+ * time to inspect it). Self-contained — owns its own clock and
  * tile provider — so it can show the local History day, or any pulled day from
  * another identity (e.g. a family member during an emergency).
  *
@@ -118,26 +114,23 @@ fun DayPlaybackMap(
     // ── Playback / scrubber state (reset per day) ──
     // `clockMs` is the single source of truth: the day-instant the map renders.
     var clockMs by remember(dayStartMs) { mutableLongStateOf(dayStartMs) }
-    var isScrubbing by remember(dayStartMs) { mutableStateOf(false) }
     var isPlaying by remember(dayStartMs) { mutableStateOf(false) }
     var autoPlayed by remember(dayStartMs) { mutableStateOf(false) }
 
     val loading by rememberUpdatedState(isLoading)
 
-    // Auto-play once per day.
     LaunchedEffect(dayStartMs, playback) {
         // While loading, `traces` may still be the previous day's: the new day's arrival relaunches this effect.
         snapshotFlow { loading }.first { !it }
-        if (playback == null || autoPlayed || isScrubbing) return@LaunchedEffect
+        if (playback == null || autoPlayed) return@LaunchedEffect
         autoPlayed = true
         clockMs = playback.firstFixMs
         isPlaying = true
     }
 
-    // A warped sweep from wherever the clock stands; from the start once it has reached the end.
     LaunchedEffect(playback, isPlaying) {
         if (playback == null || !isPlaying) return@LaunchedEffect
-        val from = playback.progressAtClock(clockMs).let { if (it >= 1f) 0f else it }
+        val from = if (clockMs >= playback.lastFixMs) 0f else playback.progressAtClock(clockMs)
         val total = playback.totalAnimMillis.toLong().coerceAtLeast(1L)
         val startNanos = withFrameNanos { it }
         while (true) {
@@ -244,7 +237,7 @@ fun DayPlaybackMap(
             }
         }
 
-        // ── 24h scrubber (the only playback control) ──
+        // ── 24h scrubber ──
         AnimatedVisibility(
             visible = playback != null,
             enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
@@ -255,18 +248,15 @@ fun DayPlaybackMap(
                     clockMs = { clockMs },
                     dayStartMs = dayStartMs,
                     isPlaying = isPlaying,
-                    atEnd = { clockMs >= playback.lastFixMs },
-                    onPlayPause = { isPlaying = !isPlaying },
+                    endMs = playback.lastFixMs,
+                    onPlayPause = {
+                        autoPlayed = true
+                        isPlaying = !isPlaying
+                    },
                     onScrub = { v ->
-                        isScrubbing = true
+                        autoPlayed = true
                         isPlaying = false
                         clockMs = dayStartMs + (v * DAY_MS).toLong()
-                    },
-                    onScrubFinished = {
-                        isScrubbing = false
-                        // Released at the far left → rewind and replay the sweep.
-                        val frac = (clockMs - dayStartMs).toFloat() / DAY_MS
-                        if (frac <= REWIND_REPLAY_FRACTION) isPlaying = true
                     },
                 )
             }
@@ -280,10 +270,9 @@ private fun PlaybackScrubber(
     clockMs: () -> Long,
     dayStartMs: Long,
     isPlaying: Boolean,
-    atEnd: () -> Boolean,
+    endMs: Long,
     onPlayPause: () -> Unit,
     onScrub: (Float) -> Unit,
-    onScrubFinished: () -> Unit,
 ) {
     val clock = clockMs()
     val fraction = ((clock - dayStartMs).toFloat() / DAY_MS).coerceIn(0f, 1f)
@@ -299,11 +288,10 @@ private fun PlaybackScrubber(
     Column(modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)) {
         ThumbLabel(
             fraction = fraction,
-            thumbWidth = ThumbWidth,
             modifier = Modifier.padding(start = buttonSize.width + ButtonGap, bottom = 4.dp),
         ) {
             Text(
-                text = formatTime(Instant.fromEpochMilliseconds(clock)),
+                text = remember(clock / 60_000) { formatTime(Instant.fromEpochMilliseconds(clock)) },
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.inverseOnSurface,
                 modifier = Modifier
@@ -326,8 +314,8 @@ private fun PlaybackScrubber(
                 modifier = Modifier.size(buttonSize),
             ) {
                 val (icon, description) = when {
-                    isPlaying -> Icons.Default.Pause to MR.string.location_history_pause
-                    atEnd() -> Icons.Default.Replay to MR.string.location_history_replay
+                    isPlaying -> Icons.Default.Pause to MR.string.audio_pause
+                    clock >= endMs -> Icons.Default.Replay to MR.string.location_history_replay
                     else -> Icons.Default.PlayArrow to MR.string.location_history_play
                 }
                 Icon(icon, contentDescription = stringResource(description))
@@ -337,7 +325,6 @@ private fun PlaybackScrubber(
             Slider(
                 state = slider,
                 onValueChange = onScrub,
-                onValueChangeFinished = onScrubFinished,
                 interactionSource = interaction,
                 thumb = {
                     SliderDefaults.Thumb(
@@ -375,13 +362,13 @@ private fun PlaybackScrubber(
 private val ThumbWidth = 4.dp
 private val ButtonGap = 8.dp
 
-// Centres the label over the slider's thumb, which travels thumbWidth / 2 in from each edge, and keeps it inside the row.
+// Centres the label over the slider's thumb, which travels ThumbWidth / 2 in from each edge, and keeps it inside the row.
 @Composable
-private fun ThumbLabel(fraction: Float, thumbWidth: Dp, modifier: Modifier, content: @Composable () -> Unit) {
+private fun ThumbLabel(fraction: Float, modifier: Modifier, content: @Composable () -> Unit) {
     Layout(content = content, modifier = modifier.fillMaxWidth()) { measurables, constraints ->
         val label = measurables.single().measure(constraints.copy(minWidth = 0))
         val width = constraints.maxWidth
-        val half = thumbWidth.toPx() / 2
+        val half = ThumbWidth.toPx() / 2
         val centre = half + fraction * (width - 2 * half)
         val x = (centre - label.width / 2f).roundToInt().coerceIn(0, (width - label.width).coerceAtLeast(0))
         layout(width, label.height) { label.place(x, 0) }

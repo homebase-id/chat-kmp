@@ -59,34 +59,29 @@ class DayPlayback internal constructor(
     /** Warped: a uniform progress 0..1 → real epoch ms (lerped within the active step). */
     fun clockAtProgress(progress: Float): Long {
         if (realAtStep.size == 1) return realAtStep[0]
-        val target = (progress.coerceIn(0f, 1f).toDouble() * totalAnimMillis).toLong()
-        // Largest i with animCumMs[i] <= target.
-        var lo = 0
-        var hi = animCumMs.size - 1
-        while (lo < hi) {
-            val mid = (lo + hi + 1) ushr 1
-            if (animCumMs[mid] <= target) lo = mid else hi = mid - 1
-        }
-        if (lo >= animCumMs.size - 1) return realAtStep.last()
-        val span = animCumMs[lo + 1] - animCumMs[lo]
-        val frac = if (span > 0) (target - animCumMs[lo]).toDouble() / span else 0.0
-        return realAtStep[lo] + ((realAtStep[lo + 1] - realAtStep[lo]) * frac).toLong()
+        val target = progress.coerceIn(0f, 1f).toDouble() * totalAnimMillis
+        return lerpTable(animCumMs, realAtStep, target).toLong()
     }
 
     /** The inverse of [clockAtProgress], so playback resumes from a scrubbed or paused clock. */
     fun progressAtClock(clockMs: Long): Float {
-        if (clockMs <= realAtStep[0] || totalAnimMillis == 0) return 0f
-        if (clockMs >= realAtStep.last()) return 1f
+        if (realAtStep.size == 1 || totalAnimMillis == 0) return if (clockMs >= lastFixMs) 1f else 0f
+        return (lerpTable(realAtStep, animCumMs, clockMs.toDouble()) / totalAnimMillis).toFloat()
+    }
+
+    // Maps x through two parallel non-decreasing tables, lerping within the step that holds it.
+    private fun lerpTable(from: LongArray, to: LongArray, x: Double): Double {
+        if (x <= from[0]) return to[0].toDouble()
+        if (x >= from.last()) return to.last().toDouble()
         var lo = 0
-        var hi = realAtStep.size - 1
+        var hi = from.size - 1
         while (lo < hi) {
             val mid = (lo + hi + 1) ushr 1
-            if (realAtStep[mid] <= clockMs) lo = mid else hi = mid - 1
+            if (from[mid] <= x) lo = mid else hi = mid - 1
         }
-        val span = realAtStep[lo + 1] - realAtStep[lo]
-        val frac = if (span > 0) (clockMs - realAtStep[lo]).toDouble() / span else 0.0
-        val anim = animCumMs[lo] + (animCumMs[lo + 1] - animCumMs[lo]) * frac
-        return (anim / totalAnimMillis).toFloat()
+        val span = from[lo + 1] - from[lo]
+        val frac = if (span > 0) (x - from[lo]) / span else 0.0
+        return to[lo] + (to[lo + 1] - to[lo]) * frac
     }
 
     companion object {
