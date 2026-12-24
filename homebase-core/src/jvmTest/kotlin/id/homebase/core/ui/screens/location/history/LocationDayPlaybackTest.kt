@@ -97,6 +97,18 @@ class LocationDayPlaybackTest {
     }
 
     @Test
+    fun progress_at_clock_inverts_the_warp() {
+        val pb = warpDay()
+        assertEquals(0f, pb.progressAtClock(pb.firstFixMs - min))
+        assertEquals(1f, pb.progressAtClock(pb.lastFixMs))
+        var p = 0.05f
+        while (p < 1f) {
+            assertEquals(p, pb.progressAtClock(pb.clockAtProgress(p)), 0.01f)
+            p += 0.05f
+        }
+    }
+
+    @Test
     fun idle_is_compressed_so_movement_gets_the_budget() {
         val pb = warpDay()
         val legAEndT = 4 * min               // last moving fix of leg A
