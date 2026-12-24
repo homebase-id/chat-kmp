@@ -187,7 +187,7 @@ fun TiledMapView(
             }
     }
 
-    val tileFilter = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) DarkTileFilter else null
+    val tileFilter = if (mapTilesDark()) DarkTileFilter else null
     Box(modifier = modifier.fillMaxSize().onSizeChanged { canvasSize = it }.then(gestureModifier)) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val vp = camera.effective ?: return@Canvas
@@ -249,6 +249,10 @@ fun TiledMapView(
         }
     }
 }
+
+/** True when [TiledMapView] tints its tiles dark, so overlays should use dark-ground colours. */
+@Composable
+fun mapTilesDark(): Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
 // Inverts lightness but keeps hue (CSS invert + hue-rotate 180deg) into 12%..85%, so OSM's light
 // tiles read as a dark map: water stays blue, parks green, roads stay a shade above the ground.
