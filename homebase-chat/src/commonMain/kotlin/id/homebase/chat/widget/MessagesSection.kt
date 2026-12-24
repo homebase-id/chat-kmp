@@ -1,6 +1,17 @@
 package id.homebase.chat.widget
 
 import androidx.compose.foundation.background
+import id.homebase.resources.chat_emergency_locate_title
+import id.homebase.resources.chat_emergency_locate_label
+import id.homebase.core.avatars.IdentityAvatar
+import id.homebase.core.avatars.AvatarOptions
+import id.homebase.chat.data.EmergencyLocateNotice
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -184,6 +195,49 @@ internal fun <T> OverlappingStack(items: List<T>, step: Dp, lastOnTop: Boolean =
     Box {
         for (index in if (lastOnTop) items.indices else items.indices.reversed()) {
             Box(Modifier.padding(start = step * index)) { item(items[index]) }
+        }
+    }
+}
+
+@Composable
+fun EmergencyLocateNoticeRow(notice: EmergencyLocateNotice) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth().padding(top = 16.dp, start = 16.dp, end = 16.dp),
+    ) {
+        Row(modifier = Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(modifier = Modifier.clearAndSetSemantics {}) {
+                IdentityAvatar(odinId = notice.author, displayName = notice.name, options = AvatarOptions(size = 40.dp))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(MR.string.chat_emergency_locate_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+                Text(
+                    text = stringResource(MR.string.chat_emergency_locate_title, notice.name).withEmojiFont(),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                notice.reason?.let { reason ->
+                    Row(modifier = Modifier.height(IntrinsicSize.Min).padding(top = 4.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.outlineVariant),
+                        )
+                        Text(
+                            text = reason.withEmojiFont(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 12.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }

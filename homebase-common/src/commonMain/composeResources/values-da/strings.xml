@@ -539,6 +539,8 @@
     <string name="system_emergency_contact_revoked_you_unknown">Du fjernede en nødkontakt</string>
     <string name="system_emergency_locate_requested">%1$s aktiverede nødfunktionen og anmodede om dine placeringsdata: %2$s</string>
     <string name="system_emergency_locate_requested_unknown">%1$s aktiverede nødfunktionen og anmodede om dine placeringsdata</string>
+    <string name="chat_emergency_locate_label">Nødlokation</string>
+    <string name="chat_emergency_locate_title">%1$s brugte nødfunktionen til at se din placering</string>
     <string name="system_emergency_locate_requested_you">Du anmodede om nødplaceringsdata fra %1$s: %2$s</string>
     <string name="system_emergency_locate_requested_you_unknown">Du anmodede om nødplaceringsdata fra %1$s</string>
     <string name="system_group_heal_local_cleanup_both">Fjernede defekte lokale kopier (gruppe + admins) som del af reparation</string>

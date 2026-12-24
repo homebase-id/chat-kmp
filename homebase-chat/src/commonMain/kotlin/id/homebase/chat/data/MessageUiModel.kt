@@ -116,6 +116,7 @@ data class MessageUiModel(
     val messageContent: MessageContent? = null,
 
     /** `appData.dataType`, kept on a deleted message too, whose [messageContent] is gone. */
+    val emergencyLocate: EmergencyLocateNotice? = null,
     val dataType: Int = 0,
 
     val hasMore: Boolean
@@ -187,3 +188,7 @@ data class MessageUiModel(
         )
 }
 internal val PayloadDescriptor.isImage: Boolean get() = contentType?.startsWith("image/") == true
+
+/** Someone asked for this user's location through the emergency function. */
+@Immutable
+data class EmergencyLocateNotice(val author: OdinId, val name: String, val reason: String?)

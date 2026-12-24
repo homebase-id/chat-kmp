@@ -7,6 +7,7 @@ import id.homebase.api.client.drives.files.reactions.ReactionContent
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.chat.data.EmergencyLocateNotice
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.content.MessageContentParser
@@ -213,6 +214,7 @@ suspend fun mapToMessageData(
             if (isFailedSend) ChatDeliveryStatus.Failed.value else getDeliveryStatus(header).value
 
         val messageAppData: MessageAppData
+        var emergencyLocate: EmergencyLocateNotice? = null
         // Try the typed-content parser first. Returns non-null when
         // appData.dataType matches a known kind (event today; poll,
         // doodle, dice when those land) AND the content JSON parses.
@@ -246,8 +248,16 @@ suspend fun mapToMessageData(
                 ) {
                     return null
                 }
+                val author = metadata.originalAuthor
+                if (status.statusMessage == StatusMessage.EmergencyLocateRequested && author != null && author != domain) {
+                    emergencyLocate = EmergencyLocateNotice(
+                        author = author,
+                        name = "",
+                        reason = status.emergencyLocateExplanation?.takeIf { it.isNotBlank() },
+                    )
+                }
                 val rendered = renderStatusMessage(
-                    author = metadata.originalAuthor,
+                    author = author,
                     status = status,
                     currentUser = domain,
                     nameOf = displayNameResolver
@@ -354,6 +364,7 @@ suspend fun mapToMessageData(
             isManuallyPinned = isManuallyPinned,
             isMomentHidden = isMomentHidden,
             messageContent = messageContent,
+            emergencyLocate = emergencyLocate?.copy(name = displayName),
             dataType = appData.dataType ?: 0,
             hasMore = hasMore
         )
