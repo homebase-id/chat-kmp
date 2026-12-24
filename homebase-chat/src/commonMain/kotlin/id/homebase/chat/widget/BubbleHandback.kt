@@ -73,11 +73,11 @@ internal fun Modifier.handbackSource(handback: BubbleHandback): Modifier =
 @Composable
 internal fun AnimatedVisibilityScope.HandbackBubble(handback: BubbleHandback) {
     val progress by transition.animateFloat(
-        transitionSpec = { if (targetState == EnterExitState.Visible) signalFly() else signalHide() },
+        transitionSpec = { if (targetState == EnterExitState.Visible) longPressFly() else longPressReturn() },
         label = "handbackFly",
     ) { if (it == EnterExitState.Visible) 1f else 0f }
     val scale by transition.animateFloat(
-        transitionSpec = { if (targetState == EnterExitState.Visible) signalFly() else signalHide() },
+        transitionSpec = { if (targetState == EnterExitState.Visible) longPressFly() else longPressReturn() },
         label = "handbackScale",
     ) { if (it == EnterExitState.PreEnter) 0.95f else 1f }
     var slotPosition by remember { mutableStateOf(Offset.Zero) }
