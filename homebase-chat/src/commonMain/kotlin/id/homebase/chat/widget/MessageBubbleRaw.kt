@@ -15,7 +15,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -703,6 +702,9 @@ fun MessageBubbleRaw(
             (filteredPayloads[0].descriptorInfo() as? DescriptorContent.ImageFile)?.isSticker == true
     }
     val isStickerBubble = isSticker && mediaOnly
+    val isCard = remember(filteredPayloads) {
+        filteredPayloads.singleOrNull()?.let { it.isAudio() || it.rendersAsDocumentCard() } == true
+    }
 
     val backgroundColor =
         if (emojiOnly) Color.Unspecified
@@ -794,7 +796,7 @@ fun MessageBubbleRaw(
             if (isStickerBubble && !message.isDeleted) {
                 // Stickers render exactly like emoji-only messages: a bare image floating
                 // on the wallpaper with a tucked, scrim-free timestamp. This deliberately
-                // bypasses MediaMessage's media chrome and MediaTimestampOverlay's gray
+                // bypasses MediaMessage's media chrome and MediaWithTimestamp's gray
                 // scrim — see StickerMessage. Non-sticker media-only messages fall through
                 // to the unchanged path below.
                 StickerMessage(
@@ -821,7 +823,17 @@ fun MessageBubbleRaw(
                     uploadStatus = uploadStatus,
                 )
             } else if (mediaOnly && !message.isDeleted) {
-                Box(modifier = Modifier.wrapContentWidth()) {
+                MediaWithTimestamp(
+                    isCard = isCard,
+                    showTimestamp = showMessageFooter,
+                    messageInfoText = messageInfoText,
+                    sentByYou = sentByYou,
+                    isPendingSend = isPendingSend,
+                    deliveryStatus = message.messageAppData.deliveryStatus,
+                    contentColor = contentColor,
+                    pendingSince = message.userDate,
+                    modifier = Modifier.wrapContentWidth(),
+                ) {
                     MediaMessage(
                         payloads = filteredPayloads.toPersistentList(),
                         fileId = message.fileId,
@@ -841,15 +853,6 @@ fun MessageBubbleRaw(
                         uploadStatus = uploadStatus,
                         audioSender = voiceNoteSender,
                     )
-                    MediaTimestampOverlay(
-                        showTimestamp = showMessageFooter,
-                        messageInfoText = messageInfoText,
-                        sentByYou = sentByYou,
-                        isPendingSend = isPendingSend,
-                        deliveryStatus = message.messageAppData.deliveryStatus,
-                        contentColor = contentColor,
-                        pendingSince = message.userDate,
-                    )
                 }
             } else if (replyMediaOnly && !message.isDeleted) {
                 val reply = message.messageAppData.replyPreview!!
@@ -862,7 +865,16 @@ fun MessageBubbleRaw(
                             replyMessage = replyMessages[reply.replyUniqueId],
                             driveId = chatTargetDrive.alias,
                         )
-                        Box {
+                        MediaWithTimestamp(
+                            isCard = isCard,
+                            showTimestamp = showMessageFooter,
+                            messageInfoText = messageInfoText,
+                            sentByYou = sentByYou,
+                            isPendingSend = isPendingSend,
+                            deliveryStatus = message.messageAppData.deliveryStatus,
+                            contentColor = contentColor,
+                            pendingSince = message.userDate,
+                        ) {
                             MediaMessage(
                                 payloads = filteredPayloads.toPersistentList(),
                                 fileId = message.fileId,
@@ -881,15 +893,6 @@ fun MessageBubbleRaw(
                                 downloadingFiles = downloadingFiles,
                                 uploadStatus = uploadStatus,
                                 audioSender = voiceNoteSender,
-                            )
-                            MediaTimestampOverlay(
-                                showTimestamp = showMessageFooter,
-                                messageInfoText = messageInfoText,
-                                sentByYou = sentByYou,
-                                isPendingSend = isPendingSend,
-                                deliveryStatus = message.messageAppData.deliveryStatus,
-                                contentColor = contentColor,
-                                pendingSince = message.userDate,
                             )
                         }
                     },
@@ -1465,49 +1468,102 @@ fun MessageBubbleRaw(
     }
 }
 
+// A voice note or file card is not a photo: the dark scrim greys it and covers its buttons,
+// so its time goes in a row below it, on the card's own surface.
 @Composable
-private fun BoxScope.MediaTimestampOverlay(
+private fun MediaWithTimestamp(
+    isCard: Boolean,
     messageInfoText: String,
     sentByYou: Boolean,
     isPendingSend: Boolean,
     deliveryStatus: Int,
     contentColor: Color,
     pendingSince: Instant?,
-    showTimestamp: Boolean = true,
+    showTimestamp: Boolean,
+    modifier: Modifier = Modifier,
+    media: @Composable () -> Unit,
 ) {
-    if (!showTimestamp) return
-    Box(modifier = Modifier.matchParentSize().align(Alignment.BottomStart)) {
-        Box(
-            modifier = Modifier.fillMaxWidth().height(40.dp)
-                .align(Alignment.BottomStart).background(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            Color.Black.copy(alpha = 0.6f),
-                        )
-                    )
-                ),
-        ) {
-            Row(
-                modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                MomentSparkleIfInMoments()
-                Text(
-                    text = messageInfoText,
-                    style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Content),
-                    color = HomebaseTheme.extendedColors.bubbleSentOnSurface.copy(alpha = 0.7f),
+    if (isCard) {
+        Column(modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+            media()
+            if (showTimestamp) {
+                val color = MaterialTheme.colorScheme.onSurfaceVariant
+                MediaTimestampRow(
+                    messageInfoText = messageInfoText,
+                    sentByYou = sentByYou,
+                    isPendingSend = isPendingSend,
+                    deliveryStatus = deliveryStatus,
+                    textColor = color,
+                    statusColor = color,
+                    pendingSince = pendingSince,
+                    modifier = Modifier.align(Alignment.End).padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
                 )
-                if (sentByYou) {
-                    Spacer(modifier = Modifier.width(4.dp))
-                    DeliveryStatus(
-                        isPendingSend = isPendingSend,
-                        deliveryStatus = deliveryStatus,
-                        contentColor = contentColor.copy(alpha = 0.7f),
-                        pendingSince = pendingSince,
-                    )
+            }
+        }
+    } else {
+        Box(modifier = modifier) {
+            media()
+            if (showTimestamp) {
+                Box(
+                    modifier = Modifier.matchParentSize().align(Alignment.BottomStart)
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().height(40.dp)
+                            .align(Alignment.BottomStart).background(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        Color.Black.copy(alpha = 0.6f),
+                                    )
+                                )
+                            ),
+                    ) {
+                        MediaTimestampRow(
+                            messageInfoText = messageInfoText,
+                            sentByYou = sentByYou,
+                            isPendingSend = isPendingSend,
+                            deliveryStatus = deliveryStatus,
+                            textColor = HomebaseTheme.extendedColors.bubbleSentOnSurface.copy(alpha = 0.7f),
+                            statusColor = contentColor.copy(alpha = 0.7f),
+                            pendingSince = pendingSince,
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MediaTimestampRow(
+    messageInfoText: String,
+    sentByYou: Boolean,
+    isPendingSend: Boolean,
+    deliveryStatus: Int,
+    textColor: Color,
+    statusColor: Color,
+    pendingSince: Instant?,
+    modifier: Modifier,
+) {
+    Row(
+        modifier = modifier.testTag(ChatBubbleTestTags.TIMESTAMP),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        MomentSparkleIfInMoments()
+        Text(
+            text = messageInfoText,
+            style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Content),
+            color = textColor,
+        )
+        if (sentByYou) {
+            Spacer(modifier = Modifier.width(4.dp))
+            DeliveryStatus(
+                isPendingSend = isPendingSend,
+                deliveryStatus = deliveryStatus,
+                contentColor = statusColor,
+                pendingSince = pendingSince,
+            )
         }
     }
 }
