@@ -151,6 +151,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
@@ -237,6 +238,7 @@ fun SentMessageBubble(
     val popupTransition = updateTransition(popupMode, label = "messagePopup")
     val momentEntry = momentActions?.entryFor(menuImageKey)
     val handback = rememberBubbleHandback()
+    val pressScale = remember { Animatable(1f) }
     SideEffect { handback.active = popupTransition.shownMode == MessagePopupMode.All }
     var showEmojiPicker by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
@@ -410,7 +412,9 @@ fun SentMessageBubble(
                 contentAlignment = Alignment.CenterEnd,
             ) {
                 Box(
-                    modifier = Modifier.handbackSource(handback).then(
+                    modifier = Modifier
+                        .shrinkWhilePressed(pressScale, enabled = onMessageInfo != null && !message.isDeleted)
+                        .handbackSource(handback).then(
                         if (supportsTouchGestures()) {
                             Modifier.combinedClickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -612,6 +616,7 @@ fun ReceivedMessageBubble(
     val popupTransition = updateTransition(popupMode, label = "messagePopup")
     val momentEntry = momentActions?.entryFor(menuImageKey)
     val handback = rememberBubbleHandback()
+    val pressScale = remember { Animatable(1f) }
     SideEffect { handback.active = popupTransition.shownMode == MessagePopupMode.All }
     var showEmojiPicker by remember { mutableStateOf(false) }
     var showBlockConfirm by remember { mutableStateOf(false) }
@@ -713,7 +718,9 @@ fun ReceivedMessageBubble(
                         )
                     }
                     Box(
-                        Modifier.handbackSource(handback).ifTrue(onMessageInfo != null && !message.isDeleted) {
+                        Modifier
+                            .shrinkWhilePressed(pressScale, enabled = onMessageInfo != null && !message.isDeleted)
+                            .handbackSource(handback).ifTrue(onMessageInfo != null && !message.isDeleted) {
                             Modifier.onSecondaryPress { openPopup(MessagePopupMode.Menu) }
                         },
                     ) {
