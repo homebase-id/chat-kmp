@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
@@ -669,8 +670,16 @@ fun MessageBubbleRaw(
         }
     }
 
+    val bubbleTapGestures = Modifier.pointerInput(message.id, onDoubleClick != null) {
+        detectTapGestures(
+            onLongPress = { handleLongClick() },
+            onDoubleTap = onDoubleClick?.let { react -> { _ -> react() } },
+        )
+    }
+    // The link watcher makes the caption a hit target, hiding it from the overlay below, so it takes the overlay's gestures too.
     val captionModifier = Modifier
         .testTag(ChatBubbleTestTags.CAPTION)
+        .ifTrue(usesTouchUx()) { bubbleTapGestures }
         .ifTrue(supportsTouchGestures()) { Modifier.longPressOverLinks(message.id) { handleLongClick() } }
 
     val onMediaLongPress: (PayloadDescriptor, Offset) -> Unit = { payload, _ ->
@@ -780,16 +789,7 @@ fun MessageBubbleRaw(
             // Surface's combinedClickable above never sees a second tap — the double-tap
             // has to be handled here too, not only there.
             if (supportsTouchGestures()) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .pointerInput(message.id, onDoubleClick != null) {
-                            detectTapGestures(
-                                onLongPress = { handleLongClick() },
-                                onDoubleTap = onDoubleClick?.let { react -> { _ -> react() } },
-                            )
-                        }
-                )
+                Box(modifier = Modifier.matchParentSize().then(bubbleTapGestures))
             }
 
             if (isStickerBubble && !message.isDeleted) {
@@ -1518,6 +1518,7 @@ private fun BoxScope.MediaTimestampOverlay(
 private fun Modifier.longPressOverLinks(key: Any?, onLongPress: () -> Unit) = pointerInput(key) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (down.type != PointerType.Touch) return@awaitEachGesture
         val endedEarly = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
             do {
                 val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
