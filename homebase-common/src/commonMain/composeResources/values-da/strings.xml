@@ -1577,6 +1577,8 @@
     <string name="live_location_enable_gps_dismiss">Ikke nu</string>
     <string name="live_location_marker_cd">Live-placering for %1$s</string>
     <string name="live_location_you">Dig</string>
+    <string name="live_location_recenter">Vis alle på kortet</string>
+    <string name="live_location_updated">Opdateret %1$s</string>
     <string name="live_location_age_minutes">%1$dm</string>
     <string name="location_sharing_indicator_cd">Live-placering aktiv</string>
     <string name="location_dashboard_live_section">Deling af live-placering</string>

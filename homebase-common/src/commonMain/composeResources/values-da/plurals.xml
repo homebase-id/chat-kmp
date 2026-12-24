@@ -160,4 +160,8 @@
         <item quantity="one">%1$d enhed</item>
         <item quantity="other">%1$d enheder</item>
     </plurals>
+    <plurals name="live_location_sharing_with">
+        <item quantity="one">Deler din placering med %1$d person</item>
+        <item quantity="other">Deler din placering med %1$d personer</item>
+    </plurals>
 </resources>
