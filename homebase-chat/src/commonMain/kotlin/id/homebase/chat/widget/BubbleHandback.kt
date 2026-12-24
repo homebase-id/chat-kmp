@@ -89,9 +89,8 @@ internal fun AnimatedVisibilityScope.HandbackBubble(handback: BubbleHandback) {
     val size = handback.size
     Box(
         Modifier
-            // Shrinks a bubble taller than the room it gets; the row-sized layer is scaled into the slot.
+            // A bubble taller than its slot is scaled into it; unbounded height is an intrinsic query, not the measure.
             .layout { measurable, constraints ->
-                // Unbounded = an intrinsic query from the layout, not the real measure.
                 if (constraints.hasBoundedHeight) {
                     fit = if (size.height > constraints.maxHeight) constraints.maxHeight.toFloat() / size.height else 1f
                 }

@@ -17,6 +17,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -26,8 +28,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -752,9 +752,8 @@ internal fun <T> signalFly() = tween<T>(200, easing = AccelerateDecelerate)
 
 private val AccelerateDecelerate = Easing { cos((it + 1f) * PI).toFloat() / 2f + 0.5f }
 
-// Reaction bar, bubble and menu stacked with no overlap, centred inside the system bars, as in
-// Signal's ReactionOverlayPlacement; a bubble too tall to fit is shrunk, a menu too tall scrolls.
-// Placed in one pass so the first frame is already final.
+// Bar, bubble and menu stacked inside the system bars (Signal's ReactionOverlayPlacement): a tall bubble
+// shrinks, a tall menu scrolls. One pass, so the first frame is already final.
 @Composable
 internal fun AnimatedVisibilityScope.MessageLongPressLayout(
     alignEnd: Boolean,
