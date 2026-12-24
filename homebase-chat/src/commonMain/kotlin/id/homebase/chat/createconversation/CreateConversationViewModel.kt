@@ -17,9 +17,9 @@ import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.core.contacts.ContactUiModel
 import id.homebase.chat.data.ConversationUiModel
+import id.homebase.chat.selectmembers.filterAndGroup
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.convo.ConversationService
-import id.homebase.chat.selectmembers.filterAndGroup
 import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.core.contacts.ConnectionService
 import id.homebase.core.contacts.ContactService
