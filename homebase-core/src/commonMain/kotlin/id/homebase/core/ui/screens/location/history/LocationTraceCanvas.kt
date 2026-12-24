@@ -14,7 +14,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.location.WebMercator
+import id.homebase.api.sync.database.BufferedLocationPoint
 import id.homebase.core.location.map.TiledMapView
+import id.homebase.core.ui.screens.location.emptyMapBbox
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.ui.theme.MapTileBackdrop
 import id.homebase.core.ui.theme.MapTraceColorsOnTiles
@@ -45,6 +47,8 @@ fun LocationTraceCanvas(
     playbackClockMs: (() -> Long)? = null,
     /** Places the user lingered; drawn as dots sized by dwell length (see [dwellRadiusDp]). */
     dwellStops: List<DwellStop> = emptyList(),
+    /** Where to centre the map when [traces] is empty; null leaves an empty map blank. */
+    emptyCenter: BufferedLocationPoint? = null,
 ) {
     // Project once per data change: trace -> segments -> unit-space points.
     val unitTraces = remember(traces) {
@@ -57,7 +61,7 @@ fun LocationTraceCanvas(
     val unitStops = remember(dwellStops) {
         dwellStops.map { WebMercator.latLonToUnit(it.lat, it.lon) }
     }
-    val bbox = remember(unitTraces) {
+    val bbox = remember(unitTraces, emptyCenter) {
         var minX = Double.MAX_VALUE; var minY = Double.MAX_VALUE
         var maxX = -Double.MAX_VALUE; var maxY = -Double.MAX_VALUE
         unitTraces.forEach { segs ->
@@ -68,7 +72,9 @@ fun LocationTraceCanvas(
                 }
             }
         }
-        if (minX > maxX) null else doubleArrayOf(minX, minY, maxX, maxY)
+        if (minX <= maxX) {
+            doubleArrayOf(minX, minY, maxX, maxY)
+        } else emptyCenter?.let(::emptyMapBbox)
     }
     val traceColors = if (showMapTiles) MapTraceColorsOnTiles else HomebaseTheme.extendedColors.mapTraces
     val halo = if (showMapTiles) Color.White else MaterialTheme.colorScheme.surfaceContainerHighest

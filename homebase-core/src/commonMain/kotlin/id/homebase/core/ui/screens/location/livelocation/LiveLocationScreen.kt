@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,12 +29,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.location.LocationPreviewProvider
+import id.homebase.core.ui.screens.location.MapEmptyState
 import id.homebase.core.ui.screens.location.MapsOffState
 import id.homebase.core.permissions.PermissionStatus
 import id.homebase.core.permissions.PermissionType
@@ -158,24 +157,21 @@ fun LiveLocationScreen(
                             markers = uiState.markers,
                             showMapTiles = true,
                             fetchTile = { z, x, y -> previewProvider.getTilePng(z, x, y) },
+                            emptyCenter = uiState.emptyCenter,
                         )
                         AnimatedVisibility(
                             visible = uiState.markers.isEmpty(),
                             enter = fadeIn(fadeSpec),
                             exit = fadeOut(fadeSpec),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(MaterialTheme.colorScheme.surface),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = stringResource(MR.string.live_location_empty),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(24.dp),
-                                )
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                MapEmptyState(onMap = uiState.emptyCenter != null) {
+                                    Text(
+                                        text = stringResource(MR.string.live_location_empty),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }

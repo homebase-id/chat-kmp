@@ -20,7 +20,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.geometry.Offset
 import id.homebase.api.client.location.WebMercator
+import id.homebase.api.sync.database.BufferedLocationPoint
 import id.homebase.core.location.map.TiledMapView
+import id.homebase.core.ui.screens.location.emptyMapBbox
 import kotlin.math.cos
 import kotlin.math.PI
 import kotlin.math.roundToInt
@@ -38,14 +40,15 @@ fun LiveLocationMap(
     showMapTiles: Boolean,
     fetchTile: suspend (zoom: Int, x: Int, y: Int) -> ByteArray?,
     modifier: Modifier = Modifier,
+    emptyCenter: BufferedLocationPoint? = null,
 ) {
     // Precompute unit-space coords once per emission (cheap; N is small).
     val unitByKey = remember(markers) {
         markers.associate { it.key to WebMercator.latLonToUnit(it.lat, it.lon) }
     }
-    val bbox = remember(unitByKey) {
+    val bbox = remember(unitByKey, emptyCenter) {
         if (unitByKey.isEmpty()) {
-            null
+            emptyCenter?.let(::emptyMapBbox)
         } else {
             var minX = Double.MAX_VALUE; var minY = Double.MAX_VALUE
             var maxX = -Double.MAX_VALUE; var maxY = -Double.MAX_VALUE
@@ -62,7 +65,8 @@ fun LiveLocationMap(
         showMapTiles = showMapTiles,
         fetchTile = fetchTile,
         modifier = modifier,
-        interactive = true,
+        // An empty map can't be panned, so the first marker still fits the view.
+        interactive = unitByKey.isNotEmpty(),
         resetViewportOn = Unit, // preserve pan/zoom across store updates
         markerContent = { project, ready ->
             if (ready) {

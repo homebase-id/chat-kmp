@@ -221,6 +221,7 @@ fun LocationHistoryScreen(
                 isLoading = uiState.isLoading,
                 allowLocationHistory = uiState.allowLocationHistory,
                 onEnableTracking = onOpenTrackingToggle,
+                emptyCenter = uiState.emptyCenter,
                 modifier = Modifier.weight(1f),
             )
         }

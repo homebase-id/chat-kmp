@@ -1,5 +1,7 @@
 package id.homebase.core.ui.screens.location.livelocation
 
+import id.homebase.api.sync.database.BufferedLocationPoint
+
 import id.homebase.api.common.OdinId
 
 /**
@@ -29,6 +31,7 @@ data class LiveMarker(
 data class LiveLocationUiState(
     val markers: List<LiveMarker> = emptyList(),
     val showMapTiles: Boolean = true,
+    val emptyCenter: BufferedLocationPoint? = null,
 )
 
 /** A dot older than 2 minutes gets a small "Nm" age label beside it. Fresher dots show none. */

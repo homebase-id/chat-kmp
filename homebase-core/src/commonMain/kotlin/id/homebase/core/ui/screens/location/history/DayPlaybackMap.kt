@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.location.LocationPreviewProvider
 import id.homebase.api.sync.database.BufferedLocationPoint
+import id.homebase.core.ui.screens.location.MapEmptyState
 import id.homebase.core.util.formatTime
 import id.homebase.resources.MR
 import id.homebase.resources.audio_pause
@@ -103,6 +104,7 @@ fun DayPlaybackMap(
     /** Tap target for the empty-state "turn on location tracking" link. Null ⇒ no link (the link is
      *  only meaningful for one's own history, so non-history callers leave it null). */
     onEnableTracking: (() -> Unit)? = null,
+    emptyCenter: BufferedLocationPoint? = null,
 ) {
     val previewProvider = koinInject<LocationPreviewProvider>()
     // Playback model + stats derive from the day's points (cheap, O(points)).
@@ -160,14 +162,12 @@ fun DayPlaybackMap(
                     fetchTile = { z, x, y -> previewProvider.getTilePng(z, x, y) },
                     playbackClockMs = if (playback != null) ({ clockMs }) else null,
                     dwellStops = playback?.stops ?: emptyList(),
+                    emptyCenter = emptyCenter,
                 )
                 if (isLoading) {
                     CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                 } else if (isEmpty) {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center).padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
+                    MapEmptyState(onMap = showMapTiles && emptyCenter != null) {
                         Text(
                             text = stringResource(MR.string.location_history_empty),
                             style = MaterialTheme.typography.bodyLarge,

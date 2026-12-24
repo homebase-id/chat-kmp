@@ -7,6 +7,7 @@ import id.homebase.core.location.LocationMapProvider
 import id.homebase.core.location.LocationPreferences
 import id.homebase.core.location.emergency.EmergencyLocateStore
 import id.homebase.core.ui.screens.location.devices.LocationDeviceDirectory
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,6 +45,8 @@ class LocationHistoryViewModel(
     )
     val uiState: StateFlow<LocationHistoryUiState> = _uiState.asStateFlow()
 
+    private var ownLastFixJob: Job? = null
+
     init {
         if (peerDomain != null) {
             viewModelScope.launch {
@@ -54,6 +57,7 @@ class LocationHistoryViewModel(
                     }
             }
         } else {
+            refreshOwnLastFix()
             viewModelScope.launch {
                 locationPreferences.allowLocationHistory.collect { enabled ->
                     _uiState.update { it.copy(allowLocationHistory = enabled) }
@@ -86,6 +90,15 @@ class LocationHistoryViewModel(
             runCatching { deviceDirectory.deleteDayTraces(dayStartMs, shiftDay(dayStartMs, 1)) }
                 .onFailure { logger.e(it) { "deleteDayTraces failed for $dayStartMs" } }
             loadDay(dayStartMs) // re-query → the deleted day now renders empty
+            refreshOwnLastFix()
+        }
+    }
+
+    private fun refreshOwnLastFix() {
+        ownLastFixJob?.cancel()
+        ownLastFixJob = viewModelScope.launch {
+            val fix = deviceDirectory.loadLatestFix()
+            _uiState.update { it.copy(ownLastFix = fix) }
         }
     }
 
