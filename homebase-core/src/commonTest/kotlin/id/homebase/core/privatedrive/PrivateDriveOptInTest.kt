@@ -3,6 +3,11 @@
 package id.homebase.core.privatedrive
 
 import id.homebase.core.filesync.FilesyncProtocol
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.uuid.ExperimentalUuidApi
@@ -71,5 +76,141 @@ class PrivateDriveOptInTest {
         val drive = PrivateDrive(alias, emptyList())
         assertEquals(PrivateDriveState(needsSignIn = true), privateDriveState(drive, setOf(alias), setOf(alias), developer = false))
         assertEquals(PrivateDriveState(), privateDriveState(drive, setOf(Uuid.random()), setOf(alias), developer = false))
+    }
+
+    @Test
+    fun aScreenOpensWithTheBannersLastShownBeforeTheGrantIsRead() = runTest {
+        val stored = mutableMapOf<String, String>()
+        val shown = ShownPrivateDrives(stored::get) { key, value -> stored[key] = value }
+        val alias = VaultPrivateDrive.alias
+        val grantRead = CompletableDeferred<Unit>()
+        val live = flow {
+            grantRead.await()
+            emit(ReadDriveState("token-1", PrivateDriveState(offerMakePrivate = true)))
+        }
+
+        // The first start: nothing known, and the banner is learnt from the grant.
+        grantRead.complete(Unit)
+        assertEquals(listOf(PrivateDriveState(offerMakePrivate = true)), live.shownFirst({ shown.of("frodo.dotyou.cloud", alias, "token-1") }) { signIn, state ->
+            shown.remember("frodo.dotyou.cloud", alias, signIn, state)
+        }.toList())
+
+        // The next start: shown before the grant answers, which never comes here.
+        val nextStart = flow<ReadDriveState> { CompletableDeferred<Unit>().await() }
+        assertEquals(PrivateDriveState(offerMakePrivate = true), nextStart.shownFirst({ shown.of("frodo.dotyou.cloud", alias, "token-1") }) { _, _ -> }.first())
+        assertEquals(null, shown.of("samwise.dotyou.cloud", alias, "token-1"))
+    }
+
+    @Test
+    fun aChangedBannerReplacesTheOneShownAndIsRememberedForTheNextStart() = runTest {
+        val stored = mutableMapOf<String, String>()
+        val shown = ShownPrivateDrives(stored::get) { key, value -> stored[key] = value }
+        val alias = FilesyncPrivateDrive.alias
+        shown.remember("frodo.dotyou.cloud", alias, "token-1", PrivateDriveState(offerMakePrivate = true))
+
+        val states = flow { emit(ReadDriveState("token-1", PrivateDriveState(needsSignIn = true))) }
+            .shownFirst({ shown.of("frodo.dotyou.cloud", alias, "token-1") }) { signIn, state -> shown.remember("frodo.dotyou.cloud", alias, signIn, state) }.toList()
+
+        assertEquals(listOf(PrivateDriveState(offerMakePrivate = true), PrivateDriveState(needsSignIn = true)), states)
+        assertEquals(PrivateDriveState(needsSignIn = true), shown.of("frodo.dotyou.cloud", alias, "token-1"))
+    }
+
+    @Test
+    fun aGrantThatCouldNotBeReadKeepsTheBannersShown() = runTest {
+        val offline = flow { emit(ReadDriveState("token-1", null)) }
+
+        assertEquals(listOf(PrivateDriveState(offerMakePrivate = true)), offline.shownFirst({ PrivateDriveState(offerMakePrivate = true) }) { _, _ -> }.toList())
+        assertEquals(listOf(PrivateDriveState()), offline.shownFirst({ null }) { _, _ -> }.toList())
+    }
+
+    @Test
+    fun aGrantThatCouldNotBeReadLaterKeepsTheNewestBannersNotTheStartsOnes() = runTest {
+        val stored = mutableMapOf<String, String>()
+        val shown = ShownPrivateDrives(stored::get) { key, value -> stored[key] = value }
+        val alias = VaultPrivateDrive.alias
+        shown.remember("frodo.dotyou.cloud", alias, "token-1", PrivateDriveState(offerMakePrivate = true))
+
+        val states = flow { emit(ReadDriveState("token-1", PrivateDriveState())); emit(ReadDriveState("token-1", null)) }
+            .shownFirst({ shown.of("frodo.dotyou.cloud", alias, "token-1") }) { signIn, state -> shown.remember("frodo.dotyou.cloud", alias, signIn, state) }.toList()
+
+        assertEquals(listOf(PrivateDriveState(offerMakePrivate = true), PrivateDriveState()), states)
+    }
+
+    @Test
+    fun aFailedReadsGuessIsShownButTheNextStartOpensWithTheLastRealRead() = runTest {
+        val stored = mutableMapOf<String, String>()
+        val shown = ShownPrivateDrives(stored::get) { key, value -> stored[key] = value }
+        val alias = EmailPrivateDrive.alias
+        shown.remember("frodo.dotyou.cloud", alias, "token-1", PrivateDriveState(offerMakePrivate = true))
+
+        val states = flow { emit(ReadDriveState("token-1", PrivateDriveState(), known = false)) }
+            .shownFirst({ shown.of("frodo.dotyou.cloud", alias, "token-1") }) { signIn, state -> shown.remember("frodo.dotyou.cloud", alias, signIn, state) }.toList()
+
+        assertEquals(listOf(PrivateDriveState(offerMakePrivate = true), PrivateDriveState()), states)
+        assertEquals(PrivateDriveState(offerMakePrivate = true), shown.of("frodo.dotyou.cloud", alias, "token-1"))
+    }
+
+    @Test
+    fun aScreenThatComesBackOpensWithWhatWasRememberedSince() = runTest {
+        val stored = mutableMapOf<String, String>()
+        val shown = ShownPrivateDrives(stored::get) { key, value -> stored[key] = value }
+        val alias = VaultPrivateDrive.alias
+        shown.remember("frodo.dotyou.cloud", alias, "token-1", PrivateDriveState(offerMakePrivate = true))
+        val made = PrivateDriveState()
+        var live = ReadDriveState("token-1", made)
+        val states = flow { emit(live) }.shownFirst({ shown.of("frodo.dotyou.cloud", alias, "token-1") }) { signIn, state -> shown.remember("frodo.dotyou.cloud", alias, signIn, state) }
+
+        states.toList()
+        live = ReadDriveState("token-1", null)
+
+        assertEquals(listOf(made), states.toList())
+    }
+
+    @Test
+    fun aNewSignInOpensWithoutTheBannersOfTheOldOneButAStartNotYetReadKeepsThem() {
+        val stored = mutableMapOf<String, String>()
+        val shown = ShownPrivateDrives(stored::get) { key, value -> stored[key] = value }
+        val alias = VaultPrivateDrive.alias
+        shown.remember("frodo.dotyou.cloud", alias, "token-1", PrivateDriveState(needsSignIn = true))
+
+        assertEquals(null, shown.of("frodo.dotyou.cloud", alias, "token-2"))
+        assertEquals(PrivateDriveState(needsSignIn = true), shown.of("frodo.dotyou.cloud", alias, null))
+        assertEquals(false, stored.values.single().contains("token-1"))
+    }
+
+    @Test
+    fun aReadStartingAgainUnderTheSameSignInKeepsWhatItShowedEvenAGuess() = runTest {
+        val stored = mutableMapOf<String, String>()
+        val shown = ShownPrivateDrives(stored::get) { key, value -> stored[key] = value }
+        val alias = FilesyncPrivateDrive.alias
+        shown.remember("frodo.dotyou.cloud", alias, "token-1", PrivateDriveState(needsSignIn = true))
+
+        val states = flow { emit(ReadDriveState("token-1", PrivateDriveState(), known = false)); emit(ReadDriveState("token-1", null)) }
+            .shownFirst({ shown.of("frodo.dotyou.cloud", alias, "token-1") }) { signIn, state -> shown.remember("frodo.dotyou.cloud", alias, signIn, state) }.toList()
+
+        assertEquals(listOf(PrivateDriveState(needsSignIn = true), PrivateDriveState()), states)
+    }
+
+    @Test
+    fun anUnreachableGrantUnderANewSignInDropsTheOldSignInsBanners() = runTest {
+        val stored = mutableMapOf<String, String>()
+        val shown = ShownPrivateDrives(stored::get) { key, value -> stored[key] = value }
+        val alias = VaultPrivateDrive.alias
+        shown.remember("frodo.dotyou.cloud", alias, "token-1", PrivateDriveState(needsSignIn = true))
+        var signIn: String? = null
+
+        val states = flow { signIn = "token-2"; emit(ReadDriveState("token-2", null)) }
+            .shownFirst({ shown.of("frodo.dotyou.cloud", alias, signIn) }) { _, _ -> }.toList()
+
+        assertEquals(listOf(PrivateDriveState(needsSignIn = true), PrivateDriveState()), states)
+    }
+
+    @Test
+    fun aRememberedOfferToMakePrivateFollowsTheDeveloperMenu() {
+        val notPrivate = PrivateDriveState(needsSignIn = true, offerMakePrivate = true)
+
+        assertEquals(notPrivate, notPrivate.offeredTo(VaultPrivateDrive, developer = true))
+        assertEquals(PrivateDriveState(needsSignIn = true), notPrivate.offeredTo(VaultPrivateDrive, developer = false))
+        assertEquals(notPrivate, notPrivate.offeredTo(LocationPrivateDrive, developer = false))
     }
 }
