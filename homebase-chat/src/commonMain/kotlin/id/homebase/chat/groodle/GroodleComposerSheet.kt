@@ -53,6 +53,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -100,9 +101,11 @@ import id.homebase.resources.chat_groodle_set_time
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
@@ -175,7 +178,13 @@ private fun GroodleComposerContent(
     val description = remember { TextFieldState() }
     var timezone by remember { mutableStateOf(systemTz.id) }
     val tz = remember(timezone) { runCatching { TimeZone.of(timezone) }.getOrDefault(systemTz) }
-    val today = remember(tz) { Clock.System.now().toLocalDateTime(tz).date }
+    val now by produceState(Clock.System.now()) {
+        while (true) {
+            delay(30.seconds)
+            value = Clock.System.now()
+        }
+    }
+    val today by remember(tz) { derivedStateOf { now.toLocalDateTime(tz).date } }
     var allowMaybe by remember { mutableStateOf(true) }
     var deadlinePreset by remember { mutableStateOf(DeadlinePreset.H48) }
 
@@ -197,11 +206,10 @@ private fun GroodleComposerContent(
     }
     val hasPast by remember(tz) {
         derivedStateOf {
-            val now = Clock.System.now()
             slots.any { s -> s.startTime?.let { draftSlotStart(s.date, it, tz) <= now } == true }
         }
     }
-    val isValid by remember {
+    val isValid by remember(tz) {
         derivedStateOf {
             title.text.isNotBlank() && slots.isNotEmpty() && allTimesSet && !hasDuplicate && !hasPast && !sending
         }
@@ -549,7 +557,7 @@ private fun SlotEditLine(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = "${dayShortName(draft.date.dayOfWeek)}, " +
-                    formatMediumDateNoYear(draft.date.atStartOfDayIn(tz)),
+                    formatMediumDateNoYear(draft.date.atStartOfDayIn(TimeZone.currentSystemDefault())),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
