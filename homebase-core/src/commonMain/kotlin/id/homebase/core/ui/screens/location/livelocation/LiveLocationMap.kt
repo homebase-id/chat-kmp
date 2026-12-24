@@ -66,7 +66,8 @@ fun LiveLocationMap(
         fetchTile = fetchTile,
         modifier = modifier,
         interactive = true,
-        resetViewportOn = Unit, // preserve pan/zoom across store updates
+        // Keeps pan/zoom across store updates; the first marker re-fits a panned empty map.
+        resetViewportOn = unitByKey.isEmpty(),
         markerContent = { project, ready ->
             if (ready) {
                 markers.forEach { marker ->

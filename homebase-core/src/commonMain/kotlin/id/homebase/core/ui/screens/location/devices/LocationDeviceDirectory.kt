@@ -106,8 +106,10 @@ class LocationDeviceDirectory(
 
     /** The newest position any of the owner's devices reported: centres a map that has nothing else to show. */
     suspend fun loadLatestFix(): BufferedLocationPoint? = withContext(Dispatchers.Default) {
-        val creds = credentialsManager.getActiveCredentials() ?: return@withContext null
-        lastFixByDevice(QueryBatch(creds.getIdentityId())).values.maxByOrNull { it.t }
+        runCatching {
+            val creds = credentialsManager.getActiveCredentials() ?: return@runCatching null
+            lastFixByDevice(QueryBatch(creds.getIdentityId())).values.maxByOrNull { it.t }
+        }.onFailure { logger.w(it) { "latest fix lookup failed" } }.getOrNull()
     }
 
     // Freshest position per device: newest hour files first, the first point-bearing file per device wins.

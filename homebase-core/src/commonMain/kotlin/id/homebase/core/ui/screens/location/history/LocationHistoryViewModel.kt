@@ -54,10 +54,7 @@ class LocationHistoryViewModel(
                     }
             }
         } else {
-            viewModelScope.launch {
-                val fix = deviceDirectory.loadLatestFix()
-                _uiState.update { it.copy(ownLastFix = fix) }
-            }
+            refreshOwnLastFix()
             viewModelScope.launch {
                 locationPreferences.allowLocationHistory.collect { enabled ->
                     _uiState.update { it.copy(allowLocationHistory = enabled) }
@@ -90,6 +87,14 @@ class LocationHistoryViewModel(
             runCatching { deviceDirectory.deleteDayTraces(dayStartMs, shiftDay(dayStartMs, 1)) }
                 .onFailure { logger.e(it) { "deleteDayTraces failed for $dayStartMs" } }
             loadDay(dayStartMs) // re-query → the deleted day now renders empty
+            refreshOwnLastFix()
+        }
+    }
+
+    private fun refreshOwnLastFix() {
+        viewModelScope.launch {
+            val fix = deviceDirectory.loadLatestFix()
+            _uiState.update { it.copy(ownLastFix = fix) }
         }
     }
 
