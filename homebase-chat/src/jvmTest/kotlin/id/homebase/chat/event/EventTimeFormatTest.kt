@@ -21,13 +21,19 @@ class EventTimeFormatTest {
     @Test
     fun eventTimeIsTwelveHourInAUsLocale() {
         Locale.setDefault(Locale.US)
-        assertEquals("3:48 PM", normalized(formatEventTime(afternoon, tz)))
+        assertEquals("3:48 PM", normalized(formatEventTime(afternoon)))
     }
 
     @Test
     fun eventTimeIsTwentyFourHourInAGermanLocale() {
         Locale.setDefault(Locale.GERMANY)
-        assertEquals("15:48", formatEventTime(afternoon, tz))
+        assertEquals("15:48", formatEventTime(afternoon))
+    }
+
+    @Test
+    fun aTimeInADstGapPrintsAsPicked() {
+        Locale.setDefault(Locale.GERMANY)
+        assertEquals("02:30", formatEventTime(LocalDateTime(2026, 3, 29, 2, 30)))
     }
 
     @Test

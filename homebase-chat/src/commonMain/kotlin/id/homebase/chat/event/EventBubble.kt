@@ -58,7 +58,6 @@ import kotlin.uuid.Uuid
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.TimeZone
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -191,10 +190,10 @@ fun EventBubble(
             // zone is surfaced below as "Scheduled: …" only when it differs —
             // that way cross-zone viewers read the event like a local calendar
             // entry without losing the organizer's intended wall-clock.
-            TimeRow(startLocal = startLocal, endLocal = endLocal, tz = times.viewerTz, contentColor = effectiveContent)
+            TimeRow(startLocal = startLocal, endLocal = endLocal, timezone = times.viewerTz.id, contentColor = effectiveContent)
             if (times.authoredStartLocal != null && times.authoredTzId != null) {
                 Spacer(Modifier.height(2.dp))
-                val authoredDayTime = "${dayShortName(times.authoredStartLocal.dayOfWeek)} ${formatEventTime(times.authoredStartLocal, TimeZone.of(times.authoredTzId))}"
+                val authoredDayTime = "${dayShortName(times.authoredStartLocal.dayOfWeek)} ${formatEventTime(times.authoredStartLocal)}"
                 Text(
                     text = stringResource(
                         MR.string.chat_event_scheduled_in_zone,
@@ -238,19 +237,19 @@ fun EventBubble(
 private fun TimeRow(
     startLocal: LocalDateTime,
     endLocal: LocalDateTime?,
-    tz: TimeZone,
+    timezone: String,
     contentColor: androidx.compose.ui.graphics.Color,
 ) {
     val timeText = buildString {
         append(dayShortName(startLocal.dayOfWeek))
         append(" · ")
-        append(formatEventTime(startLocal, tz))
+        append(formatEventTime(startLocal))
         if (endLocal != null) {
             append("–")
-            append(formatEventTime(endLocal, tz))
+            append(formatEventTime(endLocal))
         }
         append(' ')
-        append(cityName(tz.id))
+        append(cityName(timezone))
     }
     IconRow(icon = Icons.Default.Schedule, text = timeText, contentColor = contentColor)
 }

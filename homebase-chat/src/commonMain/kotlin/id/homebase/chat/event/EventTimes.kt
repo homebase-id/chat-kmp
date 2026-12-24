@@ -54,7 +54,8 @@ fun computeEventTimes(descriptor: EventDescriptor, viewerTz: TimeZone): EventTim
     )
 }
 
-internal fun formatEventTime(local: LocalDateTime, tz: TimeZone): String = formatTime(local.toInstant(tz), tz)
+/** Read in UTC so a wall-clock in a DST gap, or a zone the platform formatter doesn't know, still prints as picked. */
+internal fun formatEventTime(local: LocalDateTime): String = formatTime(local.toInstant(TimeZone.UTC), TimeZone.UTC)
 
 @Composable
 fun rememberEventTimes(descriptor: EventDescriptor): EventTimes =

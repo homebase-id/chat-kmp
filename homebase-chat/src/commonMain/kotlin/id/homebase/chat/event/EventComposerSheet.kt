@@ -425,7 +425,6 @@ private fun EventComposerContent(
                 Column(modifier = Modifier.weight(1f)) {
                     DateTimeLine(
                         local = startDateTime,
-                        tz = systemTz,
                         onPickDate = { showStartDate = true },
                         onPickTime = { showStartTime = true },
                     )
@@ -637,7 +636,6 @@ private fun clampEndAfterStart(
 @Composable
 private fun DateTimeLine(
     local: LocalDateTime,
-    tz: TimeZone,
     onPickDate: () -> Unit,
     onPickTime: () -> Unit,
 ) {
@@ -649,7 +647,7 @@ private fun DateTimeLine(
             modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClick = onPickDate).padding(vertical = 6.dp),
         )
         Text(
-            text = formatEventTime(local, tz),
+            text = formatEventTime(local),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onPickTime).padding(vertical = 6.dp, horizontal = 4.dp),
@@ -737,7 +735,7 @@ private fun eventDurationLabel(start: LocalDateTime, end: LocalDateTime, tz: Tim
     return if (parts.sameDay) {
         durationMinutesLabel(parts.totalMinutes)
     } else {
-        stringResource(MR.string.chat_event_ends_at, "${eventDateLabel(end.date)} ${formatEventTime(end, tz)}")
+        stringResource(MR.string.chat_event_ends_at, "${eventDateLabel(end.date)} ${formatEventTime(end)}")
     }
 }
 
