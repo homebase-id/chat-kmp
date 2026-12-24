@@ -25,7 +25,7 @@ class EmergencyLocateSheetDismissTest {
 
     private val compactPhone = Size(400f, 800f)
 
-    private val title = "Emergency location request"
+    private val title = "Request Ada Vance's location"
 
     private val contact = ContactUiModel(
         id = Uuid.random(),

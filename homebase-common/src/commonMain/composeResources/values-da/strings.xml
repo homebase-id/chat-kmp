@@ -1529,7 +1529,7 @@
     <string name="location_locatable_card_stale">Intet signal i over 2 dage: %1$s</string>
     <string name="location_locatable_card_stale_cd">Intet signal i over 2 dage</string>
     <string name="location_locatable_card_broken">Du kan ikke længere lokalisere %1$s</string>
-    <string name="location_locate_panel_title">Anmod om %1$s' placering</string>
+    <string name="location_locate_panel_title">Anmod om placering for %1$s</string>
     <string name="location_locate_panel_explainer">%1$s får besked om, at du har spurgt, og hvorfor. Funktionen er til nødsituationer: bruger du den til andet, kan du blive fjernet som deres nødkontakt.</string>
     <string name="location_locate_reason_hint">For eksempel: %1$s har ikke svaret siden i går</string>
     <string name="location_locate_window_label">Hvor langt tilbage</string>
