@@ -87,8 +87,8 @@ fun formatTimestamp(timestamp: Instant): String {
     return when {
         minutes < 1 -> stringResource(MR.string.time_just_now)
         minutes < 60 -> stringResource(MR.string.time_minutes_ago, minutes)
-        days == 0L -> formatTime(timestamp) // Today
-        days == 1L -> stringResource(MR.string.time_yesterday) // Yesterday
+        days == 0L -> formatTime(timestamp)
+        days == 1L -> stringResource(MR.string.time_yesterday)
         days < 7 -> {
             val localDateTime = timestamp.toLocalDateTime(TimeZone.currentSystemDefault())
             dayName(localDateTime.dayOfWeek)
