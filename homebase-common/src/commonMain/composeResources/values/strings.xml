@@ -4135,7 +4135,7 @@
     <string name="settings_send_photo_original_desc">The exact photo file, with nothing compressed. Uses the most data.</string>
     <string name="settings_send_video_standard_desc">720p. Sends quickly.</string>
     <string name="settings_send_video_hd_desc">1080p. Stays sharp on big screens.</string>
-    <string name="settings_navigation_bar_switch_wide">On desktop and web the side bar shows every app; this chooses for the bottom bar.</string>
+    <string name="settings_navigation_bar_switch_wide">On desktop and web the side bar always shows every app.</string>
     <string name="filesync_desktops_description">Your computers' Desktops</string>
     <string name="filesync_desktops_kept">Desktops holds your computers' Desktops, so it can't be deleted. Once a computer no longer syncs its Desktop, you can empty and delete that computer's folder in it.</string>
     <string name="filesync_kept_rest">You'll be asked about the rest of your selection next.</string>

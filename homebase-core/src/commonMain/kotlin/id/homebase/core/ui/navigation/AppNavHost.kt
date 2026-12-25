@@ -608,7 +608,7 @@ fun AppNavHost(
         chromeDestination.isCardRoute() || isVaultOverlayOpen || isViewOnceViewerOpen || isMediaViewerOpen
     val showBottomNavigationBar = isOnTopLevelScreen && !showNavigationRail
     val railVisible = showNavigationRail && isAuthenticated && !chromeOwnedByScreen &&
-        (isTopLevelRoute || chromeDestination.isSidebarPlace())
+        (isTopLevelRoute || (isExpanded && chromeDestination.isSidebarPlace()))
     val contentInsets = navContentInsets(ScaffoldDefaults.contentWindowInsets, paintsUnderNavigationBar, edgeToEdge = isCallLabOpen, mediaViewerOpen = isMediaViewerOpen)
     // Tab roots pad for the bar themselves, so a push or pop never re-measures the screen under it.
     var bottomBarHeightPx by remember { mutableIntStateOf(0) }
