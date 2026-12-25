@@ -1558,10 +1558,7 @@ fun MessageTextFieldForAttachment(
             )
             Crossfade(isKeyboardVisible, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) { keyboardUp ->
                 if (!keyboardUp) {
-                    SendChordTooltip(
-                        enabled = true,
-                        enterSendsMessage = enterSendsMessage,
-                    ) {
+                    HoverTooltip(sendChordText(enterSendsMessage)) {
                         IconButton(
                             onClick = ::send,
                             enabled = !hasSent,
