@@ -54,6 +54,8 @@
     <string name="action_retry">Retry</string>
     <string name="msg_retry_media_unavailable">The attachment is no longer available — it can't be resent</string>
     <string name="msg_retry_failed">Couldn't retry — check your connection</string>
+    <string name="msg_send_again_failed">Couldn't send it again: %1$s</string>
+    <string name="msg_send_again_not_queued">Couldn't send it again. They may be offline, or no longer connected to you.</string>
     <string name="msg_still_in_outbox">Still sending — next attempt %1$s</string>
     <string name="msg_next_attempt_minutes">in about %1$d min</string>
     <string name="msg_next_attempt_countdown">in %1$s</string>

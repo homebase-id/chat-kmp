@@ -134,10 +134,10 @@ class DeriveSendStatusTest {
         assertNull(r.retryMode)
     }
 
-    // --- Settled + recipient-level failure: DeliveryFailed, no retry -------
+    // --- Settled + recipient-level failure: DeliveryFailed ------------------
 
     @Test
-    fun settled_deliveryFailed_isDeliveryFailedNoRetry() {
+    fun settled_deliveryFailed_withNoOneToSendAgainTo_offersNoRetry() {
         for (presence in ServerPresence.entries) {
             val r = deriveSendStatus(
                 isOwnMessage = true,
@@ -150,6 +150,21 @@ class DeriveSendStatusTest {
             assertNull(r.retryMode)
             assertFalse(r.canRetry)
         }
+    }
+
+    @Test
+    fun settled_deliveryFailed_isSentAgainToThoseItCanGoTo() {
+        val r = deriveSendStatus(
+            isOwnMessage = true,
+            isPendingSend = false,
+            isFailedSend = false,
+            deliveryFailed = true,
+            serverPresence = ServerPresence.Unknown,
+            canSendAgain = true,
+        )
+        assertEquals(OutgoingSendState.DeliveryFailed, r.sendState)
+        assertEquals(RetryMode.SendAgain, r.retryMode)
+        assertTrue(r.canRetry)
     }
 
     // --- Local tags win over recipient-level delivery state ----------------

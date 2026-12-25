@@ -96,6 +96,18 @@ class RetryUiStateTest {
         assertTrue(result.canTryNow, "the lingering row is clearable via Try now")
     }
 
+    @Test
+    fun aRowLeftBehindGoesBeforeSendingAgain() {
+        val base = SendStatusResult(OutgoingSendState.DeliveryFailed, RetryMode.SendAgain, canRetry = true)
+        val result = retryUiState(
+            base, inOutbox = true, isCheckedOut = false, isActivelyUploading = false,
+            nextRunTimeRaw = nowMs + 60_000L, nowMs = nowMs,
+        )
+        assertEquals(OutgoingSendState.DeliveryFailed, result.sendState)
+        assertTrue(result.canTryNow)
+        assertFalse(result.canRetry)
+    }
+
     // ---- deadline normalization ----
 
     @Test

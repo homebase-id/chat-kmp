@@ -35,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,7 +53,9 @@ import id.homebase.chat.widget.deliveryFailureTint
 import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.clipboard.rememberCopyToClipboard
+import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.util.formateDateTime
+import id.homebase.core.util.text
 import id.homebase.core.widget.SettingsSectionHeader
 import id.homebase.resources.MR
 import id.homebase.resources.chat_message_info
@@ -88,6 +91,7 @@ import id.homebase.resources.read_by
 import id.homebase.resources.sending_to
 import id.homebase.resources.uploaded
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -171,12 +175,14 @@ fun MessageInfoUi(
     val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
 
     val retryFailed = uiState.uiEvent as? MessageInfoUiEvent.RetryFailed
-    val retryFailedText = retryFailed?.let { stringResource(it.messageRes) }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(retryFailed) {
-        if (retryFailed != null && retryFailedText != null) {
-            // Consume before showing — showSnackbar suspends until dismissal.
+        if (retryFailed != null) {
+            val text = retryFailed.reason?.let { TranslationUtil.getString(retryFailed.messageRes, it.text()) }
+                ?: TranslationUtil.getString(retryFailed.messageRes)
+            // Consuming ends this effect, so the snackbar is shown in the screen's own scope.
+            scope.launch { snackbarHostState.showSnackbar(text) }
             onEventConsumed()
-            snackbarHostState.showSnackbar(retryFailedText)
         }
     }
 

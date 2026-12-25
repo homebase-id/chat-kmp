@@ -17,10 +17,15 @@ import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.PayloadDownloadService
 import id.homebase.api.client.drives.files.PayloadFile
+import id.homebase.api.client.drives.files.RecipientTransferHistoryEntry
+import id.homebase.api.client.drives.files.TransferStatus
+import id.homebase.api.client.drives.upload.DriveUploadProvider
 import id.homebase.api.client.drives.upload.FileUpdateInstructionSet
 import id.homebase.api.client.drives.upload.PayloadDeleteKey
 import id.homebase.api.client.drives.upload.PushNotificationOptions
 import id.homebase.api.client.drives.upload.SendContents
+import id.homebase.api.client.drives.upload.SendFileRequest
+import id.homebase.api.client.drives.upload.TransferUploadStatus
 import id.homebase.api.client.drives.upload.TransitOptions
 import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
 import id.homebase.api.client.drives.upload.UpdateLocale
@@ -66,6 +71,7 @@ class ChatMessageSenderService(
     private val optimisticWriter: OptimisticWriter,
     private val fileOperationsProvider: FileOperationsProvider,
     private val driveFileProvider: DriveFileProvider,
+    private val driveUploadProvider: DriveUploadProvider,
     private val payloadReader: PayloadReader,
     private val payloadCacheSeeder: PayloadCacheSeeder,
     private val uploadService: UploadService,
@@ -744,6 +750,48 @@ class ChatMessageSenderService(
         return enqueueOutcome
     }
 
+    /** The sends in [history] that failed and may be made again: not to someone no longer in the conversation. */
+    suspend fun sendsToRetry(conversationId: Uuid, history: List<RecipientTransferHistoryEntry>): List<RecipientTransferHistoryEntry> {
+        val failed = history.filter {
+            !it.isInOutbox && it.latestTransferStatus.isFailed &&
+                it.latestTransferStatus != TransferStatus.SourceFileDoesNotAllowDistribution
+        }
+        if (failed.isEmpty()) return failed
+        val members = conversationStream.getRecipients(conversationId)
+        return failed.filter { OdinId(it.recipient) in members }
+    }
+
+    /**
+     * Sends [msg], already on my server, again to the recipients of [failed] ([sendsToRetry]) only. False when my
+     * server queued it for none of them.
+     */
+    suspend fun sendAgain(msg: MessageUiModel, failed: List<RecipientTransferHistoryEntry>): Boolean =
+        withContext(NonCancellable) {
+            // Someone who has an earlier version of the message was notified then; an edit never notifies.
+            val (new, edited) = failed.partition { it.latestSuccessfullyDeliveredVersionTag == null }
+            val pushes = msg.messageContent?.pushesToRecipient != false
+            val results = listOf(new to pushes, edited to false).filter { (to, _) -> to.isNotEmpty() }.map { (to, push) ->
+                driveUploadProvider.sendFile(
+                    chatDrive,
+                    msg.fileId,
+                    SendFileRequest(
+                        recipients = to.map { OdinId(it.recipient) },
+                        useAppNotification = push,
+                        appNotificationOptions = if (push) newMessagePush(msg) else null,
+                    ),
+                )
+            }
+            results.any { TransferUploadStatus.Enqueued in it.recipientStatus.values }
+        }
+
+    private fun newMessagePush(msg: MessageUiModel) = PushNotificationOptions(
+        appId = AppConfig.APP.id.toString(),
+        typeId = msg.conversationId.toString(),
+        tagId = msg.id.toString(),
+        silent = false,
+        unEncryptedMessage = msg.messageContent?.notificationLabel ?: "You have a new message",
+    )
+
     private suspend fun resendAsCreate(
         messageId: Uuid,
         msg: MessageUiModel,
@@ -783,13 +831,7 @@ class ChatMessageSenderService(
                 recipients = recipients,
                 sendContents = SendContents.All,
                 useAppNotification = !isLocalOnly && msg.messageContent?.pushesToRecipient != false,
-                appNotificationOptions = PushNotificationOptions(
-                    appId = AppConfig.APP.id.toString(),
-                    typeId = msg.conversationId.toString(),
-                    tagId = messageId.toString(),
-                    silent = false,
-                    unEncryptedMessage = msg.messageContent?.notificationLabel ?: "You have a new message",
-                ),
+                appNotificationOptions = newMessagePush(msg),
             ),
             payloads = recovered.payloads + encryptedOverflow,
             thumbnails = recovered.thumbnails,

@@ -3,6 +3,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.drives.files.DriveFileProvider
+import id.homebase.api.client.drives.upload.DriveUploadProvider
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.client.drives.files.PayloadDownloadService
@@ -320,6 +321,7 @@ internal fun testChatMessageSenderService(
         optimisticWriter = optimisticWriter,
         fileOperationsProvider = fileOps,
         driveFileProvider = driveFileProvider,
+        driveUploadProvider = DriveUploadProvider(httpClient, credentialsManager, fileOps),
         payloadReader = payloadReader,
         payloadCacheSeeder = cacheSeeder,
         uploadService = UploadService(

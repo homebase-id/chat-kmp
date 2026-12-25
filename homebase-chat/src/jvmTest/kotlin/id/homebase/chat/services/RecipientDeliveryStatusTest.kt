@@ -5,6 +5,7 @@ import id.homebase.api.client.drives.files.TransferStatus
 import id.homebase.resources.MR
 import id.homebase.resources.error_delivery_failed
 import id.homebase.resources.error_recipient_storage_full
+import id.homebase.resources.error_server_not_responding
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -39,6 +40,13 @@ class RecipientDeliveryStatusTest {
             assertEquals(ChatDeliveryStatus.Failed, entry.toChatDeliveryStatus(), "$status")
             assertEquals(MR.string.error_delivery_failed, entry.latestTransferStatus.toErrorDetailRes(), "$status")
         }
+    }
+
+    @Test
+    fun theirServerGaveNoKeys_isFailedAndSaysTheyDidNotAnswer() {
+        val entry = entry(TransferStatus.RecipientKeysUnavailable, isInOutbox = false)
+        assertEquals(ChatDeliveryStatus.Failed, entry.toChatDeliveryStatus())
+        assertEquals(MR.string.error_server_not_responding, entry.latestTransferStatus.toErrorDetailRes())
     }
 
     @Test

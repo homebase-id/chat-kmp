@@ -20,7 +20,8 @@ fun RecipientTransferHistoryEntry.toChatDeliveryStatus(): ChatDeliveryStatus = w
 }
 
 fun TransferStatus.toErrorDetailRes(): StringResource? = when (this) {
-    TransferStatus.RecipientServerNotResponding -> MR.string.error_server_not_responding
+    TransferStatus.RecipientServerNotResponding,
+    TransferStatus.RecipientKeysUnavailable -> MR.string.error_server_not_responding
     TransferStatus.RecipientIdentityReturnedAccessDenied -> MR.string.error_access_denied
     TransferStatus.SendingServerTooManyAttempts -> MR.string.error_too_many_attempts
     TransferStatus.RecipientIdentityOutOfStorage -> MR.string.error_recipient_storage_full
