@@ -1125,8 +1125,15 @@ fun AppNavHost(
                                     contentDescription = stringResource(MR.string.settings),
                                     onClick = {
                                         val page = AppsPage.of(selectedTab)
-                                        if (page != null) SettingsPaneRequest.open(SettingsCategory.Apps, page, fromApp = true)
-                                        navController.navigate(Route.Settings)
+                                        when {
+                                            page == null -> navController.navigate(Route.Settings)
+                                            // Only the settings pane takes the request; a narrow window has no pane.
+                                            isExpanded -> {
+                                                SettingsPaneRequest.open(SettingsCategory.Apps, page, fromApp = true)
+                                                navController.navigate(Route.Settings)
+                                            }
+                                            else -> navController.navigate(page.route)
+                                        }
                                     },
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
