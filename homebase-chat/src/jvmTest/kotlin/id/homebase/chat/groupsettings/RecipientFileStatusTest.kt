@@ -46,6 +46,22 @@ class RecipientFileStatusTest {
         }
     }
 
+    @Test
+    fun aGroupFileTheRecipientDeleted_isProblemAndFailsTheHeal() {
+        val entry = entry(TransferStatus.RecipientIdentityReturnedFileDeleted, isInOutbox = false)
+        assertIs<RecipientFileStatus.Problem>(entry.toRecipientFileStatus())
+        assertEquals(HealProgressState.Failed, entry.toHealProgress())
+    }
+
+    @Test
+    fun healProgress_settlesOnDeliveryOrRefusalOnly() {
+        assertEquals(HealProgressState.Done, entry(TransferStatus.Delivered, isInOutbox = false).toHealProgress())
+        assertEquals(HealProgressState.Failed, entry(TransferStatus.RecipientIdentityReturnedAccessDenied, isInOutbox = false).toHealProgress())
+        assertEquals(null, entry(TransferStatus.RecipientServerNotResponding, isInOutbox = true).toHealProgress())
+        assertEquals(null, entry(TransferStatus.RecipientIdentityReturnedFileDeleted, isInOutbox = true).toHealProgress())
+        assertEquals(null, entry(TransferStatus.None, isInOutbox = false).toHealProgress())
+    }
+
     private fun entry(status: TransferStatus, isInOutbox: Boolean) = RecipientTransferHistoryEntry(
         recipient = "frodo.dotyou.cloud",
         lastUpdated = 0,

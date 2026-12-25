@@ -99,6 +99,16 @@ fun RecipientTransferHistoryEntry.toRecipientFileStatus(): RecipientFileStatus =
     else -> RecipientFileStatus.Problem(latestTransferStatus, latestTransferStatus.toErrorDetailRes())
 }
 
+/** Null while the send may still arrive. */
+internal fun RecipientTransferHistoryEntry.toHealProgress(): HealProgressState? {
+    val refused = latestTransferStatus.isFailed || latestTransferStatus == TransferStatus.RecipientIdentityReturnedFileDeleted
+    return when {
+        latestTransferStatus == TransferStatus.Delivered -> HealProgressState.Done
+        refused && !isInOutbox -> HealProgressState.Failed
+        else -> null
+    }
+}
+
 /**
  * Per-member outcome of asking the user's own server "does this peer hold
  * this group file right now?" via the V2 fileExists endpoint. Populated
@@ -316,7 +326,7 @@ enum class HealProgressState {
     InFlight,
     /** Server reports `TransferStatus.Delivered` for this recipient. */
     Done,
-    /** The enqueue threw, or the recipient left our outbox with a failed TransferStatus. */
+    /** The enqueue threw, or the recipient left our outbox without taking the send. */
     Failed,
     /** Plan target where the heal service intentionally did nothing
      *  (caller is not the file author, the per-file target set is empty

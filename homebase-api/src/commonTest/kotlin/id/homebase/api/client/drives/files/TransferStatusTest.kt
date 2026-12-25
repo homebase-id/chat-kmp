@@ -18,6 +18,7 @@ class TransferStatusTest {
         assertEquals(TransferStatus.RecipientIdentityReturnedVersionTagMismatch, decode("recipientIdentityReturnedVersionTagMismatch"))
         assertEquals(TransferStatus.RecipientIdentityReturnedInvalidKeyHeader, decode("recipientIdentityReturnedInvalidKeyHeader"))
         assertEquals(TransferStatus.RecipientIdentityReturnedSealedToUnknownKey, decode("recipientIdentityReturnedSealedToUnknownKey"))
+        assertEquals(TransferStatus.RecipientIdentityReturnedFileDeleted, decode("recipientIdentityReturnedFileDeleted"))
         assertEquals(TransferStatus.Unknown, decode("someStatusFromALaterServer"))
     }
 
