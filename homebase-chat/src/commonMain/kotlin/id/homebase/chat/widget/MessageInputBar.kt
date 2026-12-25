@@ -176,6 +176,7 @@ import id.homebase.resources.chat_message_edit_message
 import id.homebase.resources.chat_message_emoji
 import id.homebase.resources.chat_message_emoji_options
 import id.homebase.resources.chat_message_hide_keyboard
+import id.homebase.resources.chat_message_show_keyboard
 import id.homebase.resources.chat_message_microphone
 import id.homebase.resources.chat_message_paste
 import id.homebase.resources.chat_message_processing
@@ -1285,7 +1286,7 @@ private fun MessageEditMessageInfo(
 private val EMOJI_POPOVER_WIDTH = 360.dp
 
 @Composable
-private fun EmojiToggleButton(
+internal fun EmojiToggleButton(
     showingEmojiSheet: Boolean,
     contentDescription: String,
     focusRequester: FocusRequester,
@@ -1293,39 +1294,42 @@ private fun EmojiToggleButton(
     onEmojiClick: () -> Unit,
     onKeyboardClick: () -> Unit,
     modifier: Modifier = Modifier,
-) = HoverTooltip(contentDescription) {
-    if (showingEmojiSheet || popoverContent == null) {
-        IconButton(onClick = if (showingEmojiSheet) onKeyboardClick else onEmojiClick, modifier = modifier) {
-            Crossfade(showingEmojiSheet, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) { sheet ->
-                Icon(
-                    imageVector = if (sheet) Icons.Default.Keyboard else Icons.Default.EmojiEmotions,
-                    contentDescription = contentDescription,
+) {
+    val label = if (showingEmojiSheet) stringResource(MR.string.chat_message_show_keyboard) else contentDescription
+    HoverTooltip(label) {
+        if (showingEmojiSheet || popoverContent == null) {
+            IconButton(onClick = if (showingEmojiSheet) onKeyboardClick else onEmojiClick, modifier = modifier) {
+                Crossfade(showingEmojiSheet, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) { sheet ->
+                    Icon(
+                        imageVector = if (sheet) Icons.Default.Keyboard else Icons.Default.EmojiEmotions,
+                        contentDescription = label,
+                    )
+                }
+            }
+        } else {
+            var popoverOpen by remember { mutableStateOf(false) }
+            val anchor = remember { PopoverAnchor() }
+            IconButton(
+                onClick = {
+                    onEmojiClick()
+                    popoverOpen = !popoverOpen
+                },
+                modifier = modifier.popoverAnchor(anchor),
+            ) {
+                Icon(imageVector = Icons.Default.EmojiEmotions, contentDescription = contentDescription)
+                ComposerPopover(
+                    expanded = popoverOpen,
+                    anchor = anchor,
+                    // Start-aligned so the card grows over the conversation, not the conversation list.
+                    alignToEnd = false,
+                    width = EMOJI_POPOVER_WIDTH,
+                    onDismissRequest = {
+                        popoverOpen = false
+                        focusRequester.requestFocus()
+                    },
+                    content = popoverContent,
                 )
             }
-        }
-    } else {
-        var popoverOpen by remember { mutableStateOf(false) }
-        val anchor = remember { PopoverAnchor() }
-        IconButton(
-            onClick = {
-                onEmojiClick()
-                popoverOpen = !popoverOpen
-            },
-            modifier = modifier.popoverAnchor(anchor),
-        ) {
-            Icon(imageVector = Icons.Default.EmojiEmotions, contentDescription = contentDescription)
-            ComposerPopover(
-                expanded = popoverOpen,
-                anchor = anchor,
-                // Start-aligned so the card grows over the conversation, not the conversation list.
-                alignToEnd = false,
-                width = EMOJI_POPOVER_WIDTH,
-                onDismissRequest = {
-                    popoverOpen = false
-                    focusRequester.requestFocus()
-                },
-                content = popoverContent,
-            )
         }
     }
 }

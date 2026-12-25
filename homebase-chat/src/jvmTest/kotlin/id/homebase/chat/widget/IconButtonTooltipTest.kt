@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FormatBold
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasText
@@ -49,5 +50,25 @@ class IconButtonTooltipTest {
         }
         onNodeWithContentDescription("Voice call", substring = true, ignoreCase = true).hover()
         waitUntilAtLeastOneExists(hasText("Voice call", substring = true, ignoreCase = true), timeoutMillis = 3_000)
+    }
+
+    @Test
+    fun hoveringTheEmojiButtonWhileTheSheetIsOpenNamesTheKeyboard() = runComposeUiTest {
+        setContent {
+            MaterialTheme {
+                Box(Modifier.padding(80.dp)) {
+                    EmojiToggleButton(
+                        showingEmojiSheet = true,
+                        contentDescription = "Emoji options",
+                        focusRequester = FocusRequester(),
+                        popoverContent = null,
+                        onEmojiClick = {},
+                        onKeyboardClick = {},
+                    )
+                }
+            }
+        }
+        onNodeWithContentDescription("Show keyboard").hover()
+        waitUntilAtLeastOneExists(hasText("Show keyboard"), timeoutMillis = 3_000)
     }
 }

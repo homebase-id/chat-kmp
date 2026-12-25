@@ -1037,6 +1037,7 @@
     <string name="chat_message_add_gallery_image">Fjern billede</string>
     <string name="chat_message_remove_gallery_image">Tilføj billede</string>
     <string name="chat_message_hide_keyboard">Skjul tastatur</string>
+    <string name="chat_message_show_keyboard">Vis tastatur</string>
     <string name="chat_message_image_attachment">Billedvedhæftning</string>
     <string name="chat_message_video_thumbnail">Videoeksempel</string>
     <string name="chat_message_play_video">Afspil video</string>
