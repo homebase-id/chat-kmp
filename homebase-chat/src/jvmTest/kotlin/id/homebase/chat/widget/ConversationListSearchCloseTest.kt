@@ -65,19 +65,13 @@ class ConversationListSearchCloseTest {
         ) + others.map { ConversationListContentModel.Conversation(it) }).toPersistentList()
     )
 
-    private val results = ConversationListContentState.Items(
-        listOf(
-            ConversationListContentModel.Header(MR.string.chat_search_result_conversations),
-            ConversationListContentModel.Conversation(match),
-        ).toPersistentList()
+    private fun hits(rows: List<EnrichedConversationUiModel>) = ConversationListContentState.Items(
+        (listOf(ConversationListContentModel.Header(MR.string.chat_search_result_conversations)) +
+            rows.map { ConversationListContentModel.Conversation(it) }).toPersistentList()
     )
 
     @Test
     fun a_new_search_opens_at_its_first_result() = runComposeUiTest {
-        fun hits(rows: List<EnrichedConversationUiModel>) = ConversationListContentState.Items(
-            (listOf(ConversationListContentModel.Header(MR.string.chat_search_result_conversations)) +
-                rows.map { ConversationListContentModel.Conversation(it) }).toPersistentList()
-        )
         var state by mutableStateOf(ConversationListUiState(conversationsContent = list))
         val search = TextFieldState()
         setPane(search) { state }
@@ -127,7 +121,7 @@ class ConversationListSearchCloseTest {
 
         runOnIdle {
             search.setTextAndPlaceCursorAtEnd("30")
-            state = state.copy(searchContent = results)
+            state = state.copy(searchContent = hits(listOf(match)))
         }
         waitForIdle()
         onNodeWithText(match.conversation.name).assertIsDisplayed()
