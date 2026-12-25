@@ -494,7 +494,9 @@ fun ConversationListPane(
                 },
             ) { archived ->
                 Box {
-                    val searchContent = uiState.searchContent?.takeIf { searchActive }
+                    val listSettled = uiState.conversationsContent !is ConversationListContentState.Loading &&
+                        !(uiState.conversationsContent is ConversationListContentState.Empty && uiState.initialSyncFailed)
+                    val searchContent = uiState.searchContent?.takeIf { searchActive && listSettled }
                     val content = searchContent ?: uiState.conversationsContent
                     val shownListState = when {
                         archived -> archivedListState
