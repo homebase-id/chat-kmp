@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -66,6 +67,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -174,7 +176,10 @@ fun ConversationListPane(
     val listState = rememberLazyListState()
     // Its own state, so opening Archived neither lands mid-list nor costs the main list its place.
     val archivedListState = rememberLazyListState()
-    val searchListState = rememberLazyListState()
+    // A fresh state per search, so the next one doesn't open where the last was scrolled.
+    val searchListState = rememberSaveable(searchActive && uiState.searchContent != null, saver = LazyListState.Saver) {
+        LazyListState()
+    }
     val enterFade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val exitFade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     val resize = MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()

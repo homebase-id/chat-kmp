@@ -73,6 +73,37 @@ class ConversationListSearchCloseTest {
     )
 
     @Test
+    fun a_new_search_opens_at_its_first_result() = runComposeUiTest {
+        fun hits(rows: List<EnrichedConversationUiModel>) = ConversationListContentState.Items(
+            (listOf(ConversationListContentModel.Header(MR.string.chat_search_result_conversations)) +
+                rows.map { ConversationListContentModel.Conversation(it) }).toPersistentList()
+        )
+        var state by mutableStateOf(ConversationListUiState(conversationsContent = list))
+        val search = TextFieldState()
+        setPane(search) { state }
+
+        runOnIdle {
+            search.setTextAndPlaceCursorAtEnd("Chat")
+            state = state.copy(searchContent = hits(others))
+        }
+        waitForIdle()
+        onNode(hasScrollToIndexAction()).performScrollToIndex(30)
+        waitForIdle()
+
+        runOnIdle {
+            search.clearText()
+            state = state.copy(searchContent = null)
+        }
+        waitForIdle()
+        runOnIdle {
+            search.setTextAndPlaceCursorAtEnd("Other")
+            state = state.copy(searchContent = hits((1..40).map { row("Other $it") }))
+        }
+        waitForIdle()
+        onNodeWithText("Other 1").assertIsDisplayed()
+    }
+
+    @Test
     fun closing_search_shows_the_full_list_at_the_top_at_once() = runComposeUiTest {
         searchThenClose(scrollToIndex = null)
         onNodeWithText("Pinned chat").assertIsDisplayed()
@@ -88,19 +119,7 @@ class ConversationListSearchCloseTest {
     private fun ComposeUiTest.searchThenClose(scrollToIndex: Int?) {
         var state by mutableStateOf(ConversationListUiState(conversationsContent = list))
         val search = TextFieldState()
-        setContent {
-            KoinIsolatedContext(OfflineAvatarKoin) {
-                HomebaseTheme(darkTheme = false) {
-                    ConversationListPane(
-                        uiState = state,
-                        searchTextState = search,
-                        onProfileClick = {},
-                        onUiAction = {},
-                    )
-                }
-            }
-        }
-        waitForIdle()
+        setPane(search) { state }
         if (scrollToIndex != null) {
             onNode(hasScrollToIndexAction()).performScrollToIndex(scrollToIndex)
             waitForIdle()
@@ -116,6 +135,22 @@ class ConversationListSearchCloseTest {
 
         // The view model clears searchContent only after its debounce; the list must not wait for it.
         runOnIdle { search.clearText() }
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.setPane(search: TextFieldState, state: () -> ConversationListUiState) {
+        setContent {
+            KoinIsolatedContext(OfflineAvatarKoin) {
+                HomebaseTheme(darkTheme = false) {
+                    ConversationListPane(
+                        uiState = state(),
+                        searchTextState = search,
+                        onProfileClick = {},
+                        onUiAction = {},
+                    )
+                }
+            }
+        }
         waitForIdle()
     }
 }
