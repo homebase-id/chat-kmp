@@ -4,6 +4,7 @@ import id.homebase.api.client.websockets.PeerSendResultNotification
 import id.homebase.api.serialization.OdinSystemSerializer
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class TransferStatusTest {
@@ -18,6 +19,7 @@ class TransferStatusTest {
         assertEquals(TransferStatus.RecipientIdentityReturnedVersionTagMismatch, decode("recipientIdentityReturnedVersionTagMismatch"))
         assertEquals(TransferStatus.RecipientIdentityReturnedInvalidKeyHeader, decode("recipientIdentityReturnedInvalidKeyHeader"))
         assertEquals(TransferStatus.RecipientIdentityReturnedSealedToUnknownKey, decode("recipientIdentityReturnedSealedToUnknownKey"))
+        assertEquals(TransferStatus.RecipientIdentityReturnedFileDeleted, decode("recipientIdentityReturnedFileDeleted"))
         assertEquals(TransferStatus.Unknown, decode("someStatusFromALaterServer"))
     }
 
@@ -52,5 +54,10 @@ class TransferStatusTest {
         assertTrue(TransferStatus.RecipientIdentityReturnedInvalidKeyHeader.isFailed)
         assertTrue(TransferStatus.RecipientIdentityReturnedSealedToUnknownKey.isFailed)
         assertTrue(TransferStatus.Unknown.isFailed)
+    }
+
+    @Test
+    fun aCopyTheRecipientDeleted_hasNotFailed() {
+        assertFalse(TransferStatus.RecipientIdentityReturnedFileDeleted.isFailed)
     }
 }

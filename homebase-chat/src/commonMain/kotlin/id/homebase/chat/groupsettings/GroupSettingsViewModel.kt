@@ -1171,7 +1171,9 @@ class GroupSettingsViewModel(
 
     private fun classifyDelivery(entry: RecipientTransferHistoryEntry): HealProgressState? {
         if (entry.latestTransferStatus == TransferStatus.Delivered) return HealProgressState.Done
-        if (entry.latestTransferStatus.isFailed && !entry.isInOutbox) {
+        val notThere = entry.latestTransferStatus.isFailed ||
+            entry.latestTransferStatus == TransferStatus.RecipientIdentityReturnedFileDeleted
+        if (notThere && !entry.isInOutbox) {
             return HealProgressState.Failed
         }
         return null
