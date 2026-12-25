@@ -108,7 +108,7 @@ fun LocationScreen(
                 fetchTile = { z, x, y -> previewProvider.getTilePng(z, x, y) },
                 prompts = {
                     if (uiState.appNeeds == LocationAppNeeds.SetUp) AppSetUpPrompt(
-                        apps = listOf(LOCATION_MINI_APP),
+                        app = LOCATION_MINI_APP,
                         failed = uiState.appSignInFailed,
                         signIn = signIn,
                         onSetUp = { viewModel.onAction(LocationUiAction.SignInAgainClicked) },

@@ -14,6 +14,8 @@ fun RecipientTransferHistoryEntry.toChatDeliveryStatus(): ChatDeliveryStatus = w
     hasFailed -> ChatDeliveryStatus.Failed
     isRead -> ChatDeliveryStatus.Read
     latestTransferStatus == TransferStatus.Delivered -> ChatDeliveryStatus.Delivered
+    // Not told apart: that they deleted their copy is theirs to know.
+    latestTransferStatus == TransferStatus.RecipientIdentityReturnedFileDeleted -> ChatDeliveryStatus.Delivered
     isInOutbox -> ChatDeliveryStatus.Sending
     else -> ChatDeliveryStatus.Sent
 }

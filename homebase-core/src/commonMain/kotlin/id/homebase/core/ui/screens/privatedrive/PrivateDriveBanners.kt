@@ -34,13 +34,9 @@ import id.homebase.core.ui.screens.banner.PromptBanner
 import id.homebase.resources.MR
 import id.homebase.resources.app_set_up_button
 import id.homebase.resources.drive_sync_app_off_body
-import id.homebase.resources.drive_sync_apps_key_body
-import id.homebase.resources.drive_sync_app_key_body
 import id.homebase.resources.drive_sync_apps_key_title
 import id.homebase.resources.drive_sync_app_key_title
-import id.homebase.resources.drive_sync_apps_off_body
 import id.homebase.resources.drive_sync_app_off_title
-import id.homebase.resources.drive_sync_apps_off_title
 import id.homebase.resources.sign_in_again_button
 import id.homebase.resources.sign_in_again_continue
 import id.homebase.resources.sign_in_again_failed
@@ -150,13 +146,12 @@ fun SignInAgainPrompt(
     }
 }
 
-/** An app off on this device, by its name: Set up installs it if it's missing, then signs in. */
+/** An app off on this device: Set up installs it if it's missing, then signs in. */
 @Composable
-fun AppSetUpPrompt(apps: List<MiniApp>, failed: Boolean, signIn: SignInAgainLauncher, onSetUp: () -> Unit, modifier: Modifier = Modifier) =
+fun AppSetUpPrompt(app: MiniApp, failed: Boolean, signIn: SignInAgainLauncher, onSetUp: () -> Unit, modifier: Modifier = Modifier) =
     SignInAgainPrompt(
-        title = apps.singleOrNull()?.let { stringResource(MR.string.drive_sync_app_off_title, stringResource(it.label)) }
-            ?: stringResource(MR.string.drive_sync_apps_off_title, apps.size),
-        body = stringResource(if (apps.size == 1) MR.string.drive_sync_app_off_body else MR.string.drive_sync_apps_off_body),
+        title = stringResource(MR.string.drive_sync_app_off_title, stringResource(app.label)),
+        body = stringResource(MR.string.drive_sync_app_off_body),
         failed = failed,
         signIn = signIn,
         onSignInAgain = onSetUp,
@@ -164,13 +159,13 @@ fun AppSetUpPrompt(apps: List<MiniApp>, failed: Boolean, signIn: SignInAgainLaun
         button = MR.string.app_set_up_button,
     )
 
-/** [apps]' sign-ins lack their private drives' keys: Chat's sign-in again brings every app's. */
+/** Installed [apps] this device needs a sign-in for: Chat's sign-in again brings every app's. */
 @Composable
-fun AppKeyPrompt(apps: List<MiniApp>, failed: Boolean, signIn: SignInAgainLauncher, onSignInAgain: () -> Unit, modifier: Modifier = Modifier) =
+fun AppsSignInPrompt(apps: List<MiniApp>, body: StringResource, failed: Boolean, signIn: SignInAgainLauncher, onSignInAgain: () -> Unit, modifier: Modifier = Modifier) =
     SignInAgainPrompt(
         title = apps.singleOrNull()?.let { stringResource(MR.string.drive_sync_app_key_title, stringResource(it.label)) }
             ?: stringResource(MR.string.drive_sync_apps_key_title, apps.size),
-        body = stringResource(if (apps.size == 1) MR.string.drive_sync_app_key_body else MR.string.drive_sync_apps_key_body),
+        body = stringResource(body),
         failed = failed,
         signIn = signIn,
         onSignInAgain = onSignInAgain,

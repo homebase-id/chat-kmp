@@ -64,6 +64,15 @@ class RecipientDeliveryStatusTest {
         assertEquals(null, TransferStatus.Unknown.toErrorDetailRes())
     }
 
+    @Test
+    fun aCopyTheRecipientDeleted_looksDelivered() {
+        val entry = entry(TransferStatus.RecipientIdentityReturnedFileDeleted, isInOutbox = false)
+        assertEquals(ChatDeliveryStatus.Delivered, entry.toChatDeliveryStatus())
+        assertEquals(null, entry.latestTransferStatus.toErrorDetailRes())
+        assertEquals(ChatDeliveryStatus.Read, entry.copy(isReadByRecipient = true).toChatDeliveryStatus())
+        assertEquals(ChatDeliveryStatus.Delivered, entry.copy(isInOutbox = true).toChatDeliveryStatus())
+    }
+
     private fun entry(status: TransferStatus, isInOutbox: Boolean) = RecipientTransferHistoryEntry(
         recipient = "frodo.dotyou.cloud",
         lastUpdated = 0,

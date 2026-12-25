@@ -9,7 +9,6 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.files.RecipientTransferHistoryEntry
-import id.homebase.api.client.drives.files.TransferStatus
 import id.homebase.api.client.peer.PeerDriveQueryProvider
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationsettings.ConversationSettingsViewModel
@@ -1116,12 +1115,6 @@ class GroupSettingsViewModel(
      * targeted recipient has reached a terminal status or the window
      * expires. Per-recipient row updates are pushed into the heal-progress
      * sheet as results settle.
-     *
-     * Termination rules per recipient (from RecipientTransferHistoryEntry):
-     *   - latestTransferStatus == Delivered → Done
-     *   - latestTransferStatus.isFailed AND !isInOutbox → Failed
-     *   - otherwise (server still retrying, or peer unresponsive but the
-     *     outbox hasn't given up) → keep polling; at timeout → StillQueued
      */
     private suspend fun pollOneFileDelivery(
         fileId: Uuid,
@@ -1145,7 +1138,7 @@ class GroupSettingsViewModel(
                 for (entry in entries) {
                     val peer = OdinId(entry.recipient)
                     if (peer !in targets || peer in settled) continue
-                    val terminal = classifyDelivery(entry)
+                    val terminal = entry.toHealProgress()
                     if (terminal != null) {
                         settled.add(peer)
                         Logger.i(tag = "HealAudit") {
@@ -1167,14 +1160,6 @@ class GroupSettingsViewModel(
             }
             unsettled.forEach { peer -> setRowState(kinds, peer, HealProgressState.StillQueued) }
         }
-    }
-
-    private fun classifyDelivery(entry: RecipientTransferHistoryEntry): HealProgressState? {
-        if (entry.latestTransferStatus == TransferStatus.Delivered) return HealProgressState.Done
-        if (entry.latestTransferStatus.isFailed && !entry.isInOutbox) {
-            return HealProgressState.Failed
-        }
-        return null
     }
 
     private fun setRowState(kinds: Set<HealActionKind>, peer: OdinId, newState: HealProgressState) {

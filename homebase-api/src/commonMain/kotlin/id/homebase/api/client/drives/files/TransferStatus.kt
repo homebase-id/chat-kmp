@@ -25,6 +25,8 @@ enum class TransferStatus {
     RecipientIdentityReturnedInvalidKeyHeader,
     /** The recipient's drive key changed since the sender sealed to it. */
     RecipientIdentityReturnedSealedToUnknownKey,
+    /** The recipient deleted their copy, so a change to it wasn't written. */
+    RecipientIdentityReturnedFileDeleted,
     UnknownServerError,
     SendingServerTooManyAttempts,
     /** A status from a newer server; like odin-core's own count, failed once the send has left the outbox. */
@@ -45,7 +47,7 @@ enum class TransferStatus {
             UnknownServerError,
             SendingServerTooManyAttempts,
             Unknown -> true
-            None, Delivered, RecipientIdentityOutOfStorage -> false
+            None, Delivered, RecipientIdentityOutOfStorage, RecipientIdentityReturnedFileDeleted -> false
         }
 }
 

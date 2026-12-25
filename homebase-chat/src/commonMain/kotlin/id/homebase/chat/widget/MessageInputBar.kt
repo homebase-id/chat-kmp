@@ -176,6 +176,7 @@ import id.homebase.resources.chat_message_edit_message
 import id.homebase.resources.chat_message_emoji
 import id.homebase.resources.chat_message_emoji_options
 import id.homebase.resources.chat_message_hide_keyboard
+import id.homebase.resources.chat_message_show_keyboard
 import id.homebase.resources.chat_message_microphone
 import id.homebase.resources.chat_message_paste
 import id.homebase.resources.chat_message_processing
@@ -223,6 +224,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlin.math.roundToInt
+import id.homebase.core.widget.HoverTooltip
 
 internal const val COMPOSER_EXPAND_TOGGLE_TAG = "composer_expand_toggle"
 internal const val ATTACHMENT_CAPTION_FIELD_TAG = "attachment_caption_field"
@@ -528,17 +530,16 @@ fun MessageTextFieldExpanded(
                 onKeyboardClick = {},
             )
             if (!editExistingMode) {
-                AttachmentPopoverButton(
-                    actions = attachmentActions,
-                    alignToEnd = false,
-                    onClick = onAddAttachmentClick,
-                    onPopoverDismissed = { focusRequester.requestFocus() },
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add, contentDescription = stringResource(
-                            MR.string.chat_message_attachment_options
-                        )
-                    )
+                val attach = stringResource(MR.string.chat_message_attachment_options)
+                HoverTooltip(attach) {
+                    AttachmentPopoverButton(
+                        actions = attachmentActions,
+                        alignToEnd = false,
+                        onClick = onAddAttachmentClick,
+                        onPopoverDismissed = { focusRequester.requestFocus() },
+                    ) {
+                        Icon(imageVector = Icons.Default.Add, contentDescription = attach)
+                    }
                 }
             }
             Spacer(modifier = Modifier.weight(1f))
@@ -847,17 +848,17 @@ fun MessageTextFieldCompact(
                                                 animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                                             ) { hasText ->
                                                 if (hasText) {
-                                                    AttachmentPopoverButton(
-                                                        actions = attachmentActions,
-                                                        alignToEnd = true,
-                                                        onClick = onAddAttachmentClick,
-                                                        onPopoverDismissed = { focusRequester.requestFocus() },
-                                                        modifier = Modifier.testTag("inline_attach_button"),
-                                                    ) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.Add,
-                                                            contentDescription = stringResource(MR.string.chat_message_attachment_options)
-                                                        )
+                                                    val attach = stringResource(MR.string.chat_message_attachment_options)
+                                                    HoverTooltip(attach) {
+                                                        AttachmentPopoverButton(
+                                                            actions = attachmentActions,
+                                                            alignToEnd = true,
+                                                            onClick = onAddAttachmentClick,
+                                                            onPopoverDismissed = { focusRequester.requestFocus() },
+                                                            modifier = Modifier.testTag("inline_attach_button"),
+                                                        ) {
+                                                            Icon(imageVector = Icons.Default.Add, contentDescription = attach)
+                                                        }
                                                     }
                                                 } else if (isMobile()) {
                                                     IconButton(
@@ -1285,7 +1286,7 @@ private fun MessageEditMessageInfo(
 private val EMOJI_POPOVER_WIDTH = 360.dp
 
 @Composable
-private fun EmojiToggleButton(
+internal fun EmojiToggleButton(
     showingEmojiSheet: Boolean,
     contentDescription: String,
     focusRequester: FocusRequester,
@@ -1294,38 +1295,41 @@ private fun EmojiToggleButton(
     onKeyboardClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (showingEmojiSheet || popoverContent == null) {
-        IconButton(onClick = if (showingEmojiSheet) onKeyboardClick else onEmojiClick, modifier = modifier) {
-            Crossfade(showingEmojiSheet, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) { sheet ->
-                Icon(
-                    imageVector = if (sheet) Icons.Default.Keyboard else Icons.Default.EmojiEmotions,
-                    contentDescription = contentDescription,
+    val label = if (showingEmojiSheet) stringResource(MR.string.chat_message_show_keyboard) else contentDescription
+    HoverTooltip(label) {
+        if (showingEmojiSheet || popoverContent == null) {
+            IconButton(onClick = if (showingEmojiSheet) onKeyboardClick else onEmojiClick, modifier = modifier) {
+                Crossfade(showingEmojiSheet, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) { sheet ->
+                    Icon(
+                        imageVector = if (sheet) Icons.Default.Keyboard else Icons.Default.EmojiEmotions,
+                        contentDescription = label,
+                    )
+                }
+            }
+        } else {
+            var popoverOpen by remember { mutableStateOf(false) }
+            val anchor = remember { PopoverAnchor() }
+            IconButton(
+                onClick = {
+                    onEmojiClick()
+                    popoverOpen = !popoverOpen
+                },
+                modifier = modifier.popoverAnchor(anchor),
+            ) {
+                Icon(imageVector = Icons.Default.EmojiEmotions, contentDescription = contentDescription)
+                ComposerPopover(
+                    expanded = popoverOpen,
+                    anchor = anchor,
+                    // Start-aligned so the card grows over the conversation, not the conversation list.
+                    alignToEnd = false,
+                    width = EMOJI_POPOVER_WIDTH,
+                    onDismissRequest = {
+                        popoverOpen = false
+                        focusRequester.requestFocus()
+                    },
+                    content = popoverContent,
                 )
             }
-        }
-    } else {
-        var popoverOpen by remember { mutableStateOf(false) }
-        val anchor = remember { PopoverAnchor() }
-        IconButton(
-            onClick = {
-                onEmojiClick()
-                popoverOpen = !popoverOpen
-            },
-            modifier = modifier.popoverAnchor(anchor),
-        ) {
-            Icon(imageVector = Icons.Default.EmojiEmotions, contentDescription = contentDescription)
-            ComposerPopover(
-                expanded = popoverOpen,
-                anchor = anchor,
-                // Start-aligned so the card grows over the conversation, not the conversation list.
-                alignToEnd = false,
-                width = EMOJI_POPOVER_WIDTH,
-                onDismissRequest = {
-                    popoverOpen = false
-                    focusRequester.requestFocus()
-                },
-                content = popoverContent,
-            )
         }
     }
 }
@@ -1554,10 +1558,7 @@ fun MessageTextFieldForAttachment(
             )
             Crossfade(isKeyboardVisible, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) { keyboardUp ->
                 if (!keyboardUp) {
-                    SendChordTooltip(
-                        enabled = true,
-                        enterSendsMessage = enterSendsMessage,
-                    ) {
+                    HoverTooltip(sendChordText(enterSendsMessage)) {
                         IconButton(
                             onClick = ::send,
                             enabled = !hasSent,
@@ -1602,18 +1603,20 @@ fun MessageTextFieldForAttachment(
 
 @Composable
 private fun ComposerExpandToggle(expanded: Boolean, onToggle: () -> Unit) {
-    IconButton(
-        onClick = onToggle,
-        modifier = Modifier.testTag(COMPOSER_EXPAND_TOGGLE_TAG),
-        colors = IconButtonDefaults.iconButtonColors(
-            contentColor = MaterialTheme.colorScheme.onBackground,
-        ),
-    ) {
-        Icon(
-            imageVector = if (expanded) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
-            contentDescription = if (expanded) stringResource(MR.string.collapse)
-            else stringResource(MR.string.expand),
-        )
+    val label = stringResource(if (expanded) MR.string.collapse else MR.string.expand)
+    HoverTooltip(label) {
+        IconButton(
+            onClick = onToggle,
+            modifier = Modifier.testTag(COMPOSER_EXPAND_TOGGLE_TAG),
+            colors = IconButtonDefaults.iconButtonColors(
+                contentColor = MaterialTheme.colorScheme.onBackground,
+            ),
+        ) {
+            Icon(
+                imageVector = if (expanded) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
+                contentDescription = label,
+            )
+        }
     }
 }
 
