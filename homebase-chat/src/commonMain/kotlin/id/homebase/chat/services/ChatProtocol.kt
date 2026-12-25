@@ -1,6 +1,7 @@
 package id.homebase.chat.services
 
 import id.homebase.api.HomebaseProtocol
+import id.homebase.api.chat.GROUP_CHANGES_FILE_TYPE
 import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.sync.database.TombstoneRetention
 import kotlin.uuid.Uuid
@@ -22,7 +23,7 @@ object ChatProtocol {
     const val ConversationAdminFileType = 8890
 
     /** What changed in a group on top of its conversation file and admin file; our own devices only, never sent. */
-    const val GroupChangesFileType = 8891
+    const val GroupChangesFileType = GROUP_CHANGES_FILE_TYPE
     const val ChatStatusMessageDataType = 202
 
     /** Ambush embargo on [StatusMessage.EmergencyLocateRequested]: how long the recipient's
