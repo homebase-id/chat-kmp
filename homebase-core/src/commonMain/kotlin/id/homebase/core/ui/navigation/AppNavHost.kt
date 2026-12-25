@@ -513,8 +513,9 @@ fun AppNavHost(
             emailAvailable = serverSupportsMail == true,
         )
     }
-    // The app the user is in, also under a pushed screen; lit only where it has an item.
+    // The app the user is in, also under a pushed screen.
     val selectedTab = backStack.currentTabRoot()?.destination
+    val selectedItem = topLevelRoutes.selectedFor(selectedTab)
     // The rail's avatar opens Settings, so it takes the selection for as long as the pane floats over the tab.
     val settingsOpen = currentDestination?.hasRoute(Route.Settings::class) == true
     // Contacts keeps its tab, but asked for by name it doesn't open on Calls, which has its own card.
@@ -1040,8 +1041,7 @@ fun AppNavHost(
             ) {
                 ShortNavigationBar(modifier = Modifier.onSizeChanged { bottomBarHeightPx = it.height }) {
                     topLevelRoutes.forEach { topLevelRoute ->
-                        val isSelected =
-                            selectedTab?.hasRoute(topLevelRoute.route::class) == true
+                        val isSelected = selectedItem == topLevelRoute
                         ShortNavigationBarItem(
                             icon = {
                                 TopLevelNavIcon(
@@ -1101,7 +1101,7 @@ fun AppNavHost(
                             topLevelRoutes.forEach { topLevelRoute ->
                                 RailItem(
                                     topLevelRoute = topLevelRoute,
-                                    selected = !settingsOpen && selectedTab?.hasRoute(topLevelRoute.route::class) == true,
+                                    selected = !settingsOpen && selectedItem == topLevelRoute,
                                     showCallsBadge = callsBadge,
                                     showEmailBadge = emailUnreadCount > 0,
                                     showLocationBadge = locationAttention,
