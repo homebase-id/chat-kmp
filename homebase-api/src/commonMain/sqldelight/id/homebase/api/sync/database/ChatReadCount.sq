@@ -71,6 +71,19 @@ WHERE identityId = ?
   AND fileType = 7878
   AND dataType NOT IN (202, 220, 221);
 
+-- selectAllConversationPlusLastMessage's pick for one conversation, leaving out soft-deleted messages.
+selectLastActiveMessage:
+SELECT jsonHeader, userDate
+FROM DriveMainIndex
+WHERE identityId = ?
+  AND groupId = ?
+  AND fileType = 7878
+  AND dataType NOT IN (202, 220, 221)
+  AND fileState = 1
+  AND archivalStatus != 2
+ORDER BY userDate DESC
+LIMIT 1;
+
 -- Return unread message count for a specific groupId
 -- probably shouldn't be needed - with good design we should only need to call selectAllReadCount
 selectUnreadCountForConversation:

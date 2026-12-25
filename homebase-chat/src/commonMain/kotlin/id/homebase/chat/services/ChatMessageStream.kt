@@ -670,8 +670,9 @@ class ChatMessageStream(
                 if (msg.id == msg.fileId) {
                     paginatedState.removeByFileId(conversationId, msg.fileId)
                 }
+                if (msg.leavesNoTrace) paginatedState.removeMessage(msg.id)
             }
-            paginatedState.upsert(conversationId, msgs)
+            paginatedState.upsert(conversationId, msgs.filterNot { it.leavesNoTrace })
         }
 
         surfacedListeners.runAll(messages)

@@ -5,6 +5,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.util.mentionsIdentity
 import id.homebase.api.util.truncateToCodePoints
 import id.homebase.chat.data.ConversationUiModel
+import id.homebase.chat.data.ConversationUiModel.Companion.updateWithLatestMessage
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ChatProtocol
 import kotlin.time.Instant
@@ -86,6 +87,28 @@ import kotlin.uuid.Uuid
 internal val MessageUiModel.leavesConversationRow: Boolean
     get() = isStatusMessage ||
         dataType == ChatProtocol.ChatAgentUiActionMessageDataType || dataType == ChatProtocol.ChatMomentMessageDataType
+
+/** The row's preview and sort key from [msg] at [sqlUserDateMs], or no preview when there is no message left to show. */
+internal fun ConversationUiModel.withLastActiveMessage(
+    msg: MessageUiModel?,
+    sqlUserDateMs: Long?,
+    activeDomain: OdinId?,
+): ConversationUiModel =
+    if (msg == null || sqlUserDateMs == null) {
+        copy(
+            lastMessage = " ",
+            lastMessageDeliveryStatus = null,
+            lastMessageIsPendingSend = false,
+            lastMessageIsDeleted = false,
+            lastMessageFirstPayload = null,
+            lastMessageHasMultiplePayloads = false,
+            lastMessageContent = null,
+            lastMessageIsFromActiveUser = false,
+            lastMessageSender = null,
+        )
+    } else {
+        updateWithLatestMessage(msg, activeDomain).copy(latestMessageTimestamp = Instant.fromEpochMilliseconds(sqlUserDateMs))
+    }
 
 internal fun applyIncomingMessageBump(
     items: List<ConversationUiModel>,
