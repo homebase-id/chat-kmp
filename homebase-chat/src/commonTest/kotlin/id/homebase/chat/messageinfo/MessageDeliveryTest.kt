@@ -9,18 +9,17 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class MessageDeliveryTest {
 
     private var server: suspend () -> List<RecipientTransferHistoryEntry> = { emptyList() }
-    private var send: suspend (List<RecipientTransferHistoryEntry>) -> Set<OdinId> = { sent -> sent.map { OdinId(it.recipient) }.toSet() }
+    private var send: suspend (List<RecipientTransferHistoryEntry>, (Set<OdinId>) -> Unit) -> Unit = { sent, queued -> queued(sent.ids()) }
     private val failures = mutableListOf<SendAgainFailure>()
     private val delivery = MessageDelivery(
         readHistory = { server() },
         sendsToRetry = { history -> history.filter { it.hasFailed } },
-        send = { send(it) },
+        send = { failed, queued -> send(failed, queued) },
         onFailure = { failures += it },
     )
 
@@ -31,20 +30,18 @@ class MessageDeliveryTest {
     fun aSecondStartWhileSendingAgainSendsNothing() = runTest {
         serverSays(failed("bob.test"))
         delivery.load()
-        val answer = CompletableDeferred<Set<OdinId>>()
+        val answer = CompletableDeferred<Unit>()
         var sends = 0
-        send = { sends++; answer.await() }
+        send = { sent, queued -> sends++; answer.await(); queued(sent.ids()) }
 
         val first = launch { delivery.sendAgain() }
         runCurrent()
         delivery.load()
-        assertTrue(state.isSendingAgain)
         delivery.sendAgain()
-        answer.complete(setOf(OdinId("bob.test")))
+        answer.complete(Unit)
         first.join()
 
         assertEquals(1, sends)
-        assertFalse(state.isSendingAgain)
     }
 
     @Test
@@ -64,7 +61,7 @@ class MessageDeliveryTest {
     fun aSendThatBreaksOffOffersOnlyThoseTheServerStillHasAsFailed() = runTest {
         serverSays(failed("bob.test"), failed("carol.test"))
         delivery.load()
-        send = {
+        send = { _, _ ->
             serverSays(waiting("bob.test"), failed("carol.test"))
             error("timed out")
         }
@@ -76,10 +73,29 @@ class MessageDeliveryTest {
     }
 
     @Test
+    fun aSendThatBreaksOffRemembersThoseItWasQueuedFor() = runTest {
+        serverSays(failed("bob.test"), failed("carol.test"))
+        delivery.load()
+        server = { error("offline") }
+        send = { _, queued ->
+            queued(setOf(OdinId("bob.test")))
+            error("offline")
+        }
+
+        delivery.sendAgain()
+        assertEquals(listOf("carol.test"), toRetry)
+
+        failures.clear()
+        serverSays(failed("bob.test"), failed("carol.test"))
+        delivery.load()
+        assertEquals(listOf<SendAgainFailure>(SendAgainFailure.Refused(listOf(failed("bob.test")))), failures)
+    }
+
+    @Test
     fun someoneTheServerDidNotQueueIsNamedAndNotGivenTheOldReason() = runTest {
         serverSays(failed("bob.test"))
         delivery.load()
-        send = { emptySet() }
+        send = { _, queued -> queued(emptySet()) }
 
         delivery.sendAgain()
 
@@ -91,7 +107,7 @@ class MessageDeliveryTest {
     fun eachSendAgainIsFollowedToItsEnd_alsoAfterAnotherStarts() = runTest {
         serverSays(failed("bob.test"), failed("carol.test"))
         delivery.load()
-        send = { sent -> serverSays(waiting("bob.test"), waiting("carol.test")); sent.map { OdinId(it.recipient) }.toSet() }
+        send = { sent, queued -> serverSays(waiting("bob.test"), waiting("carol.test")); queued(sent.ids()) }
         delivery.sendAgain()
         assertEquals(emptyList(), failures)
 
@@ -104,8 +120,8 @@ class MessageDeliveryTest {
 
         assertEquals(
             listOf<SendAgainFailure>(
-                SendAgainFailure.Refused(TransferStatus.RecipientIdentityReturnedAccessDenied),
-                SendAgainFailure.Refused(TransferStatus.SendingServerTooManyAttempts),
+                SendAgainFailure.Refused(listOf(failed("bob.test", TransferStatus.RecipientIdentityReturnedAccessDenied))),
+                SendAgainFailure.Refused(listOf(failed("carol.test", TransferStatus.SendingServerTooManyAttempts))),
             ),
             failures,
         )
@@ -130,6 +146,27 @@ class MessageDeliveryTest {
         assertEquals(emptyList(), failures)
         assertEquals(emptyList(), toRetry)
     }
+
+    @Test
+    fun aReadFromBeforeTheSendOffersNoOneAgain_evenWhenTheNextFails() = runTest {
+        serverSays(failed("bob.test"))
+        delivery.load()
+        val old = CompletableDeferred<Unit>()
+        server = { old.await(); listOf(failed("bob.test")) }
+        val slowRead = launch { delivery.load() }
+        runCurrent()
+
+        val sending = launch { delivery.sendAgain() }
+        runCurrent()
+        server = { error("offline") }
+        old.complete(Unit)
+        slowRead.join()
+        sending.join()
+
+        assertEquals(emptyList(), toRetry)
+    }
+
+    private fun List<RecipientTransferHistoryEntry>.ids() = map { OdinId(it.recipient) }.toSet()
 
     private fun serverSays(vararg entries: RecipientTransferHistoryEntry) {
         server = { entries.toList() }

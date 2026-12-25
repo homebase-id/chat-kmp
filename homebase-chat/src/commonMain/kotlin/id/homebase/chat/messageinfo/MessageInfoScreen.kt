@@ -35,7 +35,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -144,22 +143,23 @@ fun MessageInfoScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    when (uiState.uiEvent) {
-        is MessageInfoUiEvent.Back -> {
-            viewModel.eventConsumed()
-            onNavigateBack()
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                is MessageInfoUiEvent.Back -> onNavigateBack()
+                is MessageInfoUiEvent.RetryFailed -> {
+                    val text = TranslationUtil.getString(event.messageRes, *event.args.map { it.text() }.toTypedArray())
+                    launch { snackbarHostState.showSnackbar(text) }
+                }
+            }
         }
-
-        // Consumed inside MessageInfoUi, where the snackbar host lives.
-        is MessageInfoUiEvent.RetryFailed -> {}
-
-        null -> {}
     }
 
     MessageInfoUi(
         uiState = uiState,
         onUiAction = viewModel::onUiAction,
-        onEventConsumed = viewModel::eventConsumed,
+        snackbarHostState = snackbarHostState,
     )
 }
 
@@ -168,23 +168,10 @@ fun MessageInfoScreen(
 fun MessageInfoUi(
     uiState: MessageInfoUiState,
     onUiAction: (MessageInfoUiAction) -> Unit,
-    onEventConsumed: () -> Unit = {},
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val scrollState = rememberScrollState()
-    val snackbarHostState = remember { SnackbarHostState() }
     val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
-
-    val retryFailed = uiState.uiEvent as? MessageInfoUiEvent.RetryFailed
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(retryFailed) {
-        if (retryFailed != null) {
-            val text = retryFailed.reason?.let { TranslationUtil.getString(retryFailed.messageRes, it.text()) }
-                ?: TranslationUtil.getString(retryFailed.messageRes)
-            // Consuming ends this effect, so the snackbar is shown in the screen's own scope.
-            scope.launch { snackbarHostState.showSnackbar(text) }
-            onEventConsumed()
-        }
-    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },

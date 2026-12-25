@@ -168,18 +168,20 @@ class DeriveSendStatusTest {
     }
 
     @Test
-    fun sendingAgain_isSending_andOffersNoSecondRetry() {
-        val r = deriveSendStatus(
-            isOwnMessage = true,
-            isPendingSend = false,
-            isFailedSend = false,
-            deliveryFailed = true,
-            serverPresence = ServerPresence.Unknown,
-            canSendAgain = true,
-            isSendingAgain = true,
-        )
-        assertEquals(OutgoingSendState.Sending, r.sendState)
-        assertFalse(r.canRetry)
+    fun retrying_isSending_andOffersNoSecondRetry() {
+        for (isFailedSend in listOf(false, true)) {
+            val r = deriveSendStatus(
+                isOwnMessage = true,
+                isPendingSend = false,
+                isFailedSend = isFailedSend,
+                deliveryFailed = true,
+                serverPresence = ServerPresence.Unknown,
+                canSendAgain = true,
+                isRetrying = true,
+            )
+            assertEquals(OutgoingSendState.Sending, r.sendState)
+            assertFalse(r.canRetry)
+        }
     }
 
     // --- Local tags win over recipient-level delivery state ----------------

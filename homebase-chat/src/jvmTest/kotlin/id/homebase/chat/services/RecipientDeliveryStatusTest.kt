@@ -3,6 +3,7 @@ package id.homebase.chat.services
 import id.homebase.api.client.drives.files.RecipientTransferHistoryEntry
 import id.homebase.api.client.drives.files.TransferStatus
 import id.homebase.resources.MR
+import id.homebase.resources.error_access_denied
 import id.homebase.resources.error_delivery_failed
 import id.homebase.resources.error_recipient_storage_full
 import id.homebase.resources.error_server_not_responding
@@ -20,6 +21,13 @@ class RecipientDeliveryStatusTest {
         val entry = entry(TransferStatus.RecipientIdentityOutOfStorage, isInOutbox = true)
         assertEquals(ChatDeliveryStatus.Sending, entry.toChatDeliveryStatus())
         assertEquals(MR.string.error_recipient_storage_full, entry.latestTransferStatus.toErrorDetailRes())
+    }
+
+    @Test
+    fun sentAgain_saysNothingOfHowTheSendBeforeEnded() {
+        assertEquals(null, entry(TransferStatus.RecipientIdentityReturnedAccessDenied, isInOutbox = true).toErrorDetailRes())
+        assertEquals(MR.string.error_access_denied, entry(TransferStatus.RecipientIdentityReturnedAccessDenied, isInOutbox = false).toErrorDetailRes())
+        assertEquals(MR.string.error_recipient_storage_full, entry(TransferStatus.RecipientIdentityOutOfStorage, isInOutbox = true).toErrorDetailRes())
     }
 
     @Test

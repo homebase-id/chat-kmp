@@ -18,6 +18,14 @@ fun RecipientTransferHistoryEntry.toChatDeliveryStatus(): ChatDeliveryStatus = w
     else -> ChatDeliveryStatus.Sent
 }
 
+/** In the outbox, only what the outbox itself retries is about this send; the rest ended the one before it. */
+fun RecipientTransferHistoryEntry.toErrorDetailRes(): StringResource? = when (latestTransferStatus) {
+    TransferStatus.RecipientServerNotResponding,
+    TransferStatus.RecipientIdentityReturnedServerError,
+    TransferStatus.RecipientIdentityOutOfStorage -> latestTransferStatus.toErrorDetailRes()
+    else -> if (isInOutbox) null else latestTransferStatus.toErrorDetailRes()
+}
+
 fun TransferStatus.toErrorDetailRes(): StringResource? = when (this) {
     TransferStatus.RecipientServerNotResponding,
     TransferStatus.RecipientKeysUnavailable -> MR.string.error_server_not_responding

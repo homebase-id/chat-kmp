@@ -744,15 +744,15 @@ class ChatMessageSenderService(
         return failed.filter { OdinId(it.recipient) in members }
     }
 
-    /** Sends [msg], already on my server, again to the recipients of [failed] ([sendsToRetry]) only; those it was queued for. */
-    suspend fun sendAgain(msg: MessageUiModel, failed: List<RecipientTransferHistoryEntry>): Set<OdinId> =
+    /** Sends [msg], already on my server, again to the recipients of [failed] ([sendsToRetry]) only, telling [queued] whom it was queued for. */
+    suspend fun sendAgain(msg: MessageUiModel, failed: List<RecipientTransferHistoryEntry>, queued: (Set<OdinId>) -> Unit) {
         withContext(NonCancellable) {
             val label = msg.messageContent?.notificationLabel ?: "You have a new message"
             val text = conversationStream.getConversationById(msg.conversationId)
                 ?.let { pushText(label, it, conversationStream.getRecipients(msg.conversationId)) } ?: label
             val pushes = msg.messageContent?.pushesToRecipient != false
             // Someone who has an earlier version of the message was notified then; an edit never notifies.
-            failed.groupBy { pushes && it.latestSuccessfullyDeliveredVersionTag == null }.flatMap { (push, to) ->
+            failed.groupBy { pushes && it.latestSuccessfullyDeliveredVersionTag == null }.forEach { (push, to) ->
                 val result = driveUploadProvider.sendFile(
                     chatDrive,
                     msg.fileId,
@@ -762,9 +762,10 @@ class ChatMessageSenderService(
                         appNotificationOptions = if (push) newMessagePush(msg.conversationId, msg.id, text) else null,
                     ),
                 )
-                result.recipientStatus.filterValues { it == TransferUploadStatus.Enqueued }.keys
-            }.toSet()
+                queued(result.recipientStatus.filterValues { it == TransferUploadStatus.Enqueued }.keys)
+            }
         }
+    }
 
     private fun ConversationUiModel.hasLeft() = conversationState == ConversationState.Left ||
         conversationState == ConversationState.RejoinPending || conversationState == ConversationState.Removed

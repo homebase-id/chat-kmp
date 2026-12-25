@@ -49,9 +49,9 @@ class ChatMessageSenderServiceSendAgainTest {
     fun `the stored file goes to the failed recipients with a new message push`() = withSender { service, sent ->
         val msg = message()
 
-        val queued = service.sendAgain(msg, listOf(entry("bob.test", TransferStatus.RecipientKeysUnavailable)))
-
-        assertEquals(setOf(OdinId("bob.test")), queued)
+        service.sendAgain(msg, listOf(entry("bob.test", TransferStatus.RecipientKeysUnavailable))) {
+            assertEquals(setOf(OdinId("bob.test")), it)
+        }
 
         val (path, request) = sent.single()
         assertTrue(path.endsWith("/files/${msg.fileId}/send"), path)
@@ -70,7 +70,7 @@ class ChatMessageSenderServiceSendAgainTest {
                 entry("bob.test", TransferStatus.RecipientKeysUnavailable),
                 entry("carol.test", TransferStatus.SendingServerTooManyAttempts, delivered = Uuid.random()),
             ),
-        )
+        ) {}
 
         val pushed = sent.associate { (_, request) -> request.recipients.single().domainName to request.useAppNotification }
         assertEquals(mapOf("bob.test" to true, "carol.test" to false), pushed)
@@ -79,7 +79,9 @@ class ChatMessageSenderServiceSendAgainTest {
 
     @Test
     fun `someone my server didn't queue it for isn't among those it was sent to`() = withSender(status = "enqueuedFailed") { service, _ ->
-        assertEquals(emptySet(), service.sendAgain(message(), listOf(entry("bob.test", TransferStatus.RecipientKeysUnavailable))))
+        service.sendAgain(message(), listOf(entry("bob.test", TransferStatus.RecipientKeysUnavailable))) {
+            assertEquals(emptySet(), it)
+        }
     }
 
     private lateinit var lookup: SeedableConversationLookup

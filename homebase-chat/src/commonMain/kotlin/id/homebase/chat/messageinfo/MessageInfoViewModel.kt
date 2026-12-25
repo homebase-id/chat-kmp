@@ -29,16 +29,20 @@ import id.homebase.resources.msg_retry_failed
 import id.homebase.resources.msg_retry_media_unavailable
 import id.homebase.resources.msg_send_again_failed
 import id.homebase.resources.msg_send_again_not_queued
+import id.homebase.resources.msg_send_again_refused
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.StringResource
 import kotlin.uuid.Uuid
 
 class MessageInfoViewModel(
@@ -55,6 +59,9 @@ class MessageInfoViewModel(
     val messageInfo = savedStateHandle.toRoute<Route.MessageInfo>()
     private val _uiState = MutableStateFlow(MessageInfoUiState())
     val uiState: StateFlow<MessageInfoUiState> = _uiState.asStateFlow()
+
+    private val _events = Channel<MessageInfoUiEvent>(Channel.BUFFERED)
+    val events: Flow<MessageInfoUiEvent> = _events.receiveAsFlow()
 
     // Guards the one-shot server existence check so a session arriving after the
     // message (or vice-versa) can't kick it twice.
@@ -133,68 +140,81 @@ class MessageInfoViewModel(
                 driveFileProvider.getTransferHistory(chatTargetDrive.alias, message.fileId)?.history?.results.orEmpty()
             },
             sendsToRetry = { chatMessageSenderService.sendsToRetry(message.conversationId, it) },
-            send = { chatMessageSenderService.sendAgain(message, it) },
+            send = { failed, queued -> chatMessageSenderService.sendAgain(message, failed, queued) },
             onFailure = ::reportSendAgainFailure,
         )
         this.delivery = delivery
         viewModelScope.launch {
-            delivery.state.collect { state ->
-                val recipients = state.history.map { entry ->
-                    RecipientStatusUiModel(
-                        odinId = entry.recipient,
-                        displayName = contactService.resolveByOdinId(OdinId(entry.recipient)).name,
-                        deliveryStatus = entry.toChatDeliveryStatus(),
-                        errorDetailRes = entry.latestTransferStatus.toErrorDetailRes(),
-                    )
-                }
-                _uiState.update {
-                    it.copy(
-                        recipients = recipients,
-                        canSendAgain = state.toRetry.isNotEmpty(),
-                        isSendingAgain = state.isSendingAgain,
-                        isTransferHistoryLoading = state.isLoading,
-                        transferHistoryFailed = state.loadFailed,
-                    )
-                }
-                recomputeSendStatus()
-            }
+            delivery.state.collect(::showDelivery)
         }
         viewModelScope.launch { delivery.load() }
     }
 
-    private fun sendAgain(message: MessageUiModel, delivery: MessageDelivery) {
+    private fun showDelivery(state: MessageDelivery.State) {
+        _uiState.update {
+            it.copy(
+                recipients = state.history.map { entry ->
+                    RecipientStatusUiModel(
+                        odinId = entry.recipient,
+                        displayName = contactService.resolveByOdinId(OdinId(entry.recipient)).name,
+                        deliveryStatus = entry.toChatDeliveryStatus(),
+                        errorDetailRes = entry.toErrorDetailRes(),
+                    )
+                },
+                canSendAgain = state.toRetry.isNotEmpty(),
+                isTransferHistoryLoading = state.isLoading,
+                transferHistoryFailed = state.loadFailed,
+            )
+        }
+        recomputeSendStatus()
+    }
+
+    private suspend fun sendAgain(message: MessageUiModel, delivery: MessageDelivery) {
         if (deliveryFollower == null) {
             // From the first send again until the screen closes.
             deliveryFollower = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                chatMessageStream.messageChanges(message.id).conflate().collect {
-                    chatMessageStream.getMessage(message.id)?.let { fresh -> _uiState.update { it.copy(message = fresh) } }
-                    delivery.load()
-                }
+                chatMessageStream.messageChanges(message.id).conflate().collect { followDelivery(message, delivery) }
             }
         }
-        // Undispatched: the request is under way, and no longer cancelled, before the screen can close.
-        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) { delivery.sendAgain() }
+        delivery.sendAgain()
+        showDelivery(delivery.state.value)
+    }
+
+    private suspend fun followDelivery(message: MessageUiModel, delivery: MessageDelivery) {
+        try {
+            chatMessageStream.getMessage(message.id)?.let { fresh -> _uiState.update { it.copy(message = fresh) } }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "MessageInfo: message not re-read uniqueId=${message.id}" }
+        }
+        delivery.load()
     }
 
     private fun reportSendAgainFailure(failure: SendAgainFailure) {
         val event = when (failure) {
             is SendAgainFailure.NotSent -> {
                 Logger.w(failure.error) { "MessageInfo: send again failed uniqueId=${messageInfo.messageId}" }
-                MessageInfoUiEvent.RetryFailed(MR.string.msg_send_again_failed, failure.error.failureReason())
+                MessageInfoUiEvent.RetryFailed(MR.string.msg_send_again_failed, listOf(failure.error.failureReason()))
             }
 
-            is SendAgainFailure.NotQueued -> {
-                val names = failure.recipients.joinToString(", ") { contactService.resolveByOdinId(it).name }
-                MessageInfoUiEvent.RetryFailed(MR.string.msg_send_again_not_queued, FailureReason.Quoted(names))
-            }
+            is SendAgainFailure.NotQueued ->
+                MessageInfoUiEvent.RetryFailed(MR.string.msg_send_again_not_queued, listOf(names(failure.recipients)))
 
-            is SendAgainFailure.Refused -> MessageInfoUiEvent.RetryFailed(
-                MR.string.msg_send_again_failed,
-                FailureReason.Known(failure.status.toErrorDetailRes() ?: MR.string.error_delivery_failed),
-            )
+            is SendAgainFailure.Refused -> {
+                val status = failure.entries.map { it.latestTransferStatus }.distinct().singleOrNull()
+                val reason = status?.toErrorDetailRes() ?: MR.string.error_delivery_failed
+                MessageInfoUiEvent.RetryFailed(
+                    MR.string.msg_send_again_refused,
+                    listOf(names(failure.entries.map { OdinId(it.recipient) }), FailureReason.Known(reason)),
+                )
+            }
         }
-        _uiState.update { it.copy(uiEvent = event) }
+        _events.trySend(event)
     }
+
+    private fun names(recipients: List<OdinId>) =
+        FailureReason.Quoted(recipients.joinToString(", ") { contactService.resolveByOdinId(it).name })
 
     /**
      * Recompute the outgoing send-status fields from the current message, owner
@@ -217,7 +237,7 @@ class MessageInfoViewModel(
                 },
                 serverPresence = state.serverPresence,
                 canSendAgain = state.canSendAgain,
-                isSendingAgain = state.isSendingAgain,
+                isRetrying = state.isRetrying,
             )
             // The outbox row (when present) overrides the tag/server view —
             // a queued item is "still sending", whatever the tags claim — but a
@@ -332,7 +352,7 @@ class MessageInfoViewModel(
 
     fun onUiAction(action: MessageInfoUiAction) {
         when (action) {
-            is MessageInfoUiAction.BackClicked -> _uiState.update { it.copy(uiEvent = MessageInfoUiEvent.Back) }
+            is MessageInfoUiAction.BackClicked -> _events.trySend(MessageInfoUiEvent.Back)
             is MessageInfoUiAction.RetryClicked -> retry()
             is MessageInfoUiAction.TryNowClicked -> tryNow()
         }
@@ -364,8 +384,17 @@ class MessageInfoViewModel(
         val state = _uiState.value
         val message = state.message ?: return
         val mode = state.retryMode ?: return
-        _uiState.update { it.copy(sendState = OutgoingSendState.Sending, retryMode = null) }
-        if (mode == RetryMode.SendAgain) delivery?.let { sendAgain(message, it) } else retryFailedSend(message)
+        _uiState.update { it.copy(isRetrying = true) }
+        recomputeSendStatus()
+        // Undispatched: a send again's request is under way, and no longer cancelled, before the screen can close.
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                if (mode == RetryMode.SendAgain) delivery?.let { sendAgain(message, it) } else retryFailedSend(message)
+            } finally {
+                _uiState.update { it.copy(isRetrying = false) }
+                recomputeSendStatus()
+            }
+        }
     }
 
     /**
@@ -374,40 +403,28 @@ class MessageInfoViewModel(
      * the Failed state is restored from the (unchanged) local tags and the reason
      * surfaces as a one-time snackbar event.
      */
-    private fun retryFailedSend(message: MessageUiModel) {
-        viewModelScope.launch {
-            when (val outcome = chatMessageSenderService.resendMessage(message.id)) {
-                ResendOutcome.EnqueuedCreate,
-                ResendOutcome.EnqueuedUpdate,
-                ResendOutcome.AlreadyQueued -> {
-                    Logger.i { "MessageInfo: retry enqueued ($outcome) uniqueId=${message.id}" }
-                    // Refresh so the swapped tags (failed→pending) and the fresh
-                    // outbox row drive any later recompute instead of the stale
-                    // Failed snapshot.
-                    val refreshed = chatMessageStream.getMessage(message.id)
-                    _uiState.update { it.copy(message = refreshed ?: it.message) }
-                    refreshOutboxRow()
-                }
+    private suspend fun retryFailedSend(message: MessageUiModel) {
+        when (val outcome = chatMessageSenderService.resendMessage(message.id)) {
+            ResendOutcome.EnqueuedCreate,
+            ResendOutcome.EnqueuedUpdate,
+            ResendOutcome.AlreadyQueued -> {
+                Logger.i { "MessageInfo: retry enqueued ($outcome) uniqueId=${message.id}" }
+                // Refresh so the swapped tags (failed→pending) and the fresh
+                // outbox row drive any later recompute instead of the stale
+                // Failed snapshot.
+                val refreshed = chatMessageStream.getMessage(message.id)
+                _uiState.update { it.copy(message = refreshed ?: it.message) }
+                refreshOutboxRow()
+            }
 
-                ResendOutcome.UnrecoverableMedia ->
-                    revertRetryWithError(MR.string.msg_retry_media_unavailable)
+            ResendOutcome.UnrecoverableMedia ->
+                _events.trySend(MessageInfoUiEvent.RetryFailed(MR.string.msg_retry_media_unavailable))
 
-                is ResendOutcome.Failed -> {
-                    Logger.w(outcome.error) { "MessageInfo: retry failed uniqueId=${message.id}" }
-                    revertRetryWithError(MR.string.msg_retry_failed)
-                }
+            is ResendOutcome.Failed -> {
+                Logger.w(outcome.error) { "MessageInfo: retry failed uniqueId=${message.id}" }
+                _events.trySend(MessageInfoUiEvent.RetryFailed(MR.string.msg_retry_failed))
             }
         }
-    }
-
-    private fun revertRetryWithError(messageRes: StringResource) {
-        // Tags are unchanged (still failed) — recompute restores Failed + canRetry.
-        recomputeSendStatus()
-        _uiState.update { it.copy(uiEvent = MessageInfoUiEvent.RetryFailed(messageRes)) }
-    }
-
-    fun eventConsumed() {
-        _uiState.update { it.copy(uiEvent = null) }
     }
 
     private companion object {

@@ -73,10 +73,10 @@ data class MessageInfoUiState(
     val message: MessageUiModel? = null,
     val recipients: List<RecipientStatusUiModel> = emptyList(),
     val canSendAgain: Boolean = false,
-    val isSendingAgain: Boolean = false,
+    /** From a Retry tap until its send has been handed over or refused. */
+    val isRetrying: Boolean = false,
     val reactions: List<ReactionUiModel> = emptyList(),
     val ownerSession: OwnerSession? = null,
-    val uiEvent: MessageInfoUiEvent? = null,
     /** True when the active identity authored this message (outgoing). */
     val isOwnMessage: Boolean = false,
     /** Server-side existence of the message file, keyed by uniqueId. */
@@ -137,8 +137,8 @@ data class MessageInfoUiState(
 sealed interface MessageInfoUiEvent {
     object Back : MessageInfoUiEvent
 
-    /** The retry didn't start — surface [messageRes], given [reason] for its "%1$s", as a snackbar. */
-    data class RetryFailed(val messageRes: StringResource, val reason: FailureReason? = null) : MessageInfoUiEvent
+    /** Surface [messageRes], with [args] for its placeholders, as a snackbar. */
+    data class RetryFailed(val messageRes: StringResource, val args: List<FailureReason> = emptyList()) : MessageInfoUiEvent
 }
 
 /** Derived send-status fields for the Message Info status row + retry stub. */
@@ -176,9 +176,10 @@ fun deriveSendStatus(
     deliveryFailed: Boolean,
     serverPresence: ServerPresence,
     canSendAgain: Boolean = false,
-    isSendingAgain: Boolean = false,
+    isRetrying: Boolean = false,
 ): SendStatusResult = when {
     !isOwnMessage -> SendStatusResult(null, null)
+    isRetrying -> SendStatusResult(OutgoingSendState.Sending, null)
     isFailedSend -> SendStatusResult(
         sendState = OutgoingSendState.Failed,
         retryMode = if (serverPresence == ServerPresence.Absent) RetryMode.Create else RetryMode.Update,
@@ -188,7 +189,6 @@ fun deriveSendStatus(
         ServerPresence.Absent, ServerPresence.Unknown ->
             SendStatusResult(OutgoingSendState.Sending, null)
     }
-    isSendingAgain -> SendStatusResult(OutgoingSendState.Sending, null)
     deliveryFailed ->
         SendStatusResult(OutgoingSendState.DeliveryFailed, if (canSendAgain) RetryMode.SendAgain else null)
     else -> SendStatusResult(OutgoingSendState.Sent, null)
