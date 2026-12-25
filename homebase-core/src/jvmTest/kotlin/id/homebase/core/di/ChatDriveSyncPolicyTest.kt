@@ -13,4 +13,8 @@ class ChatDriveSyncPolicyTest {
         assertEquals(listOf(ChatProtocol.ConversationFileType), fileTypes[0])
         assertEquals(listOf(ChatProtocol.ConversationAdminFileType, ChatProtocol.GroupChangesFileType), fileTypes[1])
     }
+
+    @Test
+    fun anInstallFromBeforeTheQueryCatchesUpOnIt() =
+        assertEquals(listOf(chatDriveSyncPolicy.initialQueries[1]), chatDriveSyncPolicy.catchUp?.queries)
 }

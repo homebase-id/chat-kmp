@@ -97,6 +97,7 @@ class DriveSync internal constructor(
     // resume from a stale QueryBatchCursor that no longer matches on-disk rows.
     fun resetInMemoryState() {
         cursor = null
+        caughtUp = false
     }
 
     /** Forgets where this drive's sync got to, so the next round reads it from the start. */
@@ -303,7 +304,8 @@ class DriveSync internal constructor(
             //     next fresh sync. totalCount carries forward so the windowed
             //     Progress counts continue upward (DriveSyncManager's monotonic
             //     `>= current.count` guard would otherwise swallow the first one).
-            totalCount = runInitialQueries(query, startCount = totalCount)
+            val ranAll = runWholeQueries(query, policy.initialQueries, round, clearKillroy = true)
+            if (ranAll) policy.catchUp?.let { markCaughtUp(it) }
 
             // (b) Seed the windowed crawl floor. fromStartPoint sets paging.time
             //     only; OldestFirst makes the first page return rows changed after
@@ -312,6 +314,11 @@ class DriveSync internal constructor(
                 val floor = UnixTimeUtc().addMilliseconds(-window.inWholeMilliseconds)
                 cursor = QueryBatchCursor.fromStartPoint(floor)
                 Logger.i("DriveSync: fresh sync on $driveId seeded window floor=${floor.milliseconds}")
+            }
+        } else {
+            // A prefetched page 1 predates this: a change signalled meanwhile must still cause its own sync.
+            policy.catchUp?.takeUnless { isCaughtUp(it) }?.let {
+                if (runWholeQueries(query, it.queries, round, clearKillroy = false)) markCaughtUp(it)
             }
         }
 
@@ -438,23 +445,25 @@ class DriveSync internal constructor(
     }
 
     /**
-     * Runs each [DriveSyncPolicy.initialQueries] entry to completion (full
-     * pagination) at the start of a fresh sync, upserting results with
+     * Runs each of [queries] to completion (full pagination), upserting results with
      * `cursor = null` so the drive's persisted CursorStorage position is never
-     * touched. Returns the running total so the windowed crawl's Progress counts
+     * touched. Adds to [Round.totalCount] so the crawl's Progress counts
      * continue from here. Uses the same OldestFirst / AnyChangeDate ordering as the
      * main crawl, paginating with a LOCAL cursor that's never saved.
      *
-     * Best-effort: a query failure is logged and we fall through to the windowed
-     * crawl rather than aborting the whole round — a conversation-list hiccup must
-     * not block message sync. The next fresh sync re-runs these (idempotent
-     * upserts), so nothing is lost.
+     * Best-effort: a query failure is logged and answers false, and we fall through
+     * to the crawl rather than aborting the whole round — a conversation-list hiccup
+     * must not block message sync. Running them again is harmless (idempotent upserts).
      */
-    private suspend fun runInitialQueries(query: DriveQueryProvider, startCount: Int): Int {
-        if (policy.initialQueries.isEmpty()) return startCount
-        var runningTotal = startCount
+    private suspend fun runWholeQueries(
+        query: DriveQueryProvider,
+        queries: List<FileQueryParams>,
+        round: Round,
+        clearKillroy: Boolean,
+    ): Boolean {
+        if (queries.isEmpty()) return true
 
-        for (queryParams in policy.initialQueries) {
+        for (queryParams in queries) {
             var initialCursor: QueryBatchCursor? = null
             while (true) {
                 val request = QueryBatchRequest(
@@ -470,13 +479,13 @@ class DriveSync internal constructor(
                 )
 
                 val response = try {
-                    killroy.value = false // Atomic
+                    if (clearKillroy) killroy.value = false // Atomic
                     query.queryBatch(driveId, request, ownerOdinId, skipUnreadable = true)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Logger.w("DriveSync: initial query on $driveId failed, continuing to windowed crawl: ${e.message}")
-                    return runningTotal
+                    Logger.w("DriveSync: whole query on $driveId failed, continuing to the crawl: ${e.message}")
+                    return false
                 }
 
                 if (response.cursorState != null)
@@ -498,14 +507,26 @@ class DriveSync internal constructor(
                     } catch (e: Exception) {
                         throw LocalWriteFailed(e)
                     }
-                    runningTotal += results.size
-                    eventBus.emit(BackendEvent.DriveEvent.Progress(driveId, runningTotal))
+                    round.totalCount += results.size
+                    eventBus.emit(BackendEvent.DriveEvent.Progress(driveId, round.totalCount))
                 }
 
                 if (!response.hasMoreRows) break
             }
         }
-        Logger.i("DriveSync: initial queries done on $driveId, $runningTotal records")
-        return runningTotal
+        Logger.i("DriveSync: whole queries done on $driveId, ${round.totalCount} records")
+        return true
+    }
+
+    private var caughtUp = false
+
+    private suspend fun isCaughtUp(catchUp: DriveSyncPolicy.CatchUp): Boolean {
+        if (!caughtUp) caughtUp = databaseManager.keyValue.selectByKey(catchUp.doneKey) != null
+        return caughtUp
+    }
+
+    private suspend fun markCaughtUp(catchUp: DriveSyncPolicy.CatchUp) {
+        databaseManager.keyValue.upsertValue(catchUp.doneKey, byteArrayOf(1))
+        caughtUp = true
     }
 }

@@ -5,6 +5,10 @@ import id.homebase.api.sync.DriveSyncPolicy
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.core.sync.RegistryDriveFileType
 import kotlin.time.Duration.Companion.days
+import kotlin.uuid.Uuid
+
+private val groupFiles =
+    FileQueryParams(fileType = listOf(ChatProtocol.ConversationAdminFileType, ChatProtocol.GroupChangesFileType))
 
 /**
  * A fresh sync pulls the last 14 days of chat plus, whatever their age, the files [DriveSyncPolicy.initialQueries] names;
@@ -14,7 +18,11 @@ internal val chatDriveSyncPolicy = DriveSyncPolicy(
     fullSyncWindow = 14.days,
     initialQueries = listOf(
         FileQueryParams(fileType = listOf(ChatProtocol.ConversationFileType)),
-        FileQueryParams(fileType = listOf(ChatProtocol.ConversationAdminFileType, ChatProtocol.GroupChangesFileType)),
+        groupFiles,
         FileQueryParams(fileType = listOf(RegistryDriveFileType)),
+    ),
+    catchUp = DriveSyncPolicy.CatchUp(
+        doneKey = Uuid.parse("00000000-0000-0000-0000-0000000b0103"),
+        queries = listOf(groupFiles),
     ),
 )
