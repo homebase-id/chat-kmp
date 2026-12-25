@@ -54,6 +54,7 @@ class RecipientDeliveryStatusTest {
         assertEquals(ChatDeliveryStatus.Delivered, entry.toChatDeliveryStatus())
         assertEquals(null, entry.latestTransferStatus.toErrorDetailRes())
         assertEquals(ChatDeliveryStatus.Read, entry.copy(isReadByRecipient = true).toChatDeliveryStatus())
+        assertEquals(ChatDeliveryStatus.Delivered, entry.copy(isInOutbox = true).toChatDeliveryStatus())
     }
 
     private fun entry(status: TransferStatus, isInOutbox: Boolean) = RecipientTransferHistoryEntry(
