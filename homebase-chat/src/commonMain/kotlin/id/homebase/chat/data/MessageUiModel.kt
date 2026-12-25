@@ -12,6 +12,7 @@ import id.homebase.chat.services.MessageAppData
 import id.homebase.chat.services.XorIdUtil
 import id.homebase.chat.services.content.ActionPolicy
 import id.homebase.chat.services.content.MessageContent
+import id.homebase.chat.widget.hasContent
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlin.time.Instant
@@ -157,9 +158,14 @@ data class MessageUiModel(
     fun copyImageTarget(menuImageKey: String?): String? =
         (menuImageKey ?: soleMediaPayload()?.key)?.takeIf(::canCopyImage)
 
-    val actionPolicy: ActionPolicy
-        get() = messageContent?.actions
-            ?: if (stickerPayloadKey != null) ActionPolicy.Sticker else ActionPolicy.Standard
+    val actionPolicy: ActionPolicy by lazy {
+        messageContent?.actions ?: when {
+            stickerPayloadKey != null -> ActionPolicy.Sticker
+            content.hasContent() -> ActionPolicy.Standard
+            soleMediaPayload()?.isAudio() == true -> ActionPolicy.VoiceNote
+            else -> ActionPolicy.Captionless
+        }
+    }
 
     // The exit cutoff, asked by the rendered list, the pinned bar and the jump
     // coordinator alike — three copies of `userDate <= exitedAt` would drift.

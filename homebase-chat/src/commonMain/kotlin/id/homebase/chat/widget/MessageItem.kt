@@ -63,11 +63,6 @@ fun MessageItem(
         null
     }
 
-    // Per-content action policy. Plain text/media messages have null
-    // messageContent → fall back to Standard (every action allowed). Typed
-    // rich content (event today; poll/doodle/dice later) declares its own
-    // policy on the sealed type — defaulting to StructuredOneShot which
-    // disables edit/reply/forward/share/inline-reactions/reactor-details.
     val policy = message.actionPolicy
 
     // Live-location controls for the location bubble (ignored by non-location media). State (LIVE/
