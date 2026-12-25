@@ -14,7 +14,6 @@ import io.ktor.http.content.TextContent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -42,7 +41,7 @@ class ChatMessageSenderServiceSendAgainTest {
     fun `the stored file goes to the failed recipients with a new message push`() = withSender { service, sent ->
         val msg = message()
 
-        assertTrue(service.sendAgain(msg, listOf(entry("bob.test", TransferStatus.RecipientKeysUnavailable))))
+        service.sendAgain(msg, listOf(entry("bob.test", TransferStatus.RecipientKeysUnavailable)))
 
         val (path, request) = sent.single()
         assertTrue(path.endsWith("/files/${msg.fileId}/send"), path)
@@ -67,13 +66,7 @@ class ChatMessageSenderServiceSendAgainTest {
         assertNull(sent.single { !it.second.useAppNotification }.second.appNotificationOptions)
     }
 
-    @Test
-    fun `a send my server queued for no one says so`() = withSender(status = "enqueuedFailed") { service, _ ->
-        assertFalse(service.sendAgain(message(), listOf(entry("bob.test", TransferStatus.RecipientKeysUnavailable))))
-    }
-
     private fun withSender(
-        status: String = "enqueued",
         block: suspend (ChatMessageSenderService, sent: List<Pair<String, SendFileRequest>>) -> Unit,
     ) = runTest {
         ChatMessageSenderServiceTestFixture().use { fixture ->
@@ -82,7 +75,7 @@ class ChatMessageSenderServiceSendAgainTest {
                 val json = CryptoHelper.decryptContentAsString((call.body as TextContent).text, ByteArray(16))
                 val request = OdinSystemSerializer.deserialize<SendFileRequest>(json)
                 sent += call.url.encodedPath to request
-                val statuses = request.recipients.joinToString { "\"${it.domainName}\":\"$status\"" }
+                val statuses = request.recipients.joinToString { "\"${it.domainName}\":\"enqueued\"" }
                 respond("""{"recipientStatus":{$statuses}}""", HttpStatusCode.OK)
             })
             fixture.seedConversation(conversationId, others = listOf("bob.test", "carol.test", "dave.test", "erin.test"))

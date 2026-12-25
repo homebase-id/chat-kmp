@@ -25,7 +25,6 @@ import id.homebase.api.client.drives.upload.PayloadDeleteKey
 import id.homebase.api.client.drives.upload.PushNotificationOptions
 import id.homebase.api.client.drives.upload.SendContents
 import id.homebase.api.client.drives.upload.SendFileRequest
-import id.homebase.api.client.drives.upload.TransferUploadStatus
 import id.homebase.api.client.drives.upload.TransitOptions
 import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
 import id.homebase.api.client.drives.upload.UpdateLocale
@@ -754,15 +753,12 @@ class ChatMessageSenderService(
         return failed.filter { OdinId(it.recipient) in members }
     }
 
-    /**
-     * Sends [msg], already on my server, again to the recipients of [failed] ([sendsToRetry]) only. False when my
-     * server queued it for none of them.
-     */
-    suspend fun sendAgain(msg: MessageUiModel, failed: List<RecipientTransferHistoryEntry>): Boolean =
+    /** Sends [msg], already on my server, again to the recipients of [failed] ([sendsToRetry]) only. */
+    suspend fun sendAgain(msg: MessageUiModel, failed: List<RecipientTransferHistoryEntry>) {
         withContext(NonCancellable) {
             val pushes = msg.messageContent?.pushesToRecipient != false
             // Someone who has an earlier version of the message was notified then; an edit never notifies.
-            val results = failed.groupBy { pushes && it.latestSuccessfullyDeliveredVersionTag == null }.map { (push, to) ->
+            failed.groupBy { pushes && it.latestSuccessfullyDeliveredVersionTag == null }.forEach { (push, to) ->
                 driveUploadProvider.sendFile(
                     chatDrive,
                     msg.fileId,
@@ -773,8 +769,8 @@ class ChatMessageSenderService(
                     ),
                 )
             }
-            results.any { TransferUploadStatus.Enqueued in it.recipientStatus.values }
         }
+    }
 
     private fun newMessagePush(msg: MessageUiModel) =
         newMessagePush(msg.conversationId, msg.id, msg.messageContent?.notificationLabel ?: "You have a new message")

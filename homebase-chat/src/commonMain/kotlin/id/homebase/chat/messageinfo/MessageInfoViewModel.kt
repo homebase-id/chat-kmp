@@ -25,10 +25,10 @@ import id.homebase.core.ui.navigation.Route
 import id.homebase.core.util.FailureReason
 import id.homebase.core.util.failureReason
 import id.homebase.resources.MR
+import id.homebase.resources.error_delivery_failed
 import id.homebase.resources.msg_retry_failed
 import id.homebase.resources.msg_retry_media_unavailable
 import id.homebase.resources.msg_send_again_failed
-import id.homebase.resources.msg_send_again_not_queued
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -67,6 +67,9 @@ class MessageInfoViewModel(
     private var outboxReadStarted = false
 
     private var deliveryFollower: Job? = null
+
+    /** Those a send again hasn't ended for yet. */
+    private var sentAgainTo: Set<String> = emptySet()
 
     // One history read at a time and none during a send again, so an older answer never replaces a newer one.
     private val deliveryLock = Mutex()
@@ -153,6 +156,7 @@ class MessageInfoViewModel(
                     transferHistoryFailed = false,
                 )
             }
+            reportSentAgain(history)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -368,9 +372,11 @@ class MessageInfoViewModel(
         followDelivery(message)
         viewModelScope.launch {
             try {
-                val queued = deliveryLock.withLock { chatMessageSenderService.sendAgain(message, failed) }
+                deliveryLock.withLock {
+                    chatMessageSenderService.sendAgain(message, failed)
+                    sentAgainTo = failed.mapTo(mutableSetOf()) { it.recipient }
+                }
                 loadTransferHistory(message)
-                if (!queued) revertRetryWithError(MR.string.msg_send_again_not_queued)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -380,11 +386,22 @@ class MessageInfoViewModel(
         }
     }
 
-    /** From the first send again until the screen closes, the recipients' statuses follow the message's changes. */
+    private fun reportSentAgain(history: List<RecipientTransferHistoryEntry>) {
+        val settled = history.filter { !it.isInOutbox && it.recipient in sentAgainTo }
+        sentAgainTo = sentAgainTo - settled.mapTo(mutableSetOf()) { it.recipient }
+        val status = settled.firstOrNull { it.hasFailed }?.latestTransferStatus ?: return
+        val reason = FailureReason.Known(status.toErrorDetailRes() ?: MR.string.error_delivery_failed)
+        _uiState.update { it.copy(uiEvent = MessageInfoUiEvent.RetryFailed(MR.string.msg_send_again_failed, reason)) }
+    }
+
+    /** From the first send again until the screen closes, the message and its recipients' statuses follow its changes. */
     private fun followDelivery(message: MessageUiModel) {
         if (deliveryFollower != null) return
         deliveryFollower = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            chatMessageStream.messageBatches(message.id).conflate().collect { loadTransferHistory(message) }
+            chatMessageStream.messageBatches(message.id).conflate().collect {
+                chatMessageStream.getMessage(message.id)?.let { fresh -> _uiState.update { it.copy(message = fresh) } }
+                loadTransferHistory(message)
+            }
         }
     }
 
