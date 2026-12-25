@@ -9,8 +9,15 @@ class StatusMessageData(
     val statusMessage: StatusMessage,
     val subject: OdinId? = null,
 
+    /** Set on [StatusMessage.ConversationTitleUpdated]: the new name. Null from apps that don't say it. */
+    val title: String? = null,
+
+    /** Set on [StatusMessage.ConversationMemberRemoved] when [subject] was an admin until then. */
+    val subjectWasAdmin: Boolean? = null,
+
     /** Set on [StatusMessage.GroupHealRequested]. Carries the canonical group
-     *  identity so recipients can detect a divergent local copy and clean up. */
+     *  identity so recipients can detect a divergent local copy and clean up.
+     *  Set on [StatusMessage.ConversationMemberAdded]: the group [subject] was added to. */
     val groupHeal: GroupHealInfo? = null,
 
     /** Set on [StatusMessage.GroupHealLocalCleanup] (local-only). Records which

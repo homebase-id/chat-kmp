@@ -1,6 +1,8 @@
 package id.homebase.chat.services.convo
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.chat.GroupChange
+import id.homebase.api.chat.GroupState
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
@@ -11,6 +13,7 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.QueryBatch
 import id.homebase.chat.services.ChatProtocol
+import id.homebase.chat.services.GroupHealInfo
 import id.homebase.chat.services.StatusMessage
 import id.homebase.chat.services.StatusMessageData
 import kotlin.uuid.Uuid
@@ -28,6 +31,40 @@ internal fun HomebaseFile.incomingStatus(): Pair<OdinId, StatusMessageData>? {
         OdinSystemSerializer.deserialize<StatusMessageData>(content)
     }.getOrNull() ?: return null
     return sender to status
+}
+
+/** The group change a status message tells, and the conversation it was sent in; null for any other file. */
+internal fun HomebaseFile.groupChange(me: OdinId, countFromMs: Long = ChatProtocol.GroupChangesCountFromMs): Pair<Uuid, GroupChange>? {
+    val appData = fileMetadata.appData
+    if (appData.dataType != ChatProtocol.ChatStatusMessageDataType || isSoftDeleted()) return null
+    // Our own, not sent yet: who sent it recorded it already, and may still take it back.
+    if (ChatProtocol.isPendingSendTag in fileMetadata.localAppData?.tags.orEmpty()) return null
+    val conversationId = appData.groupId ?: return null
+    val status = appData.content?.let { runCatching { OdinSystemSerializer.deserialize<StatusMessageData>(it) }.getOrNull() } ?: return null
+    val at = sqlUserDateMs().takeIf { it >= countFromMs } ?: return null
+    // Our server sets it from the connection; originalAuthor is only what the sending server says. Ours are from our own devices.
+    val by = fileMetadata.senderOdinId ?: me
+    val subject = status.subject
+    val group = status.groupHeal
+    if (group != null && group.conversationUniqueId != conversationId) return null
+    val change = when (status.statusMessage) {
+        StatusMessage.ConversationTitleUpdated -> GroupChange.Renamed(at, by, status.title)
+        StatusMessage.ConversationMemberAdded -> subject?.let { GroupChange.Added(at, by, it, group?.takeIf { subject == me }?.toGroupState()) }
+        StatusMessage.ConversationMemberRemoved -> subject?.let { GroupChange.Removed(at, by, it, status.subjectWasAdmin == true) }
+        StatusMessage.ConversationMemberLeft, StatusMessage.ConversationMemberDeclinedRejoin -> if (subject == by) GroupChange.Left(at, by) else null
+        StatusMessage.ConversationAdminAdded -> subject?.let { GroupChange.AdminAdded(at, by, it) }
+        StatusMessage.ConversationAdminRemoved -> subject?.let { GroupChange.AdminRemoved(at, by, it) }
+        StatusMessage.GroupHealRequested -> group?.toGroupState()?.let { GroupChange.Healed(at, by, it) }
+        else -> null
+    }
+    return change?.let { conversationId to it }
+}
+
+/** Null without an admin in it: older apps didn't always say who they are. */
+private fun GroupHealInfo.toGroupState(): GroupState? {
+    val members = canonicalParticipants.toSet()
+    val admins = canonicalAdmins.orEmpty().toSet().intersect(members)
+    return GroupState(canonicalTitle, members, admins).takeIf { admins.isNotEmpty() }
 }
 
 /** In the order given, so a designation followed by a revocation ends revoked. */

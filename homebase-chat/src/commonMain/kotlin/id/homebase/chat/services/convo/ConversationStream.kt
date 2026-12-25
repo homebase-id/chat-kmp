@@ -89,6 +89,7 @@ class ConversationStream(
     private val optimisticWriter: OptimisticWriter,
     private val outboxSync: OutboxSync,
     private val optionalDriveActivation: OptionalDriveActivation,
+    private val groupChanges: GroupChangesService,
 ) : ConversationLoader, ConversationParticipantLookup {
 
     private val chatDrive = chatTargetDrive.alias
@@ -98,6 +99,7 @@ class ConversationStream(
     private var shareCacheJob: Job? = null
 
     private val initialLoad = InitialLoadGate()
+    private val groupChangesReader = GroupChangesReader(credentialsManager, dbm)
 
     /**
      * Conversation ids the user deleted in this app session. The file is still
@@ -197,6 +199,7 @@ class ConversationStream(
     // Per session: the first chat-drive Stopped also scans status messages that predate this launch.
     private var statusScanDone = false
     private var statusScanJob: Job? = null
+    private var groupChangesScanDone = false
     // endregion
 
     // region Auto-unarchive: incoming message for archived conversation
@@ -342,8 +345,11 @@ class ConversationStream(
                                     "hasDirtyUnread=$isDirty " +
                                     "decision=${if (shouldRecount) "RECOUNT" else "SKIP"}"
                             }
+                            groupChangesScanDone = true
                             scope.launch {
                                 try {
+                                    // Before the reload: whoever left while we were offline must not get our next message.
+                                    takeInSyncedGroupChanges()
                                     loadBasicConversations()
                                     enrichWithLastMessages()
                                     enrichWithAdmins()
@@ -359,6 +365,12 @@ class ConversationStream(
                                     failInitialLoad()
                                 }
                             }
+                        }
+
+                        // Nothing synced, but the app may have been closed before it took in the last ones.
+                        if (event.totalCount == 0 && !groupChangesScanDone) {
+                            groupChangesScanDone = true
+                            scope.launch { takeInSyncedGroupChanges().forEach { loadConversation(it) } }
                         }
 
                         // One-shot, once per process: after the chat drive's initial sync
@@ -407,6 +419,12 @@ class ConversationStream(
                                         ChatProtocol.ConversationAdminFileType
                             }
 
+                        val changesFiles =
+                            event.batchData.filter {
+                                it.fileMetadata.appData.fileType ==
+                                        ChatProtocol.GroupChangesFileType
+                            }
+
                         Logger.d(
                             "ConversationStream: BatchReceived " +
                                     "${event.batchData.size} files " +
@@ -416,12 +434,23 @@ class ConversationStream(
                         if (conversationFiles.isNotEmpty())
                             processConversationBatchIncrementally(conversationFiles)
 
+                        for (conversationId in changesFiles.mapNotNull { it.changedConversationId() }.distinct()) {
+                            groupChanges.settle(conversationId)
+                            loadConversation(conversationId)
+                        }
+
                         if (messageFiles.isNotEmpty())
                             processMessageBatchIncrementally(messageFiles)
 
                         if (adminFiles.isNotEmpty())
                             processAdminFileBatch(adminFiles)
                     }
+
+                    is BackendEvent.OutboxEvent.ItemCompleted ->
+                        if (event.driveId == chatDrive) groupChanges.onOutboxDone(event.uniqueId)
+
+                    is BackendEvent.OutboxEvent.OutboxItemDropped ->
+                        if (event.driveId == chatDrive) groupChanges.onOutboxDone(event.uniqueId)
 
                     // Started / Progress are state-machine signals we don't act on.
                     else -> {}
@@ -435,6 +464,15 @@ class ConversationStream(
 
     private suspend fun processMessageBatchIncrementally(messageFiles: List<HomebaseFile>) {
         if (messageFiles.isEmpty()) throw IllegalArgumentException("It can't be empty")
+
+        // First: a heal request takes itself away once it's handled.
+        try {
+            for (conversationId in groupChanges.receive(messageFiles)) loadConversation(conversationId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(e) { "ConversationStream: taking in group changes FAILED: ${e.message}" }
+        }
 
         dispatchStatusMessages(
             messageFiles,
@@ -883,6 +921,8 @@ class ConversationStream(
         val files = dbm.chatReadCount.selectAllConversations(c.getIdentityId())
         val afterQuery = Clock.System.now().toEpochMilliseconds()
 
+        val changed = groupChangesReader.changedGroups(files.filter { it.isTaggedGroup() }.mapNotNull { it.fileMetadata.appData.uniqueId })
+
         val (disk, sources) = files
             // Locally-deleted conversations stay on disk (soft-deleted) until the
             // outbox processes the server-side delete; without this filter the
@@ -902,7 +942,7 @@ class ConversationStream(
                 // data is corrupt" is what mass-overwrote real conv-files
                 // with placeholders during the missing-ImageSize incident.
                 val ui = try {
-                    mapper.mapToBasic(file)
+                    mapper.mapToBasic(file, changed[file.fileMetadata.appData.uniqueId])
                 } catch (e: Error) {
                     Logger.e(throwable = e, tag = "ConvListPerf") {
                         "loadBasicConversations: JVM error mapping fileId=${file.fileId} " +
@@ -996,6 +1036,16 @@ class ConversationStream(
     private suspend fun readStatusScanWatermark(): UnixTimeUtc? =
         runCatching { dbm.keyValue.selectByKey(STATUS_SCAN_WATERMARK_KEY)?.data_ }.getOrNull()
             ?.decodeToString()?.toLongOrNull()?.let(::UnixTimeUtc)
+
+    /** The groups that changed; what fails is tried again after the next sync. */
+    private suspend fun takeInSyncedGroupChanges(): Set<Uuid> = try {
+        groupChanges.takeInSynced()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Logger.e(e) { "ConversationStream: taking in synced group changes FAILED: ${e.message}" }
+        emptySet()
+    }
 
     /**
      * Once-ever gate for the orphaned-at-rest recovery. Runs the sweep a single
@@ -1196,9 +1246,11 @@ class ConversationStream(
         val startedAt = Clock.System.now().toEpochMilliseconds()
 
         val current = _conversations.value
+        // A group something changed in has its admins from there already.
+        val changed = groupChangesReader.changedGroups(current.items.filter { it.isGroup }.map { it.id }).keys
         val groupIds = ArrayList<Uuid>()
         for (ui in current.items) {
-            if (ui.isGroupConversation) groupIds.add(ui.id)
+            if (ui.isGroupConversation && ui.id !in changed) groupIds.add(ui.id)
         }
         if (groupIds.isEmpty()) {
             _conversations.value = current.copy(
@@ -1397,6 +1449,7 @@ class ConversationStream(
         _shareableConversations.value = emptyList()
         deletedIds.clear()
         statusScanDone = false
+        groupChangesScanDone = false
     }
 
     fun start() {

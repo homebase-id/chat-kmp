@@ -44,6 +44,7 @@ class ConversationMapper(
 ) {
 
     private val logger = Logger.withTag("ConversationMapper")
+    private val groupChanges = GroupChangesReader(credentialsManager, dbm)
     private val chatDrive = chatTargetDrive.alias
 
     /**
@@ -70,8 +71,11 @@ class ConversationMapper(
      * method — anything optional belongs in an `applyX` patcher called
      * from an enrichment pass. This is the fast first-paint path; every
      * added cost here delays tap-to-render latency on cold start.
+     *
+     * @param changed What changed in the group since its file, which the caller loads; the row is
+     *   the group with those on top, admins included.
      */
-    suspend fun mapToBasic(conversationFile: HomebaseFile): ConversationUiModel {
+    suspend fun mapToBasic(conversationFile: HomebaseFile, changed: ChangedGroup? = null): ConversationUiModel {
         val startedAt = Clock.System.now().toEpochMilliseconds()
         val rowId = conversationFile.fileMetadata.appData.uniqueId
         try {
@@ -103,10 +107,11 @@ class ConversationMapper(
                     }
 
                 val rawRecipients = conversationData.recipients
-                val participants = rawRecipients.filterNotNull().distinct()
+                val isGroup = appData.tags?.contains(ChatProtocol.ConversationGroupTag) == true
+                val group = changed?.takeIf { isGroup }?.on(conversationFile, domain)?.takeIf { it.counted.isNotEmpty() }?.state
+                val participants = group?.members?.toList() ?: rawRecipients.filterNotNull().distinct()
                 require(participants.isNotEmpty()) { "Conversation has no valid participants" }
 
-                val isGroup = appData.tags?.contains(ChatProtocol.ConversationGroupTag) == true
                 val isLegacyGroup = !isGroup && participants.size > 2
                 val isAnyGroup = isGroup || isLegacyGroup
 
@@ -125,7 +130,7 @@ class ConversationMapper(
                     val nullCount = rawRecipients.count { it == null }
                     @Suppress("UNUSED_VARIABLE")
                     val rawSize = rawRecipients.size
-                    val droppedDistinct = rawRecipients.filterNotNull().size - participants.size
+                    val droppedDistinct = rawRecipients.filterNotNull().let { it.size - it.distinct().size }
                     // Logger.d(tag = "ParticipantsAudit") {
                     //     "ConversationMapper.mapToBasic READ for $conversationId: " +
                     //         "rawRecipients.size=$rawSize nullCount=$nullCount distinctDropped=$droppedDistinct " +
@@ -154,7 +159,7 @@ class ConversationMapper(
                         // Leave blank when no explicit title; the UI layer builds a fallback from
                         // resolved contact names (EnrichedConversationUiModel). Building it here
                         // would bake in raw domain names, bypassing contact resolution.
-                        conversationData.title?.takeIf { it.isNotBlank() } ?: ""
+                        (if (group != null) group.name else conversationData.title)?.takeIf { it.isNotBlank() } ?: ""
                     } else {
                         val other = participants.first { it != domain }
                         other.domainName
@@ -163,8 +168,11 @@ class ConversationMapper(
                 // Admins from in-content adminData (synchronous, already parsed). The separate
                 // admin-file lookup happens later in the enrichment pass via applyAdmins — this
                 // is just the best-effort seed so group-admin checks work at first paint.
-                val seededAdmins: Set<OdinId> = if (isAnyGroup) {
-                    conversationData.adminData?.admins?.toSet()
+                val seededAdmins: Set<OdinId> = if (group != null) {
+                    group.admins
+                } else if (isAnyGroup) {
+                    changed?.adminFile?.takeIf { isGroup && it.isNotEmpty() }
+                        ?: conversationData.adminData?.admins?.toSet()
                         ?: setOf(
                             metadata.originalAuthor
                                 ?: metadata.senderOdinId
@@ -358,11 +366,13 @@ class ConversationMapper(
         lastMsg: HomebaseFile?,
         preloadedAdmins: Map<Uuid, Set<OdinId>>? = null,
     ): ConversationUiModel {
-        val basic = mapToBasic(conversationFile)
+        val changed = conversationFile.fileMetadata.appData.uniqueId
+            ?.takeIf { conversationFile.isTaggedGroup() }?.let { groupChanges.changedGroup(it) }
+        val basic = mapToBasic(conversationFile, changed)
         if (basic.conversationState == ConversationState.Deleted) return basic
         if (basic.conversationState == ConversationState.Invalid) return basic
 
-        val withAdmins = if (basic.isGroupConversation) {
+        val withAdmins = if (basic.isGroupConversation && changed == null) {
             val adminFileResult = if (preloadedAdmins != null) {
                 preloadedAdmins[basic.id]
             } else {

@@ -24,6 +24,9 @@ object ChatProtocol {
 
     /** What changed in a group on top of its conversation file and admin file; our own devices only, never sent. */
     const val GroupChangesFileType = GROUP_CHANGES_FILE_TYPE
+
+    /** 2026-12-25T00:00Z. A group change sent before this never counts, so every app goes by the same ones. */
+    const val GroupChangesCountFromMs = 1_798_156_800_000L
     const val ChatStatusMessageDataType = 202
 
     /** Ambush embargo on [StatusMessage.EmergencyLocateRequested]: how long the recipient's

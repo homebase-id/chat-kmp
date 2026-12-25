@@ -151,6 +151,7 @@ import id.homebase.chat.services.convo.ConversationMapper
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.convo.GroupHealConversationOps
 import id.homebase.core.config.chatTargetDrive
+import id.homebase.chat.services.convo.GroupChangesService
 import id.homebase.chat.services.convo.GroupHealService
 import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.chat.services.convo.LocalLastReadUpdater
@@ -1106,6 +1107,7 @@ val appModule = module {
     }
     singleOf(::EmergencyContactReceiveService)
     singleOf(::ContactService)
+    singleOf(::GroupChangesService)
     singleOf(::ConversationStream) bind ConversationLoader::class
     single<id.homebase.chat.services.convo.ConversationParticipantLookup> { get<ConversationStream>() }
     // Manual `single` (not `singleOf(::ConversationService)`) because the

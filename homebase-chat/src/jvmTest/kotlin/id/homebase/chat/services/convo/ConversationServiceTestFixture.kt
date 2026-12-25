@@ -50,15 +50,13 @@ import kotlinx.coroutines.test.TestScope
  * Use via `ConversationServiceTestFixture().use { fixture -> ... }` so the
  * in-memory DB is closed at the end of each test.
  */
-class ConversationServiceTestFixture : AutoCloseable {
+class ConversationServiceTestFixture(val testDomain: String = "owner.test") : AutoCloseable {
 
     // Fixed identityId — matches the hardcoded value in ApiCredentials.getIdentityId()
     val testIdentityId: Uuid = Uuid.parse("7b1be23b-48bb-4304-bc7b-db5910c09a92")
 
     // Chat drive alias from SystemDriveConstants.chatDrive
     val chatDriveId: Uuid = Uuid.parse("9ff813af-f2d6-1e2f-9b9d-b189e72d1a11")
-
-    val testDomain: String = "owner.test"
 
     lateinit var dbm: DatabaseManager
         private set
@@ -78,6 +76,8 @@ class ConversationServiceTestFixture : AutoCloseable {
     lateinit var payloadEncryptor: FakePayloadBundleEncryptor
         private set
     lateinit var optimisticWriter: OptimisticWriter
+        private set
+    lateinit var groupChanges: GroupChangesService
         private set
 
     /**
@@ -129,6 +129,8 @@ class ConversationServiceTestFixture : AutoCloseable {
             outboxSync = outboxSync,
             localAppDataLocks = localAppDataLocks,
         )
+
+        groupChanges = GroupChangesService(credentialsManager, dbm, outboxSync)
 
         return ConversationService(
             credentialsManager = credentialsManager,

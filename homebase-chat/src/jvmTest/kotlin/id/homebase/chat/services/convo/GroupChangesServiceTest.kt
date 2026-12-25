@@ -1,0 +1,350 @@
+package id.homebase.chat.services.convo
+
+import id.homebase.api.chat.GroupState
+import id.homebase.api.chat.groupChangesUniqueId
+import id.homebase.api.common.time.UnixTimeUtc
+import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.chat.data.ConversationState
+import id.homebase.chat.services.ChatProtocol
+import id.homebase.chat.services.StatusMessage
+import id.homebase.chat.services.StatusMessageData
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.test.runTest
+
+class GroupChangesServiceTest {
+
+    // region what a message does
+
+    @Test
+    fun eachMessageFromAnAdminWhoIsntTheCreatorChangesTheGroup() {
+        val before = GroupState("Hikers", setOf(ann, bo, cy, dee), setOf(ann, bo))
+        val cases = listOf(
+            renamed("Climbers") to before.copy(name = "Climbers"),
+            added(eve, info("Hikers", listOf(ann, bo, cy, dee, eve), listOf(bo))) to before.copy(members = before.members + eve),
+            removed(dee) to before.copy(members = before.members - dee),
+            removed(ann, wasAdmin = true) to GroupState("Hikers", setOf(bo, cy, dee), setOf(bo)),
+            promoted(cy) to before.copy(admins = before.admins + cy),
+            demoted(ann) to before.copy(admins = setOf(bo)),
+            healed(info("Healed", listOf(bo, cy), listOf(bo))) to GroupState("Healed", setOf(bo, cy), setOf(bo)),
+        )
+        for ((status, after) in cases) app(cy) {
+            has()
+            gets(message(status, bo, START))
+            assertEquals(after, group(), "${status.statusMessage}")
+        }
+    }
+
+    @Test
+    fun theSameMessagesFromAMemberWhoIsntAnAdminChangeNothing() {
+        val claims = listOf(
+            renamed("Climbers"), added(eve), removed(dee), removed(ann, wasAdmin = true), promoted(dee), demoted(ann),
+            healed(info("Healed", listOf(cy, dee), listOf(dee))), left(bo),
+            StatusMessageData(StatusMessage.ConversationMemberDeclinedRejoin, bo),
+            added(cy, info("Dee's", listOf(cy, dee), listOf(dee))),
+        )
+        for (status in claims) app(cy) {
+            has()
+            val before = group()
+            gets(message(status, dee, START))
+            assertEquals(before, group(), "${status.statusMessage}")
+        }
+    }
+
+    @Test
+    fun whoSentItIsWhomOurServerGotItFromNotWhatTheMessageSays() = app(cy) {
+        has()
+        val before = group()
+
+        gets(
+            message(renamed("Climbers"), sender = dee, at = START, originalAuthor = ann),
+            message(removed(bo), sender = dee, at = START + 1, originalAuthor = ann),
+            message(left(bo), sender = dee, at = START + 2, originalAuthor = bo),
+            message(healed(info("Healed", listOf(dee, cy), listOf(dee), creator = dee)), sender = dee, at = START + 3, originalAuthor = ann),
+        )
+
+        assertEquals(before, group())
+    }
+
+    @Test
+    fun aMessageThatNamesAnotherGroupChangesNeither() = app(cy) {
+        has()
+        val before = group()
+        val other = Uuid.random()
+
+        gets(
+            message(healed(info("Healed", listOf(bo, cy), listOf(bo), of = other)), bo, START),
+            message(added(eve, info("Hikers", listOf(ann, bo, cy, eve), listOf(bo), of = other)), bo, START + 1),
+        )
+
+        assertEquals(before, group())
+        assertNull(changes.group(other))
+    }
+
+    @Test
+    fun leavingAndDecliningToRejoinCountFromWhoTheyName() {
+        for (kind in listOf(StatusMessage.ConversationMemberLeft, StatusMessage.ConversationMemberDeclinedRejoin)) app(cy) {
+            has()
+            gets(message(StatusMessageData(kind, dee), dee, START))
+            assertEquals(setOf(ann, bo, cy), group().members)
+        }
+    }
+
+    @Test
+    fun aLeaverWhoSaysTheyWereAnAdminIsntBelieved() = app(cy) {
+        has()
+
+        gets(
+            message(renamed("Dee's"), dee, START),
+            message(StatusMessageData(StatusMessage.ConversationMemberLeft, dee, subjectWasAdmin = true), dee, START + 1),
+        )
+
+        assertEquals("Hikers", group().name)
+    }
+
+    @Test
+    fun aMessageFromMyOwnDeviceIsMine() = app(bo) {
+        has()
+
+        gets(message(renamed("No sender"), sender = null, at = START))
+        assertEquals("No sender", group().name)
+        gets(message(renamed("My own ID"), sender = bo, at = START + 1))
+        assertEquals("My own ID", group().name)
+    }
+
+    @Test
+    fun aMessageOfMineThatIsntSentYetIsLeftToWhoSendsIt() = app(bo) {
+        has()
+        gets(message(renamed("Not sent"), bo, START, localTags = listOf(ChatProtocol.isPendingSendTag)))
+        assertEquals("Hikers", group().name)
+    }
+
+    @Test
+    fun oneSentBeforeTheDateNeverCountsAndOneSentAfterItDoes() = app(cy) {
+        has()
+
+        gets(message(renamed("Before"), bo, ChatProtocol.GroupChangesCountFromMs - 1))
+        assertEquals("Hikers", group().name)
+        assertNull(changes.group(groupId), "no file for it either")
+
+        gets(message(renamed("After"), bo, ChatProtocol.GroupChangesCountFromMs))
+        assertEquals("After", group().name)
+    }
+
+    @Test
+    fun aRenameWithoutANameByTheCreatorMeansTheFilesName() = app(cy) {
+        has()
+        gets(message(renamed("Climbers"), bo, START))
+        has(name = "The creator's", updated = START + 5)
+        assertEquals("Climbers", group().name)
+
+        gets(message(renamed(null), ann, START + 10))
+        assertEquals("The creator's", group().name)
+    }
+
+    @Test
+    fun aChangeWaitsForItsSenderToBeKnownAsAnAdmin() = app(cy) {
+        has(admins = listOf(ann))
+        gets(message(removed(dee), bo, START + 1))
+        assertTrue(dee in group().members)
+
+        gets(message(promoted(bo), ann, START))
+        assertFalse(dee in group().members)
+    }
+
+    @Test
+    fun oldStyleGroupsAreLeftAlone() = app(cy) {
+        val content = ConversationAppDataJson(title = "Old", recipients = listOf(ann, bo, cy))
+        fixture.insertHomebaseFile(file(groupId, ChatProtocol.ConversationFileType, OdinSystemSerializer.serialize(content), ann, START))
+
+        gets(message(renamed("New"), ann, START))
+
+        assertNull(changesFile())
+        assertNull(changes.group(groupId))
+    }
+
+    // endregion
+    // region being added
+
+    private val theirs = info("Hikers", listOf(ann, bo, cy, dee), listOf(ann, bo))
+
+    @Test
+    fun someoneAddedByAnAdminWhoIsntTheCreatorKnowsAllAdmins() = app(cy) {
+        // Today's file: made by our server from Bo's update, and no admin file with it.
+        has(admins = null)
+        assertEquals(setOf(ann), group().admins)
+
+        gets(message(added(cy, theirs), bo, START))
+
+        assertEquals(GroupState("Hikers", setOf(ann, bo, cy, dee), setOf(ann, bo)), group())
+    }
+
+    @Test
+    fun theMessageCanComeBeforeTheGroupsFile() = app(cy) {
+        gets(message(added(cy, theirs), bo, START))
+        fixture.optimisticWriter.writeLocalOnlyConversationPlaceholder(fixture.chatDriveId, groupId, listOf(bo, cy), isGroup = true)
+        assertEquals(setOf(ann, bo), group().admins)
+
+        has(admins = null, updated = START + 1)
+        assertEquals(GroupState("Hikers", setOf(ann, bo, cy, dee), setOf(ann, bo)), group())
+    }
+
+    @Test
+    fun whoWasRemovedIsBackAndWhoLeftIsAskedFirst() {
+        app(cy) {
+            has()
+            gets(message(removed(cy), ann, START))
+            assertEquals(ConversationState.Removed, state())
+            gets(message(added(cy, theirs), dee, START + 1))
+            assertEquals(ConversationState.Active, state())
+            assertEquals(setOf(ann, bo), group().admins)
+        }
+        app(cy) {
+            has(localTags = listOf(ChatProtocol.ConversationLeftTag))
+            gets(message(left(cy), cy, START))
+            assertEquals(ConversationState.Left, state())
+            gets(message(added(cy, theirs), bo, START + 1))
+            assertEquals(ConversationState.RejoinPending, state())
+        }
+    }
+
+    @Test
+    fun aStrangerCantAddMeBack() = app(cy) {
+        has()
+        gets(message(removed(cy), ann, START), message(added(cy, info("Eve's", listOf(cy, eve), listOf(eve))), eve, START + 1))
+        assertEquals(ConversationState.Removed, state())
+    }
+
+    // endregion
+    // region the files
+
+    @Test
+    fun aFreshSignInHasTheGroupFromFilesOlderThanItsMessages() = runTest {
+        val old = START + DAY_MS
+        val server = OwnServer()
+        GroupTestApp(cy).use { phone ->
+            phone.start(this).has(admins = listOf(ann, bo), updated = START)
+            phone.gets(message(removed(dee), bo, old), message(promoted(cy), bo, old + 1))
+            server.takesFrom(phone)
+
+            GroupTestApp(cy).use { web ->
+                web.start(this).has(admins = listOf(ann, bo), updated = START)
+                server.syncsTo(web)
+                assertEquals(phone.group(), web.group())
+                assertEquals(GroupState("Hikers", setOf(ann, bo, cy), setOf(ann, bo, cy)), web.group())
+            }
+        }
+    }
+
+    @Test
+    fun syncedMessagesAreTakenInOnceAndFromTheDateOn() = app(cy) {
+        has()
+        fixture.insertHomebaseFile(message(renamed("Too old"), bo, ChatProtocol.GroupChangesCountFromMs - DAY_MS))
+        assertEquals(emptySet(), changes.takeInSynced())
+
+        fixture.insertHomebaseFile(message(renamed("While closed"), bo, START))
+        assertEquals(setOf(groupId), changes.takeInSynced())
+        assertEquals("While closed", group().name)
+        assertEquals(emptySet(), changes.takeInSynced())
+    }
+
+    @Test
+    fun twoDevicesOfOnePersonThatSaveAtOnceEndWithTheSameGroup() = runTest {
+        val server = OwnServer()
+        GroupTestApp(cy).use { phone ->
+            GroupTestApp(cy).use { desktop ->
+                phone.start(this).has()
+                desktop.start(this).has()
+                // Each has only its own so far, and both make the file.
+                phone.gets(message(renamed("Climbers"), bo, START))
+                desktop.gets(message(removed(dee), bo, START + 1))
+                server.takesFrom(phone)
+                server.takesFrom(desktop)
+                assertEquals(1, server.refused)
+
+                var rounds = 0
+                while (phone.queued() || desktop.queued() || phone.changesFile()?.fileMetadata?.versionTag != server.stored?.fileMetadata?.versionTag) {
+                    assertTrue(++rounds < 5, "the two keep saving over each other")
+                    server.syncsTo(phone)
+                    server.syncsTo(desktop)
+                    // Both change it again on the version they have.
+                    if (rounds == 1) {
+                        phone.gets(message(promoted(cy), bo, START + 2))
+                        desktop.gets(message(added(eve), bo, START + 3))
+                    }
+                    server.takesFrom(phone)
+                    server.takesFrom(desktop)
+                    server.syncsTo(phone)
+                    server.syncsTo(desktop)
+                }
+
+                val all = GroupState("Climbers", setOf(ann, bo, cy, eve), setOf(ann, bo, cy))
+                assertEquals(all, phone.group())
+                assertEquals(all, desktop.group())
+                assertEquals(phone.changesFile()?.fileMetadata?.appData?.content, desktop.changesFile()?.fileMetadata?.appData?.content)
+                assertTrue(GroupChangesReader(phone.fixture.credentialsManager, phone.fixture.dbm).unsent().isEmpty())
+                assertTrue(GroupChangesReader(desktop.fixture.credentialsManager, desktop.fixture.dbm).unsent().isEmpty())
+            }
+        }
+    }
+
+    private suspend fun GroupTestApp.queued() =
+        fixture.dbm.outbox.selectByDriveAndUnique(fixture.chatDriveId, groupChangesUniqueId(groupId)) != null
+
+    @Test
+    fun aRefusedSaveWaitsForTheNewerFileInsteadOfTryingAgain() = runTest {
+        val server = OwnServer()
+        GroupTestApp(cy).use { phone ->
+            phone.start(this).has()
+            phone.gets(message(renamed("One"), bo, START))
+            server.takesFrom(phone)
+            server.syncsTo(phone)
+            // Another device got in between.
+            server.stored = server.stored!!.let { it.copy(fileMetadata = it.fileMetadata.copy(versionTag = Uuid.random(), updated = UnixTimeUtc(START + 9))) }
+            phone.gets(message(renamed("Two"), bo, START + 1))
+            server.takesFrom(phone)
+
+            assertEquals(1, server.refused)
+            assertFalse(phone.queued(), "on the version we have it would only be refused again")
+            server.syncsTo(phone)
+            assertTrue(phone.queued())
+            server.takesFrom(phone)
+            assertEquals(1, server.refused)
+            assertEquals("Two", phone.group().name)
+        }
+    }
+
+    @Test
+    fun clearingTheChatDoesntTakeTheChangesWithIt() = app(cy) {
+        has()
+        gets(message(renamed("Climbers"), bo, START))
+        val server = OwnServer()
+        server.takesFrom(this)
+
+        // The server deletes everything with the conversation's id for a groupId.
+        assertNull(server.stored?.fileMetadata?.appData?.groupId)
+        assertEquals(groupId, server.stored?.changedConversationId())
+    }
+
+    // endregion
+    // region today's app
+
+    /** Today's app says neither the new name nor the group, and nothing about a removed admin. */
+    @Test
+    fun todaysMessagesFromAnAdminAreUnderstood() = app(cy) {
+        has()
+        gets(
+            message(added(eve), bo, START),
+            message(removed(dee), bo, START + 1),
+            message(renamed(null), bo, START + 2),
+            message(left(bo), bo, START + 3),
+        )
+        assertEquals(GroupState("Hikers", setOf(ann, cy, eve), setOf(ann)), group())
+    }
+
+    // endregion
+}
