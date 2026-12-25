@@ -28,14 +28,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TooltipAnchorPosition
-import androidx.compose.material3.TooltipBox
 import com.mohamedrejeb.richeditor.ui.material3.RichTextEditorDefaults
-import androidx.compose.material3.TooltipDefaults
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,7 +40,7 @@ import androidx.compose.ui.unit.dp
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.util.getOdinIdColor
-import id.homebase.core.util.usesPointerUx
+import id.homebase.core.widget.HoverTooltip
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
 import id.homebase.resources.chat_message_attachment_options
@@ -204,10 +199,14 @@ fun UnifiedInputBubble(
                     BubbleFabAction.Send -> "send_fab"
                     BubbleFabAction.Attach -> "attachment_fab"
                 }
+                val attachLabel = stringResource(MR.string.chat_message_attachment_options)
                 SingleLineSlot {
-                    SendChordTooltip(
-                        enabled = fabAction == BubbleFabAction.Send,
-                        enterSendsMessage = enterSendsMessage,
+                    HoverTooltip(
+                        when (fabAction) {
+                            BubbleFabAction.Send -> sendChordText(enterSendsMessage)
+                            BubbleFabAction.Attach -> attachLabel
+                            BubbleFabAction.Confirm -> null
+                        }
                     ) {
                         AttachmentPopoverButton(
                             actions = attachmentActions.takeIf { fabAction == BubbleFabAction.Attach },
@@ -235,7 +234,7 @@ fun UnifiedInputBubble(
                                         BubbleFabAction.Attach -> Icons.Default.Add
                                     },
                                     contentDescription = when (action) {
-                                        BubbleFabAction.Attach -> stringResource(MR.string.chat_message_attachment_options)
+                                        BubbleFabAction.Attach -> attachLabel
                                         else -> stringResource(MR.string.chat_send_message_button)
                                     },
                                 )
@@ -255,38 +254,7 @@ private fun SingleLineSlot(content: @Composable () -> Unit) {
     Box(Modifier.height(RichTextEditorDefaults.MinHeight), contentAlignment = Alignment.Center) { content() }
 }
 
-/** Always wraps, so toggling it never remounts the button it decorates. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SendChordTooltip(
-    enabled: Boolean,
-    enterSendsMessage: Boolean,
-    content: @Composable () -> Unit,
-) {
-    // A compile-time constant, so the wrapper is still permanent wherever a tooltip can appear.
-    if (!usesPointerUx()) {
-        content()
-        return
-    }
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
-            TooltipAnchorPosition.Above,
-        ),
-        tooltip = {
-            if (enabled) {
-                PlainTooltip {
-                    Text(
-                        stringResource(
-                            if (enterSendsMessage) MR.string.chat_send_chord_enter
-                            else MR.string.chat_send_chord_shift_enter
-                        )
-                    )
-                }
-            }
-        },
-        state = rememberTooltipState(isPersistent = false),
-        enableUserInput = enabled,
-    ) {
-        content()
-    }
-}
+internal fun sendChordText(enterSendsMessage: Boolean): String = stringResource(
+    if (enterSendsMessage) MR.string.chat_send_chord_enter else MR.string.chat_send_chord_shift_enter
+)

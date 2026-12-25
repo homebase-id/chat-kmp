@@ -1205,6 +1205,7 @@
     <string name="chat_message_add_gallery_image">Add image</string>
     <string name="chat_message_remove_gallery_image">Remove image</string>
     <string name="chat_message_hide_keyboard">Hide keyboard</string>
+    <string name="chat_message_show_keyboard">Show keyboard</string>
     <string name="chat_message_image_attachment">Image attachment</string>
     <string name="chat_message_video_thumbnail">Video thumbnail</string>
     <string name="chat_message_play_video">Play video</string>

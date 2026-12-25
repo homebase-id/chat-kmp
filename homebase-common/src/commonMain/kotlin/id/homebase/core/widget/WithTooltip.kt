@@ -16,11 +16,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import id.homebase.core.util.usesPointerUx
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WithTooltip(
-    text: String,
+    text: String?,
     modifier: Modifier = Modifier,
     // A Boolean, not TooltipAnchorPosition: that type is experimental and would make every caller opt in.
     below: Boolean = false,
@@ -29,12 +30,20 @@ fun WithTooltip(
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(if (below) TooltipAnchorPosition.Below else TooltipAnchorPosition.Above),
         tooltip = {
-            var area by remember { mutableStateOf<Rect?>(null) }
-            ReportOverlay(area)
-            PlainTooltip(Modifier.onGloballyPositioned { area = it.boundsInWindow() }) { Text(text) }
+            if (text != null) {
+                var area by remember { mutableStateOf<Rect?>(null) }
+                ReportOverlay(area)
+                PlainTooltip(Modifier.onGloballyPositioned { area = it.boundsInWindow() }) { Text(text) }
+            }
         },
         state = rememberTooltipState(),
+        enableUserInput = text != null,
         modifier = modifier,
         content = content,
     )
 }
+
+// Mouse and trackpad only: on touch the long press that shows a tooltip also clicks the button on release.
+@Composable
+fun HoverTooltip(text: String?, content: @Composable () -> Unit) =
+    if (usesPointerUx()) WithTooltip(text, content = content) else content()
