@@ -32,6 +32,7 @@ import id.homebase.chat.services.ReplyPreview
 import id.homebase.chat.viewonce.sendAttachmentsMessage
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.builder.AttachmentInput
+import id.homebase.chat.services.builder.attachmentsOf
 import id.homebase.chat.services.builder.MessageAttachmentBuilder
 import id.homebase.chat.services.builder.toImageAttachmentInput
 import id.homebase.chat.services.convo.ConversationService
@@ -1228,16 +1229,7 @@ internal class MessageActionsHandler(
                     }
                 }
             } else {
-                // Build AttachmentInput list from shared files
-                val attachments =
-                    descriptor.fileNames.zip(descriptor.mimeTypes).map { (name, mime) ->
-                        val filePath = shareContentProcessor.resolveFilePath(name)
-                        AttachmentInput(
-                            filePath = filePath,
-                            contentType = mime,
-                            displayName = name.substringAfterLast('/'),
-                        )
-                    }
+                val attachments = shareContentProcessor.attachmentsOf(descriptor)
 
                 attachments.firstOrNull { !fileOperationsProvider.sourceExists(it.filePath) }
                     ?.let { throw SourceUnavailableException(it.filePath) }

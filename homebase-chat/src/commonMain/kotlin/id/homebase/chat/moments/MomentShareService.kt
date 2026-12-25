@@ -24,21 +24,15 @@ class MomentShareService(
     private val userPreferences: UserPreferences,
     private val fileOperationsProvider: FileOperationsProvider,
 ) {
-    /** Takes [attachments]' files: they are deleted once sent, or once the send fails. */
     suspend fun share(recipient: RecipientModel, description: String, attachments: List<AttachmentInput>) {
-        try {
-            sender.shareMoment(
-                messageId = Uuid.random(),
-                conversationId = conversationService.conversationIdFor(recipient),
-                description = description,
-                attachments = attachments,
-                sentAt = UnixTimeUtc.now(),
-                fileOperationsProvider = fileOperationsProvider,
-                quality = userPreferences.sendQuality(SendQualityApp.Moments),
-            )
-        } finally {
-            // The send has encrypted its own copies by the time it returns.
-            attachments.forEach { fileOperationsProvider.deleteTempFile(it.filePath) }
-        }
+        sender.shareMoment(
+            messageId = Uuid.random(),
+            conversationId = conversationService.conversationIdFor(recipient),
+            description = description,
+            attachments = attachments,
+            sentAt = UnixTimeUtc.now(),
+            fileOperationsProvider = fileOperationsProvider,
+            quality = userPreferences.sendQuality(SendQualityApp.Moments),
+        )
     }
 }

@@ -23,17 +23,23 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class MomentShareUiState(
+    /** One per [MomentShareViewModel.open]: the next share gets a sheet of its own. */
+    val id: Int = 0,
     /** Null while they're read. */
     val recipients: List<RecipientGroupModel>? = null,
     /** No session to list chats for: the sheet asks for a sign-in. */
     val signedOut: Boolean = false,
     val chosen: RecipientModel? = null,
     val sending: Boolean = false,
+    /** Share was tapped at least once, so only the person closes the sheet without the moment sent. */
+    val attempted: Boolean = false,
+    val initialDescription: String = "",
     /** Why the last Share failed, shown in the sheet: the app's snackbar is behind it. */
     val failure: MomentShareEvent? = null,
 )
@@ -47,8 +53,17 @@ sealed interface MomentShareEvent {
     data class Failed(val kind: FailureKind, val reason: String?) : MomentShareEvent
 }
 
-/** What an app shares as a moment: each pick's type, known before anything is read, and the files, read on Share. */
-class MomentPicks(val contentTypes: List<String>, val read: suspend () -> List<AttachmentInput>)
+/**
+ * What an app shares as a moment: each pick's type, known before anything is read, and the files, read on Share.
+ * [afterAttempt] gets what [read] returned once a send has ended, sent or failed; [onClosed] runs when no more will follow.
+ */
+class MomentPicks(
+    val contentTypes: List<String>,
+    val description: String = "",
+    val afterAttempt: (List<AttachmentInput>) -> Unit = {},
+    val onClosed: () -> Unit = {},
+    val read: suspend () -> List<AttachmentInput>,
+)
 
 /** Outcomes a closed sheet never showed, for the app's own snackbar. */
 object OutlivedMomentShares {
@@ -76,15 +91,28 @@ class MomentShareViewModel(
 
     private var picks: MomentPicks? = null
     private var listing: Job? = null
+    private var opened = 0
 
     fun open(picks: MomentPicks) {
         if (_uiState.value != null) return
-        refusal(picks.contentTypes)?.let { deliver(it); return }
+        refusal(picks.contentTypes)?.let {
+            picks.onClosed()
+            deliver(it)
+            return
+        }
         this.picks = picks
-        _uiState.value = MomentShareUiState()
+        _uiState.value = MomentShareUiState(id = ++opened, initialDescription = picks.description.toDescription().orEmpty())
         listing = viewModelScope.launch {
             recipients.collect { groups -> _uiState.update { it?.copy(recipients = groups.orEmpty(), signedOut = groups == null) } }
         }
+    }
+
+    /** Opens what [next] gives in place of a sheet never sent from; after an attempt it waits until that sheet is closed. */
+    suspend fun openInstead(next: () -> MomentPicks?) {
+        _uiState.first { it?.attempted != true }
+        val picks = next() ?: return
+        dismiss()
+        open(picks)
     }
 
     fun choose(recipient: RecipientModel?) =
@@ -98,18 +126,25 @@ class MomentShareViewModel(
     private fun close() {
         listing?.cancel()
         listing = null
+        picks?.onClosed?.invoke()
+        picks = null
         _uiState.value = null
     }
 
     fun share(description: String) {
         val state = _uiState.value ?: return
         val recipient = state.chosen ?: return
-        val read = picks?.read ?: return
+        val picks = picks ?: return
         if (state.sending) return
-        _uiState.value = state.copy(sending = true, failure = null)
+        _uiState.value = state.copy(sending = true, attempted = true, failure = null)
         scope.launch {
             val outcome = try {
-                send(recipient, description, read())
+                val files = picks.read()
+                try {
+                    send(recipient, description, files)
+                } finally {
+                    picks.afterAttempt(files)
+                }
                 close()
                 MomentShareEvent.Shared(recipient)
             } catch (e: CancellationException) {
@@ -123,6 +158,7 @@ class MomentShareViewModel(
                 _uiState.update { it?.copy(sending = false) }
             }
             if (outcome !is MomentShareEvent.Shared) _uiState.update { it?.copy(failure = outcome) }
+            if (!viewModelScope.isActive) close()
             deliver(outcome)
         }
     }
@@ -134,20 +170,25 @@ class MomentShareViewModel(
 
     override fun onCleared() {
         _events.cancel()
+        dismiss()
     }
 
-    private companion object {
-        const val TAG = "MomentShareViewModel"
+    companion object {
+        /** Whether [open] takes a share of these types. */
+        fun canHold(contentTypes: List<String>): Boolean = refusal(contentTypes) == null
+
+        private const val TAG = "MomentShareViewModel"
 
         // A segmented video's playlist rides as a payload of its own.
-        fun payloadsOf(contentType: String) = if (VideoCompressionService.canRead(contentType)) 2 else 1
+        private fun payloadsOf(contentType: String) = if (VideoCompressionService.canRead(contentType)) 2 else 1
 
-        fun failureOf(e: Exception): MomentShareEvent = when (e) {
+        private fun failureOf(e: Exception): MomentShareEvent = when (e) {
             is MomentSourceGone, is SourceUnavailableException -> MomentShareEvent.SourceGone
             is MomentVideoNotConverted -> MomentShareEvent.VideoNotConverted
             else -> MomentShareEvent.Failed(FailureKind.of(e), e.serverReason())
         }
 
+        /** Why [open] would turn a share of these types away, or null. */
         fun refusal(contentTypes: List<String>): MomentShareEvent? {
             val notMedia = contentTypes.count { !isPhotoOrVideo(it) }
             return when {

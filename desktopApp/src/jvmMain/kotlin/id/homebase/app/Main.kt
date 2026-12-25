@@ -17,6 +17,24 @@ import androidx.compose.ui.input.key.KeyShortcut
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.MenuBar
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.window.MenuScope
+import androidx.compose.ui.window.WindowPlacement
+import org.jetbrains.compose.resources.StringResource
+import id.homebase.resources.desktop_menu_edit
+import id.homebase.resources.desktop_menu_undo
+import id.homebase.resources.desktop_menu_redo
+import id.homebase.resources.desktop_menu_cut
+import id.homebase.resources.desktop_menu_copy
+import id.homebase.resources.desktop_menu_paste
+import id.homebase.resources.desktop_menu_select_all
+import id.homebase.resources.desktop_menu_find
+import id.homebase.resources.desktop_menu_view
+import id.homebase.resources.desktop_menu_window
+import id.homebase.resources.desktop_menu_minimize
+import id.homebase.resources.desktop_menu_zoom
+import id.homebase.resources.desktop_menu_help
+import id.homebase.resources.desktop_menu_app_help
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.foundation.ComposeFoundationFlags
@@ -391,14 +409,53 @@ fun main() {
                         )
                     }
                 }
-                Menu(themeMenuLabel) {
-                    ThemeState.entries.forEach { theme ->
-                        RadioButtonItem(
-                            text = theme.getStringResourceForTheme(),
-                            selected = uiState.theme == theme,
-                            onClick = { viewModel.onUiAction(DesktopUiAction.SetTheme(theme)) },
+                Menu(stringResource(MR.string.desktop_menu_edit)) {
+                    EditItem(MR.string.desktop_menu_undo, Key.Z)
+                    EditItem(MR.string.desktop_menu_redo, Key.Z, shift = true)
+                    Separator()
+                    EditItem(MR.string.desktop_menu_cut, Key.X)
+                    EditItem(MR.string.desktop_menu_copy, Key.C)
+                    EditItem(MR.string.desktop_menu_paste, Key.V)
+                    EditItem(MR.string.desktop_menu_select_all, Key.A)
+                    Separator()
+                    EditItem(MR.string.desktop_menu_find, Key.F)
+                }
+                Menu(stringResource(MR.string.desktop_menu_view)) {
+                    Menu(themeMenuLabel) {
+                        ThemeState.entries.forEach { theme ->
+                            RadioButtonItem(
+                                text = theme.getStringResourceForTheme(),
+                                selected = uiState.theme == theme,
+                                onClick = { viewModel.onUiAction(DesktopUiAction.SetTheme(theme)) },
+                            )
+                        }
+                    }
+                }
+                if (isMacOs) {
+                    Menu(stringResource(MR.string.desktop_menu_window)) {
+                        Item(
+                            text = stringResource(MR.string.desktop_menu_minimize),
+                            shortcut = menuShortcut(Key.M),
+                            onClick = { state.isMinimized = true },
+                        )
+                        Item(
+                            text = stringResource(MR.string.desktop_menu_zoom),
+                            onClick = {
+                                state.placement = if (state.placement == WindowPlacement.Maximized) {
+                                    WindowPlacement.Floating
+                                } else {
+                                    WindowPlacement.Maximized
+                                }
+                            },
                         )
                     }
+                }
+                Menu(stringResource(MR.string.desktop_menu_help)) {
+                    Item(
+                        text = stringResource(MR.string.desktop_menu_app_help, appName),
+                        enabled = canNavigate,
+                        onClick = { navigateTo?.invoke(Route.Help) },
+                    )
                 }
             }
 
@@ -456,6 +513,15 @@ private val MAC_TITLE_BAR_HEIGHT = 28.dp
 
 internal fun menuShortcut(key: Key, shift: Boolean = false) =
     KeyShortcut(key, ctrl = !isMacOs, meta = isMacOs, shift = shift)
+
+@Composable
+private fun MenuScope.EditItem(text: StringResource, key: Key, shift: Boolean = false) {
+    Item(
+        text = stringResource(text),
+        shortcut = menuShortcut(key, shift),
+        onClick = { FocusedShortcut.send(key, shift) },
+    )
+}
 
 /**
  * A failure the desktop app records and keeps running for, instead of dying: a transient network

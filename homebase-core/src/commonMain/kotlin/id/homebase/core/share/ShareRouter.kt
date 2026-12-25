@@ -2,6 +2,8 @@ package id.homebase.core.share
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.file.systemFileSystem
+import id.homebase.chat.moments.MomentShareViewModel
+import id.homebase.chat.services.builder.attachmentsOf
 import id.homebase.core.notifications.AppNavigator
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenConversation.Source
 import id.homebase.core.session.IdentitySessionScope
@@ -29,6 +31,7 @@ class ShareRouter(
     private val webDropShareFlowState: WebDropShareFlowState,
     private val filesyncShareFlowState: FilesyncShareFlowState,
     private val vaultShareFlowState: VaultShareFlowState,
+    private val momentShareFlowState: MomentShareFlowState,
     private val feedEnabled: StateFlow<Boolean>,
     private val identitySession: IdentitySessionScope,
     private val scope: CoroutineScope,
@@ -43,6 +46,7 @@ class ShareRouter(
             ShareDestination.Feed -> feed()
             ShareDestination.Filesync -> scope.launch { filesync() }
             ShareDestination.Vault -> scope.launch { vault() }
+            ShareDestination.Moments -> scope.launch { moment() }
         }
     }
 
@@ -119,23 +123,30 @@ class ShareRouter(
         navigator.navigateToWebDropCompose()
     }
 
+    private suspend fun claimOrOpenPicker(
+        destination: ShareDestination,
+        accept: (SharedContentDescriptor) -> Boolean = ::isAppShare,
+    ): SharedContentDescriptor? {
+        shareContentProcessor.claimPendingContent(accept)?.let { return it }
+        Logger.w(tag = TAG) { "$destination share: nothing pending it can take" }
+        navigator.navigateToSharePicker()
+        return null
+    }
+
     private suspend fun filesync() {
-        val descriptor = shareContentProcessor.claimPendingContent(::isAppShare)
-        if (descriptor == null) {
-            Logger.w(tag = TAG) { "Filesync share: no pending files" }
-            return navigator.navigateToSharePicker()
-        }
+        val descriptor = claimOrOpenPicker(ShareDestination.Filesync) ?: return
         filesyncShareFlowState.setDraft(descriptor.fileNames.map { platformFileFromPath(shareContentProcessor.resolveFilePath(it)) }, share = descriptor)
         navigator.navigateToFilesyncShare()
     }
 
+    private suspend fun moment() {
+        val descriptor = claimOrOpenPicker(ShareDestination.Moments, ::isMomentShare) ?: return
+        momentShareFlowState.setDraft(shareContentProcessor.attachmentsOf(descriptor), share = descriptor)
+    }
+
     // Vault cleans up the claimed share once its files are added or the add is cancelled.
     private suspend fun vault() {
-        val descriptor = shareContentProcessor.claimPendingContent(::isAppShare)
-        if (descriptor == null) {
-            Logger.w(tag = TAG) { "Vault share: no pending files, or they are for a conversation" }
-            return navigator.navigateToSharePicker()
-        }
+        val descriptor = claimOrOpenPicker(ShareDestination.Vault) ?: return
         openVault(descriptor)
     }
 
@@ -162,3 +173,5 @@ class ShareRouter(
 private fun isForAnApp(d: SharedContentDescriptor) = d.allTargetConversationIds().none { Uuid.parseOrNull(it) != null }
 
 internal fun isAppShare(d: SharedContentDescriptor) = d.fileNames.isNotEmpty() && isForAnApp(d)
+
+internal fun isMomentShare(d: SharedContentDescriptor) = isAppShare(d) && MomentShareViewModel.canHold(d.mimeTypes)

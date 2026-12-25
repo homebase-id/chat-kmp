@@ -66,6 +66,7 @@ internal class ChatMessageStreamTestFixture private constructor(
         uniqueId: Uuid = Uuid.random(),
         text: String = "msg-${uniqueId.toString().take(8)}",
         author: String = testDomain,
+        groupId: Uuid = conversationId,
     ): HomebaseFile {
         val content =
             """{"message":"$text","deliveryStatus":20,"isEdited":false,"version":1}"""
@@ -95,7 +96,7 @@ internal class ChatMessageStreamTestFixture private constructor(
                         "tags": null,
                         "fileType": ${ChatProtocol.MessageFileType},
                         "dataType": 0,
-                        "groupId": "$conversationId",
+                        "groupId": "$groupId",
                         "userDate": $userDateMs,
                         "content": "$content",
                         "previewThumbnail": null,

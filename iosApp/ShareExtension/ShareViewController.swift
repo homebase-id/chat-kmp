@@ -39,6 +39,8 @@ class ShareViewController: UIViewController {
 
         let hasFiles = extensionContext.map { SharedContentSaver.hasFiles(in: $0) } ?? false
 
+        let hasOnlyMedia = extensionContext.map { SharedContentSaver.hasOnlyMedia(in: $0) } ?? false
+
         // 4. Present SwiftUI picker
         let pickerView = SharePickerView(
             conversations: conversations,
@@ -47,7 +49,7 @@ class ShareViewController: UIViewController {
             onSelect: { [weak self] conversationIds in
                 self?.handleSelection(conversationIds: conversationIds)
             },
-            destinations: ShareDestinationRow.offered(activated: activatedDestinations, hasFiles: hasFiles),
+            destinations: ShareDestinationRow.offered(activated: activatedDestinations, hasFiles: hasFiles, hasOnlyMedia: hasOnlyMedia),
             onSelectDestination: { [weak self] destination in
                 self?.handleDestinationSelection(destination)
             },

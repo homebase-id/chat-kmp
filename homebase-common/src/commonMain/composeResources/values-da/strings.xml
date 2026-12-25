@@ -771,6 +771,8 @@
     <string name="share_picker_title">Del til</string>
     <string name="share_picker_next">Næste</string>
     <string name="share_picker_send">Send</string>
+    <string name="share_picker_moment">Del som moment</string>
+    <string name="share_picker_moment_subtitle">Vælg en chat at dele det i</string>
     <string name="share_picker_filesync">Upload til Drive</string>
     <string name="share_picker_filesync_subtitle">Vælg en mappe til filerne</string>
     <string name="share_picker_new_webdrop">Nyt WebDrop</string>
@@ -2731,7 +2733,7 @@
     <string name="settings_send_video_hd_desc">1080p. Forbliver skarp på store skærme.</string>
     <string name="photobase_backup_photo_quality">Billedkvalitet</string>
     <string name="photobase_backup_video_quality">Videokvalitet</string>
-    <string name="settings_navigation_bar_switch_wide">På computer og web viser sidebjælken alle apps; dette vælger for bundbjælken.</string>
+    <string name="settings_navigation_bar_switch_wide">På computer og web viser sidebjælken altid alle apps.</string>
 
     <!-- Caught up with values/strings.xml -->
     <string name="in_app_browser_secure">Sikker forbindelse</string>
@@ -3334,6 +3336,20 @@
     <string name="desktop_menu_call_answer">Besvar</string>
     <string name="desktop_menu_call_decline">Afvis</string>
     <string name="desktop_menu_call_auto_mini">Formindsk, når du forlader opkaldsvinduet</string>
+    <string name="desktop_menu_edit">Rediger</string>
+    <string name="desktop_menu_undo">Fortryd</string>
+    <string name="desktop_menu_redo">Annuller fortryd</string>
+    <string name="desktop_menu_cut">Klip</string>
+    <string name="desktop_menu_copy">Kopiér</string>
+    <string name="desktop_menu_paste">Sæt ind</string>
+    <string name="desktop_menu_select_all">Vælg alt</string>
+    <string name="desktop_menu_find">Søg</string>
+    <string name="desktop_menu_view">Vis</string>
+    <string name="desktop_menu_window">Vindue</string>
+    <string name="desktop_menu_minimize">Minimer</string>
+    <string name="desktop_menu_zoom">Zoom</string>
+    <string name="desktop_menu_help">Hjælp</string>
+    <string name="desktop_menu_app_help">%1$s Hjælp</string>
     <string name="desktop_tray_show_window">Vis vindue</string>
     <string name="desktop_tray_in_call">I opkald med %1$s</string>
     <string name="desktop_tray_in_call_timed">I opkald med %1$s · %2$s</string>
@@ -3988,7 +4004,7 @@
     <string name="chat_moment_share_unreachable">Kunne ikke nå din Homebase for at dele momentet. Tjek din forbindelse, og prøv igen.</string>
     <string name="chat_moment_share_busy">Din Homebase har travlt og kunne ikke dele momentet. Prøv igen om lidt.</string>
     <string name="chat_moment_share_sign_in">Kunne ikke dele momentet: log ind igen for at nå din Homebase.</string>
-    <string name="chat_moment_source_gone">Kunne ikke dele momentet: et foto eller en video i det er ikke længere på din Homebase.</string>
+    <string name="chat_moment_source_gone">Kunne ikke dele momentet: et foto eller en video i det er ikke længere tilgængeligt.</string>
     <string name="chat_moment_share_to">Del som moment i</string>
     <string name="chat_moment_share_in">Del som moment i %1$s</string>
     <string name="chat_moment_description">Beskrivelse (valgfri)</string>

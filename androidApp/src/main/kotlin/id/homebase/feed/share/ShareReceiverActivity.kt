@@ -73,8 +73,10 @@ import id.homebase.core.share.SharedContentType
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.core.contacts.ContactService
+import id.homebase.chat.moments.MomentShareViewModel
 import id.homebase.chat.widget.MediaAttachmentEditor
 import id.homebase.chat.widget.MessageTextFieldForAttachment
+import id.homebase.chat.widget.message
 import id.homebase.core.auth.AuthConnectionCoordinator
 import id.homebase.core.clipboard.platformFileFromPath
 import id.homebase.imageeditor.ui.CropEditorUiEvent
@@ -147,6 +149,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
     private val contactOverrideStore: ContactOverrideStore by inject()
 
     private var isSending by mutableStateOf(false)
+    private var pickerNotice by mutableStateOf<String?>(null)
     private var isProcessing by mutableStateOf(false)
     private var screenState by mutableStateOf<ShareScreenState>(ShareScreenState.Picking)
     private var editorAttachments by mutableStateOf<List<AttachmentPendingFile>>(emptyList())
@@ -276,7 +279,11 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
         }
 
         val entry = ShareEntry.of(intent.component)
-        val entryDestination = entry.destination
+        val refusal = entry.refusal(sharedContent.files.map { it.mimeType })
+        if (refusal != null) {
+            lifecycleScope.launch { pickerNotice = refusal.message() }
+        }
+        val entryDestination = entry.destination.takeIf { refusal == null }
         if (entryDestination != null && entryDestination != ShareDestination.Chat && sharedContact == null && directShareConvoId == null) {
             Logger.d(tag = COLD_TAG) { "initShareFlow: entry=$entry skips the picker" }
             if (!sharedContent.hasFiles && entryDestination != ShareDestination.Feed) {
@@ -337,6 +344,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                             ownerSessionRepository = ownerSessionRepository,
                             credentialsManager = credentialsManager,
                             sharedContent = sharedContent,
+                            notice = pickerNotice,
                             hasFiles = sharedContent.hasFiles,
                             isSending = isSending,
                             // Same rule for WebDrop: a drop IS its files.
@@ -345,14 +353,16 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                             showNewPostOption = !chatOnly && feedVisible && remember(sharedContent) {
                                 feedShareDraft(sharedContent.text, sharedContent.files.map { it.path to it.mimeType }) != null
                             },
+                            // A moment lives in a chat, so the Chat row offers it too.
+                            showMomentOption = sharedContent.hasFiles && MomentShareViewModel.canHold(sharedContent.files.map { it.mimeType }),
                             onTargetSelected = { target ->
                                 when (target) {
                                     is ShareTarget.Conversations ->
                                         onConversationsPicked(target.ids, sharedContent)
                                     ShareTarget.NewWebDrop ->
                                         startNewWebDrop(sharedContent)
-                                    ShareTarget.NewPost ->
-                                        startApp(ShareDestination.Feed, sharedContent)
+                                    is ShareTarget.App ->
+                                        startApp(target.destination, sharedContent)
                                 }
                             },
                             onCancel = { finish() },

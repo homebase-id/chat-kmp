@@ -78,9 +78,7 @@ import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.Layout
@@ -706,32 +704,31 @@ internal fun SentMessagePopup(
 }
 
 @Composable
-private fun MenuPopup(
+internal fun MenuPopup(
     transition: Transition<MessagePopupMode>,
     at: Offset?,
     onDismissRequest: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val properties = transition.popupProperties
-    if (at == null) {
-        Popup(onDismissRequest = onDismissRequest, properties = properties, content = content)
-    } else {
-        val provider = remember(at) { AtPointerPositionProvider(at.round()) }
-        Popup(popupPositionProvider = provider, onDismissRequest = onDismissRequest, properties = properties, content = content)
-    }
+    val provider = remember(at) { MenuPositionProvider(at?.round()) }
+    Popup(popupPositionProvider = provider, onDismissRequest = onDismissRequest, properties = transition.popupProperties, content = content)
 }
 
-private class AtPointerPositionProvider(private val point: IntOffset) : PopupPositionProvider {
+/** Opens at [point] in window coordinates, or at the anchor's top start edge; above it when there is no room below. */
+internal class MenuPositionProvider(private val point: IntOffset?) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
         windowSize: IntSize,
         layoutDirection: LayoutDirection,
         popupContentSize: IntSize,
     ): IntOffset {
-        val x = if (layoutDirection == LayoutDirection.Rtl) point.x - popupContentSize.width else point.x
+        val rtl = layoutDirection == LayoutDirection.Rtl
+        val origin = point ?: IntOffset(if (rtl) anchorBounds.right else anchorBounds.left, anchorBounds.top)
+        val x = if (rtl) origin.x - popupContentSize.width else origin.x
+        val y = if (origin.y + popupContentSize.height > windowSize.height) origin.y - popupContentSize.height else origin.y
         return IntOffset(
             x.coerceAtMost(windowSize.width - popupContentSize.width).coerceAtLeast(0),
-            point.y.coerceAtMost(windowSize.height - popupContentSize.height).coerceAtLeast(0),
+            y.coerceAtMost(windowSize.height - popupContentSize.height).coerceAtLeast(0),
         )
     }
 }
@@ -747,7 +744,7 @@ enum class MessagePopupMode {
 internal val Transition<MessagePopupMode>.shownMode: MessagePopupMode
     get() = if (targetState != MessagePopupMode.None) targetState else currentState
 
-// Focusable so Back and Esc reach it; not while closing, so a Reply or Edit refocus lands.
+// Focusable so Back, Esc and screen readers stay in it; not while closing, so a Reply or Edit refocus lands.
 private val Transition<MessagePopupMode>.popupProperties: PopupProperties
     get() = PopupProperties(focusable = targetState != MessagePopupMode.None)
 
@@ -1121,7 +1118,6 @@ fun ConversationItemMenuPopup(
     }
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun PopupWithScrim(
     transition: Transition<MessagePopupMode>,
@@ -1129,10 +1125,9 @@ internal fun PopupWithScrim(
     content: @Composable AnimatedVisibilityScope.() -> Unit
 ) {
     val motion = MaterialTheme.motionScheme
-    // The Popup isn't focusable, so without this Back reaches the screen's handler and leaves the chat.
-    @Suppress("DEPRECATION") BackHandler(enabled = transition.targetState != MessagePopupMode.None, onBack = onDismissRequest)
     Popup(
-        onDismissRequest = onDismissRequest
+        onDismissRequest = onDismissRequest,
+        properties = transition.popupProperties,
     ) {
         // Each child animates itself, so the scrim fade doesn't multiply into the menus' alpha.
         transition.AnimatedVisibility(
