@@ -167,6 +167,21 @@ class DeriveSendStatusTest {
         assertTrue(r.canRetry)
     }
 
+    @Test
+    fun sendingAgain_isSending_andOffersNoSecondRetry() {
+        val r = deriveSendStatus(
+            isOwnMessage = true,
+            isPendingSend = false,
+            isFailedSend = false,
+            deliveryFailed = true,
+            serverPresence = ServerPresence.Unknown,
+            canSendAgain = true,
+            isSendingAgain = true,
+        )
+        assertEquals(OutgoingSendState.Sending, r.sendState)
+        assertFalse(r.canRetry)
+    }
+
     // --- Local tags win over recipient-level delivery state ----------------
 
     @Test

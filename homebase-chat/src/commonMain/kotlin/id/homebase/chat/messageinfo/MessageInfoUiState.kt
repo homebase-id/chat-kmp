@@ -2,7 +2,6 @@ package id.homebase.chat.messageinfo
 
 import androidx.compose.runtime.Immutable
 import id.homebase.api.client.auth.OwnerSession
-import id.homebase.api.client.drives.files.RecipientTransferHistoryEntry
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ChatDeliveryStatus
@@ -73,8 +72,8 @@ data class MessageInfoUiState(
     val isReactionsLoading: Boolean = false,
     val message: MessageUiModel? = null,
     val recipients: List<RecipientStatusUiModel> = emptyList(),
-    /** The failed sends a [RetryMode.SendAgain] makes again. */
-    val sendsToRetry: List<RecipientTransferHistoryEntry> = emptyList(),
+    val canSendAgain: Boolean = false,
+    val isSendingAgain: Boolean = false,
     val reactions: List<ReactionUiModel> = emptyList(),
     val ownerSession: OwnerSession? = null,
     val uiEvent: MessageInfoUiEvent? = null,
@@ -177,6 +176,7 @@ fun deriveSendStatus(
     deliveryFailed: Boolean,
     serverPresence: ServerPresence,
     canSendAgain: Boolean = false,
+    isSendingAgain: Boolean = false,
 ): SendStatusResult = when {
     !isOwnMessage -> SendStatusResult(null, null)
     isFailedSend -> SendStatusResult(
@@ -188,6 +188,7 @@ fun deriveSendStatus(
         ServerPresence.Absent, ServerPresence.Unknown ->
             SendStatusResult(OutgoingSendState.Sending, null)
     }
+    isSendingAgain -> SendStatusResult(OutgoingSendState.Sending, null)
     deliveryFailed ->
         SendStatusResult(OutgoingSendState.DeliveryFailed, if (canSendAgain) RetryMode.SendAgain else null)
     else -> SendStatusResult(OutgoingSendState.Sent, null)

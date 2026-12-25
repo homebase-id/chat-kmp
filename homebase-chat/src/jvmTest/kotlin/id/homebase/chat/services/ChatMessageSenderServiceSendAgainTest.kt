@@ -7,6 +7,7 @@ import id.homebase.api.client.drives.files.TransferStatus
 import id.homebase.api.client.drives.upload.SendFileRequest
 import id.homebase.api.common.OdinId
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.MessageUiModel
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
@@ -38,10 +39,19 @@ class ChatMessageSenderServiceSendAgainTest {
     }
 
     @Test
+    fun `nothing is sent again to a group I have left`() = withSender { service, _ ->
+        lookup.register(lookup.getConversationById(conversationId)!!.copy(conversationState = ConversationState.Left))
+
+        assertEquals(emptyList(), service.sendsToRetry(conversationId, listOf(entry("bob.test", TransferStatus.RecipientKeysUnavailable))))
+    }
+
+    @Test
     fun `the stored file goes to the failed recipients with a new message push`() = withSender { service, sent ->
         val msg = message()
 
-        service.sendAgain(msg, listOf(entry("bob.test", TransferStatus.RecipientKeysUnavailable)))
+        val queued = service.sendAgain(msg, listOf(entry("bob.test", TransferStatus.RecipientKeysUnavailable)))
+
+        assertEquals(setOf(OdinId("bob.test")), queued)
 
         val (path, request) = sent.single()
         assertTrue(path.endsWith("/files/${msg.fileId}/send"), path)
@@ -49,6 +59,7 @@ class ChatMessageSenderServiceSendAgainTest {
         assertTrue(request.useAppNotification)
         assertEquals(msg.id.toString(), request.appNotificationOptions?.tagId)
         assertEquals(conversationId.toString(), request.appNotificationOptions?.typeId)
+        assertEquals("You have a new message in test", request.appNotificationOptions?.unEncryptedMessage)
     }
 
     @Test
@@ -66,7 +77,15 @@ class ChatMessageSenderServiceSendAgainTest {
         assertNull(sent.single { !it.second.useAppNotification }.second.appNotificationOptions)
     }
 
+    @Test
+    fun `someone my server didn't queue it for isn't among those it was sent to`() = withSender(status = "enqueuedFailed") { service, _ ->
+        assertEquals(emptySet(), service.sendAgain(message(), listOf(entry("bob.test", TransferStatus.RecipientKeysUnavailable))))
+    }
+
+    private lateinit var lookup: SeedableConversationLookup
+
     private fun withSender(
+        status: String = "enqueued",
         block: suspend (ChatMessageSenderService, sent: List<Pair<String, SendFileRequest>>) -> Unit,
     ) = runTest {
         ChatMessageSenderServiceTestFixture().use { fixture ->
@@ -75,10 +94,11 @@ class ChatMessageSenderServiceSendAgainTest {
                 val json = CryptoHelper.decryptContentAsString((call.body as TextContent).text, ByteArray(16))
                 val request = OdinSystemSerializer.deserialize<SendFileRequest>(json)
                 sent += call.url.encodedPath to request
-                val statuses = request.recipients.joinToString { "\"${it.domainName}\":\"enqueued\"" }
+                val statuses = request.recipients.joinToString { "\"${it.domainName}\":\"$status\"" }
                 respond("""{"recipientStatus":{$statuses}}""", HttpStatusCode.OK)
             })
             fixture.seedConversation(conversationId, others = listOf("bob.test", "carol.test", "dave.test", "erin.test"))
+            lookup = fixture.conversationLookup
             block(service, sent)
         }
     }

@@ -25,6 +25,7 @@ import id.homebase.api.client.drives.upload.PayloadDeleteKey
 import id.homebase.api.client.drives.upload.PushNotificationOptions
 import id.homebase.api.client.drives.upload.SendContents
 import id.homebase.api.client.drives.upload.SendFileRequest
+import id.homebase.api.client.drives.upload.TransferUploadStatus
 import id.homebase.api.client.drives.upload.TransitOptions
 import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
 import id.homebase.api.client.drives.upload.UpdateLocale
@@ -40,6 +41,7 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.sync.database.enqueued
 import id.homebase.chat.data.ConversationState
+import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.chat.ChatMessageSizer
 import id.homebase.chat.moments.MomentDescriptor
@@ -289,10 +291,7 @@ class ChatMessageSenderService(
         val conversation =
             conversationStream.getConversationById(conversationId) ?: error("no conversation found")
 
-        if (!isStatusMessage && (conversation.conversationState == ConversationState.Left
-                    || conversation.conversationState == ConversationState.RejoinPending
-                    || conversation.conversationState == ConversationState.Removed)
-        ) {
+        if (!isStatusMessage && conversation.hasLeft()) {
             error("Cannot send messages to a group you have left")
         }
 
@@ -302,16 +301,7 @@ class ChatMessageSenderService(
             recipientOverride = recipientOverride,
         )
 
-        val effectiveNotificationText = if (recipients.size > 1) {
-            val groupName = conversation.name
-            if (groupName.isNotBlank()) {
-                "$notificationText in $groupName"
-            } else {
-                "$notificationText in a group chat"
-            }
-        } else {
-            notificationText
-        }
+        val effectiveNotificationText = pushText(notificationText, conversation, recipients)
 
         Logger.d(tag = TAG) {
             "sendMessageInternal: encrypting message=$messageUniqueId " +
@@ -743,37 +733,47 @@ class ChatMessageSenderService(
         return enqueueOutcome
     }
 
-    /** The sends in [history] that failed and may be made again: not to someone no longer in the conversation. */
+    /** The sends in [history] that failed and may be made again: not to someone no longer in the conversation, nor once I left it. */
     suspend fun sendsToRetry(conversationId: Uuid, history: List<RecipientTransferHistoryEntry>): List<RecipientTransferHistoryEntry> {
         val failed = history.filter {
             it.hasFailed && it.latestTransferStatus != TransferStatus.SourceFileDoesNotAllowDistribution
         }
         if (failed.isEmpty()) return failed
         val members = conversationStream.getRecipients(conversationId)
+        if (conversationStream.getConversationById(conversationId)?.hasLeft() == true) return emptyList()
         return failed.filter { OdinId(it.recipient) in members }
     }
 
-    /** Sends [msg], already on my server, again to the recipients of [failed] ([sendsToRetry]) only. */
-    suspend fun sendAgain(msg: MessageUiModel, failed: List<RecipientTransferHistoryEntry>) {
+    /** Sends [msg], already on my server, again to the recipients of [failed] ([sendsToRetry]) only; those it was queued for. */
+    suspend fun sendAgain(msg: MessageUiModel, failed: List<RecipientTransferHistoryEntry>): Set<OdinId> =
         withContext(NonCancellable) {
+            val label = msg.messageContent?.notificationLabel ?: "You have a new message"
+            val text = conversationStream.getConversationById(msg.conversationId)
+                ?.let { pushText(label, it, conversationStream.getRecipients(msg.conversationId)) } ?: label
             val pushes = msg.messageContent?.pushesToRecipient != false
             // Someone who has an earlier version of the message was notified then; an edit never notifies.
-            failed.groupBy { pushes && it.latestSuccessfullyDeliveredVersionTag == null }.forEach { (push, to) ->
-                driveUploadProvider.sendFile(
+            failed.groupBy { pushes && it.latestSuccessfullyDeliveredVersionTag == null }.flatMap { (push, to) ->
+                val result = driveUploadProvider.sendFile(
                     chatDrive,
                     msg.fileId,
                     SendFileRequest(
                         recipients = to.map { OdinId(it.recipient) },
                         useAppNotification = push,
-                        appNotificationOptions = if (push) newMessagePush(msg) else null,
+                        appNotificationOptions = if (push) newMessagePush(msg.conversationId, msg.id, text) else null,
                     ),
                 )
-            }
+                result.recipientStatus.filterValues { it == TransferUploadStatus.Enqueued }.keys
+            }.toSet()
         }
-    }
 
-    private fun newMessagePush(msg: MessageUiModel) =
-        newMessagePush(msg.conversationId, msg.id, msg.messageContent?.notificationLabel ?: "You have a new message")
+    private fun ConversationUiModel.hasLeft() = conversationState == ConversationState.Left ||
+        conversationState == ConversationState.RejoinPending || conversationState == ConversationState.Removed
+
+    private fun pushText(text: String, conversation: ConversationUiModel, recipients: List<OdinId>) = when {
+        recipients.size <= 1 -> text
+        conversation.name.isNotBlank() -> "$text in ${conversation.name}"
+        else -> "$text in a group chat"
+    }
 
     private fun newMessagePush(conversationId: Uuid, messageId: Uuid, text: String) = PushNotificationOptions(
         appId = AppConfig.APP.id.toString(),
@@ -822,7 +822,9 @@ class ChatMessageSenderService(
                 recipients = recipients,
                 sendContents = SendContents.All,
                 useAppNotification = !isLocalOnly && msg.messageContent?.pushesToRecipient != false,
-                appNotificationOptions = newMessagePush(msg),
+                appNotificationOptions = newMessagePush(
+                    msg.conversationId, messageId, msg.messageContent?.notificationLabel ?: "You have a new message",
+                ),
             ),
             payloads = recovered.payloads + encryptedOverflow,
             thumbnails = recovered.thumbnails,
