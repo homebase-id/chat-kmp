@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import UniformTypeIdentifiers
 import os
@@ -18,6 +19,24 @@ struct SharedContentSaver {
     /// Gates the destinations that store files (Filesync, Vault, WebDrop).
     static func hasFiles(in extensionContext: NSExtensionContext) -> Bool {
         anyAttachment(in: extensionContext, where: isFile)
+    }
+
+    /// Gates "Share as moment": a moment takes only photos and videos.
+    static func hasOnlyMedia(in extensionContext: NSExtensionContext) -> Bool {
+        hasFiles(in: extensionContext)
+            && !anyAttachment(in: extensionContext) { isFile($0) && !fitsMoment($0) }
+    }
+
+    // The app refuses videos AVFoundation can't open (MKV, WebM) and files staged without a photo or video MIME type.
+    private static func fitsMoment(_ provider: NSItemProvider) -> Bool {
+        let media = provider.registeredTypeIdentifiers
+            .compactMap { UTType($0) }
+            .filter { $0.conforms(to: .image) || $0.conforms(to: .movie) }
+        return !media.isEmpty && media.allSatisfy { type in
+            guard type.preferredFilenameExtension != nil else { return true }
+            guard let mimeType = type.preferredMIMEType else { return false }
+            return mimeType.hasPrefix("image/") || AVURLAsset.isPlayableExtendedMIMEType(mimeType)
+        }
     }
 
     // Same branch order as save(), so a row shows exactly when save() would stage a file.

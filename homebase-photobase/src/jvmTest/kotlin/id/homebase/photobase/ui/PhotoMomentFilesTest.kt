@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import id.homebase.api.client.drives.files.PayloadDescriptor
+import id.homebase.chat.moments.MomentPicks
 import id.homebase.chat.moments.MomentSourceGone
 import id.homebase.chat.widget.ViewerAction
 import id.homebase.photobase.gallery.PhotoGallery
@@ -55,13 +56,17 @@ class PhotoMomentFilesTest {
         val most = AtomicInteger()
         val items = List(4) { photo.copy(fileId = Uuid.random()) } + video
 
-        val attachments = files(downloaded, deleted, most = most).read(items)
+        val picks = files(downloaded, deleted, most = most).picks(items)
+        val attachments = picks.read()
 
         assertEquals(items.map { it.uniqueId }, attachments.map { it.sourceHash })
         assertEquals("video/mp4", attachments.last().contentType)
         assertEquals(downloaded.toSet(), attachments.mapTo(HashSet()) { it.filePath })
         assertTrue(deleted.isEmpty(), "the files go to the send")
         assertTrue(most.get() in 1..3, "at most three at once, was ${most.get()}")
+
+        picks.afterAttempt(attachments)
+        assertEquals(downloaded.toSet(), deleted.toSet(), "a later try downloads them again")
     }
 
     @Test
@@ -85,7 +90,7 @@ class PhotoMomentFilesTest {
                 mover = PhotoMover(NoServer, filesOf = { emptyList() }, binned = { emptyList() }, sync = {}),
                 libraryDays = flowOf(LibraryDays(intArrayOf(newer, older), intArrayOf(2, 2))),
                 reading = Dispatchers.Unconfined,
-                momentFiles = { items -> read = items; emptyList() },
+                momentPicks = { items -> MomentPicks(emptyList()) { read = items; emptyList() } },
             )
             viewModel.onAction(PhotoGalleryUiAction.Showing(newer, older))
             withTimeout(5_000) { viewModel.uiState.first { it.loaded.size == 2 } }

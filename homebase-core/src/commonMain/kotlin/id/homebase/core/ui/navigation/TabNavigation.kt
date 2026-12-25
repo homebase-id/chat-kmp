@@ -30,3 +30,8 @@ internal fun NavController.openComposer(app: Route, composer: Route, overCurrent
     if (!overCurrent) openApp(app)
     navigate(composer)
 }
+
+// An app without a bar item lights Apps, where it is launched from.
+internal fun List<TopLevelRoute>.selectedFor(tabRoot: NavDestination?): TopLevelRoute? =
+    if (tabRoot == null) null
+    else firstOrNull { tabRoot.hasRoute(it.route::class) } ?: TopLevelRoute.Apps

@@ -1,6 +1,5 @@
 package id.homebase.core.ui.screens.location
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import id.homebase.core.ui.navigation.navSharedBounds
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.location.LocationPreviewProvider
@@ -146,10 +146,12 @@ fun LocationHistoryOverviewScreen(
                 }
 
                 Card(
+                    onClick = onOpenHistory,
+                    shape = MaterialTheme.shapes.extraLarge,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(220.dp)
-                        .clickable(onClick = onOpenHistory),
+                        .navSharedBounds(LocationMapCardKey),
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         val emptyCenter = uiState.devices.latestFix()

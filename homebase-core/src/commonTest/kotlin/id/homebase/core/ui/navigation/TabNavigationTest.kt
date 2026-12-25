@@ -94,6 +94,21 @@ class TabNavigationTest {
     }
 
     @Test
+    fun an_app_without_a_bar_item_lights_apps() = runComposeUiTest {
+        val nav = host()
+        val bar = listOf(TopLevelRoute.Chat, TopLevelRoute.Feed, TopLevelRoute.Apps)
+        fun lit(items: List<TopLevelRoute> = bar) = items.selectedFor(nav.currentBackStack.value.currentTabRoot()?.destination)
+
+        assertEquals(TopLevelRoute.Chat, lit())
+        act { nav.openApp(Route.Feed) }
+        assertEquals(TopLevelRoute.Feed, lit())
+        act { nav.openApp(Route.Home) }
+        act { nav.openApp(Route.Location) }
+        assertEquals(TopLevelRoute.Apps, lit())
+        assertEquals(TopLevelRoute.Location, lit(bar + TopLevelRoute.Location))
+    }
+
+    @Test
     fun webdrop_opens_as_a_tab() = runComposeUiTest {
         val nav = host()
         act { nav.openApp(Route.Home) }

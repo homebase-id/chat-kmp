@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Redeem
 import androidx.compose.material3.Icon
@@ -41,6 +42,8 @@ import id.homebase.resources.share_picker_add_to_vault
 import id.homebase.resources.share_picker_add_to_vault_subtitle
 import id.homebase.resources.share_picker_filesync
 import id.homebase.resources.share_picker_filesync_subtitle
+import id.homebase.resources.share_picker_moment
+import id.homebase.resources.share_picker_moment_subtitle
 import id.homebase.resources.share_picker_new_post
 import id.homebase.resources.share_picker_new_post_subtitle
 import id.homebase.resources.share_picker_new_webdrop
@@ -52,6 +55,7 @@ import org.jetbrains.compose.resources.stringResource
 private class PickerRow(val icon: ImageVector, val title: StringResource, val subtitle: StringResource)
 
 private val pickerRows = mapOf(
+    ShareDestination.Moments to PickerRow(Icons.Outlined.AutoAwesome, MR.string.share_picker_moment, MR.string.share_picker_moment_subtitle),
     ShareDestination.WebDrop to PickerRow(Icons.Outlined.Redeem, MR.string.share_picker_new_webdrop, MR.string.share_picker_new_webdrop_subtitle),
     ShareDestination.Feed to PickerRow(HomebaseIcons.RssFeedOutlined, MR.string.share_picker_new_post, MR.string.share_picker_new_post_subtitle),
     ShareDestination.Filesync to PickerRow(HomebaseIcons.FilesyncOutlined, MR.string.share_picker_filesync, MR.string.share_picker_filesync_subtitle),
@@ -79,10 +83,12 @@ fun SharePickerDialog(
     filesyncAvailable: Boolean,
     vaultAvailable: Boolean,
     offerFeed: Boolean,
+    offerMoment: Boolean,
     onPick: (ShareDestination) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val destinations = listOfNotNull(
+        ShareDestination.Moments.takeIf { offerMoment },
         ShareDestination.WebDrop,
         ShareDestination.Feed.takeIf { offerFeed },
         ShareDestination.Filesync.takeIf { filesyncAvailable },

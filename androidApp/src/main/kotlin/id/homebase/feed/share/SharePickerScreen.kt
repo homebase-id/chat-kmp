@@ -39,6 +39,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Redeem
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -84,6 +85,7 @@ import id.homebase.core.widget.StyledSearchTextField
 import androidx.compose.ui.graphics.vector.ImageVector
 import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.core.ui.assets.RssFeedOutlined
+import id.homebase.core.share.ShareDestination
 import id.homebase.resources.MR
 import id.homebase.resources.chat_search_placeholder
 import id.homebase.resources.contactbook_self_you
@@ -93,6 +95,8 @@ import id.homebase.resources.groups
 import id.homebase.resources.number_of_members
 import id.homebase.resources.recents
 import id.homebase.resources.sending_to_conversations
+import id.homebase.resources.share_picker_moment
+import id.homebase.resources.share_picker_moment_subtitle
 import id.homebase.resources.share_picker_new_post
 import id.homebase.resources.share_picker_new_post_subtitle
 import id.homebase.resources.share_picker_new_webdrop
@@ -117,10 +121,12 @@ fun SharePickerScreen(
     ownerSessionRepository: OwnerSessionRepository,
     credentialsManager: CredentialsManager,
     sharedContent: SharedContent,
+    notice: String?,
     hasFiles: Boolean,
     isSending: Boolean,
     showNewWebDropOption: Boolean,
     showNewPostOption: Boolean,
+    showMomentOption: Boolean,
     onTargetSelected: (ShareTarget) -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -274,10 +280,25 @@ fun SharePickerScreen(
                 sharedContent = sharedContent,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
+            notice?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                )
+            }
 
             HorizontalDivider()
 
             // Actions, not selectable rows: they dispatch at once instead of joining the multi-select set.
+            NewTargetOption(
+                visible = showMomentOption && !isSending && conversationsData.dataReady,
+                icon = Icons.Outlined.AutoAwesome,
+                title = MR.string.share_picker_moment,
+                subtitle = MR.string.share_picker_moment_subtitle,
+                onClick = { onTargetSelected(ShareTarget.App(ShareDestination.Moments)) },
+            )
             NewTargetOption(
                 visible = showNewWebDropOption && !isSending && conversationsData.dataReady,
                 icon = Icons.Outlined.Redeem,
@@ -290,7 +311,7 @@ fun SharePickerScreen(
                 icon = HomebaseIcons.RssFeedOutlined,
                 title = MR.string.share_picker_new_post,
                 subtitle = MR.string.share_picker_new_post_subtitle,
-                onClick = { onTargetSelected(ShareTarget.NewPost) },
+                onClick = { onTargetSelected(ShareTarget.App(ShareDestination.Feed)) },
             )
 
             val mode = when {

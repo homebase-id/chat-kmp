@@ -26,6 +26,7 @@ import id.homebase.api.client.FailureKind
 import id.homebase.api.file.SourceUnavailableException
 import id.homebase.chat.conversationlist.sendable
 import id.homebase.chat.data.ConversationState
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -99,6 +100,112 @@ class MomentShareViewModelTest {
         assertFalse(state.sending)
         viewModel.choose(null)
         assertNull(viewModel.uiState.value!!.failure)
+    }
+
+    @Test
+    fun filesWithNoSecondSourceOutliveAFailedShareAndGoWhenTheSheetCloses() = runTest(UnconfinedTestDispatcher()) {
+        var closed = 0
+        var failing = true
+        val attempted = mutableListOf<List<AttachmentInput>>()
+        val viewModel = MomentShareViewModel(
+            recipients = flowOf(listOf(RecipientGroupModel(RecipientType.Contacts, listOf(anna)))),
+            send = { _, _, _ -> if (failing) throw SourceUnavailableException("/a.jpg") },
+            scope = backgroundScope,
+        )
+        viewModel.open(MomentPicks(listOf("image/jpeg"), description = " Kyoto ", afterAttempt = { attempted += it }, onClosed = { closed++ }) { files })
+        assertEquals("Kyoto", viewModel.uiState.value!!.initialDescription)
+        viewModel.choose(anna)
+        viewModel.share("Kyoto")
+        assertEquals(0, closed)
+
+        failing = false
+        viewModel.share("Kyoto")
+
+        assertEquals(listOf(files, files), attempted)
+        assertEquals(1, closed)
+        assertNull(viewModel.uiState.value)
+    }
+
+    @Test
+    fun aDismissedOrRefusedShareGivesItsFilesUp() = runTest(UnconfinedTestDispatcher()) {
+        var closed = 0
+        val viewModel = viewModel(sent = mutableListOf())
+        viewModel.open(MomentPicks(listOf("image/jpeg"), onClosed = { closed++ }) { files })
+        viewModel.dismiss()
+        assertEquals(1, closed)
+
+        viewModel.open(MomentPicks(List(26) { "image/jpeg" }, onClosed = { closed++ }) { files })
+        assertEquals(2, closed)
+    }
+
+    @Test
+    fun aNewerShareWaitsForARunningSendThenReplacesTheOpenSheet() = runTest(UnconfinedTestDispatcher()) {
+        val gate = CompletableDeferred<Unit>()
+        val closed = mutableListOf<String>()
+        fun picks(name: String) = MomentPicks(listOf("image/jpeg"), description = name, onClosed = { closed += name }) { files }
+        val viewModel = MomentShareViewModel(
+            recipients = flowOf(listOf(RecipientGroupModel(RecipientType.Contacts, listOf(anna)))),
+            send = { _, _, _ -> gate.await() },
+            scope = backgroundScope,
+        )
+        viewModel.open(picks("a"))
+        viewModel.choose(anna)
+        viewModel.share("")
+
+        val opening = launch { viewModel.openInstead { picks("b") } }
+        assertEquals("a", viewModel.uiState.value!!.initialDescription)
+        gate.complete(Unit)
+        opening.join()
+        assertEquals("b", viewModel.uiState.value!!.initialDescription)
+
+        viewModel.openInstead { picks("c") }
+
+        assertEquals("c", viewModel.uiState.value!!.initialDescription)
+        assertEquals(listOf("a", "b"), closed)
+    }
+
+    @Test
+    fun aNewerShareWaitsUntilTheFailedOneIsClosed() = runTest(UnconfinedTestDispatcher()) {
+        var closed = 0
+        val viewModel = viewModel(sent = mutableListOf(), fail = SourceUnavailableException("/a.jpg"))
+        viewModel.open(MomentPicks(listOf("image/jpeg"), description = "a", onClosed = { closed++ }) { files })
+        viewModel.choose(anna)
+        viewModel.share("a")
+
+        val opening = launch { viewModel.openInstead { MomentPicks(listOf("image/jpeg"), description = "b") { files } } }
+        assertEquals(MomentShareEvent.SourceGone, viewModel.uiState.value!!.failure)
+        viewModel.choose(null)
+        assertEquals("a", viewModel.uiState.value!!.initialDescription, "another chat can still be picked for it")
+        assertEquals(0, closed)
+
+        viewModel.dismiss()
+        opening.join()
+
+        assertEquals(1, closed)
+        assertEquals("b", viewModel.uiState.value!!.initialDescription)
+        assertNull(viewModel.uiState.value!!.failure)
+    }
+
+    @Test
+    fun signingOutClosesTheSheetAndGivesItsFilesUpAfterARunningSendToo() = runTest(UnconfinedTestDispatcher()) {
+        var closed = 0
+        fun picks() = MomentPicks(listOf("image/jpeg"), onClosed = { closed++ }) { files }
+        val waiting = viewModel(sent = mutableListOf())
+        waiting.open(picks())
+        ViewModelStore().apply { put("share", waiting) }.clear()
+        assertNull(waiting.uiState.value)
+        assertEquals(1, closed)
+
+        val gate = CompletableDeferred<Unit>()
+        val sending = MomentShareViewModel(flowOf(emptyList()), { _, _, _ -> gate.await(); throw MomentSourceGone() }, backgroundScope)
+        sending.open(picks())
+        sending.choose(anna)
+        sending.share("")
+        ViewModelStore().apply { put("share", sending) }.clear()
+        assertEquals(1, closed, "the send still reads them")
+        gate.complete(Unit)
+        assertEquals(2, closed)
+        assertEquals(MomentShareEvent.SourceGone, OutlivedMomentShares.outcomes.first())
     }
 
     @Test

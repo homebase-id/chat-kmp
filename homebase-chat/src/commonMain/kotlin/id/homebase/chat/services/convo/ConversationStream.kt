@@ -698,6 +698,7 @@ class ConversationStream(
         m: MessageUiModel,
         sqlUserDateMs: Long,
     ) {
+        if (m.leavesNoTrace) return showLastActiveMessage(c.id)
         val sqlUserDate = Instant.fromEpochMilliseconds(sqlUserDateMs)
         val domain = credentialsManager.getActiveDomain()
 
@@ -720,6 +721,20 @@ class ConversationStream(
         }
 
         _conversations.value = current.copy(items = updated)
+    }
+
+    private suspend fun showLastActiveMessage(conversationId: Uuid) {
+        val (msg, userDateMs) = lastActiveMessage(conversationId)
+        val domain = credentialsManager.getActiveDomain()
+        _conversations.update { current ->
+            current.copy(items = current.items.map { if (it.id == conversationId) it.withLastActiveMessage(msg, userDateMs, domain) else it })
+        }
+    }
+
+    private suspend fun lastActiveMessage(conversationId: Uuid): Pair<MessageUiModel?, Long?> {
+        val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null to null
+        val last = dbm.chatReadCount.selectLastActiveMessage(identityId, conversationId) ?: return null to null
+        return mapToMessageData(last.first, credentialsManager) to last.second
     }
 
     override suspend fun loadConversation(conversationId: Uuid) {
@@ -1112,10 +1127,18 @@ class ConversationStream(
             val msg = row.message ?: continue
             msgByConversation[convoId] = msg to row.msgUserDateMs
         }
+        val selfId = ChatProtocol.ConversationWithYourselfId
+        val selfFallback = if (msgByConversation[selfId]?.first?.isSoftDeleted() == true) {
+            msgByConversation.remove(selfId)
+            lastActiveMessage(selfId)
+        } else null
 
         val current = _conversations.value
         val toUnarchive = ArrayList<Pair<Uuid, Instant>>()
         val updated = current.items.map { ui ->
+            if (ui.id == selfId && selfFallback != null) {
+                return@map ui.withLastActiveMessage(selfFallback.first, selfFallback.second, domain)
+            }
             val pair = msgByConversation[ui.id] ?: return@map ui
             val patched = mapper.applyLastMessage(ui, pair.first, domain, sqlUserDateMs = pair.second)
             val archivedAt = patched.archivedAt

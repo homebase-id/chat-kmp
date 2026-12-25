@@ -180,6 +180,11 @@ import id.homebase.resources.chat_message_microphone
 import id.homebase.resources.chat_message_paste
 import id.homebase.resources.chat_message_processing
 import id.homebase.resources.chat_message_recording_a11y
+import id.homebase.resources.chat_markdown_bold
+import id.homebase.resources.chat_markdown_bulleted_list
+import id.homebase.resources.chat_markdown_italic
+import id.homebase.resources.chat_markdown_numbered_list
+import id.homebase.resources.chat_markdown_strikethrough
 import id.homebase.resources.chat_markdown_blockquote
 import id.homebase.resources.chat_markdown_code_block
 import id.homebase.resources.chat_markdown_heading
@@ -1654,6 +1659,11 @@ fun RichTextEditorButtons(
     val linkLabel = stringResource(MR.string.chat_markdown_link)
     val taskListLabel = stringResource(MR.string.chat_markdown_task_list)
     val nestedListLabel = stringResource(MR.string.chat_markdown_nested_list)
+    val boldLabel = stringResource(MR.string.chat_markdown_bold)
+    val italicLabel = stringResource(MR.string.chat_markdown_italic)
+    val strikethroughLabel = stringResource(MR.string.chat_markdown_strikethrough)
+    val bulletedListLabel = stringResource(MR.string.chat_markdown_bulleted_list)
+    val numberedListLabel = stringResource(MR.string.chat_markdown_numbered_list)
 
     val dividerColor = MaterialTheme.colorScheme.outlineVariant
 
@@ -1665,7 +1675,8 @@ fun RichTextEditorButtons(
                 },
                 enabled = enabled,
                 isSelected = state.currentSpanStyle.fontWeight == FontWeight.Bold,
-                icon = Icons.Outlined.FormatBold
+                icon = Icons.Outlined.FormatBold,
+                contentDescription = boldLabel,
             )
         }
 
@@ -1676,7 +1687,8 @@ fun RichTextEditorButtons(
                 },
                 enabled = enabled,
                 isSelected = state.currentSpanStyle.fontStyle == FontStyle.Italic,
-                icon = Icons.Outlined.FormatItalic
+                icon = Icons.Outlined.FormatItalic,
+                contentDescription = italicLabel,
             )
         }
 
@@ -1695,6 +1707,7 @@ fun RichTextEditorButtons(
                     TextDecoration.LineThrough
                 ) == true,
                 icon = Icons.Outlined.FormatStrikethrough,
+                contentDescription = strikethroughLabel,
             )
         }
 
@@ -1779,6 +1792,7 @@ fun RichTextEditorButtons(
                 isSelected = state.isUnorderedList,
                 enabled = enabled,
                 icon = Icons.AutoMirrored.Outlined.FormatListBulleted,
+                contentDescription = bulletedListLabel,
             )
         }
 
@@ -1788,6 +1802,7 @@ fun RichTextEditorButtons(
                 isSelected = state.isOrderedList,
                 enabled = enabled,
                 icon = Icons.Outlined.FormatListNumbered,
+                contentDescription = numberedListLabel,
             )
         }
 

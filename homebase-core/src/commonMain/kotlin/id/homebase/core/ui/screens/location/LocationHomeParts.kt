@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import id.homebase.core.ui.navigation.navSharedBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
@@ -47,6 +48,7 @@ import org.jetbrains.compose.resources.stringResource
 internal fun HomeMapCard(
     uiState: LocationUiState,
     fetchTile: suspend (zoom: Int, x: Int, y: Int) -> ByteArray?,
+    sharedTransition: Boolean,
     onClick: () -> Unit,
 ) {
     val idle = uiState.todayTraces.isEmpty()
@@ -58,7 +60,7 @@ internal fun HomeMapCard(
     Card(
         onClick = onClick,
         shape = MaterialTheme.shapes.extraLarge,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().then(if (sharedTransition) Modifier.navSharedBounds(LocationMapCardKey) else Modifier),
     ) {
         val mapModifier = Modifier.fillMaxWidth().height(180.dp).clipToBounds()
         if (idle && lastPositions.isEmpty()) {
@@ -153,3 +155,6 @@ internal fun FeatureRow(
         Text(title)
     }
 }
+
+/** The home map card grows into the History overview map and shrinks back. */
+internal const val LocationMapCardKey = "location-map-card"

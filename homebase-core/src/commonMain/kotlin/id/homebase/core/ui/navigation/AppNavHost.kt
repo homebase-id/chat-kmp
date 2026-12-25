@@ -250,7 +250,9 @@ import id.homebase.photobase.gallery.PhotoGallery
 import id.homebase.photobase.ui.MomentAlbumsScreen
 import id.homebase.photobase.ui.PhotoLibraryScreen
 import id.homebase.photobase.ui.OutlivedSaves
+import id.homebase.chat.moments.MomentShareViewModel
 import id.homebase.chat.moments.OutlivedMomentShares
+import id.homebase.chat.widget.MomentShareHost
 import id.homebase.chat.widget.message
 import id.homebase.photobase.ui.PhotoGalleryEvent
 import id.homebase.photobase.ui.PhotoGalleryScreen
@@ -333,7 +335,9 @@ import org.jetbrains.compose.resources.stringResource
 import id.homebase.core.share.SharePickerDialog
 import id.homebase.core.share.ShareRouter
 import id.homebase.core.share.ShareContentProcessor
+import id.homebase.core.share.MomentShareFlowState
 import id.homebase.core.share.isAppShare
+import id.homebase.core.share.isMomentShare
 import org.koin.compose.koinInject
 import id.homebase.core.ui.screens.privatedrive.PhotosSetUpBanner
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
@@ -345,6 +349,7 @@ import id.homebase.core.util.showSaveFailed
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.keyboardAsState
 import id.homebase.core.util.isDesktopOrWeb
+import id.homebase.core.util.usesNavigationRail
 import id.homebase.core.util.isWeb
 import id.homebase.core.util.isExpandedLayout
 import id.homebase.chat.conversationlist.ConversationListUiAction
@@ -358,6 +363,7 @@ import kotlinx.io.files.Path
 import id.homebase.core.widget.UpdateAvailableBanner
 import id.homebase.imageeditor.ui.CropScreen
 import id.homebase.imageeditor.ui.DrawScreen
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -481,11 +487,11 @@ fun AppNavHost(
     val callsBadge = callsAvailable && callsBadgeVisible(callsMissedCount)
     // Above the NavHost: the picker pops right after starting, and its permission prompt must outlive it.
     val peerCallStarter = rememberPeerCallStarter()
-    val showNavigationRail = isExpandedLayout()
+    val isExpanded = isExpandedLayout()
+    val showNavigationRail = usesNavigationRail()
     // Read in tabRoot: a State, so the keyboard's animation frames don't recompose this whole host.
     val keyboardOpen = keyboardAsState()
     val topLevelRoutes = remember(
-        showNavigationRail,
         vaultIconVisible,
         filesyncIconVisible,
         feedIconVisible,
@@ -503,13 +509,13 @@ fun AppNavHost(
             locationVisible = locationIconVisible,
             contactBookVisible = contactBookIconVisible,
             emailVisible = emailIconVisible,
-            // A narrow desktop window's bar has room only for the apps whose switches are on.
-            everyApp = isDesktopOrWeb() && showNavigationRail,
+            everyApp = isDesktopOrWeb(),
             emailAvailable = serverSupportsMail == true,
         )
     }
-    // The app the user is in, also under a pushed screen; lit only where it has an item.
+    // The app the user is in, also under a pushed screen.
     val selectedTab = backStack.currentTabRoot()?.destination
+    val selectedItem = topLevelRoutes.selectedFor(selectedTab)
     // The rail's avatar opens Settings, so it takes the selection for as long as the pane floats over the tab.
     val settingsOpen = currentDestination?.hasRoute(Route.Settings::class) == true
     // Contacts keeps its tab, but asked for by name it doesn't open on Calls, which has its own card.
@@ -552,6 +558,7 @@ fun AppNavHost(
             filesyncAvailable = filesyncIconVisible && sharesFiles,
             vaultAvailable = vaultActivated && pending?.let(::isAppShare) == true,
             offerFeed = sharePickerOffersFeed,
+            offerMoment = pending?.let(::isMomentShare) == true,
             onPick = { sharePickerOpen = false; shareRouter.route(it) },
             onDismiss = { sharePickerOpen = false },
         )
@@ -586,7 +593,7 @@ fun AppNavHost(
     // destination, so it folds into the same gate the gallery uses.
     val isVaultOverlayOpen = vaultUiState?.fullScreenOverlay != null || vaultUiState?.pendingEditor != null
     val chromeOwnedByScreen =
-        chromeEntry != null && entryOwnsWindow(chromeEntry, showNavigationRail, isVaultOverlayOpen, chromeEntry.takeIf { isTopLevelRoute }?.screenViewers())
+        chromeEntry != null && entryOwnsWindow(chromeEntry, isExpanded, isVaultOverlayOpen, chromeEntry.takeIf { isTopLevelRoute }?.screenViewers())
     val isOnTopLevelScreen = isAuthenticated && isTopLevelRoute && !chromeOwnedByScreen
 
     // Safe only because login's top-left is bare in both its layouts: brand artwork on the
@@ -602,7 +609,7 @@ fun AppNavHost(
         chromeDestination.isCardRoute() || isVaultOverlayOpen || isViewOnceViewerOpen || isMediaViewerOpen
     val showBottomNavigationBar = isOnTopLevelScreen && !showNavigationRail
     val railVisible = showNavigationRail && isAuthenticated && !chromeOwnedByScreen &&
-        (isTopLevelRoute || chromeDestination.isSidebarPlace())
+        (isTopLevelRoute || (isExpanded && chromeDestination.isSidebarPlace()))
     val contentInsets = navContentInsets(ScaffoldDefaults.contentWindowInsets, paintsUnderNavigationBar, edgeToEdge = isCallLabOpen, mediaViewerOpen = isMediaViewerOpen)
     // Tab roots pad for the bar themselves, so a push or pop never re-measures the screen under it.
     var bottomBarHeightPx by remember { mutableIntStateOf(0) }
@@ -614,14 +621,14 @@ fun AppNavHost(
     val pendingUpgradeState = uiState.pendingUpgrade
     val tabRoot: @Composable (NavBackStackEntry, @Composable () -> Unit) -> Unit = { entry, content ->
         val viewers = entry.screenViewers()
-        val ownsWindow = entryOwnsWindow(entry, showNavigationRail, isVaultOverlayOpen, viewers)
+        val ownsWindow = entryOwnsWindow(entry, isExpanded, isVaultOverlayOpen, viewers)
         val barPadding = if (showNavigationRail || ownsWindow) 0.dp else bottomBarPadding
         // A viewer on a wide window keeps the rail, not the banners above it.
         val chromeVisible = !ownsWindow && !viewers.open
         val showUpdate = uiState.updateAvailable && chromeVisible
         val showUpgradeRunning = pendingUpgradeState is PendingUpgradeState.UpgradeRunning && chromeVisible
         // Not under a conversation or the keyboard, where it would push the screen up.
-        val nudgeRoom = chromeVisible && !keyboardOpen.value && !entryShowsConversationPane(entry, showNavigationRail)
+        val nudgeRoom = chromeVisible && !keyboardOpen.value && !entryShowsConversationPane(entry, isExpanded)
         Column(
             modifier = Modifier
                 .consumeWindowInsets(PaddingValues(bottom = barPadding))
@@ -812,6 +819,17 @@ fun AppNavHost(
                 } else {
                     snackbarHostState.showSaveOutcome(outcome)
                 }
+            }
+        }
+    }
+
+    val sharedMoment = koinInject<MomentShareFlowState>()
+    identityViewModels.identityViewModel<MomentShareViewModel>()?.let { momentShare ->
+        MomentShareHost(momentShare, snackbarHostState, onShared = {})
+        LaunchedEffect(momentShare) {
+            sharedMoment.pending.filterNotNull().collect {
+                navController.awaitChatList()
+                momentShare.openInstead(sharedMoment::takePicks)
             }
         }
     }
@@ -1023,8 +1041,7 @@ fun AppNavHost(
             ) {
                 ShortNavigationBar(modifier = Modifier.onSizeChanged { bottomBarHeightPx = it.height }) {
                     topLevelRoutes.forEach { topLevelRoute ->
-                        val isSelected =
-                            selectedTab?.hasRoute(topLevelRoute.route::class) == true
+                        val isSelected = selectedItem == topLevelRoute
                         ShortNavigationBarItem(
                             icon = {
                                 TopLevelNavIcon(
@@ -1084,7 +1101,7 @@ fun AppNavHost(
                             topLevelRoutes.forEach { topLevelRoute ->
                                 RailItem(
                                     topLevelRoute = topLevelRoute,
-                                    selected = !settingsOpen && selectedTab?.hasRoute(topLevelRoute.route::class) == true,
+                                    selected = !settingsOpen && selectedItem == topLevelRoute,
                                     showCallsBadge = callsBadge,
                                     showEmailBadge = emailUnreadCount > 0,
                                     showLocationBadge = locationAttention,
@@ -1108,8 +1125,15 @@ fun AppNavHost(
                                     contentDescription = stringResource(MR.string.settings),
                                     onClick = {
                                         val page = AppsPage.of(selectedTab)
-                                        if (page != null) SettingsPaneRequest.open(SettingsCategory.Apps, page, fromApp = true)
-                                        navController.navigate(Route.Settings)
+                                        when {
+                                            page == null -> navController.navigate(Route.Settings)
+                                            // Only the settings pane takes the request; a narrow window has no pane.
+                                            isExpanded -> {
+                                                SettingsPaneRequest.open(SettingsCategory.Apps, page, fromApp = true)
+                                                navController.navigate(Route.Settings)
+                                            }
+                                            else -> navController.navigate(page.route)
+                                        }
                                     },
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
@@ -1174,10 +1198,10 @@ fun AppNavHost(
                             navController = navController,
                             startDestination = Route.AppLoading,
                             modifier = Modifier.fillMaxSize(),
-                            enterTransition = { navEnter(chromeMotion, showNavigationRail) },
-                            exitTransition = { navExit(chromeMotion, showNavigationRail) },
-                            popEnterTransition = { navPopEnter(chromeMotion, showNavigationRail) },
-                            popExitTransition = { navPopExit(chromeMotion, showNavigationRail) },
+                            enterTransition = { navEnter(chromeMotion, isExpanded) },
+                            exitTransition = { navExit(chromeMotion, isExpanded) },
+                            popEnterTransition = { navPopEnter(chromeMotion, isExpanded) },
+                            popExitTransition = { navPopExit(chromeMotion, isExpanded) },
                         ) {
                             composable<Route.AppLoading> {
                                 AppLoadingScreen(
@@ -2096,7 +2120,7 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.LocationHistoryOverview> {
+                            scoped<Route.LocationHistoryOverview> {
                                 if (locationViewModel != null) {
                                     LocationHistoryOverviewScreen(
                                         viewModel = locationViewModel,

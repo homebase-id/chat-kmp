@@ -685,4 +685,28 @@ class ConversationMessageBumpTest {
     }
 
     // endregion
+
+    // region Fallback to the newest message still shown
+
+    @Test
+    fun fallback_movesTheSortKeyBack_soAnEditOfTheShownMessageStillReachesThePreview() {
+        val a = message(author = me, userDateMs = 1_000L, content = "A")
+        val fallenBack = convo(latestMs = 2_000L).withLastActiveMessage(a, 1_000L, me)
+        assertEquals("A", fallenBack.lastMessage)
+        assertEquals(Instant.fromEpochMilliseconds(1_000L), fallenBack.latestMessageTimestamp)
+
+        val edit = message(author = me, userDateMs = 1_000L, content = "A2", isEdited = true)
+        val updated = applyIncomingMessageBump(listOf(fallenBack), convoId, edit, Instant.fromEpochMilliseconds(1_000L), me)
+        assertEquals("A2", assertNotNull(updated).single().lastMessage)
+    }
+
+    @Test
+    fun fallback_withNothingLeft_clearsThePreview() {
+        val shown = convo(latestMs = 2_000L).withLastActiveMessage(message(author = me, userDateMs = 2_000L, content = "gone"), 2_000L, me)
+        val cleared = shown.withLastActiveMessage(null, null, me)
+        assertEquals(" ", cleared.lastMessage)
+        assertEquals(false, cleared.lastMessageIsFromActiveUser)
+    }
+
+    // endregion
 }
