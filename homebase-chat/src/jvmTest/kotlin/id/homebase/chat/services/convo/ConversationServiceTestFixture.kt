@@ -14,6 +14,7 @@ import id.homebase.api.client.drives.upload.UploadFileRequest
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
+import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.MainIndexMetaHelpers
@@ -143,6 +144,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
             chatMessageSenderService = statusMessageSender,
             optimisticWriter = optimisticWriter,
             conversationStream = conversationLoader,
+            groupChanges = groupChanges,
             participantLookup = participantLookup,
             // Heal-payload-reuse helpers — null by default, but tests exercising
             // the heal redistribute path (image preservation) pass fakes. A null
@@ -188,6 +190,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
         localTags: List<Uuid> = emptyList(),
         archivalStatus: Int = 0,
         seedAdminFile: Boolean = true,
+        author: String = testDomain,
     ): Uuid {
         val participants = listOf(testDomain) + others
         val adminDataJson =
@@ -196,7 +199,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
             fileId = Uuid.random(),
             uniqueId = conversationId,
             participants = participants,
-            originalAuthor = testDomain,
+            originalAuthor = author,
             isGroup = true,
             adminDataJson = adminDataJson,
             title = title,
@@ -212,7 +215,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
                 uniqueId = ChatProtocol.getAdminFileUniqueId(conversationId),
                 groupId = conversationId,
                 admins = adminDomains,
-                originalAuthor = testDomain
+                originalAuthor = author
             )
         }
         return conversationId
@@ -711,6 +714,7 @@ class FakeStatusMessageSender : StatusMessageSender {
         val previousMessageUniqueId: Uuid?,
         val additionalRecipients: List<OdinId>,
         val recipientOverride: List<OdinId>?,
+        val userDate: UnixTimeUtc? = null,
     )
     val calls = mutableListOf<Call>()
 
@@ -725,6 +729,7 @@ class FakeStatusMessageSender : StatusMessageSender {
         payloadBundle: PayloadBundle?,
         additionalRecipients: List<OdinId>,
         recipientOverride: List<OdinId>?,
+        userDate: UnixTimeUtc?,
     ): SendMessageResult {
         calls += Call(
             messageUniqueId = messageUniqueId,
@@ -733,6 +738,7 @@ class FakeStatusMessageSender : StatusMessageSender {
             previousMessageUniqueId = previousMessageUniqueId,
             additionalRecipients = additionalRecipients,
             recipientOverride = recipientOverride,
+            userDate = userDate,
         )
         failWith?.let { throw it }
         return SendMessageResult(messageUniqueId)

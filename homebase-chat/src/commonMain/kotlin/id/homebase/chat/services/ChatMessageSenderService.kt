@@ -181,6 +181,7 @@ class ChatMessageSenderService(
         payloadBundle: PayloadBundle?,
         additionalRecipients: List<OdinId>,
         recipientOverride: List<OdinId>?,
+        userDate: UnixTimeUtc?,
     ): SendMessageResult = sendMessageInternal(
         messageUniqueId = messageUniqueId,
         conversationId = conversationId,
@@ -192,6 +193,7 @@ class ChatMessageSenderService(
         isStatusMessage = true,
         additionalRecipients = additionalRecipients,
         recipientOverride = recipientOverride,
+        userDate = userDate,
     )
 
     /**

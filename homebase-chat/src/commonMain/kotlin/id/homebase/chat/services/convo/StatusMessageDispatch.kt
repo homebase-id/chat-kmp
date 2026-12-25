@@ -1,6 +1,7 @@
 package id.homebase.chat.services.convo
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.HomebaseProtocol
 import id.homebase.api.chat.GroupChange
 import id.homebase.api.chat.GroupState
 import id.homebase.api.client.drives.HomebaseFile
@@ -66,6 +67,9 @@ private fun GroupHealInfo.toGroupState(): GroupState? {
     val admins = canonicalAdmins.orEmpty().toSet().intersect(members)
     return GroupState(canonicalTitle, members, admins).takeIf { admins.isNotEmpty() }
 }
+
+/** Whether it can be sent: it rides in the message's header. */
+internal fun StatusMessageData.fitsOneMessage(): Boolean = HomebaseProtocol.fitsHeaderContent(OdinSystemSerializer.serialize(this))
 
 /** In the order given, so a designation followed by a revocation ends revoked. */
 internal suspend fun dispatchStatusMessages(

@@ -1128,6 +1128,7 @@ val appModule = module {
             chatMessageSenderService = get(),
             optimisticWriter = get(),
             conversationStream = get(),
+            groupChanges = get(),
             participantLookup = get(),
             driveSyncManager = get(),
             resendBytes = get<PayloadReader>().resendSource(),

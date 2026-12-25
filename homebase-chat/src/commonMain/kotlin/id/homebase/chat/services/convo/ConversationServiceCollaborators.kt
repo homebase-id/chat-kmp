@@ -1,11 +1,13 @@
 package id.homebase.chat.services.convo
 
+import id.homebase.api.chat.GroupChange
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.upload.PayloadBundle
+import id.homebase.chat.services.GroupHealInfo
 import id.homebase.chat.services.SendMessageResult
 import id.homebase.chat.services.StatusMessageData
 import kotlinx.coroutines.flow.Flow
@@ -27,6 +29,8 @@ interface StatusMessageSender {
          *  GroupHealRequested at only the Stale recipients. Null = legacy
          *  broadcast to every participant. */
         recipientOverride: List<OdinId>? = null,
+        /** When it's sent, for one that says when a group changed. Null = now. */
+        userDate: UnixTimeUtc? = null,
     ): SendMessageResult
 }
 
@@ -66,6 +70,10 @@ interface GroupHealConversationOps {
         distributeOnlyTo: List<OdinId>? = null,
         preserveExistingPayloads: Boolean = false,
     )
+
+    suspend fun recordOwn(conversationId: Uuid, changes: List<GroupChange>, reload: Boolean = true)
+
+    suspend fun groupInfo(conversationId: Uuid, name: String, members: List<OdinId>, admins: Set<OdinId>): GroupHealInfo
 
     suspend fun updateAdminFile(
         conversationId: Uuid,
