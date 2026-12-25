@@ -1116,12 +1116,6 @@ class GroupSettingsViewModel(
      * targeted recipient has reached a terminal status or the window
      * expires. Per-recipient row updates are pushed into the heal-progress
      * sheet as results settle.
-     *
-     * Termination rules per recipient (from RecipientTransferHistoryEntry):
-     *   - latestTransferStatus == Delivered → Done
-     *   - latestTransferStatus.isFailed AND !isInOutbox → Failed
-     *   - otherwise (server still retrying, or peer unresponsive but the
-     *     outbox hasn't given up) → keep polling; at timeout → StillQueued
      */
     private suspend fun pollOneFileDelivery(
         fileId: Uuid,

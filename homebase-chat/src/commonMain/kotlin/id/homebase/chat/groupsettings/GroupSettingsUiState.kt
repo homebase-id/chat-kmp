@@ -316,7 +316,7 @@ enum class HealProgressState {
     InFlight,
     /** Server reports `TransferStatus.Delivered` for this recipient. */
     Done,
-    /** The enqueue threw, or the recipient left our outbox with a failed TransferStatus. */
+    /** The enqueue threw, or the recipient left our outbox without the file. */
     Failed,
     /** Plan target where the heal service intentionally did nothing
      *  (caller is not the file author, the per-file target set is empty
