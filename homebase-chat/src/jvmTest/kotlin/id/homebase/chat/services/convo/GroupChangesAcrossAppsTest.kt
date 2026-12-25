@@ -87,6 +87,23 @@ class GroupChangesAcrossAppsTest {
         }
     }
 
+    /** Split before the date: each has another name and other members, and only what the files say. */
+    @Test
+    fun healFromAnAdminWhoIsntTheCreatorRepairsASplitGroup() = runTest {
+        withApps(this, listOf(ann, bo, cy)) { apps ->
+            apps.getValue(ann).has(members = listOf(ann, bo, cy, dee, eve), updated = START + 1)
+            apps.getValue(bo).has(members = listOf(ann, bo, cy), name = "Climbers", updated = START + 1)
+            val bos = apps.getValue(bo)
+
+            bos.fixture.buildHealService(bos.service).healGroupDistribution(groupId)
+            val heal = sentBy(bos)
+            for (other in listOf(ann, cy)) apps.getValue(other).gets(*heal.toTypedArray())
+
+            val healthy = GroupState("Climbers", setOf(ann, bo, cy), setOf(ann, bo))
+            for (app in apps.values) assertEquals(healthy, app.group(), "${app.me}")
+        }
+    }
+
     @Test
     fun whoeverMadeAChangeSeesWhatTheOthersDo() = runTest {
         withApps(this, listOf(bo, cy)) { apps ->

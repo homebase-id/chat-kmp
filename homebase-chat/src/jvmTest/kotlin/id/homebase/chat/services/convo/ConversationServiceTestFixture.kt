@@ -171,6 +171,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
             optimisticWriter = optimisticWriter,
             chatMessageSenderService = statusMessageSender,
             convoOps = conversationService,
+            groupChanges = groupChanges,
         )
 
     // ---------- DB seed helpers ----------

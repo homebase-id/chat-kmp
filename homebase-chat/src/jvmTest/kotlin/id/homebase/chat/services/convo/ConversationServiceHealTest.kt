@@ -63,7 +63,7 @@ class ConversationServiceHealTest {
                 OdinId("bob.test"),
             )
             val outboxRowsBefore = fixture.outboxRowCount()
-            val healMsg = stubStatusMessageFile(fixture.chatDriveId)
+            val healMsg = stubStatusMessageFile(fixture.chatDriveId, convoId)
 
             healService.handleIncomingHealRequest(
                 status = healStatus(
@@ -137,7 +137,7 @@ class ConversationServiceHealTest {
                 adminDomains = listOf(canonicalAuthorDomain),
                 seedAdminFile = false,
             )
-            val healMsg = stubStatusMessageFile(fixture.chatDriveId)
+            val healMsg = stubStatusMessageFile(fixture.chatDriveId, convoId)
             fixture.insertHomebaseFile(healMsg)
             val healMsgUniqueId = healMsg.fileMetadata.appData.uniqueId
             assertNotNull(healMsgUniqueId, "precondition: stub has a uniqueId")
@@ -176,6 +176,117 @@ class ConversationServiceHealTest {
     }
 
     @Test
+    fun aMemberWhoIsntAnAdminCantHaveOurCopyDeletedByCallingThemselvesItsAuthor() = runTest {
+        ConversationServiceTestFixture().use { fixture ->
+            val healService = fixture.buildHealService(fixture.build(scope = this))
+            val convoId = fixture.seedGroup(others = listOf(canonicalAuthorDomain, "bob.test"), adminDomains = listOf("bob.test"))
+            val before = assertNotNull(fixture.getConversationFile(convoId))
+
+            healService.handleIncomingHealRequest(
+                status = healStatus(
+                    conversationId = convoId,
+                    canonicalAuthor = canonicalAuthorDomain,
+                    canonicalParticipants = listOf(OdinId(canonicalAuthorDomain), OdinId(fixture.testDomain)),
+                    canonicalAdmins = listOf(OdinId(canonicalAuthorDomain)),
+                ),
+                sender = OdinId(canonicalAuthorDomain),
+                messageFile = stubStatusMessageFile(fixture.chatDriveId, convoId),
+            )
+
+            assertEquals(before, fixture.getConversationFile(convoId))
+            assertEquals(emptyList(), fixture.drainOutbox())
+        }
+    }
+
+    @Test
+    fun aHealSentInAnotherConversationThanItNamesDoesNothing() = runTest {
+        ConversationServiceTestFixture().use { fixture ->
+            val healService = fixture.buildHealService(fixture.build(scope = this))
+            val convoId = fixture.seedGroup(others = listOf(canonicalAuthorDomain), adminDomains = listOf(canonicalAuthorDomain))
+            val before = assertNotNull(fixture.getConversationFile(convoId))
+
+            healService.handleIncomingHealRequest(
+                status = healStatus(
+                    conversationId = convoId,
+                    canonicalAuthor = canonicalAuthorDomain,
+                    canonicalParticipants = listOf(OdinId(canonicalAuthorDomain)),
+                    canonicalAdmins = listOf(OdinId(canonicalAuthorDomain)),
+                ),
+                sender = OdinId(canonicalAuthorDomain),
+                messageFile = stubStatusMessageFile(fixture.chatDriveId, Uuid.random()),
+            )
+
+            assertEquals(before, fixture.getConversationFile(convoId))
+            assertEquals(emptyList(), fixture.drainOutbox())
+        }
+    }
+
+    /** Send side: any admin tells everyone the group, naming the creator's file as the creator's. */
+    @Test
+    fun anAdminWhoIsntTheCreatorTellsEveryoneTheGroup() = runTest {
+        ConversationServiceTestFixture("bob.test").use { fixture ->
+            val service = fixture.build(scope = this)
+            val convoId = fixture.seedGroup(
+                others = listOf(canonicalAuthorDomain, "cy.test"),
+                adminDomains = listOf(canonicalAuthorDomain, "bob.test"),
+                title = "Hikers",
+                author = canonicalAuthorDomain,
+            )
+            val phases = mutableListOf<HealPhase>()
+
+            val result = fixture.buildHealService(service).healGroupDistribution(convoId) { phases += it }
+
+            val sent = fixture.statusMessageSender.calls.single()
+            val group = assertNotNull(sent.statusMessage.groupHeal)
+            assertNull(sent.recipientOverride, "to every member")
+            assertEquals(StatusMessage.GroupHealRequested, sent.statusMessage.statusMessage)
+            assertEquals("Hikers", group.canonicalTitle)
+            assertEquals(setOf("bob.test", canonicalAuthorDomain, "cy.test"), group.canonicalParticipants.map { it.domainName }.toSet())
+            assertEquals(setOf("bob.test", canonicalAuthorDomain), group.canonicalAdmins?.map { it.domainName }?.toSet())
+            // Today's app deletes its copy when the sender calls themselves the author of another one.
+            assertEquals(OdinId(canonicalAuthorDomain), group.canonicalOriginalAuthor)
+            assertEquals(2, result.healMessageRecipientCount)
+            assertFalse(result.mainHealed || result.adminHealed, "the files aren't theirs to send")
+            assertTrue(phases.any { it is HealPhase.HealMessageSent })
+        }
+    }
+
+    @Test
+    fun aMemberWhoIsNeitherAdminNorCreatorHealsNothing() = runTest {
+        ConversationServiceTestFixture("cy.test").use { fixture ->
+            val service = fixture.build(scope = this)
+            val convoId = fixture.seedGroup(
+                others = listOf(canonicalAuthorDomain), adminDomains = listOf(canonicalAuthorDomain), author = canonicalAuthorDomain,
+            )
+
+            val result = fixture.buildHealService(service).healGroupDistribution(convoId)
+
+            assertFalse(result.didAnything)
+            assertEquals(emptyList(), fixture.statusMessageSender.calls)
+        }
+    }
+
+    @Test
+    fun aGroupTooBigForOneMessageReportsThatTheHealFailed() = runTest {
+        ConversationServiceTestFixture().use { fixture ->
+            val service = fixture.build(scope = this)
+            val convoId = fixture.seedGroup(others = (1..250).map { "person-$it.example.com" })
+            val phases = mutableListOf<HealPhase>()
+
+            fixture.buildHealService(service).healGroupDistribution(convoId) { phases += it }
+
+            assertTrue(phases.any { it is HealPhase.HealMessageFailed })
+            assertEquals(emptyList(), fixture.statusMessageSender.calls)
+            assertNull(fixture.groupChanges.group(convoId))
+
+            service.updateGroupMembers(convoId, add = listOf(OdinId("new.test")))
+            val added = fixture.statusMessageSender.calls.single().statusMessage
+            assertEquals(StatusMessage.ConversationMemberAdded to OdinId("new.test"), added.statusMessage to added.subject)
+            assertNull(added.groupHeal, "sent without the group, as today")
+        }
+    }
+
+    @Test
     fun mainBroken_hardDeletesLocalFile_andWritesPlaceholderFromCanonicalIdentity() = runTest {
         ConversationServiceTestFixture().use { fixture ->
             val service = fixture.build(scope = this)
@@ -186,7 +297,7 @@ class ConversationServiceHealTest {
             fixture.seedGroup(
                 conversationId = convoId,
                 others = listOf(canonicalAuthorDomain, "bob.test"),
-                adminDomains = listOf(fixture.testDomain),
+                adminDomains = listOf(canonicalAuthorDomain),
                 seedAdminFile = false,
             )
             val brokenMainFile = fixture.getConversationFile(convoId)
@@ -198,7 +309,7 @@ class ConversationServiceHealTest {
                 OdinId(fixture.testDomain),
                 OdinId("bob.test"),
             )
-            val healMsg = stubStatusMessageFile(fixture.chatDriveId)
+            val healMsg = stubStatusMessageFile(fixture.chatDriveId, convoId)
 
             healService.handleIncomingHealRequest(
                 status = healStatus(
@@ -253,7 +364,7 @@ class ConversationServiceHealTest {
                 OdinId("bob.test"),
             )
             // Both main and admin missing ⇒ cleanup path fires and posts the status.
-            val healMsg = stubStatusMessageFile(fixture.chatDriveId)
+            val healMsg = stubStatusMessageFile(fixture.chatDriveId, convoId)
 
             healService.handleIncomingHealRequest(
                 status = healStatus(
@@ -295,7 +406,7 @@ class ConversationServiceHealTest {
                 OdinId("bob.test"),
             )
             // Leave both files missing; both branches fire.
-            val healMsg = stubStatusMessageFile(fixture.chatDriveId)
+            val healMsg = stubStatusMessageFile(fixture.chatDriveId, convoId)
 
             healService.handleIncomingHealRequest(
                 status = healStatus(
@@ -349,7 +460,7 @@ class ConversationServiceHealTest {
             val healService = fixture.buildHealService(service)
             val convoId = Uuid.random()
             // Both main and admin missing; legacy payload (canonicalAdmins=null).
-            val healMsg = stubStatusMessageFile(fixture.chatDriveId)
+            val healMsg = stubStatusMessageFile(fixture.chatDriveId, convoId)
 
             healService.handleIncomingHealRequest(
                 status = healStatus(
@@ -407,7 +518,7 @@ class ConversationServiceHealTest {
             )
             val seededFileId = fixture.getConversationFile(convoId)?.fileId
             assertNotNull(seededFileId)
-            val healMsg = stubStatusMessageFile(fixture.chatDriveId)
+            val healMsg = stubStatusMessageFile(fixture.chatDriveId, convoId)
 
             healService.handleIncomingHealRequest(
                 status = healStatus(
@@ -442,7 +553,7 @@ class ConversationServiceHealTest {
             val healService = fixture.buildHealService(service)
             val convoId = Uuid.random()
 
-            val healMsg = stubStatusMessageFile(fixture.chatDriveId)
+            val healMsg = stubStatusMessageFile(fixture.chatDriveId, convoId)
             healService.handleIncomingHealRequest(
                 status = healStatus(
                     conversationId = convoId,
@@ -504,7 +615,7 @@ class ConversationServiceHealTest {
      * dbm.driveMainIndex.deleteBy) short-circuits cleanly when the row is
      * absent, so tests can focus on the cleanup behaviour.
      */
-    private fun stubStatusMessageFile(driveId: Uuid): HomebaseFile = HomebaseFile(
+    private fun stubStatusMessageFile(driveId: Uuid, conversationId: Uuid): HomebaseFile = HomebaseFile(
         fileId = Uuid.random(),
         driveId = driveId,
         serverFileIsEncrypted = false,
@@ -517,7 +628,7 @@ class ConversationServiceHealTest {
                 tags = null,
                 fileType = ChatProtocol.MessageFileType,
                 dataType = ChatProtocol.ChatStatusMessageDataType,
-                groupId = null,
+                groupId = conversationId,
                 userDate = null,
                 content = null,
                 previewThumbnail = null,

@@ -82,7 +82,8 @@ internal suspend fun dispatchStatusMessages(
         val (sender, status) = file.incomingStatus() ?: continue
         try {
             when (status.statusMessage) {
-                StatusMessage.GroupHealRequested -> onHealRequested?.invoke(status, sender, file)
+                // Whom our own server got it from: the sender above can be originalAuthor, which nobody checks.
+                StatusMessage.GroupHealRequested -> file.fileMetadata.senderOdinId?.let { onHealRequested?.invoke(status, it, file) }
                 StatusMessage.EmergencyContactDesignated -> onDesignated?.invoke(sender, file)
                 StatusMessage.EmergencyContactRevoked -> onRevoked?.invoke(sender, file)
                 else -> Unit

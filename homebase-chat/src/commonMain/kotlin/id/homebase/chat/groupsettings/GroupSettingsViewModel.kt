@@ -902,6 +902,8 @@ class GroupSettingsViewModel(
         // and pick up the resend. Missing peers don't need a heal-request
         // (nothing to drop); PresentAuthoredByMe peers are already in sync;
         // Error peers we skip this round.
+        // From an admin the message also tells the group as it is, so it goes to
+        // everyone; the group-file row stands for that.
         fun authoredByOtherOnly(map: Map<OdinId, MemberFileExistsStatus>?): List<OdinId> =
             map?.entries.orEmpty()
                 .filter { it.value is MemberFileExistsStatus.PresentAuthoredByOther }
@@ -930,7 +932,11 @@ class GroupSettingsViewModel(
         return HealPlan(
             resendMainTo = if (mainAuthored) missingOnly(state.mainFileExists) else null,
             resendAdminTo = if (adminAuthored) missingOnly(state.adminFileExists) else null,
-            healMessageMainTo = if (mainAuthored) authoredByOtherOnly(state.mainFileExists) else null,
+            healMessageMainTo = when {
+                state.tellsTheGroup -> recipients
+                mainAuthored -> authoredByOtherOnly(state.mainFileExists)
+                else -> null
+            },
             healMessageAdminTo = if (adminAuthored) authoredByOtherOnly(state.adminFileExists) else null,
         )
     }

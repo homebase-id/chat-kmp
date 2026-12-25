@@ -1,6 +1,8 @@
 package id.homebase.chat.services.convo
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.chat.GroupChange
+import id.homebase.api.chat.GroupState
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.DeleteLocalFilesByFileIdRequest
@@ -11,7 +13,6 @@ import id.homebase.api.sync.database.enqueued
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.GroupHealCleanupInfo
-import id.homebase.chat.services.GroupHealInfo
 import id.homebase.chat.services.StatusMessage
 import id.homebase.chat.services.StatusMessageData
 import id.homebase.chat.services.outbox.OptimisticWriter
@@ -128,11 +129,15 @@ class GroupHealService(
     private val optimisticWriter: OptimisticWriter,
     private val chatMessageSenderService: StatusMessageSender,
     private val convoOps: GroupHealConversationOps,
+    private val groupChanges: GroupChangesService,
 ) {
     private val chatDrive = chatTargetDrive.alias
 
     /**
-     * Manually re-distribute the group files (main conversation file + admin
+     * Any admin: tells all members the whole group, its name, members and admins, which
+     * each app takes as a change to everything ([GroupChange.Healed]).
+     *
+     * On top of that, re-distribute the group files (main conversation file + admin
      * file) to all current participants, for any of those files the caller
      * authored. This is a recovery aid for groups where one or more recipients
      * did not receive (or lost) the original group file. Per-file authorship is
@@ -167,7 +172,9 @@ class GroupHealService(
         // server builds without the peer-exists endpoint.
         val mainTargets = plan?.resendMainTo ?: allRecipients
         val adminTargets = plan?.resendAdminTo ?: allRecipients
-        val healMessageTargets = plan?.healMessageUnionTo  // null = broadcast to all participants
+        val callerIsAdmin = !conversation.isLegacyGroup && domain in conversation.admins
+        // null = broadcast to all participants
+        val healMessageTargets = if (callerIsAdmin) null else plan?.healMessageUnionTo
 
         Logger.i {
             "healGroupDistribution: START conversationId=$conversationId domain=$domain " +
@@ -187,11 +194,8 @@ class GroupHealService(
 
         // Status broadcast — send the canonical group identity BEFORE the file
         // pushes so a recipient processing the same sync batch sees the
-        // cleanup directive first. Only the original author of the main file
-        // has authority to announce the canonical identity, so the same
-        // mainAuthor == domain gate below applies — but we send the status
-        // even when only the admin file is healable, since both files share
-        // the same originalAuthor in practice.
+        // cleanup directive first. It names the main file's author, and only
+        // from them does a recipient take it as that directive.
         val preMainFile = convoOps.getConversationHomebaseFile(conversationId)
         val preAdminFile = convoOps.getConversationAdminHomebaseFile(conversationId)
         val callerIsMainAuthor = preMainFile != null &&
@@ -201,7 +205,7 @@ class GroupHealService(
             healMessageTargets.isEmpty() -> emptyList()      // empty = skip the send entirely
             else -> healMessageTargets
         }
-        val shouldSendHealMessage = callerIsMainAuthor && healMessageRecipientsActual != emptyList<OdinId>()
+        val shouldSendHealMessage = (callerIsAdmin || callerIsMainAuthor) && healMessageRecipientsActual != emptyList<OdinId>()
         // Audience for progress-event purposes only. When override is null we'll
         // broadcast, so use allRecipients as the visible set.
         val healMessageAudience = healMessageRecipientsActual ?: allRecipients
@@ -213,31 +217,31 @@ class GroupHealService(
                 Logger.i {
                     "healGroupDistribution: sending GroupHealRequested status conversationId=$conversationId " +
                         "messageUniqueId=$statusMessageUniqueId " +
-                        "versionTag=${preMainFile.fileMetadata.versionTag} " +
+                        "versionTag=${preMainFile?.fileMetadata?.versionTag} " +
                         "adminVersionTag=${preAdminFile?.fileMetadata?.versionTag} " +
                         "title=\"${conversation.name}\" " +
                         "participants(${conversation.participants.size})=${conversation.participants.map { it.domainName }} " +
                         "admins(${canonicalAdminsForStatus.size})=${canonicalAdminsForStatus.map { it.domainName }} " +
                         "recipientOverride=${healMessageRecipientsActual?.map { it.domainName }}"
                 }
+                val admins = conversation.admins.intersect(conversation.participants.toSet())
+                val status = StatusMessageData(
+                    statusMessage = StatusMessage.GroupHealRequested,
+                    groupHeal = convoOps.groupInfo(conversationId, conversation.name, conversation.participants, admins),
+                )
+                check(status.fitsOneMessage()) { "the group of ${conversation.participants.size} doesn't fit one message" }
+                val at = groupChanges.nextChangeAt(conversationId)
                 chatMessageSenderService.sendStatusMessage(
                     messageUniqueId = statusMessageUniqueId,
                     conversationId = conversationId,
-                    statusMessage = StatusMessageData(
-                        statusMessage = StatusMessage.GroupHealRequested,
-                        groupHeal = GroupHealInfo(
-                            conversationUniqueId = conversationId,
-                            canonicalOriginalAuthor = domain,
-                            canonicalVersionTag = preMainFile.fileMetadata.versionTag,
-                            canonicalTitle = conversation.name,
-                            canonicalParticipants = conversation.participants,
-                            canonicalAdminFileUniqueId = ChatProtocol.getAdminFileUniqueId(conversationId),
-                            canonicalAdminVersionTag = preAdminFile?.fileMetadata?.versionTag,
-                            canonicalAdmins = canonicalAdminsForStatus,
-                        ),
-                    ),
+                    statusMessage = status,
                     recipientOverride = healMessageRecipientsActual,
+                    userDate = at,
                 )
+                if (callerIsAdmin && conversation.isGroup) {
+                    val group = GroupState(conversation.name, conversation.participants.toSet(), admins)
+                    convoOps.recordOwn(conversationId, listOf(GroupChange.Healed(at.milliseconds, domain, group)))
+                }
                 healMessageRecipientCount = healMessageRecipientsActual?.size ?: allRecipients.size
                 healMessageUniqueIdOut = statusMessageUniqueId
                 onPhase?.invoke(HealPhase.HealMessageSent(healMessageAudience))
@@ -246,9 +250,9 @@ class GroupHealService(
                 Logger.w(t) { "healGroupDistribution: GroupHealRequested status send FAILED for $conversationId" }
                 onPhase?.invoke(HealPhase.HealMessageFailed(healMessageAudience, t))
             }
-        } else if (!callerIsMainAuthor) {
-            Logger.d { "healGroupDistribution: skipping status broadcast — caller is not the original author of main file" }
-            onPhase?.invoke(HealPhase.HealMessageSkipped(healMessageAudience, "not-author"))
+        } else if (!callerIsAdmin && !callerIsMainAuthor) {
+            Logger.d { "healGroupDistribution: skipping status broadcast — caller is neither an admin nor the original author of main file" }
+            onPhase?.invoke(HealPhase.HealMessageSkipped(healMessageAudience, "not-admin"))
         } else {
             Logger.d { "healGroupDistribution: skipping status broadcast — heal message recipient set is empty (no peers reported PresentAuthoredByOther)" }
             onPhase?.invoke(HealPhase.HealMessageSkipped(emptyList(), "no-other-author-peers"))
@@ -389,6 +393,8 @@ class GroupHealService(
      * participants have always been in the payload.
      *
      * Early-return cases (no side effects, message left in chat):
+     *   - It was sent in another conversation than the one it names.
+     *   - The sender isn't an admin of the group we have, and we know who is.
      *   - Sender's domain doesn't match the canonical originalAuthor (forgery
      *     guard).
      *   - The canonical originalAuthor is us (we're seeing our own outgoing
@@ -408,6 +414,12 @@ class GroupHealService(
         val info = status.groupHeal ?: return
         val audit = MethodAudit("handleIncomingHealRequest")
         audit.start("conversationId=${info.conversationUniqueId} sender=${sender.domainName} canonicalAuthor=${info.canonicalOriginalAuthor.domainName} messageFileId=${messageFile.fileId}")
+
+        if (messageFile.fileMetadata.appData.groupId != info.conversationUniqueId) {
+            audit.checkFail("sameConversation", "sent in ${messageFile.fileMetadata.appData.groupId}")
+            audit.finish("REJECTED at sameConversation")
+            return
+        }
 
         // Forgery guard: only the canonical author can announce themselves.
         if (sender != info.canonicalOriginalAuthor) {
@@ -432,6 +444,14 @@ class GroupHealService(
         ) {
             audit.info("local state=$state — skipping heal for left/removed conversation")
             audit.finish("skipped — left/removed")
+            return
+        }
+
+        // Naming yourself as the author would otherwise be enough to have our copy deleted. A copy that knows no admins
+        // is one this is here to repair.
+        if (sender !in convo?.admins.orEmpty() && groupChanges.knowsAdmins(info.conversationUniqueId)) {
+            audit.checkFail("senderIsAdmin", "${sender.domainName} is not an admin of our copy")
+            audit.finish("REJECTED at senderIsAdmin")
             return
         }
 

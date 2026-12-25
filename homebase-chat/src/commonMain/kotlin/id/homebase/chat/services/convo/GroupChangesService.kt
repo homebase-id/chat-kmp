@@ -59,6 +59,10 @@ class GroupChangesService(
     suspend fun group(conversationId: Uuid): GroupView? =
         reader.changedGroup(conversationId)?.on(conversationFile(conversationId), credentialsManager.requireActiveDomain())
 
+    /** False while we only have a guess at who runs the group. */
+    suspend fun knowsAdmins(conversationId: Uuid): Boolean = group(conversationId)?.counted?.isNotEmpty() == true ||
+        groupBase(conversationFile(conversationId), adminsInFile(conversationId), credentialsManager.requireActiveDomain())?.knowsAdmins == true
+
     /** When a change of our own is sent: now, or right after the newest one we know if our clock is behind. */
     suspend fun nextChangeAt(conversationId: Uuid): UnixTimeUtc = mutex.withLock {
         val known = maxOf(group(conversationId)?.newestAt ?: 0, lastChangeAt)
