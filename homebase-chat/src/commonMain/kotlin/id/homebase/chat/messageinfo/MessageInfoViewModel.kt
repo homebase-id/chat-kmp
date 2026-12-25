@@ -7,6 +7,7 @@ import androidx.navigation.toRoute
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.client.drives.files.DriveFileProvider
+import id.homebase.api.client.drives.files.RecipientTransferHistoryEntry
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.sync.database.OutboxSync
@@ -205,7 +206,6 @@ class MessageInfoViewModel(
                 isOwnMessage = isOwn,
                 sendState = overlay.sendState,
                 retryMode = overlay.retryMode,
-                canRetry = overlay.canRetry,
                 canTryNow = overlay.canTryNow,
                 nextAttemptInMinutes = overlay.nextAttemptInMinutes,
                 // Show the attempt counter for ANY queued row — including a
@@ -297,8 +297,7 @@ class MessageInfoViewModel(
     fun onUiAction(action: MessageInfoUiAction) {
         when (action) {
             is MessageInfoUiAction.BackClicked -> _uiState.update { it.copy(uiEvent = MessageInfoUiEvent.Back) }
-            is MessageInfoUiAction.RetryClicked ->
-                if (_uiState.value.retryMode == RetryMode.SendAgain) sendAgain() else retryFailedSend()
+            is MessageInfoUiAction.RetryClicked -> retry()
             is MessageInfoUiAction.TryNowClicked -> tryNow()
         }
     }
@@ -325,20 +324,21 @@ class MessageInfoViewModel(
         }
     }
 
+    private fun retry() {
+        val state = _uiState.value
+        val message = state.message ?: return
+        val mode = state.retryMode ?: return
+        _uiState.update { it.copy(sendState = OutgoingSendState.Sending, retryMode = null) }
+        if (mode == RetryMode.SendAgain) sendAgain(message, state.sendsToRetry) else retryFailedSend(message)
+    }
+
     /**
      * Re-enqueue the failed send via [ChatMessageSenderService.resendMessage]
-     * (create vs update is decided there by a fresh server check). Optimistically
-     * flips the status row to *Sending* and hides the button; on a refused retry
+     * (create vs update is decided there by a fresh server check). On a refused retry
      * the Failed state is restored from the (unchanged) local tags and the reason
      * surfaces as a one-time snackbar event.
      */
-    private fun retryFailedSend() {
-        val state = _uiState.value
-        val message = state.message ?: return
-        if (!state.canRetry) return
-        _uiState.update {
-            it.copy(sendState = OutgoingSendState.Sending, canRetry = false, retryMode = null)
-        }
+    private fun retryFailedSend(message: MessageUiModel) {
         viewModelScope.launch {
             when (val outcome = chatMessageSenderService.resendMessage(message.id)) {
                 ResendOutcome.EnqueuedCreate,
@@ -364,17 +364,11 @@ class MessageInfoViewModel(
         }
     }
 
-    private fun sendAgain() {
-        val state = _uiState.value
-        val message = state.message ?: return
-        if (!state.canRetry) return
-        _uiState.update {
-            it.copy(sendState = OutgoingSendState.Sending, canRetry = false, retryMode = null)
-        }
+    private fun sendAgain(message: MessageUiModel, failed: List<RecipientTransferHistoryEntry>) {
         followDelivery(message)
         viewModelScope.launch {
             try {
-                val queued = deliveryLock.withLock { chatMessageSenderService.sendAgain(message, state.sendsToRetry) }
+                val queued = deliveryLock.withLock { chatMessageSenderService.sendAgain(message, failed) }
                 loadTransferHistory(message)
                 if (!queued) revertRetryWithError(MR.string.msg_send_again_not_queued)
             } catch (e: CancellationException) {

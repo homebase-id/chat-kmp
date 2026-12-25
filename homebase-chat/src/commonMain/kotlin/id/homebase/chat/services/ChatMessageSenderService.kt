@@ -374,13 +374,7 @@ class ChatMessageSenderService(
                     recipients = recipients,
                     sendContents = SendContents.All,
                     useAppNotification = pushNotification && !isStatusMessage && !isLocalOnly,
-                    appNotificationOptions = PushNotificationOptions(
-                        appId = AppConfig.APP.id.toString(),
-                        typeId = conversationId.toString(),
-                        tagId = messageUniqueId.toString(),
-                        silent = false,
-                        unEncryptedMessage = effectiveNotificationText
-                    )
+                    appNotificationOptions = newMessagePush(conversationId, messageUniqueId, effectiveNotificationText),
                 ),
                 dependencyUniqueId = effectiveDep,
                 priority = 1,
@@ -753,8 +747,7 @@ class ChatMessageSenderService(
     /** The sends in [history] that failed and may be made again: not to someone no longer in the conversation. */
     suspend fun sendsToRetry(conversationId: Uuid, history: List<RecipientTransferHistoryEntry>): List<RecipientTransferHistoryEntry> {
         val failed = history.filter {
-            !it.isInOutbox && it.latestTransferStatus.isFailed &&
-                it.latestTransferStatus != TransferStatus.SourceFileDoesNotAllowDistribution
+            it.hasFailed && it.latestTransferStatus != TransferStatus.SourceFileDoesNotAllowDistribution
         }
         if (failed.isEmpty()) return failed
         val members = conversationStream.getRecipients(conversationId)
@@ -767,10 +760,9 @@ class ChatMessageSenderService(
      */
     suspend fun sendAgain(msg: MessageUiModel, failed: List<RecipientTransferHistoryEntry>): Boolean =
         withContext(NonCancellable) {
-            // Someone who has an earlier version of the message was notified then; an edit never notifies.
-            val (new, edited) = failed.partition { it.latestSuccessfullyDeliveredVersionTag == null }
             val pushes = msg.messageContent?.pushesToRecipient != false
-            val results = listOf(new to pushes, edited to false).filter { (to, _) -> to.isNotEmpty() }.map { (to, push) ->
+            // Someone who has an earlier version of the message was notified then; an edit never notifies.
+            val results = failed.groupBy { pushes && it.latestSuccessfullyDeliveredVersionTag == null }.map { (push, to) ->
                 driveUploadProvider.sendFile(
                     chatDrive,
                     msg.fileId,
@@ -784,12 +776,15 @@ class ChatMessageSenderService(
             results.any { TransferUploadStatus.Enqueued in it.recipientStatus.values }
         }
 
-    private fun newMessagePush(msg: MessageUiModel) = PushNotificationOptions(
+    private fun newMessagePush(msg: MessageUiModel) =
+        newMessagePush(msg.conversationId, msg.id, msg.messageContent?.notificationLabel ?: "You have a new message")
+
+    private fun newMessagePush(conversationId: Uuid, messageId: Uuid, text: String) = PushNotificationOptions(
         appId = AppConfig.APP.id.toString(),
-        typeId = msg.conversationId.toString(),
-        tagId = msg.id.toString(),
+        typeId = conversationId.toString(),
+        tagId = messageId.toString(),
         silent = false,
-        unEncryptedMessage = msg.messageContent?.notificationLabel ?: "You have a new message",
+        unEncryptedMessage = text,
     )
 
     private suspend fun resendAsCreate(

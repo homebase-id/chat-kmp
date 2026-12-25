@@ -211,7 +211,6 @@ class ChatMessageStream(
         .filter { it is BackendEvent.DataEvent.BatchReceived && it.touches(conversationId) }
         .map { }
 
-    /** A batch holding the message [messageId]. */
     fun messageBatches(messageId: Uuid): Flow<Unit> = eventBus.events
         .filter { event ->
             event is BackendEvent.DataEvent.BatchReceived && event.driveId == chatDrive &&

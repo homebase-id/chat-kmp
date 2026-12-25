@@ -94,8 +94,6 @@ data class MessageInfoUiState(
     val transferHistoryFailed: Boolean = false,
     /** Intent a retry would carry; null when no retry is offered. */
     val retryMode: RetryMode? = null,
-    /** Whether to surface the Retry affordance. */
-    val canRetry: Boolean = false,
     /** Whether to surface the Try-now affordance (Queued message, not in flight). */
     val canTryNow: Boolean = false,
     /** Whole minutes until the queued message's next attempt; null = no
@@ -133,7 +131,9 @@ data class MessageInfoUiState(
     /** The outbox is offline (no connection), so a queued message can't even
      *  attempt — show "waiting for connection" instead of a backoff countdown. */
     val outboxIsOffline: Boolean = false,
-)
+) {
+    val canRetry: Boolean get() = retryMode != null
+}
 
 sealed interface MessageInfoUiEvent {
     object Back : MessageInfoUiEvent
@@ -146,8 +146,9 @@ sealed interface MessageInfoUiEvent {
 data class SendStatusResult(
     val sendState: OutgoingSendState?,
     val retryMode: RetryMode?,
-    val canRetry: Boolean,
-)
+) {
+    val canRetry: Boolean get() = retryMode != null
+}
 
 /**
  * Pure mapping of (own/inbound, local tag state, delivery state, server
@@ -177,33 +178,30 @@ fun deriveSendStatus(
     serverPresence: ServerPresence,
     canSendAgain: Boolean = false,
 ): SendStatusResult = when {
-    !isOwnMessage -> SendStatusResult(null, null, false)
+    !isOwnMessage -> SendStatusResult(null, null)
     isFailedSend -> SendStatusResult(
         sendState = OutgoingSendState.Failed,
         retryMode = if (serverPresence == ServerPresence.Absent) RetryMode.Create else RetryMode.Update,
-        canRetry = true,
     )
     isPendingSend -> when (serverPresence) {
-        ServerPresence.Present -> SendStatusResult(OutgoingSendState.Sent, null, false)
+        ServerPresence.Present -> SendStatusResult(OutgoingSendState.Sent, null)
         ServerPresence.Absent, ServerPresence.Unknown ->
-            SendStatusResult(OutgoingSendState.Sending, null, false)
+            SendStatusResult(OutgoingSendState.Sending, null)
     }
-    deliveryFailed -> SendStatusResult(
-        sendState = OutgoingSendState.DeliveryFailed,
-        retryMode = if (canSendAgain) RetryMode.SendAgain else null,
-        canRetry = canSendAgain,
-    )
-    else -> SendStatusResult(OutgoingSendState.Sent, null, false)
+    deliveryFailed ->
+        SendStatusResult(OutgoingSendState.DeliveryFailed, if (canSendAgain) RetryMode.SendAgain else null)
+    else -> SendStatusResult(OutgoingSendState.Sent, null)
 }
 
 /** [deriveSendStatus]'s fields plus the outbox-row overlay (Try-now). */
 data class RetryUiState(
     val sendState: OutgoingSendState?,
     val retryMode: RetryMode?,
-    val canRetry: Boolean,
     val canTryNow: Boolean,
     val nextAttemptInMinutes: Long?,
-)
+) {
+    val canRetry: Boolean get() = retryMode != null
+}
 
 /** Below this raw `nextRunTime`, the value can't be a current ms-epoch: it's a
  *  fresh-insert sentinel (0 / 42) or a legacy seconds-epoch row written before
@@ -242,7 +240,7 @@ fun retryUiState(
     nowMs: Long,
 ): RetryUiState {
     if (!inOutbox) {
-        return RetryUiState(base.sendState, base.retryMode, base.canRetry, canTryNow = false, nextAttemptInMinutes = null)
+        return RetryUiState(base.sendState, base.retryMode, canTryNow = false, nextAttemptInMinutes = null)
     }
     val minutes = when {
         isCheckedOut -> null
@@ -256,7 +254,6 @@ fun retryUiState(
     return RetryUiState(
         sendState = if (settled) base.sendState else OutgoingSendState.Queued,
         retryMode = null,
-        canRetry = false,
         canTryNow = canTryNow,
         nextAttemptInMinutes = minutes,
     )

@@ -11,8 +11,7 @@ import id.homebase.resources.error_too_many_attempts
 import org.jetbrains.compose.resources.StringResource
 
 fun RecipientTransferHistoryEntry.toChatDeliveryStatus(): ChatDeliveryStatus = when {
-    // Still in the outbox is still trying, whatever the last attempt said
-    !isInOutbox && latestTransferStatus.isFailed -> ChatDeliveryStatus.Failed
+    hasFailed -> ChatDeliveryStatus.Failed
     isRead -> ChatDeliveryStatus.Read
     latestTransferStatus == TransferStatus.Delivered -> ChatDeliveryStatus.Delivered
     isInOutbox -> ChatDeliveryStatus.Sending

@@ -15,9 +15,9 @@ class RetryUiStateTest {
 
     private val nowMs = 1_780_000_000_000L // a current-era ms epoch
 
-    private val failedBase = SendStatusResult(OutgoingSendState.Failed, RetryMode.Create, canRetry = true)
-    private val sendingBase = SendStatusResult(OutgoingSendState.Sending, null, canRetry = false)
-    private val sentBase = SendStatusResult(OutgoingSendState.Sent, null, canRetry = false)
+    private val failedBase = SendStatusResult(OutgoingSendState.Failed, RetryMode.Create)
+    private val sendingBase = SendStatusResult(OutgoingSendState.Sending, null)
+    private val sentBase = SendStatusResult(OutgoingSendState.Sent, null)
 
     // ---- no outbox row: base passes through ----
 
@@ -98,7 +98,7 @@ class RetryUiStateTest {
 
     @Test
     fun aRowLeftBehindGoesBeforeSendingAgain() {
-        val base = SendStatusResult(OutgoingSendState.DeliveryFailed, RetryMode.SendAgain, canRetry = true)
+        val base = SendStatusResult(OutgoingSendState.DeliveryFailed, RetryMode.SendAgain)
         val result = retryUiState(
             base, inOutbox = true, isCheckedOut = false, isActivelyUploading = false,
             nextRunTimeRaw = nowMs + 60_000L, nowMs = nowMs,
