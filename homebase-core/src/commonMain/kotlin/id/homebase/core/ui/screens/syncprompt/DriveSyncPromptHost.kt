@@ -9,12 +9,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.sync.SyncPrompt
 import id.homebase.core.ui.screens.banner.PromptBanner
 import id.homebase.core.ui.screens.banner.TopBannerHost
-import id.homebase.core.ui.screens.privatedrive.AppKeyPrompt
-import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
+import id.homebase.core.ui.screens.privatedrive.AppsSignInPrompt
 import id.homebase.core.ui.screens.privatedrive.SignInAgainPrompt
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.resources.MR
 import id.homebase.resources.action_retry
+import id.homebase.resources.drive_sync_app_key_body
+import id.homebase.resources.drive_sync_app_sign_in_body
+import id.homebase.resources.drive_sync_apps_key_body
+import id.homebase.resources.drive_sync_apps_sign_in_body
 import id.homebase.resources.drive_sync_free_up_space_body
 import id.homebase.resources.drive_sync_free_up_space_title
 import id.homebase.resources.drive_sync_sign_in_again_body
@@ -34,7 +37,8 @@ fun DriveSyncPromptHost(viewModel: DriveSyncPromptViewModel = koinViewModel(), c
         banner = { (prompt, apps), modifier ->
             when (prompt) {
                 SyncPrompt.SignInAgain -> if (apps.isNotEmpty()) {
-                    AppKeyPrompt(apps, uiState.signInFailed, signIn, viewModel::signInAgain, modifier)
+                    val body = if (apps.size == 1) MR.string.drive_sync_app_key_body else MR.string.drive_sync_apps_key_body
+                    AppsSignInPrompt(apps, body, uiState.signInFailed, signIn, viewModel::signInAgain, modifier)
                 } else SignInAgainPrompt(
                     title = stringResource(MR.string.drive_sync_sign_in_again_title),
                     body = stringResource(MR.string.drive_sync_sign_in_again_body),
@@ -43,7 +47,10 @@ fun DriveSyncPromptHost(viewModel: DriveSyncPromptViewModel = koinViewModel(), c
                     onSignInAgain = viewModel::signInAgain,
                     modifier = modifier,
                 )
-                SyncPrompt.SetUp -> AppSetUpPrompt(apps, uiState.signInFailed, signIn, viewModel::signInAgain, modifier)
+                SyncPrompt.SetUp -> {
+                    val body = if (apps.size == 1) MR.string.drive_sync_app_sign_in_body else MR.string.drive_sync_apps_sign_in_body
+                    AppsSignInPrompt(apps, body, uiState.signInFailed, signIn, viewModel::signInAgain, modifier)
+                }
                 SyncPrompt.FreeUpSpace -> PromptBanner(
                     icon = Icons.Outlined.Storage,
                     title = stringResource(MR.string.drive_sync_free_up_space_title),

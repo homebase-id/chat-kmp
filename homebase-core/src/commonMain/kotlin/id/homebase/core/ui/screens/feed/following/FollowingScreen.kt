@@ -177,7 +177,7 @@ fun FollowingScreen(
                         }
                     },
                 )
-                if (needsSetUp) AppSetUpPrompt(listOf(FEED_MINI_APP), setUpFailed, signIn, onSetUp = viewModel.setUp::signInAgain)
+                if (needsSetUp) AppSetUpPrompt(FEED_MINI_APP, setUpFailed, signIn, onSetUp = viewModel.setUp::signInAgain)
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },

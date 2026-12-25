@@ -118,7 +118,7 @@ fun WebDropScreen(viewModel: WebDropViewModel) {
         }
         Column(Modifier.fillMaxSize().padding(innerPadding)) {
             if (needsSetUp) {
-                AppSetUpPrompt(listOf(WEBDROP_MINI_APP), setUpFailed, signIn, onSetUp = { viewModel.onAction(WebDropUiAction.SignInAgain) })
+                AppSetUpPrompt(WEBDROP_MINI_APP, setUpFailed, signIn, onSetUp = { viewModel.onAction(WebDropUiAction.SignInAgain) })
             }
             Crossfade(
                 targetState = body,

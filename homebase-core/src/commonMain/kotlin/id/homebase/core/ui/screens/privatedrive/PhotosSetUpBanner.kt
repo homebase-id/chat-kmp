@@ -25,7 +25,7 @@ fun PhotosSetUpBanner(viewModel: PhotosSetUpViewModel = koinViewModel()) {
         onDispose { setUp.closed() }
     }
     when {
-        needsSetUp -> AppSetUpPrompt(listOf(PHOTOS_MINI_APP), failed, signIn, onSetUp = setUp::signInAgain)
+        needsSetUp -> AppSetUpPrompt(PHOTOS_MINI_APP, failed, signIn, onSetUp = setUp::signInAgain)
         keyMissing -> SignInAgainPrompt(
             title = stringResource(MR.string.photobase_sign_in_again_title),
             body = stringResource(MR.string.photobase_sign_in_again_body),

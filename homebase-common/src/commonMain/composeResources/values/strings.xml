@@ -3859,9 +3859,9 @@
     <string name="drive_sync_sign_in_again_body">This device can't sync with your identity until you sign in again. Nothing on this device is deleted.</string>
     <string name="drive_sync_app_off_title">%1$s is off on this device</string>
     <string name="drive_sync_app_off_body">Set it up to use it on this device. Nothing on this device is deleted.</string>
-    <string name="drive_sync_apps_off_body">Set them up to use them on this device. Nothing on this device is deleted.</string>
     <string name="app_set_up_button">Set up</string>
-    <string name="drive_sync_apps_off_title">%1$d apps are off on this device</string>
+    <string name="drive_sync_app_sign_in_body">Your content is encrypted, and this device needs a sign-in to decrypt it. Nothing on this device is deleted.</string>
+    <string name="drive_sync_apps_sign_in_body">Your content is encrypted, and this device needs a sign-in to decrypt it. One sign-in covers all the apps, and nothing on this device is deleted.</string>
     <string name="drive_sync_app_key_title">Sign in again to open %1$s</string>
     <string name="drive_sync_apps_key_title">Sign in again to open %1$d apps</string>
     <string name="drive_sync_app_key_body">Its drive is now private, and this device needs one more sign-in to get the key. Nothing on this device is deleted.</string>
