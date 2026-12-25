@@ -5,6 +5,7 @@ import id.homebase.api.client.auth.OwnerSession
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ChatDeliveryStatus
+import id.homebase.core.util.FailureReason
 import kotlin.coroutines.cancellation.CancellationException
 import org.jetbrains.compose.resources.StringResource
 
@@ -28,13 +29,13 @@ data class ReactionUiModel(
  *  the affordance is "Try now", never "Retry". [Failed] is a local send failure
  *  (the file never settled on our server, no outbox row left); [DeliveryFailed]
  *  is recipient-level (the file settled, but ≥1 recipient transfer failed) —
- *  distinct wording and no retry, matching the bubble's orange failed indicator. */
+ *  distinct wording, matching the bubble's orange failed indicator. */
 enum class OutgoingSendState { Sending, Queued, Sent, Failed, DeliveryFailed }
 
-/** What a (future, currently stubbed) retry would do, derived from whether the
- *  file already exists on the server: [Create] = re-upload a never-landed file;
- *  [Update] = re-push an edit/update against a file the server already has. */
-enum class RetryMode { Create, Update }
+/** What a retry does: [Create] = re-upload a never-landed file; [Update] = re-push
+ *  an edit/update against a file the server already has; [SendAgain] = have our
+ *  server send the file it has to the recipients who didn't get it. */
+enum class RetryMode { Create, Update, SendAgain }
 
 /** Result of the by-uniqueId server existence check. [Unknown] = not yet
  *  checked, still loading, or the check failed (e.g. offline). */
@@ -71,9 +72,11 @@ data class MessageInfoUiState(
     val isReactionsLoading: Boolean = false,
     val message: MessageUiModel? = null,
     val recipients: List<RecipientStatusUiModel> = emptyList(),
+    val canSendAgain: Boolean = false,
+    /** From a Retry tap until its send has been handed over or refused. */
+    val isRetrying: Boolean = false,
     val reactions: List<ReactionUiModel> = emptyList(),
     val ownerSession: OwnerSession? = null,
-    val uiEvent: MessageInfoUiEvent? = null,
     /** True when the active identity authored this message (outgoing). */
     val isOwnMessage: Boolean = false,
     /** Server-side existence of the message file, keyed by uniqueId. */
@@ -90,8 +93,6 @@ data class MessageInfoUiState(
     val transferHistoryFailed: Boolean = false,
     /** Intent a retry would carry; null when no retry is offered. */
     val retryMode: RetryMode? = null,
-    /** Whether to surface the Retry affordance. */
-    val canRetry: Boolean = false,
     /** Whether to surface the Try-now affordance (Queued message, not in flight). */
     val canTryNow: Boolean = false,
     /** Whole minutes until the queued message's next attempt; null = no
@@ -129,21 +130,24 @@ data class MessageInfoUiState(
     /** The outbox is offline (no connection), so a queued message can't even
      *  attempt — show "waiting for connection" instead of a backoff countdown. */
     val outboxIsOffline: Boolean = false,
-)
+) {
+    val canRetry: Boolean get() = retryMode != null
+}
 
 sealed interface MessageInfoUiEvent {
     object Back : MessageInfoUiEvent
 
-    /** Retry could not be enqueued — surface [messageRes] as a snackbar. */
-    data class RetryFailed(val messageRes: StringResource) : MessageInfoUiEvent
+    /** Surface [messageRes], with [args] for its placeholders, as a snackbar. */
+    data class RetryFailed(val messageRes: StringResource, val args: List<FailureReason> = emptyList()) : MessageInfoUiEvent
 }
 
 /** Derived send-status fields for the Message Info status row + retry stub. */
 data class SendStatusResult(
     val sendState: OutgoingSendState?,
     val retryMode: RetryMode?,
-    val canRetry: Boolean,
-)
+) {
+    val canRetry: Boolean get() = retryMode != null
+}
 
 /**
  * Pure mapping of (own/inbound, local tag state, delivery state, server
@@ -157,8 +161,8 @@ data class SendStatusResult(
  *   (the pending tag just hasn't cleared — e.g. opened info too fast),
  *   otherwise Sending. No retry while still in the outbox.
  * - Settled + `deliveryFailed` → DeliveryFailed: our upload landed but ≥1
- *   recipient transfer failed (the bubble's orange state). No retry — a
- *   redistribution is not an outbox re-enqueue.
+ *   recipient transfer failed (the bubble's orange state). Retry sends it again
+ *   to those it can still go to ([canSendAgain]).
  * - Settled otherwise → Sent.
  *
  * The local tags win over `deliveryFailed`: they describe whether *our* upload
@@ -171,30 +175,34 @@ fun deriveSendStatus(
     isFailedSend: Boolean,
     deliveryFailed: Boolean,
     serverPresence: ServerPresence,
+    canSendAgain: Boolean = false,
+    isRetrying: Boolean = false,
 ): SendStatusResult = when {
-    !isOwnMessage -> SendStatusResult(null, null, false)
+    !isOwnMessage -> SendStatusResult(null, null)
+    isRetrying -> SendStatusResult(OutgoingSendState.Sending, null)
     isFailedSend -> SendStatusResult(
         sendState = OutgoingSendState.Failed,
         retryMode = if (serverPresence == ServerPresence.Absent) RetryMode.Create else RetryMode.Update,
-        canRetry = true,
     )
     isPendingSend -> when (serverPresence) {
-        ServerPresence.Present -> SendStatusResult(OutgoingSendState.Sent, null, false)
+        ServerPresence.Present -> SendStatusResult(OutgoingSendState.Sent, null)
         ServerPresence.Absent, ServerPresence.Unknown ->
-            SendStatusResult(OutgoingSendState.Sending, null, false)
+            SendStatusResult(OutgoingSendState.Sending, null)
     }
-    deliveryFailed -> SendStatusResult(OutgoingSendState.DeliveryFailed, null, false)
-    else -> SendStatusResult(OutgoingSendState.Sent, null, false)
+    deliveryFailed ->
+        SendStatusResult(OutgoingSendState.DeliveryFailed, if (canSendAgain) RetryMode.SendAgain else null)
+    else -> SendStatusResult(OutgoingSendState.Sent, null)
 }
 
 /** [deriveSendStatus]'s fields plus the outbox-row overlay (Try-now). */
 data class RetryUiState(
     val sendState: OutgoingSendState?,
     val retryMode: RetryMode?,
-    val canRetry: Boolean,
     val canTryNow: Boolean,
     val nextAttemptInMinutes: Long?,
-)
+) {
+    val canRetry: Boolean get() = retryMode != null
+}
 
 /** Below this raw `nextRunTime`, the value can't be a current ms-epoch: it's a
  *  fresh-insert sentinel (0 / 42) or a legacy seconds-epoch row written before
@@ -214,7 +222,8 @@ private const val MIN_PLAUSIBLE_MS_EPOCH = 100_000_000_000L // 2001-09-09 in ms
  * - Base already settled (Sent / DeliveryFailed) but a row lingers → DON'T
  *   relabel it "Queued": a delivered message can still carry a dead/zombie
  *   outbox row (the row lifecycle is decoupled from server-confirmed delivery).
- *   Keep the settled status and just expose **Try now** to clear the row.
+ *   Keep the settled status and just expose **Try now** to clear the row, which
+ *   goes before any retry.
  * - Otherwise (a not-yet-settled send) → **Queued** with the next-attempt time.
  * - Row genuinely uploading ([isActivelyUploading]) → no Try-now (resetting a
  *   live upload is a no-op). A checked-out row that is NOT uploading is a zombie
@@ -232,7 +241,7 @@ fun retryUiState(
     nowMs: Long,
 ): RetryUiState {
     if (!inOutbox) {
-        return RetryUiState(base.sendState, base.retryMode, base.canRetry, canTryNow = false, nextAttemptInMinutes = null)
+        return RetryUiState(base.sendState, base.retryMode, canTryNow = false, nextAttemptInMinutes = null)
     }
     val minutes = when {
         isCheckedOut -> null
@@ -246,7 +255,6 @@ fun retryUiState(
     return RetryUiState(
         sendState = if (settled) base.sendState else OutgoingSendState.Queued,
         retryMode = null,
-        canRetry = if (settled) base.canRetry else false,
         canTryNow = canTryNow,
         nextAttemptInMinutes = minutes,
     )

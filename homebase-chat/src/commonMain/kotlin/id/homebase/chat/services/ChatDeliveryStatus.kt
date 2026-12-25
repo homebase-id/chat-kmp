@@ -11,8 +11,7 @@ import id.homebase.resources.error_too_many_attempts
 import org.jetbrains.compose.resources.StringResource
 
 fun RecipientTransferHistoryEntry.toChatDeliveryStatus(): ChatDeliveryStatus = when {
-    // Still in the outbox is still trying, whatever the last attempt said
-    !isInOutbox && latestTransferStatus.isFailed -> ChatDeliveryStatus.Failed
+    hasFailed -> ChatDeliveryStatus.Failed
     isRead -> ChatDeliveryStatus.Read
     latestTransferStatus == TransferStatus.Delivered -> ChatDeliveryStatus.Delivered
     // Not told apart: that they deleted their copy is theirs to know.
@@ -21,8 +20,17 @@ fun RecipientTransferHistoryEntry.toChatDeliveryStatus(): ChatDeliveryStatus = w
     else -> ChatDeliveryStatus.Sent
 }
 
+/** In the outbox, only what the outbox itself retries is about this send; the rest ended the one before it. */
+fun RecipientTransferHistoryEntry.toErrorDetailRes(): StringResource? = when (latestTransferStatus) {
+    TransferStatus.RecipientServerNotResponding,
+    TransferStatus.RecipientIdentityReturnedServerError,
+    TransferStatus.RecipientIdentityOutOfStorage -> latestTransferStatus.toErrorDetailRes()
+    else -> if (isInOutbox) null else latestTransferStatus.toErrorDetailRes()
+}
+
 fun TransferStatus.toErrorDetailRes(): StringResource? = when (this) {
-    TransferStatus.RecipientServerNotResponding -> MR.string.error_server_not_responding
+    TransferStatus.RecipientServerNotResponding,
+    TransferStatus.RecipientKeysUnavailable -> MR.string.error_server_not_responding
     TransferStatus.RecipientIdentityReturnedAccessDenied -> MR.string.error_access_denied
     TransferStatus.SendingServerTooManyAttempts -> MR.string.error_too_many_attempts
     TransferStatus.RecipientIdentityOutOfStorage -> MR.string.error_recipient_storage_full

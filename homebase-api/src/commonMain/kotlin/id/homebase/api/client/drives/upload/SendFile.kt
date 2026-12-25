@@ -14,7 +14,7 @@ data class SendFileRequest(
     /** As [TransitOptions.recipientKeyHeaders]. */
     val recipientKeyHeaders: Map<OdinId, EncryptedKeyHeader>? = null,
     val useAppNotification: Boolean = false,
-    val appNotificationOptions: AppNotificationOptions? = null,
+    val appNotificationOptions: PushNotificationOptions? = null,
 )
 
 /** Whether each recipient's send was queued; how it then went is in the file's transfer history. */

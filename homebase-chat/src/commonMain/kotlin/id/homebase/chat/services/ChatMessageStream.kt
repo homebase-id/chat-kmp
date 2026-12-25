@@ -211,6 +211,18 @@ class ChatMessageStream(
         .filter { it is BackendEvent.DataEvent.BatchReceived && it.touches(conversationId) }
         .map { }
 
+    /** [messageId] may have changed: a batch holding it, or a finished sync, which emits none. */
+    fun messageChanges(messageId: Uuid): Flow<Unit> = eventBus.events
+        .filter { event ->
+            when (event) {
+                is BackendEvent.DataEvent.BatchReceived -> event.driveId == chatDrive &&
+                    event.batchData.any { it.fileMetadata.appData.uniqueId == messageId }
+                is BackendEvent.DriveEvent.Stopped -> event.driveId == chatDrive
+                else -> false
+            }
+        }
+        .map { }
+
     private fun BackendEvent.DataEvent.BatchReceived.touches(conversationId: Uuid) =
         driveId == chatDrive && batchData.any { it.fileMetadata.appData.groupId == conversationId }
 

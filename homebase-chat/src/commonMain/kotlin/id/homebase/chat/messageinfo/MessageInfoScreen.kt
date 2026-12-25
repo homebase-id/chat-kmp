@@ -52,7 +52,9 @@ import id.homebase.chat.widget.deliveryFailureTint
 import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.clipboard.rememberCopyToClipboard
+import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.util.formateDateTime
+import id.homebase.core.util.text
 import id.homebase.core.widget.SettingsSectionHeader
 import id.homebase.resources.MR
 import id.homebase.resources.chat_message_info
@@ -88,6 +90,7 @@ import id.homebase.resources.read_by
 import id.homebase.resources.sending_to
 import id.homebase.resources.uploaded
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -140,22 +143,23 @@ fun MessageInfoScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    when (uiState.uiEvent) {
-        is MessageInfoUiEvent.Back -> {
-            viewModel.eventConsumed()
-            onNavigateBack()
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                is MessageInfoUiEvent.Back -> onNavigateBack()
+                is MessageInfoUiEvent.RetryFailed -> {
+                    val text = TranslationUtil.getString(event.messageRes, *event.args.map { it.text() }.toTypedArray())
+                    launch { snackbarHostState.showSnackbar(text) }
+                }
+            }
         }
-
-        // Consumed inside MessageInfoUi, where the snackbar host lives.
-        is MessageInfoUiEvent.RetryFailed -> {}
-
-        null -> {}
     }
 
     MessageInfoUi(
         uiState = uiState,
         onUiAction = viewModel::onUiAction,
-        onEventConsumed = viewModel::eventConsumed,
+        snackbarHostState = snackbarHostState,
     )
 }
 
@@ -164,21 +168,10 @@ fun MessageInfoScreen(
 fun MessageInfoUi(
     uiState: MessageInfoUiState,
     onUiAction: (MessageInfoUiAction) -> Unit,
-    onEventConsumed: () -> Unit = {},
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val scrollState = rememberScrollState()
-    val snackbarHostState = remember { SnackbarHostState() }
     val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
-
-    val retryFailed = uiState.uiEvent as? MessageInfoUiEvent.RetryFailed
-    val retryFailedText = retryFailed?.let { stringResource(it.messageRes) }
-    LaunchedEffect(retryFailed) {
-        if (retryFailed != null && retryFailedText != null) {
-            // Consume before showing — showSnackbar suspends until dismissal.
-            onEventConsumed()
-            snackbarHostState.showSnackbar(retryFailedText)
-        }
-    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -446,7 +439,8 @@ fun MessageInfoUi(
                     // transfer history couldn't load, say so.
                     val sendFailed = uiState.sendState == OutgoingSendState.Failed ||
                         uiState.sendState == OutgoingSendState.DeliveryFailed
-                    if (sendFailed && uiState.transferHistoryFailed) {
+                    val stillSending = uiState.recipients.any { it.deliveryStatus == ChatDeliveryStatus.Sending }
+                    if ((sendFailed || stillSending) && uiState.transferHistoryFailed) {
                         Text(
                             text = stringResource(MR.string.msg_status_delivery_details_unavailable),
                             style = MaterialTheme.typography.bodySmall,

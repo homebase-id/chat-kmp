@@ -28,6 +28,10 @@ data class RecipientTransferHistoryEntry(
 {
     val isRead: Boolean
         get() = readByRecipientTimestamp != null || isReadByRecipient
+
+    /** Still in the outbox is still trying, whatever the last attempt said. */
+    val hasFailed: Boolean
+        get() = !isInOutbox && latestTransferStatus.isFailed
 }
 
 /** Transfer history with pagination. Ported from TypeScript TransferHistory interface. */

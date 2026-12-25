@@ -14,6 +14,8 @@ enum class TransferStatus {
     Delivered,
     RecipientIdentityReturnedAccessDenied,
     SourceFileDoesNotAllowDistribution,
+    /** The recipient's server gave none of its public keys, so the file wasn't queued for them. */
+    RecipientKeysUnavailable,
     RecipientServerNotResponding,
     RecipientIdentityReturnedServerError,
     /** The recipient is out of storage: still in the outbox, delivered once they have room. Waiting, not failed. */
@@ -35,6 +37,7 @@ enum class TransferStatus {
         get() = when (this) {
             RecipientIdentityReturnedAccessDenied,
             SourceFileDoesNotAllowDistribution,
+            RecipientKeysUnavailable,
             RecipientServerNotResponding,
             RecipientIdentityReturnedServerError,
             RecipientIdentityReturnedBadRequest,
