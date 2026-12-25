@@ -10,6 +10,12 @@ import androidx.window.core.layout.WindowSizeClass
 fun isExpandedLayout(): Boolean = currentWindowAdaptiveInfoV2().windowSizeClass.isTwoPane()
 
 @Composable
+fun usesNavigationRail(): Boolean = currentWindowAdaptiveInfoV2().windowSizeClass.usesNavigationRail(isDesktopOrWeb())
+
+// Desktop and web keep the rail at any width: a phone bar has no room for every app and its badge.
+internal fun WindowSizeClass.usesNavigationRail(desktopOrWeb: Boolean): Boolean = desktopOrWeb || isTwoPane()
+
+@Composable
 fun isCompactHeight(): Boolean = !currentWindowAdaptiveInfoV2().windowSizeClass.isTallEnough()
 
 private fun WindowSizeClass.isTallEnough(): Boolean = isHeightAtLeastBreakpoint(WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND)
