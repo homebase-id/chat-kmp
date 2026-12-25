@@ -4,7 +4,12 @@ import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.drives.SystemDriveConstants
+import id.homebase.api.chat.GroupChange
+import id.homebase.api.chat.GroupChanges
+import id.homebase.api.chat.groupChangesUniqueId
+import id.homebase.api.chat.toFileContent
 import id.homebase.api.common.OdinId
+import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.EncryptedKeyHeader
 import id.homebase.api.serialization.OdinSystemSerializer
@@ -259,6 +264,29 @@ class ChatNotificationPreviewTest {
             result.group,
         )
         assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun aGroupIsNamedAsTheAppHasItSinceItsFile() = realTimeTest {
+        val sam = OdinId("samwise.gamgee.demo.rocks")
+        val pippin = OdinId("pippin.demo.rocks")
+        val changes = GroupChanges(setOf(GroupChange.Renamed(1, sam, "Mordor trip"), GroupChange.Added(2, sam, pippin)), setOf(sam))
+        val result = preview(
+            found(
+                header(changes.toFileContent(), uniqueId = groupChangesUniqueId(conversationId), fileType = 8891),
+                header("""{"admins":["${sam.domainName}"]}""", uniqueId = ByteArrayUtil.reduceSha256Hash("admin$conversationId"), fileType = 8890),
+                conversationHeader(
+                    """{"title":"Fellowship","recipients":["frodo.dotyou.cloud","samwise.gamgee.demo.rocks"]}""",
+                    tags = """["b4e3c2d1-7f6a-4e8b-9c5d-1a2b3c4d5e6f"]""",
+                ),
+                header("""{"message":"hi all"}"""),
+            ),
+        )
+        assertEquals("hi all", result.text)
+        assertEquals(
+            ChatNotificationGroup("Mordor trip", listOf("frodo.dotyou.cloud", sam.domainName, pippin.domainName)),
+            result.group,
+        )
     }
 
     @Test

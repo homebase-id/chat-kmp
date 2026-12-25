@@ -1,5 +1,9 @@
 package id.homebase.notifshared
 
+import id.homebase.api.chat.GroupBase
+import id.homebase.api.chat.GroupState
+import id.homebase.api.chat.groupChangesOf
+import id.homebase.api.chat.groupChangesUniqueId
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.HttpClientProvider
@@ -12,6 +16,8 @@ import id.homebase.api.client.drives.files.RichText
 import id.homebase.api.client.drives.files.getPlainTextFromRichText
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
+import id.homebase.api.common.OdinId
+import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.serialization.OdinSystemSerializer
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
@@ -101,22 +107,47 @@ private suspend fun fetchedPreview(
     queryTimeout: Duration,
 ): ChatNotificationPreview {
     val credentialsManager = CredentialsManager().apply { setActiveCredentials(credentials) }
-    // The conversation file rides in the same query, for the group name.
+    // The group's files ride in the same query, for its name.
+    val adminFile = ByteArrayUtil.reduceSha256Hash("admin$conversation")
+    val changesFile = groupChangesUniqueId(conversation)
+    val uniqueIds = listOf(message, conversation, adminFile, changesFile)
     val request = QueryBatchRequest(
-        FileQueryParams(clientUniqueIdAtLeastOne = listOf(message, conversation)),
-        QueryBatchResultOptionsRequest(maxRecords = 2, includeMetadataHeader = true),
+        FileQueryParams(clientUniqueIdAtLeastOne = uniqueIds),
+        QueryBatchResultOptionsRequest(maxRecords = uniqueIds.size, includeMetadataHeader = true),
     )
     val response = step("query", queryTimeout) {
         DriveQueryProvider(httpClient, credentialsManager).queryBatch(SystemDriveConstants.chatDrive.alias, request)
     }
     if (response.invalidDrive) return ChatNotificationPreview.missed("query answered invalidDrive")
-    val files = response.searchResults
-    val file = files.firstOrNull { it.fileMetadata.appData.uniqueId != conversation }
+    val files = response.searchResults.associateBy { it.fileMetadata.appData.uniqueId }
+    val file = (files - listOf(conversation, adminFile, changesFile)).values.firstOrNull()
         ?: return ChatNotificationPreview.missed("query returned 0 results")
     val preview = chatMessagePreview(file, conversation)
     if (preview.text == null) return preview
-    return preview.copy(group = files.firstOrNull { it.fileMetadata.appData.uniqueId == conversation }?.let(::conversationGroup))
+    val group = files[conversation]?.let(::conversationGroup)
+    return preview.copy(group = group?.withChanges(files[changesFile], files[adminFile], files.getValue(conversation), credentials.domain))
 }
+
+/** The same group the app shows: what changed in it since goes on top of its file. */
+private fun ChatNotificationGroup.withChanges(
+    changesFile: HomebaseFile?,
+    adminFile: HomebaseFile?,
+    conversationFile: HomebaseFile,
+    me: OdinId,
+): ChatNotificationGroup = try {
+    val content = changesFile?.takeUnless { it.appDataFailedToDecrypt() }?.fileMetadata?.appData?.content
+    if (content.isNullOrEmpty()) return this
+    val creator = conversationFile.fileMetadata.run { originalAuthor ?: senderOdinId } ?: me
+    val admins = adminFile?.takeUnless { it.appDataFailedToDecrypt() }?.fileMetadata?.appData?.content?.takeIf { it.isNotEmpty() }
+        ?.let { (OdinSystemSerializer.json.parseToJsonElement(it).jsonObject["admins"] as? JsonArray).strings() }.orEmpty().map(::OdinId).toSet()
+    val base = GroupBase(GroupState(title, recipients.map(::OdinId).toSet(), admins.ifEmpty { setOf(creator) }), creator, admins.isNotEmpty())
+    val now = groupChangesOf(content, me).on(base, me).state
+    ChatNotificationGroup(now.name, now.members.map { it.domainName })
+} catch (_: Exception) {
+    this
+}
+
+private fun JsonArray?.strings(): List<String> = orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
 
 private val CONVERSATION_GROUP_TAG = Uuid.parse("b4e3c2d1-7f6a-4e8b-9c5d-1a2b3c4d5e6f")
 
@@ -129,9 +160,7 @@ internal fun conversationGroup(file: HomebaseFile): ChatNotificationGroup? {
     } catch (_: Exception) {
         return null
     }
-    val recipients = (content["recipients"] as? JsonArray).orEmpty()
-        .mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
-        .distinct()
+    val recipients = (content["recipients"] as? JsonArray).strings().distinct()
     val tagged = appData.tags?.contains(CONVERSATION_GROUP_TAG) == true
     if (!tagged && recipients.size <= 2) return null
     val title = (content["title"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
