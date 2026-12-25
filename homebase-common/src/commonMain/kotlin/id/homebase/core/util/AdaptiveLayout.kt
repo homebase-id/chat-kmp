@@ -4,8 +4,7 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.window.core.layout.WindowSizeClass
 
-// Both the navigation rail and the list/detail scaffolds must read this same gate —
-// if they diverge a tablet gets a rail beside a stretched single column.
+// Off desktop and web the rail must follow this gate, or a tablet gets a rail beside a stretched single column.
 @Composable
 fun isExpandedLayout(): Boolean = currentWindowAdaptiveInfoV2().windowSizeClass.isTwoPane()
 
