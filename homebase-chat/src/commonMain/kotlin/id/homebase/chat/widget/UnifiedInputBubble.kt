@@ -208,6 +208,8 @@ fun UnifiedInputBubble(
                     SendChordTooltip(
                         enabled = fabAction == BubbleFabAction.Send,
                         enterSendsMessage = enterSendsMessage,
+                        otherwise = stringResource(MR.string.chat_message_attachment_options)
+                            .takeIf { fabAction == BubbleFabAction.Attach },
                     ) {
                         AttachmentPopoverButton(
                             actions = attachmentActions.takeIf { fabAction == BubbleFabAction.Attach },
@@ -261,6 +263,7 @@ private fun SingleLineSlot(content: @Composable () -> Unit) {
 internal fun SendChordTooltip(
     enabled: Boolean,
     enterSendsMessage: Boolean,
+    otherwise: String? = null,
     content: @Composable () -> Unit,
 ) {
     // A compile-time constant, so the wrapper is still permanent wherever a tooltip can appear.
@@ -273,19 +276,18 @@ internal fun SendChordTooltip(
             TooltipAnchorPosition.Above,
         ),
         tooltip = {
-            if (enabled) {
-                PlainTooltip {
-                    Text(
-                        stringResource(
-                            if (enterSendsMessage) MR.string.chat_send_chord_enter
-                            else MR.string.chat_send_chord_shift_enter
-                        )
-                    )
-                }
+            val text = if (enabled) {
+                stringResource(
+                    if (enterSendsMessage) MR.string.chat_send_chord_enter
+                    else MR.string.chat_send_chord_shift_enter
+                )
+            } else {
+                otherwise
             }
+            if (text != null) PlainTooltip { Text(text) }
         },
         state = rememberTooltipState(isPersistent = false),
-        enableUserInput = enabled,
+        enableUserInput = enabled || otherwise != null,
     ) {
         content()
     }
