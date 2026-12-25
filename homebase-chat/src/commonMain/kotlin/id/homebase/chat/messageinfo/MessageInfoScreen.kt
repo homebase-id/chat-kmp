@@ -439,7 +439,8 @@ fun MessageInfoUi(
                     // transfer history couldn't load, say so.
                     val sendFailed = uiState.sendState == OutgoingSendState.Failed ||
                         uiState.sendState == OutgoingSendState.DeliveryFailed
-                    if (sendFailed && uiState.transferHistoryFailed) {
+                    val stillSending = uiState.recipients.any { it.deliveryStatus == ChatDeliveryStatus.Sending }
+                    if ((sendFailed || stillSending) && uiState.transferHistoryFailed) {
                         Text(
                             text = stringResource(MR.string.msg_status_delivery_details_unavailable),
                             style = MaterialTheme.typography.bodySmall,

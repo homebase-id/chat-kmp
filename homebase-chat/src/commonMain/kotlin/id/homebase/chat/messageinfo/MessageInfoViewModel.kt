@@ -29,7 +29,6 @@ import id.homebase.resources.msg_retry_failed
 import id.homebase.resources.msg_retry_media_unavailable
 import id.homebase.resources.msg_send_again_failed
 import id.homebase.resources.msg_send_again_not_queued
-import id.homebase.resources.msg_send_again_refused
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -192,11 +191,12 @@ class MessageInfoViewModel(
     }
 
     private fun reportSendAgainFailure(failure: SendAgainFailure) {
+        Logger.w { "MessageInfo: send again uniqueId=${messageInfo.messageId} $failure" }
         val event = when (failure) {
-            is SendAgainFailure.NotSent -> {
-                Logger.w(failure.error) { "MessageInfo: send again failed uniqueId=${messageInfo.messageId}" }
-                MessageInfoUiEvent.RetryFailed(MR.string.msg_send_again_failed, listOf(failure.error.failureReason()))
-            }
+            is SendAgainFailure.NotSent -> MessageInfoUiEvent.RetryFailed(
+                MR.string.msg_send_again_failed,
+                listOf(names(failure.recipients), failure.error.failureReason()),
+            )
 
             is SendAgainFailure.NotQueued ->
                 MessageInfoUiEvent.RetryFailed(MR.string.msg_send_again_not_queued, listOf(names(failure.recipients)))
@@ -205,7 +205,7 @@ class MessageInfoViewModel(
                 val status = failure.entries.map { it.latestTransferStatus }.distinct().singleOrNull()
                 val reason = status?.toErrorDetailRes() ?: MR.string.error_delivery_failed
                 MessageInfoUiEvent.RetryFailed(
-                    MR.string.msg_send_again_refused,
+                    MR.string.msg_send_again_failed,
                     listOf(names(failure.entries.map { OdinId(it.recipient) }), FailureReason.Known(reason)),
                 )
             }

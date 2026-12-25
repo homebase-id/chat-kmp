@@ -69,7 +69,26 @@ class MessageDeliveryTest {
         delivery.sendAgain()
 
         assertEquals(listOf("carol.test"), toRetry)
-        assertTrue(failures.single() is SendAgainFailure.NotSent)
+        assertEquals(listOf(OdinId("carol.test")), (failures.single() as SendAgainFailure.NotSent).recipients)
+
+        failures.clear()
+        serverSays(failed("bob.test"), failed("carol.test"))
+        delivery.load()
+        assertEquals(listOf<SendAgainFailure>(SendAgainFailure.Refused(listOf(failed("bob.test")))), failures)
+    }
+
+    @Test
+    fun aSendTheServerTookWithoutAnsweringIsNotCalledAFailure() = runTest {
+        serverSays(failed("bob.test"))
+        delivery.load()
+        send = { _, _ ->
+            serverSays(waiting("bob.test"))
+            error("timed out")
+        }
+
+        delivery.sendAgain()
+
+        assertEquals(emptyList(), failures)
     }
 
     @Test

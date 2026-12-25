@@ -747,7 +747,8 @@ class ChatMessageSenderService(
     /** Sends [msg], already on my server, again to the recipients of [failed] ([sendsToRetry]) only, telling [queued] whom it was queued for. */
     suspend fun sendAgain(msg: MessageUiModel, failed: List<RecipientTransferHistoryEntry>, queued: (Set<OdinId>) -> Unit) {
         withContext(NonCancellable) {
-            val label = msg.messageContent?.notificationLabel ?: "You have a new message"
+            val label = msg.messageContent?.notificationLabel
+                ?: if (msg.messageAppData.replyPreview != null) "You have a new reply" else "You have a new message"
             val text = conversationStream.getConversationById(msg.conversationId)
                 ?.let { pushText(label, it, conversationStream.getRecipients(msg.conversationId)) } ?: label
             val pushes = msg.messageContent?.pushesToRecipient != false

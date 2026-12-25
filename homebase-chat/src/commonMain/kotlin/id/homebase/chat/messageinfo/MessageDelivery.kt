@@ -1,5 +1,6 @@
 package id.homebase.chat.messageinfo
 
+import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.files.RecipientTransferHistoryEntry
 import id.homebase.api.common.OdinId
 import kotlinx.coroutines.CancellationException
@@ -11,7 +12,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 sealed interface SendAgainFailure {
-    data class NotSent(val error: Throwable) : SendAgainFailure
+    data class NotSent(val recipients: List<OdinId>, val error: Throwable) : SendAgainFailure
     data class NotQueued(val recipients: List<OdinId>) : SendAgainFailure
     data class Refused(val entries: List<RecipientTransferHistoryEntry>) : SendAgainFailure
 }
@@ -56,7 +57,8 @@ internal class MessageDelivery(
             if (refused.isNotEmpty()) onFailure(SendAgainFailure.Refused(refused))
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Logger.w(e, tag = TAG) { "transfer history not read" }
             _state.update { it.copy(isLoading = false, loadFailed = true) }
         }
     }
@@ -76,7 +78,14 @@ internal class MessageDelivery(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                onFailure(SendAgainFailure.NotSent(e))
+                Logger.w(e, tag = TAG) { "send again broke off" }
+                load()
+                // My server may have taken it although its answer was lost: its history tells.
+                val recipients = failed.map { it.odinId }
+                awaited = awaited + _state.value.history.filter { it.isInOutbox && it.odinId in recipients }.map { it.odinId }
+                val left = _state.value.toRetry.map { it.odinId }.filter { it in recipients }
+                if (left.isNotEmpty()) onFailure(SendAgainFailure.NotSent(left, e))
+                return
             }
             load()
         } finally {
@@ -97,4 +106,8 @@ internal class MessageDelivery(
     }
 
     private val RecipientTransferHistoryEntry.odinId get() = OdinId(recipient)
+
+    private companion object {
+        const val TAG = "MessageDelivery"
+    }
 }

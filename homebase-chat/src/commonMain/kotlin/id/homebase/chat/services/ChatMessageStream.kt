@@ -217,7 +217,7 @@ class ChatMessageStream(
             when (event) {
                 is BackendEvent.DataEvent.BatchReceived -> event.driveId == chatDrive &&
                     event.batchData.any { it.fileMetadata.appData.uniqueId == messageId }
-                is BackendEvent.DriveEvent.Stopped -> event.driveId == chatDrive && event.totalCount > 0
+                is BackendEvent.DriveEvent.Stopped -> event.driveId == chatDrive
                 else -> false
             }
         }
