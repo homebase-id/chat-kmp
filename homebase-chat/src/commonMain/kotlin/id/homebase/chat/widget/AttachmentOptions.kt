@@ -7,7 +7,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -56,6 +58,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
@@ -416,17 +419,33 @@ fun attachmentActions(
     AttachmentAction("attachment_poll", Icons.Default.BarChart, MR.string.chat_poll_share, onPollClick),
 ).toImmutableList()
 
+private val OptionWidth = 72.dp
+private val OptionEdgePadding = 16.dp
+private val OptionSpacing = 16.dp
+private val MinOptionSpacing = 4.dp
+
+/** Spacing that fits every option, or else ends the visible row on half an option so the row reads as scrollable. */
+private fun attachmentOptionArrangement(rowWidth: Dp, count: Int): Arrangement.Horizontal {
+    val fitSpacing = (rowWidth - OptionEdgePadding * 2 - OptionWidth * count) / (count - 1)
+    if (fitSpacing >= MinOptionSpacing) {
+        return Arrangement.spacedBy(fitSpacing.coerceAtMost(OptionSpacing), Alignment.CenterHorizontally)
+    }
+    val untilPeek = rowWidth - OptionEdgePadding - OptionWidth / 2
+    val wholeOptions = (untilPeek / (OptionWidth + MinOptionSpacing)).toInt().coerceAtLeast(1)
+    return Arrangement.spacedBy((untilPeek / wholeOptions - OptionWidth).coerceAtLeast(MinOptionSpacing))
+}
+
 @Composable
 fun AttachmentOptions(actions: ImmutableList<AttachmentAction>, onPicked: () -> Unit) {
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(vertical = 16.dp),
     ) {
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+            contentPadding = PaddingValues(horizontal = OptionEdgePadding),
+            horizontalArrangement = attachmentOptionArrangement(maxWidth, actions.size),
         ) {
             items(actions, key = { it.testTag }) { action ->
                 AttachmentOption(
@@ -452,7 +471,7 @@ private fun AttachmentOption(
     contentDescription: String? = null,
 ) {
     Column(
-        modifier = modifier.width(72.dp).noRippleClickable { onClick() },
+        modifier = modifier.width(OptionWidth).noRippleClickable { onClick() },
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         IconButton(
