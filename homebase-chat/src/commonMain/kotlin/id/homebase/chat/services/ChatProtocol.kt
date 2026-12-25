@@ -20,6 +20,9 @@ object ChatProtocol {
 
     const val ConversationFileType = 8888
     const val ConversationAdminFileType = 8890
+
+    /** What changed in a group on top of its conversation file and admin file; our own devices only, never sent. */
+    const val GroupChangesFileType = 8891
     const val ChatStatusMessageDataType = 202
 
     /** Ambush embargo on [StatusMessage.EmergencyLocateRequested]: how long the recipient's
