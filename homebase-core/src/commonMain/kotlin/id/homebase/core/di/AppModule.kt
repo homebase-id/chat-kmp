@@ -32,6 +32,8 @@ import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.files.RecipientSeals
 import id.homebase.api.client.drives.upload.DriveUploadProvider
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -207,6 +209,7 @@ import id.homebase.core.ui.screens.contactbook.settings.ContactBookSettingsViewM
 import id.homebase.core.ui.screens.vault.VaultService
 import id.homebase.core.ui.screens.vault.VaultStream
 import id.homebase.core.ui.screens.vault.settings.VaultSettingsViewModel
+import id.homebase.core.share.MomentShareFlowState
 import id.homebase.core.share.InAppShare
 import id.homebase.core.ui.screens.vault.VaultUploaderService
 import id.homebase.core.vault.VaultFileSaver
@@ -824,6 +827,7 @@ val appModule = module {
                 get<WebDropShareFlowState>().clear()
                 get<FilesyncShareFlowState>().clear()
                 get<VaultShareFlowState>().clear()
+                get<MomentShareFlowState>().clear()
             },
             clearPlatformCaches = {
                 get<CardTileStore>().clear()
@@ -1189,8 +1193,9 @@ val appModule = module {
     singleOf(::ProfileCardSender)
     viewModel {
         MomentShareViewModel(
-            recipients = get<ChatRecipients>().groups(RecipientOrder.RecentChats),
-            send = get<MomentShareService>()::share,
+            // Resolved on use: the app's root holds one of these from its first frame.
+            recipients = flow { emitAll(get<ChatRecipients>().groups(RecipientOrder.RecentChats)) },
+            send = { recipient, description, files -> get<MomentShareService>().share(recipient, description, files) },
             scope = get(),
         )
     }
@@ -1253,7 +1258,7 @@ val appModule = module {
             httpClient = get(),
         )
     }
-    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get(), get<FeedPreferences>().iconVisible, get(), get()) }
+    single { ShareRouter(get<NotificationService>(), get(), get(), get(), get(), get(), get<FeedPreferences>().iconVisible, get(), get()) }
     single { IncomingLinks(get<NotificationService>(), get(), get()) }
     single<NotificationMessageResolver> {
         ChatNotificationMessageResolver(
@@ -1329,6 +1334,7 @@ val appModule = module {
     single { WebDropShareFlowState(get()) }
     single { FilesyncShareFlowState(get()) }
     single { VaultShareFlowState(get()) }
+    single { MomentShareFlowState(get()) }
 
     // Sticker library (saved "My Stickers" tray) — mirrors the Vault singles. The
     // Stickers drive is optional/on-demand (mounted lazily by StickerService), so it
@@ -2231,7 +2237,7 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
         exportForShare = PhotoShareExport(downloads, get())::export,
         saveToDevice = deviceSave::save,
         discardRefused = deviceSave::discard,
-        momentFiles = PhotoMomentFiles(download = { downloads.exportOriginal(it, "moment_src_") }, deleteFile = { fileOps.deleteTempFile(it) })::read,
+        momentPicks = PhotoMomentFiles(download = { downloads.exportOriginal(it, "moment_src_") }, deleteFile = { fileOps.deleteTempFile(it) })::picks,
     )
 }
 

@@ -250,7 +250,9 @@ import id.homebase.photobase.gallery.PhotoGallery
 import id.homebase.photobase.ui.MomentAlbumsScreen
 import id.homebase.photobase.ui.PhotoLibraryScreen
 import id.homebase.photobase.ui.OutlivedSaves
+import id.homebase.chat.moments.MomentShareViewModel
 import id.homebase.chat.moments.OutlivedMomentShares
+import id.homebase.chat.widget.MomentShareHost
 import id.homebase.chat.widget.message
 import id.homebase.photobase.ui.PhotoGalleryEvent
 import id.homebase.photobase.ui.PhotoGalleryScreen
@@ -333,7 +335,9 @@ import org.jetbrains.compose.resources.stringResource
 import id.homebase.core.share.SharePickerDialog
 import id.homebase.core.share.ShareRouter
 import id.homebase.core.share.ShareContentProcessor
+import id.homebase.core.share.MomentShareFlowState
 import id.homebase.core.share.isAppShare
+import id.homebase.core.share.isMomentShare
 import org.koin.compose.koinInject
 import id.homebase.core.ui.screens.privatedrive.PhotosSetUpBanner
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
@@ -358,6 +362,7 @@ import kotlinx.io.files.Path
 import id.homebase.core.widget.UpdateAvailableBanner
 import id.homebase.imageeditor.ui.CropScreen
 import id.homebase.imageeditor.ui.DrawScreen
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -552,6 +557,7 @@ fun AppNavHost(
             filesyncAvailable = filesyncIconVisible && sharesFiles,
             vaultAvailable = vaultActivated && pending?.let(::isAppShare) == true,
             offerFeed = sharePickerOffersFeed,
+            offerMoment = pending?.let(::isMomentShare) == true,
             onPick = { sharePickerOpen = false; shareRouter.route(it) },
             onDismiss = { sharePickerOpen = false },
         )
@@ -812,6 +818,17 @@ fun AppNavHost(
                 } else {
                     snackbarHostState.showSaveOutcome(outcome)
                 }
+            }
+        }
+    }
+
+    val sharedMoment = koinInject<MomentShareFlowState>()
+    identityViewModels.identityViewModel<MomentShareViewModel>()?.let { momentShare ->
+        MomentShareHost(momentShare, snackbarHostState, onShared = {})
+        LaunchedEffect(momentShare) {
+            sharedMoment.pending.filterNotNull().collect {
+                navController.awaitChatList()
+                momentShare.openInstead(sharedMoment::takePicks)
             }
         }
     }

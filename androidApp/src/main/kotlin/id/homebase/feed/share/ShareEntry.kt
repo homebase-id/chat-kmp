@@ -3,6 +3,8 @@ package id.homebase.feed.share
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import id.homebase.chat.moments.MomentShareEvent
+import id.homebase.chat.moments.MomentShareViewModel
 import id.homebase.core.config.vaultLabeledDrive
 import id.homebase.core.config.webDropLabeledDrive
 import id.homebase.core.feed.FeedPreferences
@@ -19,10 +21,15 @@ private const val ALIAS_PACKAGE = "id.homebase.feed.share"
 internal enum class ShareEntry(val alias: String?, val destination: ShareDestination?) {
     Homebase(null, null),
     Chat("ShareAliasChat", ShareDestination.Chat),
+    Moment("ShareAliasMoment", ShareDestination.Moments),
     Filesync("ShareAliasFilesync", ShareDestination.Filesync),
     Vault("ShareAliasVault", ShareDestination.Vault),
     Feed("ShareAliasFeed", ShareDestination.Feed),
     WebDrop("ShareAliasWebDrop", ShareDestination.WebDrop);
+
+    /** Why this row can't take files of these types, for the picker to open instead. */
+    fun refusal(mimeTypes: List<String>): MomentShareEvent? =
+        if (this == Moment) MomentShareViewModel.refusal(mimeTypes) else null
 
     companion object {
         fun of(component: ComponentName?): ShareEntry =
@@ -30,7 +37,7 @@ internal enum class ShareEntry(val alias: String?, val destination: ShareDestina
     }
 }
 
-/** Keeps an app's share row enabled exactly while the app is on and has a share flow; Chat's row is always on. */
+/** Keeps an app's share row enabled exactly while the app is on and has a share flow. */
 internal class ShareAliasSync(private val context: Context) {
 
     fun apply(destinations: Set<ShareDestination>) {

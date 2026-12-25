@@ -7,9 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -31,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -57,6 +56,7 @@ import id.homebase.resources.chat_moment_signed_out
 import id.homebase.resources.chat_moment_no_chats
 import id.homebase.chat.conversationlist.RecipientModel
 import id.homebase.chat.conversationlist.matching
+import id.homebase.chat.composer.maxCodePoints
 import id.homebase.chat.moments.MomentDescriptor
 import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.resources.MR
@@ -85,7 +85,7 @@ fun MomentShareHost(viewModel: MomentShareViewModel, snackbar: SnackbarHostState
             snackbar.showSnackbar(event.message())
         }
     }
-    state?.let { MomentShareSheet(it, viewModel::choose, viewModel::share, viewModel::dismiss) }
+    state?.let { key(it.id) { MomentShareSheet(it, viewModel::choose, viewModel::share, viewModel::dismiss) } }
 }
 
 suspend fun MomentShareEvent.message(): String = when (this) {
@@ -114,6 +114,7 @@ private fun MomentShareSheet(
     val youLabel = stringResource(MR.string.you)
     val chosen = state.chosen
     val sending = state.sending
+    val description = rememberTextFieldState(state.initialDescription)
     AdaptiveSheet(onDismiss = onDismiss, dismissible = !sending, expandFully = true) {
         if (chosen == null) {
             val search = rememberTextFieldState()
@@ -135,7 +136,6 @@ private fun MomentShareSheet(
                 )
             }
         } else {
-            val description = rememberTextFieldState()
             Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 24.dp, bottom = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { onChoose(null) }, enabled = !sending) {
@@ -161,7 +161,7 @@ private fun MomentShareSheet(
                     state = description,
                     enabled = !sending,
                     label = { Text(stringResource(MR.string.chat_moment_description)) },
-                    inputTransformation = InputTransformation.maxLengthReject(MomentDescriptor.MAX_DESCRIPTION_CODEPOINTS),
+                    inputTransformation = maxCodePoints(MomentDescriptor.MAX_DESCRIPTION_CODEPOINTS),
                     lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 5),
                     modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp).testTag("momentShareDescription"),
                 )

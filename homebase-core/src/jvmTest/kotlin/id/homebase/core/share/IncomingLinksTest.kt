@@ -61,7 +61,7 @@ class IncomingLinksTest {
     private val session = IdentitySessionScope(koin)
     private val webDropFlow = WebDropShareFlowState(processor)
     private val filesyncFlow = FilesyncShareFlowState(processor)
-    private val router = ShareRouter(navigator, processor, webDropFlow, filesyncFlow, VaultShareFlowState(processor), MutableStateFlow(true), session, CoroutineScope(Dispatchers.Unconfined))
+    private val router = ShareRouter(navigator, processor, webDropFlow, filesyncFlow, VaultShareFlowState(processor), MomentShareFlowState(processor), MutableStateFlow(true), session, CoroutineScope(Dispatchers.Unconfined))
     private val links = IncomingLinks(navigator, router, eventBus)
 
     private val a = "11111111-1111-1111-1111-111111111111"
@@ -150,7 +150,8 @@ class IncomingLinksTest {
 
     @Test
     fun destinationLinksParseToTheirDestination() {
-        assertEquals(IncomingLink.ShareTo(null), IncomingLinks.parse("homebase-share://moment"), "a Moments share from before the update")
+        assertEquals(IncomingLink.ShareTo(ShareDestination.Moments), IncomingLinks.parse("homebase-share://moment"), "an older share extension")
+        assertEquals(IncomingLink.ShareTo(ShareDestination.Moments), IncomingLinks.parse("homebase-share://moments"))
         assertEquals(IncomingLink.ShareTo(ShareDestination.Filesync), IncomingLinks.parse("homebase-share-dev://filesync"))
         assertEquals(IncomingLink.ShareTo(ShareDestination.Vault), IncomingLinks.parse("homebase-share://vault"))
         assertEquals(IncomingLink.ShareTo(ShareDestination.Feed), IncomingLinks.parse("homebase-share://feed"))

@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 
 /** Files a share hands to one app's screen, taken once. Each app's subclass is a Koin singleton, cleared on logout. */
-open class ShareDraft<T>(private val shares: ShareContentProcessor) {
+open class ShareDraft<T>(protected val shares: ShareContentProcessor) {
 
     /** [share] is the incoming share the files came from: whoever takes the draft cleans it up. */
     data class Draft<T>(val files: List<T>, val share: SharedContentDescriptor? = null)

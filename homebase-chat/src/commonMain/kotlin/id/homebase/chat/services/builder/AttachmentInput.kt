@@ -1,6 +1,8 @@
 package id.homebase.chat.services.builder
 
 import id.homebase.api.video.VideoCompressionService
+import id.homebase.core.share.ShareContentProcessor
+import id.homebase.core.share.SharedContentDescriptor
 import kotlin.uuid.Uuid
 
 // UI-safe attachment input (no keys, no crypto, no thumbnails)
@@ -33,3 +35,8 @@ fun AttachmentInput.isPhotoOrVideo(): Boolean = isPhotoOrVideo(contentType, forc
 
 fun isPhotoOrVideo(contentType: String, sticker: Boolean = false): Boolean =
     !sticker && (contentType.startsWith("image/") || VideoCompressionService.canRead(contentType))
+
+fun ShareContentProcessor.attachmentsOf(share: SharedContentDescriptor): List<AttachmentInput> =
+    share.fileNames.zip(share.mimeTypes) { name, mime ->
+        AttachmentInput(resolveFilePath(name), mime, displayName = name.substringAfterLast('/'))
+    }

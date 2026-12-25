@@ -263,6 +263,26 @@
         </activity-alias>
 
         <activity-alias
+            android:name=".share.ShareAliasMoment"
+            android:targetActivity=".share.ShareReceiverActivity"
+            android:exported="true"
+            android:enabled="true"
+            android:label="@string/share_label_moment">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
             android:name=".share.ShareAliasFilesync"
             android:targetActivity=".share.ShareReceiverActivity"
             android:exported="true"
