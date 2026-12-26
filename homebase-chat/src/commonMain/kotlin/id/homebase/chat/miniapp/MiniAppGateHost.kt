@@ -99,7 +99,6 @@ fun MiniAppGateHost(
     val prompts = gate.dialogHost.collectAsStateWithLifecycle().value == entry.id && presence.shown.lastOrNull() === shown
     val verdict by gate.verdict.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
-    val help = remember(gate) { FirstSyncHelp(gate::signInAgain, asksForAccess = true) }
     verdict.details?.takeIf { prompts && state.asking }?.let { missing ->
         ExtendPermissionAlert(
             state = missing.dialog(gate.grant.config.appName),
@@ -171,7 +170,7 @@ fun MiniAppGateHost(
                         }
                     }
                 },
-            ) { CompositionLocalProvider(LocalFirstSyncHelp provides help) { content(state) } }
+            ) { CompositionLocalProvider(LocalSignInAgain provides gate::signInAgain) { content(state) } }
         }
     }
 }
@@ -211,22 +210,14 @@ fun FirstSyncScreen(firstSync: FirstSync, appLabel: StringResource, onRetry: () 
     MiniAppChecking(failed?.text(appLabel), failed?.action(onRetry))
 }
 
-/** What a screen can offer when its app's first sync failed: signing in again, and whether a check there asks for the access that's missing. */
-class FirstSyncHelp(val signInAgain: () -> Unit, val asksForAccess: Boolean)
+// Null outside a gate host, where nothing would show a window the browser blocked or a sign-in that couldn't start.
+internal val LocalSignInAgain = staticCompositionLocalOf<(() -> Unit)?> { null }
 
-val LocalFirstSyncHelp = staticCompositionLocalOf<FirstSyncHelp?> { null }
-
-/** Null where nothing on this screen helps, and the text alone says what does. */
+/** Null when only a sign-in again helps and this screen can't start one: the text says so. */
 @Composable
-fun FirstSync.Failed.action(onRetry: () -> Unit): Pair<StringResource, () -> Unit>? {
-    val help = LocalFirstSyncHelp.current
-    val tryAgain = MR.string.mini_app_try_again to onRetry
-    return when (reason) {
-        FailureKind.SessionExpired, FailureKind.NoDriveKey -> help?.let { MR.string.sign_in_again_button to it.signInAgain }
-        FailureKind.PermissionDenied -> tryAgain.takeIf { help?.asksForAccess == true }
-        FailureKind.StorageFull -> null
-        FailureKind.Network, FailureKind.Server, FailureKind.LocalDatabase, FailureKind.Other -> tryAgain
-    }
+fun FirstSync.Failed.action(onRetry: () -> Unit): Pair<StringResource, () -> Unit>? = when (reason) {
+    FailureKind.SessionExpired, FailureKind.NoDriveKey -> LocalSignInAgain.current?.let { MR.string.sign_in_again_button to it }
+    else -> MR.string.mini_app_try_again to onRetry
 }
 
 @Composable

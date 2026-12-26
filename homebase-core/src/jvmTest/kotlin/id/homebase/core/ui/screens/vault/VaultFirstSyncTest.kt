@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.vault
 
+import id.homebase.api.client.FailureKind
 import id.homebase.api.sync.FirstSync
 import id.homebase.core.ui.screens.vault.model.VaultSection
 import kotlin.test.Test
@@ -20,6 +21,8 @@ class VaultFirstSyncTest {
     fun aShareWaitsForTheSectionsItIsPutIn() {
         assertFalse(VaultUiState(isLoading = false, firstSync = FirstSync.Running).sectionsKnown)
         assertFalse(VaultUiState(isLoading = false, sections = listOf(section), firstSync = FirstSync.Running).sectionsKnown)
+        assertFalse(VaultUiState(isLoading = false, firstSync = FirstSync.Failed(FailureKind.Network)).sectionsKnown)
+        assertTrue(VaultUiState(isLoading = false, sections = listOf(section), firstSync = FirstSync.Failed(FailureKind.Network)).sectionsKnown)
         assertTrue(VaultUiState(isLoading = false).sectionsKnown)
     }
 }

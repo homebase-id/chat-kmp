@@ -1737,7 +1737,7 @@ val appModule = module {
     single(WebDropAppQualifier) { AppSetUp(WEBDROP_MINI_APP, get<AppClients>().of(WEBDROP_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(WebDropAppQualifier) { gateOf(WEBDROP_APP, getWebDropPermissionExtensionConfig(), WebDropAppQualifier) { get<WebDropStream>().loadAll() } }
     single(FeedAppQualifier) { AppSetUp(FEED_MINI_APP, feed().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
-    single(FeedAppQualifier) { gateOf(FEED_APP, getFeedAppPermissionExtensionConfig(), FeedAppQualifier) { get<FeedTimelineService>().readSynced() } }
+    single(FeedAppQualifier) { gateOf(FEED_APP, getFeedAppPermissionExtensionConfig(), FeedAppQualifier) { get<FeedTimelineService>().refresh() } }
     single(ContactsAppQualifier) { AppSetUp(CONTACTS_MINI_APP, contacts().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     // Chat's contacts drive is Contacts' too: nothing of its own to mount, and its data is on the device.
     single(ContactsAppQualifier) {

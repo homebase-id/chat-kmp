@@ -1,9 +1,6 @@
 package id.homebase.core.ui.navigation
 
-import id.homebase.core.di.LocationAppQualifier
-import id.homebase.core.di.PhotosAppQualifier
 import id.homebase.core.sync.OptionalDriveActivation
-import id.homebase.core.ui.screens.privatedrive.SignsInAgain
 import id.homebase.core.util.failureText
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.homebase.core.contacts.ProvidePeopleNames
@@ -2130,19 +2127,17 @@ fun AppNavHost(
 
                             scoped<Route.LocationHistoryOverview> {
                                 if (locationViewModel != null) {
-                                    SignsInAgain(locationViewModel.setUp) {
-                                        LocationHistoryOverviewScreen(
-                                            viewModel = locationViewModel,
-                                            onNavigateBack = { navController.popBackStack() },
-                                            onOpenHistory = { navController.navigate(Route.LocationHistory) },
-                                            onOpenDevice = { deviceId ->
-                                                navController.navigate(
-                                                    Route.LocationFindDevice(deviceId.toString())
-                                                )
-                                            },
-                                            onOpenSettings = { navController.navigate(Route.LocationSettings) },
-                                        )
-                                    }
+                                    LocationHistoryOverviewScreen(
+                                        viewModel = locationViewModel,
+                                        onNavigateBack = { navController.popBackStack() },
+                                        onOpenHistory = { navController.navigate(Route.LocationHistory) },
+                                        onOpenDevice = { deviceId ->
+                                            navController.navigate(
+                                                Route.LocationFindDevice(deviceId.toString())
+                                            )
+                                        },
+                                        onOpenSettings = { navController.navigate(Route.LocationSettings) },
+                                    )
                                 }
                             }
 
@@ -2177,20 +2172,18 @@ fun AppNavHost(
 
                             composable<Route.LocationHistory> {
                                 if (isAuthenticated) {
-                                    SignsInAgain(koinInject(LocationAppQualifier)) {
-                                        LocationHistoryScreen(
-                                            viewModel = koinViewModel(),
-                                            onNavigateBack = { navController.popBackStack() },
-                                            // Empty-day "turn on location tracking" link → the history
-                                            // overview, where the tracking toggle lives.
-                                            onOpenTrackingToggle = {
-                                                navController.navigate(Route.LocationHistoryOverview) {
-                                                    launchSingleTop = true
-                                                    popUpTo(Route.LocationHistoryOverview) { inclusive = false }
-                                                }
-                                            },
-                                        )
-                                    }
+                                    LocationHistoryScreen(
+                                        viewModel = koinViewModel(),
+                                        onNavigateBack = { navController.popBackStack() },
+                                        // Empty-day "turn on location tracking" link → the history
+                                        // overview, where the tracking toggle lives.
+                                        onOpenTrackingToggle = {
+                                            navController.navigate(Route.LocationHistoryOverview) {
+                                                launchSingleTop = true
+                                                popUpTo(Route.LocationHistoryOverview) { inclusive = false }
+                                            }
+                                        },
+                                    )
                                 }
                             }
 
@@ -2265,24 +2258,22 @@ fun AppNavHost(
                             composable<Route.LocationFindDevice> { backStackEntry ->
                                 if (isAuthenticated) {
                                     val route = backStackEntry.toRoute<Route.LocationFindDevice>()
-                                    SignsInAgain(koinInject(LocationAppQualifier)) {
-                                        FindDeviceScreen(
-                                            viewModel = koinViewModel(
-                                                key = route.deviceId ?: "picker",
-                                                parameters = {
-                                                    org.koin.core.parameter.parametersOf(
-                                                        route.deviceId?.let { Uuid.parse(it) }
-                                                    )
-                                                },
-                                            ),
-                                            onNavigateBack = { navController.popBackStack() },
-                                            onOpenDevice = { deviceId ->
-                                                navController.navigate(
-                                                    Route.LocationFindDevice(deviceId.toString())
+                                    FindDeviceScreen(
+                                        viewModel = koinViewModel(
+                                            key = route.deviceId ?: "picker",
+                                            parameters = {
+                                                org.koin.core.parameter.parametersOf(
+                                                    route.deviceId?.let { Uuid.parse(it) }
                                                 )
                                             },
-                                        )
-                                    }
+                                        ),
+                                        onNavigateBack = { navController.popBackStack() },
+                                        onOpenDevice = { deviceId ->
+                                            navController.navigate(
+                                                Route.LocationFindDevice(deviceId.toString())
+                                            )
+                                        },
+                                    )
                                 }
                             }
 
@@ -2529,14 +2520,12 @@ fun AppNavHost(
 
                             composable<Route.PhotoLibrary> {
                                 if (isAuthenticated) {
-                                    SignsInAgain(koinInject(PhotosAppQualifier)) {
-                                        PhotoLibraryScreen(
-                                            viewModel = koinViewModel(),
-                                            onOpen = { navController.navigate(Route.PhotoGalleryView(it.key)) },
-                                            onOpenMoments = { navController.navigate(Route.PhotoMomentAlbums) },
-                                            onBack = { navController.popBackStack() },
-                                        )
-                                    }
+                                    PhotoLibraryScreen(
+                                        viewModel = koinViewModel(),
+                                        onOpen = { navController.navigate(Route.PhotoGalleryView(it.key)) },
+                                        onOpenMoments = { navController.navigate(Route.PhotoMomentAlbums) },
+                                        onBack = { navController.popBackStack() },
+                                    )
                                 }
                             }
 
@@ -2555,15 +2544,13 @@ fun AppNavHost(
                                 // A key no gallery has, from older saved navigation: nothing to show, so leave.
                                 if (gallery == null) LaunchedEffect(Unit) { navController.popBackStack() }
                                 if (isAuthenticated && gallery != null) {
-                                    SignsInAgain(koinInject(PhotosAppQualifier)) {
-                                        PhotoGalleryScreen(
-                                            viewModel = koinViewModel(parameters = { parametersOf(gallery) }),
-                                            onOpenSettings = null,
-                                            backupIndicator = {},
-                                            onBack = { navController.popBackStack() },
-                                            momentShare = koinViewModel(),
-                                        )
-                                    }
+                                    PhotoGalleryScreen(
+                                        viewModel = koinViewModel(parameters = { parametersOf(gallery) }),
+                                        onOpenSettings = null,
+                                        backupIndicator = {},
+                                        onBack = { navController.popBackStack() },
+                                        momentShare = koinViewModel(),
+                                    )
                                 }
                             }
 

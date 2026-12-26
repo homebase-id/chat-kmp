@@ -35,7 +35,7 @@ data class VaultUiState(
 ) {
     val hasNothing: Boolean get() = sections.isEmpty() && unsortedEntries.isEmpty()
 
-    val sectionsKnown: Boolean get() = !isLoading && !firstSync.unfinished
+    val sectionsKnown: Boolean get() = !isLoading && firstSync != FirstSync.Running && (sections.isNotEmpty() || !firstSync.unfinished)
 }
 
 /** Which editor screen a crop/draw request routes to. */

@@ -50,30 +50,27 @@ class AfterFirstSyncTest {
     }
 
     @Test
-    fun aFailureOffersOnlyWhatCanHelpWhereItShows() = runComposeUiTest {
+    fun aFailureOnlyASignInFixesOffersItWhereOneCanStart() = runComposeUiTest {
         var reason by mutableStateOf(FailureKind.Network)
-        var asksForAccess by mutableStateOf(true)
+        var inGateHost by mutableStateOf(true)
         var retries = 0
         var signIns = 0
+        val signInAgain = { signIns++; Unit }
         setContent {
             MaterialTheme {
-                CompositionLocalProvider(LocalFirstSyncHelp provides FirstSyncHelp({ signIns++ }, asksForAccess)) {
+                CompositionLocalProvider(LocalSignInAgain provides signInAgain.takeIf { inGateHost }) {
                     FirstSyncScreen(FirstSync.Failed(reason), MR.string.vault_label) { retries++ }
                 }
             }
         }
-        for (inGateHost in listOf(true, false)) for (kind in FailureKind.entries) {
+        for (hosted in listOf(true, false)) for (kind in FailureKind.entries) {
             reason = kind
-            asksForAccess = inGateHost
-            val offered = when (kind) {
-                FailureKind.SessionExpired, FailureKind.NoDriveKey -> "Sign in again"
-                FailureKind.StorageFull -> null
-                FailureKind.PermissionDenied -> "Try again".takeIf { inGateHost }
-                else -> "Try again"
-            }
+            inGateHost = hosted
+            val needsSignIn = kind == FailureKind.SessionExpired || kind == FailureKind.NoDriveKey
+            val offered = if (!needsSignIn) "Try again" else "Sign in again".takeIf { hosted }
             for (label in listOf("Sign in again", "Try again")) onAllNodesWithText(label).assertCountEquals(if (label == offered) 1 else 0)
             offered?.let { onNodeWithText(it).performClick() }
         }
-        runOnIdle { assertEquals(listOf(4, 9), listOf(signIns, retries)) }
+        runOnIdle { assertEquals(listOf(2, 12), listOf(signIns, retries)) }
     }
 }

@@ -124,8 +124,17 @@ class FeedTimelineService(
                     is BackendEvent.DriveEvent.Stopped -> {
                         if (event.driveId !in sourceDrives) return@collect
                         if (event.totalCount > 0) {
-                            Logger.d(tag = TAG) { "DriveEvent.Stopped(drive=${event.driveId}, totalCount=${event.totalCount})" }
-                            scope.launch { readSynced(setOf(event.driveId)) }
+                            // A cold load rewinds every cursor — what a first sync into a near-empty index
+                            // needs — but drops every page past the first. Once the user has paged, merge instead.
+                            val paged = synchronized(lock) { pagedPastFirstPage }
+                            Logger.d(tag = TAG) {
+                                "DriveEvent.Stopped(drive=${event.driveId}, " +
+                                    "totalCount=${event.totalCount}) — " +
+                                    if (paged) "topping up feed" else "re-cold-loading feed"
+                            }
+                            scope.launch {
+                                if (paged) topUpFromHead(event.driveId) else coldLoad()
+                            }
                         }
                     }
                     is BackendEvent.OutboxEvent.OptimisticRollback -> {
@@ -142,14 +151,6 @@ class FeedTimelineService(
                 }
             }
         }
-    }
-
-    // A cold load rewinds every cursor — what a first sync into a near-empty index needs — but drops every page past
-    // the first. Once the user has paged, merge instead.
-    suspend fun readSynced(drives: Set<Uuid> = sourceDrives) {
-        val paged = synchronized(lock) { pagedPastFirstPage }
-        Logger.d(tag = TAG) { if (paged) "topping up feed" else "re-cold-loading feed" }
-        if (paged) drives.forEach { topUpFromHead(it) } else coldLoad()
     }
 
     // Rewinds the per-drive cursors so a re-cold-load converges exactly instead of keeping the paged depth.
