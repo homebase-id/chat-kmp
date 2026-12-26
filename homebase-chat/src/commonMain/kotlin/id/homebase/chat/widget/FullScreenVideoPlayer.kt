@@ -201,7 +201,7 @@ fun FullScreenVideoPlayer(
                 isDownloading = isDownloading,
                 uploadStatus = uploadStatus,
                 extraActions = extraActions,
-                menuItems = if (playback.takesSpeed && !failed) menuItems + slowMotionItem(playback) else menuItems,
+                menuItems = menuItems + slowMotionItem(playback, enabled = playback.takesSpeed && !failed),
                 onNavigateToMessage = onNavigateToMessage,
                 onDelete = onDelete,
                 modifier = barModifier,
@@ -257,9 +257,11 @@ fun FullScreenVideoPlayer(
 }
 
 @Composable
-private fun slowMotionItem(playback: VideoPlayback): ViewerMenuItem = ViewerMenuItem(
+private fun slowMotionItem(playback: VideoPlayback, enabled: Boolean): ViewerMenuItem = ViewerMenuItem(
     label = stringResource(if (playback.isSlow) MR.string.video_normal_speed else MR.string.video_slow_motion),
     icon = if (playback.isSlow) Icons.Default.Speed else Icons.Default.SlowMotionVideo,
+    // Listed all the same, so the items under it don't move while the menu is open.
+    enabled = enabled,
     onClick = playback::toggleSlowMotion,
 )
 

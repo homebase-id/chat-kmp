@@ -43,12 +43,12 @@ class DesktopSlowMotionTest {
                 Thread.sleep(10)
             }
         }
-        // How much of the video a second shows, once what was asked has settled.
+        // After a seek VLC takes a second to say where it is, and then does so every 250 ms.
         fun speed(): Double {
-            run(500)
+            run(1_500)
             val from = playback.positionMs
             val at = System.nanoTime()
-            run(1_000)
+            run(2_000)
             return (playback.positionMs - from) / ((System.nanoTime() - at) / 1e6)
         }
         fun assertSlow(what: String) = speed().let { assertTrue(it in 0.35..0.65, "$what: ${"%.2f".format(it)}×") }
