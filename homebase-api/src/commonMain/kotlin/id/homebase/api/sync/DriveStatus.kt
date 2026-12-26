@@ -17,9 +17,14 @@ data class DriveStatus(
     val ownerOdinId: OdinId? = null,
     // Shown on its app's screen, not app-wide.
     val ownedByApp: Boolean = false,
+    /** Its app hasn't been opened yet: turned on, and not synced. */
+    val waiting: Boolean = false,
+    val firstSync: FirstSync = FirstSync.Ended,
 ) {
     /** True when this drive is hosted on a peer (owner-hosted), false for own drives. */
     val isRemote: Boolean get() = ownerOdinId != null
+
+    internal fun withFirstSync(now: FirstSync) = if (firstSync == FirstSync.Ended) this else copy(firstSync = now)
 }
 
 sealed interface DriveState {
@@ -40,10 +45,10 @@ sealed interface SyncState {
  * Aggregate sync state for the global sync indicator. **Remote (owner-hosted) drives are excluded**
  * — a community whose owner is offline/slow must never flip the whole app to [SyncState.Failed] or
  * stall it on [SyncState.Syncing]. Per-community health is surfaced separately by reading that
- * drive's own [DriveStatus]. The aggregate therefore reflects only the user's own drives.
+ * drive's own [DriveStatus]. The aggregate therefore reflects only the user's own drives, without those [DriveStatus.waiting].
  */
 fun computeSyncState(statuses: Map<Uuid, DriveStatus>): SyncState {
-    val own = statuses.values.filterNot { it.isRemote || it.ownedByApp }
+    val own = statuses.values.filterNot { it.isRemote || it.ownedByApp || it.waiting }
     return when {
         own.isEmpty()                                       -> SyncState.Idle
         own.any { it.state is DriveState.Synchronizing }    -> SyncState.Syncing
