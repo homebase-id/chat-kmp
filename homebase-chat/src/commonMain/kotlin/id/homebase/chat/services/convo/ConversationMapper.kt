@@ -103,8 +103,8 @@ class ConversationMapper(
                 val recipients = rawRecipients.filterNotNull().distinct()
                 val group = if (isGroup || recipients.size > 2) loaded ?: groupIn(conversationFile, domain) else null
                 val participants = group?.members?.toList() ?: recipients
-                // Everyone may have left a group; anything else without people is a broken file.
-                require(isGroup || participants.isNotEmpty()) { "Conversation has no valid participants" }
+                // Everyone in the file may have left the group since; a file that names nobody is broken.
+                require(participants.isNotEmpty() || isGroup && recipients.isNotEmpty()) { "Conversation has no valid participants" }
 
                 val isLegacyGroup = !isGroup && participants.size > 2
                 val isAnyGroup = isGroup || isLegacyGroup

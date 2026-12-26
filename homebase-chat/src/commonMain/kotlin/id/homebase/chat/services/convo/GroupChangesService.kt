@@ -45,9 +45,6 @@ class GroupChangesService(
     private val mutex = Mutex()
     private var lastChangeAt = 0L
 
-    /** The conversation file each group was last seen with this session, null for a stand-in. */
-    private val seenWith = mutableMapOf<Uuid, Uuid?>()
-
     /** False while we only have a guess at who runs the group. */
     suspend fun knowsAdmins(conversationId: Uuid): Boolean = reader.load(conversationId).let { it.changes.knowsAdmins(it.files) }
 
@@ -62,46 +59,33 @@ class GroupChangesService(
     }
 
     /** Status messages that came in live, in any order; the groups they changed. */
-    suspend fun receive(files: List<HomebaseFile>): Set<Uuid> = orNothing("status messages") { takeInMessages(files) }
+    suspend fun receive(files: List<HomebaseFile>): Set<Uuid> = attempt("status messages") { takeInMessages(files) }.orEmpty()
 
     /** Groups' own files that came in live; the groups to show again. A conversation file is shown by whoever got it. */
     suspend fun arrived(files: List<HomebaseFile>): Set<Uuid> {
         val byType = files.groupBy { it.fileMetadata.appData.fileType }
         val changed = byType[GROUP_CHANGES_FILE_TYPE].orEmpty().mapNotNull { it.changedConversationId() }.toSet()
         val withAdmins = byType[ChatProtocol.ConversationAdminFileType].orEmpty().mapNotNull { it.fileMetadata.appData.groupId }.toSet()
-        orNothing("files") {
-            settle(changed)
-            val withFile = newlyHad(byType[ChatProtocol.ConversationFileType].orEmpty(), live = true)
-            (withAdmins + withFile).onEach { lookAgain(it) }
-        }
+        val withFile = byType[ChatProtocol.ConversationFileType].orEmpty().mapNotNull { it.fileMetadata.appData.uniqueId }.toSet()
+        changed.forEach { attempt("the changes file of $it") { settle(setOf(it)) } }
+        if (withAdmins.isNotEmpty() || withFile.isNotEmpty()) lookAtWaiting(withAdmins + withFile)
         return changed + withAdmins
     }
 
-    /** All conversation files, after a sync or at the start: a group's own may have come in place of a stand-in. */
-    suspend fun listed(conversationFiles: List<HomebaseFile>) {
-        orNothing("conversations") { newlyHad(conversationFiles, live = false).onEach { lookAgain(it) } }
+    /** The groups that changed; one that fails keeps waiting. */
+    private suspend fun lookAtWaiting(among: Set<Uuid>? = null): Set<Uuid> {
+        val waiting = attempt("the waiting groups") { reader.waiting() }.orEmpty()
+        return (if (among == null) waiting else waiting intersect among).filterTo(mutableSetOf()) { attempt("group $it") { lookAgain(it) } == true }
     }
 
-    /** The groups of [files] that had none until now, a stand-in or another one. The first list we see is what was there already. */
-    private suspend fun newlyHad(files: List<HomebaseFile>, live: Boolean): Set<Uuid> = mutex.withLock {
-        val firstIsNew = live || seenWith.isNotEmpty()
-        files.filter { it.isTaggedGroup() }.mapNotNullTo(mutableSetOf()) { file ->
-            val id = file.fileMetadata.appData.uniqueId ?: return@mapNotNullTo null
-            val isFirst = id !in seenWith
-            val fileId = file.fileId.takeUnless { file.isStandIn() }
-            val before = seenWith.put(id, fileId)
-            id.takeIf { fileId != null && if (isFirst) firstIsNew else before != fileId }
-        }
-    }
-
-    /** What fails here must not stop the events that come after it. */
-    private suspend fun orNothing(what: String, take: suspend () -> Set<Uuid>): Set<Uuid> = try {
+    /** What fails here must not stop what comes after it. */
+    private suspend fun <T> attempt(what: String, take: suspend () -> T): T? = try {
         take()
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         Logger.e(tag = "GroupChanges", throwable = e) { "taking in $what failed" }
-        emptySet()
+        null
     }
 
     private suspend fun takeInMessages(files: List<HomebaseFile>): Set<Uuid> {
@@ -109,45 +93,57 @@ class GroupChangesService(
         return takeIn(files.mapNotNull { it.groupChange(me) }.groupBy({ it.first }, { it.second }))
     }
 
-    /** The groups changed by the status messages a sync brought, which come without a word. [isAll]: the sync got to its end. */
-    suspend fun takeInSynced(isAll: Boolean): Set<Uuid> = orNothing("synced status messages") {
-        scanSyncedStatusMessages(
-            dbm = dbm,
-            identityId = credentialsManager.requireActiveCredentials().getIdentityId(),
-            driveId = chatDrive,
-            positionKey = SCANNED_UNTIL_KEY,
-            atFirst = UnixTimeUtc(ChatProtocol.GroupChangesCountFromMs),
-            isAll = isAll,
-        ) { files -> takeInMessages(files).also { settle(reader.unsent().keys) } }
+    /**
+     * The groups changed by the status messages a sync brought, which come without a word, and the ones whose files it may
+     * have brought. [isAll]: the sync got to its end.
+     */
+    suspend fun takeInSynced(isAll: Boolean): Set<Uuid> {
+        val changed = attempt("synced status messages") {
+            scanSyncedStatusMessages(
+                dbm = dbm,
+                identityId = credentialsManager.requireActiveCredentials().getIdentityId(),
+                driveId = chatDrive,
+                positionKey = SCANNED_UNTIL_KEY,
+                atFirst = UnixTimeUtc(ChatProtocol.GroupChangesCountFromMs),
+                isAll = isAll,
+            ) { files -> takeInMessages(files).also { settle(reader.unsent().keys) } }
+        }.orEmpty()
+        return if (isAll) changed + lookAtWaiting() else changed
     }
 
     /** Our own [changes] to one group; true when that changes what we have. */
     suspend fun takeIn(conversationId: Uuid, changes: List<GroupChange>): Boolean = takeIn(mapOf(conversationId to changes)).isNotEmpty()
 
-    private suspend fun takeIn(changes: Map<Uuid, List<GroupChange>>): Set<Uuid> = update(changes.keys) { id, group ->
+    private suspend fun takeIn(changes: Map<Uuid, List<GroupChange>>): Set<Uuid> = update(changes.keys) { id, group, waiting ->
         var heard: List<GroupChange>? = null
-        group.with(changes.getValue(id)) { heard ?: allHeard(id).also { heard = it } }
+        group.with(id, changes.getValue(id), waiting) { heard ?: allHeard(id).also { heard = it } }
     }
 
-    /** Older messages came in; true when that changes what we have. */
-    suspend fun olderCame(conversationId: Uuid): Boolean = orNothing("older messages") { lookAgain(conversationId) }.isNotEmpty()
-
-    /** Who may change a group may be news, also for what they sent before. */
-    suspend fun lookAgain(conversationId: Uuid): Set<Uuid> {
-        val heard = allHeard(conversationId)
-        return update(setOf(conversationId)) { _, group -> group.with(heard) { heard } }
-    }
+    /** Goes over everything said about a group, for what was refused or came late; true when that changes what we have. */
+    suspend fun lookAgain(conversationId: Uuid): Boolean = update(setOf(conversationId)) { id, group, waiting ->
+        val heard = allHeard(id)
+        // From here on withAll finds what a change of admins allows.
+        group.with(id, heard, waiting) { heard }.also { if (group.hasRealAdmins) waiting -= id }
+    }.isNotEmpty()
 
     /** What another device of ours saved arrived: the two are put together, and what its file lacks is sent. */
     suspend fun settle(conversationIds: Set<Uuid>) {
-        update(conversationIds) { _, group -> group.changes.fitted(group.files) }
+        update(conversationIds) { _, group, _ -> group.changes.fitted(group.files) }
     }
 
-    /** Null when that changes nothing. */
-    private suspend fun LoadedGroup.with(new: List<GroupChange>, heard: suspend () -> List<GroupChange>): GroupChanges? {
+    /** Null when that changes nothing. It's [waiting] for its files when one is refused. */
+    private suspend fun LoadedGroup.with(
+        id: Uuid,
+        new: List<GroupChange>,
+        waiting: MutableSet<Uuid>,
+        heard: suspend () -> List<GroupChange>,
+    ): GroupChanges? {
         // An old-style group has no admins.
         if (conversationFile?.isTaggedGroup() == false) return null
-        return changes.withAll(new, files, credentialsManager.requireActiveDomain(), heard).fitted(files).takeIf { it != changes }
+        val me = credentialsManager.requireActiveDomain()
+        val now = changes.withAll(new, files, me, heard)
+        if (new.any { now.refuses(it, files, me) }) waiting += id
+        return now.fitted(files).takeIf { it != changes }
     }
 
     /** Every change this device has a message about, counted or not. */
@@ -158,15 +154,21 @@ class GroupChangesService(
     }
 
     /** Saves and sends what [change] makes of each group, null for one to leave as it is; the ones it didn't. */
-    private suspend fun update(conversationIds: Set<Uuid>, change: suspend (Uuid, LoadedGroup) -> GroupChanges?): Set<Uuid> = mutex.withLock {
+    private suspend fun update(
+        conversationIds: Set<Uuid>,
+        change: suspend (id: Uuid, group: LoadedGroup, waiting: MutableSet<Uuid>) -> GroupChanges?,
+    ): Set<Uuid> = mutex.withLock {
         if (conversationIds.isEmpty()) return@withLock emptySet()
         val unsent = reader.unsent()
         val groups = reader.load(conversationIds, unsent)
-        val all = groups.mapNotNull { (id, group) -> change(id, group)?.let { id to it } }.toMap()
+        val waiting = reader.waiting()
+        val nowWaiting = waiting.toMutableSet()
+        val all = groups.mapNotNull { (id, group) -> change(id, group, nowWaiting)?.let { id to it } }.toMap()
         val lacking = all.filter { (id, changes) -> groups.getValue(id).inFile.let { it + changes != it } }
         val nowUnsent = unsent - all.keys + lacking
         if (nowUnsent != unsent) reader.saveUnsent(nowUnsent)
         for ((id, changes) in lacking) send(id, groups.getValue(id), changes)
+        if (nowWaiting != waiting) reader.saveWaiting(nowWaiting)
         all.keys
     }
 

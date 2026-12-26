@@ -860,7 +860,7 @@ class GroupSettingsViewModel(
      * currently-loaded [MemberFileExistsStatus] maps.
      *
      * - For each file, peers reported `Missing` go into the resend set; peers
-     *   reported `PresentAuthoredByOther` go into the heal-message set;
+     *   reported `PresentAuthoredByOther` are asked to clean up;
      *   `PresentAuthoredByMe` peers are excluded entirely (already in sync).
      * - `Error` peers are filtered out — they get skipped this round (we don't
      *   know whether resending or heal-messaging them is safe).
@@ -870,6 +870,7 @@ class GroupSettingsViewModel(
      *   the map exists but yields zero usable peers (all-Error), the plan's
      *   per-file slot becomes `null` — the service then falls back to its
      *   legacy "redistribute to every participant" behavior for that file.
+     * - An admin tells every other member what the group looks like.
      */
     private fun buildHealPlan(state: GroupSettingsUiState): HealPlan {
         // Note on the underlying transit protocol: heal redistribution
@@ -893,14 +894,12 @@ class GroupSettingsViewModel(
         val mainAuthored = state.mainFileExists != null
         val adminAuthored = state.adminFileExists != null
 
-        // Heal-message goes only to peers holding a third-party copy
-        // (PresentAuthoredByOther). They need to drop that copy before we
+        // Whom the heal message asks to clean up: peers holding a third-party
+        // copy (PresentAuthoredByOther). They need to drop that copy before we
         // can push ours; on the next heal cycle they'll re-poll as Missing
         // and pick up the resend. Missing peers don't need a heal-request
         // (nothing to drop); PresentAuthoredByMe peers are already in sync;
         // Error peers we skip this round.
-        // From an admin the message also tells the group as it is, so it goes to
-        // everyone.
         fun authoredByOtherOnly(map: Map<OdinId, MemberFileExistsStatus>?): List<OdinId> =
             map?.entries.orEmpty()
                 .filter { it.value is MemberFileExistsStatus.PresentAuthoredByOther }
@@ -941,8 +940,8 @@ class GroupSettingsViewModel(
      * callback transitions them to InFlight / Done / Failed / Skipped as the
      * service emits [HealPhase] events.
      *
-     * Order: heal-request rows first (those peers do nothing until they get the
-     * request), then group-file resends, then admin-file resends. Within each
+     * Order: the heal message's rows first (telling the group, then the
+     * heal-requests: those peers do nothing until they get one), then group-file resends, then admin-file resends. Within each
      * group rows are sorted by peer domain for stable display.
      *
      * A null per-file slot in the plan means "caller is not the author of that
@@ -981,9 +980,8 @@ class GroupSettingsViewModel(
      * (via [viewModelScope.launch]), so [_uiState.update] from here is safe.
      */
     private fun applyHealPhase(phase: HealPhase) {
-        // HealMessage* phases map to BOTH heal-request kinds — the single status
-        // message covers main AND admin file cleanup, so any (peer, file) row
-        // whose peer is in the message audience transitions together.
+        // HealMessage* phases map to every kind in HEAL_REQUEST_KINDS — it's a single
+        // status message, so all of a peer's rows for it transition together.
         //
         // *Sent events deliberately do NOT flip rows to Done — they only mean
         // "successfully enqueued on our own server". The real per-recipient
@@ -1073,9 +1071,6 @@ class GroupSettingsViewModel(
             }
             if (healMessageFileId != null && result.healMessageTargets.isNotEmpty()) {
                 jobs += launch {
-                    // Single status message covers BOTH heal-request kinds for
-                    // a given peer, so any per-peer delivery outcome flips
-                    // both rows together.
                     pollOneFileDelivery(
                         fileId = healMessageFileId,
                         targets = result.healMessageTargets.toSet(),

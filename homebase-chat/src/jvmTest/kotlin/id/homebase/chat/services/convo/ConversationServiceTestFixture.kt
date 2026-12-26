@@ -442,9 +442,11 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
         rawDriver!!.execute(null, "DROP TRIGGER IF EXISTS fail_outbox_insert;", 0)
     }
 
-    suspend fun whileKeyValueWritesFail(block: suspend () -> Unit) {
+    /** All of them, or the ones that say [naming] under [key]. */
+    suspend fun whileKeyValueWritesFail(key: Uuid? = null, naming: String = "", block: suspend () -> Unit) {
         val driver = rawDriver!!
-        driver.execute(null, "CREATE TRIGGER fail_key_value BEFORE INSERT ON KeyValue BEGIN SELECT RAISE(ABORT, 'forced'); END;", 0)
+        val which = key?.let { "WHEN NEW.key = x'${it.toHexString()}' AND instr(NEW.data, CAST('$naming' AS BLOB)) > 0" }.orEmpty()
+        driver.execute(null, "CREATE TRIGGER fail_key_value BEFORE INSERT ON KeyValue $which BEGIN SELECT RAISE(ABORT, 'forced'); END;", 0)
         block()
         driver.execute(null, "DROP TRIGGER fail_key_value;", 0)
     }

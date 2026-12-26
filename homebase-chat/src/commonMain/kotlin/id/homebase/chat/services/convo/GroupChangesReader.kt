@@ -24,7 +24,10 @@ import id.homebase.core.config.chatTargetDrive
 import kotlin.uuid.Uuid
 
 // Changes our server hasn't confirmed yet, per conversation, each as the file has them.
-private val UNSENT_GROUP_CHANGES_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000b0104")
+internal val UNSENT_GROUP_CHANGES_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000b0104")
+
+// Conversations with a change that was refused before we knew from the group's own files who runs it.
+private val WAITING_GROUPS_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000b0106")
 
 /** One we made for a file that's missing. It names us as its author, which says nothing. */
 internal fun HomebaseFile.isStandIn() =
@@ -45,6 +48,8 @@ class LoadedGroup(
     /** Someone else's, where ours has to go. */
     internal val inTheWay: HomebaseFile? = null,
     internal val inFile: GroupChanges = GroupChanges(),
+    /** Named by a real file of the group, not by a stand-in. */
+    internal val hasRealAdmins: Boolean = false,
 ) {
     /** Null when there's nothing to read it from. */
     val state: GroupState? = when {
@@ -105,14 +110,26 @@ class GroupChangesReader(private val credentialsManager: CredentialsManager, pri
     private suspend fun loaded(conversationFile: HomebaseFile?, adminFile: HomebaseFile?, changesFile: HomebaseFile?, unsent: GroupChanges?): LoadedGroup {
         val me = credentialsManager.requireActiveDomain()
         val inFile = changesFile?.let { groupChangesIn(it, me) } ?: GroupChanges()
+        val files = conversationFile?.let { groupFiles(it, adminFile, it.creator(me)) }
         return LoadedGroup(
             conversationFile = conversationFile,
-            files = conversationFile?.let { groupFiles(it, adminFile, it.creator(me)) },
+            files = files,
             changes = if (unsent == null) inFile else inFile + unsent,
             changesFile = changesFile?.takeIf { it.isOurs(me) },
             inTheWay = changesFile?.takeUnless { it.isOurs(me) },
             inFile = inFile,
+            hasRealAdmins = files?.knowsAdmins == true && !(adminFile ?: conversationFile).isStandIn(),
         )
+    }
+
+    internal suspend fun waiting(): Set<Uuid> {
+        val stored = dbm.keyValue.selectByKey(WAITING_GROUPS_KEY)?.data_ ?: return emptySet()
+        return stored.decodeToString().split(',').mapNotNullTo(mutableSetOf(), Uuid::parseOrNull)
+    }
+
+    internal suspend fun saveWaiting(waiting: Set<Uuid>) {
+        if (waiting.isEmpty()) dbm.keyValue.deleteByKey(WAITING_GROUPS_KEY)
+        else dbm.keyValue.upsertValue(WAITING_GROUPS_KEY, waiting.joinToString(",").encodeToByteArray())
     }
 
     internal suspend fun unsent(): Map<Uuid, GroupChanges> {

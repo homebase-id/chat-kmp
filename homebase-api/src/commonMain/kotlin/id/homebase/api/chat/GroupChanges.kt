@@ -91,6 +91,10 @@ data class GroupChanges(
         }
     }
 
+    /** True when [change] doesn't count because we don't know of its sender's right to it. */
+    fun refuses(change: GroupChange, files: GroupFiles?, me: OdinId): Boolean =
+        (whole == null || change.at > whole.at) && !mayMake(change, on(files), files, me)
+
     private fun mayMake(change: GroupChange, now: GroupState, files: GroupFiles?, me: OdinId): Boolean = when {
         change is GroupChange.Left -> true
         change.by in now.admins || change.at < adminUntil(change.by, files) -> true

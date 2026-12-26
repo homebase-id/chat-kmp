@@ -752,7 +752,6 @@ class ConversationStream(
         val conversationFile = dbm.driveMainIndex.selectHomebaseFileByUnique(
             c.getIdentityId(), chatDrive, conversationId
         ) ?: return
-        groupChanges.listed(listOf(conversationFile))
 
         val incoming = mapper.mapLoadedConversation(conversationFile)
         val existing = _conversations.value.items.find { it.id == conversationId }
@@ -897,7 +896,6 @@ class ConversationStream(
         val files = dbm.chatReadCount.selectAllConversations(c.getIdentityId())
         val afterQuery = Clock.System.now().toEpochMilliseconds()
 
-        groupChanges.listed(files)
         val groups = groupChangesReader.loadAll(files)
 
         val (disk, sources) = files

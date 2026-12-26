@@ -59,6 +59,7 @@ internal class GroupTestApp(val me: OdinId) : AutoCloseable {
     suspend fun changesFile() = file(groupChangesUniqueId(groupId))
 
     suspend fun has(
+        id: Uuid = groupId,
         members: List<OdinId> = listOf(ann, bo, cy, dee),
         admins: List<OdinId>? = listOf(ann, bo),
         name: String = "Hikers",
@@ -69,18 +70,18 @@ internal class GroupTestApp(val me: OdinId) : AutoCloseable {
     ) = apply {
         val content = ConversationAppDataJson(title = name, recipients = members)
         fixture.insertHomebaseFile(
-            file(groupId, ChatProtocol.ConversationFileType, OdinSystemSerializer.serialize(content), creator, updated,
+            file(id, ChatProtocol.ConversationFileType, OdinSystemSerializer.serialize(content), creator, updated,
                 tags = listOf(ChatProtocol.ConversationGroupTag), localTags = localTags, payloads = payloads),
         )
         if (admins != null) {
             fixture.insertHomebaseFile(
-                file(groupAdminFileUniqueId(groupId), ChatProtocol.ConversationAdminFileType,
-                    OdinSystemSerializer.serialize(ConversationAdminInfo(admins)), creator, updated, groupId = groupId),
+                file(groupAdminFileUniqueId(id), ChatProtocol.ConversationAdminFileType,
+                    OdinSystemSerializer.serialize(ConversationAdminInfo(admins)), creator, updated, groupId = id),
             )
         }
     }
 
-    suspend fun group(): GroupState = service.requireConversation(groupId).let { GroupState(it.name, it.participants.toSet(), it.admins) }
+    suspend fun group(id: Uuid = groupId): GroupState = service.requireConversation(id).let { GroupState(it.name, it.participants.toSet(), it.admins) }
 
     suspend fun state() = service.requireConversation(groupId).conversationState
 

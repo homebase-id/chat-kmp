@@ -1145,7 +1145,16 @@ val appModule = module {
     // emits after successful group creation, ConversationListViewModel collects and
     // surfaces the IntroducePreflight dialog if any recipient is non-Ready.
     singleOf(::PostCreateIntroductionPreflightBus)
-    singleOf(::ChatServerHistory)
+    single {
+        ChatServerHistory(
+            credentialsManager = get(),
+            dbm = get(),
+            driveQueryProvider = get(),
+            onStatusMessages = { conversationId ->
+                if (get<GroupChangesService>().lookAgain(conversationId)) get<ConversationLoader>().loadConversation(conversationId)
+            },
+        )
+    }
     single {
         val ownerSession: OwnerSessionRepository = get()
         ChatMessageStream(
@@ -1162,9 +1171,6 @@ val appModule = module {
             // #887: lazy get<> keeps the ActionService -> MessageLookup -> ChatMessageStream cycle broken.
             pinMessage = { messageId, dependencyUniqueId ->
                 get<ChatMessageActionService>().pinMessage(messageId, dependencyUniqueId)
-            },
-            onOlderStatusMessages = { conversationId ->
-                if (get<GroupChangesService>().olderCame(conversationId)) get<ConversationLoader>().loadConversation(conversationId)
             },
             surfacedListeners = listOf(
                 SurfacedListener { messages -> get<AgentUiTreeLoader>().warm(messages) },

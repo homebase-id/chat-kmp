@@ -228,9 +228,9 @@ internal fun testChatMessageStream(
             credentialsManager = credentialsManager,
             dbm = dbm,
             driveQueryProvider = DriveQueryProvider(httpClient, credentialsManager),
+            onStatusMessages = onOlderStatusMessages,
         ),
         mapDispatcher = mapDispatcher,
-        onOlderStatusMessages = onOlderStatusMessages,
     )
 }
 

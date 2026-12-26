@@ -7,6 +7,7 @@ import id.homebase.api.chat.Since
 import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.chat.groupChangesUniqueId
 import id.homebase.api.chat.toFileContent
+import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.DriveOutboxUploader
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
@@ -592,9 +593,9 @@ class GroupChangesServiceTest {
         has()
         fixture.insertHomebaseFile(message(renamed("Climbers"), bo, START))
 
-        assertTrue(changes.olderCame(groupId))
+        assertTrue(changes.lookAgain(groupId))
         assertEquals("Climbers", group().name)
-        assertFalse(changes.olderCame(groupId), "nothing new")
+        assertFalse(changes.lookAgain(groupId), "nothing new")
     }
 
     @Test
@@ -612,33 +613,90 @@ class GroupChangesServiceTest {
     fun whatCameBeforeTheGroupsFileCountsOnceItReplacesAStandIn() {
         for (live in listOf(true, false)) app(cy) {
             fixture.optimisticWriter.writeLocalOnlyConversationPlaceholder(fixture.chatDriveId, groupId, listOf(bo, cy), isGroup = true)
-            val standIn = assertNotNull(file(groupId))
-            changes.listed(listOf(standIn))
-            gets(message(renamed("Climbers"), ann, START))
-            fixture.dbm.driveMainIndex.deleteBy(fixture.testIdentityId, fixture.chatDriveId, standIn.fileId)
+            // Names who runs it, but it's only our guess.
+            fixture.optimisticWriter.writeLocalOnlyAdminPlaceholder(fixture.chatDriveId, groupId, listOf(cy))
+            gets(message(renamed("Climbers"), ann, START).gotLongAgo())
+            changes.arrived(listOf(assertNotNull(file(groupId))))
+            syncs()
+            for (id in listOf(groupId, groupAdminFileUniqueId(groupId))) {
+                fixture.dbm.driveMainIndex.deleteBy(fixture.testIdentityId, fixture.chatDriveId, assertNotNull(file(id)).fileId)
+            }
             has(admins = null)
             assertEquals("Hikers", group().name)
 
-            val real = listOf(assertNotNull(file(groupId)))
-            if (live) changes.arrived(real) else changes.listed(real)
+            if (live) changes.arrived(listOf(assertNotNull(file(groupId)))) else syncs()
 
             assertEquals("Climbers", group().name, "live: $live")
         }
     }
 
+    /** The files come one by one, and only the last one names Bo. */
     @Test
-    fun whatCameBeforeTheGroupsFileCountsOnceASyncBringsIt() = app(cy) {
-        val another = file(
-            Uuid.random(), ChatProtocol.ConversationFileType, OdinSystemSerializer.serialize(ConversationAppDataJson(recipients = listOf(cy, dee))), dee, START,
-            tags = listOf(ChatProtocol.ConversationGroupTag),
-        )
-        changes.listed(listOf(another))
-        gets(message(renamed("Climbers"), ann, START))
+    fun aGroupWaitsUntilItsAdminFileIsHere() = app(cy) {
+        gets(message(renamed("Climbers"), bo, START))
         has(admins = null)
+        changes.arrived(listOf(assertNotNull(file(groupId))))
+        assertEquals("Hikers", group().name)
 
-        changes.listed(listOf(another, assertNotNull(file(groupId))))
+        has(updated = START + 1)
+        changes.arrived(listOf(assertNotNull(file(groupAdminFileUniqueId(groupId)))))
 
         assertEquals("Climbers", group().name)
+        assertEquals(emptySet(), GroupChangesReader(fixture.credentialsManager, fixture.dbm).waiting())
+    }
+
+    /** Older than what a sync looks back at. */
+    private fun HomebaseFile.gotLongAgo() = copy(fileMetadata = fileMetadata.copy(created = UnixTimeUtc(START - 30 * DAY_MS)))
+
+    /** The app was closed in between. */
+    @Test
+    fun aRefusedChangeIsRememberedUntilTheRealFilesCome() = app(cy) {
+        gets(message(renamed("Climbers"), ann, START).gotLongAgo())
+        syncs()
+
+        val restarted = GroupChangesService(fixture.credentialsManager, fixture.dbm, fixture.outboxSync)
+        has(admins = null)
+        assertEquals(emptySet(), restarted.takeInSynced(isAll = false), "its files may still be on their way")
+        assertEquals(setOf(groupId), restarted.takeInSynced(isAll = true))
+
+        assertEquals("Climbers", group().name)
+    }
+
+    /** Not by loading one on its own, as a notification does, nor the list, nor when their files come again. */
+    @Test
+    fun aGroupWithNothingRefusedIsntLookedAt() = app(cy) {
+        val other = Uuid.random()
+        has()
+        has(other)
+        fixture.insertHomebaseFile(message(renamed("Climbers"), bo, START))
+        fixture.insertHomebaseFile(message(renamed("Climbers"), bo, START, conversationId = other))
+        val files = listOf(assertNotNull(file(groupId)), assertNotNull(file(other)))
+
+        val reader = GroupChangesReader(fixture.credentialsManager, fixture.dbm)
+        reader.load(groupId)
+        reader.loadAll(files)
+        changes.arrived(files)
+
+        assertEquals("Hikers", group().name)
+        assertEquals("Hikers", group(other).name)
+    }
+
+    @Test
+    fun oneGroupThatFailsWaitsAndDoesntStopTheOthers() {
+        for (live in listOf(true, false)) app(cy) {
+            val ids = List(3) { Uuid.random() }
+            ids.forEach { gets(message(renamed("Climbers"), ann, START, conversationId = it)) }
+            ids.forEach { has(it, admins = null) }
+            val files = ids.map { assertNotNull(file(it)) }
+
+            fixture.whileKeyValueWritesFail(UNSENT_GROUP_CHANGES_KEY, naming = ids[1].toString()) {
+                if (live) changes.arrived(files) else syncs()
+            }
+            assertEquals(listOf("Climbers", "Hikers", "Climbers"), ids.map { group(it).name }, "live: $live")
+
+            if (live) changes.arrived(files) else syncs()
+            assertEquals("Climbers", group(ids[1]).name, "live: $live")
+        }
     }
 
     // endregion
@@ -651,9 +709,7 @@ class GroupChangesServiceTest {
         fixture.whileKeyValueWritesFail {
             assertEquals(emptySet(), gets(message(renamed("Climbers"), bo, START)))
             assertEquals(emptySet(), syncs())
-            assertFalse(changes.olderCame(groupId))
             assertEquals(setOf(groupId), changes.arrived(listOf(adminFile)), "shown all the same")
-            changes.listed(oneAfterTheOther())
         }
         assertEquals("Hikers", group().name)
 
@@ -662,19 +718,15 @@ class GroupChangesServiceTest {
         assertTrue(sends())
     }
 
-    /** The group's file, and another in its place. */
-    private suspend fun GroupTestApp.oneAfterTheOther() = assertNotNull(file(groupId)).let { listOf(it, it.copy(fileId = Uuid.random())) }
-
     @Test
     fun beingCancelledIsNoFailure() = app(cy) { scope ->
         has()
-        val replaced = oneAfterTheOther()
+        gets(message(renamed("Climbers"), dee, START))
+        val adminFile = assertNotNull(file(groupAdminFileUniqueId(groupId)))
         val calls = listOf<suspend () -> Unit>(
             { changes.receive(listOf(message(renamed("Climbers"), bo, START))) },
-            { changes.arrived(replaced) },
-            { changes.listed(replaced) },
+            { changes.arrived(listOf(adminFile)) },
             { changes.takeInSynced(isAll = true) },
-            { changes.olderCame(groupId) },
         )
         for ((i, call) in calls.withIndex()) {
             var returned = false
@@ -699,6 +751,13 @@ class GroupChangesServiceTest {
             assertEquals(GroupState("Hikers", emptySet(), emptySet()), group())
             assertEquals(expected, state())
         }
+    }
+
+    /** That one is broken, and is recovered. */
+    @Test
+    fun aFileThatNamesNobodyIsInvalid() = app(cy) {
+        has(members = emptyList(), admins = null)
+        assertEquals(ConversationState.Invalid, state())
     }
 
     // endregion

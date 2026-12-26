@@ -59,8 +59,8 @@ sealed interface HealPhase {
  *   copy via [StatusMessage.GroupHealRequested], so the next heal cycle can push
  *   a clean copy. Mechanically the heal-message is a single status carrying both
  *   canonical versionTags, so heal only sends one message addressed to the
- *   *union* of these two sets — the split lets callers render one progress row
- *   per (peer, file). Null lists mean "broadcast" (legacy); empty means "skip
+ *   *union* of these sets and [tellTo] — the split lets callers render one
+ *   progress row per (peer, file). Null lists mean "broadcast" (legacy); empty means "skip
  *   the message".
  * - [tellTo]: the same message, from an admin: it tells them what the group looks like.
  *
@@ -102,7 +102,7 @@ data class HealGroupResult(
     val mainTargets: List<OdinId> = emptyList(),
     val adminTargets: List<OdinId> = emptyList(),
     /** Audience of the heal-request status message. Same peer set covers
-     *  both HealRequestGroupFile and HealRequestAdminFile rows. */
+     *  every row the message stands for: TellGroup and both heal-request ones. */
     val healMessageTargets: List<OdinId> = emptyList(),
 ) {
     val didAnything: Boolean
