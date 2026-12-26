@@ -22,10 +22,14 @@ import id.homebase.api.sync.database.OdinDatabase
 import id.homebase.api.sync.database.Outbox
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.sync.database.OutboxUploader
+import id.homebase.chat.services.ChatMessageSenderService
 import id.homebase.chat.services.ChatProtocol
+import id.homebase.chat.services.FakeMessageLookup
+import id.homebase.chat.services.SeedableConversationLookup
 import id.homebase.chat.services.SendMessageResult
 import id.homebase.chat.services.StatusMessageData
 import id.homebase.chat.services.buildTestUploadService
+import id.homebase.chat.services.testChatMessageSenderService
 import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.upload.EMPTY_BUNDLE
 import id.homebase.upload.PayloadBundle
@@ -72,6 +76,11 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
         private set
     lateinit var statusMessageSender: FakeStatusMessageSender
         private set
+
+    /** The app's own, over the chats in [conversations]; the service sends with it when built with realMessageSender. */
+    lateinit var messageSender: ChatMessageSenderService
+        private set
+    val conversations = SeedableConversationLookup(testDomain)
     lateinit var conversationLoader: FakeConversationLoader
         private set
     lateinit var payloadEncryptor: FakePayloadBundleEncryptor
@@ -107,6 +116,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
         resendBytes: id.homebase.api.client.drives.files.ResendPayloadByteSource? = null,
         fileOperationsProvider: id.homebase.api.file.FileOperationsProvider? = null,
         serverConversationHeader: (suspend (Uuid) -> HomebaseFile?)? = null,
+        realMessageSender: Boolean = false,
     ): ConversationService {
         dbm = createInMemoryDbm()
         credentialsManager = createCredentialsManager(testDomain)
@@ -132,6 +142,14 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
         )
 
         groupChanges = GroupChangesService(credentialsManager, dbm, outboxSync)
+        messageSender = testChatMessageSenderService(
+            scope = scope,
+            outboxSync = outboxSync,
+            optimisticWriter = optimisticWriter,
+            credentialsManager = credentialsManager,
+            conversations = conversations,
+            messageLookup = FakeMessageLookup(),
+        )
 
         return ConversationService(
             credentialsManager = credentialsManager,
@@ -141,7 +159,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
             introductionProvider = introductionSender,
             scope = scope,
             outboxSync = outboxSync,
-            chatMessageSenderService = statusMessageSender,
+            chatMessageSenderService = if (realMessageSender) messageSender else statusMessageSender,
             optimisticWriter = optimisticWriter,
             conversationStream = conversationLoader,
             groupChanges = groupChanges,

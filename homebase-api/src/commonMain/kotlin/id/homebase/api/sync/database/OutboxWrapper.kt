@@ -83,6 +83,7 @@ class OutboxWrapper(
     suspend fun count(): Long =
         databaseManager.readValue("outbox.count") { delegate.count().executeAsOne() }
 
+    /** Two rows waiting for each other would never go out: one that would close a loop wins, and the row waiting for it stops waiting. */
     suspend fun insert(
         driveId: Uuid,
         uniqueId: Uuid, //rename to uniqueId; be sure to update the c (and select by uniqueid)
@@ -93,19 +94,29 @@ class OutboxWrapper(
         filePaths: ByteArray?,
     ): Long {
         return databaseManager.withWriteValue {
-            delegate.insert(
-                driveId,
-                uniqueId,
-                dependencyUniqueId,
-                priority,
-                0,
-                0,
-                0,
-                null,
-                uploadType,
-                json,
-                filePaths
-            ).value
+            delegate.transactionWithResult {
+                val inserted = delegate.insert(
+                    driveId,
+                    uniqueId,
+                    dependencyUniqueId,
+                    priority,
+                    0,
+                    0,
+                    0,
+                    null,
+                    uploadType,
+                    json,
+                    filePaths
+                ).value
+                if (dependencyUniqueId != null) delegate.openLoopThrough(uniqueId)
+                inserted
+            }
+        }
+    }
+
+    suspend fun openLoops(): Long = databaseManager.withWriteValue {
+        delegate.transactionWithResult {
+            delegate.selectWaitingForAWaitingRow().executeAsList().sumOf { delegate.openLoopThrough(it).value }
         }
     }
 
@@ -113,7 +124,11 @@ class OutboxWrapper(
      *  a reaction) keep waiting for it. */
     suspend fun repointNewFilesQueuedBehind(heldUniqueId: Uuid, newDependency: Uuid?, uploadNewFile: Long): Long =
         databaseManager.withWriteValue {
-            delegate.repointNewFilesQueuedBehind(newDependency, heldUniqueId, uploadNewFile).value
+            delegate.transactionWithResult {
+                val moved = delegate.repointNewFilesQueuedBehind(newDependency, heldUniqueId, uploadNewFile).value
+                if (newDependency != null) delegate.openLoopThrough(newDependency)
+                moved
+            }
         }
 
     suspend fun checkInFailed(

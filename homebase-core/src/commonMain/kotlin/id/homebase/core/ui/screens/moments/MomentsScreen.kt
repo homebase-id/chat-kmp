@@ -641,7 +641,7 @@ private fun MomentsFeedList(
     // Autoplay driver: the most-centred *video* moment in the viewport
     // becomes the playing one. snapshotFlow already dedups via structural
     // equality, so no extra distinctUntilChanged — emissions only happen
-    // when the active key actually changes (see CLAUDE.md note on the
+    // when the active key actually changes (see UI_CODE.md on the
     // double-equality-check trap).
     //
     // Disabled on desktop: on a pointer-driven window the feed shouldn't start
