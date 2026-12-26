@@ -82,13 +82,13 @@ class OutboxLoopTest {
     }
 
     @Test
-    fun rowsAlreadyInALoop_goOutOnceTheAppConnects_inTheNewestOnesOrder() = runOutboxSyncTest { db, sync ->
+    fun rowsAlreadyInALoop_goOutOnceFreed_inTheNewestOnesOrder() = runOutboxSyncTest { db, _ ->
         db.queueUnguarded(message, after = file)
         db.queueUnguarded(file, after = message)
         db.queueUnguarded(other, after = message)
         assertNull(db.outbox.checkout())
 
-        sync.clearCheckout()
+        assertEquals(1, db.outbox.openLoops())
 
         assertEquals(message, db.waitsFor(file))
         assertEquals(message, db.waitsFor(other))

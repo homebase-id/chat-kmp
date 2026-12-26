@@ -462,7 +462,7 @@ class OutboxSync(
                     // texts after it, which the server still takes
                     databaseManager.outbox.repointNewFilesQueuedBehind(
                         outboxRecord.uniqueId,
-                        skipStorageFullHolds(outboxRecord.dependencyUniqueId),
+                        skipStorageFullHolds(outboxRecord.uniqueId),
                         DriveOutboxUploader.UploadNewFile,
                     )
                     storageQuota?.reportStorageFull()
@@ -1550,9 +1550,6 @@ class OutboxSync(
         val cleared = checkoutMutex.withLock {
             databaseManager.outbox.clearCheckedOut()
         }
-        // For rows queued by a version that let loops in; can go once those installs have updated.
-        val freed = databaseManager.outbox.openLoops()
-        if (freed > 0) Logger.i("OutboxSync: $freed row(s) freed from a loop of rows waiting for each other")
         Logger.i("OutboxSync: clearCheckout() DONE — checked $cleared row(s) back in (waited ${UnixTimeUtc.now().milliseconds - start}ms)")
     }
 }
