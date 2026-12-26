@@ -29,6 +29,7 @@ internal fun BindExoPlayback(player: Player?, playback: VideoPlayback?) {
         playback.attach(driver)
         onDispose { playback.detach(driver) }
     }
+    playback.FollowSpeed(player) { player.setPlaybackSpeed(it) }
     LaunchedEffect(player, playback) {
         while (true) {
             val state = player.playbackState

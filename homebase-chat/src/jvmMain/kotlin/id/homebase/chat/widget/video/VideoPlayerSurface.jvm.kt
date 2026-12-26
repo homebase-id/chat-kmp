@@ -461,6 +461,7 @@ internal fun VlcjPlayer(
     }
 
     if (playback != null) {
+        playback.FollowSpeed(mediaPlayer) { mediaPlayer.controls().setRate(it) }
         DisposableEffect(playback, mediaPlayer) {
             val driver = object : VideoPlaybackDriver {
                 override fun play() {

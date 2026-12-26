@@ -13,6 +13,7 @@ import platform.AVFoundation.canPlayFastForward
 import platform.AVFoundation.canPlayFastReverse
 import platform.AVFoundation.currentItem
 import platform.AVFoundation.currentTime
+import platform.AVFoundation.defaultRate
 import platform.AVFoundation.duration
 import platform.AVFoundation.pause
 import platform.AVFoundation.play
@@ -52,6 +53,8 @@ internal fun BindAvPlayback(player: AVPlayer?, playback: VideoPlayback?) {
                 val item = player.currentItem
                 when {
                     rate == 0f -> player.pause()
+                    // At the speed the person chose.
+                    rate == 1f -> player.play()
                     rate < 0f && item?.canPlayFastReverse != true -> return false
                     // Our HLS has no I-frame playlist, so canPlayFastForward is false, yet AVPlayer plays it at 2×.
                     rate > 2f && item?.canPlayFastForward != true -> return false
@@ -62,6 +65,11 @@ internal fun BindAvPlayback(player: AVPlayer?, playback: VideoPlayback?) {
         }
         playback.attach(driver)
         onDispose { playback.detach(driver) }
+    }
+    playback.FollowSpeed(player) { speed ->
+        // What play() uses from now on; setting the rate itself would start a paused video.
+        player.defaultRate = speed
+        if (player.rate != 0f) player.setRate(speed)
     }
     LaunchedEffect(player, playback) {
         while (true) {

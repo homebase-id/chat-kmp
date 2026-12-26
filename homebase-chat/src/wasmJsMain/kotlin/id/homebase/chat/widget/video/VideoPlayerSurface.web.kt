@@ -62,8 +62,7 @@ actual fun VideoPlayerSurface(
     @Suppress("UNUSED_PARAMETER") paused: Boolean,
     onError: (VideoFailure) -> Unit,
     onRetry: (() -> Unit)?,
-    // The browser's <video> keeps its own controls on web (see VideoPlayback).
-    @Suppress("UNUSED_PARAMETER") playback: VideoPlayback?,
+    playback: VideoPlayback?,
 ) {
     val payloadReader = koinInject<PayloadReader>()
     val density = LocalDensity.current.density
@@ -145,6 +144,9 @@ actual fun VideoPlayerSurface(
             onFirstFrame()
         }
     }
+
+    MakeWay(element)
+    element?.let { el -> playback?.FollowSpeed(el) { setVideoOverlaySpeed(el, it) } }
 
     // Replay-in-place when the host's "Watch again" bumps replayToken. Guard on
     // > 0 so the initial composition doesn't restart before first play.

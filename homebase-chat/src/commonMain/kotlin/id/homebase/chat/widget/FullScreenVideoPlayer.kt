@@ -33,6 +33,8 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.automirrored.filled.Forward
+import androidx.compose.material.icons.filled.SlowMotionVideo
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -100,6 +102,7 @@ import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.mediaSharedKey
 import id.homebase.core.media.subsample.FlightStandIn
 import id.homebase.core.media.subsample.landed
+import id.homebase.core.ui.OverPage
 import id.homebase.core.ui.awaitUpWithinSlop
 import id.homebase.resources.MR
 import id.homebase.resources.cd_pause_video
@@ -111,6 +114,8 @@ import id.homebase.resources.chat_options
 import id.homebase.resources.menu_back
 import id.homebase.resources.share
 import id.homebase.resources.upload_percent
+import id.homebase.resources.video_normal_speed
+import id.homebase.resources.video_slow_motion
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -196,7 +201,7 @@ fun FullScreenVideoPlayer(
                 isDownloading = isDownloading,
                 uploadStatus = uploadStatus,
                 extraActions = extraActions,
-                menuItems = menuItems,
+                menuItems = menuItems + slowMotionItem(playback, enabled = playback.takesSpeed && !failed),
                 onNavigateToMessage = onNavigateToMessage,
                 onDelete = onDelete,
                 modifier = barModifier,
@@ -222,7 +227,8 @@ fun FullScreenVideoPlayer(
                     key(attempt) {
                         VideoContent(
                             data = data,
-                            playback = playback.takeIf { style != null },
+                            playback = playback,
+                            drawsControls = style != null,
                             onDownloadProgress = { downloadProgress = it },
                             onPlayerDone = { posterDone = true },
                             onFailed = {
@@ -239,7 +245,7 @@ fun FullScreenVideoPlayer(
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
-                    if (!posterDone) {
+                    if (!posterDone || (style == null && OverPage.isOpen && !failed)) {
                         if (poster != null) poster() else VideoStillOf(still, localThumbnail)
                     }
                     // A remote surface draws its own failure; a local one leaves it to its caller.
@@ -249,6 +255,15 @@ fun FullScreenVideoPlayer(
         },
     )
 }
+
+@Composable
+private fun slowMotionItem(playback: VideoPlayback, enabled: Boolean): ViewerMenuItem = ViewerMenuItem(
+    label = stringResource(if (playback.isSlow) MR.string.video_normal_speed else MR.string.video_slow_motion),
+    icon = if (playback.isSlow) Icons.Default.Speed else Icons.Default.SlowMotionVideo,
+    // Listed all the same, so the items under it don't move while the menu is open.
+    enabled = enabled,
+    onClick = playback::toggleSlowMotion,
+)
 
 /** The viewer's layout around any [video], so the chrome can be tested without a player. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -558,7 +573,8 @@ internal fun FullScreenOverlay.VideoPlayerData.stillImageData(): HomebaseImageDa
 @Composable
 private fun VideoContent(
     data: FullScreenOverlay.VideoPlayerData,
-    playback: VideoPlayback?,
+    playback: VideoPlayback,
+    drawsControls: Boolean,
     onDownloadProgress: (Float) -> Unit,
     onPlayerDone: () -> Unit,
     onFailed: (VideoFailure) -> Unit,
@@ -579,7 +595,7 @@ private fun VideoContent(
             onError = { onDownloadProgress(1f); onFailed(it) }, onFirstFrame = onPlayerDone, onRetry = onRetry,
             startPositionMs = startPositionMs,
         )
-        trimmed && playback != null -> TrimmedClip(
+        trimmed && drawsControls -> TrimmedClip(
             filePath = localPath,
             clipStartMs = localCtx.trimStartMs ?: 0L,
             clipEndMs = localCtx.trimEndMs ?: clipDuration,
@@ -738,7 +754,9 @@ internal fun FullScreenVideoTopBar(
                     modifier = Modifier.padding(end = 8.dp),
                 )
             }
-            if (onSave != null || onNavigateToMessage != null || onDelete != null || menuItems.isNotEmpty()) {
+            if (onSave != null || onNavigateToMessage != null || onDelete != null || menuItems.any { it.enabled }) {
+                // Gone while open, it would come back open.
+                DisposableEffect(Unit) { onDispose { showMenu = false } }
                 Box {
                     IconButton(onClick = { showMenu = true }) {
                         Icon(

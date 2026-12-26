@@ -1,11 +1,14 @@
 package id.homebase.chat.widget.video
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.util.toBlobObjectUrl
 import id.homebase.api.video.VideoContent
 import id.homebase.api.video.resolveVideoContent
 import id.homebase.api.video.videoAccess
 import id.homebase.chat.conversationlist.FullScreenOverlay
+import id.homebase.core.ui.OverPage
 
 /*
  * DOM bridge for web video playback.
@@ -52,6 +55,21 @@ internal fun setVideoOverlaySrc(el: JsAny, url: String): Unit = js(
 
 internal fun playVideoOverlay(el: JsAny): Unit = js(
     "{ var p = el.play(); if (p && typeof p.catch === 'function') p.catch(function () {}); }"
+)
+
+/** Lets what's [OverPage] be seen. Apart from [setVideoOverlayHidden], so neither undoes the other. */
+@Composable
+internal fun MakeWay(el: JsAny?) {
+    if (el != null) LaunchedEffect(el, OverPage.isOpen) { setVideoOverlaySeeThrough(el, OverPage.isOpen) }
+}
+
+private fun setVideoOverlaySeeThrough(el: JsAny, seeThrough: Boolean): Unit = js(
+    "{ el.style.opacity = seeThrough ? '0' : ''; el.style.pointerEvents = seeThrough || !el.controls ? 'none' : ''; }"
+)
+
+/** The default rate too: loading a source resets the rate to it. The browser keeps the pitch. */
+internal fun setVideoOverlaySpeed(el: JsAny, speed: Float): Unit = js(
+    "{ el.defaultPlaybackRate = speed; el.playbackRate = speed; }"
 )
 
 internal fun pauseVideoOverlay(el: JsAny): Unit = js(

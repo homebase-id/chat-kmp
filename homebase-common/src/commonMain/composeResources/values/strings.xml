@@ -1754,6 +1754,8 @@
     <string name="cd_pause_video">Pause video</string>
     <string name="cd_toggle_video_controls">Show or hide video controls</string>
     <string name="cd_video_skip_back">Back %1$d seconds</string>
+    <string name="video_slow_motion">Slow motion</string>
+    <string name="video_normal_speed">Normal speed</string>
     <string name="cd_video_skip_forward">Forward %1$d seconds</string>
     <string name="cd_video_position">Playback position</string>
     <string name="cd_file_attachment">File attachment</string>
