@@ -9,14 +9,11 @@ import id.homebase.api.client.drives.AccessControlList
 import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.SecurityGroupType
-import id.homebase.api.client.drives.upload.FileUpdateInstructionSet
 import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
-import id.homebase.api.client.drives.upload.UpdateLocale
-import id.homebase.api.client.drives.upload.UpdateManifest
 import id.homebase.api.client.drives.upload.UploadAppFileMetaData
 import id.homebase.api.client.drives.upload.UploadFileMetadata
 import id.homebase.api.client.drives.upload.UploadFileRequest
-import id.homebase.api.crypto.ByteArrayUtil
+import id.homebase.api.client.drives.upload.headerOnlyUpdate
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.core.photobase.PhotobaseProtocol
 import kotlinx.serialization.Serializable
@@ -136,14 +133,6 @@ class PhotobaseRecord(
         const val TAG = "PhotobaseRecord"
     }
 }
-
-/** An update of the header alone: a new transfer IV, no payload or recipient change. */
-internal fun headerOnlyUpdate() = FileUpdateInstructionSet(
-    transferIv = ByteArrayUtil.getRndByteArray(16),
-    locale = UpdateLocale.Local,
-    recipients = emptyList(),
-    manifest = UpdateManifest.build(payloads = null, toDeletePayloads = null, thumbnails = null, generatePayloadIv = false),
-)
 
 internal fun ClientException.isVersionConflict() = errorCode == OdinClientErrorCode.VersionTagMismatch
 
