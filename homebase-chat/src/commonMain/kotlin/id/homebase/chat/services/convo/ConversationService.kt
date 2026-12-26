@@ -4,7 +4,6 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.chat.GroupChange
 import id.homebase.api.chat.GroupState
-import id.homebase.api.chat.author
 import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.connections.IntroductionGroup
@@ -52,6 +51,7 @@ import id.homebase.upload.UploadOutcome
 import id.homebase.upload.UploadService
 import id.homebase.chat.services.GroupHealCleanupInfo
 import id.homebase.chat.services.GroupHealInfo
+import id.homebase.chat.services.NO_GROUP_CREATOR
 import id.homebase.chat.services.StatusMessage
 import id.homebase.chat.services.StatusMessageData
 import id.homebase.chat.services.XorIdUtil
@@ -1029,7 +1029,9 @@ class ConversationService(
         // If there were no removals, lastRemoval is null and the update has no
         // upstream dep — same as before.
         // Someone else's file is written for an add only: apps from before the changes were kept get the group from it.
-        if (added.isNotEmpty() || isOursToWrite(getConversationHomebaseFile(conversationId), conversationId)) {
+        val file = getConversationHomebaseFile(conversationId)
+        val writesFile = isOursToWrite(file, conversationId) || added.isNotEmpty() && file?.isStandIn() != true
+        if (writesFile) {
             updateConversationInternal(
                 conversationId = conversationId,
                 title = conversation.name,
@@ -1051,7 +1053,7 @@ class ConversationService(
                         ?: StatusMessageData(StatusMessage.ConversationMemberAdded, subject = user)
                 },
                 // ensure the message is sent to added after they get the new conversation file
-                after = conversationId,
+                after = if (writesFile) conversationId else lastRemoval,
             )
             conversationStream.loadConversation(conversationId)
 
@@ -1077,6 +1079,12 @@ class ConversationService(
 
         if (conversation.isGroupConversation) {
             requireCallerIsGroupAdmin(conversation)
+        }
+
+        // The photo travels only in the group's file, and that isn't ours to make.
+        if (payloadBundle != null && conversation.isGroup && getConversationHomebaseFile(conversationId)?.isStandIn() == true) {
+            audit.finish("REJECTED: only a stand-in for the group's file")
+            error("No conversation found")
         }
 
         audit.step(1, "updateConversationInternal")
@@ -1776,7 +1784,7 @@ class ConversationService(
      */
     private suspend fun isOursToWrite(file: HomebaseFile?, conversationId: Uuid): Boolean {
         val domain = credentialsManager.requireActiveDomain()
-        return (file ?: getConversationHomebaseFile(conversationId))?.author(domain) == domain
+        return (file ?: getConversationHomebaseFile(conversationId))?.creator(domain) == domain
     }
 
     override suspend fun sendGroupChanges(
@@ -1822,7 +1830,7 @@ class ConversationService(
         val domain = credentialsManager.requireActiveDomain()
         return GroupHealInfo(
             conversationUniqueId = conversationId,
-            canonicalOriginalAuthor = file?.author(domain) ?: domain,
+            canonicalOriginalAuthor = file?.creator(domain) ?: NO_GROUP_CREATOR,
             canonicalVersionTag = file?.fileMetadata?.versionTag,
             canonicalTitle = group.name,
             canonicalParticipants = group.members.toList(),

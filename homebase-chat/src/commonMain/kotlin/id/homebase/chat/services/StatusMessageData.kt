@@ -43,9 +43,13 @@ class StatusMessageData(
     val emergencyLocateEmbargoUntilMs: Long? = null,
 )
 
+/** Nobody's, for a sender who doesn't know who made the group. Not null: apps that need a creator can't read that message. */
+val NO_GROUP_CREATOR = OdinId("unknown.invalid")
+
 @Serializable
 data class GroupHealInfo(
     val conversationUniqueId: Uuid,
+    /** Or [NO_GROUP_CREATOR]: compare it before using it as a person. */
     val canonicalOriginalAuthor: OdinId,
     val canonicalVersionTag: Uuid?,
     val canonicalTitle: String,

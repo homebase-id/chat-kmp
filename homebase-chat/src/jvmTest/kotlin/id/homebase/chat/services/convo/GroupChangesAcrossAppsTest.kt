@@ -10,7 +10,6 @@ import id.homebase.api.serialization.Base64Bytes
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.services.ChatProtocol
-import id.homebase.chat.services.GroupHealInfo
 import id.homebase.chat.services.StatusMessage
 import id.homebase.chat.services.StatusMessageData
 import kotlin.test.Test
@@ -20,7 +19,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.Serializable
 
 class GroupChangesAcrossAppsTest {
 
@@ -252,10 +250,6 @@ class GroupChangesAcrossAppsTest {
 
         assertEquals("Mine, after that", group().name)
     }
-
-    /** [StatusMessageData] as the app before this has it. */
-    @Serializable
-    private class TodaysStatus(val statusMessage: StatusMessage, val subject: OdinId? = null, val groupHeal: GroupHealInfo? = null)
 
     @Test
     fun todaysAppReadsTheNewMessages() = app(bo) {

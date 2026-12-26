@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.chat.GroupChanges
 import id.homebase.api.chat.GroupFiles
 import id.homebase.api.chat.GroupState
+import id.homebase.api.chat.author
 import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.chat.groupChangesOf
 import id.homebase.api.chat.groupChangesUniqueId
@@ -11,6 +12,7 @@ import id.homebase.api.chat.groupFiles
 import id.homebase.api.chat.toFileContent
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.common.OdinId
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.chat.services.ChatProtocol
@@ -21,15 +23,24 @@ import kotlin.uuid.Uuid
 // Changes our server hasn't confirmed yet, per conversation, each as the file has them.
 private val UNSENT_GROUP_CHANGES_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000b0104")
 
-/** A group as this device has it: what its files say, null without them, and what changed since. */
+/** One we made for a file that's missing. It names us as its author, which says nothing. */
+internal fun HomebaseFile.isStandIn() =
+    isLocalOnlyPlaceholder && ChatProtocol.isPendingSendTag !in fileMetadata.localAppData?.tags.orEmpty()
+
+/** Who really made one of a group's files, null when we only have a stand-in for it. */
+internal fun HomebaseFile.creator(me: OdinId): OdinId? = author(me).takeUnless { isStandIn() }
+
+/** A group as this device has it: what its files say, and what changed since. */
 class LoadedGroup(
+    shown: GroupFiles?,
+    /** [shown] to judge changes by, null when that's a stand-in that knows no admins. */
     val files: GroupFiles?,
     val changes: GroupChanges,
     internal val conversationFile: HomebaseFile?,
     internal val changesFile: HomebaseFile?,
 ) {
     /** Null when nothing has changed in it: then the files say it all. */
-    val state: GroupState? = changes.takeIf { !it.isEmpty && (files != null || it.whole != null) }?.on(files)
+    val state: GroupState? = changes.takeIf { !it.isEmpty && (shown != null || it.whole != null) }?.on(shown)
 
     /** False while we only have a guess at who runs the group. */
     val knowsAdmins: Boolean get() = changes.knowsAdmins(files)
@@ -73,16 +84,13 @@ class GroupChangesReader(private val credentialsManager: CredentialsManager, pri
     private suspend fun loaded(conversationFile: HomebaseFile?, adminFile: HomebaseFile?, changesFile: HomebaseFile?, unsent: GroupChanges?): LoadedGroup {
         val files = conversationFile?.let { groupFiles(it, adminFile, credentialsManager.requireActiveDomain()) }
         return LoadedGroup(
-            // One we made for a file that's missing names us as its author, which says nothing.
+            shown = files,
             files = files?.takeUnless { conversationFile.isStandIn() && !it.knowsAdmins },
             changes = (changesFile?.let(::changesIn) ?: GroupChanges()) + (unsent ?: GroupChanges()),
             conversationFile = conversationFile,
             changesFile = changesFile,
         )
     }
-
-    private fun HomebaseFile.isStandIn() =
-        isLocalOnlyPlaceholder && ChatProtocol.isPendingSendTag !in fileMetadata.localAppData?.tags.orEmpty()
 
     internal suspend fun unsent(): Map<Uuid, GroupChanges> {
         val stored = dbm.keyValue.selectByKey(UNSENT_GROUP_CHANGES_KEY)?.data_ ?: return emptyMap()

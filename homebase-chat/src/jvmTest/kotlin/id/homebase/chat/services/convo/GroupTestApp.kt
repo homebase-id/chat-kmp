@@ -29,6 +29,7 @@ import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.Serializable
 
 internal const val DAY_MS = 24L * 60 * 60 * 1000
 internal const val START = ChatProtocol.GroupChangesCountFromMs + DAY_MS
@@ -168,6 +169,13 @@ internal fun info(name: String, members: List<OdinId>, admins: List<OdinId>?, of
 )
 
 internal fun healed(info: GroupHealInfo) = StatusMessageData(StatusMessage.GroupHealRequested, groupHeal = info)
+
+/** [StatusMessageData] as the app before this has it. */
+@Serializable
+internal class TodaysStatus(val statusMessage: StatusMessage, val subject: OdinId? = null, val groupHeal: TodaysGroup? = null)
+
+@Serializable
+internal class TodaysGroup(val conversationUniqueId: Uuid, val canonicalOriginalAuthor: OdinId, val canonicalParticipants: List<OdinId>)
 
 /** The person's own server, for the one file their devices share. */
 internal class OwnServer {

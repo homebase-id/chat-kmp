@@ -13,6 +13,7 @@ import id.homebase.api.sync.database.enqueued
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.GroupHealCleanupInfo
+import id.homebase.chat.services.NO_GROUP_CREATOR
 import id.homebase.chat.services.StatusMessage
 import id.homebase.chat.services.StatusMessageData
 import id.homebase.chat.services.outbox.OptimisticWriter
@@ -139,7 +140,7 @@ class GroupHealService(
      *
      * On top of that, re-distribute the group files (main conversation file + admin
      * file) to all current participants, for any of those files the caller
-     * authored. This is a recovery aid for groups where one or more recipients
+     * authored; a stand-in for a missing one isn't. This is a recovery aid for groups where one or more recipients
      * did not receive (or lost) the original group file. Per-file authorship is
      * checked individually — the caller may have authored only one of the two
      * and the other will be left untouched.
@@ -198,8 +199,7 @@ class GroupHealService(
         // from them does a recipient take it as that directive.
         val preMainFile = convoOps.getConversationHomebaseFile(conversationId)
         val preAdminFile = convoOps.getConversationAdminHomebaseFile(conversationId)
-        val callerIsMainAuthor = preMainFile != null &&
-                (preMainFile.fileMetadata.originalAuthor ?: preMainFile.fileMetadata.senderOdinId) == domain
+        val callerIsMainAuthor = preMainFile?.creator(domain) == domain
         val healMessageRecipientsActual: List<OdinId>? = when {
             healMessageTargets == null -> null               // null = legacy broadcast (no override)
             healMessageTargets.isEmpty() -> emptyList()      // empty = skip the send entirely
@@ -251,7 +251,7 @@ class GroupHealService(
             Logger.w { "healGroupDistribution: no local main conversation file for $conversationId — skipping main" }
             onPhase?.invoke(HealPhase.MainSkipped(mainTargets, "no-local-file"))
         } else {
-            val mainAuthor = mainFile.fileMetadata.originalAuthor ?: mainFile.fileMetadata.senderOdinId
+            val mainAuthor = mainFile.creator(domain)
             val mainPending = mainFile.fileMetadata.localAppData?.tags?.contains(ChatProtocol.isPendingSendTag) == true
             Logger.d { "healGroupDistribution: main file fileId=${mainFile.fileId} sender=${mainFile.fileMetadata.senderOdinId} originalAuthor=${mainFile.fileMetadata.originalAuthor} resolvedAuthor=$mainAuthor versionTag=${mainFile.fileMetadata.versionTag} isPending=$mainPending localTags=${mainFile.fileMetadata.localAppData?.tags}" }
             if (mainAuthor != domain) {
@@ -291,7 +291,7 @@ class GroupHealService(
             Logger.w { "healGroupDistribution: no local admin file for $conversationId — skipping admin" }
             onPhase?.invoke(HealPhase.AdminSkipped(adminTargets, "no-local-file"))
         } else {
-            val adminAuthor = adminFile.fileMetadata.originalAuthor ?: adminFile.fileMetadata.senderOdinId
+            val adminAuthor = adminFile.creator(domain)
             val adminPending = adminFile.fileMetadata.localAppData?.tags?.contains(ChatProtocol.isPendingSendTag) == true
             Logger.d { "healGroupDistribution: admin file fileId=${adminFile.fileId} sender=${adminFile.fileMetadata.senderOdinId} originalAuthor=${adminFile.fileMetadata.originalAuthor} resolvedAuthor=$adminAuthor versionTag=${adminFile.fileMetadata.versionTag} isPending=$adminPending localTags=${adminFile.fileMetadata.localAppData?.tags}" }
             if (adminAuthor != domain) {
@@ -384,6 +384,8 @@ class GroupHealService(
      *   - The sender isn't an admin of the group we have, and we know who is.
      *   - Sender's domain doesn't match the canonical originalAuthor (forgery
      *     guard).
+     *   - It names no creator ([NO_GROUP_CREATOR]) and we miss neither file:
+     *     then no file counts as broken, and only a missing one is made.
      *   - The canonical originalAuthor is us (we're seeing our own outgoing
      *     status loop back).
      *   - The local conversation is in Left/Removed/RejoinPending state — we
@@ -409,15 +411,16 @@ class GroupHealService(
         }
 
         // Forgery guard: only the canonical author can announce themselves.
-        if (sender != info.canonicalOriginalAuthor) {
+        val creator = info.canonicalOriginalAuthor.takeUnless { it == NO_GROUP_CREATOR }
+        if (creator != null && sender != creator) {
             audit.checkFail("authorMatch", "message sender ${sender.domainName} != canonicalOriginalAuthor ${info.canonicalOriginalAuthor.domainName}")
             audit.finish("REJECTED at authorMatch")
             return
         }
 
         val domain = credentialsManager.requireActiveDomain()
-        if (info.canonicalOriginalAuthor == domain) {
-            audit.info("self-loopback (canonical author is us) — ignoring")
+        if (sender == domain) {
+            audit.info("self-loopback (it's ours) — ignoring")
             audit.finish("self-loopback")
             return
         }
@@ -439,6 +442,13 @@ class GroupHealService(
         if (sender !in convo?.admins.orEmpty() && groupChanges.knowsAdmins(info.conversationUniqueId)) {
             audit.checkFail("senderIsAdmin", "${sender.domainName} is not an admin of our copy")
             audit.finish("REJECTED at senderIsAdmin")
+            return
+        }
+
+        val mainFile = convoOps.getConversationHomebaseFile(info.conversationUniqueId)
+        val adminFile = convoOps.getConversationAdminHomebaseFile(info.conversationUniqueId)
+        if (creator == null && mainFile != null && adminFile != null) {
+            audit.finish("names no creator and we miss no file — nothing to repair")
             return
         }
 
@@ -482,9 +492,6 @@ class GroupHealService(
             audit.checkWarn("localSoftDeleteSkipped", "server soft-delete not queued — local row left untouched")
         }
 
-        val mainFile = convoOps.getConversationHomebaseFile(info.conversationUniqueId)
-        val adminFile = convoOps.getConversationAdminHomebaseFile(info.conversationUniqueId)
-
         // Distinguish "missing" from "broken":
         //   missing → no local row at all (post-wipe, never-synced, hard-
         //             deleted on a prior heal pass that happened to lose the
@@ -498,13 +505,13 @@ class GroupHealService(
         // server-side drive permanently stuck.
         val mainMissing = mainFile == null
         val adminMissing = adminFile == null
-        val mainBroken = mainFile != null && isServerFileBroken(
+        val mainBroken = mainFile != null && creator != null && isServerFileBroken(
             serverFile = mainFile,
-            groupCanonicalAuthor = info.canonicalOriginalAuthor,
+            groupCanonicalAuthor = creator,
         )
-        val adminBroken = adminFile != null && isServerFileBroken(
+        val adminBroken = adminFile != null && creator != null && isServerFileBroken(
             serverFile = adminFile,
-            groupCanonicalAuthor = info.canonicalOriginalAuthor,
+            groupCanonicalAuthor = creator,
         )
         val mainNeedsHeal = mainMissing || mainBroken
         val adminNeedsHeal = adminMissing || adminBroken

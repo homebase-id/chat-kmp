@@ -27,6 +27,7 @@ import id.homebase.chat.services.convo.GroupHealService
 import id.homebase.chat.services.convo.HealGroupResult
 import id.homebase.chat.services.convo.HealPhase
 import id.homebase.chat.services.convo.HealPlan
+import id.homebase.chat.services.convo.creator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -793,10 +794,7 @@ class GroupSettingsViewModel(
         _uiState.update { it.copy(introductionPreflight = map) }
     }
 
-    private fun isAuthor(file: HomebaseFile, currentUser: OdinId): Boolean {
-        val author = file.fileMetadata.originalAuthor ?: file.fileMetadata.senderOdinId
-        return author == currentUser
-    }
+    private fun isAuthor(file: HomebaseFile, currentUser: OdinId): Boolean = file.creator(currentUser) == currentUser
 
     private fun describeDb(row: DbFileRow): String = when (row) {
         is DbFileRow.Present -> "Present(vt=${row.versionTag}, author=${row.originalAuthor.domainName}, fileId=${row.fileId})"
@@ -840,9 +838,8 @@ class GroupSettingsViewModel(
         file: HomebaseFile?
     ): Map<OdinId, RecipientFileStatus>? {
         if (file == null) return null
-        val author = file.fileMetadata.originalAuthor ?: file.fileMetadata.senderOdinId
-        if (author != currentUser) {
-            Logger.d { "loadTransferHistory: skipping $label — caller=$currentUser is not author=$author" }
+        if (!isAuthor(file, currentUser)) {
+            Logger.d { "loadTransferHistory: skipping $label — caller=$currentUser is not author=${file.creator(currentUser)}" }
             return null
         }
 
