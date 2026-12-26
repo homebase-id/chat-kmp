@@ -88,4 +88,20 @@ class OutboxEnqueueLatestTest {
         assertEquals("2", contentOf(db, keyA))
         assertEquals(tagWrite, db.outbox.selectByDriveAndUnique(drive, keyA)!!.dependencyUniqueId)
     }
+
+    @Test
+    fun aNewerWriteAfterTheOlderOneFailedGoesLast() = run { db, sync ->
+        sync.enqueueLatest(req("1"), sendNow = false)
+        val first = db.outbox.checkout()!!
+        sync.enqueueLatest(req("2"), sendNow = false)
+        db.outbox.deleteByRowId(first.rowId)
+        val second = db.outbox.checkout()!!
+        sync.enqueueLatest(req("3"), sendNow = false)
+        db.outbox.checkInFailed(checkOutStamp = second.checkOutStamp!!, nextRunTime = 0)
+
+        val retried = db.outbox.checkout()!!
+        assertEquals(keyB, retried.uniqueId)
+        db.outbox.deleteByRowId(retried.rowId)
+        assertEquals(keyA, db.outbox.checkout()!!.uniqueId)
+    }
 }

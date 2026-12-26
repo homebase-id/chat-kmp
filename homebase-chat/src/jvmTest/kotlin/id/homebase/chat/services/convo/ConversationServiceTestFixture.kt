@@ -77,6 +77,11 @@ class ConversationServiceTestFixture : AutoCloseable {
         private set
     lateinit var statusMessageSender: FakeStatusMessageSender
         private set
+
+    /** The app's own, over the chats in [conversations]; the service sends with it when built with realMessageSender. */
+    lateinit var messageSender: ChatMessageSenderService
+        private set
+    val conversations = SeedableConversationLookup(testDomain)
     lateinit var conversationLoader: FakeConversationLoader
         private set
     lateinit var payloadEncryptor: FakePayloadBundleEncryptor
@@ -135,6 +140,15 @@ class ConversationServiceTestFixture : AutoCloseable {
             localAppDataLocks = localAppDataLocks,
         )
 
+        messageSender = testChatMessageSenderService(
+            scope = scope,
+            outboxSync = outboxSync,
+            optimisticWriter = optimisticWriter,
+            credentialsManager = credentialsManager,
+            conversations = conversations,
+            messageLookup = FakeMessageLookup(),
+        )
+
         return ConversationService(
             credentialsManager = credentialsManager,
             payloadBundleEncryptionService = payloadEncryptor,
@@ -143,7 +157,7 @@ class ConversationServiceTestFixture : AutoCloseable {
             introductionProvider = introductionSender,
             scope = scope,
             outboxSync = outboxSync,
-            chatMessageSenderService = if (realMessageSender) realMessageSender(scope) else statusMessageSender,
+            chatMessageSenderService = if (realMessageSender) messageSender else statusMessageSender,
             optimisticWriter = optimisticWriter,
             conversationStream = conversationLoader,
             participantLookup = participantLookup,
@@ -157,19 +171,6 @@ class ConversationServiceTestFixture : AutoCloseable {
             serverConversationHeader = serverConversationHeader,
         )
     }
-
-    lateinit var messageSender: ChatMessageSenderService
-        private set
-    val conversations = SeedableConversationLookup(testDomain)
-
-    private fun realMessageSender(scope: CoroutineScope): ChatMessageSenderService = testChatMessageSenderService(
-        scope = scope,
-        outboxSync = outboxSync,
-        optimisticWriter = optimisticWriter,
-        credentialsManager = credentialsManager,
-        conversations = conversations,
-        messageLookup = FakeMessageLookup(),
-    ).also { messageSender = it }
 
     /**
      * Build a [GroupHealService] wired against the fixture's deps and the given

@@ -83,7 +83,7 @@ class OutboxWrapper(
     suspend fun count(): Long =
         databaseManager.readValue("outbox.count") { delegate.count().executeAsOne() }
 
-    /** The newest row's order wins: one that would close a loop goes behind [dependencyUniqueId], which stops waiting for it. */
+    /** Two rows waiting for each other would never go out: one that would close a loop wins, and the row waiting for it stops waiting. */
     suspend fun insert(
         driveId: Uuid,
         uniqueId: Uuid, //rename to uniqueId; be sure to update the c (and select by uniqueid)
@@ -114,7 +114,6 @@ class OutboxWrapper(
         }
     }
 
-    /** Frees rows queued in a loop before [insert] kept them out; returns how many stopped waiting. */
     suspend fun openLoops(): Long = databaseManager.withWriteValue {
         delegate.transactionWithResult {
             delegate.selectWaitingForAWaitingRow().executeAsList().sumOf { delegate.openLoopThrough(it).value }

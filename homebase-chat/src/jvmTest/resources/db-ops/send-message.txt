@@ -8,6 +8,6 @@ reads 1, writes 6, transactions 2
 1x write in tx       HomebaseFileProcessor.rewriteTags < HomebaseFileProcessor.performBaseUpsert < HomebaseFileProcessor.baseUpsertEntryZapZap INSERT INTO DriveLocalTagIndex(identityId, driveId, fileId, tagId) VALUES (?, ?, ?, ?)
 1x write in tx       MainIndexMetaHelpers.upsertDriveMainIndex < HomebaseFileProcessor.performBaseUpsert < HomebaseFileProcessor.baseUpsertEntryZapZap INSERT INTO DriveMainIndex ( identityId,driveId,fileId, uniqueId,globalTransitId, groupId, senderId, originalAuthor, fileType,dataType,archivalStatus,fileState,
 1x write in tx       OutboxWrapper.insert < OutboxSync.tryEnqueue < UploadService.queue INSERT INTO Outbox(driveId, uniqueId, dependencyUniqueId, priority, lastAttempt, nextRunTime, checkOutCount, checkOutStamp, uploadType,json,files) VALUES (?,?,
-1x write in tx       OutboxWrapper.insert < OutboxSync.tryEnqueue < UploadService.queue UPDATE Outbox SET dependencyUniqueId = NULL WHERE dependencyUniqueId = ? AND uniqueId IN ( WITH RECURSIVE ahead(id) AS ( SELECT w.dependencyUniqueId FROM Outbox
+1x write in tx       OutboxWrapper.insert < OutboxSync.tryEnqueue < UploadService.queue UPDATE Outbox SET dependencyUniqueId = NULL WHERE dependencyUniqueId = ? AND uniqueId IN ( WITH RECURSIVE ahead(id) AS ( SELECT uniqueId FROM Outbox WHERE uniqu
 1x transaction       HomebaseFileProcessor.performBaseUpsert < HomebaseFileProcessor.baseUpsertEntryZapZap < OptimisticWriter.writeNewFile BEGIN
 1x transaction       OutboxWrapper.insert < OutboxSync.tryEnqueue < UploadService.queue BEGIN

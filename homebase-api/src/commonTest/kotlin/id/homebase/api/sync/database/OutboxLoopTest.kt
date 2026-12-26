@@ -1,12 +1,10 @@
 package id.homebase.api.sync.database
 
-import id.homebase.api.client.drives.upload.UpdateLocalAppdataContentOutboxRequest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.uuid.Uuid
 
-/** Rows that wait for each other would never go out: the newest one's order wins. */
 class OutboxLoopTest {
     private val drive = Uuid.random()
     private val file = Uuid.random()
@@ -63,22 +61,6 @@ class OutboxLoopTest {
 
         assertEquals(file, db.waitsFor(other))
         assertEquals(message, db.waitsFor(file))
-    }
-
-    @Test
-    fun aNewerLocalAppDataWrite_afterTheOlderOneFailed_goesLast() = runOutboxSyncTest { db, sync ->
-        val keyB = OutboxSync.localAppDataFollowUpKey(file)
-        suspend fun write(content: String) =
-            sync.enqueueLatest(UpdateLocalAppdataContentOutboxRequest(driveId = drive, fileId = file, versionTag = null, content = content), sendNow = false)
-        write("1")
-        val first = db.outbox.checkout()!!
-        write("2")
-        db.outbox.deleteByRowId(first.rowId)
-        val second = db.outbox.checkout()!!
-        write("3")
-        db.outbox.checkInFailed(checkOutStamp = second.checkOutStamp!!, nextRunTime = 0)
-
-        assertEquals(listOf(keyB, file), db.sent())
     }
 
     @Test

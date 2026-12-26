@@ -35,60 +35,52 @@ class GroupChangeSendQueueTest {
         return sent
     }
 
+    private fun offline(body: suspend (ConversationServiceTestFixture, ConversationService) -> Unit) = runTest {
+        ConversationServiceTestFixture().use { fixture -> body(fixture, fixture.build(scope = this, realMessageSender = true)) }
+    }
+
     private fun List<Uuid>.messagesBefore(conversationId: Uuid) = take(indexOf(conversationId).also { assertTrue(it >= 0) })
 
     @Test
-    fun leaving_goesOut_theMessageBeforeTheFile() = runTest {
-        ConversationServiceTestFixture().use { fixture ->
-            val service = fixture.build(scope = this, realMessageSender = true)
-            val group = fixture.group(admins = listOf(fixture.testDomain, alice))
+    fun leaving_goesOut_theMessageBeforeTheFile() = offline { fixture, service ->
+        val group = fixture.group(admins = listOf(fixture.testDomain, alice))
 
-            service.leaveGroup(group)
+        service.leaveGroup(group)
 
-            assertEquals(1, fixture.emptied().messagesBefore(group).size)
-        }
+        assertEquals(1, fixture.emptied().messagesBefore(group).size)
     }
 
     @Test
-    fun decliningToRejoin_goesOut_theMessageBeforeTheFile() = runTest {
-        ConversationServiceTestFixture().use { fixture ->
-            val service = fixture.build(scope = this, realMessageSender = true)
-            val group = fixture.group(admins = listOf(alice), localTags = listOf(ChatProtocol.ConversationLeftTag))
+    fun decliningToRejoin_goesOut_theMessageBeforeTheFile() = offline { fixture, service ->
+        val group = fixture.group(admins = listOf(alice), localTags = listOf(ChatProtocol.ConversationLeftTag))
 
-            service.declineRejoin(group)
+        service.declineRejoin(group)
 
-            assertEquals(1, fixture.emptied().messagesBefore(group).size)
-        }
+        assertEquals(1, fixture.emptied().messagesBefore(group).size)
     }
 
     @Test
-    fun removing_goesOut_withWhatWasWrittenBeforeAndAfter() = runTest {
-        ConversationServiceTestFixture().use { fixture ->
-            val service = fixture.build(scope = this, realMessageSender = true)
-            val group = fixture.group(admins = listOf(fixture.testDomain))
+    fun removing_goesOut_withWhatWasWrittenBeforeAndAfter() = offline { fixture, service ->
+        val group = fixture.group(admins = listOf(fixture.testDomain))
 
-            val before = fixture.send(group, "before")
-            service.updateGroupMembers(group, remove = listOf(OdinId(alice), OdinId(bob)))
-            val after = fixture.send(group, "after")
+        val before = fixture.send(group, "before")
+        service.updateGroupMembers(group, remove = listOf(OdinId(alice), OdinId(bob)))
+        val after = fixture.send(group, "after")
 
-            val sent = fixture.emptied()
-            assertTrue(sent.containsAll(listOf(before, after)))
-            assertTrue(sent.messagesBefore(group).size >= 2, "both removals go before the file")
-        }
+        val sent = fixture.emptied()
+        assertTrue(sent.containsAll(listOf(before, after)))
+        assertTrue(sent.messagesBefore(group).size >= 2, "both removals go before the file")
     }
 
     @Test
-    fun removingAfterARenameAndAnAddition_goesOut() = runTest {
-        ConversationServiceTestFixture().use { fixture ->
-            val service = fixture.build(scope = this, realMessageSender = true)
-            val group = fixture.group(admins = listOf(fixture.testDomain))
+    fun removingAfterARenameAndAnAddition_goesOut() = offline { fixture, service ->
+        val group = fixture.group(admins = listOf(fixture.testDomain))
 
-            service.updateConversation(group, title = "renamed")
-            fixture.send(group, "waits for the file")
-            service.updateGroupMembers(group, add = listOf(OdinId("dave.test")), remove = listOf(OdinId(alice)))
-            service.updateGroupMembers(group, remove = listOf(OdinId(bob)))
+        service.updateConversation(group, title = "renamed")
+        fixture.send(group, "waits for the file")
+        service.updateGroupMembers(group, add = listOf(OdinId("dave.test")), remove = listOf(OdinId(alice)))
+        service.updateGroupMembers(group, remove = listOf(OdinId(bob)))
 
-            fixture.emptied()
-        }
+        fixture.emptied()
     }
 }

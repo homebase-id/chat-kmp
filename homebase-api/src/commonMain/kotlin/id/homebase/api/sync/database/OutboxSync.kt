@@ -1238,7 +1238,7 @@ class OutboxSync(
                 outcome = tryEnqueue(
                     driveId = request.driveId,
                     uniqueId = target,
-                    dependencyUniqueId = if (otherRow != null) otherKey else dependencyUniqueId ?: targetRow?.dependencyUniqueId?.takeIf { it != otherKey },
+                    dependencyUniqueId = if (otherRow != null) otherKey else dependencyUniqueId ?: targetRow?.dependencyUniqueId,
                     priority = priority,
                     uploadType = DriveOutboxUploader.UpdateLocalMetadataContent,
                     json = json,
@@ -1386,7 +1386,7 @@ class OutboxSync(
     ): EnqueueResult {
         try {
             // A new file queued behind one held for storage full waits on what that one waits on instead
-            val dependency = if (uploadType == DriveOutboxUploader.UploadNewFile && dependencyUniqueId != uniqueId) {
+            val dependency = if (uploadType == DriveOutboxUploader.UploadNewFile) {
                 skipStorageFullHolds(dependencyUniqueId)
             } else {
                 dependencyUniqueId
