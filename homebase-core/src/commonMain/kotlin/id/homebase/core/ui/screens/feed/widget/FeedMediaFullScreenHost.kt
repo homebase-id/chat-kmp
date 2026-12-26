@@ -132,7 +132,7 @@ internal fun feedMediaOverlay(
         content = post.caption,
         fileId = post.fileId,
         driveId = source.driveId,
-        payloads = mediaPayloads.filterNot { it.isFeedFile() },
+        payloads = mediaPayloads.filter { it.isVisualMedia() || it.key == payload.key },
         keyHeader = post.keyHeader,
         selectedPayloadKey = payload.key,
         isEncrypted = post.isEncrypted,

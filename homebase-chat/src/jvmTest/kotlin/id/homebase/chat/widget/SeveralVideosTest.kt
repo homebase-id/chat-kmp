@@ -10,6 +10,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -111,6 +112,7 @@ class SeveralVideosTest {
     }
 
     private var shared: String? = null
+    private var replied: String? = null
 
     private fun ComposeUiTest.show(message: MessageUiModel, overlay: FullScreenOverlay.MediaViewer) {
         val state = MessageListUiState(messages = persistentListOf(MessageListContentModel.Message(message)), fullScreenOverlay = overlay)
@@ -121,7 +123,10 @@ class SeveralVideosTest {
                         AnimatedVisibility(visible = true) {
                             ChatMediaViewer(
                                 data = overlay, uiState = state, vaultActive = false,
-                                onUiAction = { if (it is ConversationListUiAction.ShareMedia) shared = it.payloadKey },
+                                onUiAction = {
+                                    if (it is ConversationListUiAction.ShareMedia) shared = it.payloadKey
+                                    if (it is ConversationListUiAction.ReplyToMessage) replied = it.payloadKey
+                                },
                                 sharedTransitionScope = this@SharedTransitionLayout, animatedVisibilityScope = this,
                             )
                         }
@@ -178,22 +183,34 @@ class SeveralVideosTest {
             assertEquals("media5", onScreen())
             onRoot().performTouchInput { swipeLeft() }
             assertEquals("media6", onScreen())
+
+            // Reply and Delete are there as on a photo.
+            onNodeWithContentDescription("Reply").performClick()
+            assertEquals("media6", replied)
+            onNodeWithContentDescription("Conversation options").performClick()
+            onNodeWithText("Delete").assertExists()
         }
     }
+
+    // As sent: with the type of the page's own picture.
+    private val link = PayloadDescriptor(key = ChatProtocol.PAYLOAD_KEY_LINKS, contentType = "image/jpeg", iv = Base64Bytes(ByteArray(16)))
 
     @Test
     fun aLongTextAndALinksPreviewAreNoPages() {
         val videos = message("video/mp4", "video/mp4")
         val message = videos.copy(
             payloads = (listOf(PayloadDescriptor(key = ChatProtocol.DefaultPayloadKey, contentType = "application/json")) + videos.payloads!! +
-                PayloadDescriptor(key = ChatProtocol.PAYLOAD_KEY_LINKS, contentType = "application/json")).toPersistentList(),
+                link).toPersistentList(),
         )
         assertEquals(listOf("media1", "media2"), (opened(message, "media2") as FullScreenOverlay.ViewMessageData).payloads.map { it.key })
     }
 
     @Test
-    fun aVideoAloneOpensInItsPlayer() {
-        assertEquals("media1", (opened(message("video/mp4"), "media1") as FullScreenOverlay.VideoPlayerData).payloadKey)
+    fun aVideoAloneOpensInItsPlayerAlsoBesideALink() {
+        val alone = message("video/mp4")
+        assertEquals("media1", (opened(alone, "media1") as FullScreenOverlay.VideoPlayerData).payloadKey)
+        val withLink = alone.copy(payloads = (alone.payloads!! + link).toPersistentList())
+        assertEquals("media1", (opened(withLink, "media1") as FullScreenOverlay.VideoPlayerData).payloadKey)
     }
 
     @Test

@@ -573,8 +573,10 @@ internal fun mediaViewerFor(message: MessageUiModel, title: String, selectedPayl
         content = if (agentCard) "" else message.content,
         fileId = message.fileId,
         driveId = chatTargetDrive.alias,
-        // The list also has the long text and a link's preview, which are no pages.
-        payloads = if (agentCard) message.agentUiImagePayloads() else message.payloads.mediaPayloads().filter { it.isVisualMedia() },
+        // Neither the long text nor the picture of a link or a place is a page.
+        payloads = if (agentCard) message.agentUiImagePayloads() else message.payloads.mediaPayloads().filter {
+            it.isVisualMedia() && it.key != ChatProtocol.PAYLOAD_KEY_LINKS && it.key != ChatProtocol.PAYLOAD_KEY_LOCATION
+        },
         selectedPayloadKey = selectedPayloadKey,
         keyHeader = message.keyHeader,
     )

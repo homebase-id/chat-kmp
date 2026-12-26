@@ -138,6 +138,13 @@ class FeedMediaOverlayTest {
     }
 
     @Test
+    fun aVideoBesideAnAudioFileOpensAlone() {
+        val item = post(listOf(mediaPayload(0, contentType = "video/mp4"), mediaPayload(1, contentType = "audio/mpeg")), isEncrypted = false)
+
+        assertIs<FullScreenOverlay.VideoPlayerData>(feedMediaOverlay(item, 0, "Frodo"))
+    }
+
+    @Test
     fun encryptedVideo_isReadWithItsPayloadsOwnIv() {
         val payloadIv = ByteArray(16) { 7 }
         val video = mediaPayload(0, contentType = "video/mp4").copy(iv = Base64Bytes(payloadIv))

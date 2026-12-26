@@ -71,6 +71,7 @@ internal fun ChatMediaViewer(
                     }
                 },
                 onForward = forward(viewed),
+                canShareVideo = { key -> viewed?.payloads?.find { it.key == key }?.iv != null },
                 onDismiss = { onUiAction(CloseFullScreenOverlay) },
                 animatedVisibilityScope = animatedVisibilityScope,
                 sharedTransitionScope = sharedTransitionScope,

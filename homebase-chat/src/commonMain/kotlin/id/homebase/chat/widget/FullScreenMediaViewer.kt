@@ -171,6 +171,8 @@ fun FullScreenMediaViewer(
     onReply: ((messageId: Uuid, payloadKey: String) -> Unit)? = null,
     // Shown on a video's page only.
     onForward: (() -> Unit)? = null,
+    // Sharing a video reads the drive's copy, which one being sent doesn't have yet.
+    canShareVideo: (payloadKey: String) -> Boolean = { key -> !data.isEncrypted || data.payloads.any { it.key == key && it.iv != null } },
     uploadStatus: UploadStatus? = null,
     onDismiss: () -> Unit,
     onNavigateToMessage: (() -> Unit)? = null,
@@ -225,15 +227,18 @@ fun FullScreenMediaViewer(
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(focusRequester, isFocused) { if (isFocused) focusRequester.requestFocus() }
 
-    // Taken once: an upload finishing drops the local file, and would start the video over.
+    // Taken once: a send that fails drops the local file, and would start the video over.
     val videos = remember(data) {
         data.payloads.filter { it.isVideo() }.associate { it.key to data.videoPlayer(it, localAttachmentStore.get(data.messageId, it.key)) }
     }
     val onVideo = videos[currentPayloadKey] != null
-    // A video's player hides the bars itself, with its own chrome.
+    // Kept from one video to the next: a jump along the strip leaves the strip there.
+    val videoUIState = remember(data) { mutableStateOf(platformVideoControlsStyle == null) }
+    // A video's player hides the bars itself, once the swipe to it has settled.
+    val playerHasBars = videos[data.payloads.getOrNull(pagerState.settledPage)?.key] != null
     val backdrop = viewerBackdrop(
-        showUI = if (onVideo) platformVideoControlsStyle == null else showUI,
-        barsMayHide = isFocused && !closing && !onVideo,
+        showUI = if (onVideo) videoUIState.value else showUI,
+        barsMayHide = isFocused && !closing && !playerHasBars,
         onBarsRevealed = { showUI = true },
     )
     val toPage: (Int) -> Unit = { scope.launch { pagerState.animateScrollToPage(it) } }
@@ -277,11 +282,15 @@ fun FullScreenMediaViewer(
                     onSave = onSave?.let { save -> { save(data.messageId, payload.key) } },
                     isDownloading = isDownloading(payload.key),
                     uploadStatus = uploadStatus.takeIf { video.uploadMessageId != null },
-                    extraActions = extraActions,
+                    extraActions = {
+                        extraActions()
+                        if (onReply != null) ViewerReplyButton { onReply(data.messageId, payload.key) }
+                    },
                     menuItems = menuItems,
+                    onDelete = onDelete?.let { delete -> { delete(data.messageId) } },
                     onNavigateToMessage = onNavigateToMessage,
-                    // Sharing reads the drive's copy, which an upload under way hasn't made yet.
-                    onShare = onShare?.takeIf { payload.iv != null || !data.isEncrypted }?.let { share -> { share(data.messageId, payload.key) } },
+                    showUIState = videoUIState,
+                    onShare = onShare?.takeIf { canShareVideo(payload.key) }?.let { share -> { share(data.messageId, payload.key) } },
                     onForward = onForward,
                     actions = actions,
                     rail = if (data.payloads.size > 1) { { MediaViewerRail(data, page, toPage) } } else null,
@@ -436,14 +445,7 @@ fun FullScreenMediaBars(
                 },
                 actions = {
                     extraActions()
-                    if (onReply != null) {
-                        IconButton(onClick = { onReply(data.messageId, currentPayloadKey) }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Reply,
-                                contentDescription = stringResource(MR.string.chat_message_reply),
-                            )
-                        }
-                    }
+                    if (onReply != null) ViewerReplyButton { onReply(data.messageId, currentPayloadKey) }
                     // Offer "Save sticker" only when the current payload is a real
                     // transparent sticker (descriptor ImageFile(isSticker = true)),
                     // never on an ordinary photo.
@@ -548,6 +550,13 @@ fun FullScreenMediaBars(
                 if (actions.isNotEmpty()) ViewerActionBar(actions)
             }
         }
+    }
+}
+
+@Composable
+private fun ViewerReplyButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(imageVector = Icons.AutoMirrored.Filled.Reply, contentDescription = stringResource(MR.string.chat_message_reply))
     }
 }
 

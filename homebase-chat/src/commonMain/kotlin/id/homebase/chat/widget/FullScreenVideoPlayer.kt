@@ -129,6 +129,7 @@ fun FullScreenVideoPlayer(
     extraActions: @Composable () -> Unit = {},
     menuItems: List<ViewerMenuItem> = emptyList(),
     onNavigateToMessage: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
     onForward: (() -> Unit)? = null,
     actions: List<ViewerAction> = emptyList(),
@@ -197,6 +198,7 @@ fun FullScreenVideoPlayer(
                 extraActions = extraActions,
                 menuItems = menuItems,
                 onNavigateToMessage = onNavigateToMessage,
+                onDelete = onDelete,
                 modifier = barModifier,
             )
         },
@@ -701,6 +703,7 @@ internal fun FullScreenVideoTopBar(
     extraActions: @Composable () -> Unit,
     menuItems: List<ViewerMenuItem>,
     onNavigateToMessage: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -735,7 +738,7 @@ internal fun FullScreenVideoTopBar(
                     modifier = Modifier.padding(end = 8.dp),
                 )
             }
-            if (onSave != null || onNavigateToMessage != null || menuItems.isNotEmpty()) {
+            if (onSave != null || onNavigateToMessage != null || onDelete != null || menuItems.isNotEmpty()) {
                 Box {
                     IconButton(onClick = { showMenu = true }) {
                         Icon(
@@ -749,6 +752,7 @@ internal fun FullScreenVideoTopBar(
                         hostItems = menuItems,
                         onSave = closingMenu(onSave),
                         onNavigateToMessage = closingMenu(onNavigateToMessage),
+                        onDelete = closingMenu(onDelete),
                     )
                 }
             }
