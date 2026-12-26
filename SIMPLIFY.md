@@ -11,9 +11,9 @@ those are the review's.
 
 In this repo, in particular:
 
-- **A helper that already exists.** The one place for each job is named in CLAUDE.md: content types
-  (`ContentTypes.kt`), file names (`safeFileName`), the upload builder ("User uploads"), user text
-  (`truncateToCodePoints`, `initials`: "Strings & Unicode"), scroll indices ("Compose & Flow gotchas"). Reading
+- **A helper that already exists.** The one place for each job is named in CLAUDE.md, "User uploads" (content types in
+  `ContentTypes.kt`, file names with `safeFileName`, the upload builder), and in UI_CODE.md (user text with
+  `truncateToCodePoints` and `initials`, scroll indices). Reading
   and stripping metadata is `MediaMetadataReader` and `MediaMetadataStripper` (UPLOADS.md, section 3.4).
 - **Platform code that could be shared.** One implementation where possible, in a shared source set
   (CLAUDE.md, "Platform-specific code"); never an `actual` copied from another platform.

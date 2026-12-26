@@ -1065,7 +1065,7 @@ fun ConversationContent(
                 val currentMergedItems by rememberUpdatedState(mergedItems)
                 // The section walk runs INSIDE the snapshotFlow block so that snapshotFlow's
                 // built-in dedup compares the resolved `LocalDate?` (O(1)) instead of a
-                // `Pair<Int, List<...>>` (O(n) list-equals). See CLAUDE.md "Compose & Flow
+                // `Pair<Int, List<...>>` (O(n) list-equals). See UI_CODE.md "Compose & Flow
                 // gotchas" — pairing index+list and adding `.distinctUntilChanged()` here
                 // stalled Main for 5–8 s (build 1394 watchdog, restored by PR #472, regressed
                 // by `6adcc6b1` dice-battle merge).
@@ -1079,7 +1079,7 @@ fun ConversationContent(
                         // this for-loop walked 2.1B iterations and froze Main for
                         // 6+ s (build 1419 watchdog, restored by PR #473, regressed
                         // by `6adcc6b1` dice-battle merge). See
-                        // `boundedFirstVisibleItemIndex` docs and the CLAUDE.md
+                        // `boundedFirstVisibleItemIndex` docs and the UI_CODE.md
                         // "Compose & Flow gotchas" rule.
                         val startIdx = listState.boundedFirstVisibleItemIndex(items.size)
                         var date: LocalDate? = null

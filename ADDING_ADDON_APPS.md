@@ -307,7 +307,7 @@ foo_biometric_prompt_title   foo_biometric_prompt_subtitle
 ```
 
 Naming convention: `<feature>_<context>_<detail>`. Every user-facing string goes
-through `stringResource()` — never hardcoded (CLAUDE.md).
+through `stringResource()` — never hardcoded (UI_CODE.md).
 
 ---
 
@@ -400,7 +400,7 @@ blocks in `init`.
 > so the *Extend Permissions* click can register + mount the drive, and so `isActivated`
 > can be derived from the drive's mount state. See Step 9b.
 
-> **Rule (from CLAUDE.md):** one-time events go in `SharedFlow`, persistent state in
+> **Rule (from UI_CODE.md):** one-time events go in `SharedFlow`, persistent state in
 > `StateFlow`. Composables must use `collectAsStateWithLifecycle()`.
 
 ---
@@ -1097,7 +1097,7 @@ Copy this into your PR description and tick off each wiring point:
 
 **Quality:**
 
-- [ ] `CLAUDE.md` UI checklist: Material 3 only, `stringResource`,
+- [ ] `UI_CODE.md` checklist: Material 3 only, `stringResource`,
       `Icons.AutoMirrored.*` for directional icons, `collectAsStateWithLifecycle`,
       `start`/`end` padding, `contentDescription` on icons
 - [ ] Pending files: `isPendingSendTag` checked in file-to-UI mapper; local file
