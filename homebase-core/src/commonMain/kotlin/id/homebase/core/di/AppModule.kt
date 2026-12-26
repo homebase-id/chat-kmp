@@ -13,6 +13,7 @@ import id.homebase.api.youauth.AppClient
 import id.homebase.api.youauth.HomebaseApp
 import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.core.config.WEBDROP_APP
+import id.homebase.core.config.drivesSyncedOnceOpened
 import id.homebase.core.config.stickerLabeledDrive
 import id.homebase.core.startup.ForegroundSession
 import id.homebase.core.ui.screens.settings.PhotosSetUpViewModel
@@ -778,6 +779,7 @@ val appModule = module {
             appQuery = { drive -> appDrives.value.appOf(drive)?.query },
             appSignedIn = { drive -> appDrives.value.appOf(drive)?.session?.signedIn != false },
             loadAppSignIns = { appDrives.value.load() },
+            syncedOnceOpened = if (isWeb()) drivesSyncedOnceOpened else emptySet(),
         )
     }
 
