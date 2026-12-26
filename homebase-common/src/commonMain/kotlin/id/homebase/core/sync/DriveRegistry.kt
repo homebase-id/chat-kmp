@@ -128,8 +128,9 @@ class DriveRegistry(
 
     /**
      * Resolve the registry on login by reconciling the local index with the server.
-     * Reads the local index (fast, offline-safe) AND issues a single `getFileHeaderByUid`
+     * Reads the local index (fast, offline-safe) AND issues a single `findFileHeaderByUid`
      * HTTP call for the authoritative server copy, returning the **union** of the two.
+     * Only the identity's own "there's none" is an answer; a proxy's 404 is a failed fetch.
      * On any fetch failure (offline) or when the server has no registry file, falls back
      * to the local list — so a failed fetch never drops the user's drives.
      *

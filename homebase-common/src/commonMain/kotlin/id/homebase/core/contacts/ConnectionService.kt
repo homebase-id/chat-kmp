@@ -276,14 +276,14 @@ class ConnectionService(
                             circles.joinToString { "${it.circle.id}(${it.circle.name})=${it.members.size}" }
                     }
                     runCatching { cache.persistCircles(circles) }
-                        .onFailure { Logger.w(it) { "ConnectionService: circle cache persist failed" } }
+                        .onFailure { if (it is CancellationException) throw it else Logger.w(it) { "ConnectionService: circle cache persist failed" } }
                 }
                 runCatching {
                     cache.persistConnections(
                         connected = connected.results.map { it.odinId },
                         blocked = blocked.results.map { it.odinId },
                     )
-                }.onFailure { Logger.w(it) { "ConnectionService: cache persist failed" } }
+                }.onFailure { if (it is CancellationException) throw it else Logger.w(it) { "ConnectionService: cache persist failed" } }
             }
         } catch (e: CancellationException) {
             throw e

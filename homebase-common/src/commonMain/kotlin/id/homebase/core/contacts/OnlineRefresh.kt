@@ -3,9 +3,8 @@ package id.homebase.core.contacts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
@@ -14,6 +13,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
 
 private val WAIT_FOR_ONLINE = 5.seconds
+private val TIME_TO_FINISH = 10.seconds
 
 /**
  * Shows what's saved, then reads it from the server each time the live connection comes up, which brings what changes
@@ -25,22 +25,33 @@ internal class OnlineRefresh(
     private val showSaved: suspend () -> Unit,
     private val refresh: suspend () -> Unit,
 ) {
-    private val connects = MutableStateFlow(0)
+    private val isConnected = MutableStateFlow(false)
     private val asks = MutableStateFlow(0)
     private val job = MutableStateFlow<Job?>(null)
 
     fun start() {
         val fresh = scope.launch(start = CoroutineStart.LAZY) {
             showSaved()
-            if (!isOnline()) withTimeoutOrNull(WAIT_FOR_ONLINE) { connects.first { it > 0 } }
-            // A read still running is started again: it may hang, or have been asked too early.
-            combine(connects, asks, ::Pair).collectLatest { refresh() }
+            if (!isOnline()) withTimeoutOrNull(WAIT_FOR_ONLINE) { isConnected.first { it } }
+            var read: Job? = null
+            var answered: Int? = null
+            while (true) {
+                asks.first { it != answered }
+                // Time to finish on a connection that comes and goes; one that hangs is given up.
+                withTimeoutOrNull(TIME_TO_FINISH) { read?.join() }
+                read?.cancelAndJoin()
+                answered = asks.value
+                read = launch { refresh() }
+            }
         }
-        if (job.compareAndSet(null, fresh)) fresh.start() else fresh.cancel()
+        val last = job.value
+        val isRunning = last != null && !last.isCompleted
+        if (!isRunning && job.compareAndSet(last, fresh)) fresh.start() else fresh.cancel()
     }
 
     fun connected() {
-        connects.update { it + 1 }
+        again()
+        isConnected.value = true
         start()
     }
 
@@ -49,6 +60,6 @@ internal class OnlineRefresh(
 
     fun reset() {
         job.getAndUpdate { null }?.cancel()
-        connects.value = 0
+        isConnected.value = false
     }
 }
