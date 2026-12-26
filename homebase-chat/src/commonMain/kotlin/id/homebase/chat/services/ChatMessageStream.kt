@@ -67,9 +67,6 @@ class ChatMessageStream(
     private val pinMessage: suspend (messageId: Uuid, dependencyUniqueId: Uuid?) -> Unit = { _, _ -> },
     surfacedListeners: List<SurfacedListener> = emptyList(),
 ) : MessageLookup {
-    /** Set by ConversationStream to let us skip messages for left conversations. */
-    var isConversationLeft: (Uuid) -> Boolean = { false }
-
     // Test seam: the Stopped refresh runs on a real dispatcher, so advanceUntilIdle() is no barrier for it.
     internal var onPostSyncRefreshComplete: () -> Unit = {}
 
@@ -661,7 +658,6 @@ class ChatMessageStream(
         val grouped = messages.groupBy { it.conversationId }
         Logger.d("ChatMessageStream: processIncrementalBatch ${messages.size} messages across ${grouped.size} conversation(s)")
         grouped.forEach { (conversationId, msgs) ->
-            if (isConversationLeft(conversationId)) return@forEach
             val window = paginatedState.getWindow(conversationId) ?: run {
                 // No window yet. If that's because an initial load is mid-fetch,
                 // flag it — otherwise this batch is lost to both this gate and the
@@ -694,7 +690,6 @@ class ChatMessageStream(
         // must surface in the bar regardless of the scroll window. Covers own
         // optimistic pin/unpin writes (they emit BatchReceived) and peer arrivals.
         for (conversationId in grouped.keys) {
-            if (isConversationLeft(conversationId)) continue
             if (paginatedState.getWindow(conversationId) == null) continue
             refreshPinnedFor(conversationId)
         }

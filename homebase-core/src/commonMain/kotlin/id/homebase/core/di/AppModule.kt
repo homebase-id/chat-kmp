@@ -973,12 +973,6 @@ val appModule = module {
                 // Likewise: it takes in friends' keys files as they sync, so a send seals with no network.
                 get<ContactKeys>()
 
-                // Let ChatMessageStream skip messages for left conversations
-                get<ChatMessageStream>().isConversationLeft = { conversationId ->
-                    conversationStream.getConversationById(conversationId)
-                        ?.conversationState.let { it == ConversationState.Left || it == ConversationState.Removed }
-                }
-
                 // region Recovery: missing or deleted conversation file
                 val conversationService = get<ConversationService>()
                 conversationStream.onRecoverConversation = { conversationId, originalAuthor ->

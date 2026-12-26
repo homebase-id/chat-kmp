@@ -53,6 +53,8 @@ internal class ChatMessageStreamTestFixture private constructor(
     val optimisticWriter: OptimisticWriter,
     val stream: ChatMessageStream,
 ) {
+    var onSurfaced: (List<MessageUiModel>) -> Unit = {}
+
     fun close() = dbm.close()
 
     fun awaitPostSyncRefresh(): CompletableDeferred<Unit> =
@@ -174,10 +176,13 @@ internal class ChatMessageStreamTestFixture private constructor(
                 eventBus = eventBus,
                 outboxSync = outboxSync,
             )
+            lateinit var fixture: ChatMessageStreamTestFixture
             val stream = testChatMessageStream(
                 dbm, credentialsManager, eventBus, optimisticWriter, scope.backgroundScope, dispatcher ?: Dispatchers.Default,
+                surfacedListeners = listOf(SurfacedListener { fixture.onSurfaced(it) }),
             )
-            return ChatMessageStreamTestFixture(dbm, eventBus, credentialsManager, outboxSync, optimisticWriter, stream)
+            fixture = ChatMessageStreamTestFixture(dbm, eventBus, credentialsManager, outboxSync, optimisticWriter, stream)
+            return fixture
         }
     }
 }
@@ -194,6 +199,7 @@ internal fun testChatMessageStream(
     mapDispatcher: CoroutineDispatcher = Dispatchers.Default,
     httpClient: HttpClient = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }),
     onOlderStatusMessages: suspend (Uuid) -> Unit = {},
+    surfacedListeners: List<SurfacedListener> = emptyList(),
 ): ChatMessageStream {
     val driveCache = DriveFileProviderCached(httpClient, credentialsManager, NoopFileOperationsProvider())
     val drives = DriveFileProvider(httpClient, credentialsManager, driveCache)
@@ -231,6 +237,7 @@ internal fun testChatMessageStream(
             onStatusMessages = onOlderStatusMessages,
         ),
         mapDispatcher = mapDispatcher,
+        surfacedListeners = surfacedListeners,
     )
 }
 

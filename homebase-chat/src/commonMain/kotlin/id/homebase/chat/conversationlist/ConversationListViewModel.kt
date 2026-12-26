@@ -2104,8 +2104,7 @@ class ConversationListViewModel(
                 }
             }
             launch {
-                chatMessageStream.observePinnedMessages(conversationId).collect { pinned ->
-                    val exitedAt = exitedAtFor(conversationId)
+                chatMessageStream.observePinnedMessages(conversationId).withExit(exitOf(conversationId)).collect { (pinned, exitedAt) ->
                     val list = pinned.filterNot { it.isHiddenByExit(exitedAt) }.toPersistentList()
                     _messagesUiState.update { state ->
                         state.copy(
@@ -2169,15 +2168,13 @@ class ConversationListViewModel(
                     }
                 }
 
-                chatMessageStream.observeMessages(conversationId).collect { messageState ->
+                chatMessageStream.observeMessages(conversationId).withExit(exitOf(conversationId)).collect { (messageState, exitedAt) ->
                     when (messageState) {
                         is ChatMessagesData.Initializing -> {
                             // ignore
                         }
 
                         is ChatMessagesData.Messages -> {
-                            val exitedAt = exitedAtFor(conversationId)
-
                             val window = messageState.window
                             val windowMessages = window.messages
                             var agentUiReplies: List<MessageUiModel> = emptyList()
@@ -2456,8 +2453,12 @@ class ConversationListViewModel(
         )
     }
 
-    private fun exitedAtFor(conversationId: Uuid): Instant? =
-        _uiState.value.activeConversations
+    private fun exitOf(conversationId: Uuid): Flow<Instant?> = _uiState.map { it.exitedAt(conversationId) }
+
+    private fun exitedAtFor(conversationId: Uuid): Instant? = _uiState.value.exitedAt(conversationId)
+
+    private fun ConversationListUiState.exitedAt(conversationId: Uuid): Instant? =
+        activeConversations
             .find { it.conversation.id == conversationId }
             ?.conversation?.exitedAt
 
@@ -2481,6 +2482,9 @@ class ConversationListViewModel(
         }
     }
 }
+
+/** With when the person left or was removed, null while they're in; again when that changes, as it decides what shows. */
+internal fun <T> Flow<T>.withExit(exitedAt: Flow<Instant?>): Flow<Pair<T, Instant?>> = combine(exitedAt.distinctUntilChanged(), ::Pair)
 
 /**
  * Leading-edge debounce policy for the conversation-list combine. The list's sources
