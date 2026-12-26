@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.feed.widget
 
+import id.homebase.chat.conversationlist.countToView
 import id.homebase.core.util.failureText
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -124,7 +125,8 @@ internal fun feedMediaOverlay(
         )
     }
 
-    return if (payload.isVideo()) {
+    val viewed = mediaPayloads.filterNot { it.isFeedFile() }
+    return if (payload.isVideo() && viewed.countToView() == 1) {
         FullScreenOverlay.VideoPlayerData(
             fileId = post.fileId,
             driveId = source.driveId,
@@ -145,7 +147,7 @@ internal fun feedMediaOverlay(
             content = post.caption,
             fileId = post.fileId,
             driveId = source.driveId,
-            payloads = mediaPayloads.filterNot { it.isFeedFile() },
+            payloads = viewed,
             keyHeader = post.keyHeader,
             selectedPayloadKey = payload.key,
             isEncrypted = post.isEncrypted,

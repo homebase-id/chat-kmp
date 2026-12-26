@@ -392,6 +392,9 @@ suspend fun ConversationService.conversationIdFor(recipient: RecipientModel): Uu
     is RecipientModel.Conversation -> recipient.conversation.conversation.id
 }
 
+/** How many of these the full-screen viewer has a page for. */
+fun List<PayloadDescriptor>?.countToView(): Int = orEmpty().count { it.isImage() || it.isVideo() }
+
 @Immutable
 sealed interface FullScreenOverlay {
 

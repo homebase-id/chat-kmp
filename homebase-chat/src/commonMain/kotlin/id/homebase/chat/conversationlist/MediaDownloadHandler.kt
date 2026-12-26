@@ -446,11 +446,12 @@ internal class MediaDownloadHandler(
                         )
                     }
 
-                    selectedPayload.isImage() -> {
-                        Logger.d("Image clicked: ${action.message.id}:${action.payloadKey}")
+                    // A video among others is a page of the viewer, so the ones the bubble has no tile for can be reached.
+                    selectedPayload.isImage() || selectedPayload.isVideo() && action.message.payloads.countToView() > 1 -> {
+                        Logger.d("Media clicked: ${action.message.id}:${action.payloadKey}")
                         val title = viewerTitle(action.message)
                         messagesUiState.update {
-                            it.copy(fullScreenOverlay = imageViewerFor(action.message, title, action.payloadKey))
+                            it.copy(fullScreenOverlay = mediaViewerFor(action.message, title, action.payloadKey))
                         }
                     }
 
@@ -591,7 +592,7 @@ internal class MediaDownloadHandler(
 }
 
 /** An agent card's header is its descriptor and its payloads include the tree, so its viewer pages only the card's images, uncaptioned. */
-internal fun imageViewerFor(message: MessageUiModel, title: String, selectedPayloadKey: String): FullScreenOverlay.ViewMessageData {
+internal fun mediaViewerFor(message: MessageUiModel, title: String, selectedPayloadKey: String): FullScreenOverlay.ViewMessageData {
     val agentCard = message.messageContent is MessageContent.AgentUi
     return FullScreenOverlay.ViewMessageData(
         messageId = message.id,

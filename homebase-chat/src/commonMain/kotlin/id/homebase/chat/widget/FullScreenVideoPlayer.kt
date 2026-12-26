@@ -10,7 +10,10 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -85,6 +88,7 @@ import id.homebase.chat.widget.video.VideoControlsStyle
 import id.homebase.chat.widget.video.VideoErrorMessage
 import id.homebase.chat.widget.video.VideoFailure
 import id.homebase.chat.widget.video.VideoPlayback
+import id.homebase.chat.widget.video.VideoPlayDisc
 import id.homebase.chat.widget.video.VideoPlaybackControls
 import id.homebase.chat.widget.video.VideoPlaybackDriver
 import id.homebase.chat.widget.video.VideoPlayerSurface
@@ -138,6 +142,8 @@ fun FullScreenVideoPlayer(
     poster: (@Composable () -> Unit)? = null,
     // Titled with the video's day and time rather than a name (Photos).
     titledByDay: Boolean = false,
+    // The message's other attachments, over the controls.
+    rail: (@Composable () -> Unit)? = null,
 ) {
     var showUI by showUIState
     val playback = remember(data) { VideoPlayback() }
@@ -176,6 +182,7 @@ fun FullScreenVideoPlayer(
         onShare = onShare,
         onForward = onForward,
         actions = actions,
+        rail = rail,
         modifier = modifier,
         topBar = { barModifier ->
             FullScreenVideoTopBar(
@@ -260,6 +267,7 @@ internal fun VideoViewerLayout(
     onShowUI: () -> Unit = {},
     // Not the browser's bars: they sit around the video.
     barsWait: Boolean = false,
+    rail: (@Composable () -> Unit)? = null,
 ) {
     val backdrop = viewerBackdrop(showUI, onBarsRevealed = onShowUI)
     // A tap mid-flight would toggle bars that aren't there.
@@ -280,7 +288,7 @@ internal fun VideoViewerLayout(
                 Column(Modifier.fillMaxSize()) {
                     topBar(Modifier)
                     video(Modifier.weight(1f).fillMaxWidth())
-                    BottomBar(caption, onShare, onForward, actions, controls = null)
+                    BottomBar(caption, onShare, onForward, actions, rail, controls = null)
                 }
                 if (ringProgress != null) {
                     DownloadProgress(ringProgress, Modifier.align(Alignment.Center))
@@ -292,7 +300,14 @@ internal fun VideoViewerLayout(
                 video(
                     Modifier.fillMaxSize()
                         .semantics { onClick(label = toggleLabel) { toggleUI(); true } }
-                        .pointerInput(Unit) { detectTapGestures(onTap = { toggleUI() }) },
+                        .pointerInput(Unit) {
+                            // Not detectTapGestures: to it a swipe that ends on the video is a tap.
+                            awaitEachGesture {
+                                val down = awaitFirstDown()
+                                val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+                                if ((up.position - down.position).getDistance() < viewConfiguration.touchSlop) toggleUI()
+                            }
+                        },
                 )
                 ViewerBar(visible = showUI, waiting = barsWait, modifier = Modifier.align(Alignment.TopCenter).onSizeChanged { topBarHeight = it.height }) {
                     topBar(Modifier)
@@ -304,7 +319,7 @@ internal fun VideoViewerLayout(
                     enter = fadeIn() + slideInVertically { it },
                     exit = fadeOut() + slideOutVertically { it },
                 ) {
-                    BottomBar(caption, onShare, onForward, actions) { leading, trailing ->
+                    BottomBar(caption, onShare, onForward, actions, rail) { leading, trailing ->
                         VideoPlaybackControls(playback, style, leading = leading, trailing = trailing)
                     }
                 }
@@ -377,6 +392,7 @@ private fun BottomBar(
     onShare: (() -> Unit)?,
     onForward: (() -> Unit)?,
     actions: List<ViewerAction>,
+    rail: (@Composable () -> Unit)?,
     controls: (@Composable (leading: (@Composable () -> Unit)?, trailing: (@Composable () -> Unit)?) -> Unit)?,
 ) {
     val share = @Composable {
@@ -393,7 +409,7 @@ private fun BottomBar(
             }
         }
     }
-    if (controls == null && caption.isBlank() && onShare == null && onForward == null && actions.isEmpty()) return
+    if (controls == null && caption.isBlank() && onShare == null && onForward == null && actions.isEmpty() && rail == null) return
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val maxCaptionHeight = (maxHeight * 0.15f).coerceAtLeast(60.dp)
         Column(
@@ -418,6 +434,7 @@ private fun BottomBar(
                         .testTag("videoCaption"),
                 )
             }
+            if (rail != null) Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { rail() }
             if (controls != null) {
                 controls(share.takeIf { onShare != null }, forward.takeIf { onForward != null })
             } else if (onShare != null || onForward != null) {
@@ -463,6 +480,16 @@ private fun VideoStillOf(still: HomebaseImageData?, localThumbnail: ImageBitmap?
             // Under the download ring: a still that can't load leaves the backdrop, not a warning.
             error = {},
         )
+    }
+}
+
+/** A video's page until it's swiped to: a player plays as soon as it's there. */
+@Composable
+internal fun VideoPageStill(data: FullScreenOverlay.VideoPlayerData) {
+    if (data.localFilePath == null) VideoPreloadEffect(remember(data) { data.toVideoData() })
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        VideoStillOf(remember(data) { data.stillImageData() }, localVideoThumbnail(data))
+        VideoPlayDisc()
     }
 }
 

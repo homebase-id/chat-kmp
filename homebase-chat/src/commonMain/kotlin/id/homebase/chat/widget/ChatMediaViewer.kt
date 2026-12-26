@@ -38,10 +38,12 @@ internal fun ChatMediaViewer(
     when (data) {
         is FullScreenOverlay.ViewMessageData -> {
             val viewed = uiState.messageById(data.messageId)
+            val forwarded = viewed?.takeIf { it.actionPolicy.allowForward && !it.isDeleted }
             FullScreenMediaViewer(
                 data = data,
                 uncropsTile = true,
-                isDownloading = "${data.messageId}_${data.selectedPayloadKey}" in uiState.downloadingFiles,
+                isDownloading = { key -> "${data.messageId}_$key" in uiState.downloadingFiles },
+                uploadStatus = uiState.uploadProgress[data.messageId],
                 onShare = { id, key -> onUiAction(ShareMedia(id, key)) },
                 onSave = { message, key -> onUiAction(DownloadMedia(message, key)) },
                 onSaveSticker = { message, key ->
@@ -58,6 +60,13 @@ internal fun ChatMediaViewer(
                     { _, key ->
                         onUiAction(ConversationListUiAction.ReplyToMessage(target, key))
                         onUiAction(CloseFullScreenOverlay)
+                    }
+                },
+                // The forward sheet opens in the conversation, so the viewer closes first, as Reply does.
+                onForward = forwarded?.let { message ->
+                    {
+                        onUiAction(CloseFullScreenOverlay)
+                        onUiAction(ConversationListUiAction.ForwardMessage(message))
                     }
                 },
                 onDismiss = { onUiAction(CloseFullScreenOverlay) },

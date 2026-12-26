@@ -68,7 +68,8 @@ what a picked file becomes.
   keyed by path so a rebuilt row draws from memory on its first frame.
 - **Full screen:** `FullScreenMediaViewer` (homebase-chat `chat/widget/FullScreenMediaViewer.kt`)
   for images, with `ZoomableSubSamplingImage` (homebase-common `core/media/subsample/`) for
-  zooming into large ones; `FullScreenVideoPlayer` (homebase-chat `chat/widget/`) for video. Add
+  zooming into large ones; `FullScreenVideoPlayer` (homebase-chat `chat/widget/`) for video. A
+  message or post with several opens in the first, whose pages play the videos among them. Add
   buttons to the viewer's top bar through its `extraActions`.
 - **Paging through media:** `MediaPager` (homebase-common `core/media/MediaPager.kt`), which
   keeps a fast flick made while the last page is still settling.

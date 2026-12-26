@@ -738,7 +738,7 @@ internal fun MomentViewer(
             // No delete here: its confirmation lives on the detail screen, which the viewer has replaced.
             is FullScreenOverlay.ViewMessageData -> FullScreenMediaViewer(
                 data = overlay,
-                isDownloading = isSaving,
+                isDownloading = { isSaving },
                 onShare = { _, key -> onAction(MomentDetailUiAction.ShareMedia(key)) },
                 onSave = save?.let { { _, key -> it(key) } },
                 onDismiss = close,

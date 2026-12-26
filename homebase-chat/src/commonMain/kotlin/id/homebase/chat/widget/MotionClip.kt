@@ -17,9 +17,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.video.VideoPreloader
 import id.homebase.chat.conversationlist.FullScreenOverlay
+import id.homebase.chat.services.LocalAttachmentContext
 import id.homebase.chat.widget.video.MotionClipPlayer
 import id.homebase.chat.widget.video.playsMotionClips
 import id.homebase.chat.widget.video.toVideoData
@@ -55,11 +57,26 @@ internal fun FullScreenOverlay.ViewMessageData.motionPlayer(clip: PayloadDescrip
     fileId = fileId,
     driveId = driveId,
     payloadKey = clip.key,
-    keyHeader = clip.keyHeaderIn(keyHeader),
+    // A public post's payload can have an IV, and is plaintext all the same.
+    keyHeader = if (isEncrypted) clip.keyHeaderIn(keyHeader) else KeyHeader.empty(),
     payload = clip,
     isEncrypted = isEncrypted,
     peer = peer,
 )
+
+/** The player for [payload] as a page of this viewer; null for a photo, and for a video not uploaded yet that isn't on this device. */
+internal fun FullScreenOverlay.ViewMessageData.videoPlayer(payload: PayloadDescriptor, local: LocalAttachmentContext?): FullScreenOverlay.VideoPlayerData? {
+    val localFile = (local as? LocalAttachmentContext.Video)?.localFilePath
+    if (!payload.isVideo() || (isEncrypted && payload.iv == null && localFile == null)) return null
+    return motionPlayer(payload).copy(
+        localFilePath = localFile,
+        uploadMessageId = messageId.takeIf { localFile != null },
+        messageId = messageId,
+        title = title,
+        userDate = userDate,
+        caption = content,
+    )
+}
 
 @Composable
 internal fun rememberMotionState(viewer: FullScreenOverlay.ViewMessageData, clip: PayloadDescriptor?, settled: Boolean, replay: Int = 0, landed: Boolean = true): MotionState? {

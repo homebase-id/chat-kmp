@@ -15,6 +15,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -22,6 +23,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadDescriptor
@@ -145,6 +149,42 @@ class VideoViewerTest {
         onNodeWithTag("video").performClick()
         mainClock.advanceTimeBy(600)
         assertEquals(1, toggles)
+    }
+
+    @Test
+    fun aTapThenTheMiddleButtonPausesAndASwipeIsNoTap() = runDesktopComposeUiTest(390, 844) {
+        var showUI by mutableStateOf(false)
+        val asked = mutableListOf<String>()
+        val playback = VideoPlayback().apply {
+            attach(object : VideoPlaybackDriver {
+                override fun play() { asked += "play" }
+                override fun pause() { asked += "pause" }
+                override fun seekTo(positionMs: Long) {}
+            })
+            publish(1_000, 60_000, isPlaying = true, isBuffering = false)
+        }
+        setContent {
+            HomebaseTheme(darkTheme = false) {
+                VideoViewerLayout(
+                    caption = "", style = VideoControlsStyle.Android, playback = playback, showUI = showUI, onToggleUI = { showUI = !showUI },
+                    downloadProgress = null, onShare = null, onForward = null, topBar = {}, video = { Box(it.testTag("video")) },
+                )
+            }
+        }
+        onNodeWithTag("video").performTouchInput { swipeLeft() }
+        waitForIdle()
+        assertEquals(false, showUI, "after a swipe")
+
+        onNodeWithTag("video").performTouchInput { click() }
+        waitForIdle()
+        assertEquals(true, showUI, "after a tap")
+        onNodeWithTag("videoPlayPause").performClick()
+        assertEquals(listOf("pause"), asked)
+        assertEquals(true, showUI)
+
+        onNodeWithTag("video").performTouchInput { swipeUp() }
+        waitForIdle()
+        assertEquals(true, showUI, "a swipe with the controls shown")
     }
 
     // Its bars sit around the video, where the still lands between them.

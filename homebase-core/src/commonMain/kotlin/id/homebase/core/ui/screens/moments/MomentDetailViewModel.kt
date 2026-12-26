@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.moments
 
+import id.homebase.chat.conversationlist.countToView
 import id.homebase.core.util.failureText
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.video.isHlsVideo
@@ -419,7 +420,7 @@ class MomentDetailViewModel(
                 val payload = moment.payloads.firstOrNull { it.key == action.payloadKey } ?: return
 
                 when {
-                    payload.isImage() -> {
+                    payload.isImage() || payload.isVideo() && moment.payloads.countToView() > 1 -> {
                         _overlay.value = FullScreenOverlay.ViewMessageData(
                             messageId = moment.id,
                             // Empty title for moments — the chat viewer renders this
