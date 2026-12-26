@@ -56,12 +56,11 @@ load-bearing for Koin's `singleOf(::PollPreferences)` — renaming requires an
 ## Step 1 — Reserve a `dataType` integer
 
 `homebase-chat/src/commonMain/kotlin/id/homebase/chat/services/ChatProtocol.kt`.
-Pick the next free integer above the current maximum (212). **Don't** reuse
-211 — that's Location, which is `MessageAppData`-shaped, not typed-descriptor-
-shaped.
+Taken integers are the `*MessageDataType` constants there; pick the next free one.
+211 is Location, which is `MessageAppData`-shaped, not typed-descriptor-shaped.
 
 ```kotlin
-const val ChatPollMessageDataType = 213
+const val ChatPollMessageDataType = <next free>
 ```
 
 Add a one-line kdoc explaining what the kind is. Bump the comment block at the
@@ -91,6 +90,19 @@ shapes. Required pieces:
   Reference `DiceRollDescriptor.isValid()` as the canonical example.
 
 ---
+
+**Don't duplicate envelope fields in the descriptor.** The HomebaseFile envelope already
+carries the message identity, sender, and timestamp — your descriptor JSON must NOT
+repeat them:
+
+- No `xxxId` — the HomebaseFile uniqueId already identifies the message.
+- No `createdByOdinId` / authorId — read `HomebaseFile.fileMetadata.originalAuthor`.
+- No `createdAtUtcMs` — read the message's `userDate` (or `fileMetadata.created`).
+
+Duplicating these wastes the 7 KB `MaxHeaderContentBytes` budget, lets the two copies
+drift, and forces every consumer to decide which one to trust. Also keep user-text caps
+tight (e.g. title ≤80 codepoints, description ≤280 codepoints) so the descriptor stays
+comfortably under 7 KB at the maximum slot/option count.
 
 ## Step 3 — Add to `MessageContent`
 

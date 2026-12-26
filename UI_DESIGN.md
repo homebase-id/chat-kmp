@@ -23,7 +23,7 @@ came from the same app. How a screen behaves while the user works with it is
   chip) and a picked state keep their colour roles. Photos follows this; the video tiles in chat,
   Moments and Vault don't yet. OpenStreetMap tiles stay light in both themes too: a route drawn on
   them keeps the light-theme inks (`MapTraceColorsOnTiles`) and a white casing.
-- **The CLAUDE.md checklist applies to every screen** (auto-mirrored icons, `start`/`end`, colour roles,
+- **The checklist in [`UI_CODE.md`](UI_CODE.md) applies to every screen** (auto-mirrored icons, `start`/`end`, colour roles,
   typography, `stringResource()`, content descriptions).
 - **Motion on every new flow:** a screen that appears without a transition isn't finished.
 - **Opening anything with an image** is one transition from what was tapped, with the image already
