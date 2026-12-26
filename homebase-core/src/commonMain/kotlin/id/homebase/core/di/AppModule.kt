@@ -318,16 +318,8 @@ import id.homebase.photobase.backup.BackupPauseReason
 import id.homebase.photobase.backup.SignInResume
 import id.homebase.api.client.drives.isMissingDriveKey
 import kotlinx.coroutines.launch
-import id.homebase.core.moments.services.MomentActionService
-import id.homebase.core.moments.services.MomentCommentsService
-import id.homebase.core.moments.services.MomentGroupService
-import id.homebase.core.moments.services.MomentsDriveSource
-import id.homebase.core.moments.services.MomentsFeedService
 import id.homebase.core.moments.services.OldMomentsToPhotos
-import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.ui.screens.moments.ChatMomentsViewModel
-import id.homebase.core.moments.services.MomentsPostSenderService
-import id.homebase.core.moments.services.MomentsRecipientLookupService
 import id.homebase.core.moments.services.MomentsVideoSession
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.core.feed.services.ChannelDefinitionService
@@ -349,13 +341,11 @@ import id.homebase.core.ui.screens.feed.PostDetailViewModel
 import id.homebase.core.ui.screens.feed.following.FollowGraph
 import id.homebase.core.ui.screens.feed.following.FollowingViewModel
 import id.homebase.api.sync.database.OutboxSync
-import id.homebase.api.sync.database.enqueued
 import id.homebase.api.sync.database.KeyHeaderTransformQueue
 import id.homebase.core.config.chatLabeledDrive
 import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.config.labeledDrives
 import id.homebase.core.config.momentsLabeledDrive
-import id.homebase.core.moments.services.MomentsUserStateStore
 import id.homebase.core.sync.DriveRegistry
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
@@ -498,43 +488,7 @@ val appModule = module {
         DefaultVoiceNotePlayback(player = get(), proximityRouter = get(), scope = get())
     }
     single { MomentsPreferences(get()) }
-    singleOf(::MomentsPostSenderService)
-    // User-state store mirrors DriveRegistry's wiring — narrow lambda deps for
-    // the write path (DriveFileProvider.getFileHeaderByUid + DriveUploadProvider
-    // for the MRU lane; OptimisticWriter + OutboxSync for the watermark lane) so
-    // tests can swap in fakes.
-    single {
-        val files = get<id.homebase.api.client.drives.files.DriveFileProvider>()
-        val uploader = get<id.homebase.api.client.drives.upload.DriveUploadProvider>()
-        val optimisticWriter = get<OptimisticWriter>()
-        val outboxSync = get<OutboxSync>()
-        MomentsUserStateStore(
-            credentialsManager = get(),
-            databaseManager = get(),
-            getFileHeaderByUid = { driveId, uniqueId ->
-                files.getFileHeaderByUid(driveId, uniqueId)
-            },
-            uploadFile = { request -> uploader.uploadFile(request) },
-            updateFileByUniqueId = { request -> uploader.updateFileByUniqueId(request) },
-            stampLocalAppData = { uniqueId, content ->
-                optimisticWriter.stampLocalAppDataContent(
-                    driveId = momentsLabeledDrive.drive.alias,
-                    uniqueId = uniqueId,
-                    content = content,
-                )
-            },
-            enqueueOutbox = { request -> outboxSync.enqueueLatest(request).enqueued },
-            eventBus = get(),
-            scope = get(),
-        )
-    }
-    singleOf(::MomentsRecipientLookupService)
-    singleOf(::MomentsFeedService)
     singleOf(::MomentsVideoSession)
-    singleOf(::MomentCommentsService)
-    singleOf(::MomentActionService)
-    singleOf(::MomentsDriveSource)
-    singleOf(::MomentGroupService)
 
     // Native Feed services. The contact page's follow lines are Feed's too.
     factory { feed().follows }
@@ -949,13 +903,6 @@ val appModule = module {
                 conversationStream.start()
                 get<ContactService>().start()
                 get<CallHistoryService>()
-                // MRU store before lookup: lookup's combine() reads
-                // mruStore.stableKeys, and started-first means the cold-load
-                // emits before the lookup builds its first list.
-                get<MomentsUserStateStore>().start()
-                get<MomentsRecipientLookupService>().start()
-                get<MomentsFeedService>().start()
-                get<MomentGroupService>().start()
                 // Notify peers when our emergency-location circle membership changes (grant/revoke).
                 get<EmergencyCircleNotifier>().start()
                 get<FilesyncShareUpkeep>().start()
@@ -1648,7 +1595,7 @@ val appModule = module {
     }
     viewModel { params ->
         MomentsFeedViewModel(
-            momentsSource = params.getOrNull<MomentsSource>() ?: get<MomentsDriveSource>(),
+            momentsSource = params.get(),
             ownerSessionRepository = get(),
             authConnectionCoordinator = get(),
             eventBus = get(),
@@ -1701,16 +1648,13 @@ val appModule = module {
             momentId = params.get(),
             initialPayloadKey = params.getOrNull(),
             momentsSource = params.get(),
-            postSender = get(),
             credentialsManager = get(),
             userPreferences = get(),
-            momentGroupService = get(),
             conversationStream = get(),
             contactService = get(),
             driveFileProvider = get(),
             payloadReader = get(),
             fileOperationsProvider = get(),
-            recipientLookup = get(),
             payloadDownloadService = get(),
             albumSaver = get(),
         )

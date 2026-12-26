@@ -1,8 +1,6 @@
 package id.homebase.core.moments.services
 
 import id.homebase.api.client.drives.files.reactions.ToggleReactionResult
-import id.homebase.chat.services.outbox.OptimisticWriter
-import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.moments.MomentsPreferences
 import id.homebase.core.moments.MomentsViewMode
 import id.homebase.core.widget.EmojiReaction
@@ -22,9 +20,7 @@ import kotlin.uuid.Uuid
 
 /**
  * Where the Moments viewer (feed, detail pager, comments, reactions) reads its moments from and
- * sends its actions to, so one set of screens can show the Moments tab or another collection of
- * moments. Adding recipients, transfer history and exporting a video still reach the moments
- * drive directly: a viewer fed by another source doesn't offer them.
+ * sends its actions to, so the screens don't know they are showing a chat's ([ChatMomentsSource]).
  *
  * Contract every implementation keeps:
  * - [load] holds every moment the source currently has, in no particular order (screens sort by
@@ -105,7 +101,7 @@ fun <T, R> StateFlow<T>.view(transform: (T) -> R): StateFlow<R> = object : State
 data class MomentRemoval(val label: StringResource, val confirms: Boolean, val failure: StringResource?)
 
 /**
- * [audienceTools]: adding people to a moment and its delivery list, which reach the moments drive directly.
+ * [audienceTools]: the delivery list.
  * [newComments]: a comment composer; without it comments are read-only.
  * [create]: posting a new moment from the feed.
  * [uploads]: its own moments upload from here, so the feed tracks their progress.
@@ -123,52 +119,3 @@ fun MomentsSource.viewMode(preferences: MomentsPreferences): StateFlow<MomentsVi
     if (offers.viewModes) preferences.viewMode else TimelineOnly
 
 private val TimelineOnly: StateFlow<MomentsViewMode> = MutableStateFlow(MomentsViewMode.Timeline)
-
-/** The Moments tab: every moment on the moments drive. */
-class MomentsDriveSource(
-    private val feedService: MomentsFeedService,
-    private val commentsService: MomentCommentsService,
-    private val actionService: MomentActionService,
-    private val postSender: MomentsPostSenderService,
-    private val optimisticWriter: OptimisticWriter,
-) : MomentsSource {
-    override val load: StateFlow<MomentsLoad> get() = feedService.load
-    override val feed: StateFlow<List<MomentFeedItem>> get() = feedService.feed
-    override val pendingLocalPreviews: StateFlow<ImmutableMap<Uuid, Any>> get() = postSender.pendingLocalPreviews
-
-    override fun commentsFor(momentId: Uuid) = commentsService.commentsFor(momentId)
-
-    override suspend fun getReactionsForMoment(momentId: Uuid) = actionService.getReactionsForMoment(momentId)
-    override suspend fun toggleReactionOnMoment(momentId: Uuid, emoji: String) =
-        actionService.toggleReactionOnMoment(momentId, emoji)
-    override suspend fun toggleReactionOnComment(commentId: Uuid, emoji: String) =
-        actionService.toggleReactionOnComment(commentId, emoji)
-
-    override suspend fun postComment(momentId: Uuid, body: String) {
-        postSender.postComment(momentId = momentId, attachments = emptyList(), body = body)
-    }
-
-    override suspend fun editComment(commentId: Uuid, versionTag: Uuid, body: String) {
-        postSender.updateComment(commentUniqueId = commentId, versionTag = versionTag, body = body)
-    }
-
-    override suspend fun editDescription(moment: MomentFeedItem, versionTag: Uuid, description: String) {
-        postSender.updateMoment(
-            momentUniqueId = moment.id,
-            versionTag = versionTag,
-            description = description,
-            recipients = moment.recipients,
-        )
-    }
-
-    override suspend fun deleteMoment(momentId: Uuid, deleteForEveryone: Boolean) =
-        actionService.deleteMoment(momentId, deleteForEveryone)
-    override suspend fun deleteComment(commentId: Uuid, deleteForEveryone: Boolean) =
-        actionService.deleteComment(commentId, deleteForEveryone)
-
-    override suspend fun discardFailedMoment(momentId: Uuid) {
-        optimisticWriter.removeOptimisticFile(momentsLabeledDrive.drive.alias, momentId)
-    }
-
-    override suspend fun markViewed(upTo: MomentFeedItem) = feedService.markViewed(upTo.createdMs)
-}

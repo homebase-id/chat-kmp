@@ -444,8 +444,6 @@
     <string name="moments_settings_section">Moments</string>
     <string name="moments_create_action">Create a new moment</string>
     <string name="moments_post_open">Open moment</string>
-    <string name="moments_push_new_post">A moment has been shared with you...</string>
-    <string name="moments_push_new_comment">Commented on a moment you're in</string>
     <string name="moments_view_menu">Change view</string>
     <string name="moments_view_timeline">Timeline</string>
     <string name="moments_view_album">Album</string>
@@ -462,7 +460,6 @@
     <string name="moments_detail_description_hint">Add a description</string>
     <string name="moments_detail_description_save">Save</string>
     <string name="moments_detail_metadata_captured">Captured</string>
-    <string name="moments_detail_metadata_device">Device</string>
     <string name="moments_detail_comments_section">Comments</string>
     <string name="moments_detail_no_comments">No comments yet</string>
     <string name="moments_detail_first_comment">Be the first to say something</string>
@@ -477,13 +474,6 @@
     <string name="moments_detail_menu_save_current">Save current</string>
     <string name="moments_detail_menu_share">Share</string>
     <string name="moments_detail_menu_info">Info</string>
-    <string name="moments_detail_menu_add_people">Add people</string>
-    <string name="moments_add_people_title">Add people</string>
-    <string name="moments_add_people_confirm">Add</string>
-    <string name="moments_add_people_already_shared">Already shared</string>
-    <string name="moments_add_people_added">Shared with %1$d more</string>
-    <string name="moments_add_people_failed">Couldn't add people. Please try again.</string>
-    <string name="moments_add_people_still_posting">Moment is still being posted — try again in a moment.</string>
     <string name="moments_detail_delete_dialog_title">Delete this moment?</string>
     <string name="moments_detail_comment_delete">Delete</string>
     <string name="moments_detail_delete_comment_dialog_title">Delete this comment?</string>
@@ -505,19 +495,6 @@
     <string name="moments_detail_reactions_sheet_empty">No reactions yet</string>
     <string name="moments_detail_reactions_filter_all">All %1$d</string>
     <string name="moments_feed_indicator_private">Private moment</string>
-    <string name="moments_create_title">Send to</string>
-    <string name="moments_create_search_hint">Search contacts and groups</string>
-    <string name="moments_create_section_recent">Recent</string>
-    <string name="moments_create_section_quick">Quick options</string>
-    <string name="moments_create_section_groups">Groups</string>
-    <string name="moments_create_section_contacts">Contacts</string>
-    <string name="moments_create_new_group">New group</string>
-    <string name="moments_create_one_off">One-off</string>
-    <string name="moments_create_continue">Next</string>
-    <string name="moments_create_chat_group_label">Chat group</string>
-    <string name="moments_create_selected_count">%1$d selected</string>
-    <string name="moments_compose_add_media">Add photo or video</string>
-    <string name="moments_compose_remove_media">Remove</string>
     <string name="moments_chip_add_location">Add location</string>
     <string name="moments_chip_location_included">Location</string>
     <string name="cd_moment_photo_info_chip">Photo info</string>
@@ -525,9 +502,6 @@
     <string name="moments_chip_pick_date">Pick a date</string>
     <string name="moments_chip_use_photo_date">Use photo date</string>
     <string name="cd_moment_date_chip">Moment date</string>
-    <string name="moments_audience_section_recent">Recent</string>
-    <string name="moments_audience_section_groups">Groups</string>
-    <string name="moments_audience_section_contacts">Contacts</string>
 
     <!-- System messages -->
     <string name="system_conversation_title_updated">%1$s updated the conversation title</string>
