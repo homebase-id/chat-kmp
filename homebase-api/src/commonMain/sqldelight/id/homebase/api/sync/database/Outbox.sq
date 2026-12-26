@@ -23,6 +23,31 @@ INSERT INTO Outbox(driveId, uniqueId, dependencyUniqueId, priority, lastAttempt,
 VALUES (?,?, ?, ?, ?, ?, ?, ?,?, ?, ?);
 
 
+-- Of the rows :uniqueId waits for, however far down the chain, frees the one that waits for it
+openLoopThrough:
+UPDATE Outbox
+SET dependencyUniqueId = NULL
+WHERE dependencyUniqueId = :uniqueId
+    AND uniqueId IN (
+        WITH RECURSIVE ahead(id) AS (
+            SELECT uniqueId FROM Outbox WHERE uniqueId = :uniqueId
+            UNION
+            SELECT o.dependencyUniqueId FROM Outbox AS o JOIN ahead ON o.uniqueId = ahead.id
+        )
+        SELECT id FROM ahead
+    );
+
+-- The rows a loop can run through, newest first
+selectWaitingForAWaitingRow:
+SELECT uniqueId
+FROM Outbox
+WHERE dependencyUniqueId IN (
+    SELECT uniqueId
+    FROM Outbox
+    WHERE dependencyUniqueId IN (SELECT uniqueId FROM Outbox)
+)
+ORDER BY rowId DESC;
+
 -- Checkout for sending. :belowPriority leaves bulk rows queued while their upload slots are taken (OutboxSync)
 checkout:
 UPDATE Outbox
@@ -51,7 +76,6 @@ repointNewFilesQueuedBehind:
 UPDATE Outbox
 SET dependencyUniqueId = :newDependency
 WHERE dependencyUniqueId = :heldUniqueId
-    AND uniqueId != :heldUniqueId
     AND uploadType = :uploadNewFile;
 
 -- Earliest nextRunTime among waiting rows (not the most urgent row's): the retry timer must wake for whichever row is due first.
