@@ -1152,6 +1152,11 @@ class ConversationService(
             audit.info("LOCAL-ONLY path (legacyGroup=${conversation.isLegacyGroup} forceLocalOnly=$forceLocalOnly): just flipping LeftTag")
             // Legacy groups don't support the full leave protocol, and isolated groups
             // (no reachable participant) have nobody to distribute to — just mark locally.
+            if (!conversation.isLegacyGroup) {
+                // Still among the members, the LeftTag would read as added again.
+                val left = GroupChange.Left(groupChanges.nextChangeAt(conversationId).milliseconds, domain)
+                withContext(NonCancellable) { groupChanges.takeIn(conversationId, listOf(left)) }
+            }
             audit.step(1, "updateConversationTags(+LeftTag)")
             runCatching {
                 updateConversationTags(conversationId, dependencyUniqueId = conversationId) {

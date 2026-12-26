@@ -645,6 +645,18 @@ class GroupChangesServiceTest {
         assertEquals(emptySet(), GroupChangesReader(fixture.credentialsManager, fixture.dbm).waiting())
     }
 
+    @Test
+    fun theLastMemberWhoLeavesHasLeft() = app(cy) {
+        has()
+        gets(message(promoted(cy), ann, START + 1), message(left(dee), dee, START + 2), message(left(ann), ann, START + 3), message(left(bo), bo, START + 4))
+        assertEquals(GroupState("Hikers", setOf(cy), setOf(cy)), group())
+
+        service.leaveGroup(groupId, forceLocalOnly = true)
+
+        assertEquals(ConversationState.Left, state())
+        assertEquals(GroupState("Hikers", emptySet(), emptySet()), group())
+    }
+
     /** A list that didn't name him was here first, so nothing of the group waits any more. */
     @Test
     fun aLaterAdminFileThatNamesTheSenderMakesTheirChangeCount() = app(cy) {
