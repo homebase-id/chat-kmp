@@ -64,6 +64,16 @@ class OutboxLoopTest {
     }
 
     @Test
+    fun aRowMovedOnBehindOneThatWaitsForIt_goesFirst() = runOutboxSyncTest { db, _ ->
+        db.queue(message, after = other)
+        db.queue(file, after = message)
+
+        db.outbox.repointNewFilesQueuedBehind(heldUniqueId = other, newDependency = file, uploadNewFile = 0)
+
+        assertEquals(listOf(message, file), db.sent())
+    }
+
+    @Test
     fun rowsAlreadyInALoop_goOutOnceFreed_inTheNewestOnesOrder() = runOutboxSyncTest { db, _ ->
         db.queueUnguarded(message, after = file)
         db.queueUnguarded(file, after = message)

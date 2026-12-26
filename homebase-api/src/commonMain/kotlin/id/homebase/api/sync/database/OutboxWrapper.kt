@@ -124,7 +124,11 @@ class OutboxWrapper(
      *  a reaction) keep waiting for it. */
     suspend fun repointNewFilesQueuedBehind(heldUniqueId: Uuid, newDependency: Uuid?, uploadNewFile: Long): Long =
         databaseManager.withWriteValue {
-            delegate.repointNewFilesQueuedBehind(newDependency, heldUniqueId, uploadNewFile).value
+            delegate.transactionWithResult {
+                val moved = delegate.repointNewFilesQueuedBehind(newDependency, heldUniqueId, uploadNewFile).value
+                if (newDependency != null) delegate.openLoopThrough(newDependency)
+                moved
+            }
         }
 
     suspend fun checkInFailed(

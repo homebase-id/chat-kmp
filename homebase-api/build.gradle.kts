@@ -213,6 +213,7 @@ kotlin {
         "id.homebase.api.sync.database.MainIndexMetaTest",
         "id.homebase.api.sync.database.OutboxEnqueueLatestTest",
         "id.homebase.api.sync.database.KeyHeaderTransformQueueTest",
+        "id.homebase.api.sync.database.OutboxLoopTest",
         "id.homebase.api.sync.database.OutboxNoDriveKeyTest",
         "id.homebase.api.sync.database.OutboxSetNextRunTimeTest",
         "id.homebase.api.sync.database.OutboxStorageFullTest",

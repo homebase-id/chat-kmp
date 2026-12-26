@@ -5,6 +5,7 @@ import id.homebase.api.coroutines.supervisedScope
 import id.homebase.api.file.StartupCacheSweep
 import id.homebase.api.sync.database.DatabaseDriverFactory
 import id.homebase.api.sync.database.DatabaseManager
+import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.youauth.ChatGrantTrim
 import id.homebase.api.youauth.SecurityContextProvider
@@ -85,7 +86,10 @@ object AppStartup {
         // Rows a version before the outbox kept loops out left waiting for each other; can go once those installs have updated.
         supervisedScope("outbox-loops").launch {
             val freed = koin.get<DatabaseManager>().outbox.openLoops()
-            if (freed > 0) Logger.i(tag = "AppStartup") { "freed $freed outbox row(s) that waited for each other" }
+            if (freed > 0) {
+                Logger.i(tag = "AppStartup") { "freed $freed outbox row(s) that waited for each other" }
+                koin.get<OutboxSync>().send()
+            }
         }
         platform()
         CrashReporting.markStartupComplete()
