@@ -54,7 +54,7 @@ uses its control and stores the canonical form.
 - **Avatars** (homebase-common `core/avatars/`): `OwnerAvatar` for the signed-in identity, with
   its connection and sync badge; `ConversationAvatar` and `GroupAvatar` for conversations;
   `FallbackAvatar` for initials. Chat's name-and-avatar header is `AvatarNameDisplay` (homebase-chat
-  `chat/widget/AvatarNameDisplay.kt`). Initials come from `String.initials()` (see CLAUDE.md,
+  `chat/widget/AvatarNameDisplay.kt`). Initials come from `String.initials()` (see UI_CODE.md,
   "Strings & Unicode").
 
 ## Images and video

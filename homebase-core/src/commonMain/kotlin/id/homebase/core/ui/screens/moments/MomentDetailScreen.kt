@@ -2138,7 +2138,7 @@ private fun OverlayActionButton(
 ) {
     // Computed outside the Text composable so the Konsist string-literal
     // check (homebase-common's ArchitectureTest) doesn't see a Text(...)
-    // literal — even an interpolated one. See CLAUDE.md.
+    // literal — even an interpolated one. See UI_CODE.md.
     val countLabel = remember(count) { count.toString() }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         IconButton(
@@ -3292,7 +3292,7 @@ private fun MomentDescriptionSection(
         } else {
             val hasDescription = description.isNotBlank()
             // Built outside Text() so the Konsist string-literal check sees a
-            // variable, not a literal. See CLAUDE.md.
+            // variable, not a literal. See UI_CODE.md.
             val descriptionText = if (hasDescription) {
                 description
             } else {

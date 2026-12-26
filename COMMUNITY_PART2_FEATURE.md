@@ -257,7 +257,7 @@ skeleton. Reference these **real** files:
 
 ## Verification
 
-- **Build:** `./gradlew :homebase-core:compileKotlin…` (see `CLAUDE.md` for per-target build/run) after
+- **Build:** `./gradlew :homebase-core:compileKotlin…` (see `BUILD.md` for per-target build/run) after
   each service lands.
 - **Realtime smoke test:** owner + member on two devices; owner creates community/channel, posts a
   message → member sees it live via the peer-drive sync (`DriveEvent.Stopped` / `BatchReceived`).

@@ -11,8 +11,8 @@ import kotlinx.serialization.Serializable
  * Identity / sender / creation time are NOT in the descriptor — read them
  * from the surrounding HomebaseFile envelope (`uniqueId`,
  * `fileMetadata.originalAuthor`, `userDate`). See the "Don't duplicate
- * envelope fields in the descriptor" rule under "Adding a New Typed Message
- * Kind" in `CLAUDE.md`.
+ * envelope fields in the descriptor" rule in
+ * `ADDING_TYPED_MESSAGE_KIND.md`.
  */
 @Serializable
 data class EventDescriptor(
