@@ -203,6 +203,7 @@ fun FullScreenVideoPlayer(
                 menuItems = if (playback.takesSpeed && !failed) menuItems + slowMotionItem(playback) else menuItems,
                 onNavigateToMessage = onNavigateToMessage,
                 onDelete = onDelete,
+                onMenu = { playback.isCovered = it },
                 modifier = barModifier,
             )
         },
@@ -244,7 +245,7 @@ fun FullScreenVideoPlayer(
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
-                    if (!posterDone) {
+                    if (!posterDone || (style == null && playback.isCovered)) {
                         if (poster != null) poster() else VideoStillOf(still, localThumbnail)
                     }
                     // A remote surface draws its own failure; a local one leaves it to its caller.
@@ -717,9 +718,11 @@ internal fun FullScreenVideoTopBar(
     menuItems: List<ViewerMenuItem>,
     onNavigateToMessage: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
+    onMenu: (isOpen: Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showMenu by remember { mutableStateOf(false) }
+    LaunchedEffect(showMenu) { onMenu(showMenu) }
     fun closingMenu(action: (() -> Unit)?): (() -> Unit)? = action?.let { act -> { showMenu = false; act() } }
     TopAppBar(
         modifier = modifier,

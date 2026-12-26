@@ -146,7 +146,7 @@ actual fun VideoPlayerSurface(
         }
     }
 
-    element?.let { el -> playback?.FollowSpeed(el) { setVideoOverlaySpeed(el, it.toDouble()) } }
+    FollowPlayback(element, playback)
 
     // Replay-in-place when the host's "Watch again" bumps replayToken. Guard on
     // > 0 so the initial composition doesn't restart before first play.

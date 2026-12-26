@@ -1,5 +1,7 @@
 package id.homebase.chat.widget.video
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.util.toBlobObjectUrl
 import id.homebase.api.video.VideoContent
@@ -53,6 +55,14 @@ internal fun setVideoOverlaySrc(el: JsAny, url: String): Unit = js(
 internal fun playVideoOverlay(el: JsAny): Unit = js(
     "{ var p = el.play(); if (p && typeof p.catch === 'function') p.catch(function () {}); }"
 )
+
+/** What a web surface follows of [playback]; see [VideoPlayback]. */
+@Composable
+internal fun FollowPlayback(el: JsAny?, playback: VideoPlayback?) {
+    if (el == null || playback == null) return
+    playback.FollowSpeed(el) { setVideoOverlaySpeed(el, it.toDouble()) }
+    LaunchedEffect(el, playback.isCovered) { setVideoOverlayHidden(el, playback.isCovered) }
+}
 
 /** The default rate too: loading a source resets the rate to it. The browser keeps the pitch. */
 internal fun setVideoOverlaySpeed(el: JsAny, speed: Double): Unit = js(

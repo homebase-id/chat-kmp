@@ -101,7 +101,7 @@ actual fun LocalVideoPlayerSurface(
         }
     }
 
-    element?.let { el -> playback?.FollowSpeed(el) { setVideoOverlaySpeed(el, it.toDouble()) } }
+    FollowPlayback(element, playback)
 
     DisposableEffect(filePath) {
         onDispose {

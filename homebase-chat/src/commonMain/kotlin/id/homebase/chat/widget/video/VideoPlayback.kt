@@ -37,7 +37,8 @@ interface VideoPlaybackDriver {
  * - play at [speed] with the pitch kept, by calling [FollowSpeed] while it has a player.
  *
  * [play] at the end restarts from 0. Commands with no driver attached are dropped. Web has none of this: its `<video>` keeps the browser's own
- * controls ([platformVideoControlsStyle] is null there), and its surfaces follow only the [speed] of the playback they are given.
+ * controls ([platformVideoControlsStyle] is null there), and its surfaces follow only the [speed] and [isCovered] of the
+ * playback they are given.
  * Main thread only.
  */
 @Stable
@@ -57,6 +58,10 @@ class VideoPlayback {
     /** Whether there is a player that follows [speed]. */
     var takesSpeed by mutableStateOf(false)
         private set
+
+    /** A menu is open over the video. For web, whose `<video>` lies over all the app draws. */
+    var isCovered by mutableStateOf(false)
+        internal set
 
     val isSlow: Boolean get() = speed < 1f
 
