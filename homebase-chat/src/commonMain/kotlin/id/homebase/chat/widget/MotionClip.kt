@@ -53,35 +53,10 @@ internal class MotionState(val clip: FullScreenOverlay.VideoPlayerData, play: Bo
     }
 }
 
-internal fun FullScreenOverlay.ViewMessageData.motionPlayer(clip: PayloadDescriptor) = FullScreenOverlay.VideoPlayerData(
-    fileId = fileId,
-    driveId = driveId,
-    payloadKey = clip.key,
-    // A public post's payload can have an IV, and is plaintext all the same.
-    keyHeader = if (isEncrypted) clip.keyHeaderIn(keyHeader) else KeyHeader.empty(),
-    payload = clip,
-    isEncrypted = isEncrypted,
-    peer = peer,
-)
-
-/** The player for [payload] as a page of this viewer; null for a photo, and for a video not uploaded yet that isn't on this device. */
-internal fun FullScreenOverlay.ViewMessageData.videoPlayer(payload: PayloadDescriptor, local: LocalAttachmentContext?): FullScreenOverlay.VideoPlayerData? {
-    val localFile = (local as? LocalAttachmentContext.Video)?.localFilePath
-    if (!payload.isVideo() || (isEncrypted && payload.iv == null && localFile == null)) return null
-    return motionPlayer(payload).copy(
-        localFilePath = localFile,
-        uploadMessageId = messageId.takeIf { localFile != null },
-        messageId = messageId,
-        title = title,
-        userDate = userDate,
-        caption = content,
-    )
-}
-
 @Composable
 internal fun rememberMotionState(viewer: FullScreenOverlay.ViewMessageData, clip: PayloadDescriptor?, settled: Boolean, replay: Int = 0, landed: Boolean = true): MotionState? {
     if (clip == null || !playsMotionClips) return null
-    val motion = remember(viewer, clip, settled, replay) { MotionState(viewer.motionPlayer(clip), play = settled) }
+    val motion = remember(viewer, clip, settled, replay) { MotionState(viewer.playerOf(clip), play = settled) }
     if (landed) SideEffect { motion.arrived = true }
     if (settled) {
         val preloader = koinInject<VideoPreloader>()

@@ -13,7 +13,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -72,6 +71,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.uprightAspect
 import id.homebase.api.image.toImageBitmap
 import id.homebase.api.video.isHlsVideo
@@ -100,6 +100,7 @@ import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.mediaSharedKey
 import id.homebase.core.media.subsample.FlightStandIn
 import id.homebase.core.media.subsample.landed
+import id.homebase.core.ui.awaitUpWithinSlop
 import id.homebase.resources.MR
 import id.homebase.resources.cd_pause_video
 import id.homebase.resources.cd_toggle_video_controls
@@ -302,11 +303,7 @@ internal fun VideoViewerLayout(
                         .semantics { onClick(label = toggleLabel) { toggleUI(); true } }
                         .pointerInput(Unit) {
                             // Not detectTapGestures: to it a swipe that ends on the video is a tap.
-                            awaitEachGesture {
-                                val down = awaitFirstDown()
-                                val up = waitForUpOrCancellation() ?: return@awaitEachGesture
-                                if ((up.position - down.position).getDistance() < viewConfiguration.touchSlop) toggleUI()
-                            }
+                            awaitEachGesture { if (awaitUpWithinSlop(awaitFirstDown()) != null) toggleUI() }
                         },
                 )
                 ViewerBar(visible = showUI, waiting = barsWait, modifier = Modifier.align(Alignment.TopCenter).onSizeChanged { topBarHeight = it.height }) {
@@ -485,8 +482,8 @@ private fun VideoStillOf(still: HomebaseImageData?, localThumbnail: ImageBitmap?
 
 /** A video's page until it's swiped to: a player plays as soon as it's there. */
 @Composable
-internal fun VideoPageStill(data: FullScreenOverlay.VideoPlayerData) {
-    if (data.localFilePath == null) VideoPreloadEffect(remember(data) { data.toVideoData() })
+internal fun VideoPageStill(data: FullScreenOverlay.VideoPlayerData, preload: Boolean) {
+    if (preload && data.localFilePath == null) VideoPreloadEffect(remember(data) { data.toVideoData() })
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         VideoStillOf(remember(data) { data.stillImageData() }, localVideoThumbnail(data))
         VideoPlayDisc()
@@ -512,6 +509,35 @@ private fun localVideoThumbnail(data: FullScreenOverlay.VideoPlayerData): ImageB
     val local = localId?.let { koinInject<LocalAttachmentContextStore>().collectContext(it, data.payloadKey).value as? LocalAttachmentContext.Video }
     return remember(local?.thumbnailBytes) { local?.thumbnailBytes?.takeIf { it.isNotEmpty() }?.toImageBitmap() }
 }
+
+internal fun FullScreenOverlay.ViewMessageData.playerOf(video: PayloadDescriptor) = FullScreenOverlay.VideoPlayerData(
+    fileId = fileId,
+    driveId = driveId,
+    payloadKey = video.key,
+    // A public post's payload can have an IV, and is plaintext all the same.
+    keyHeader = if (isEncrypted) video.keyHeaderIn(keyHeader) else KeyHeader.empty(),
+    payload = video,
+    isEncrypted = isEncrypted,
+    peer = peer,
+)
+
+/** The player for [payload]; null for a photo, and for a video not uploaded yet that isn't on this device. */
+internal fun FullScreenOverlay.ViewMessageData.videoPlayer(payload: PayloadDescriptor, local: LocalAttachmentContext?): FullScreenOverlay.VideoPlayerData? {
+    val localFile = (local as? LocalAttachmentContext.Video)?.localFilePath
+    if (!payload.isVideo() || (isEncrypted && payload.iv == null && localFile == null)) return null
+    return playerOf(payload).copy(
+        localFilePath = localFile,
+        uploadMessageId = messageId.takeIf { localFile != null },
+        messageId = messageId,
+        title = title,
+        userDate = userDate,
+        caption = content,
+    )
+}
+
+/** What opens for the selected payload: a video alone in its player, anything else in the viewer that pages them all. */
+fun FullScreenOverlay.ViewMessageData.opened(local: LocalAttachmentContext? = null): FullScreenOverlay.MediaViewer =
+    payloads.singleOrNull()?.let { videoPlayer(it, local) } ?: this
 
 // Decrypted with the payload's own IV; an encrypted payload without one has nothing to show yet.
 internal fun FullScreenOverlay.VideoPlayerData.stillImageData(): HomebaseImageData? {

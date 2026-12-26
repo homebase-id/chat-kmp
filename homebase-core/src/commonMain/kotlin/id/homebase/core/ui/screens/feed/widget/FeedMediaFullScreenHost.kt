@@ -1,6 +1,6 @@
 package id.homebase.core.ui.screens.feed.widget
 
-import id.homebase.chat.conversationlist.countToView
+import id.homebase.chat.widget.opened
 import id.homebase.core.util.failureText
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -125,35 +125,19 @@ internal fun feedMediaOverlay(
         )
     }
 
-    val viewed = mediaPayloads.filterNot { it.isFeedFile() }
-    return if (payload.isVideo() && viewed.countToView() == 1) {
-        FullScreenOverlay.VideoPlayerData(
-            fileId = post.fileId,
-            driveId = source.driveId,
-            payloadKey = payload.key,
-            keyHeader = if (post.isEncrypted) payload.keyHeaderIn(post.keyHeader) else KeyHeader.empty(),
-            payload = payload,
-            isEncrypted = post.isEncrypted,
-            peer = source.peer,
-            title = title,
-            userDate = Instant.fromEpochMilliseconds(post.userDateMs),
-            caption = post.caption,
-        )
-    } else {
-        FullScreenOverlay.ViewMessageData(
-            messageId = post.id,
-            title = title,
-            userDate = Instant.fromEpochMilliseconds(post.userDateMs),
-            content = post.caption,
-            fileId = post.fileId,
-            driveId = source.driveId,
-            payloads = viewed,
-            keyHeader = post.keyHeader,
-            selectedPayloadKey = payload.key,
-            isEncrypted = post.isEncrypted,
-            peer = source.peer,
-        )
-    }
+    return FullScreenOverlay.ViewMessageData(
+        messageId = post.id,
+        title = title,
+        userDate = Instant.fromEpochMilliseconds(post.userDateMs),
+        content = post.caption,
+        fileId = post.fileId,
+        driveId = source.driveId,
+        payloads = mediaPayloads.filterNot { it.isFeedFile() },
+        keyHeader = post.keyHeader,
+        selectedPayloadKey = payload.key,
+        isEncrypted = post.isEncrypted,
+        peer = source.peer,
+    ).opened()
 }
 
 @Composable

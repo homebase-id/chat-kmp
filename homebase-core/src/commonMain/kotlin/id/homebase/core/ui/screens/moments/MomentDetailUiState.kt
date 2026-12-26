@@ -278,10 +278,8 @@ sealed interface SharedWithEntry {
 
 sealed interface MomentDetailUiAction {
     /**
-     * Tap on a payload in the carousel. Routes by contentType to either
-     * [FullScreenOverlay.ViewMessageData] (image) or
-     * [FullScreenOverlay.VideoPlayerData] (video). Other types currently
-     * fall through with no action.
+     * Tap on a payload in the carousel: opens a video alone in its player, and
+     * anything else visual in the viewer that pages them all. Other types do nothing.
      */
     data class MediaClicked(val payloadKey: String) : MomentDetailUiAction
 

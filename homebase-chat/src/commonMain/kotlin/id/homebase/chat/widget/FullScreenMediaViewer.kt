@@ -169,7 +169,7 @@ fun FullScreenMediaViewer(
     onCopyImage: ((messageId: Uuid, payloadKey: String) -> Unit)? = null,
     onDelete: ((messageId: Uuid) -> Unit)? = null,
     onReply: ((messageId: Uuid, payloadKey: String) -> Unit)? = null,
-    // On a video, as its player has it.
+    // Shown on a video's page only.
     onForward: (() -> Unit)? = null,
     uploadStatus: UploadStatus? = null,
     onDismiss: () -> Unit,
@@ -225,10 +225,17 @@ fun FullScreenMediaViewer(
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(focusRequester, isFocused) { if (isFocused) focusRequester.requestFocus() }
 
-    val onVideo = remember(data, currentPayload) { currentPayload?.let { data.videoPlayer(it, localAttachmentStore.get(data.messageId, it.key)) } != null }
+    // Taken once: an upload finishing drops the local file, and would start the video over.
+    val videos = remember(data) {
+        data.payloads.filter { it.isVideo() }.associate { it.key to data.videoPlayer(it, localAttachmentStore.get(data.messageId, it.key)) }
+    }
+    val onVideo = videos[currentPayloadKey] != null
     // A video's player hides the bars itself, with its own chrome.
-    val chromeBackdrop = viewerBackdrop(showUI, barsMayHide = isFocused && !closing && !onVideo, onBarsRevealed = { showUI = true })
-    val backdrop = if (onVideo) viewerBackdropColor(showUI = platformVideoControlsStyle == null) else chromeBackdrop
+    val backdrop = viewerBackdrop(
+        showUI = if (onVideo) platformVideoControlsStyle == null else showUI,
+        barsMayHide = isFocused && !closing && !onVideo,
+        onBarsRevealed = { showUI = true },
+    )
     val toPage: (Int) -> Unit = { scope.launch { pagerState.animateScrollToPage(it) } }
 
     Box(
@@ -262,8 +269,7 @@ fun FullScreenMediaViewer(
         ) { page ->
             val payload = data.payloads[page]
             val isSettled = page == pagerState.settledPage
-            // Taken once: an upload finishing drops the local file, and would start the video over.
-            val video = remember(data, payload) { data.videoPlayer(payload, localAttachmentStore.get(data.messageId, payload.key)) }
+            val video = videos[payload.key]
             if (video != null) {
                 if (isSettled) FullScreenVideoPlayer(
                     data = video,
@@ -282,7 +288,7 @@ fun FullScreenMediaViewer(
                     sharedTransitionScope = sharedTransitionScope,
                     animatedVisibilityScope = animatedVisibilityScope,
                     titledByDay = titledByDay,
-                ) else VideoPageStill(video)
+                ) else VideoPageStill(video, preload = page == pagerState.settledPage + 1)
                 return@MediaPager
             }
             val payloadIv = remember(payload.iv) {
@@ -324,8 +330,7 @@ fun FullScreenMediaViewer(
                     animatedVisibilityScope = if (isSettled) animatedVisibilityScope else null,
                     sharedContentStateKey = mediaSharedKey(data.fileId, payload.key),
                     heroContentAspect = payload.uprightAspect().takeIf { uncropsTile },
-                    // A video's tile always hides: the player's stand-in draws its crop whatever its shape.
-                    flightEnd = if (uncropsTile && !payload.isVideo()) FlightEnd.ofViewer(payload.uprightAspect()) else FlightEnd.Viewer,
+                    flightEnd = if (uncropsTile) FlightEnd.ofViewer(payload.uprightAspect()) else FlightEnd.Viewer,
                     onZoomedChanged = onZoomedChanged.takeIf { isSettled },
                     showsHdr = isSettled && isFocused && motion?.shown != true,
                     underPhoto = motion?.takeIf { it.mounted }?.let { m -> { placed -> MotionClipUnderPhoto(m, placed) } },
@@ -546,7 +551,7 @@ fun FullScreenMediaBars(
     }
 }
 
-/** The other attachments of the message, to jump to; the browser's own video takes the swipes on it. */
+/** The message's photos and videos, to jump to. On web it's also the way on from a video: the browser's own takes the swipes. */
 @Composable
 private fun MediaViewerRail(data: FullScreenOverlay.ViewMessageData, page: Int, onPage: (Int) -> Unit) {
     val railItems = remember(data.payloads) {
@@ -555,17 +560,14 @@ private fun MediaViewerRail(data: FullScreenOverlay.ViewMessageData, page: Int, 
     MediaRail(
         items = railItems,
         selectedIndex = page,
-        onItemSelected = { index ->
-            onPage(index)
-        },
+        onItemSelected = onPage,
         modifier = Modifier.fillMaxWidth(),
     ) { _, index, isSelected ->
         val payload = data.payloads[index]
         val railIv = remember(payload.iv) {
             payload.iv?.bytes
         }
-        // Same plaintext rule as the page above: an unencrypted file has no
-        // rail IV either, and still has bytes to show.
+        // An unencrypted file has no IV, and still has bytes to show.
         if (railIv != null || !data.isEncrypted) {
             val thumbImageData = remember(
                 data.driveId,
@@ -599,8 +601,6 @@ private fun MediaViewerRail(data: FullScreenOverlay.ViewMessageData, page: Int, 
                     ),
                 contentScale = ContentScale.Crop,
                 contentDescription = stringResource(MR.string.chat_message_image_attachment),
-                animatedVisibilityScope = null,
-                sharedTransitionScope = null,
             )
         }
     }

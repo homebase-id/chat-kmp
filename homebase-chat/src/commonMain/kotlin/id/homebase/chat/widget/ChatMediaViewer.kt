@@ -5,6 +5,7 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import id.homebase.chat.data.MessageUiModel
 import id.homebase.core.clipboard.canCopyImageToClipboard
 import id.homebase.chat.conversationlist.ConversationListUiAction
 import id.homebase.chat.conversationlist.ConversationListUiAction.CloseFullScreenOverlay
@@ -35,15 +36,22 @@ internal fun ChatMediaViewer(
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
+    // The forward sheet opens in the conversation, so the viewer closes first, as Reply does.
+    fun forward(message: MessageUiModel?): (() -> Unit)? = message?.takeIf { it.actionPolicy.allowForward && !it.isDeleted }?.let {
+        {
+            onUiAction(CloseFullScreenOverlay)
+            onUiAction(ConversationListUiAction.ForwardMessage(it))
+        }
+    }
     when (data) {
         is FullScreenOverlay.ViewMessageData -> {
             val viewed = uiState.messageById(data.messageId)
-            val forwarded = viewed?.takeIf { it.actionPolicy.allowForward && !it.isDeleted }
+            val downloading = uiState.downloadingFiles
             FullScreenMediaViewer(
                 data = data,
                 uncropsTile = true,
-                isDownloading = { key -> "${data.messageId}_$key" in uiState.downloadingFiles },
-                uploadStatus = uiState.uploadProgress[data.messageId],
+                isDownloading = { key -> "${data.messageId}_$key" in downloading },
+                uploadStatus = if (data.payloads.any { it.isVideo() }) uiState.uploadProgress[data.messageId] else null,
                 onShare = { id, key -> onUiAction(ShareMedia(id, key)) },
                 onSave = { message, key -> onUiAction(DownloadMedia(message, key)) },
                 onSaveSticker = { message, key ->
@@ -62,13 +70,7 @@ internal fun ChatMediaViewer(
                         onUiAction(CloseFullScreenOverlay)
                     }
                 },
-                // The forward sheet opens in the conversation, so the viewer closes first, as Reply does.
-                onForward = forwarded?.let { message ->
-                    {
-                        onUiAction(CloseFullScreenOverlay)
-                        onUiAction(ConversationListUiAction.ForwardMessage(message))
-                    }
-                },
+                onForward = forward(viewed),
                 onDismiss = { onUiAction(CloseFullScreenOverlay) },
                 animatedVisibilityScope = animatedVisibilityScope,
                 sharedTransitionScope = sharedTransitionScope,
@@ -90,13 +92,7 @@ internal fun ChatMediaViewer(
                 // Only once uploaded: sharing reads the drive's copy.
                 onShare = viewed?.takeIf { m -> m.payloads?.find { it.key == data.payloadKey }?.iv != null }
                     ?.let { { onUiAction(ShareMedia(it.id, data.payloadKey)) } },
-                // The forward sheet opens in the conversation, so the viewer closes first, as Reply does.
-                onForward = viewed?.takeIf { it.actionPolicy.allowForward }?.let { message ->
-                    {
-                        onUiAction(CloseFullScreenOverlay)
-                        onUiAction(ConversationListUiAction.ForwardMessage(message))
-                    }
-                },
+                onForward = forward(viewed),
                 sharedTransitionScope = sharedTransitionScope,
                 animatedVisibilityScope = animatedVisibilityScope,
             )

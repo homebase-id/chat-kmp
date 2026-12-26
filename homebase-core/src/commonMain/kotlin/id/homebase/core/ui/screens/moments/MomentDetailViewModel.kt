@@ -1,6 +1,6 @@
 package id.homebase.core.ui.screens.moments
 
-import id.homebase.chat.conversationlist.countToView
+import id.homebase.chat.widget.opened
 import id.homebase.core.util.failureText
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.video.isHlsVideo
@@ -419,54 +419,20 @@ class MomentDetailViewModel(
                 val moment = uiState.value.moment ?: return
                 val payload = moment.payloads.firstOrNull { it.key == action.payloadKey } ?: return
 
-                when {
-                    payload.isImage() || payload.isVideo() && moment.payloads.countToView() > 1 -> {
-                        _overlay.value = FullScreenOverlay.ViewMessageData(
-                            messageId = moment.id,
-                            // Empty title for moments — the chat viewer renders this
-                            // in its top bar; we don't have an author display name to
-                            // surface here.
-                            title = "",
-                            userDate = Instant.fromEpochMilliseconds(moment.userDateMs),
-                            // The chat viewer treats `content` as markdown for the
-                            // caption — moment description is plain text but markdown
-                            // tolerates it.
-                            content = moment.description,
-                            fileId = moment.fileId,
-                            driveId = moment.driveId,
-                            payloads = moment.payloads,
-                            keyHeader = moment.keyHeader,
-                            selectedPayloadKey = action.payloadKey,
-                        )
-                    }
-
-                    payload.isVideo() -> {
-                        val ivBytes = payload.iv?.bytes
-                        // The video player needs a per-payload KeyHeader (the
-                        // payload's IV + the moment's master AES key). If the IV
-                        // is somehow missing, fall back to a 16-byte zero IV so
-                        // the surface still renders the thumbnail; playback will
-                        // fail loudly which is better than a silent no-op.
-                        _overlay.value = FullScreenOverlay.VideoPlayerData(
-                            fileId = moment.fileId,
-                            driveId = moment.driveId,
-                            payloadKey = action.payloadKey,
-                            keyHeader = KeyHeader(
-                                iv = ivBytes ?: ByteArray(16),
-                                aesKey = moment.keyHeader.aesKey,
-                            ),
-                            payload = payload,
-                            localFilePath = null,
-                            uploadMessageId = null,
-                            userDate = Instant.fromEpochMilliseconds(moment.userDateMs),
-                            caption = moment.description,
-                        )
-                    }
-
-                    // Audio / document / other content types currently no-op.
-                    // Add branches here if/when moments grow to support them.
-                    else -> Unit
-                }
+                // Audio, documents and other types do nothing yet.
+                if (!payload.isVisualMedia()) return
+                _overlay.value = FullScreenOverlay.ViewMessageData(
+                    messageId = moment.id,
+                    // No author name here for the viewer's top bar.
+                    title = "",
+                    userDate = Instant.fromEpochMilliseconds(moment.userDateMs),
+                    content = moment.description,
+                    fileId = moment.fileId,
+                    driveId = moment.driveId,
+                    payloads = moment.payloads.filter { it.isVisualMedia() },
+                    keyHeader = moment.keyHeader,
+                    selectedPayloadKey = action.payloadKey,
+                ).opened()
             }
 
             MomentDetailUiAction.CloseFullScreenOverlay -> {

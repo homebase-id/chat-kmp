@@ -4,11 +4,10 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import id.homebase.core.ui.awaitUpWithinSlop
 import kotlin.math.abs
 
 internal interface PreviewGestureHandler {
@@ -111,18 +110,6 @@ internal suspend fun PointerInputScope.detectPreviewTaps(onTap: (Offset) -> Unit
             true
         }
         if (ended == null) onLongPress(down.position) else tapAt?.let(onTap)
-    }
-}
-
-/** The release position, or null once the gesture moves past slop, adds a pointer, or is claimed by another detector. */
-private suspend fun AwaitPointerEventScope.awaitUpWithinSlop(down: PointerInputChange): Offset? {
-    val slop = viewConfiguration.touchSlop
-    while (true) {
-        val event = awaitPointerEvent()
-        if (event.changes.size > 1 || event.changes.any { it.isConsumed }) return null
-        val change = event.changes.firstOrNull { it.id == down.id } ?: return null
-        if (!change.pressed) return change.position
-        if ((change.position - down.position).getDistance() > slop) return null
     }
 }
 

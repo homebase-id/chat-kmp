@@ -1,18 +1,14 @@
 package id.homebase.chat.viewonce
 
-import id.homebase.api.client.auth.OwnerSession
-import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.ConversationListUiAction
-import id.homebase.chat.conversationlist.ConversationListUiState
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.conversationlist.MediaDownloadHandler
 import id.homebase.chat.conversationlist.MessageListContentModel
 import id.homebase.chat.conversationlist.MessageListUiState
+import id.homebase.chat.conversationlist.mediaDownloadHandler
 import kotlinx.collections.immutable.persistentListOf
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ChatMessageActionServiceTestFixture
-import id.homebase.chat.services.ChatMessageStream
-import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.chat.services.mapToMessageData
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -46,48 +42,11 @@ class ViewOnceMediaClickedTest {
         mobile: Boolean? = null,
     ): Harness {
         val server = ViewOnceFakeServer().start()
-        val service = fixture.build(scope = scope)
         val messages = MutableStateFlow(MessageListUiState())
-        val ui = MutableStateFlow(
-            ConversationListUiState(
-                ownerSession = OwnerSession(
-                    odinId = OdinId(VO_OWNER),
-                    displayName = null,
-                    firstName = null,
-                    surName = null,
-                    profileImageFileId = null,
-                    profileImageFileKey = null,
-                    profileImagePreviewThumbnail = null,
-                    status = null,
-                ),
-            ),
-        )
-        val actions = ViewOnceActions(service, fixture.credentialsManager)
-        val handler = MediaDownloadHandler(
-            scope = scope.backgroundScope,
-            uiState = ui,
-            messagesUiState = messages,
-            payloadReader = server.payloadReader,
-            fileOperationsProvider = server.fileOps,
-            chatMessageActionService = service,
-            viewOnceActions = actions,
-            chatMessageStream = unusedStream(),
-            localVideoContextStore = LocalAttachmentContextStore(fixture.eventBus, scope.backgroundScope),
-            albumSaver = object : id.homebase.core.util.AlbumSaver {
-                override suspend fun target(name: String, asked: Boolean) = error("view-once media is never saved")
-            },
-            sendEvent = {},
-            dispatch = {},
-            onMobile = mobile?.let { m -> { m } } ?: { id.homebase.core.util.isMobile() },
+        val handler = mediaDownloadHandler(
+            scope, fixture, messages, server, onMobile = mobile?.let { m -> { m } } ?: { id.homebase.core.util.isMobile() },
         )
         return Harness(handler, messages, server)
-    }
-
-    // The 216 branch returns before it reads the stream, and building a real one needs the whole sync stack.
-    private fun unusedStream(): ChatMessageStream {
-        val field = sun.misc.Unsafe::class.java.getDeclaredField("theUnsafe").apply { isAccessible = true }
-        val unsafe = field.get(null) as sun.misc.Unsafe
-        return unsafe.allocateInstance(ChatMessageStream::class.java) as ChatMessageStream
     }
 
     private suspend fun incoming(

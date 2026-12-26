@@ -5,9 +5,6 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -24,7 +21,6 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import com.russhwolf.settings.PreferencesSettings
 import id.homebase.api.client.KeyHeader
-import id.homebase.api.client.auth.OwnerSession
 import id.homebase.api.client.contacts.AvatarResolver
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.eventbus.EventBus
@@ -32,22 +28,17 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.serialization.Base64Bytes
 import id.homebase.chat.conversationlist.ConversationListUiAction
-import id.homebase.chat.conversationlist.ConversationListUiState
 import id.homebase.chat.conversationlist.FullScreenOverlay
-import id.homebase.chat.conversationlist.MediaDownloadHandler
 import id.homebase.chat.conversationlist.MessageListContentModel
 import id.homebase.chat.conversationlist.MessageListUiState
+import id.homebase.chat.conversationlist.mediaDownloadHandler
+import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.MessageAppData
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ChatMessageActionServiceTestFixture
-import id.homebase.chat.services.ChatMessageStream
 import id.homebase.chat.services.LocalAttachmentContext
 import id.homebase.chat.services.LocalAttachmentContextStore
-import id.homebase.chat.viewonce.VO_OWNER
-import id.homebase.chat.viewonce.ViewOnceActions
 import id.homebase.chat.viewonce.ViewOnceFakeServer
-import id.homebase.chat.widget.video.nativeBackendAvailable
-import id.homebase.chat.widget.video.vlcAvailable
 import id.homebase.core.settings.UserPreferences
 import id.homebase.core.ui.theme.HomebaseTheme
 import java.awt.image.BufferedImage
@@ -111,37 +102,12 @@ class SeveralVideosTest {
         val messages = MutableStateFlow(MessageListUiState())
         runTest {
             ChatMessageActionServiceTestFixture().use { fixture ->
-                val server = ViewOnceFakeServer().start()
-                val service = fixture.build(scope = this)
-                val owner = OwnerSession(
-                    odinId = OdinId(VO_OWNER), displayName = null, firstName = null, surName = null,
-                    profileImageFileId = null, profileImageFileKey = null, profileImagePreviewThumbnail = null, status = null,
-                )
-                MediaDownloadHandler(
-                    scope = backgroundScope,
-                    uiState = MutableStateFlow(ConversationListUiState(ownerSession = owner)),
-                    messagesUiState = messages,
-                    payloadReader = server.payloadReader,
-                    fileOperationsProvider = server.fileOps,
-                    chatMessageActionService = service,
-                    viewOnceActions = ViewOnceActions(service, fixture.credentialsManager),
-                    chatMessageStream = unusedStream(),
-                    localVideoContextStore = store,
-                    albumSaver = object : id.homebase.core.util.AlbumSaver {
-                        override suspend fun target(name: String, asked: Boolean) = error("not used")
-                    },
-                    sendEvent = {},
-                    dispatch = {},
-                ).handleMediaClicked(ConversationListUiAction.MediaClicked(message, key))
+                mediaDownloadHandler(this, fixture, messages, localStore = store)
+                    .handleMediaClicked(ConversationListUiAction.MediaClicked(message, key))
                 runCurrent()
             }
         }
         return assertNotNull(messages.value.fullScreenOverlay as? FullScreenOverlay.MediaViewer)
-    }
-
-    private fun unusedStream(): ChatMessageStream {
-        val field = sun.misc.Unsafe::class.java.getDeclaredField("theUnsafe").apply { isAccessible = true }
-        return (field.get(null) as sun.misc.Unsafe).allocateInstance(ChatMessageStream::class.java) as ChatMessageStream
     }
 
     private var shared: String? = null
@@ -216,6 +182,21 @@ class SeveralVideosTest {
     }
 
     @Test
+    fun aLongTextAndALinksPreviewAreNoPages() {
+        val videos = message("video/mp4", "video/mp4")
+        val message = videos.copy(
+            payloads = (listOf(PayloadDescriptor(key = ChatProtocol.DefaultPayloadKey, contentType = "application/json")) + videos.payloads!! +
+                PayloadDescriptor(key = ChatProtocol.PAYLOAD_KEY_LINKS, contentType = "application/json")).toPersistentList(),
+        )
+        assertEquals(listOf("media1", "media2"), (opened(message, "media2") as FullScreenOverlay.ViewMessageData).payloads.map { it.key })
+    }
+
+    @Test
+    fun aVideoAloneOpensInItsPlayer() {
+        assertEquals("media1", (opened(message("video/mp4"), "media1") as FullScreenOverlay.VideoPlayerData).payloadKey)
+    }
+
+    @Test
     fun aVideoAfterAPhotoPlaysWhenSwipedTo() = withNoPlayer {
         val message = message("image/jpeg", "video/mp4")
         val overlay = opened(message, "media1")
@@ -233,19 +214,5 @@ class SeveralVideosTest {
         assertEquals(KeyHeader.empty(), overlay.copy(isEncrypted = false).videoPlayer(video, local = null)?.keyHeader)
         assertContentEquals(video.iv?.bytes, overlay.videoPlayer(video, local = null)?.keyHeader?.iv)
         assertNull(overlay.videoPlayer(video.copy(iv = null), local = null), "not uploaded yet")
-    }
-
-    // As on CI: the player's failure stands for the player, and brings the bars in.
-    private fun withNoPlayer(test: () -> Unit) {
-        val native = nativeBackendAvailable
-        val vlc = vlcAvailable
-        nativeBackendAvailable = { false }
-        vlcAvailable = { false }
-        try {
-            test()
-        } finally {
-            nativeBackendAvailable = native
-            vlcAvailable = vlc
-        }
     }
 }
