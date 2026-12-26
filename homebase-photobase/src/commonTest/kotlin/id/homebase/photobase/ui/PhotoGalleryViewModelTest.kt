@@ -3,6 +3,7 @@ package id.homebase.photobase.ui
 import id.homebase.api.client.FailureKind
 import id.homebase.api.client.NetworkException
 import id.homebase.api.image.MediaQuality
+import id.homebase.api.sync.FirstSync
 import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.HomebaseFile
@@ -125,6 +126,34 @@ class PhotoGalleryViewModelTest {
         launch { viewModel.library.collect { } }
         viewModel.albumName.collect { }
     }.also { advanceUntilIdle() }
+
+    @Test
+    fun theFirstSyncsEndIsHeardOnceTheDaysAreCountedAgainAndAFailureIsTriedAgain() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val firstSync = MutableStateFlow<FirstSync>(FirstSync.Running)
+        val counting = CompletableDeferred<Unit>()
+        var again = 0
+        val viewModel = PhotoGalleryViewModel(
+            Library(1..1, perDay = 0).source, noMover(), firstSync = firstSync, syncAgain = { again++ }, recount = { counting.await() },
+        )
+        advanceUntilIdle()
+        assertEquals(FirstSync.Running, viewModel.uiState.value.firstSync)
+
+        firstSync.value = FirstSync.Failed(FailureKind.Network)
+        advanceUntilIdle()
+        assertEquals(firstSync.value, viewModel.uiState.value.firstSync)
+        viewModel.onAction(PhotoGalleryUiAction.SyncAgain)
+        assertEquals(1, again)
+
+        firstSync.value = FirstSync.Running
+        advanceUntilIdle()
+        firstSync.value = FirstSync.Ended
+        advanceUntilIdle()
+        assertEquals(FirstSync.Running, viewModel.uiState.value.firstSync, "the photos it brought aren't counted yet")
+        counting.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(FirstSync.Ended, viewModel.uiState.value.firstSync)
+    }
 
     @Test
     fun theDaysOnScreenAndAMarginAroundThemAreRead() = runTest {

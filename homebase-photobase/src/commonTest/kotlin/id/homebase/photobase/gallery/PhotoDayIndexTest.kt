@@ -362,8 +362,10 @@ class PhotoDayIndexTest {
         index.recount()
         assertTrue(index.failed.value)
         library.failRebuild = false
+        touched.clear()
         index.recount()
         assertFalse(index.failed.value)
+        assertEquals(emptyList(), touched, "counted the same again: no day to read again")
         listening.cancel()
         watching.cancel()
     }

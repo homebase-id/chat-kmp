@@ -36,20 +36,24 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.FailureKind
+import id.homebase.api.sync.FirstSync
 import id.homebase.chat.conversationlist.dialog
 import id.homebase.chat.widget.ExtendPermissionAlert
 import id.homebase.chat.widget.reasons
 import id.homebase.core.util.OpenUrlFailures
 import id.homebase.core.util.getUriHandler
+import id.homebase.core.util.knownText
 import id.homebase.core.ui.screens.banner.PromptBanner
 import id.homebase.core.ui.screens.banner.TopBannerHost
 import id.homebase.resources.MR
 import id.homebase.resources.mini_app_check_failed
 import id.homebase.resources.mini_app_declined_body
 import id.homebase.resources.mini_app_declined_title
+import id.homebase.resources.mini_app_load_failed
 import id.homebase.resources.mini_app_try_again
 import id.homebase.resources.permissions_extend
 import id.homebase.resources.login_popup_blocked
+import id.homebase.resources.sign_in_again_button
 import id.homebase.resources.sign_in_again_continue
 import id.homebase.resources.sign_in_again_failed
 import org.jetbrains.compose.resources.StringResource
@@ -166,7 +170,7 @@ fun MiniAppGateHost(
                         }
                     }
                 },
-            ) { content(state) }
+            ) { CompositionLocalProvider(LocalSignInAgain provides gate::signInAgain) { content(state) } }
         }
     }
 }
@@ -176,7 +180,8 @@ private enum class MiniAppBanner { CheckFailed, SignInBlocked, SignInFailed, Ask
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MiniAppCheckingScreen(failed: Boolean, message: String, onRetry: () -> Unit, onBack: (() -> Unit)?) {
-    if (onBack == null) return MiniAppChecking(failed, message, onRetry)
+    val checking = @Composable { MiniAppChecking(message.takeIf { failed }, MR.string.mini_app_try_again to onRetry) }
+    if (onBack == null) return checking()
     Scaffold(
         topBar = {
             TopAppBar(
@@ -189,22 +194,50 @@ internal fun MiniAppCheckingScreen(failed: Boolean, message: String, onRetry: ()
             )
         },
     ) { padding ->
-        Box(Modifier.padding(padding).consumeWindowInsets(padding)) { MiniAppChecking(failed, message, onRetry) }
+        Box(Modifier.padding(padding).consumeWindowInsets(padding)) { checking() }
     }
 }
 
+/** An app's content, or in its place, while it has [nothing] to show yet, that its first sync runs or failed. */
 @Composable
-private fun MiniAppChecking(failed: Boolean, message: String, onRetry: () -> Unit) {
+fun AfterFirstSync(firstSync: FirstSync, nothing: Boolean, appLabel: StringResource, onRetry: () -> Unit, content: @Composable () -> Unit) {
+    if (nothing && firstSync.unfinished) FirstSyncScreen(firstSync, appLabel, onRetry) else content()
+}
+
+@Composable
+fun FirstSyncScreen(firstSync: FirstSync, appLabel: StringResource, onRetry: () -> Unit) {
+    val failed = firstSync as? FirstSync.Failed
+    MiniAppChecking(failed?.text(appLabel), failed?.action(onRetry))
+}
+
+// Null outside a gate host, where nothing would show a window the browser blocked or a sign-in that couldn't start.
+internal val LocalSignInAgain = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/** Null when only a sign-in again helps and this screen can't start one: the text says so. */
+@Composable
+fun FirstSync.Failed.action(onRetry: () -> Unit): Pair<StringResource, () -> Unit>? = when (reason) {
+    FailureKind.SessionExpired, FailureKind.NoDriveKey -> LocalSignInAgain.current?.let { MR.string.sign_in_again_button to it }
+    else -> MR.string.mini_app_try_again to onRetry
+}
+
+@Composable
+fun FirstSync.Failed.text(appLabel: StringResource): String =
+    reason.knownText?.let { stringResource(it) } ?: stringResource(MR.string.mini_app_load_failed, stringResource(appLabel))
+
+@Composable
+private fun MiniAppChecking(failure: String?, action: Pair<StringResource, () -> Unit>?) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        if (failed) {
+        if (failure != null) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = message,
+                    text = failure,
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.error,
                 )
-                Spacer(Modifier.height(12.dp))
-                TextButton(onClick = onRetry) { Text(stringResource(MR.string.mini_app_try_again)) }
+                action?.let { (label, onClick) ->
+                    Spacer(Modifier.height(12.dp))
+                    TextButton(onClick = onClick) { Text(stringResource(label)) }
+                }
             }
         } else {
             CircularProgressIndicator()

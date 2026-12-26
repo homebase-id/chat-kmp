@@ -17,9 +17,22 @@ data class DriveStatus(
     val ownerOdinId: OdinId? = null,
     // Shown on its app's screen, not app-wide.
     val ownedByApp: Boolean = false,
+    /** Syncs only once its app is opened, and no round of it has started. */
+    val waiting: Boolean = false,
+    // False only for a drive that waited, until a round completes.
+    val firstSyncEnded: Boolean = true,
 ) {
     /** True when this drive is hosted on a peer (owner-hosted), false for own drives. */
     val isRemote: Boolean get() = ownerOdinId != null
+
+    val countsAppWide: Boolean get() = !isRemote && !ownedByApp && !waiting
+
+    val firstSync: FirstSync
+        get() = when {
+            firstSyncEnded -> FirstSync.Ended
+            state is DriveState.Failed -> FirstSync.Failed(state.reason)
+            else -> FirstSync.Running
+        }
 }
 
 sealed interface DriveState {
@@ -43,7 +56,7 @@ sealed interface SyncState {
  * drive's own [DriveStatus]. The aggregate therefore reflects only the user's own drives.
  */
 fun computeSyncState(statuses: Map<Uuid, DriveStatus>): SyncState {
-    val own = statuses.values.filterNot { it.isRemote || it.ownedByApp }
+    val own = statuses.values.filter { it.countsAppWide }
     return when {
         own.isEmpty()                                       -> SyncState.Idle
         own.any { it.state is DriveState.Synchronizing }    -> SyncState.Syncing

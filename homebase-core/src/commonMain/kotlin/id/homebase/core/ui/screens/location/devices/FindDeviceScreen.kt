@@ -12,9 +12,11 @@ import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import id.homebase.chat.miniapp.FirstSyncScreen
 import id.homebase.resources.location_device_no_fix
 import id.homebase.resources.location_device_this_device
 import id.homebase.core.util.formatTimeAgo
+import id.homebase.resources.location_label
 import kotlin.time.Instant
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -106,7 +108,10 @@ fun FindDeviceScreen(
             )
         },
     ) { innerPadding ->
-        if (uiState.deviceId == null) {
+        val nothing = if (uiState.deviceId == null) uiState.devices.isEmpty() else uiState.deviceTrace == null
+        if (nothing && uiState.firstSync.unfinished) {
+            Box(Modifier.padding(innerPadding)) { FirstSyncScreen(uiState.firstSync, MR.string.location_label, viewModel::syncAgain) }
+        } else if (uiState.deviceId == null) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()

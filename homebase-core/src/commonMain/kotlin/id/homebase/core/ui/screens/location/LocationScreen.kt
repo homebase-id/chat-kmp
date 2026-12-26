@@ -137,6 +137,7 @@ fun LocationScreen(
                         )
                     }
                 },
+                onSyncAgain = viewModel.gate::syncAgain,
                 onOpenEmergency = onOpenEmergency,
                 onOpenHistory = onOpenHistoryOverview,
                 onOpenLiveSharing = onOpenLiveSharing,

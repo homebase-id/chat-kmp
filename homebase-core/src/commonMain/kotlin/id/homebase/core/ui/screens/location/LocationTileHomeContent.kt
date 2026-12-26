@@ -39,10 +39,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import id.homebase.api.sync.FirstSync
+import id.homebase.chat.miniapp.text
 import id.homebase.resources.MR
+import id.homebase.resources.loading
 import id.homebase.resources.location_dashboard_history_section
 import id.homebase.resources.location_dashboard_live_section
 import id.homebase.resources.location_dashboard_perm_banner
+import id.homebase.resources.location_label
 import id.homebase.resources.location_tile_emergency_stale
 import id.homebase.resources.location_tile_emergency_stale_cd
 import id.homebase.resources.location_tile_emergency_status
@@ -70,6 +74,7 @@ fun LocationTileHomeContent(
     fetchTile: suspend (zoom: Int, x: Int, y: Int) -> ByteArray? = { _, _, _ -> null },
     prompts: @Composable () -> Unit = {},
     suggestion: @Composable () -> Unit = {},
+    onSyncAgain: () -> Unit = {},
 ) {
     val tiles = deriveLocationTiles(uiState, Clock.System.now().toEpochMilliseconds())
     val faces = locatableFaces(uiState)
@@ -126,6 +131,7 @@ fun LocationTileHomeContent(
                     openedFromCard = true
                     onOpenHistory()
                 },
+                onSyncAgain = onSyncAgain,
             )
             Column(
                 modifier = Modifier.padding(top = 12.dp),
@@ -172,6 +178,7 @@ fun LocationTileHomeContent(
                             tiles.pointsToday,
                             tiles.deviceCount,
                         )
+                        uiState.historyUnknown -> (uiState.firstSync as? FirstSync.Failed)?.text(MR.string.location_label) ?: stringResource(MR.string.loading)
                         // Viewer devices can never track; don't invite a tap that leads nowhere.
                         uiState.trackingAvailable -> stringResource(MR.string.location_tile_press_to_activate)
                         else -> stringResource(MR.string.location_tile_history_viewer_off)

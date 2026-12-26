@@ -76,6 +76,7 @@ import id.homebase.core.moments.services.MomentsVideoSession
 import id.homebase.core.settings.UserPreferences
 import id.homebase.core.ui.ViewerHost
 import id.homebase.core.ui.theme.HomebaseTheme
+import id.homebase.core.unwired
 import java.awt.GradientPaint
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
@@ -95,7 +96,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.time.Instant
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Image as SkiaImage
-import sun.misc.Unsafe
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
@@ -304,11 +304,6 @@ class MomentsWideScreenshotTest {
 
     // Only held by the zoom image; the base image comes through the fixture Coil loader.
     private fun unwiredImageLoader(): HomebaseImageLoader = unwired()
-
-    private inline fun <reified T : Any> unwired(): T {
-        val unsafe = Unsafe::class.java.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null) as Unsafe
-        return unsafe.allocateInstance(T::class.java) as T
-    }
 
     private fun ComposeUiTest.save(name: String) {
         // Coil resolves off the main clock.

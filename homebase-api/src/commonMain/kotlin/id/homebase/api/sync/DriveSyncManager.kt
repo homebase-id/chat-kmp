@@ -1,6 +1,7 @@
 package id.homebase.api.sync
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.FailureKind
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.CollectionQueryParamSection
 import id.homebase.api.client.drives.CollectionSectionResultOptions
@@ -18,10 +19,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -60,6 +65,7 @@ class DriveSyncManager(
     private val appQuery: (Uuid) -> DriveQueryProvider? = { null },
     private val appSignedIn: (Uuid) -> Boolean = { true },
     private val loadAppSignIns: suspend () -> Unit = {},
+    private val syncedOnceOpened: Set<Uuid> = emptySet(),
 ) {
     // Immutable map reference — always replaced, never mutated in-place, preventing CME.
     // All writes are serialized via driveSyncsMutex, which provides the happens-before
@@ -86,6 +92,23 @@ class DriveSyncManager(
 
     /** Own drives unmounted this session for a missing grant, by id with their labels: until mounted again, unmounted on purpose, or [stop]. */
     val deniedDrives: StateFlow<Map<Uuid, String>> = _deniedDrives.asStateFlow()
+
+    // The drives of [syncedOnceOpened] opened since the sign-in, mounted by then or not.
+    private val opened = MutableStateFlow<Set<Uuid>>(emptySet())
+
+    internal fun waits(driveId: Uuid) = driveId in syncedOnceOpened && driveId !in opened.value
+
+    val drivesWait: Boolean get() = syncedOnceOpened.isNotEmpty()
+
+    fun firstSync(driveIds: List<Uuid>): Flow<FirstSync> =
+        combine(_driveStatuses, _deniedDrives) { statuses, denied -> firstSync(driveIds, statuses, denied) }.distinctUntilChanged()
+
+    fun firstSyncNow(driveIds: List<Uuid>): FirstSync = firstSync(driveIds, _driveStatuses.value, _deniedDrives.value)
+
+    private fun firstSync(driveIds: List<Uuid>, statuses: Map<Uuid, DriveStatus>, denied: Map<Uuid, String>): FirstSync =
+        driveIds.filter { it in syncedOnceOpened }.map {
+            statuses[it]?.firstSync ?: if (it in denied) FirstSync.Failed(FailureKind.PermissionDenied) else FirstSync.NotMounted
+        }.together()
 
     val syncState: StateFlow<SyncState> = _driveStatuses
         .map { computeSyncState(it) }
@@ -118,7 +141,7 @@ class DriveSyncManager(
             eventBus.events.collect { event ->
                 when (event) {
                     is BackendEvent.DriveEvent.Started       -> updateState(event.driveId) {
-                        it.copy(state = DriveState.Synchronizing())
+                        it.copy(state = DriveState.Synchronizing(), waiting = false)
                     }
                     is BackendEvent.DriveEvent.Progress -> {
                         // Only advance during an active sync (Started already fired).
@@ -137,7 +160,7 @@ class DriveSyncManager(
                     is BackendEvent.DriveEvent.Stopped -> when (val r = event.result) {
                         is BackendEvent.DriveResult.Completed -> {
                             updateState(event.driveId) {
-                                it.copy(state = DriveState.Completed(totalCount = event.totalCount))
+                                it.copy(state = DriveState.Completed(totalCount = event.totalCount), firstSyncEnded = true)
                             }
                         }
                         // A paused round: a Started handled after pause() would otherwise leave it Synchronizing.
@@ -407,6 +430,12 @@ class DriveSyncManager(
         d.sync()
     }
 
+    fun openDrive(driveId: Uuid) {
+        if (driveId !in syncedOnceOpened || driveId in opened.getAndUpdate { it + driveId }) return
+        Logger.i(tag = "DriveSync") { "openDrive($driveId)" }
+        driveSyncs[driveId]?.sync()
+    }
+
     /** [resyncDrive] without waiting for the drive's round in progress. */
     fun resyncDriveLater(driveId: Uuid) {
         scope.launch { resyncDrive(driveId) }
@@ -450,6 +479,7 @@ class DriveSyncManager(
             driveSyncs = emptyMap()
             _deniedDrives.value = emptyMap()
             _driveStatuses.value = emptyMap()
+            opened.value = emptySet()
             snapshot
         }
 
@@ -515,7 +545,7 @@ class DriveSyncManager(
                     expectFreshCursor = freshLogin,
                     policy = driveSyncPolicies[driveId] ?: DriveSyncPolicy(),
                     ownerOdinId = ownerOdinId,
-                    running = { _isRunning && (ownerOdinId != null || appSignedIn(driveId)) },
+                    running = { _isRunning && (ownerOdinId != null || appSignedIn(driveId) && !waits(driveId)) },
                 )
             } catch (e: CancellationException) {
                 // Don't swallow cancellation — let the caller's scope tear down cleanly.
@@ -530,7 +560,10 @@ class DriveSyncManager(
             _deniedDrives.update { it - driveId }
             _driveStatuses.update {
                 val ownedByApp = ownerOdinId == null && appQuery(driveId) != null
-                it + (driveId to DriveStatus(driveId, label, DriveState.Initialized, ownerOdinId = ownerOdinId, ownedByApp = ownedByApp))
+                val waits = ownerOdinId == null && driveId in syncedOnceOpened
+                it + (driveId to DriveStatus(
+                    driveId, label, DriveState.Initialized, ownerOdinId = ownerOdinId, ownedByApp = ownedByApp, waiting = waits, firstSyncEnded = !waits,
+                ))
             }
             Logger.i(tag = "DriveSync") {
                 "mountDrive($driveId, $label) registered " +

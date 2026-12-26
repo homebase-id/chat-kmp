@@ -8,6 +8,7 @@ import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
+import id.homebase.api.sync.FirstSync
 import id.homebase.api.youauth.AppPermissionType
 import id.homebase.api.youauth.DrivePermission
 import id.homebase.api.youauth.PermissionExtensionConfig
@@ -180,6 +181,9 @@ class MiniAppGateTest {
         // always reads stands in, mounted from the start.
         mounted: () -> Boolean = { true },
         denied: Flow<Boolean> = MutableStateFlow(false),
+        driveSync: MutableStateFlow<FirstSync> = MutableStateFlow(FirstSync.Ended),
+        read: suspend () -> Unit = {},
+        syncDrives: suspend () -> Unit = {},
         mount: suspend () -> Unit = { mounts.incrementAndFetch() },
     ): MiniAppGate {
         signInWith("app-token")
@@ -187,6 +191,7 @@ class MiniAppGateTest {
             MiniAppGrant(SecurityContextProvider(HttpClient(engine), credentials), credentials, eventBus, config, online), signIn, scope,
             mounts = listOf(MiniAppDrive(ownDrive ?: TargetDrive(Uuid.random(), Uuid.random()), mounted, denied, onDevice, mount)),
             onNotInstalled = { notInstalled.incrementAndFetch() },
+            driveSync = driveSync, driveSyncNow = driveSync.value, read = read, syncDrives = syncDrives,
         )
             .also { if (opened) it.start() }
     }
@@ -196,6 +201,63 @@ class MiniAppGateTest {
     private suspend fun waitFor(what: String, condition: () -> Boolean) = withTimeout(10.seconds) {
         while (!condition()) delay(20)
         assertTrue(condition(), what)
+    }
+
+    @Test
+    fun theFirstSyncsEndIsHeardOnceWhatItWroteIsRead() = runBlocking<Unit> {
+        val sync = MutableStateFlow<FirstSync>(FirstSync.Running)
+        val reading = CompletableDeferred<Unit>()
+        val reads = AtomicInt(0)
+        val gate = gate(opened = false, driveSync = sync, read = { reads.incrementAndFetch(); reading.await() })
+        assertEquals(FirstSync.Running, gate.firstSync.value, "known from the start")
+
+        sync.value = FirstSync.Ended
+        waitFor("reading") { reads.load() == 1 }
+        delay(100)
+        assertEquals(FirstSync.Running, gate.firstSync.value)
+
+        reading.complete(Unit)
+        withTimeout(10.seconds) { gate.firstSync.first { it == FirstSync.Ended } }
+    }
+
+    @Test
+    fun aDriveNotMountedYetIsStillComingWhileTheAppIsTurnedOnHere() = runBlocking<Unit> {
+        val sync = MutableStateFlow<FirstSync>(FirstSync.NotMounted)
+        signIn(true)
+        val gate = gate(driveSync = sync)
+        suspend fun hears(expected: FirstSync) = withTimeout(10.seconds) { gate.firstSync.first { it == expected } }
+
+        gate.reaches { it.installed == true }
+        hears(FirstSync.Running)
+        sync.value = FirstSync.Failed(FailureKind.Server)
+        hears(FirstSync.Failed(FailureKind.Server))
+        sync.value = FirstSync.Ended
+        hears(FirstSync.Ended)
+
+        // Nothing to wait for: the dialog asks for the access first.
+        sync.value = FirstSync.NotMounted
+        answer = Answer.Missing
+        gate.retry()
+        gate.reaches { it.missing }
+        hears(FirstSync.Ended)
+
+        answer = Answer.Offline
+        gate.retry()
+        hears(FirstSync.Failed(FailureKind.Network))
+    }
+
+    @Test
+    fun tryingAgainSyncsTheDrivesAndChecksTheGrantAgain() = runBlocking<Unit> {
+        val again = AtomicInt(0)
+        signIn(true)
+        val gate = gate(syncDrives = { again.incrementAndFetch() })
+        gate.reaches { it.granted }
+        val before = checks
+
+        gate.syncAgain()
+
+        waitFor("synced again") { again.load() == 1 }
+        waitFor("checked again") { checks > before }
     }
 
     @Test
