@@ -12,6 +12,11 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 class SecurityContextProviderTest {
 
@@ -60,5 +65,32 @@ class SecurityContextProviderTest {
         val grants = SecurityContextProvider(HttpClient(engine), credentials).getSecurityContext()!!.driveGrants
 
         assertEquals(listOf(true, false), grants.map { it.isZeroKnowledge })
+    }
+
+    @Test
+    fun aRecentAnswerIsUsedAgainOnlyForTheSameSignInAndOnlyForSeconds() = runTest {
+        var asked = 0
+        val clock = TestTimeSource()
+        val credentials = CredentialsManager()
+        suspend fun signIn(token: String) =
+            credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.test"), token, SecureByteArray(ByteArray(16) { 1 })))
+        val engine = MockEngine { asked++; respond("{}", headers = headersOf(HttpHeaders.ContentType, "application/json")) }
+        val provider = SecurityContextProvider(HttpClient(engine), credentials, clock)
+        signIn("token")
+
+        assertNull(provider.recentSecurityContext(), "nothing to use yet")
+        val context = provider.readSecurityContext()
+        assertSame(context, provider.recentSecurityContext())
+        provider.getPeerSecurityContext(OdinId("sam.test"))
+        assertSame(context, provider.recentSecurityContext(), "what someone else grants isn't it")
+        provider.readSecurityContext()
+        assertEquals(3, asked, "every other check asks")
+
+        signIn("another token")
+        assertNull(provider.recentSecurityContext())
+        signIn("token")
+        assertNotNull(provider.recentSecurityContext())
+        clock += 11.seconds
+        assertNull(provider.recentSecurityContext())
     }
 }

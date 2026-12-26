@@ -50,7 +50,11 @@ object AppStartup {
         val koin = KoinPlatformTools.defaultContext().get()
         // Every process, background wakes included; resolved per call, so Koin start builds nothing.
         ZkKeyStore.useServer(
-            fetchGrant = { koin.get<SecurityContextProvider>().readSecurityContext().also(koin.get<ChatGrantTrim>()::trim) },
+            fetchGrant = { isRecentFine ->
+                val server = koin.get<SecurityContextProvider>()
+                val recent = if (isRecentFine) server.recentSecurityContext() else null
+                (recent ?: server.readSecurityContext()).also(koin.get<ChatGrantTrim>()::trim)
+            },
             resync = { koin.get<DriveSyncManager>().resyncDriveLater(it) },
         )
         val info = koin.get<PlatformInfo>()

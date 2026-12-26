@@ -53,7 +53,6 @@ class AppViewModel(
     val navigationEvents: Flow<NotificationNavigationEvent> = _navigationEvents.receiveAsFlow()
 
     private var credentialsJob: Job? = null
-    private var upgradeCheckJob: Job? = null
 
     // Diagnostic only. AppViewModel must be resolved with koinViewModel() so the
     // Activity's ViewModelStore owns exactly one live instance and clears it on
@@ -84,7 +83,7 @@ class AppViewModel(
         }
         viewModelScope.launch {
             eventBus.events.filterIsInstance<BackendEvent.DataUpgradeReturned>().collect {
-                checkPendingUpgrade()
+                pendingUpgradeManager.checkAnew(viewModelScope)
             }
         }
     }
@@ -100,7 +99,7 @@ class AppViewModel(
             credentialsManager.credentialsFlow.collect { credentials ->
                 if (credentials != null) {
                     _uiState.update { it.copy(currentOdinId = credentials.domain) }
-                    checkPendingUpgrade()
+                    pendingUpgradeManager.checkAtSignIn(viewModelScope, credentials.clientAccessToken)
                 }
             }
         }
@@ -186,13 +185,6 @@ class AppViewModel(
     }
 
     fun putOffUpgrade() = pendingUpgradeManager.later()
-
-    private fun checkPendingUpgrade() {
-        upgradeCheckJob?.cancel()
-        upgradeCheckJob = viewModelScope.launch {
-            pendingUpgradeManager.checkUpgrade()
-        }
-    }
 
     private companion object {
         // Main-thread only (ViewModel construction / clearing), so plain vars.

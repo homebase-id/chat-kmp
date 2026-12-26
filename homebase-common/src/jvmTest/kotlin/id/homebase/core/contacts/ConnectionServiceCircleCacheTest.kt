@@ -258,6 +258,7 @@ class ConnectionServiceCircleCacheTest {
                 scope = scope,
                 cache = cache,
                 appOf = appClients::get,
+                isOnline = { true },
             )
         }
     }

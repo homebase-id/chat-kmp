@@ -41,6 +41,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 
 class DriveRegistryTest {
@@ -606,6 +609,73 @@ class DriveRegistryTest {
     }
 
     @Test
+    fun whatBootstrapJustReadFromTheServerIsntReadAgain() = runTest {
+        val db = createTestDatabaseManager()
+        val recorder = WriteRecorder(existingServerFile = buildRegistryFile(listOf(feedLabeledDrive)))
+        val registry = buildRegistry(db, recorder = recorder)
+        val known = registry.bootstrap(deferServerReconcile = true).mapTo(HashSet()) { it.drive.alias }
+        val mounted = mutableListOf<LabeledDrive>()
+        registry.start(onMount = {}, onUnmount = {}, initialBaseline = known)
+
+        registry.reconcileWithServer(known) { mounted += it }
+        assertEquals(1, recorder.fetchCount)
+
+        registry.reconcileWithServer(known) { mounted += it }
+        assertEquals(2, recorder.fetchCount, "it only counts once")
+        assertEquals(emptyList(), mounted)
+        registry.stop()
+        db.close()
+    }
+
+    @Test
+    fun whatBootstrapReadLongAgoIsReadAgain() = runTest {
+        val db = createTestDatabaseManager()
+        val recorder = WriteRecorder(existingServerFile = buildRegistryFile(listOf(feedLabeledDrive)))
+        val clock = TestTimeSource()
+        val registry = buildRegistry(db, recorder = recorder, timeSource = clock)
+        val known = registry.bootstrap(deferServerReconcile = true).mapTo(HashSet()) { it.drive.alias }
+
+        clock += 11.seconds
+        registry.reconcileWithServer(known) {}
+
+        assertEquals(2, recorder.fetchCount)
+        db.close()
+    }
+
+    /** As when Vault asks while the sign-in took the local copy. */
+    @Test
+    fun aSignOutForgetsWhatBootstrapRead() = runTest {
+        val db = createTestDatabaseManager()
+        val recorder = WriteRecorder(existingServerFile = buildRegistryFile(listOf(feedLabeledDrive)))
+        val registry = buildRegistry(db, recorder = recorder)
+        registry.bootstrap(deferServerReconcile = true)
+
+        registry.stop()
+        registry.reconcileWithServer(emptySet()) {}
+
+        assertEquals(2, recorder.fetchCount)
+        db.close()
+    }
+
+    @Test
+    fun aDriveSomeoneElsesBootstrapReadIsMountedWithoutAnotherRead() = runTest {
+        val db = createTestDatabaseManager()
+        seedRegistryFile(db, listOf(feedLabeledDrive))
+        val elsewhere = makeLabeledDrive("activated-elsewhere")
+        val recorder = WriteRecorder(existingServerFile = buildRegistryFile(listOf(feedLabeledDrive, elsewhere)))
+        val registry = buildRegistry(db, recorder = recorder)
+        val known = registry.bootstrap(deferServerReconcile = true).mapTo(HashSet()) { it.drive.alias }
+        registry.bootstrap()
+        val mounted = mutableListOf<LabeledDrive>()
+
+        registry.reconcileWithServer(known) { mounted += it }
+
+        assertEquals(listOf(elsewhere.drive.alias), mounted.map { it.drive.alias })
+        assertEquals(1, recorder.fetchCount)
+        db.close()
+    }
+
+    @Test
     fun reconcileWithServerDoesNotReMountDrivesAlreadyInTheBaseline() = runTest {
         val db = createTestDatabaseManager()
         seedRegistryFile(db, listOf(feedLabeledDrive))
@@ -999,6 +1069,7 @@ class DriveRegistryTest {
         eventBus: EventBus = EventBus(),
         recorder: WriteRecorder = WriteRecorder(),
         credentialsManager: CredentialsManager = CredentialsManager(),
+        timeSource: TimeSource = TimeSource.Monotonic,
     ): DriveRegistry {
         kotlinx.coroutines.runBlocking {
             credentialsManager.setActiveCredentials(
@@ -1012,6 +1083,7 @@ class DriveRegistryTest {
         return DriveRegistry(
             credentialsManager = credentialsManager,
             databaseManager = db,
+            timeSource = timeSource,
             getFileHeaderByUid = { _, _ -> recorder.fetch() },
             uploadFile = { request ->
                 // Record the attempt regardless of outcome so retries are observable.

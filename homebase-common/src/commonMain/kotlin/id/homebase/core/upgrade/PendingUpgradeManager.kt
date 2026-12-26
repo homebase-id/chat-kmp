@@ -5,10 +5,13 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.upgrade.UpgradeStatus
 import id.homebase.api.storage.SharedPreferences
 import io.ktor.http.encodeURLParameter
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -48,7 +51,22 @@ class PendingUpgradeManager(
     private var putOff = false
     private var epoch = 0L
 
-    suspend fun checkUpgrade() {
+    private var check: Job? = null
+    private var checkedToken: String? = null
+
+    /** One still running for the same [token] is left to finish: its request is already on its way. */
+    fun checkAtSignIn(scope: CoroutineScope, token: String) {
+        if (check?.isActive == true && checkedToken == token) return
+        checkAnew(scope)
+        checkedToken = token
+    }
+
+    fun checkAnew(scope: CoroutineScope) {
+        check?.cancel()
+        check = scope.launch { checkUpgrade() }
+    }
+
+    internal suspend fun checkUpgrade() {
         val status = try {
             checkUpgradeStatus()
         } catch (e: CancellationException) {

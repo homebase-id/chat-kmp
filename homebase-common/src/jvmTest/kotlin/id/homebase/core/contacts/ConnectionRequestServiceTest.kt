@@ -13,6 +13,7 @@ import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.api.client.contacts.ContactsProvider
 import id.homebase.api.client.eventbus.BackendEvent.CircleNetworkEvent.ConnectionRequestAccepted
 import id.homebase.api.client.eventbus.BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized
+import id.homebase.api.client.eventbus.BackendEvent.ConnectionOnline
 import id.homebase.api.client.eventbus.BackendEvent.SessionEnded
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
@@ -42,6 +43,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -184,10 +186,76 @@ class ConnectionRequestServiceTest {
         h.awaitShown(sam)
     }
 
+    /** Everything read at the start: connected, blocked, circles, and the requests both ways. */
+    private val oneRead = listOf(
+        "GET /connections/blocked", "GET /connections/circles/with-members", "GET /connections/connected",
+        "GET /connections/requests", "GET /connections/requests",
+    )
+
+    @Test
+    fun atTheStartEverythingIsReadOnceWhenTheLiveConnectionIsUp() = runTest {
+        val h = Harness(this)
+        h.online = false
+        h.connections.start()
+        h.requests.start()
+        advanceTimeBy(4_000)
+        runCurrent()
+        assertEquals(emptyList(), h.reads())
+
+        h.online = true
+        h.bus.emit(ConnectionOnline)
+        h.settle()
+
+        assertEquals(oneRead, h.reads())
+    }
+
+    @Test
+    fun withoutALiveConnectionTheStartReadsAnywayAndAgainOnceItsUp() = runTest {
+        val h = Harness(this)
+        h.online = false
+        h.connections.start()
+        h.requests.start()
+        h.settle()
+        advanceTimeBy(2_000)
+        h.settle()
+        assertEquals(oneRead, h.reads())
+
+        h.bus.emit(ConnectionOnline)
+        h.settle()
+
+        assertEquals((oneRead + oneRead).sorted(), h.reads(), "what changed while it was down")
+    }
+
+    @Test
+    fun aStartWithTheLiveConnectionAlreadyUpReadsAtOnce() = runTest {
+        val h = Harness(this)
+        h.connections.start()
+        h.requests.start()
+        h.awaitCall("GET /connections/connected")
+        h.awaitCall("GET /connections/requests")
+        assertEquals(0, currentTime)
+    }
+
+    @Test
+    fun signingOutWhileWaitingForTheLiveConnectionReadsNothing() = runTest {
+        val h = Harness(this)
+        h.online = false
+        h.connections.start()
+        h.requests.start()
+        runCurrent()
+
+        h.bus.emit(SessionEnded)
+        h.settle()
+        h.settle()
+
+        assertEquals(emptyList(), h.reads())
+    }
+
     private inner class Harness(private val test: TestScope, val bus: EventBus = EventBus(replay = 2), cacheOn: Boolean = false) {
         var onSend: suspend () -> Unit = {}
         var onRead: suspend () -> Unit = {}
         var pending: OdinId? = null
+        var online = true
         private val calls = MutableStateFlow<List<String>>(emptyList())
         private val credentials = CredentialsManager().apply {
             runBlocking { setActiveCredentials(ApiCredentials.create(OdinId("frodo.homebase.id"), "token", SecureByteArray(ByteArray(16)))) }
@@ -217,10 +285,12 @@ class ConnectionRequestServiceTest {
 
         // Signed out unless [cacheOn], so it never leaves virtual time for the database.
         private val cache = ConnectionCacheRepository(dbm, if (cacheOn) credentials else CredentialsManager())
-        val connections = ConnectionService(ConnectionNetworkProvider(http, credentials), bus, test.backgroundScope, cache) { null }
+        val connections = ConnectionService(ConnectionNetworkProvider(http, credentials), bus, test.backgroundScope, cache, appOf = { null }, isOnline = { online })
         val requests = ConnectionRequestService(
             ConnectionRequestProvider(http, credentials), contactInfo(), connections, bus, test.backgroundScope, cache, MutableStateFlow("signed in"),
         )
+
+        fun reads() = calls.value.filter { it in oneRead }.sorted()
 
         suspend fun assertEachDoneOnce() {
             val expected = listOf(

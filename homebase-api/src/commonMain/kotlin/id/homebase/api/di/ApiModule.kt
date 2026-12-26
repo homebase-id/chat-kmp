@@ -219,7 +219,7 @@ val apiModule = module {
         )
     }
 
-    factoryOf(::SecurityContextProvider)
+    single { SecurityContextProvider(get(), get()) }
     factoryOf(::PushNotificationApi)
     factoryOf(::ScheduledPushNotificationProvider)
     singleOf(::LinkPreviewProvider)

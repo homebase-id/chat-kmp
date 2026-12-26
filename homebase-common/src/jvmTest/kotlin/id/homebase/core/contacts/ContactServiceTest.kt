@@ -133,6 +133,7 @@ class ContactServiceTest {
                 connections = ConnectionService(
                     provider = ConnectionNetworkProvider(http, credentialsManager),
                     appOf = { null },
+                    isOnline = { true },
                     eventBus = eventBus,
                     scope = scope,
                     cache = cache,

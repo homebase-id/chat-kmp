@@ -304,7 +304,7 @@ class AuthConnectionCoordinator(
                 }
                 // Back from the owner console (e.g. Vault made private): a drive key may arrive with the grants.
                 if (event is BackendEvent.PermissionsExtensionReturned) {
-                    scheduleGrantReconcile()
+                    scheduleGrantReconcile(isRecentFine = false)
                     // An app's own drive it was denied comes back on its grant, which the owner console may have just extended.
                     appDrives.apps.keys.filter { app -> app.session.signedIn && appDrives.apps[app].orEmpty().any { it.alias in driveSyncManager.deniedDrives.value } }
                         .forEach { app ->
@@ -447,7 +447,7 @@ class AuthConnectionCoordinator(
                 scheduleRegistryReconcile(initialDrives)
                 // Resolve read grants off the critical path and prune any live drive we've lost
                 // the grant for (rare). Kicked after connect() so the WS refresh has a client.
-                scheduleGrantReconcile()
+                scheduleGrantReconcile(isRecentFine = true)
             }
             is YouAuthState.Initializing -> {
                 // ignore
@@ -538,7 +538,7 @@ class AuthConnectionCoordinator(
             loadProfile()
             // Retry point: a cold background wake may have missed the grant fetch on a dead
             // network; the first real foreground open re-runs it (cancel-and-relaunch) and prunes.
-            scheduleGrantReconcile()
+            scheduleGrantReconcile(isRecentFine = true)
         }
     }
 
@@ -853,7 +853,7 @@ class AuthConnectionCoordinator(
                         "drive grants, then rebuilding the WS subscription"
                 }
                 try {
-                    refreshGrantedDriveIds()
+                    refreshGrantedDriveIds(isRecentFine = false)
                 } finally {
                     refreshWsSubscription.trigger()
                 }
@@ -973,8 +973,8 @@ class AuthConnectionCoordinator(
      * HttpTimeout budget (~2.5 min under OkHttp DNS-retry), which used to stall the socket + avatar
      * (#1079). On failure it leaves the set null (prune nothing — degrade to the local registry).
      */
-    private suspend fun refreshGrantedDriveIds() {
-        val ctx = ZkKeyStore.reread()
+    private suspend fun refreshGrantedDriveIds(isRecentFine: Boolean) {
+        val ctx = ZkKeyStore.reread(isRecentFine)
         if (ctx == null) {
             Logger.w(tag = "AuthLifecycle") {
                 "AuthCC: security context unavailable — drive-grant filter disabled this cycle"
@@ -997,10 +997,10 @@ class AuthConnectionCoordinator(
      * a foreground reopen after a dead-network cold start retries with a fresh fetch. Both use
      * `persist = false`: the persisted DriveRegistry stays as it is.
      */
-    private fun scheduleGrantReconcile() {
+    private fun scheduleGrantReconcile(isRecentFine: Boolean) {
         grantReconcileJob?.cancel()
         grantReconcileJob = scope.launch {
-            refreshGrantedDriveIds()
+            refreshGrantedDriveIds(isRecentFine)
             val granted = grantedDriveIds ?: return@launch // grants unknown → prune nothing
             val mandatory = mandatorySyncDrives.mapTo(HashSet()) { it.drive.alias }
             val active = driveSyncManager.driveStatuses.value.keys

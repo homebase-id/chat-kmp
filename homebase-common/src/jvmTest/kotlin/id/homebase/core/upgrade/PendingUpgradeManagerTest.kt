@@ -6,6 +6,8 @@ import id.homebase.api.client.upgrade.UpgradeStatus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.storage.SharedPreferences
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -267,5 +269,34 @@ class PendingUpgradeManagerTest {
 
         val state = assertIs<PendingUpgradeState.ShowCard>(manager.state.value)
         assertEquals("https://test.homebase.id/owner/data-upgrade", state.upgradeUrl)
+    }
+
+    @Test
+    fun aCheckStillRunningForTheSameSignInIsLeftAlone() = runTest {
+        var asked = 0
+        val answers = mutableListOf<CompletableDeferred<UpgradeStatus>>()
+        val manager = PendingUpgradeManager(createCredentialsManager(), { asked++; CompletableDeferred<UpgradeStatus>().also { answers += it }.await() })
+
+        manager.checkAtSignIn(this, "token")
+        runCurrent()
+        manager.checkAtSignIn(this, "token")
+        runCurrent()
+        assertEquals(1, asked)
+
+        manager.checkAtSignIn(this, "another token")
+        runCurrent()
+        assertEquals(2, asked)
+
+        manager.checkAnew(this)
+        runCurrent()
+        assertEquals(3, asked, "back from the upgrade, an answer from before it won't do")
+
+        answers.last().complete(UpgradeStatus.REQUIRED)
+        runCurrent()
+        assertIs<PendingUpgradeState.ShowCard>(manager.state.value)
+        manager.checkAtSignIn(this, "another token")
+        runCurrent()
+        assertEquals(4, asked, "one that's done doesn't count")
+        answers.last().complete(UpgradeStatus.NONE)
     }
 }

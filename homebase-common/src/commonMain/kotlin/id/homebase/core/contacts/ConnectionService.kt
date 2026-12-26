@@ -106,6 +106,7 @@ class ConnectionService(
     private val scope: CoroutineScope,
     private val cache: ConnectionCacheRepository,
     private val appOf: (appId: Uuid) -> AppClient?,
+    internal val isOnline: () -> Boolean,
 ) {
     // Only the owning app enables, disables or deletes a circle: Contacts' wait for its sign-in.
     fun changesHere(circle: RedactedCircleDefinition): Boolean =
@@ -120,17 +121,7 @@ class ConnectionService(
     private val _circles = MutableStateFlow(CircleMembershipState())
     val circles: StateFlow<CircleMembershipState> = _circles.asStateFlow()
 
-    // One-shot — prevents the AppModule preload and the ConversationListViewModel
-    // init from each running hydrate+refresh on cold boot. WS-reconnect refreshes
-    // go through the BackendEvent.ConnectionOnline handler in init (calls
-    // launchRefresh() below), not through start() — this flag does not block them.
-    private var started = false
-
-    // Coalesces the two automatic refresh triggers (start()'s post-hydrate path
-    // and BackendEvent.ConnectionOnline). On cold boot they fire ~500ms apart
-    // and would otherwise both hit the network. Direct refresh() calls
-    // bypass this guard so they always re-fetch.
-    private var refreshJob: Job? = null
+    private val onlineRefresh = OnlineRefresh(scope, isOnline) { refresh() }
 
     // Trailing-debounce for push-driven invalidation (a new connection, ConnectionChanged, CircleDefinitionChanged).
     // Each event reschedules, so a burst (bulk circle edit, or the echo of our own mutation plus the
@@ -151,10 +142,6 @@ class ConnectionService(
     private suspend fun <T> asContacts(change: suspend ConnectionNetworkProvider.() -> T): T =
         (appOf(CONTACTS_APP.id) ?: throw AppNotSignedIn(CONTACTS_APP.slug)).changeCircle(provider, takesAway = false, change)
 
-    private fun launchRefresh() {
-        if (refreshJob?.isActive == true) return
-        refreshJob = scope.launch { refresh() }
-    }
 
     private val connecting = MutableStateFlow<Set<OdinId>>(emptySet())
 
@@ -202,7 +189,7 @@ class ConnectionService(
                     }
                     // When the websocket comes back after an offline window, reconcile
                     // against the server — covers the airplane-mode-off case.
-                    is BackendEvent.ConnectionOnline -> launchRefresh()
+                    is BackendEvent.ConnectionOnline -> onlineRefresh.launch()
                     // Connection/circle state changed somewhere (another device, owner-console,
                     // server-side). These fan out to every session and echo our own mutations, so
                     // a single connection edit or a bulk circle change can arrive as a burst —
@@ -224,26 +211,16 @@ class ConnectionService(
         }
     }
 
-    fun start() {
-        if (started) return
-        started = true
-        scope.launch {
-            hydrateFromCache()
-            launchRefresh()
-        }
-    }
+    fun start() = onlineRefresh.start(saved = ::hydrateFromCache)
 
     /**
      * Logout: cancel any in-flight refresh and drop the connection map back to
-     * the not-loaded state. Clearing `started` lets the next login's [start]
-     * re-hydrate from cache and re-fetch. The init eventBus collector is left
+     * the not-loaded state, so the next login's [start] re-hydrates from cache and re-fetches. The init eventBus collector is left
      * running (it's app-scoped, single, and gates on the new session's events).
      */
     fun reset() {
-        refreshJob?.cancel()
-        refreshJob = null
+        onlineRefresh.reset()
         debouncedRefreshJob.getAndUpdate { null }?.cancel()
-        started = false
         _connections.value = ConnectionState(isLoaded = false, map = emptyMap())
         _circles.value = CircleMembershipState()
     }

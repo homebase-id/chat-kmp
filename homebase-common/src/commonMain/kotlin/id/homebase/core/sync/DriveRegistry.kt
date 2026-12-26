@@ -35,6 +35,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.uuid.Uuid
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
  * Cross-device registry of optional drives (feed, vault, …) that this identity has
@@ -90,6 +93,7 @@ class DriveRegistry(
     // uncaught handler). Tests pass `backgroundScope` from `runTest` so virtual-time
     // helpers (advanceUntilIdle) see the observer coroutine.
     private val scope: CoroutineScope = supervisedScope("drive-registry"),
+    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
     private val stateMutex = Mutex()
     private var observerJob: Job? = null
@@ -102,6 +106,9 @@ class DriveRegistry(
      * Guarded by [stateMutex].
      */
     private var currentDriveIds: Set<Uuid> = emptySet()
+
+    // What [bootstrap] read from the server; [reconcileWithServer] doesn't ask again seconds later.
+    private var bootstrapRead: Pair<TimeMark, List<LabeledDrive>>? = null
 
     /**
      * Optional drives currently registered by this identity. Pure local-DB read — safe
@@ -228,6 +235,7 @@ class DriveRegistry(
         // dropped. The post-login observer ([start]/[reconcile]) keeps the two converging
         // thereafter, including propagating removals once the local index catches up.
         val merged = unionByAlias(local, server)
+        stateMutex.withLock { bootstrapRead = timeSource.markNow() to server }
         Logger.i(tag = TAG) {
             "bootstrap() end (reconciled local=${local.size} + server=${server.size} -> ${merged.size} drive(s))"
         }
@@ -272,7 +280,8 @@ class DriveRegistry(
      * doesn't re-emit them when the chat-drive sync later lands the same file.
      */
     suspend fun reconcileWithServer(known: Set<Uuid>, onMount: suspend (LabeledDrive) -> Unit) {
-        val server = fetchServerRegistry() ?: return
+        val justRead = stateMutex.withLock { bootstrapRead.also { bootstrapRead = null } }?.takeIf { (at, _) -> at.elapsedNow() < 10.seconds }?.second
+        val server = justRead ?: fetchServerRegistry() ?: return
         val added = stateMutex.withLock {
             val fresh = server.filter { it.drive.alias !in known && it.drive.alias !in currentDriveIds }
             currentDriveIds = currentDriveIds + fresh.map { it.drive.alias }
@@ -393,7 +402,7 @@ class DriveRegistry(
         onUnmount: suspend (Uuid) -> Unit,
         initialBaseline: Set<Uuid>? = null,
     ) {
-        stop()
+        observerJob?.cancel()
         val baseline = initialBaseline
             ?: loadDrives().mapTo(HashSet()) { it.drive.alias }
         stateMutex.withLock {
@@ -445,6 +454,7 @@ class DriveRegistry(
         observerJob?.cancel()
         observerJob = null
         stateMutex.withLock {
+            bootstrapRead = null
             currentDriveIds = emptySet()
         }
     }
