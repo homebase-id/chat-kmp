@@ -99,7 +99,7 @@ class ExtendPermissionViewModel(
 
     init {
         if (autoCheck) {
-            viewModelScope.launch { checkPermissions() }
+            viewModelScope.launch { checkPermissions(isRecentFine = true) }
         }
 
         // Inert until first asked when on demand, so a background 403 doesn't pop its dialog.
@@ -136,17 +136,17 @@ class ExtendPermissionViewModel(
         checksRunning.first { it == 0 }
     }
 
-    private suspend fun checkPermissions() {
+    private suspend fun checkPermissions(isRecentFine: Boolean = false) {
         checksRunning.update { it + 1 }
         try {
-            runCheck()
+            runCheck(isRecentFine)
         } finally {
             checksRunning.update { it - 1 }
         }
     }
 
     // The latest check wins: a slow one finishing last must not replace a newer verdict or bring a dismissed dialog back.
-    private suspend fun runCheck() {
+    private suspend fun runCheck(isRecentFine: Boolean) {
         if (_uiState.value is ExtendPermissionUiState.Dismissed) return
         val generation = ++checkGeneration
         fun stale() = generation != checkGeneration
@@ -179,7 +179,7 @@ class ExtendPermissionViewModel(
                 }
                 boundToken = activeToken
             }
-            val result = securityContextProvider.missingPermissions(active.domain, config)
+            val result = securityContextProvider.missingPermissions(active.domain, config, isRecentFine)
             if (stale()) return
             when (result) {
                 // An unreachable security context is not a grant. Leaving _permissionsChecked

@@ -78,8 +78,19 @@ class AppClient(
         grant.missingPermissions(identity, config)
 }
 
-suspend fun SecurityContextProvider.missingPermissions(identity: OdinId, config: PermissionExtensionConfig): PermissionCheckResult =
-    PermissionExtensionManager(this, identity.domainName).getMissingPermissions(config)
+/** With [isRecentFine] an answer from seconds ago will do when nothing is missing in it. */
+suspend fun SecurityContextProvider.missingPermissions(
+    identity: OdinId,
+    config: PermissionExtensionConfig,
+    isRecentFine: Boolean = false,
+): PermissionCheckResult {
+    val manager = PermissionExtensionManager(this, identity.domainName)
+    if (isRecentFine) {
+        val recent = recentSecurityContext()?.let { manager.getMissingPermissions(config, it) }
+        if (recent == PermissionCheckResult.AllGranted) return recent
+    }
+    return manager.getMissingPermissions(config)
+}
 
 /** As [missingPermissions], with a failed read thrown as it is: a lost connection isn't the server's answer. */
 suspend fun SecurityContextProvider.readMissingPermissions(identity: OdinId, config: PermissionExtensionConfig): PermissionCheckResult =

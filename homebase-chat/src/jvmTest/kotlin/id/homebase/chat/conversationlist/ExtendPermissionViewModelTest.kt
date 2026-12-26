@@ -84,7 +84,7 @@ class ExtendPermissionViewModelTest {
 
     private fun jsonEngine(body: String) = MockEngine { respondJson(body) }
 
-    private suspend fun viewModel(engine: MockEngine, eventBus: EventBus = EventBus(), autoCheck: Boolean = true, recheckOnAuthorizationFailure: Boolean = true): ExtendPermissionViewModel {
+    private suspend fun viewModel(engine: MockEngine, eventBus: EventBus = EventBus(), autoCheck: Boolean = true, recheckOnAuthorizationFailure: Boolean = true, askedBefore: Boolean = false): ExtendPermissionViewModel {
         val credentials = CredentialsManager()
         credentials.setActiveCredentials(
             ApiCredentials.create(
@@ -93,8 +93,10 @@ class ExtendPermissionViewModelTest {
                 sharedSecret = SecureByteArray(ByteArray(16) { 1 }),
             )
         )
+        val securityContext = SecurityContextProvider(HttpClient(engine), credentials)
+        if (askedBefore) securityContext.readSecurityContext()
         return ExtendPermissionViewModel(
-            securityContextProvider = SecurityContextProvider(HttpClient(engine), credentials),
+            securityContextProvider = securityContext,
             credentialsManager = credentials,
             eventBus = eventBus,
             config = config,
@@ -129,6 +131,30 @@ class ExtendPermissionViewModelTest {
         withTimeout(10.seconds) { vm.permissionsChecked.first { it } }
 
         assertTrue(vm.permissionsGranted.value)
+    }
+
+    @Test
+    fun theFirstCheckUsesAnAnswerFromJustBefore_theNextOneAsks() = runBlocking<Unit> {
+        val engine = jsonEngine(contextJson(grantedDrive))
+        val vm = viewModel(engine, askedBefore = true)
+
+        withTimeout(10.seconds) { vm.permissionsGranted.first { it } }
+        assertEquals(1, engine.requestHistory.size)
+
+        vm.recheckPermissions()
+        withTimeout(10.seconds) { while (engine.requestHistory.size < 2) delay(10) }
+    }
+
+    @Test
+    fun anAnswerFromJustBeforeThatMissesSomethingIsAskedAgain() = runBlocking<Unit> {
+        var asked = 0
+        val engine = MockEngine { respondJson(contextJson(if (asked++ == 0) "" else grantedDrive)) }
+        val vm = viewModel(engine, askedBefore = true)
+
+        withTimeout(10.seconds) { vm.permissionsChecked.first { it } }
+
+        assertTrue(vm.permissionsGranted.value, "granted in between")
+        assertEquals(2, asked)
     }
 
     @Test

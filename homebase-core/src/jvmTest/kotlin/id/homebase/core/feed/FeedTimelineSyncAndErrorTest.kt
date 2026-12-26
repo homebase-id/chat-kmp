@@ -296,7 +296,7 @@ class FeedTimelineSyncAndErrorTest {
         val http = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) })
         val connections = ConnectionService(
             ConnectionNetworkProvider(http, env.credentialsManager), env.eventBus, backgroundScope,
-            ConnectionCacheRepository(env.databaseManager, env.credentialsManager), appOf = { null },
+            ConnectionCacheRepository(env.databaseManager, env.credentialsManager), appOf = { null }, isOnline = { true },
         )
         val contacts = ContactRepository(
             ContactsProvider(http, env.credentialsManager) { _, _ -> null }, { _, _, _ -> null }, env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope,

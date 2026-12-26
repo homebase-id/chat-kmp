@@ -14,7 +14,7 @@ import kotlin.uuid.Uuid
 private const val TAG = "VaultInstall"
 
 internal suspend fun DriveRegistry.hasVault(): Boolean {
-    val drives = bootstrap()
+    val drives = bootstrap().drives
     val found = drives.any { it.drive.alias == vaultLabeledDrive.drive.alias }
     Logger.i(tag = TAG) { "hasVault: $found (registry has ${drives.size} drive(s))" }
     return found

@@ -36,6 +36,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.uuid.Uuid
 
+/** With [hasServerAnswer], [drives] has everything the server's registry lists, too. */
+data class Bootstrap(val drives: List<LabeledDrive>, val hasServerAnswer: Boolean)
+
 /**
  * Cross-device registry of optional drives (feed, vault, …) that this identity has
  * activated.
@@ -95,7 +98,7 @@ class DriveRegistry(
     private var observerJob: Job? = null
 
     private val bootstrapMutex = Mutex()
-    private var bootstrapInFlight: CompletableDeferred<List<LabeledDrive>>? = null
+    private var bootstrapInFlight: CompletableDeferred<Bootstrap>? = null
 
     /**
      * Id-set of drives last surfaced to callers. The diff baseline for the observer.
@@ -125,8 +128,9 @@ class DriveRegistry(
 
     /**
      * Resolve the registry on login by reconciling the local index with the server.
-     * Reads the local index (fast, offline-safe) AND issues a single `getFileHeaderByUid`
+     * Reads the local index (fast, offline-safe) AND issues a single `findFileHeaderByUid`
      * HTTP call for the authoritative server copy, returning the **union** of the two.
+     * Only the identity's own "there's none" is an answer; a proxy's 404 is a failed fetch.
      * On any fetch failure (offline) or when the server has no registry file, falls back
      * to the local list — so a failed fetch never drops the user's drives.
      *
@@ -155,14 +159,14 @@ class DriveRegistry(
      * subsequent call (e.g. after the local DB becomes populated) runs fresh. The
      * [deferServerReconcile] fast path does no network and so never joins that group.
      */
-    suspend fun bootstrap(deferServerReconcile: Boolean = false): List<LabeledDrive> {
+    suspend fun bootstrap(deferServerReconcile: Boolean = false): Bootstrap {
         if (deferServerReconcile) {
             val local = loadDrives()
             if (local.isNotEmpty()) {
                 Logger.i(tag = TAG) {
                     "bootstrap() served ${local.size} local drive(s), server reconcile deferred"
                 }
-                return local
+                return Bootstrap(local, hasServerAnswer = false)
             }
         }
         val (deferred, isLeader) = bootstrapMutex.withLock {
@@ -170,7 +174,7 @@ class DriveRegistry(
             if (existing != null) {
                 existing to false
             } else {
-                val fresh = CompletableDeferred<List<LabeledDrive>>()
+                val fresh = CompletableDeferred<Bootstrap>()
                 bootstrapInFlight = fresh
                 fresh to true
             }
@@ -196,7 +200,7 @@ class DriveRegistry(
         }
     }
 
-    private suspend fun runBootstrap(): List<LabeledDrive> {
+    private suspend fun runBootstrap(): Bootstrap {
         Logger.i(tag = TAG) { "bootstrap() begin" }
         val localOrNull = loadLocalRegistry()
         val local = localOrNull ?: emptyList()
@@ -210,7 +214,8 @@ class DriveRegistry(
         // this device's local index yet, and nothing would mount it at login. (Returning
         // local-when-non-empty was the reconciliation bug — a stale cache never caught up
         // until some later chat-drive sync happened to redeliver the registry file.)
-        val serverFile = fetchServerRegistryFile()
+        val answer = fetchServerRegistryFile()
+        val serverFile = answer.getOrNull()
         if (serverFile != null && localOrNull == null) storeLocally(serverFile)
         val server = serverFile?.let { parseRegistryContent(it) }
 
@@ -219,7 +224,7 @@ class DriveRegistry(
             // cache (empty on a fresh install — the observer picks the file up on the first
             // chat-drive sync). Offline-safe: a failed fetch never drops the user's drives.
             Logger.i(tag = TAG) { "bootstrap() end (local-only, ${local.size} drive(s))" }
-            return local
+            return Bootstrap(local, hasServerAnswer = answer.isSuccess)
         }
 
         // Union local with the server list so a drive activated elsewhere (server-only, not
@@ -231,7 +236,7 @@ class DriveRegistry(
         Logger.i(tag = TAG) {
             "bootstrap() end (reconciled local=${local.size} + server=${server.size} -> ${merged.size} drive(s))"
         }
-        return merged
+        return Bootstrap(merged, hasServerAnswer = true)
     }
 
     /** Whether the server's registry lists [driveId]; throws when the server can't be asked or its registry can't be read. */
@@ -242,16 +247,17 @@ class DriveRegistry(
     }
 
     private suspend fun fetchServerRegistry(): List<LabeledDrive>? =
-        fetchServerRegistryFile()?.let { parseRegistryContent(it) }
+        fetchServerRegistryFile().getOrNull()?.let { parseRegistryContent(it) }
 
-    private suspend fun fetchServerRegistryFile(): HomebaseFile? = try {
-        getFileHeaderByUid(SystemDriveConstants.chatDrive.alias, REGISTRY_UNIQUE_ID)
+    /** Null in it when the server has none. */
+    private suspend fun fetchServerRegistryFile(): Result<HomebaseFile?> = try {
+        Result.success(findFileHeaderByUid(SystemDriveConstants.chatDrive.alias, REGISTRY_UNIQUE_ID))
     } catch (e: CancellationException) {
         // Don't swallow cancellation — let the caller's scope tear down cleanly.
         throw e
     } catch (e: Exception) {
         Logger.w(tag = TAG, throwable = e) { "registry server fetch failed — local registry stands" }
-        null
+        Result.failure(e)
     }
 
     /**

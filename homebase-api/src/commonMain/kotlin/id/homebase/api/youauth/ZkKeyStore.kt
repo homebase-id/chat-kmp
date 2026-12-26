@@ -37,7 +37,7 @@ object ZkKeyStore : DriveKeys {
 
     internal var timeSource: TimeSource = TimeSource.Monotonic
 
-    @Volatile private var fetchGrant: suspend () -> SecurityContext = { error("ZkKeyStore.useServer wasn't called") }
+    @Volatile private var fetchGrant: suspend (isRecentFine: Boolean) -> SecurityContext = { error("ZkKeyStore.useServer wasn't called") }
     @Volatile private var resync: (Uuid) -> Unit = {}
     @Volatile private var rereadAt: TimeMark? = null
     @Volatile private var failedRead: Pair<TimeMark, Exception>? = null
@@ -53,7 +53,7 @@ object ZkKeyStore : DriveKeys {
     class DriveKeysNotRead(cause: Exception) : Exception("The drive keys couldn't be read from the server: ${cause.message}", cause)
 
     /** Set once per process at startup: [fetchGrant] throws its failure as it is; [resync] doesn't wait. */
-    fun useServer(fetchGrant: suspend () -> SecurityContext, resync: (Uuid) -> Unit) {
+    fun useServer(fetchGrant: suspend (isRecentFine: Boolean) -> SecurityContext, resync: (Uuid) -> Unit) {
         this.fetchGrant = fetchGrant
         this.resync = resync
     }
@@ -98,9 +98,9 @@ object ZkKeyStore : DriveKeys {
         }
     }
 
-    /** Null when the server's grant can't be read. */
-    suspend fun reread(): SecurityContext? = try {
-        rereading.withLock { readLocked() }
+    /** Null when the server's grant can't be read. [isRecentFine]: one read for something else seconds ago will do. */
+    suspend fun reread(isRecentFine: Boolean = false): SecurityContext? = try {
+        rereading.withLock { readLocked(isRecentFine) }
     } catch (e: CancellationException) {
         throw e
     } catch (e: DriveKeysNotRead) {
@@ -114,10 +114,10 @@ object ZkKeyStore : DriveKeys {
 
     private fun fresh() = rereadAt?.let { it.elapsedNow() < LOCKING_KEY_FRESH } == true
 
-    private suspend fun readLocked(): SecurityContext {
+    private suspend fun readLocked(isRecentFine: Boolean = false): SecurityContext {
         val read = generation
         val context = try {
-            fetchGrant()
+            fetchGrant(isRecentFine)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

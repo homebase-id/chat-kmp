@@ -6,6 +6,11 @@ import id.homebase.api.client.OdinApiProviderBase
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
 import io.ktor.client.HttpClient
+import kotlin.concurrent.Volatile
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import kotlin.coroutines.cancellation.CancellationException
 import id.homebase.api.serialization.OdinSystemSerializer
@@ -23,11 +28,17 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /** Provider for fetching security context from the API. */
-class SecurityContextProvider(httpClient: HttpClient, credentialsManager: CredentialsManager) :
-    OdinApiProviderBase(httpClient, credentialsManager) {
+class SecurityContextProvider(
+    httpClient: HttpClient,
+    credentialsManager: CredentialsManager,
+    // Not a TimeSource: on phones that stands still while they sleep.
+    private val clock: Clock = Clock.System,
+) : OdinApiProviderBase(httpClient, credentialsManager) {
 
     companion object {
         private const val TAG = "SecurityContextProvider"
+        private const val OWN_CONTEXT = "/auth/context"
+        private val RECENT = 10.seconds
     }
 
     //TODO: Move to OdinSystemSerializer
@@ -39,10 +50,24 @@ class SecurityContextProvider(httpClient: HttpClient, credentialsManager: Creden
      * For owner API type, returns a minimal context with owner security level. For app API type,
      * fetches from /security/context and parses drive permissions.
      */
-    suspend fun getSecurityContext(): SecurityContext? = fetchContext("/auth/context")
+    suspend fun getSecurityContext(): SecurityContext? = fetchContext(OWN_CONTEXT)
 
-    /** As [getSecurityContext], with the failure thrown as it is: a server answer isn't a network failure. */
-    suspend fun readSecurityContext(): SecurityContext = readContext("/auth/context")
+    /**
+     * As [getSecurityContext], with the failure thrown as it is: a server answer isn't a network failure.
+     * With [isRecentFine] the [recentSecurityContext] will do.
+     */
+    suspend fun readSecurityContext(isRecentFine: Boolean = false): SecurityContext =
+        (if (isRecentFine) recentSecurityContext() else null) ?: readContext(OWN_CONTEXT)
+
+    private class Answer(val token: String, val context: SecurityContext, val at: Instant)
+
+    @Volatile private var latest: Answer? = null
+
+    /** The last answer, when it's this sign-in's and seconds old: at a start several parts ask at about the same time. */
+    suspend fun recentSecurityContext(): SecurityContext? {
+        val token = requireCreds().accessToken
+        return latest?.takeIf { it.token == token && clock.now() - it.at in Duration.ZERO..RECENT }?.context
+    }
 
     /** Gives up this app's grants on [driveIds]; never adds, and the server skips any it must keep. */
     suspend fun dropGrants(driveIds: List<Uuid>) {
@@ -54,6 +79,7 @@ class SecurityContextProvider(httpClient: HttpClient, credentialsManager: Creden
             secret = creds.secret,
         )
         throwForFailure(response)
+        latest = null
     }
 
     /**
@@ -71,7 +97,9 @@ class SecurityContextProvider(httpClient: HttpClient, credentialsManager: Creden
             secret = credentials.secret
         )
         throwForFailure(response)
-        return parseSecurityContext(response.body)
+        return parseSecurityContext(response.body).also {
+            if (path == OWN_CONTEXT) latest = Answer(credentials.accessToken, it, clock.now())
+        }
     }
 
     private suspend fun fetchContext(path: String): SecurityContext? {

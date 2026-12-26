@@ -304,7 +304,7 @@ class AuthConnectionCoordinator(
                 }
                 // Back from the owner console (e.g. Vault made private): a drive key may arrive with the grants.
                 if (event is BackendEvent.PermissionsExtensionReturned) {
-                    scheduleGrantReconcile()
+                    scheduleGrantReconcile(isRecentFine = false)
                     // An app's own drive it was denied comes back on its grant, which the owner console may have just extended.
                     appDrives.apps.keys.filter { app -> app.session.signedIn && appDrives.apps[app].orEmpty().any { it.alias in driveSyncManager.deniedDrives.value } }
                         .forEach { app ->
@@ -357,13 +357,12 @@ class AuthConnectionCoordinator(
                 // Unconditional: BG sync's syncAll() needs the drives mounted.
                 driveSyncManager.ensureMandatoryMounted()
 
-                // Resolve the cross-device registry from the local index and never block on
-                // the server here — everything below (WS connect, profile load) used to queue
-                // behind that round-trip on every login, warm restores included.
-                // [scheduleRegistryReconcile] does the server half afterwards, on a foreground start
-                // only (promoteToForeground replays it for a launch that began headless).
+                // Resolve the cross-device registry from the local index: everything below (WS connect,
+                // profile load) would queue behind a server round-trip. Only without a local copy does it
+                // ask the server, and then [scheduleRegistryReconcile] has nothing left to do. That runs on
+                // a foreground start only (promoteToForeground replays it for a launch that began headless).
                 // Unconditional: BG sync's syncAll() needs the drive list.
-                val initialDrives = driveRegistry.bootstrap(deferServerReconcile = true)
+                val (initialDrives, hasServerAnswer) = driveRegistry.bootstrap(deferServerReconcile = true)
                 // Resolve which optional drives this app token can actually READ before mounting
                 // anything. The registry is the cross-device "activated" list and is NOT
                 // permission-aware: a drive activated on another device (or before a permission
@@ -444,10 +443,10 @@ class AuthConnectionCoordinator(
                     onUnmount = { driveId -> unmountDrive(driveId, persist = false) },
                     initialBaseline = initialDrives.mapTo(HashSet()) { it.drive.alias },
                 )
-                scheduleRegistryReconcile(initialDrives)
+                if (!hasServerAnswer) scheduleRegistryReconcile(initialDrives)
                 // Resolve read grants off the critical path and prune any live drive we've lost
                 // the grant for (rare). Kicked after connect() so the WS refresh has a client.
-                scheduleGrantReconcile()
+                scheduleGrantReconcile(isRecentFine = true)
             }
             is YouAuthState.Initializing -> {
                 // ignore
@@ -538,7 +537,7 @@ class AuthConnectionCoordinator(
             loadProfile()
             // Retry point: a cold background wake may have missed the grant fetch on a dead
             // network; the first real foreground open re-runs it (cancel-and-relaunch) and prunes.
-            scheduleGrantReconcile()
+            scheduleGrantReconcile(isRecentFine = true)
         }
     }
 
@@ -853,7 +852,7 @@ class AuthConnectionCoordinator(
                         "drive grants, then rebuilding the WS subscription"
                 }
                 try {
-                    refreshGrantedDriveIds()
+                    refreshGrantedDriveIds(isRecentFine = false)
                 } finally {
                     refreshWsSubscription.trigger()
                 }
@@ -973,8 +972,8 @@ class AuthConnectionCoordinator(
      * HttpTimeout budget (~2.5 min under OkHttp DNS-retry), which used to stall the socket + avatar
      * (#1079). On failure it leaves the set null (prune nothing — degrade to the local registry).
      */
-    private suspend fun refreshGrantedDriveIds() {
-        val ctx = ZkKeyStore.reread()
+    private suspend fun refreshGrantedDriveIds(isRecentFine: Boolean) {
+        val ctx = ZkKeyStore.reread(isRecentFine)
         if (ctx == null) {
             Logger.w(tag = "AuthLifecycle") {
                 "AuthCC: security context unavailable — drive-grant filter disabled this cycle"
@@ -994,13 +993,13 @@ class AuthConnectionCoordinator(
      * Resolve read grants in the background, prune any *live* optional drive we've lost the grant for,
      * and mount again a drive a 403 took down this session once its grant is back (run at sign-in, on the
      * first foreground and on the return from the owner console). Never gates startup. Cancel-and-relaunch so
-     * a foreground reopen after a dead-network cold start retries with a fresh fetch. Both use
+     * a foreground reopen after a dead-network cold start tries again. Both use
      * `persist = false`: the persisted DriveRegistry stays as it is.
      */
-    private fun scheduleGrantReconcile() {
+    private fun scheduleGrantReconcile(isRecentFine: Boolean) {
         grantReconcileJob?.cancel()
         grantReconcileJob = scope.launch {
-            refreshGrantedDriveIds()
+            refreshGrantedDriveIds(isRecentFine)
             val granted = grantedDriveIds ?: return@launch // grants unknown → prune nothing
             val mandatory = mandatorySyncDrives.mapTo(HashSet()) { it.drive.alias }
             val active = driveSyncManager.driveStatuses.value.keys

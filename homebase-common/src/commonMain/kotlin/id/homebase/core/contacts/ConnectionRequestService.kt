@@ -62,20 +62,10 @@ class ConnectionRequestService(
      *  flag to decide whether to show "Unknown" vs. "Not connected" in the UI. */
     val isLoaded: StateFlow<Boolean> = _isLoaded.asStateFlow()
 
-    // One-shot — prevents the AppModule preload and the ConversationListViewModel
-    // init from each running hydrate+refresh on cold boot. WS-reconnect refreshes
-    // go through the BackendEvent.ConnectionOnline handler in init (calls
-    // launchRefresh() below), not through start() — this flag does not block them.
-    private var started = false
-
-    // Coalesces the two automatic refresh triggers (start()'s post-hydrate path
-    // and BackendEvent.ConnectionOnline). On cold boot they fire ~ms apart and
-    // would otherwise both launch the same incoming + outgoing HTTP fetches.
-    // Direct refresh() calls bypass this guard so they always re-fetch.
-    private var refreshJob: Job? = null
-
     // What one session starts, cancelled at logout.
     private val session = scope + SupervisorJob(scope.coroutineContext[Job])
+
+    private val onlineRefresh = OnlineRefresh(session, connectionService.isOnline, ::hydrateFromCache, ::refresh)
 
     private val settling = MutableStateFlow<Map<OdinId, Job>>(emptyMap())
 
@@ -99,23 +89,11 @@ class ConnectionRequestService(
         job.invokeOnCompletion { settling.update { if (it[odinId] === job) it - odinId else it } }
     }
 
-    private fun launchRefresh() {
-        if (refreshJob?.isActive == true) return
-        refreshJob = session.launch { refresh() }
-    }
-
-    fun start() {
-        if (started) return
-        started = true
-        session.launch {
-            hydrateFromCache()
-            launchRefresh()
-        }
-    }
+    fun start() = onlineRefresh.start()
 
     private fun reset() {
         session.coroutineContext.cancelChildren()
-        started = false
+        onlineRefresh.reset()
         _incomingRequests.value = emptyList()
         _outgoingRequests.value = emptyList()
         _isLoaded.value = false
@@ -123,7 +101,7 @@ class ConnectionRequestService(
 
     init {
         val atStart = contactsSignIn.value
-        scope.launch { contactsSignIn.dropWhile { it == atStart }.filterNotNull().collect { launchRefresh() } }
+        scope.launch { contactsSignIn.dropWhile { it == atStart }.filterNotNull().collect { onlineRefresh.again() } }
         // Undispatched, so a replayed SessionEnded is handled before anyone can call start().
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             eventBus.events.collect { event ->
@@ -144,7 +122,7 @@ class ConnectionRequestService(
                     is BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized -> {
                         newlyConnected(event.identity)
                     }
-                    is BackendEvent.ConnectionOnline -> launchRefresh()
+                    is BackendEvent.ConnectionOnline -> onlineRefresh.connected()
                     is BackendEvent.SessionEnded -> reset()
                     else -> {}
                 }

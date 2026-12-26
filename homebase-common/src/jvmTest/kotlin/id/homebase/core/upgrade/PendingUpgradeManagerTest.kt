@@ -6,6 +6,8 @@ import id.homebase.api.client.upgrade.UpgradeStatus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.storage.SharedPreferences
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -14,10 +16,11 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
-private class TestClock(private val fixedInstant: Instant) : Clock {
+private class TestClock(var fixedInstant: Instant) : Clock {
     override fun now(): Instant = fixedInstant
 }
 
@@ -267,5 +270,44 @@ class PendingUpgradeManagerTest {
 
         val state = assertIs<PendingUpgradeState.ShowCard>(manager.state.value)
         assertEquals("https://test.homebase.id/owner/data-upgrade", state.upgradeUrl)
+    }
+
+    @Test
+    fun aCheckJustStartedForTheSameSignInIsLeftAlone() = runTest {
+        var asked = 0
+        val answers = mutableListOf<CompletableDeferred<UpgradeStatus>>()
+        val clock = TestClock(Clock.System.now())
+        val manager = PendingUpgradeManager(createCredentialsManager(), { asked++; CompletableDeferred<UpgradeStatus>().also { answers += it }.await() }, clock = clock)
+
+        manager.checkUnlessJustStarted(this, "token")
+        runCurrent()
+        manager.checkUnlessJustStarted(this, "token")
+        runCurrent()
+        assertEquals(1, asked)
+
+        manager.checkUnlessJustStarted(this, "another token")
+        runCurrent()
+        assertEquals(2, asked)
+
+        clock.fixedInstant += 1.minutes
+        manager.checkUnlessJustStarted(this, "another token")
+        runCurrent()
+        assertEquals(3, asked, "stuck since a minute")
+
+        manager.checkUnlessJustStarted(backgroundScope, "another token")
+        runCurrent()
+        assertEquals(4, asked, "a new screen doesn't count on one that ends with the old screen")
+
+        manager.checkAnew(this)
+        runCurrent()
+        assertEquals(5, asked, "back from the upgrade, an answer from before it won't do")
+
+        answers.last().complete(UpgradeStatus.REQUIRED)
+        runCurrent()
+        assertIs<PendingUpgradeState.ShowCard>(manager.state.value)
+        manager.checkUnlessJustStarted(this, "another token")
+        runCurrent()
+        assertEquals(6, asked, "one that's done doesn't count")
+        answers.last().complete(UpgradeStatus.NONE)
     }
 }
