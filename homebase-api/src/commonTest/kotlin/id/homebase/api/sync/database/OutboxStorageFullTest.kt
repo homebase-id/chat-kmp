@@ -24,11 +24,15 @@ import kotlin.uuid.Uuid
 
 /** Refuses [full] rows with a 507, as the server does a payload upload while the identity is out of storage */
 private class StorageFullUploader(private val full: Set<Uuid>) : OutboxUploader {
+    var beforeRefusing: suspend () -> Unit = {}
     private val _uploaded = atomic<List<Uuid>>(emptyList())
     val uploaded: List<Uuid> get() = _uploaded.value
 
     override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) {
-        if (outboxRecord.uniqueId in full) throw StorageFullException(retryAfter = 1.hours, problem = null)
+        if (outboxRecord.uniqueId in full) {
+            beforeRefusing()
+            throw StorageFullException(retryAfter = 1.hours, problem = null)
+        }
         _uploaded.update { it + outboxRecord.uniqueId }
     }
 }
@@ -75,6 +79,21 @@ class OutboxStorageFullTest {
 
         assertEquals(listOf(text), uploader.uploaded)
         assertEquals(mapOf(photo to true, text to false), queued(db, photo, text))
+    }
+
+    @Test
+    fun leavingAGroupWhileAPhotoIsRefused_stillSendsTheMessageAndTheGroupsFile() = withSync { db, sync, uploader ->
+        val left = Uuid.random()
+        val groupFile = Uuid.random()
+        insert(db, photo, dependency = groupFile, DriveOutboxUploader.UploadNewFile)
+        uploader.beforeRefusing = {
+            insert(db, left, dependency = photo, DriveOutboxUploader.UploadNewFile)
+            insert(db, groupFile, dependency = left, DriveOutboxUploader.UpdateFile)
+        }
+
+        drain(sync)
+
+        assertEquals(listOf(left, groupFile), uploader.uploaded)
     }
 
     // Real-thread DB dispatchers, like OutboxSyncTest.testFailureAndRetry: the held row is due again in an hour,
