@@ -206,7 +206,7 @@ class MomentsFeedService(
      * already-landed `HomebaseFile`s; we never re-read the DB here.
      */
     private fun processIncrementalBatch(files: List<HomebaseFile>) {
-        // Per-batch histogram mirrors MomentCommentsService: lets us tell at
+        // Per-batch histogram: lets us tell at
         // a glance whether a batch even reached this collector and what was
         // in it. A "remote moment didn't appear" report splits cleanly along
         // this line — if no `processIncrementalBatch` entry fires after a
@@ -349,7 +349,7 @@ data class MomentFeedItem(
     val commentsEnabled: Boolean,
     /**
      * Current header version tag, needed to submit an in-place edit (e.g. a
-     * description edit via [MomentsPostSenderService.updateMoment], which
+     * description edit via [MomentsSource.editDescription], which
      * guards against a stale write by rejecting a mismatched tag). Null on a
      * still-optimistic local write that hasn't been assigned a tag yet.
      */

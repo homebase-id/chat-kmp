@@ -812,7 +812,7 @@ header names it), with no app bottom bar; `offers.create` is false, so there is 
   that fails says so on its own (`MomentsSource.notices`), not as "couldn't remove".
 - **Editing the description** is the sharer's, as in the Moments app: it edits the moment message's
   descriptor in place through the ordinary message update.
-- **What it doesn't offer.** Adding people and the delivery list (`offers.audienceTools` false),
+- **What it doesn't offer.** Adding people, the delivery list (`offers.audienceTools` false),
   posting comments and upload progress (`offers.uploads` false: a moment's
   sending shows in the chat). Saving and sharing a photo or video work as in the Moments app, from the chat
   drive. Videos play inline with the Moments viewer's own player.

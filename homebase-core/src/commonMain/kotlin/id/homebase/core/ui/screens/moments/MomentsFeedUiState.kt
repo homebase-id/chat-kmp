@@ -35,7 +35,7 @@ data class MomentsFeedUiState(
      * can't be decoded by an image loader, so videos must hand over their
      * poster bytes — otherwise the tile renders black for the whole window.)
      *
-     * Populated by [id.homebase.core.moments.services.MomentsPostSenderService]
+     * Populated by [id.homebase.core.moments.services.MomentsSource.pendingLocalPreviews]
      * and cleared once the real optimistic write installs the embedded preview.
      */
     val pendingLocalPreviews: ImmutableMap<Uuid, Any> = persistentMapOf(),

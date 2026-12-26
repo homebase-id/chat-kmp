@@ -419,8 +419,6 @@
     <string name="moments_settings_section">Moments</string>
     <string name="moments_create_action">Opret et nyt øjeblik</string>
     <string name="moments_post_open">Åbn øjeblik</string>
-    <string name="moments_push_new_post">Et øjeblik er blevet delt med dig…</string>
-    <string name="moments_push_new_comment">Kommenterede på et øjeblik, du er en del af</string>
     <string name="moments_view_menu">Skift visning</string>
     <string name="moments_view_timeline">Tidslinje</string>
     <string name="moments_view_album">Album</string>
@@ -452,13 +450,6 @@
     <string name="moments_detail_menu_save_current">Gem nuværende</string>
     <string name="moments_detail_menu_share">Del</string>
     <string name="moments_detail_menu_info">Info</string>
-    <string name="moments_detail_menu_add_people">Tilføj personer</string>
-    <string name="moments_add_people_title">Tilføj personer</string>
-    <string name="moments_add_people_confirm">Tilføj</string>
-    <string name="moments_add_people_already_shared">Allerede delt</string>
-    <string name="moments_add_people_added">Delt med %1$d flere</string>
-    <string name="moments_add_people_failed">Kunne ikke tilføje personer. Prøv igen.</string>
-    <string name="moments_add_people_still_posting">Øjeblikket er stadig ved at blive delt — prøv igen om lidt.</string>
     <string name="moments_detail_delete_dialog_title">Slet dette øjeblik?</string>
     <string name="moments_detail_comment_delete">Slet</string>
     <string name="moments_detail_delete_comment_dialog_title">Slet denne kommentar?</string>
@@ -481,7 +472,6 @@
     <string name="moments_detail_reactions_filter_all">Alle %1$d</string>
     <string name="moments_feed_indicator_private">Privat øjeblik</string>
     <string name="moments_create_title">Send til</string>
-    <string name="moments_create_search_hint">Søg i kontakter og grupper</string>
     <string name="moments_create_section_recent">Seneste</string>
     <string name="moments_create_section_quick">Hurtige valg</string>
     <string name="moments_create_section_groups">Grupper</string>
@@ -490,7 +480,6 @@
     <string name="moments_create_one_off">Engangs</string>
     <string name="moments_create_continue">Næste</string>
     <string name="moments_create_chat_group_label">Chatgruppe</string>
-    <string name="moments_create_selected_count">%1$d valgt</string>
     <string name="moments_compose_add_media">Tilføj foto eller video</string>
     <string name="moments_compose_remove_media">Fjern</string>
     <string name="moments_chip_add_location">Tilføj placering</string>
@@ -500,9 +489,6 @@
     <string name="moments_chip_pick_date">Vælg en dato</string>
     <string name="moments_chip_use_photo_date">Brug fotodato</string>
     <string name="cd_moment_date_chip">Øjeblikkets dato</string>
-    <string name="moments_audience_section_recent">Seneste</string>
-    <string name="moments_audience_section_groups">Grupper</string>
-    <string name="moments_audience_section_contacts">Kontakter</string>
 
     <!-- System messages -->
     <string name="system_conversation_title_updated">%1$s opdaterede samtalens titel</string>

@@ -28,10 +28,6 @@ import id.homebase.core.moments.services.MomentFeedItem
 import id.homebase.core.moments.services.MomentGroup
 import id.homebase.core.moments.services.MomentGroupService
 import id.homebase.core.moments.services.MomentSource
-import id.homebase.core.moments.services.MomentsPostSenderService
-import id.homebase.core.moments.services.MomentsRecipientId
-import id.homebase.core.moments.services.MomentsRecipientLookupService
-import id.homebase.core.moments.services.MomentsRecipientsSnapshot
 import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.settings.UserPreferences
 import id.homebase.core.util.AlbumSaveResult
@@ -75,7 +71,6 @@ class MomentDetailViewModel(
     private val momentId: Uuid,
     private val initialPayloadKey: String?,
     private val momentsSource: MomentsSource,
-    private val postSender: MomentsPostSenderService,
     private val credentialsManager: CredentialsManager,
     private val userPreferences: UserPreferences,
     momentGroupService: MomentGroupService,
@@ -84,7 +79,6 @@ class MomentDetailViewModel(
     private val driveFileProvider: DriveFileProvider,
     private val payloadReader: PayloadReader,
     private val fileOperationsProvider: FileOperationsProvider,
-    private val recipientLookup: MomentsRecipientLookupService,
     private val payloadDownloadService: PayloadDownloadService,
     private val albumSaver: AlbumSaver,
 ) : ViewModel() {
@@ -119,11 +113,6 @@ class MomentDetailViewModel(
         val showReactionsSheet: Boolean = false,
         val isReactionsLoading: Boolean = false,
         val reactions: List<MomentReactionUiModel> = emptyList(),
-        val showAddRecipientsSheet: Boolean = false,
-        val addRecipientsSnapshot: MomentsRecipientsSnapshot = MomentsRecipientsSnapshot.empty(),
-        val addRecipientsQuery: String = "",
-        val addRecipientsSelected: Set<MomentsRecipientId> = emptySet(),
-        val isAddingRecipients: Boolean = false,
         val pendingLocalPreviewModel: Any? = null,
     )
 
@@ -148,16 +137,7 @@ class MomentDetailViewModel(
         viewModelScope.launch {
             _selfOdinId.value = credentialsManager.getActiveCredentials()?.domain
         }
-        // Mirror the recipient candidates for the "Add people" sheet. Folded
-        // into _screenLocal (rather than a 6th combine flow) so the uiState
-        // combine stays within the 5-typed-overload limit. Writes only — never
-        // reads uiState — so it's safe in this pre-uiState init block.
-        viewModelScope.launch {
-            recipientLookup.recipients.collect { snapshot ->
-                _screenLocal.update { it.copy(addRecipientsSnapshot = snapshot) }
-            }
-        }
-        // Mirror the post sender's transient local preview for *this* moment so
+        // Mirror the source's transient local preview for *this* moment so
         // the reels/detail media area can show the picked media (a video's
         // poster bytes, a photo's path) during the "Preparing…" window before
         // payloads land — otherwise the empty-payloads branch shows only a
@@ -225,11 +205,6 @@ class MomentDetailViewModel(
             showReactionsSheet = local.showReactionsSheet,
             isReactionsLoading = local.isReactionsLoading,
             reactions = local.reactions,
-            showAddRecipientsSheet = local.showAddRecipientsSheet,
-            addRecipientsSnapshot = local.addRecipientsSnapshot,
-            addRecipientsQuery = local.addRecipientsQuery,
-            addRecipientsSelected = local.addRecipientsSelected,
-            isAddingRecipients = local.isAddingRecipients,
         )
     }.stateIn(
         viewModelScope,
@@ -267,7 +242,7 @@ class MomentDetailViewModel(
 
     /**
      * Diagnostic: log every comment-list change observed on this VM's
-     * uiState. Pairs with the MomentCommentsService logs to triangulate a
+     * uiState. Pairs with the source's logs to triangulate a
      * "comment didn't appear" report — if the service shows `added comment=…`
      * but no corresponding `uiState comments=…` line fires here, the gap is
      * in the combine/StateFlow plumbing. If both fire but the row doesn't
@@ -402,9 +377,8 @@ class MomentDetailViewModel(
     /**
      * Friendly display name from the user's contacts when one is on file;
      * falls back to the raw domain. Mirrors the lookup pattern used in
-     * `MessageInfoViewModel` and `MomentsRecipientLookupService`. Blank
-     * contact names are skipped so a contact saved with no name doesn't
-     * render as an empty pill.
+     * `MessageInfoViewModel`. Blank contact names are skipped so a contact
+     * saved with no name doesn't render as an empty pill.
      */
     private fun OdinId.displayName(contacts: List<ContactUiModel>): String {
         val contact = contacts.firstOrNull { it.odinId == this }
@@ -546,108 +520,6 @@ class MomentDetailViewModel(
 
             MomentDetailUiAction.DismissReactionsSheet ->
                 _screenLocal.update { it.copy(showReactionsSheet = false) }
-
-            MomentDetailUiAction.RequestAddRecipients -> {
-                // Author-only: widening the audience of a moment you received
-                // isn't a thing — only the original author can re-distribute.
-                if (!uiState.value.isMine || !momentsSource.offers.audienceTools) return
-                _screenLocal.update { it.copy(showAddRecipientsSheet = true) }
-            }
-
-            MomentDetailUiAction.DismissAddRecipientsSheet ->
-                _screenLocal.update {
-                    it.copy(
-                        showAddRecipientsSheet = false,
-                        addRecipientsSelected = emptySet(),
-                        addRecipientsQuery = "",
-                    )
-                }
-
-            is MomentDetailUiAction.AddRecipientsQueryChanged ->
-                _screenLocal.update { it.copy(addRecipientsQuery = action.text) }
-
-            is MomentDetailUiAction.ToggleAddRecipient ->
-                _screenLocal.update {
-                    val next = if (action.id in it.addRecipientsSelected) {
-                        it.addRecipientsSelected - action.id
-                    } else {
-                        it.addRecipientsSelected + action.id
-                    }
-                    it.copy(addRecipientsSelected = next)
-                }
-
-            MomentDetailUiAction.ConfirmAddRecipients -> confirmAddRecipients()
-        }
-    }
-
-    /**
-     * Widen the moment's audience to the newly-picked recipients. Re-checks
-     * `isMine` and the version tag (a still-optimistic post has none yet), then
-     * delegates to `MomentsPostSenderService.addRecipientsToMoment`, which
-     * re-attaches the existing media so the brand-new recipients receive it.
-     * The optimistic write inside that service updates the local moment's
-     * recipient list, so the detail screen reflects the wider audience without
-     * an explicit refresh here.
-     */
-    private fun confirmAddRecipients() {
-        val local = _screenLocal.value
-        if (local.isAddingRecipients) return
-        if (!uiState.value.isMine) return
-        val moment = uiState.value.moment ?: return
-
-        val versionTag = moment.versionTag
-        if (versionTag == null) {
-            _events.tryEmit(MomentDetailUiEvent.AddRecipientsFailed(null))
-            return
-        }
-
-        val selectedRecipients = local.addRecipientsSnapshot.all
-            .filter { it.id in local.addRecipientsSelected }
-        // Flatten to OdinIds and drop anyone already on the moment — the sheet
-        // locks existing recipients, but a group whose members partially
-        // overlap could still surface a few already-present ids.
-        val odinIds = selectedRecipients
-            .flatMap { it.odinIds }
-            .distinct()
-            .filterNot { moment.recipients.contains(it) }
-
-        if (odinIds.isEmpty()) {
-            _screenLocal.update {
-                it.copy(
-                    showAddRecipientsSheet = false,
-                    addRecipientsSelected = emptySet(),
-                    addRecipientsQuery = "",
-                )
-            }
-            return
-        }
-
-        _screenLocal.update { it.copy(isAddingRecipients = true) }
-        viewModelScope.launch {
-            try {
-                postSender.addRecipientsToMoment(
-                    momentUniqueId = momentId,
-                    versionTag = versionTag,
-                    newRecipients = odinIds,
-                )
-                // MRU bump so freshly-added recipients float to the top next
-                // time. Fire-and-forget on the lookup service's own scope (see
-                // its KDoc) — don't run it on viewModelScope.
-                recipientLookup.recordUsed(selectedRecipients)
-                _screenLocal.update {
-                    it.copy(
-                        isAddingRecipients = false,
-                        showAddRecipientsSheet = false,
-                        addRecipientsSelected = emptySet(),
-                        addRecipientsQuery = "",
-                    )
-                }
-                _events.tryEmit(MomentDetailUiEvent.RecipientsAdded(odinIds.size))
-            } catch (t: Throwable) {
-                Logger.e(throwable = t, tag = TAG) { "addRecipientsToMoment failed: ${t.message}" }
-                _screenLocal.update { it.copy(isAddingRecipients = false) }
-                _events.tryEmit(MomentDetailUiEvent.AddRecipientsFailed(t.message))
-            }
         }
     }
 

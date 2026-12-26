@@ -211,7 +211,6 @@ import id.homebase.resources.moments_detail_menu_share
 import id.homebase.resources.moments_detail_description_hint
 import id.homebase.resources.moments_detail_description_save
 import id.homebase.resources.moments_detail_edit_description
-import id.homebase.resources.moments_detail_menu_add_people
 import id.homebase.resources.moments_detail_metadata_captured
 import id.homebase.resources.moments_detail_no_comments
 import id.homebase.resources.moments_detail_first_comment
@@ -957,22 +956,6 @@ internal fun DetailContent(
             onDismiss = { onAction(MomentDetailUiAction.DismissReactionsSheet) },
         )
     }
-
-    if (uiState.showAddRecipientsSheet && moment != null) {
-        MomentAddRecipientsSheet(
-            snapshot = uiState.addRecipientsSnapshot,
-            query = uiState.addRecipientsQuery,
-            selected = uiState.addRecipientsSelected,
-            // Recipients already on the moment render locked (already-shared)
-            // so the author can only widen, never remove.
-            existingRecipients = moment.recipients.toSet(),
-            isAdding = uiState.isAddingRecipients,
-            onQueryChange = { onAction(MomentDetailUiAction.AddRecipientsQueryChanged(it)) },
-            onToggle = { onAction(MomentDetailUiAction.ToggleAddRecipient(it)) },
-            onConfirm = { onAction(MomentDetailUiAction.ConfirmAddRecipients) },
-            onDismiss = { onAction(MomentDetailUiAction.DismissAddRecipientsSheet) },
-        )
-    }
 }
 
 @Composable
@@ -986,8 +969,6 @@ private fun MomentOverflowMenu(
     onSaveClick: () -> Unit,
     showInfo: Boolean,
     onInfoClick: () -> Unit,
-    showAddPeople: Boolean,
-    onAddPeopleClick: () -> Unit,
     deleteLabel: StringResource,
     onDeleteClick: () -> Unit,
     iconTint: Color = Color.Unspecified,
@@ -1044,15 +1025,6 @@ private fun MomentOverflowMenu(
                     onClick = {
                         expanded = false
                         onInfoClick()
-                    },
-                )
-            }
-            if (showAddPeople) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(MR.string.moments_detail_menu_add_people)) },
-                    onClick = {
-                        expanded = false
-                        onAddPeopleClick()
                     },
                 )
             }
@@ -1579,10 +1551,6 @@ private fun MomentTopBar(
                     },
                     showInfo = visiblePayloadKey != null,
                     onInfoClick = { page.showInfo = true },
-                    showAddPeople = uiState.isMine && uiState.offers.audienceTools,
-                    onAddPeopleClick = {
-                        onAction(MomentDetailUiAction.RequestAddRecipients)
-                    },
                     deleteLabel = uiState.removal?.label ?: MR.string.moments_detail_menu_delete,
                     onDeleteClick = {
                         onAction(MomentDetailUiAction.RequestDeleteMoment)
@@ -3238,7 +3206,7 @@ private fun MetadataRow(label: String, value: String) {
  * Description block at the top of the detail panel. Read-only for receivers;
  * the author ([isMine]) gets a pencil affordance that swaps the text for an
  * inline editor wired to the moment-description update path
- * ([MomentsPostSenderService.updateMoment] via the VM). Save/Cancel commit or
+ * ([MomentsSource.editDescription] via the VM). Save/Cancel commit or
  * discard the [draft].
  */
 @Composable
