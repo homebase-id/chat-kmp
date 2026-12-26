@@ -17,13 +17,12 @@ suspend fun groupAdminFileUniqueId(conversationId: Uuid): Uuid = ByteArrayUtil.r
 /** Whoever made the file: the creator of a group, or us. */
 fun HomebaseFile.author(me: OdinId): OdinId = fileMetadata.originalAuthor ?: fileMetadata.senderOdinId ?: me
 
-/** The group as its conversation file and admin file have it. When neither names admins, [author] stands in, as a guess. */
-data class GroupFiles(val group: GroupState, val author: OdinId, val knowsAdmins: Boolean)
+/** The group as its conversation file and admin file have it. When neither names admins, [creator] stands in, as a guess. */
+data class GroupFiles(val group: GroupState, val creator: OdinId?, val knowsAdmins: Boolean)
 
-/** Null when the conversation file can't be read. */
-fun groupFiles(conversationFile: HomebaseFile, adminFile: HomebaseFile?, me: OdinId): GroupFiles? {
+/** Null when the conversation file can't be read. [creator] is who made that file, null when nobody can tell. */
+fun groupFiles(conversationFile: HomebaseFile, adminFile: HomebaseFile?, creator: OdinId?): GroupFiles? {
     val content = conversationFile.jsonContent() ?: return null
-    val author = conversationFile.author(me)
     val admins = adminFile?.jsonContent()?.people("admins")
         ?: (content["adminData"] as? JsonObject)?.people("admins")
         ?: content.people("admins")
@@ -31,9 +30,9 @@ fun groupFiles(conversationFile: HomebaseFile, adminFile: HomebaseFile?, me: Odi
         group = GroupState(
             name = (content["title"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty(),
             members = content.people("recipients").orEmpty(),
-            admins = admins ?: setOf(author),
+            admins = admins ?: setOfNotNull(creator),
         ),
-        author = author,
+        creator = creator,
         knowsAdmins = admins != null,
     )
 }

@@ -1,5 +1,6 @@
 package id.homebase.notifshared
 
+import id.homebase.api.chat.author
 import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.chat.groupChangesOf
 import id.homebase.api.chat.groupChangesUniqueId
@@ -136,7 +137,7 @@ private fun ChatNotificationGroup.withChanges(
 ): ChatNotificationGroup = try {
     val content = changesFile?.takeUnless { it.appDataFailedToDecrypt() }?.fileMetadata?.appData?.content
     if (content.isNullOrEmpty()) return this
-    val now = groupChangesOf(content).on(groupFiles(conversationFile, adminFile, me))
+    val now = groupChangesOf(content).on(groupFiles(conversationFile, adminFile, conversationFile.author(me)))
     ChatNotificationGroup(now.name, now.members.map { it.domainName })
 } catch (_: Exception) {
     this

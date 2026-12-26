@@ -30,6 +30,9 @@ internal fun HomebaseFile.isStandIn() =
 /** Who really made one of a group's files, null when we only have a stand-in for it. */
 internal fun HomebaseFile.creator(me: OdinId): OdinId? = author(me).takeUnless { isStandIn() }
 
+/** This device has only a stand-in for the group's file, for a change that has to go into the file itself. */
+class GroupFileMissingException : IllegalStateException("only a stand-in for the group's file")
+
 /** A group as this device has it: what its files say, and what changed since. */
 class LoadedGroup(
     shown: GroupFiles?,
@@ -82,7 +85,7 @@ class GroupChangesReader(private val credentialsManager: CredentialsManager, pri
             .associateBy { it.fileMetadata.appData.uniqueId }
 
     private suspend fun loaded(conversationFile: HomebaseFile?, adminFile: HomebaseFile?, changesFile: HomebaseFile?, unsent: GroupChanges?): LoadedGroup {
-        val files = conversationFile?.let { groupFiles(it, adminFile, credentialsManager.requireActiveDomain()) }
+        val files = conversationFile?.let { groupFiles(it, adminFile, it.creator(credentialsManager.requireActiveDomain())) }
         return LoadedGroup(
             shown = files,
             files = files?.takeUnless { conversationFile.isStandIn() && !it.knowsAdmins },

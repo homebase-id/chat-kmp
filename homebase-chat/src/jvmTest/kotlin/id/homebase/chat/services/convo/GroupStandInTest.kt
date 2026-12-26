@@ -125,7 +125,7 @@ class GroupStandInTest {
     fun aNewPhotoFailsAndTakesTheNewNameWithIt() = app(bo) {
         hasStandIns()
 
-        assertFailsWith<IllegalStateException> { service.updateConversation(groupId, "Climbers", EMPTY_BUNDLE) }
+        assertFailsWith<GroupFileMissingException> { service.updateConversation(groupId, "Climbers", EMPTY_BUNDLE) }
 
         assertEquals(emptyList(), fixture.statusMessageSender.calls)
         assertEquals(emptyList(), queued())
@@ -150,6 +150,60 @@ class GroupStandInTest {
         fixture.optimisticWriter.updateLocalTags(fixture.chatDriveId, groupId, listOf(ChatProtocol.ConversationLeftTag))
 
         assertEquals(ConversationState.Left, state())
+    }
+
+    @Test
+    fun aStandInWithoutAdminsDoesntMakeItsOwnPersonOne() = app(bo) {
+        hasStandIns(adminFile = false)
+        assertEquals(hikers.copy(admins = emptySet()), group())
+
+        gets(message(left(ann), ann, START))
+        assertEquals(GroupState("Hikers", setOf(bo, cy, dee), emptySet()), group(), "and nobody is picked for want of one")
+
+        assertFalse(heals().didAnything)
+        assertFailsWith<IllegalStateException> { service.updateConversation(groupId, "Climbers") }
+        assertFailsWith<IllegalStateException> { service.updateGroupMembers(groupId, add = listOf(eve)) }
+        assertFailsWith<IllegalStateException> { service.updateAdmins(groupId, add = listOf(cy)) }
+        assertEquals(emptyList(), fixture.statusMessageSender.calls)
+        assertEquals(emptyList(), queued())
+    }
+
+    @Test
+    fun itsAdminsAreThereOnceItLearnsThem() {
+        app(bo) {
+            hasStandIns(adminFile = false)
+            fixture.insertHomebaseFile(
+                file(groupAdminFileUniqueId(groupId), ChatProtocol.ConversationAdminFileType,
+                    OdinSystemSerializer.serialize(ConversationAdminInfo(listOf(ann, bo))), ann, START, groupId = groupId),
+            )
+            assertEquals(hikers, group())
+        }
+        app(bo) {
+            hasStandIns(adminFile = false)
+            gets(message(added(bo, info("Hikers", hikers.members.toList(), listOf(ann, bo))), ann, START))
+            assertEquals(hikers, group())
+            assertTrue(heals().didAnything)
+        }
+    }
+
+    @Test
+    fun theCreatorsHealTellsItTheAdmins() = runTest {
+        GroupTestApp(ann).use { anns -> GroupTestApp(bo).use { bos ->
+            anns.start(this).has()
+            bos.start(this).hasStandIns(adminFile = false)
+            anns.heals()
+            anns.lastTo(bos)
+            assertEquals(hikers, bos.group())
+        } }
+    }
+
+    @Test
+    fun theCreatorsRealFileStillMakesThemTheAdmin() = app(cy) {
+        has(admins = null)
+        assertEquals(setOf(ann), group().admins)
+
+        gets(message(left(dee), dee, START))
+        assertEquals(setOf(ann), group().admins)
     }
 
     @Test

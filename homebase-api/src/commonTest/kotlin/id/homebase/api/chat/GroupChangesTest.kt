@@ -28,7 +28,7 @@ class GroupChangesTest {
         admins: Set<OdinId> = setOf(ann, bo),
         name: String = "File's name",
         knowsAdmins: Boolean = true,
-    ) = GroupFiles(GroupState(name, members, admins), author = ann, knowsAdmins)
+    ) = GroupFiles(GroupState(name, members, admins), creator = ann, knowsAdmins)
 
     /** One app: takes in what arrives, and still has all it heard before. */
     private inner class App(var files: GroupFiles? = files(), val me: OdinId = this@GroupChangesTest.me) {
@@ -222,6 +222,14 @@ class GroupChangesTest {
     @Test
     fun whoThePreviousAdminPickedIsTheAdminNotTheFirstByName() = runTest {
         assertEquals(setOf(dee), group(GroupChange.AdminAdded(10, bo, dee), GroupChange.Left(11, ann), GroupChange.Left(12, bo)).admins)
+    }
+
+    @Test
+    fun nobodyIsPickedWhileTheAdminsAreOnlyAGuess() = runTest {
+        for (guess in listOf(emptySet(), setOf(ann))) {
+            val now = group(GroupChange.Left(10, ann), files = files(admins = guess, knowsAdmins = false))
+            assertEquals(GroupState("File's name", everyone - ann, emptySet()), now)
+        }
     }
 
     private val healed = GroupState("Healed", setOf(ann, bo, me), setOf(ann, bo))

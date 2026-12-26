@@ -172,7 +172,8 @@ class ConversationMapper(
                 val seededAdmins: Set<OdinId> = if (group != null) {
                     group.admins
                 } else if (isAnyGroup) {
-                    conversationData.adminData?.admins?.toSet() ?: setOf(conversationFile.author(domain))
+                    conversationData.adminData?.admins?.toSet()
+                        ?: setOfNotNull(if (isGroup) conversationFile.creator(domain) else conversationFile.author(domain))
                 } else {
                     emptySet()
                 }

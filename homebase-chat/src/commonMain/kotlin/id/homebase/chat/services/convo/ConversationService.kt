@@ -1084,7 +1084,7 @@ class ConversationService(
         // The photo travels only in the group's file, and that isn't ours to make.
         if (payloadBundle != null && conversation.isGroup && getConversationHomebaseFile(conversationId)?.isStandIn() == true) {
             audit.finish("REJECTED: only a stand-in for the group's file")
-            error("No conversation found")
+            throw GroupFileMissingException()
         }
 
         audit.step(1, "updateConversationInternal")

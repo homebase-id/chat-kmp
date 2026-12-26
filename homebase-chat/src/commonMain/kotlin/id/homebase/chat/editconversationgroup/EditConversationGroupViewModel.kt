@@ -15,8 +15,12 @@ import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.chat.services.builder.MessageAttachmentBuilder
 import id.homebase.chat.services.convo.ConversationService
+import id.homebase.chat.services.convo.GroupFileMissingException
+import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.ui.navigation.Route
 import id.homebase.api.file.detectContentTypeFromExtensionOrHint
+import id.homebase.resources.MR
+import id.homebase.resources.chat_group_photo_no_file
 import io.github.vinceglb.filekit.PlatformFile
 import io.github.vinceglb.filekit.name
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,6 +86,9 @@ class EditConversationGroupViewModel(
                             payloadBundle = bundle,
                         )
                         sendEvent(EditConversationGroupUiEvent.Back)
+                    } catch (e: GroupFileMissingException) {
+                        Logger.w(e) { "Failed to change the photo of ${route.conversationId}" }
+                        sendEvent(EditConversationGroupUiEvent.Error(TranslationUtil.getString(MR.string.chat_group_photo_no_file)))
                     } catch (e: Exception) {
                         sendEvent(EditConversationGroupUiEvent.Error("Failed to update conversation: ${e.message}"))
                     }

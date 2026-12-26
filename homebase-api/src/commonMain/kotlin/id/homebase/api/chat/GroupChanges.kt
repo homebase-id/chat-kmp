@@ -59,8 +59,8 @@ data class GroupChanges(
         return GroupState(
             name = if (name != null) name.value ?: files?.group?.name.orEmpty() else base.name,
             members = members,
-            // Nobody left to run it: every app picks the same one.
-            admins = admins.ifEmpty { setOfNotNull(members.minByOrNull { it.domainName }) },
+            // Nobody left to run it: every app picks the same one. Not when that's only because we don't know who does.
+            admins = if (knowsAdmins(files)) admins.ifEmpty { setOfNotNull(members.minByOrNull { it.domainName }) } else admins,
         )
     }
 
@@ -84,7 +84,7 @@ data class GroupChanges(
         )
         return this + when (change) {
             is GroupChange.Renamed ->
-                if (change.name == null && change.by != files?.author) return this
+                if (change.name == null && change.by != files?.creator) return this
                 else GroupChanges(name = Since(change.at, change.name))
             is GroupChange.Added -> change.group?.let { GroupChanges(whole = Since(change.at, it)) }
                 ?: line(change.who, PersonLine(member = Since(change.at, true)))
