@@ -82,7 +82,7 @@ class GroupChangesServiceTest {
         )
 
         assertEquals(before, group())
-        assertNull(changes.group(other))
+        assertNull(fixture.changedGroup(other))
     }
 
     @Test
@@ -129,7 +129,7 @@ class GroupChangesServiceTest {
 
         gets(message(renamed("Before"), bo, ChatProtocol.GroupChangesCountFromMs - 1))
         assertEquals("Hikers", group().name)
-        assertNull(changes.group(groupId), "no file for it either")
+        assertNull(fixture.changedGroup(groupId), "no file for it either")
 
         gets(message(renamed("After"), bo, ChatProtocol.GroupChangesCountFromMs))
         assertEquals("After", group().name)
@@ -157,6 +157,54 @@ class GroupChangesServiceTest {
     }
 
     @Test
+    fun aChangeCountsOnceTheAdminFileNamesItsSender() = app(cy) {
+        has(admins = listOf(ann))
+        gets(message(removed(dee), bo, START + 1))
+
+        has(admins = listOf(ann, bo), updated = START + 2)
+        changes.settle(groupId)
+
+        assertFalse(dee in group().members)
+    }
+
+    /** Offline while Bo, an admin, adds Eve and Ann then removes him; her files may come before the messages. */
+    @Test
+    fun whatARemovedAdminDidBeforeStaysDoneForWhoWasOffline() {
+        val added = message(added(eve), bo, START)
+        val removed = message(removed(bo, wasAdmin = true), ann, START + 1)
+        val after = GroupState("Hikers", setOf(ann, cy, dee, eve), setOf(ann))
+
+        for (filesFirst in listOf(true, false)) for (order in listOf(listOf(added, removed), listOf(removed, added))) {
+            suspend fun GroupTestApp.newFiles() = has(members = listOf(ann, cy, dee), admins = listOf(ann), updated = START + 2)
+            app(cy) {
+                if (filesFirst) newFiles() else has()
+                syncs(*order.toTypedArray())
+                if (!filesFirst) newFiles()
+                assertEquals(after, group(), "synced, files first: $filesFirst")
+            }
+            app(cy) {
+                if (filesFirst) newFiles() else has()
+                order.forEach { gets(it) }
+                if (!filesFirst) newFiles()
+                assertEquals(after, group(), "one by one, files first: $filesFirst")
+            }
+        }
+    }
+
+    @Test
+    fun aSyncedBatchIsTakenInInTheOrderSent() = app(cy) {
+        has()
+        // Our server got them the other way round.
+        val lost = message(demoted(bo), ann, START)
+        syncs(
+            message(renamed("Climbers"), bo, START + 1),
+            lost.copy(fileMetadata = lost.fileMetadata.copy(created = UnixTimeUtc(START + 2))),
+        )
+
+        assertEquals("Hikers", group().name)
+    }
+
+    @Test
     fun oldStyleGroupsAreLeftAlone() = app(cy) {
         val content = ConversationAppDataJson(title = "Old", recipients = listOf(ann, bo, cy))
         fixture.insertHomebaseFile(file(groupId, ChatProtocol.ConversationFileType, OdinSystemSerializer.serialize(content), ann, START))
@@ -164,7 +212,7 @@ class GroupChangesServiceTest {
         gets(message(renamed("New"), ann, START))
 
         assertNull(changesFile())
-        assertNull(changes.group(groupId))
+        assertNull(fixture.changedGroup(groupId))
     }
 
     // endregion
@@ -328,6 +376,20 @@ class GroupChangesServiceTest {
         // The server deletes everything with the conversation's id for a groupId.
         assertNull(server.stored?.fileMetadata?.appData?.groupId)
         assertEquals(groupId, server.stored?.changedConversationId())
+    }
+
+    @Test
+    fun aFileFromBeforeItHeldTheGroupAsItIsNowReadsAsEmpty() = app(cy) {
+        has()
+        val old = """{"ids":["bo.test"],"changes":[[$START,0,1,"Old"]]}"""
+        fixture.insertHomebaseFile(file(groupChangesUniqueId(groupId), ChatProtocol.GroupChangesFileType, old, null, START, tags = listOf(groupId)))
+        assertEquals("Hikers", group().name)
+
+        gets(message(renamed("Climbers"), bo, START + 1))
+        assertEquals("Climbers", group().name)
+        val server = OwnServer().apply { stored = changesFile() }
+        server.takesFrom(this)
+        assertEquals(0, server.refused, "written over")
     }
 
     // endregion

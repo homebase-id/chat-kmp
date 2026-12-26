@@ -1,5 +1,6 @@
 package id.homebase.chat.services.convo
 
+import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.upload.ContentHashes
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import id.homebase.api.client.auth.ApiCredentials
@@ -10,6 +11,7 @@ import id.homebase.api.client.connections.IntroductionSender
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.DeleteLocalFilesByFileIdRequest
 import id.homebase.api.client.drives.files.DriveOutboxUploader
+import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
 import id.homebase.api.client.drives.upload.UploadFileRequest
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
@@ -231,7 +233,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
             // ConversationAdminInfo.queryFromDb — see AdminQueryTest for details).
             insertAdminFile(
                 fileId = Uuid.random(),
-                uniqueId = ChatProtocol.getAdminFileUniqueId(conversationId),
+                uniqueId = groupAdminFileUniqueId(conversationId),
                 groupId = conversationId,
                 admins = adminDomains,
                 originalAuthor = author
@@ -411,6 +413,9 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
         }
         return drained
     }
+
+    /** The group as it is now, null when nothing has changed in it. */
+    suspend fun changedGroup(conversationId: Uuid) = GroupChangesReader(credentialsManager, dbm).load(conversationId).state
 
     /** Load the current conversation HomebaseFile from the in-memory DB. */
     suspend fun getConversationFile(conversationId: Uuid) =
@@ -690,6 +695,15 @@ fun Outbox.asUploadFileRequest(): UploadFileRequest {
     return OdinSystemSerializer.deserialize<UploadFileRequest>(json.decodeToString())
 }
 
+fun Outbox.asUpdateFileRequestOrNull(): UpdateFileByUniqueIdRequest? {
+    if (this.uploadType != DriveOutboxUploader.UpdateFile) return null
+    return try {
+        OdinSystemSerializer.deserialize<UpdateFileByUniqueIdRequest>(this.json.decodeToString())
+    } catch (_: Throwable) {
+        null
+    }
+}
+
 fun Outbox.isHardDeleteRequest(): Boolean = asHardDeleteRequestOrNull() != null
 
 // ---------- Test doubles ----------
@@ -740,6 +754,9 @@ class FakeStatusMessageSender : StatusMessageSender {
     /** Set to make every send throw, for tests that need a mid-flow service failure. */
     var failWith: Throwable? = null
 
+    /** How many go out before [failWith]. */
+    var failAfter = 0
+
     override suspend fun sendStatusMessage(
         messageUniqueId: Uuid,
         conversationId: Uuid,
@@ -759,7 +776,7 @@ class FakeStatusMessageSender : StatusMessageSender {
             recipientOverride = recipientOverride,
             userDate = userDate,
         )
-        failWith?.let { throw it }
+        if (calls.size > failAfter) failWith?.let { throw it }
         return SendMessageResult(messageUniqueId)
     }
 }

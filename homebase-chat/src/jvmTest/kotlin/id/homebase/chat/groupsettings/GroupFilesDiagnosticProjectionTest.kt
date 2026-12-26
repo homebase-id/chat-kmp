@@ -1,5 +1,6 @@
 package id.homebase.chat.groupsettings
 
+import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.AccessControlList
 import id.homebase.api.client.drives.FileState
@@ -11,7 +12,6 @@ import id.homebase.api.client.drives.files.FileMetadata
 import id.homebase.api.client.drives.files.LocalAppMetadata
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
-import id.homebase.chat.services.ChatProtocol
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertNull
@@ -240,6 +240,6 @@ class GroupFilesDiagnosticProjectionTest {
         val shown = loadGroupFilesDiagnostic(true, convoId, mainFile = null, adminFile = null) { asked += it; null }
 
         assertEquals(convoId, shown?.conversationId)
-        assertEquals(setOf(convoId, ChatProtocol.getAdminFileUniqueId(convoId)), asked.toSet())
+        assertEquals(setOf(convoId, groupAdminFileUniqueId(convoId)), asked.toSet())
     }
 }

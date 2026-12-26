@@ -68,7 +68,6 @@ private const val ORPHAN_SWEEP_BOOT_DELAY_MS = 10_000L
 // Where the next synced-status scan starts. Held back a day so a message that syncs late still falls
 // inside the next window.
 private val STATUS_SCAN_WATERMARK_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000b0102")
-private const val STATUS_SCAN_OVERLAP_MS = 24L * 60 * 60 * 1000
 
 // Debounce for coalesced unread-count enrichment: a sync burst of triggers collapses into a
 // single run after this quiet window. Unread counts aren't latency-critical, so a generous
@@ -350,9 +349,9 @@ class ConversationStream(
                                 try {
                                     // Before the reload: whoever left while we were offline must not get our next message.
                                     takeInSyncedGroupChanges()
-                                    loadBasicConversations()
+                                    val changedGroups = loadBasicConversations()
                                     enrichWithLastMessages()
-                                    enrichWithAdmins()
+                                    enrichWithAdmins(changedGroups)
                                     if (shouldRecount) {
                                         requestUnreadEnrichment("DriveSyncStopped")
                                     }
@@ -802,6 +801,7 @@ class ConversationStream(
     private suspend fun processAdminFileBatch(adminFiles: List<HomebaseFile>) {
         val conversationIds = adminFiles.mapNotNull { it.fileMetadata.appData.groupId }.distinct()
         for (conversationId in conversationIds) {
+            groupChanges.settle(conversationId)
             loadConversation(conversationId)
         }
     }
@@ -913,15 +913,17 @@ class ConversationStream(
      * anything optional belongs in an `enrichWithX` pass. This is the
      * fast first-paint path; every added cost here delays tap-to-render
      * latency on cold start.
+     *
+     * @return the groups something has changed in since their files; their admins are known already.
      */
-    private suspend fun loadBasicConversations() {
+    private suspend fun loadBasicConversations(): Set<Uuid> {
         val startedAt = Clock.System.now().toEpochMilliseconds()
         val c = credentialsManager.requireActiveCredentials()
 
         val files = dbm.chatReadCount.selectAllConversations(c.getIdentityId())
         val afterQuery = Clock.System.now().toEpochMilliseconds()
 
-        val changed = groupChangesReader.changedGroups(files.filter { it.isTaggedGroup() }.mapNotNull { it.fileMetadata.appData.uniqueId })
+        val changed = groupChangesReader.changedGroups(files)
 
         val (disk, sources) = files
             // Locally-deleted conversations stay on disk (soft-deleted) until the
@@ -979,6 +981,7 @@ class ConversationStream(
         // placeholder file and re-syncs the row, which arrives back via the
         // normal drive-sync → reload path.
         triggerRecoveryForInvalidRows(basic.zip(sources))
+        return changed.keys
     }
 
     private fun triggerRecoveryForInvalidRows(
@@ -1019,23 +1022,15 @@ class ConversationStream(
         statusScanJob = scope.launch {
             try {
                 if (afterBootDelay) delay(ORPHAN_SWEEP_BOOT_DELAY_MS)
-                val scanStartMs = UnixTimeUtc.now().milliseconds
                 val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
-                val files = activeStatusMessageFiles(dbm, identityId, chatDrive, readStatusScanWatermark())
-                dispatchStatusMessages(files, onHealRequested = null, onDesignated, onRevoked)
-                dbm.keyValue.upsertValue(
-                    STATUS_SCAN_WATERMARK_KEY,
-                    (scanStartMs - STATUS_SCAN_OVERLAP_MS).toString().encodeToByteArray(),
-                )
+                scanSyncedStatusMessages(dbm, identityId, chatDrive, STATUS_SCAN_WATERMARK_KEY, atFirst = null) { files ->
+                    dispatchStatusMessages(files, onHealRequested = null, onDesignated, onRevoked)
+                }
             } catch (e: Exception) {
                 Logger.e(e) { "ConversationStream: synced status scan FAILED: ${e.message}" }
             }
         }
     }
-
-    private suspend fun readStatusScanWatermark(): UnixTimeUtc? =
-        runCatching { dbm.keyValue.selectByKey(STATUS_SCAN_WATERMARK_KEY)?.data_ }.getOrNull()
-            ?.decodeToString()?.toLongOrNull()?.let(::UnixTimeUtc)
 
     /** The groups that changed; what fails is tried again after the next sync. */
     private suspend fun takeInSyncedGroupChanges(): Set<Uuid> = try {
@@ -1241,17 +1236,14 @@ class ConversationStream(
      *
      * Safe to defer, safe to skip, safe to retry. Flips
      * `enrichment.hasAdmins`.
+     *
+     * @param changedGroups have their admins from [loadBasicConversations].
      */
-    private suspend fun enrichWithAdmins() {
+    private suspend fun enrichWithAdmins(changedGroups: Set<Uuid>) {
         val startedAt = Clock.System.now().toEpochMilliseconds()
 
         val current = _conversations.value
-        // A group something changed in has its admins from there already.
-        val changed = groupChangesReader.changedGroups(current.items.filter { it.isGroup }.map { it.id }).keys
-        val groupIds = ArrayList<Uuid>()
-        for (ui in current.items) {
-            if (ui.isGroupConversation && ui.id !in changed) groupIds.add(ui.id)
-        }
+        val groupIds = current.items.filter { it.isGroupConversation && it.id !in changedGroups }.map { it.id }
         if (groupIds.isEmpty()) {
             _conversations.value = current.copy(
                 enrichment = current.enrichment.copy(hasAdmins = true),
@@ -1266,15 +1258,17 @@ class ConversationStream(
             credentialsManager, dbm, chatDrive, groupIds
         )
 
-        val updated = current.items.map { ui ->
-            val resolved = adminMap[ui.id] ?: return@map ui
-            mapper.applyAdmins(ui, resolved)
-        }
+        // One that changed since then has its admins from loadConversation.
+        val changedSince = groupChangesReader.changedIds(groupIds)
 
-        _conversations.value = current.copy(
-            items = updated,
-            enrichment = current.enrichment.copy(hasAdmins = true),
-        )
+        _conversations.update { now ->
+            now.copy(
+                items = now.items.map { ui ->
+                    adminMap[ui.id]?.takeIf { ui.id !in changedSince }?.let { mapper.applyAdmins(ui, it) } ?: ui
+                },
+                enrichment = now.enrichment.copy(hasAdmins = true),
+            )
+        }
 
         Logger.i(tag = "ConvListPerf") {
             "enrichWithAdmins end-to-end=${Clock.System.now().toEpochMilliseconds() - startedAt}ms " +
@@ -1484,7 +1478,7 @@ class ConversationStream(
     private suspend fun runInitialLoad() {
         runGuardedInitialLoad(onFailure = ::failInitialLoad) {
             // MANDATORY — flips dataReady=true for the UI once rows or a finished sync exist.
-            loadBasicConversations()
+            val changedGroups = loadBasicConversations()
 
             // ENRICHMENT — three passes run sequentially. All three go through
             // the single-threaded DB dispatcher anyway, so there's no benefit
@@ -1492,7 +1486,7 @@ class ConversationStream(
             // Ordering is deliberate: last-messages first (also drives the sort),
             // then admins (group-settings only), then unread counts.
             enrichWithLastMessages()
-            enrichWithAdmins()
+            enrichWithAdmins(changedGroups)
             enrichAllConversationsWithUnreadCounts(trigger = "ColdLoad")
         }
     }

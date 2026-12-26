@@ -174,7 +174,7 @@ class GroupHealService(
         val adminTargets = plan?.resendAdminTo ?: allRecipients
         val callerIsAdmin = !conversation.isLegacyGroup && domain in conversation.admins
         // null = broadcast to all participants
-        val healMessageTargets = if (callerIsAdmin) null else plan?.healMessageUnionTo
+        val healMessageTargets = plan?.healMessageUnionTo
 
         Logger.i {
             "healGroupDistribution: START conversationId=$conversationId domain=$domain " +
@@ -211,12 +211,10 @@ class GroupHealService(
         val healMessageAudience = healMessageRecipientsActual ?: allRecipients
         if (shouldSendHealMessage) {
             onPhase?.invoke(HealPhase.HealMessageSending(healMessageAudience))
-            val statusMessageUniqueId = Uuid.random()
             try {
                 val canonicalAdminsForStatus = conversation.admins.toList()
                 Logger.i {
                     "healGroupDistribution: sending GroupHealRequested status conversationId=$conversationId " +
-                        "messageUniqueId=$statusMessageUniqueId " +
                         "versionTag=${preMainFile?.fileMetadata?.versionTag} " +
                         "adminVersionTag=${preAdminFile?.fileMetadata?.versionTag} " +
                         "title=\"${conversation.name}\" " +
@@ -224,26 +222,15 @@ class GroupHealService(
                         "admins(${canonicalAdminsForStatus.size})=${canonicalAdminsForStatus.map { it.domainName }} " +
                         "recipientOverride=${healMessageRecipientsActual?.map { it.domainName }}"
                 }
-                val admins = conversation.admins.intersect(conversation.participants.toSet())
+                val members = conversation.participants.toSet()
+                val group = GroupState(conversation.name, members, conversation.admins.intersect(members))
                 val status = StatusMessageData(
                     statusMessage = StatusMessage.GroupHealRequested,
-                    groupHeal = convoOps.groupInfo(conversationId, conversation.name, conversation.participants, admins),
+                    groupHeal = convoOps.groupInfo(conversationId, group),
                 )
                 check(status.fitsOneMessage()) { "the group of ${conversation.participants.size} doesn't fit one message" }
-                val at = groupChanges.nextChangeAt(conversationId)
-                chatMessageSenderService.sendStatusMessage(
-                    messageUniqueId = statusMessageUniqueId,
-                    conversationId = conversationId,
-                    statusMessage = status,
-                    recipientOverride = healMessageRecipientsActual,
-                    userDate = at,
-                )
-                if (callerIsAdmin && conversation.isGroup) {
-                    val group = GroupState(conversation.name, conversation.participants.toSet(), admins)
-                    convoOps.recordOwn(conversationId, listOf(GroupChange.Healed(at.milliseconds, domain, group)))
-                }
+                healMessageUniqueIdOut = convoOps.sendGroupChanges(conversationId, listOf(status), recipientOverride = healMessageRecipientsActual)
                 healMessageRecipientCount = healMessageRecipientsActual?.size ?: allRecipients.size
-                healMessageUniqueIdOut = statusMessageUniqueId
                 onPhase?.invoke(HealPhase.HealMessageSent(healMessageAudience))
             } catch (t: Throwable) {
                 // Best-effort: don't let a status-send failure block the file pushes.
@@ -387,7 +374,7 @@ class GroupHealService(
      *
      * Legacy compatibility: pre-hardening senders set
      * [GroupHealInfo.canonicalAdmins] to null. In that case the admin branch
-     * falls back to the old delete-only behaviour (relying on getAdmins()'
+     * falls back to the old delete-only behaviour (relying on the
      * originalAuthor fallback to keep things functional in the gap). The
      * main-file branch always has enough data to rebuild — title and
      * participants have always been in the payload.
@@ -653,7 +640,7 @@ class GroupHealService(
                 // Legacy sender (canonicalAdmins not in payload) — we can't
                 // fully rebuild the admin file. Fall back to the prior
                 // behaviour: if the admin row is broken locally, delete it so
-                // a future peer push lands cleanly; getAdmins() falls back to
+                // a future peer push lands cleanly; the admins fall back to
                 // originalAuthor in the gap. If the admin file is merely
                 // missing there's nothing to do here — a future heal from a
                 // hardened sender will carry canonicalAdmins.

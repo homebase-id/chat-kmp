@@ -2,10 +2,13 @@ package id.homebase.api.chat
 
 import id.homebase.api.HomebaseProtocol
 import id.homebase.api.common.OdinId
+import kotlinx.coroutines.test.runTest
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private const val HISTORIES = 500
@@ -20,435 +23,464 @@ class GroupChangesTest {
     private val me = OdinId("me.example")
     private val everyone = setOf(ann, bo, cy, dee, me)
 
-    private fun base(
+    private fun files(
         members: Set<OdinId> = everyone,
         admins: Set<OdinId> = setOf(ann, bo),
         name: String = "File's name",
-        creator: OdinId = ann,
         knowsAdmins: Boolean = true,
-    ) = GroupBase(GroupState(name, members, admins), creator, knowsAdmins)
+    ) = GroupFiles(GroupState(name, members, admins), author = ann, knowsAdmins)
 
-    private fun view(vararg changes: GroupChange, base: GroupBase? = base()) = GroupChanges().recorded(changes.toSet(), base, me).on(base, me)
+    /** One app: takes in what arrives, and still has all it heard before. */
+    private inner class App(var files: GroupFiles? = files(), val me: OdinId = this@GroupChangesTest.me) {
+        val heard = mutableListOf<GroupChange>()
+        var changes = GroupChanges()
+        val group get() = changes.on(files)
 
-    private fun assertNothingChanged(vararg changes: GroupChange, base: GroupBase = base()) =
-        assertEquals(base.state, view(*changes, base = base).state)
+        suspend fun hear(vararg batch: GroupChange): App {
+            heard += batch
+            changes = changes.withAll(batch.toList(), files, me) { heard }
+            return this
+        }
+    }
+
+    private suspend fun group(vararg changes: GroupChange, files: GroupFiles? = files()) = App(files).hear(*changes).group
+
+    private suspend fun assertNothingChanged(vararg changes: GroupChange, files: GroupFiles = files()) =
+        assertEquals(GroupChanges(), App(files).hear(*changes).changes)
 
     // region rules
 
     @Test
-    fun theLatestNameWins() {
-        val later = GroupChange.Renamed(20, bo, "Later")
-        val earlier = GroupChange.Renamed(10, ann, "Earlier")
-
-        assertEquals("Later", view(later, earlier).state.name)
+    fun theLatestNameWins() = runTest {
+        assertEquals("Later", group(GroupChange.Renamed(20, bo, "Later"), GroupChange.Renamed(10, ann, "Earlier")).name)
+        assertEquals("Later", App().hear(GroupChange.Renamed(20, bo, "Later")).hear(GroupChange.Renamed(10, ann, "Earlier")).group.name)
     }
 
     @Test
-    fun atTheSameTimeTheFirstSenderByHomebaseIdWins() =
-        assertEquals("Ann's", view(GroupChange.Renamed(10, ann, "Ann's"), GroupChange.Renamed(10, bo, "Bo's")).state.name)
+    fun atTheSameTimeOutAndNoAdminWinAndTheFirstNameByAlphabet() = runTest {
+        for (pair in listOf<List<GroupChange>>(
+            listOf(GroupChange.Renamed(10, bo, "A"), GroupChange.Renamed(10, ann, "B")),
+            listOf(GroupChange.Removed(10, bo, cy), GroupChange.Added(10, ann, cy)),
+            listOf(GroupChange.AdminRemoved(10, bo, cy), GroupChange.AdminAdded(10, ann, cy)),
+        )) {
+            val first = App().hear(pair[0])
+            assertEquals(first.group, App().hear(pair[0]).hear(pair[1]).group)
+            assertEquals(first.group, App().hear(pair[1]).hear(pair[0]).group)
+        }
+    }
 
     @Test
-    fun aRenameWithoutANameByTheCreatorMeansTheFilesName() {
+    fun aRenameWithoutANameByTheCreatorMeansTheFilesName() = runTest {
         val bos = GroupChange.Renamed(10, bo, "Bo's")
 
-        assertEquals("File's name", view(bos, GroupChange.Renamed(20, ann, null)).state.name)
-        assertEquals("Bo's", view(bos, GroupChange.Renamed(20, bo, null)).state.name)
+        assertEquals("File's name", group(bos, GroupChange.Renamed(20, ann, null)).name)
+        assertEquals("Bo's", group(bos, GroupChange.Renamed(20, bo, null)).name)
     }
 
+    private val eachRightOfAnAdmin = listOf<(OdinId) -> GroupChange>(
+        { GroupChange.Added(10, it, eve) },
+        { GroupChange.Removed(10, it, dee) },
+        { GroupChange.AdminAdded(10, it, cy) },
+        { GroupChange.AdminRemoved(10, it, ann) },
+        { GroupChange.Renamed(10, it, "New") },
+        { GroupChange.Healed(10, it, GroupState("Healed", setOf(bo, cy, me), setOf(bo))) },
+    )
+
     @Test
-    fun aChangeByAnAdminCounts() {
-        assertEquals(everyone + eve, view(GroupChange.Added(10, bo, eve)).state.members)
-        assertEquals(everyone - cy, view(GroupChange.Removed(10, bo, cy)).state.members)
-        assertEquals(setOf(ann, bo, cy), view(GroupChange.AdminAdded(10, bo, cy)).state.admins)
-        assertEquals(setOf(bo), view(GroupChange.AdminRemoved(10, bo, ann)).state.admins)
-        assertEquals("New", view(GroupChange.Renamed(10, bo, "New")).state.name)
+    fun aChangeByAnAdminCounts() = runTest {
         val healed = GroupState("Healed", setOf(bo, cy, me), setOf(bo))
-        assertEquals(healed, view(GroupChange.Healed(10, bo, healed)).state)
+        val before = files().group
+
+        assertEquals(
+            listOf(
+                before.copy(members = everyone + eve), before.copy(members = everyone - dee), before.copy(admins = setOf(ann, bo, cy)),
+                before.copy(admins = setOf(bo)), before.copy(name = "New"), healed,
+            ),
+            eachRightOfAnAdmin.map { group(it(bo)) },
+        )
     }
 
     @Test
-    fun theSameChangeByAMemberWhoIsntAnAdminChangesNothing() {
-        assertNothingChanged(GroupChange.Added(10, cy, eve))
-        assertNothingChanged(GroupChange.Removed(10, cy, dee))
-        assertNothingChanged(GroupChange.AdminAdded(10, cy, cy))
-        assertNothingChanged(GroupChange.AdminRemoved(10, cy, ann))
-        assertNothingChanged(GroupChange.Renamed(10, cy, "New"))
-        assertNothingChanged(GroupChange.Healed(10, cy, GroupState("Healed", setOf(cy, me), setOf(cy))))
+    fun theSameByAnyoneElseChangesNothing() = runTest {
+        for (change in eachRightOfAnAdmin) {
+            assertNothingChanged(change(cy))
+            assertNothingChanged(change(eve))
+            assertNothingChanged(change(eve), files = files(admins = setOf(ann, bo, eve)))
+        }
     }
 
     @Test
-    fun anyMemberCanLeave() = assertEquals(everyone - cy, view(GroupChange.Left(10, cy)).state.members)
+    fun anyMemberCanLeave() = runTest { assertEquals(everyone - cy, group(GroupChange.Left(10, cy)).members) }
 
     @Test
-    fun whoLeavesOrIsRemovedStopsBeingAnAdmin() {
+    fun whoLeavesOrIsRemovedStopsBeingAnAdmin() = runTest {
         for (gone in listOf(GroupChange.Left(10, bo), GroupChange.Removed(10, ann, bo))) {
-            assertEquals(setOf(ann), view(gone).state.admins)
-            val back = view(gone, GroupChange.Added(20, ann, bo)).state
+            assertEquals(setOf(ann), group(gone).admins)
+            val back = group(gone, GroupChange.Added(20, ann, bo))
             assertTrue(bo in back.members)
             assertEquals(setOf(ann), back.admins, "added back as a member, not as an admin")
         }
     }
 
     @Test
-    fun someoneWhoIsntAMemberCantBeAnAdmin() {
-        assertNothingChanged(GroupChange.AdminAdded(10, ann, eve))
-        assertNothingChanged(
-            GroupChange.Renamed(10, eve, "Eve's"),
-            base = base(admins = setOf(ann, bo, eve)).let { it.copy(state = it.state.copy(admins = setOf(ann, bo))) },
-        )
-        val listsAnOutsider = base(admins = setOf(ann, eve))
-        assertEquals("File's name", view(GroupChange.Renamed(10, eve, "Eve's"), base = listsAnOutsider).state.name)
+    fun someoneWhoIsntAMemberCantBeAnAdmin() = runTest {
+        assertEquals(files().group, group(GroupChange.AdminAdded(10, ann, eve)))
+        assertEquals(files().group, group(GroupChange.AdminAdded(10, ann, eve), GroupChange.Renamed(20, eve, "Eve's")))
     }
 
     @Test
-    fun aChangeFromBeforeItsSenderWasAnAdminDoesntCountEvenOnceTheFilesListThem() {
-        val early = GroupChange.Renamed(5, cy, "Cy's")
-        val promoted = GroupChange.AdminAdded(10, ann, cy)
+    fun aChangeWaitsUntilItsSenderIsKnownAsAnAdmin() = runTest {
+        val app = App().hear(GroupChange.Added(20, dee, eve), GroupChange.AdminAdded(15, cy, dee))
+        assertEquals(files().group, app.group)
 
-        assertEquals("File's name", view(early, promoted).state.name)
-        assertEquals("File's name", view(early, promoted, base = base(admins = setOf(ann, bo, cy))).state.name)
-        assertEquals("Cy's", view(early.copy(at = 15), promoted).state.name)
+        app.hear(GroupChange.AdminAdded(10, ann, cy))
+        assertEquals(setOf(ann, bo, cy, dee), app.group.admins, "Cy, and through her Dee")
+        assertEquals(everyone + eve, app.group.members)
     }
 
     @Test
-    fun aChangeWaitsUntilItsSenderIsKnownAsAnAdmin() {
-        val byCy = GroupChange.Removed(20, cy, dee)
-
-        assertNothingChanged(byCy)
-        assertEquals(everyone - dee, view(byCy, GroupChange.AdminAdded(10, ann, cy)).state.members)
-    }
-
-    @Test
-    fun whatAnAdminDidStaysDoneWhenTheyStopBeingOne() {
-        val byBo = GroupChange.Removed(10, bo, cy)
-
+    fun whatAnAdminSentBeforeTheyStoppedBeingOneCountsAndWhatTheySentAfterDoesnt() = runTest {
         for (end in listOf(GroupChange.AdminRemoved(20, ann, bo), GroupChange.Left(20, bo), GroupChange.Removed(20, ann, bo))) {
-            assertFalse(cy in view(byBo, end).state.members)
+            assertFalse(cy in App().hear(end).hear(GroupChange.Removed(10, bo, cy)).group.members)
+            assertTrue(cy in App().hear(end).hear(GroupChange.Removed(20, bo, cy)).group.members)
         }
     }
 
-    /** An app that was offline gets the creator's newer admin file, without Bo, together with the messages. */
     @Test
-    fun anAdminTheFilesNoLongerNameIsStillJudgedAsOne() {
-        val byBo = GroupChange.Removed(10, bo, cy)
-        val withoutBo = base(admins = setOf(ann))
+    fun aBatchCountsInTheOrderSent() = runTest {
+        val lost = GroupChange.AdminRemoved(10, ann, bo)
+        val renamed = GroupChange.Renamed(20, bo, "Bo's")
 
-        assertFalse(cy in view(byBo, GroupChange.AdminRemoved(20, ann, bo), base = withoutBo).state.members)
-        val gone = base(members = everyone - bo, admins = setOf(ann))
-        assertFalse(cy in view(byBo, GroupChange.Removed(20, ann, bo, wasAdmin = true), base = gone).state.members)
-        assertTrue(cy in view(byBo, GroupChange.Removed(20, ann, bo), base = gone).state.members, "nothing says Bo was one")
-        assertTrue(cy in view(byBo, GroupChange.Removed(20, dee, bo, wasAdmin = true), base = gone).state.members, "Dee can't say it")
+        for (batch in listOf(lost, renamed).permutations()) assertEquals("File's name", group(*batch.toTypedArray()).name)
+    }
+
+    /** The last day's messages are gone through again after every sync. */
+    @Test
+    fun whatSomeoneSentAfterLosingTheRoleDoesntCountTheSecondTimeEither() = runTest {
+        val bos = arrayOf(GroupChange.AdminRemoved(10, ann, bo), GroupChange.Renamed(12, bo, "Bo's"), GroupChange.Left(14, bo))
+        val cys = arrayOf(
+            GroupChange.AdminAdded(5, ann, cy), GroupChange.AdminRemoved(10, ann, cy), GroupChange.Renamed(12, cy, "Cy's"), GroupChange.Left(14, cy),
+        )
+
+        for (history in listOf(bos, cys)) {
+            val app = App().hear(*history)
+            assertEquals("File's name", app.group.name)
+            assertEquals(app.changes, app.hear(*history).changes)
+        }
     }
 
     @Test
-    fun aLeaversOwnWordDoesntMakeThemAnAdmin() =
-        assertEquals(everyone - cy, view(GroupChange.Removed(10, cy, dee), GroupChange.Left(20, cy)).state.members)
+    fun anAdminWhoGaveTheRoleUpAndGotItBackKeepsTheirRename() = runTest {
+        val history = listOf(
+            GroupChange.Renamed(10, bo, "Bo's"), GroupChange.AdminRemoved(20, bo, bo), GroupChange.AdminAdded(30, ann, bo),
+        )
+        for (order in history.permutations()) {
+            val app = App()
+            order.forEach { app.hear(it) }
+            assertEquals(GroupState("Bo's", everyone, setOf(ann, bo)), app.group, "$order")
+        }
+    }
 
+    /** Offline while Bo adds Eve and Ann then removes Bo: her files may arrive before the messages, without him. */
     @Test
-    fun aLeavingCreatorIsKnownAsOneFromTheGroupsFile() {
-        val gone = base(members = everyone - ann, admins = setOf(bo))
+    fun anAdminTheFilesNoLongerNameIsStillJudgedAsOne() = runTest {
+        val added = GroupChange.Added(10, bo, eve)
+        val removed = GroupChange.Removed(20, ann, bo, wasAdmin = true)
+        val withoutBo = files(members = everyone - bo, admins = setOf(ann))
 
-        assertFalse(cy in view(GroupChange.Removed(10, ann, cy), GroupChange.Left(20, ann), base = gone).state.members)
+        for (order in listOf(added, removed).permutations()) {
+            for (files in listOf(files(), withoutBo)) {
+                assertEquals(everyone - bo + eve, group(*order.toTypedArray(), files = files).members)
+                val app = App(files)
+                order.forEach { app.hear(it) }
+                assertEquals(everyone - bo + eve, app.group.members)
+            }
+        }
+        assertFalse(eve in group(added, GroupChange.Removed(20, ann, bo), files = withoutBo).members, "nothing says Bo was one")
+        assertFalse(eve in group(added, GroupChange.Removed(20, dee, bo, wasAdmin = true), files = withoutBo).members, "Dee can't say it")
+        assertTrue(
+            eve in group(added, GroupChange.AdminRemoved(20, ann, bo), files = files(admins = setOf(ann))).members,
+            "no longer an admin says the same",
+        )
     }
 
     @Test
-    fun theFirstAdminsKeepJudgingWhenTheFilesMoveOn() {
-        val changes = GroupChanges().recorded(setOf(GroupChange.Removed(10, bo, cy)), base(), me)
-        val withoutBo = base(admins = setOf(ann))
-
-        assertEquals(GroupState("File's name", everyone - cy, setOf(ann)), changes.on(withoutBo, me).state)
+    fun aLeaversOwnWordDoesntMakeThemAnAdmin() = runTest {
+        assertEquals(everyone - cy, group(GroupChange.Removed(10, cy, dee), GroupChange.Left(20, cy)).members)
     }
 
     @Test
-    fun twoAdminsLeavingAtOnceGiveEveryAppTheSameNewOne() {
-        val anns = GroupChange.Left(10, ann)
-        val bos = GroupChange.Left(11, bo)
-
-        assertEquals(setOf(cy), view(anns, bos).state.admins)
-        // The creator's own file already went without her.
-        assertEquals(setOf(cy), view(anns, bos, base = base(members = everyone - ann, admins = setOf(bo))).state.admins)
-        assertEquals("Cy's", view(anns, bos, GroupChange.Renamed(20, cy, "Cy's")).state.name)
+    fun twoAdminsLeavingAtOnceGiveEveryAppTheSameNewOne() = runTest {
+        for (order in listOf(GroupChange.Left(10, ann), GroupChange.Left(11, bo)).permutations()) {
+            val app = App()
+            order.forEach { app.hear(it) }
+            assertEquals(setOf(cy), app.group.admins)
+            assertEquals("Cy's", app.hear(GroupChange.Renamed(20, cy, "Cy's")).group.name)
+        }
     }
 
     @Test
-    fun whoThePreviousAdminPickedIsTheAdminNotTheFirstByName() =
-        assertEquals(setOf(dee), view(GroupChange.AdminAdded(10, bo, dee), GroupChange.Left(11, ann), GroupChange.Left(12, bo)).state.admins)
+    fun whoThePreviousAdminPickedIsTheAdminNotTheFirstByName() = runTest {
+        assertEquals(setOf(dee), group(GroupChange.AdminAdded(10, bo, dee), GroupChange.Left(11, ann), GroupChange.Left(12, bo)).admins)
+    }
+
+    private val healed = GroupState("Healed", setOf(ann, bo, me), setOf(ann, bo))
 
     @Test
-    fun healIsAChangeToEverythingAtItsTime() {
-        val healed = GroupChange.Healed(20, bo, GroupState("Healed", setOf(ann, bo, me), setOf(ann, bo)))
+    fun healReplacesEverythingUpToItsTime() = runTest {
         val before = arrayOf(GroupChange.Added(10, ann, eve), GroupChange.Renamed(11, ann, "Old"), GroupChange.AdminAdded(12, ann, cy))
+        val heal = GroupChange.Healed(20, bo, healed)
+        val after = GroupChange.Added(30, ann, dee)
 
-        assertEquals(healed.group, view(healed, *before).state)
-        assertEquals(setOf(ann, bo, me, dee), view(healed, *before, GroupChange.Added(30, ann, dee)).state.members)
+        assertEquals(healed, App().hear(*before).hear(heal).group)
+        assertEquals(healed, App().hear(heal).hear(*before).group)
+        assertEquals(setOf(ann, bo, me, dee), App().hear(after).hear(heal).hear(*before).group.members)
     }
 
+    /** The price of not replaying: Bo loses the role at 10, doesn't know it, and renames at 20. */
     @Test
-    fun healWithoutAnAdminInItChangesNothing() =
-        assertNothingChanged(GroupChange.Healed(10, bo, GroupState("Healed", setOf(ann, me), setOf(bo))))
+    fun whatSomeoneDidNotKnowingTheyLostTheRoleStaysWhereItWasHeardFirstUntilAHeal() = runTest {
+        val lost = GroupChange.AdminRemoved(10, ann, bo)
+        val renamed = GroupChange.Renamed(20, bo, "Bo's")
+        val one = App().hear(renamed).hear(lost)
+        val other = App().hear(lost).hear(renamed)
+        assertEquals("Bo's", one.group.name)
+        assertEquals("File's name", other.group.name)
+
+        val heal = GroupChange.Healed(30, ann, one.group)
+        assertEquals(one.hear(heal).group, other.hear(heal).group)
+    }
 
     // endregion
     // region being added
 
-    private val group = GroupState("Theirs", setOf(ann, bo, cy, me), setOf(ann, bo))
+    private val theirs = GroupState("Theirs", setOf(ann, bo, cy, me), setOf(ann, bo))
 
     @Test
-    fun whoNeverHadTheGroupTakesItFromAnyoneWhoAddsThem() =
-        assertEquals(group, view(GroupChange.Added(10, bo, me, group), base = null).state)
-
-    @Test
-    fun whenTheFileCameFirstAnyoneInItCountsUntilAnAdminIsKnown() {
-        val file = base(members = setOf(ann, bo, cy, me), admins = setOf(ann), knowsAdmins = false)
-
-        assertEquals(group, view(GroupChange.Added(10, bo, me, group), base = file).state)
-        assertEquals(file.state, view(GroupChange.Added(10, eve, me, group), base = file).state, "Eve isn't in it")
-        assertEquals(file.state, view(GroupChange.Added(10, cy, me, group), base = file.copy(knowsAdmins = true)).state)
+    fun whoNeverHadTheGroupTakesItFromAnyoneWhoAddsThem() = runTest {
+        assertEquals(theirs, group(GroupChange.Added(10, bo, me, theirs), files = null))
+        assertEquals(theirs.copy(members = theirs.members - cy), App(files = null).hear(GroupChange.Left(20, cy)).hear(GroupChange.Added(10, bo, me, theirs)).group)
     }
 
     @Test
-    fun beingAddedStaysCountedOnceTheAdminFileArrives() {
-        val file = base(members = setOf(ann, bo, cy, me), admins = setOf(ann), knowsAdmins = false)
-        val added = setOf(GroupChange.Added(10, bo, me, group))
+    fun whenTheFileCameFirstAnyoneInItCountsUntilAnAdminIsKnown() = runTest {
+        val file = files(members = setOf(ann, bo, cy, me), admins = setOf(ann), knowsAdmins = false)
 
-        assertEquals(group, GroupChanges().recorded(added, file, me).on(base(admins = setOf(ann)), me).state)
-        assertEquals(group, GroupChanges().recorded(added, null, me).on(base(admins = setOf(ann)), me).state)
+        assertEquals(theirs, group(GroupChange.Added(10, bo, me, theirs), files = file))
+        assertNothingChanged(GroupChange.Added(10, eve, me, theirs), files = file)
+        assertNothingChanged(GroupChange.Added(10, cy, me, theirs), files = file.copy(knowsAdmins = true))
     }
 
     @Test
-    fun beingAddedBackStaysCountedOnceWhoDidItHasLeftAndTheFilesHaveCaughtUp() {
-        val back = GroupChanges().recorded(setOf(GroupChange.Removed(10, ann, me)), base(), me)
-            .recorded(setOf(GroupChange.Added(20, cy, me, group)), base(), me)
-            .recorded(setOf(GroupChange.Left(30, cy)), base(), me)
+    fun beingAddedStaysOnceTheFilesArrive() = runTest {
+        val app = App(files = null).hear(GroupChange.Added(10, bo, me, theirs))
+        app.files = files(admins = setOf(ann))
 
-        val state = back.on(base(), me).state
-        assertEquals(setOf(ann, bo, me), state.members)
-        assertEquals(state, back.on(base().copy(state = state), me).state)
+        assertEquals(theirs, app.hear(GroupChange.Left(20, dee)).group)
     }
 
     @Test
-    fun anEarlierUncalledForAddDoesntCountOnceImRemoved() {
-        val cys = GroupChange.Added(10, cy, me, GroupState("Cy's", setOf(cy, me), setOf(cy)))
-        val withoutMe = base(members = everyone - me)
-
-        val changes = GroupChanges().recorded(setOf(cys), base(), me).recorded(setOf(GroupChange.Removed(20, ann, me)), withoutMe, me)
-
-        assertEquals(withoutMe.state, changes.on(withoutMe, me).state)
-    }
-
-    @Test
-    fun beingAddedBackCountsAlsoWhenTheRemovalArrivesLater() {
-        val changes = GroupChanges().recorded(setOf(GroupChange.Added(20, cy, me, group)), base(), me)
-            .recorded(setOf(GroupChange.Removed(10, ann, me)), base(), me)
-
-        assertEquals(group, changes.on(base(), me).state)
-    }
-
-    @Test
-    fun whoLeftOrWasRemovedCanBeAddedBackByAMemberOfTheirCopyOnly() {
+    fun whoLeftOrWasRemovedCanBeAddedBackByAMemberOfTheirCopyOnly() = runTest {
         for (gone in listOf(GroupChange.Left(10, me), GroupChange.Removed(10, ann, me))) {
-            assertEquals(group, view(gone, GroupChange.Added(20, cy, me, group)).state, "Cy, an admin since")
-            assertFalse(me in view(gone, GroupChange.Added(20, eve, me, group)).state.members, "Eve came later")
+            for (order in listOf(gone, GroupChange.Added(20, cy, me, theirs)).permutations()) {
+                val app = App()
+                order.forEach { app.hear(it) }
+                assertEquals(theirs, app.group, "Cy, an admin since: $order")
+            }
+            assertFalse(me in group(gone, GroupChange.Added(20, eve, me, theirs)).members, "Eve came later")
         }
     }
 
     @Test
-    fun aMemberWhoIsntAnAdminCantReplaceMyGroupByAddingMeAgain() =
-        assertNothingChanged(GroupChange.Added(10, cy, me, GroupState("Cy's", setOf(cy, me), setOf(cy))))
+    fun aMemberWhoIsntAnAdminCantReplaceMyGroupByAddingMeAgain() = runTest {
+        val cys = GroupChange.Added(10, cy, me, GroupState("Cy's", setOf(cy, me), setOf(cy)))
+
+        assertNothingChanged(cys)
+        assertFalse(me in group(cys, GroupChange.Removed(20, ann, me)).members)
+    }
 
     @Test
-    fun todaysAddWithoutTheGroupAddsMe() {
-        val removed = GroupChange.Removed(10, ann, me)
-
-        assertEquals(base().state, view(removed, GroupChange.Added(20, ann, me)).state)
+    fun todaysAddWithoutTheGroupAddsMe() = runTest {
+        assertEquals(files().group, group(GroupChange.Removed(10, ann, me), GroupChange.Added(20, ann, me)))
     }
 
     // endregion
     // region the file
 
-    private fun roundTrip(changes: GroupChanges) = groupChangesOf(changes.toFileContent(), me)
+    private fun fits(changes: GroupChanges) = HomebaseProtocol.fitsHeaderContent(changes.toFileContent())
 
     @Test
-    fun theFileKeepsEveryKindOfChange() {
+    fun theFileKeepsEveryKindOfLine() {
         val all = GroupChanges(
-            setOf(
-                GroupChange.Renamed(10, ann, "Quote \" and emoji 😀"), GroupChange.Renamed(11, ann, null), GroupChange.Renamed(12, ann, ""),
-                GroupChange.Added(13, ann, eve), GroupChange.Added(14, bo, me, group), GroupChange.Removed(15, ann, cy),
-                GroupChange.Removed(16, ann, bo, wasAdmin = true), GroupChange.Left(17, dee), GroupChange.AdminAdded(18, ann, cy),
-                GroupChange.AdminRemoved(19, ann, cy), GroupChange.Healed(20, ann, group),
-                GroupChange.Added(21, eve, me, group, GroupChange.Added.Trust.NewToUs),
-                GroupChange.Added(22, eve, me, trust = GroupChange.Added.Trust.AddedBack),
+            whole = Since(5, theirs),
+            name = Since(10, "Quote \" and emoji 😀"),
+            people = mapOf(
+                ann to PersonLine(admin = Since(11, false), adminUntil = 11),
+                bo to PersonLine(member = Since(12, false), admin = Since(12, false)),
+                cy to PersonLine(member = Since(14, true), admin = Since(13, false), adminUntil = 13),
+                dee to PersonLine(member = Since(15, true), admin = Since(16, true)),
+                eve to PersonLine(member = Since(17, false), admin = Since(18, true)),
             ),
-            firstAdmins = setOf(ann, bo),
         )
 
-        assertEquals(all, roundTrip(all))
-        assertEquals(GroupChanges(), roundTrip(GroupChanges()))
+        for (changes in listOf(all, all.copy(name = Since(10, null)), all.copy(whole = null, name = null), GroupChanges())) {
+            assertEquals(changes, groupChangesOf(changes.toFileContent()))
+        }
     }
+
+    @Test
+    fun aFileFromBeforeItHeldTheGroupAsItIsNowIsNotAChangesFile() {
+        assertFailsWith<Exception> { groupChangesOf("""{"ids":["ann.example"],"changes":[[10,0,1,"New"]]}""") }
+    }
+
+    private fun person(n: Int) = OdinId("person-${n.toString().padStart(4, '0')}.example.com") // 23 characters
+    private val start = 1_766_650_000_000
 
     @Test
     fun oneFileHoldsAChangeToAboutAHundredPeople() {
-        fun id(n: Int) = OdinId("person-${n.toString().padStart(4, '0')}.example.com") // 23 characters
-        fun changes(people: Int) = GroupChanges((1..people).map { GroupChange.Added(1_766_650_000_000 + it, ann, id(it)) }.toSet(), setOf(ann))
-        fun healed(people: Int) = GroupChanges(setOf(GroupChange.Healed(1_766_650_000_000, ann, GroupState("Name", (1..people).map(::id).toSet() + ann, setOf(ann)))))
-        fun fits(changes: GroupChanges) = HomebaseProtocol.fitsHeaderContent(changes.toFileContent())
+        fun people(count: Int, line: (Long) -> PersonLine) = GroupChanges(people = (1..count).associate { person(it) to line(start + it) })
 
-        assertTrue(fits(changes(100)))
-        assertTrue(fits(healed(170)))
+        assertTrue(fits(people(100) { PersonLine(member = Since(it, true)) }))
+        assertTrue(fits(people(100) { PersonLine(member = Since(it, false), admin = Since(it, false)) }))
+        val group = GroupState("Name", (1..170).map(::person).toSet() + ann, setOf(ann))
+        assertTrue(fits(GroupChanges(whole = Since(start, group))))
     }
 
     @Test
-    fun whatAnAdminDidOutlivesTheOvertakenChangesItReliesOn() {
-        val history = GroupChanges(
-            setOf(GroupChange.AdminAdded(10, ann, cy), GroupChange.Removed(15, cy, dee), GroupChange.AdminRemoved(20, ann, cy)),
-            firstAdmins = setOf(ann, bo),
+    fun aFullFileLosesFirstWhatTheFilesSayTooThenTheOldest() {
+        val everyone = (1..300).map(::person).toSet()
+        val files = files(members = everyone)
+        // The even ones left, the odd ones are in it as the files say.
+        val full = GroupChanges(
+            name = Since(start, "New"),
+            people = everyone.withIndex().associate { (i, who) -> who to PersonLine(member = Since(start + i, i % 2 == 0)) },
         )
 
-        val kept = history.fitted(base(), me) { it.changes.size <= 2 }
+        val kept = full.fitted(files)
 
-        // Without "Cy is an admin" the one after it still says she was, so the removal of Dee stays.
-        assertEquals(history.on(base(), me).state, kept.on(base(), me).state)
-        assertFalse(dee in kept.on(base(), me).state.members)
+        assertTrue(fits(kept))
+        assertEquals("New", kept.name?.value)
+        assertTrue(kept.people.values.none { it.member?.value == true })
+        val left = full.people.filterValues { it.member?.value == false }
+        assertTrue(kept.people.size in 90 until left.size, "${kept.people.size}")
+        assertEquals(left.keys.toList().takeLast(kept.people.size).toSet(), kept.people.keys)
+        assertEquals(kept, kept.fitted(files))
+    }
+
+    @Test
+    fun whatTheFilesSayTooGoesWithoutChangingTheGroup() {
+        val same = GroupChanges(people = mapOf(cy to PersonLine(member = Since(20, true)), eve to PersonLine(member = Since(10, true))))
+
+        val kept = same.fitted(files()) { it.people.size < 2 }
+
+        assertEquals(setOf(eve), kept.people.keys)
+        assertEquals(same.on(files()), kept.on(files()))
     }
 
     // endregion
     // region any history
 
-    /**
-     * What one group's people might send, each by the group as they saw it: all of their own changes, the others' up to
-     * three changes ago. Admins send what their app offers them. The others leave, or with [changedApps] send anything.
-     */
-    private fun randomHistory(random: Random, length: Int = 14, changedApps: Boolean = true): Set<GroupChange> {
-        val sent = mutableListOf<GroupChange>()
-        for (at in 1L..length) {
-            val by = (everyone + eve).random(random)
-            val newest = at - random.nextInt(4)
-            val seen = GroupChanges(sent.filter { it.by == by || it.at < newest }.toSet(), setOf(ann, bo)).on(base(), me).state
-            sent += when {
-                by in seen.admins -> anAdminsChange(random, at, by, seen)
-                changedApps -> anybodysChange(random, at, by, seen)
-                random.nextInt(3) == 0 -> GroupChange.Left(at, by)
-                else -> continue
+    private class Sent(val change: GroupChange, val before: GroupState, val after: GroupState)
+
+    /** What a group's people send when everyone knows what was sent before. Ann, the creator, stays an admin. */
+    private fun randomHistory(random: Random, length: Int = 14): List<Sent> {
+        var now = files().group
+        return (1L..length).map { at ->
+            val by = now.admins.random(random)
+            val who = now.members.random(random)
+            val leaver = (now.members - ann - me).randomOrNull(random)
+            val newcomer = (everyone + eve - now.members).randomOrNull(random)
+            val change: GroupChange = when (random.nextInt(8)) {
+                0, 1 -> newcomer?.let { GroupChange.Added(at, by, it) }
+                2, 3 -> if (who !in now.admins) GroupChange.AdminAdded(at, by, who) else null
+                4 -> if (who in now.admins - ann) GroupChange.AdminRemoved(at, by, who) else null
+                5 -> if (who != by && who != ann && who != me) GroupChange.Removed(at, by, who, wasAdmin = who in now.admins) else null
+                6 -> leaver?.let { GroupChange.Left(at, it) }
+                else -> if (random.nextInt(4) == 0) GroupChange.Healed(at, by, now) else null
+            } ?: GroupChange.Renamed(at, by, "Name $at")
+            val after = when (change) {
+                is GroupChange.Added -> now.copy(members = now.members + change.who)
+                is GroupChange.AdminAdded -> now.copy(admins = now.admins + change.who)
+                is GroupChange.AdminRemoved -> now.copy(admins = now.admins - change.who)
+                is GroupChange.Removed -> now.copy(members = now.members - change.who, admins = now.admins - change.who)
+                is GroupChange.Left -> now.copy(members = now.members - change.by, admins = now.admins - change.by)
+                is GroupChange.Renamed -> now.copy(name = change.name.orEmpty())
+                is GroupChange.Healed -> now
             }
-        }
-        return sent.toSet()
-    }
-
-    private fun anAdminsChange(random: Random, at: Long, by: OdinId, seen: GroupState): GroupChange {
-        val who = seen.members.random(random)
-        val renamed = GroupChange.Renamed(at, by, "Name $at")
-        return when (random.nextInt(8)) {
-            0, 1 -> renamed
-            2, 3 -> ((everyone + eve) - seen.members).randomOrNull(random)
-                ?.let { GroupChange.Added(at, by, it, group = if (it == me) seen.copy(members = seen.members + me) else null) }
-                ?: renamed
-            4, 5 -> when {
-                who !in seen.admins && who in everyone -> GroupChange.AdminAdded(at, by, who)
-                who in seen.admins && seen.admins.size > 1 -> GroupChange.AdminRemoved(at, by, who)
-                else -> renamed
-            }
-            6 -> if (who != by) GroupChange.Removed(at, by, who, who in seen.admins) else GroupChange.Healed(at, by, seen)
-            else -> if (seen.admins.size > 1) GroupChange.Left(at, by) else GroupChange.Healed(at, by, seen)
+            Sent(change, now, after).also { now = after }
         }
     }
-
-    private fun anybodysChange(random: Random, at: Long, by: OdinId, seen: GroupState): GroupChange {
-        val who = (everyone + eve).random(random)
-        return when (random.nextInt(8)) {
-            0, 1 -> GroupChange.Left(at, by)
-            2 -> GroupChange.Renamed(at, by, "Name $at")
-            3 -> GroupChange.Added(at, by, who, group = if (who == me) seen.copy(admins = setOf(by)) else null)
-            4 -> GroupChange.Removed(at, by, who, random.nextBoolean())
-            5 -> GroupChange.AdminAdded(at, by, everyone.random(random))
-            6 -> GroupChange.AdminRemoved(at, by, who)
-            else -> GroupChange.Healed(at, by, seen.copy(admins = setOf(by)))
-        }
-    }
-
-    /** One at a time, as they come in. */
-    private fun recorded(changes: List<GroupChange>, base: GroupBase? = base()) =
-        changes.fold(GroupChanges()) { held, change -> held.recorded(setOf(change), base, me) }
 
     @Test
-    fun theOrderTheyComeInDoesntMatter() {
+    fun theOrderTheyComeInAndHowOftenDoesntMatter() = runTest {
         repeat(HISTORIES) { seed ->
             val random = Random(seed)
-            val history = randomHistory(random).toList()
-            val inOrder = recorded(history).on(base(), me).state
-
+            val history = randomHistory(random)
             repeat(4) {
-                val late = recorded(history.shuffled(random) + history.shuffled(random).take(5))
-                assertEquals(inOrder, late.on(base(), me).state, "seed $seed")
+                val arriving = (history + history.shuffled(random).take(5)).shuffled(random).map { it.change }
+                val app = App()
+                var rest = arriving
+                while (rest.isNotEmpty()) {
+                    val batch = rest.take(random.nextInt(1, 4))
+                    app.hear(*batch.toTypedArray())
+                    rest = rest.drop(batch.size)
+                }
+                assertEquals(history.last().after, app.group, "seed $seed: $arriving")
             }
         }
     }
 
-    /**
-     * An app that was offline gets the creator's newest files first, and then the messages. Two things can't be known on
-     * it: what an admin did before leaving on their own, as the files no longer name them and nobody else says they were
-     * one; and, in a few histories in ten thousand, who undid whom when two admins took it from each other.
-     */
+    /** An app that was offline gets the creator's files as they were after any of the changes, and then the messages. */
     @Test
-    fun whoWasOfflineEndsWithTheSameGroup() {
-        var same = 0
-        var other = 0
-        repeat(HISTORIES) { seed ->
-            val history = randomHistory(Random(seed), changedApps = false)
-            val online = recorded(history.toList()).on(base(), me).state
-            fun adminsBefore(change: GroupChange) =
-                GroupChanges(history.filter { it.at < change.at }.toSet(), setOf(ann, bo)).on(base(), me).state.admins
-            val onTheirOwnWord = history.any {
-                it is GroupChange.Left && it.by != ann && it.by in adminsBefore(it) || it is GroupChange.AdminRemoved && it.who == it.by ||
-                    it is GroupChange.Healed && !it.group.admins.containsAll(adminsBefore(it))
-            }
-            if (ann !in online.admins || onTheirOwnWord) return@repeat
-
-            val newest = base().copy(state = online)
-            if (GroupChanges().recorded(history, newest, me).on(newest, me).state == online) same++ else other++
-        }
-        assertTrue(same > HISTORIES / 5 && other <= same / 500, "$other of ${same + other} differ")
-    }
-
-    /** The creator's app writes what it knows into the group's file and admin file. */
-    @Test
-    fun theGroupStaysTheSameOnceTheFilesHaveCaughtUp() {
-        repeat(HISTORIES) { seed ->
-            val changes = recorded(randomHistory(Random(seed)).toList())
-            val group = changes.on(base(), me)
-
-            // Only then does her app write them.
-            if (ann !in group.state.admins || group.counted.any { it is GroupChange.Left && it.by == ann }) return@repeat
-            assertEquals(group.state, changes.on(base().copy(state = group.state), me).state, "seed $seed")
-        }
-    }
-
-    /** Dropped one at a time: the group may only change once nothing that no longer matters is left. */
-    @Test
-    fun droppingWhatNoLongerMattersNeverChangesTheGroup() {
-        var dropped = 0
+    fun whoWasOfflineEndsWithTheSameGroup() = runTest {
         repeat(HISTORIES) { seed ->
             val random = Random(seed)
-            val base = base()
-            var kept = recorded(randomHistory(random).toList())
-            while (kept.changes.size > 1) {
-                val before = kept.on(base, me)
-                val fewer = kept.fitted(base, me) { it.changes.size < kept.changes.size }
-                val gone = (kept.changes - fewer.changes).single()
-                val droppable = kept.noLongerMatters(before, base, me).toList()
-                assertEquals(droppable.isNotEmpty(), gone in droppable, "seed $seed: $gone")
-                if (gone in droppable) {
-                    assertEquals(before.state, fewer.on(base, me).state, "seed $seed: without $gone")
-                    val creatorsNextFile = if (ann in before.state.admins) base.copy(state = before.state) else base
-                    assertEquals(
-                        kept.on(creatorsNextFile, me).state, fewer.on(creatorsNextFile, me).state,
-                        "seed $seed: without $gone, once the files have caught up",
-                    )
-                    dropped++
-                }
-                kept = fewer
+            val history = randomHistory(random)
+            // The files may no longer name them, and nobody else says they were an admin.
+            val onTheirOwnWord = history.any {
+                it.change is GroupChange.Left && it.change.by in it.before.admins || it.change is GroupChange.AdminRemoved && it.change.who == it.change.by
+            }
+            if (onTheirOwnWord) return@repeat
+            val app = App(files = files().copy(group = history.random(random).after))
+            for (sent in history.shuffled(random)) app.hear(sent.change)
+            assertEquals(history.last().after, app.group, "seed $seed: ${history.map { it.change }}")
+        }
+    }
+
+    @Test
+    fun twoDevicesOfOnePersonPutTogetherHaveTheSameGroup() = runTest {
+        repeat(HISTORIES) { seed ->
+            val random = Random(seed)
+            val history = randomHistory(random)
+            val phone = App()
+            val desktop = App()
+            for (sent in history) (if (random.nextBoolean()) phone else desktop).hear(sent.change)
+            assertEquals(phone.changes + desktop.changes, desktop.changes + phone.changes, "seed $seed")
+
+            for (app in listOf(phone, desktop)) {
+                app.changes = phone.changes + desktop.changes
+                app.hear(*history.shuffled(random).map { it.change }.toTypedArray())
+                assertEquals(history.last().after, app.group, "seed $seed")
             }
         }
-        assertTrue(dropped > HISTORIES, "the histories hold too little to drop: $dropped")
     }
+
+    @Test
+    fun hearingItAgainChangesNothing() = runTest {
+        repeat(HISTORIES) { seed ->
+            val history = randomHistory(Random(seed)).map { it.change }.toTypedArray()
+            val app = App().hear(*history)
+            val before = app.changes
+            assertEquals(before, app.hear(*history).changes)
+            assertEquals(before, before + before)
+        }
+    }
+
+    @Test
+    fun aRefusedChangeSaysSo() = assertNull(GroupChanges().with(GroupChange.Renamed(10, cy, "Cy's"), files(), me))
 
     // endregion
+
+    private fun <T> List<T>.permutations(): List<List<T>> =
+        if (size < 2) listOf(this) else indices.flatMap { i -> (take(i) + drop(i + 1)).permutations().map { listOf(this[i]) + it } }
 }

@@ -1,18 +1,9 @@
 package id.homebase.chat.services.convo
 
-import id.homebase.api.client.KeyHeader
-import id.homebase.api.client.drives.AccessControlList
-import id.homebase.api.client.drives.FileState
-import id.homebase.api.client.drives.FileSystemType
+import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.client.drives.HomebaseFile
-import id.homebase.api.client.drives.ServerMetadata
-import id.homebase.api.client.drives.files.AppFileMetaData
-import id.homebase.api.client.drives.files.FileMetadata
-import id.homebase.api.client.drives.files.LocalAppMetadata
 import id.homebase.api.common.OdinId
-import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
-import id.homebase.api.sync.database.Outbox
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.GroupHealInfo
 import id.homebase.chat.services.StatusMessage
@@ -44,7 +35,7 @@ import kotlinx.coroutines.test.runTest
  *      while the canonical author's peer push is in flight.
  *   4. Skip the admin placeholder when the heal payload omits
  *      [GroupHealInfo.canonicalAdmins] (legacy senders) — fall back to the
- *      delete-only path so getAdmins()' originalAuthor fallback keeps things
+ *      delete-only path so the originalAuthor fallback keeps things
  *      functional.
  */
 class ConversationServiceHealTest {
@@ -63,7 +54,7 @@ class ConversationServiceHealTest {
                 OdinId("bob.test"),
             )
             val outboxRowsBefore = fixture.outboxRowCount()
-            val healMsg = stubStatusMessageFile(fixture.chatDriveId, convoId)
+            val healMsg = stubStatusMessageFile(convoId)
 
             healService.handleIncomingHealRequest(
                 status = healStatus(
@@ -137,7 +128,7 @@ class ConversationServiceHealTest {
                 adminDomains = listOf(canonicalAuthorDomain),
                 seedAdminFile = false,
             )
-            val healMsg = stubStatusMessageFile(fixture.chatDriveId, convoId)
+            val healMsg = stubStatusMessageFile(convoId)
             fixture.insertHomebaseFile(healMsg)
             val healMsgUniqueId = healMsg.fileMetadata.appData.uniqueId
             assertNotNull(healMsgUniqueId, "precondition: stub has a uniqueId")
@@ -190,7 +181,7 @@ class ConversationServiceHealTest {
                     canonicalAdmins = listOf(OdinId(canonicalAuthorDomain)),
                 ),
                 sender = OdinId(canonicalAuthorDomain),
-                messageFile = stubStatusMessageFile(fixture.chatDriveId, convoId),
+                messageFile = stubStatusMessageFile(convoId),
             )
 
             assertEquals(before, fixture.getConversationFile(convoId))
@@ -213,7 +204,7 @@ class ConversationServiceHealTest {
                     canonicalAdmins = listOf(OdinId(canonicalAuthorDomain)),
                 ),
                 sender = OdinId(canonicalAuthorDomain),
-                messageFile = stubStatusMessageFile(fixture.chatDriveId, Uuid.random()),
+                messageFile = stubStatusMessageFile(Uuid.random()),
             )
 
             assertEquals(before, fixture.getConversationFile(convoId))
@@ -251,6 +242,22 @@ class ConversationServiceHealTest {
         }
     }
 
+    /** The progress rows are the plan's too. */
+    @Test
+    fun theHealMessageGoesToWhomThePlanSays() = runTest {
+        ConversationServiceTestFixture().use { fixture ->
+            val service = fixture.build(scope = this)
+            val everyone = listOf("bob.test", "cy.test")
+            val convoId = fixture.seedGroup(others = everyone)
+            val plan = HealPlan(resendMainTo = emptyList(), resendAdminTo = emptyList(), healMessageMainTo = everyone.map(::OdinId), healMessageAdminTo = null)
+
+            val result = fixture.buildHealService(service).healGroupDistribution(convoId, plan)
+
+            assertEquals(everyone.map(::OdinId), fixture.statusMessageSender.calls.single().recipientOverride)
+            assertEquals(everyone.map(::OdinId), result.healMessageTargets)
+        }
+    }
+
     @Test
     fun aMemberWhoIsNeitherAdminNorCreatorHealsNothing() = runTest {
         ConversationServiceTestFixture("cy.test").use { fixture ->
@@ -277,7 +284,7 @@ class ConversationServiceHealTest {
 
             assertTrue(phases.any { it is HealPhase.HealMessageFailed })
             assertEquals(emptyList(), fixture.statusMessageSender.calls)
-            assertNull(fixture.groupChanges.group(convoId))
+            assertNull(fixture.changedGroup(convoId))
 
             service.updateGroupMembers(convoId, add = listOf(OdinId("new.test")))
             val added = fixture.statusMessageSender.calls.single().statusMessage
@@ -309,7 +316,7 @@ class ConversationServiceHealTest {
                 OdinId(fixture.testDomain),
                 OdinId("bob.test"),
             )
-            val healMsg = stubStatusMessageFile(fixture.chatDriveId, convoId)
+            val healMsg = stubStatusMessageFile(convoId)
 
             healService.handleIncomingHealRequest(
                 status = healStatus(
@@ -364,7 +371,7 @@ class ConversationServiceHealTest {
                 OdinId("bob.test"),
             )
             // Both main and admin missing ⇒ cleanup path fires and posts the status.
-            val healMsg = stubStatusMessageFile(fixture.chatDriveId, convoId)
+            val healMsg = stubStatusMessageFile(convoId)
 
             healService.handleIncomingHealRequest(
                 status = healStatus(
@@ -406,7 +413,7 @@ class ConversationServiceHealTest {
                 OdinId("bob.test"),
             )
             // Leave both files missing; both branches fire.
-            val healMsg = stubStatusMessageFile(fixture.chatDriveId, convoId)
+            val healMsg = stubStatusMessageFile(convoId)
 
             healService.handleIncomingHealRequest(
                 status = healStatus(
@@ -431,7 +438,7 @@ class ConversationServiceHealTest {
             )
 
             // Admin placeholder file should now exist at the deterministic admin uniqueId.
-            val adminUniqueId = ChatProtocol.getAdminFileUniqueId(convoId)
+            val adminUniqueId = groupAdminFileUniqueId(convoId)
             val adminPlaceholder = fixture.dbm.driveMainIndex
                 .selectHomebaseFileByUnique(fixture.testIdentityId, fixture.chatDriveId, adminUniqueId)
             assertNotNull(adminPlaceholder, "missing admin file must be replaced with a local admin placeholder")
@@ -439,10 +446,10 @@ class ConversationServiceHealTest {
             assertEquals(
                 ChatProtocol.ConversationAdminFileType,
                 adminPlaceholder.fileMetadata.appData.fileType,
-                "admin placeholder must be tagged as the admin file type so getAdmins() reads it",
+                "admin placeholder must be tagged as the admin file type so the admins are read from it",
             )
 
-            // Content should contain the canonical admins so getAdmins() returns the
+            // Content should contain the canonical admins so the group has the
             // full set instead of falling back to originalAuthor.
             val storedAdmins = readAdminPlaceholderAdmins(adminPlaceholder)
             assertEquals(
@@ -460,7 +467,7 @@ class ConversationServiceHealTest {
             val healService = fixture.buildHealService(service)
             val convoId = Uuid.random()
             // Both main and admin missing; legacy payload (canonicalAdmins=null).
-            val healMsg = stubStatusMessageFile(fixture.chatDriveId, convoId)
+            val healMsg = stubStatusMessageFile(convoId)
 
             healService.handleIncomingHealRequest(
                 status = healStatus(
@@ -489,13 +496,13 @@ class ConversationServiceHealTest {
             assertNotNull(mainPlaceholder, "main placeholder must still be written even on legacy payloads")
 
             // Admin placeholder must NOT be written — we have no canonicalAdmins to seed it.
-            val adminUniqueId = ChatProtocol.getAdminFileUniqueId(convoId)
+            val adminUniqueId = groupAdminFileUniqueId(convoId)
             val adminPlaceholder = fixture.dbm.driveMainIndex
                 .selectHomebaseFileByUnique(fixture.testIdentityId, fixture.chatDriveId, adminUniqueId)
             assertNull(
                 adminPlaceholder,
                 "legacy heal payload (canonicalAdmins=null) must NOT fabricate an admin placeholder; " +
-                        "fall back to delete-only path with getAdmins() originalAuthor fallback",
+                        "fall back to delete-only path with the originalAuthor fallback",
             )
         }
     }
@@ -518,7 +525,7 @@ class ConversationServiceHealTest {
             )
             val seededFileId = fixture.getConversationFile(convoId)?.fileId
             assertNotNull(seededFileId)
-            val healMsg = stubStatusMessageFile(fixture.chatDriveId, convoId)
+            val healMsg = stubStatusMessageFile(convoId)
 
             healService.handleIncomingHealRequest(
                 status = healStatus(
@@ -553,7 +560,7 @@ class ConversationServiceHealTest {
             val healService = fixture.buildHealService(service)
             val convoId = Uuid.random()
 
-            val healMsg = stubStatusMessageFile(fixture.chatDriveId, convoId)
+            val healMsg = stubStatusMessageFile(convoId)
             healService.handleIncomingHealRequest(
                 status = healStatus(
                     conversationId = convoId,
@@ -615,44 +622,9 @@ class ConversationServiceHealTest {
      * dbm.driveMainIndex.deleteBy) short-circuits cleanly when the row is
      * absent, so tests can focus on the cleanup behaviour.
      */
-    private fun stubStatusMessageFile(driveId: Uuid, conversationId: Uuid): HomebaseFile = HomebaseFile(
-        fileId = Uuid.random(),
-        driveId = driveId,
-        serverFileIsEncrypted = false,
-        fileState = FileState.Active,
-        fileSystemType = FileSystemType.Standard,
-        keyHeader = KeyHeader.newRandom16(),
-        fileMetadata = FileMetadata(
-            appData = AppFileMetaData(
-                uniqueId = Uuid.random(),
-                tags = null,
-                fileType = ChatProtocol.MessageFileType,
-                dataType = ChatProtocol.ChatStatusMessageDataType,
-                groupId = conversationId,
-                userDate = null,
-                content = null,
-                previewThumbnail = null,
-                archivalStatus = null,
-            ),
-            localAppData = LocalAppMetadata(tags = emptyList()),
-            created = UnixTimeUtc.now(),
-            updated = UnixTimeUtc.ZeroTime,
-            isEncrypted = false,
-            senderOdinId = OdinId(canonicalAuthorDomain),
-            originalAuthor = OdinId(canonicalAuthorDomain),
-            versionTag = Uuid.random(),
-            payloads = null,
-        ),
-        serverMetadata = ServerMetadata(
-            accessControlList = AccessControlList(requiredSecurityGroup = "Owner"),
-            allowDistribution = false,
-            fileSystemType = FileSystemType.Standard,
-            fileByteCount = 100,
-            originalRecipientCount = 0,
-            transferHistory = null,
-        ),
-        priority = 100,
-        fileByteCount = 100,
+    private fun stubStatusMessageFile(conversationId: Uuid): HomebaseFile = file(
+        Uuid.random(), ChatProtocol.MessageFileType, content = null, OdinId(canonicalAuthorDomain), updated = 0,
+        dataType = ChatProtocol.ChatStatusMessageDataType, groupId = conversationId,
     )
 
     private fun readPlaceholderRecipients(file: HomebaseFile): List<String> {

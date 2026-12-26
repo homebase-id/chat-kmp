@@ -16,9 +16,8 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.test.runTest
 
 /**
- * Tier-3 coverage for [ConversationService.recoverConversation] and the admin
- * accessors ([ConversationService.getAdmins],
- * [ConversationService.getConversationAdminHomebaseFile]).
+ * Tier-3 coverage for [ConversationService.recoverConversation] and the admins
+ * ([ConversationService.getConversationAdminHomebaseFile]).
  */
 class ConversationServiceRecoveryTest {
 
@@ -291,10 +290,10 @@ class ConversationServiceRecoveryTest {
         }
     }
 
-    // ---------- getAdmins ----------
+    // ---------- admins ----------
 
     @Test
-    fun getAdmins_returnsAdminsFromAdminFile_whenPresent() = runTest {
+    fun admins_areTheAdminFiles_whenPresent() = runTest {
         ConversationServiceTestFixture().use { fixture ->
             val service = fixture.build(scope = this)
             val alice = "alice.test"
@@ -304,14 +303,14 @@ class ConversationServiceRecoveryTest {
                 adminDomains = listOf(alice, bob),
             )
 
-            val admins = service.getAdmins(groupId)
+            val admins = service.requireConversation(groupId).admins
 
             assertEquals(setOf(OdinId(alice), OdinId(bob)), admins)
         }
     }
 
     @Test
-    fun getAdmins_fallsBackToOriginalAuthor_whenNoAdminFile() = runTest {
+    fun admins_areTheOriginalAuthor_whenNoAdminFile() = runTest {
         ConversationServiceTestFixture().use { fixture ->
             val service = fixture.build(scope = this)
             val alice = "alice.test"
@@ -322,7 +321,7 @@ class ConversationServiceRecoveryTest {
                 seedAdminFile = false,
             )
 
-            val admins = service.getAdmins(groupId)
+            val admins = service.requireConversation(groupId).admins
 
             // originalAuthor on the seeded conversation is testDomain.
             assertEquals(setOf(OdinId(fixture.testDomain)), admins)

@@ -1,6 +1,7 @@
 package id.homebase.chat.services.convo
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.HomebaseFile
@@ -303,7 +304,7 @@ class AdminQueryTest {
             val mapper = ConversationMapper(cm, dbm)
 
             val conversationId = Uuid.random()
-            val adminUniqueId = ChatProtocol.getAdminFileUniqueId(conversationId)
+            val adminUniqueId = groupAdminFileUniqueId(conversationId)
 
             // Insert conversation file (group with 3 participants)
             val convoJson = buildConversationFileJson(
@@ -433,7 +434,7 @@ class AdminQueryTest {
             val mapper = ConversationMapper(cm, dbm)
 
             val conversationId = Uuid.random()
-            val adminUniqueId = ChatProtocol.getAdminFileUniqueId(conversationId)
+            val adminUniqueId = groupAdminFileUniqueId(conversationId)
 
             // Insert conversation file with adminData as fallback
             val convoJson = buildConversationFileJson(
@@ -476,7 +477,7 @@ class AdminQueryTest {
             val mapper = ConversationMapper(cm, dbm)
 
             val conversationId = Uuid.random()
-            val adminUniqueId = ChatProtocol.getAdminFileUniqueId(conversationId)
+            val adminUniqueId = groupAdminFileUniqueId(conversationId)
 
             // Insert conversation file with adminData as fallback
             val convoJson = buildConversationFileJson(
@@ -519,7 +520,7 @@ class AdminQueryTest {
             val mapper = ConversationMapper(cm, dbm)
 
             val conversationId = Uuid.random()
-            val adminUniqueId = ChatProtocol.getAdminFileUniqueId(conversationId)
+            val adminUniqueId = groupAdminFileUniqueId(conversationId)
 
             // Conversation content says alice is admin
             val convoJson = buildConversationFileJson(
@@ -554,11 +555,6 @@ class AdminQueryTest {
             )
         }
     }
-
-    // ---- Group 2: ConversationService.getAdmins() ----
-    // ConversationService has 9 constructor dependencies. Since getAdmins() duplicates
-    // the same logic as ConversationMapper.queryAdmins(), we'll cover it after the refactor
-    // extracts the shared logic into a testable unit.
 
     // ---- Group 2b: ConversationAdminInfo.queryBatchFromDb() ----
 
@@ -598,14 +594,14 @@ class AdminQueryTest {
 
             insertFile(dbm, buildAdminFileJson(
                 fileId = Uuid.random(),
-                uniqueId = ChatProtocol.getAdminFileUniqueId(convo1),
+                uniqueId = groupAdminFileUniqueId(convo1),
                 groupId = convo1,
                 admins = listOf(alice),
                 originalAuthor = testDomain
             ))
             insertFile(dbm, buildAdminFileJson(
                 fileId = Uuid.random(),
-                uniqueId = ChatProtocol.getAdminFileUniqueId(convo2),
+                uniqueId = groupAdminFileUniqueId(convo2),
                 groupId = convo2,
                 admins = listOf(alice, bob),
                 originalAuthor = testDomain
@@ -634,21 +630,21 @@ class AdminQueryTest {
 
             insertFile(dbm, buildAdminFileJson(
                 fileId = Uuid.random(),
-                uniqueId = ChatProtocol.getAdminFileUniqueId(convoGood),
+                uniqueId = groupAdminFileUniqueId(convoGood),
                 groupId = convoGood,
                 admins = listOf(bob),
                 originalAuthor = testDomain
             ))
             insertFile(dbm, buildAdminFileJsonWithRawContent(
                 fileId = Uuid.random(),
-                uniqueId = ChatProtocol.getAdminFileUniqueId(convoCorrupt),
+                uniqueId = groupAdminFileUniqueId(convoCorrupt),
                 groupId = convoCorrupt,
                 rawContent = "not valid json",
                 originalAuthor = testDomain
             ))
             insertFile(dbm, buildAdminFileJsonWithRawContent(
                 fileId = Uuid.random(),
-                uniqueId = ChatProtocol.getAdminFileUniqueId(convoEmpty),
+                uniqueId = groupAdminFileUniqueId(convoEmpty),
                 groupId = convoEmpty,
                 rawContent = "",
                 originalAuthor = testDomain
@@ -673,14 +669,14 @@ class AdminQueryTest {
 
             insertFile(dbm, buildAdminFileJson(
                 fileId = Uuid.random(),
-                uniqueId = ChatProtocol.getAdminFileUniqueId(convo1),
+                uniqueId = groupAdminFileUniqueId(convo1),
                 groupId = convo1,
                 admins = listOf(alice, bob),
                 originalAuthor = testDomain
             ))
             insertFile(dbm, buildAdminFileJson(
                 fileId = Uuid.random(),
-                uniqueId = ChatProtocol.getAdminFileUniqueId(convo2),
+                uniqueId = groupAdminFileUniqueId(convo2),
                 groupId = convo2,
                 admins = listOf(bob),
                 originalAuthor = testDomain
@@ -853,7 +849,7 @@ class AdminQueryTest {
             // ALSO insert an admin file with a DIFFERENT admin set. If mapToBasic
             // is wrongly querying the admin file, the result will include testDomain
             // (from the admin file) instead of alice + bob (from adminData).
-            val adminUniqueId = ChatProtocol.getAdminFileUniqueId(conversationId)
+            val adminUniqueId = groupAdminFileUniqueId(conversationId)
             val adminFileJson = buildAdminFileJson(
                 fileId = Uuid.random(),
                 uniqueId = adminUniqueId,

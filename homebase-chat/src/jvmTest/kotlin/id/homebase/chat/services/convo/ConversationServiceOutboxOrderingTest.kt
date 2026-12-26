@@ -1,7 +1,7 @@
 package id.homebase.chat.services.convo
 
+import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.common.OdinId
-import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.StatusMessage
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -47,7 +47,7 @@ class ConversationServiceOutboxOrderingTest {
             )
 
             val conversationId = result.conversationId
-            val adminUniqueId = ChatProtocol.getAdminFileUniqueId(conversationId)
+            val adminUniqueId = groupAdminFileUniqueId(conversationId)
 
             val rows = fixture.drainOutboxInDependencyOrder()
             val convoRow = rows.single { it.uniqueId == conversationId }
@@ -86,7 +86,7 @@ class ConversationServiceOutboxOrderingTest {
                 payloadBundle = null,
             )
 
-            val adminUniqueId = ChatProtocol.getAdminFileUniqueId(result.conversationId)
+            val adminUniqueId = groupAdminFileUniqueId(result.conversationId)
             val rows = fixture.drainOutboxInDependencyOrder()
 
             assertTrue(
@@ -112,7 +112,7 @@ class ConversationServiceOutboxOrderingTest {
                 others = listOf(alice, bob),
                 adminDomains = listOf(fixture.testDomain, alice),
             )
-            val adminUniqueId = ChatProtocol.getAdminFileUniqueId(groupId)
+            val adminUniqueId = groupAdminFileUniqueId(groupId)
 
             service.updateAdmins(
                 conversationId = groupId,
@@ -276,7 +276,7 @@ class ConversationServiceOutboxOrderingTest {
                 payloadBundle = null,
             )
 
-            val adminUniqueId = ChatProtocol.getAdminFileUniqueId(result.conversationId)
+            val adminUniqueId = groupAdminFileUniqueId(result.conversationId)
             val rows = fixture.drainOutboxInDependencyOrder()
 
             listOf(result.conversationId, adminUniqueId).forEach { uid ->

@@ -4,8 +4,9 @@ import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.drives.SystemDriveConstants
-import id.homebase.api.chat.GroupChange
 import id.homebase.api.chat.GroupChanges
+import id.homebase.api.chat.PersonLine
+import id.homebase.api.chat.Since
 import id.homebase.api.chat.groupChangesUniqueId
 import id.homebase.api.chat.toFileContent
 import id.homebase.api.common.OdinId
@@ -270,7 +271,7 @@ class ChatNotificationPreviewTest {
     fun aGroupIsNamedAsTheAppHasItSinceItsFile() = realTimeTest {
         val sam = OdinId("samwise.gamgee.demo.rocks")
         val pippin = OdinId("pippin.demo.rocks")
-        val changes = GroupChanges(setOf(GroupChange.Renamed(1, sam, "Mordor trip"), GroupChange.Added(2, sam, pippin)), setOf(sam))
+        val changes = GroupChanges(name = Since(1, "Mordor trip"), people = mapOf(pippin to PersonLine(member = Since(2, true))))
         val result = preview(
             found(
                 header(changes.toFileContent(), uniqueId = groupChangesUniqueId(conversationId), fileType = 8891),

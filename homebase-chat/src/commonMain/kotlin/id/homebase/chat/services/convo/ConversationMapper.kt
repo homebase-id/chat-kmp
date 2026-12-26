@@ -1,6 +1,8 @@
 package id.homebase.chat.services.convo
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.chat.GroupState
+import id.homebase.api.chat.author
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.HomebaseFile
@@ -72,10 +74,9 @@ class ConversationMapper(
      * from an enrichment pass. This is the fast first-paint path; every
      * added cost here delays tap-to-render latency on cold start.
      *
-     * @param changed What changed in the group since its file, which the caller loads; the row is
-     *   the group with those on top, admins included.
+     * @param changed The group as it is now, which the caller loads, when it changed since its files.
      */
-    suspend fun mapToBasic(conversationFile: HomebaseFile, changed: ChangedGroup? = null): ConversationUiModel {
+    suspend fun mapToBasic(conversationFile: HomebaseFile, changed: GroupState? = null): ConversationUiModel {
         val startedAt = Clock.System.now().toEpochMilliseconds()
         val rowId = conversationFile.fileMetadata.appData.uniqueId
         try {
@@ -108,7 +109,7 @@ class ConversationMapper(
 
                 val rawRecipients = conversationData.recipients
                 val isGroup = appData.tags?.contains(ChatProtocol.ConversationGroupTag) == true
-                val group = changed?.takeIf { isGroup }?.on(conversationFile, domain)?.takeIf { it.counted.isNotEmpty() }?.state
+                val group = changed?.takeIf { isGroup }
                 val participants = group?.members?.toList() ?: rawRecipients.filterNotNull().distinct()
                 require(participants.isNotEmpty()) { "Conversation has no valid participants" }
 
@@ -171,13 +172,7 @@ class ConversationMapper(
                 val seededAdmins: Set<OdinId> = if (group != null) {
                     group.admins
                 } else if (isAnyGroup) {
-                    changed?.adminFile?.takeIf { isGroup && it.isNotEmpty() }
-                        ?: conversationData.adminData?.admins?.toSet()
-                        ?: setOf(
-                            metadata.originalAuthor
-                                ?: metadata.senderOdinId
-                                ?: domain
-                        )
+                    conversationData.adminData?.admins?.toSet() ?: setOf(conversationFile.author(domain))
                 } else {
                     emptySet()
                 }
@@ -364,22 +359,19 @@ class ConversationMapper(
     suspend fun mapToConversationUi(
         conversationFile: HomebaseFile,
         lastMsg: HomebaseFile?,
-        preloadedAdmins: Map<Uuid, Set<OdinId>>? = null,
     ): ConversationUiModel {
-        val changed = conversationFile.fileMetadata.appData.uniqueId
-            ?.takeIf { conversationFile.isTaggedGroup() }?.let { groupChanges.changedGroup(it) }
-        val basic = mapToBasic(conversationFile, changed)
+        val group = conversationFile.fileMetadata.appData.uniqueId?.takeIf { conversationFile.isTaggedGroup() }
+            ?.let { groupChanges.load(it, conversationFile) }
+        val basic = mapToBasic(conversationFile, group?.state)
         if (basic.conversationState == ConversationState.Deleted) return basic
         if (basic.conversationState == ConversationState.Invalid) return basic
 
-        val withAdmins = if (basic.isGroupConversation && changed == null) {
-            val adminFileResult = if (preloadedAdmins != null) {
-                preloadedAdmins[basic.id]
-            } else {
-                queryAdmins(basic.id)
-            }
-            if (adminFileResult != null) applyAdmins(basic, adminFileResult) else basic
-        } else basic
+        val adminsInFile = when {
+            !basic.isGroupConversation || group?.state != null -> null
+            group != null -> group.files?.takeIf { it.knowsAdmins }?.group?.admins
+            else -> queryAdmins(basic.id)
+        }
+        val withAdmins = adminsInFile?.let { applyAdmins(basic, it) } ?: basic
 
         return if (lastMsg != null) {
             val domain = credentialsManager.requireActiveDomain()

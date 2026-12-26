@@ -2,7 +2,6 @@ package id.homebase.chat.services
 
 import id.homebase.api.HomebaseProtocol
 import id.homebase.api.chat.GROUP_CHANGES_FILE_TYPE
-import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.sync.database.TombstoneRetention
 import kotlin.uuid.Uuid
 
@@ -114,13 +113,6 @@ object ChatProtocol {
     const val ChatProfileCardMessageDataType = 222
 
     const val MessageFileType = 7878
-
-    /** Derives a deterministic uniqueId for the admin file from a conversationId. */
-    suspend fun getAdminFileUniqueId(conversationId: Uuid): Uuid {
-        // never change this; period - full stop
-        return ByteArrayUtil.reduceSha256Hash("admin$conversationId")
-    }
-
 
     /** Indicates a file was optimistically written and not coming from the server */
     val isPendingSendTag = Uuid.parse("6e87beb3-412a-4a8c-aaec-b21a7ec620a7")

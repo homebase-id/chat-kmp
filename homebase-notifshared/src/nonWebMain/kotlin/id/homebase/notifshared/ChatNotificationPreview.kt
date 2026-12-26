@@ -1,9 +1,9 @@
 package id.homebase.notifshared
 
-import id.homebase.api.chat.GroupBase
-import id.homebase.api.chat.GroupState
+import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.chat.groupChangesOf
 import id.homebase.api.chat.groupChangesUniqueId
+import id.homebase.api.chat.groupFiles
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.HttpClientProvider
@@ -17,7 +17,6 @@ import id.homebase.api.client.drives.files.getPlainTextFromRichText
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.common.OdinId
-import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.serialization.OdinSystemSerializer
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
@@ -108,7 +107,7 @@ private suspend fun fetchedPreview(
 ): ChatNotificationPreview {
     val credentialsManager = CredentialsManager().apply { setActiveCredentials(credentials) }
     // The group's files ride in the same query, for its name.
-    val adminFile = ByteArrayUtil.reduceSha256Hash("admin$conversation")
+    val adminFile = groupAdminFileUniqueId(conversation)
     val changesFile = groupChangesUniqueId(conversation)
     val uniqueIds = listOf(message, conversation, adminFile, changesFile)
     val request = QueryBatchRequest(
@@ -128,7 +127,7 @@ private suspend fun fetchedPreview(
     return preview.copy(group = group?.withChanges(files[changesFile], files[adminFile], files.getValue(conversation), credentials.domain))
 }
 
-/** The same group the app shows: what changed in it since goes on top of its file. */
+/** The same group the app shows: what changed in it since goes on top of its files. */
 private fun ChatNotificationGroup.withChanges(
     changesFile: HomebaseFile?,
     adminFile: HomebaseFile?,
@@ -137,11 +136,7 @@ private fun ChatNotificationGroup.withChanges(
 ): ChatNotificationGroup = try {
     val content = changesFile?.takeUnless { it.appDataFailedToDecrypt() }?.fileMetadata?.appData?.content
     if (content.isNullOrEmpty()) return this
-    val creator = conversationFile.fileMetadata.run { originalAuthor ?: senderOdinId } ?: me
-    val admins = adminFile?.takeUnless { it.appDataFailedToDecrypt() }?.fileMetadata?.appData?.content?.takeIf { it.isNotEmpty() }
-        ?.let { (OdinSystemSerializer.json.parseToJsonElement(it).jsonObject["admins"] as? JsonArray).strings() }.orEmpty().map(::OdinId).toSet()
-    val base = GroupBase(GroupState(title, recipients.map(::OdinId).toSet(), admins.ifEmpty { setOf(creator) }), creator, admins.isNotEmpty())
-    val now = groupChangesOf(content, me).on(base, me).state
+    val now = groupChangesOf(content).on(groupFiles(conversationFile, adminFile, me))
     ChatNotificationGroup(now.name, now.members.map { it.domainName })
 } catch (_: Exception) {
     this

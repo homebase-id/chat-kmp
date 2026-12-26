@@ -55,7 +55,7 @@ data class GroupHealInfo(
     // Nullable for backwards-compat: pre-hardening senders never set this. When
     // present, the receive-side handler can rebuild a fully-formed local admin
     // placeholder (matching content) instead of just deleting the broken row
-    // and relying on getAdmins()' originalAuthor fallback.
+    // and relying on the originalAuthor fallback.
     val canonicalAdmins: List<OdinId>? = null,
 )
 

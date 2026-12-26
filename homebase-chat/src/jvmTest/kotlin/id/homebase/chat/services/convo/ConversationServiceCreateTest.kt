@@ -1,8 +1,8 @@
 package id.homebase.chat.services.convo
 
+import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.common.OdinId
-import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.StatusMessage
 import id.homebase.chat.services.XorIdUtil
 import kotlin.test.Test
@@ -75,7 +75,7 @@ class ConversationServiceCreateTest {
             // Admin file seeded in DB. uploadAdminFile goes through the outbox;
             // we verify via direct DB lookup for the admin file's uniqueId.
             val adminFile = fixture.getConversationFile(
-                ChatProtocol.getAdminFileUniqueId(result.conversationId)
+                groupAdminFileUniqueId(result.conversationId)
             )
             // The admin file is only inserted locally via the optimisticWriter path —
             // it is NOT guaranteed to be queryable here without a corresponding write.

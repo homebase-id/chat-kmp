@@ -1,6 +1,7 @@
 package id.homebase.chat.services.convo
 
 import id.homebase.api.chat.GroupState
+import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.chat.groupChangesUniqueId
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.AccessControlList
@@ -13,9 +14,7 @@ import id.homebase.api.client.drives.files.DriveOutboxUploader
 import id.homebase.api.client.drives.files.FileMetadata
 import id.homebase.api.client.drives.files.LocalAppMetadata
 import id.homebase.api.client.drives.files.PayloadDescriptor
-import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
 import id.homebase.api.client.drives.upload.UploadFileMetadata
-import id.homebase.api.client.drives.upload.UploadFileRequest
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.crypto.AesCbc
@@ -70,7 +69,7 @@ internal class GroupTestApp(val me: OdinId) : AutoCloseable {
         )
         if (admins != null) {
             fixture.insertHomebaseFile(
-                file(ChatProtocol.getAdminFileUniqueId(groupId), ChatProtocol.ConversationAdminFileType,
+                file(groupAdminFileUniqueId(groupId), ChatProtocol.ConversationAdminFileType,
                     OdinSystemSerializer.serialize(ConversationAdminInfo(admins)), creator, updated, groupId = groupId),
             )
         }
@@ -80,7 +79,17 @@ internal class GroupTestApp(val me: OdinId) : AutoCloseable {
 
     suspend fun state() = service.requireConversation(groupId).conversationState
 
-    suspend fun gets(vararg messages: HomebaseFile) = changes.receive(messages.toList())
+    /** Live, in one batch: they're in the chat before the app hears of them. */
+    suspend fun gets(vararg messages: HomebaseFile): Set<Uuid> {
+        messages.forEach { fixture.insertHomebaseFile(it) }
+        return changes.receive(messages.toList())
+    }
+
+    /** With a sync, which says nothing about what it brought. */
+    suspend fun syncs(vararg messages: HomebaseFile): Set<Uuid> {
+        messages.forEach { fixture.insertHomebaseFile(it) }
+        return changes.takeInSynced()
+    }
 
     override fun close() = fixture.close()
 }
@@ -100,11 +109,12 @@ internal fun file(
     versionTag: Uuid? = Uuid.random(),
     keyHeader: KeyHeader = KeyHeader.newRandom16(),
     payloads: List<PayloadDescriptor>? = null,
+    fileState: FileState = FileState.Active,
 ) = HomebaseFile(
     fileId = Uuid.random(),
     driveId = Uuid.parse("9ff813af-f2d6-1e2f-9b9d-b189e72d1a11"),
     serverFileIsEncrypted = true,
-    fileState = FileState.Active,
+    fileState = fileState,
     fileSystemType = FileSystemType.Standard,
     keyHeader = keyHeader,
     fileMetadata = FileMetadata(
@@ -169,14 +179,13 @@ internal class OwnServer {
         val uniqueId = groupChangesUniqueId(groupId)
         val row = app.fixture.dbm.outbox.selectByDriveAndUnique(app.fixture.chatDriveId, uniqueId) ?: return
         app.fixture.dbm.outbox.deleteBy(app.fixture.chatDriveId, uniqueId)
-        val json = row.json.decodeToString()
         if (row.uploadType == DriveOutboxUploader.UploadNewFile) {
-            val request = OdinSystemSerializer.deserialize<UploadFileRequest>(json)
+            val request = row.asUploadFileRequest()
             assertTrue(request.existingFileIsSuccess)
             assertEquals(null, request.transitOptions?.recipients?.takeIf { it.isNotEmpty() })
             if (stored == null) store(request.metadata, request.keyHeader) else refused++
         } else {
-            val request = OdinSystemSerializer.deserialize<UpdateFileByUniqueIdRequest>(json)
+            val request = row.asUpdateFileRequestOrNull()!!
             assertEquals(emptyList(), request.instructions.recipients)
             if (request.metadata.versionTag == stored?.fileMetadata?.versionTag) store(request.metadata, request.keyHeader!!) else refused++
         }

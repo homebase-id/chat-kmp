@@ -1,8 +1,8 @@
 package id.homebase.chat.groupsettings
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.client.drives.HomebaseFile
-import id.homebase.chat.services.ChatProtocol
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlin.uuid.Uuid
@@ -63,7 +63,7 @@ internal suspend fun loadGroupFilesDiagnostic(
 ): GroupFilesDiagnostic? {
     if (!showDeveloperMenu) return null
     val expectedMainUniqueId = conversationId
-    val expectedAdminUniqueId = ChatProtocol.getAdminFileUniqueId(conversationId)
+    val expectedAdminUniqueId = groupAdminFileUniqueId(conversationId)
     suspend fun fetch(label: String, uniqueId: Uuid): HomebaseFile? = runCatching { fetchServerHeader(uniqueId) }
         .onFailure { Logger.w(throwable = it) { "loadGroupFilesDiagnostic: server header ($label) failed for $conversationId" } }
         .getOrNull()

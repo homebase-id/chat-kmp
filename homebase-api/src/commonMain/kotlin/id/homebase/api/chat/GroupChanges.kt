@@ -6,9 +6,6 @@ import id.homebase.api.common.OdinId
 /** What a chat group is called, who is in it and who runs it. */
 data class GroupState(val name: String, val members: Set<OdinId>, val admins: Set<OdinId>)
 
-/** The group as its conversation file and admin file have it; [knowsAdmins] is false when [admins] is only a guess. */
-data class GroupBase(val state: GroupState, val creator: OdinId?, val knowsAdmins: Boolean)
-
 /** One change to a group: who made it ([by], as our own server saw it) and when they sent it. */
 sealed interface GroupChange {
     val at: Long
@@ -17,25 +14,8 @@ sealed interface GroupChange {
     /** A null [name] is the one in the group's file: today's app doesn't say it. */
     data class Renamed(override val at: Long, override val by: OdinId, val name: String?) : GroupChange
 
-    /**
-     * [group] only when it's us who were added: we take the whole group from it. [trust] is why we took it from someone we
-     * didn't know as an admin, by the copy we had then; the copy moves on, so it's kept.
-     */
-    data class Added(
-        override val at: Long,
-        override val by: OdinId,
-        val who: OdinId,
-        val group: GroupState? = null,
-        val trust: Trust? = null,
-    ) : GroupChange {
-        enum class Trust {
-            /** We didn't have the group, or no admin of it. */
-            NewToUs,
-
-            /** We had left or been removed, and they were in the copy we still had. */
-            AddedBack,
-        }
-    }
+    /** [group] only when it's us who were added: we take the whole group from it. */
+    data class Added(override val at: Long, override val by: OdinId, val who: OdinId, val group: GroupState? = null) : GroupChange
     data class Removed(override val at: Long, override val by: OdinId, val who: OdinId, val wasAdmin: Boolean = false) : GroupChange
     data class Left(override val at: Long, override val by: OdinId) : GroupChange
     data class AdminAdded(override val at: Long, override val by: OdinId, val who: OdinId) : GroupChange
@@ -43,329 +23,159 @@ sealed interface GroupChange {
     data class Healed(override val at: Long, override val by: OdinId, val group: GroupState) : GroupChange
 }
 
-/** [state] is the files' group with the changes in [counted] on top. */
-data class GroupView(val state: GroupState, val counted: Set<GroupChange>) {
-    val newestAt: Long? get() = counted.maxOfOrNull { it.at }
+/** A value and when it was set. */
+data class Since<out T>(val at: Long, val value: T)
+
+/**
+ * What changed about one person; null is as the group's files say. What they sent before [adminUntil] counts as an admin's;
+ * of someone who is one now, everything does.
+ */
+data class PersonLine(val member: Since<Boolean>? = null, val admin: Since<Boolean>? = null, val adminUntil: Long? = null) {
+    val newestAt: Long get() = maxOf(member?.at ?: 0, admin?.at ?: 0, adminUntil ?: 0)
 }
 
 /**
- * The changes to one group on top of its files. All of them are kept, also those overtaken since and those whose sender
- * isn't known as an admin: the group is worked out by going through them in the order they were sent, so any two apps
- * holding the same changes agree, whatever order they came in.
- *
- * [firstAdmins] are the admins known when the first change was recorded: the files move on, and judging an old change by
- * a newer admin list would undo it.
+ * What changed in one group since its files, as it is now: the latest change wins, line by line, so it doesn't matter in
+ * which order they come or how often. [whole] is the group someone told us in full; it stands in for the files, and nothing
+ * older than it counts. A null [name] is the one in the files.
  */
 data class GroupChanges(
-    val changes: Set<GroupChange> = emptySet(),
-    val firstAdmins: Set<OdinId> = emptySet(),
+    val whole: Since<GroupState>? = null,
+    val name: Since<String?>? = null,
+    val people: Map<OdinId, PersonLine> = emptyMap(),
 ) {
-    val isEmpty: Boolean get() = changes.isEmpty()
+    val isEmpty: Boolean get() = this == GroupChanges()
 
+    val newestAt: Long get() = maxOf(whole?.at ?: 0, name?.at ?: 0, people.values.maxOfOrNull { it.newestAt } ?: 0)
+
+    fun knowsAdmins(files: GroupFiles?): Boolean =
+        files?.knowsAdmins == true || whole != null || people.values.any { it.admin?.value == true }
+
+    /** The group: [files], null when we don't have them, with this on top. */
+    fun on(files: GroupFiles?): GroupState {
+        val base = base(files)
+        val members = (base.members + people.keys).filterTo(LinkedHashSet()) { people[it]?.member?.value ?: (it in base.members) }
+        val admins = members.filterTo(LinkedHashSet()) { people[it]?.admin?.value ?: (it in base.admins) }
+        return GroupState(
+            name = if (name != null) name.value ?: files?.group?.name.orEmpty() else base.name,
+            members = members,
+            // Nobody left to run it: every app picks the same one.
+            admins = admins.ifEmpty { setOfNotNull(members.minByOrNull { it.domainName }) },
+        )
+    }
+
+    /** Two of our own devices' lines put together. */
     operator fun plus(other: GroupChanges): GroupChanges {
-        val all = changes + other.changes
-        val trusted = all.mapNotNull { (it as? GroupChange.Added)?.takeIf { added -> added.trust != null }?.copy(trust = null) }
-        return GroupChanges(all - trusted.toSet(), firstAdmins + other.firstAdmins)
+        val whole = later(whole, other.whole) { a, b -> if (a.toString() <= b.toString()) a else b }
+        val after = whole?.at ?: Long.MIN_VALUE
+        val name = later(name, other.name) { a, b -> listOfNotNull(a, b).minOrNull() }
+        val people = (people.keys + other.people.keys).associateWith { people[it].plus(other.people[it]).since(after) }
+        return GroupChanges(whole, name?.takeIf { it.at > after }, people.filterValues { it != PersonLine() })
     }
 
-    internal fun adminsAtFirst(base: GroupBase?): Set<OdinId> =
-        firstAdmins.ifEmpty { base?.state?.run { admins.intersect(members) }.orEmpty() }
-
-    /** With [new] recorded by the copy of the group we have now, [base]. */
-    fun recorded(new: Set<GroupChange>, base: GroupBase?, me: OdinId): GroupChanges {
-        val first = firstAdmins.ifEmpty { base?.takeIf { it.knowsAdmins }?.state?.run { admins.intersect(members) }.orEmpty() }
-        val all = copy(firstAdmins = first) + GroupChanges(new)
-        return all + GroupChanges(all.worked(base, me, trusting = true).newlyTrusted.toSet())
-    }
-
-    /** The group [me] sees; [base] is null when we don't have its file. */
-    fun on(base: GroupBase?, me: OdinId): GroupView = worked(base, me, trusting = false).view()
-
-    private fun worked(base: GroupBase?, me: OdinId, trusting: Boolean): GroupReplay {
-        val sorted = changes.sortedWith(inOrderSent)
-        fun replay(wereAdmins: Set<OdinId>, werent: Set<OdinId>, meIn: Boolean) =
-            GroupReplay(this, base, me, wereAdmins, werent, meIn, trusting).also { replay -> sorted.forEach(replay::take) }
-
-        // The files may already be without us; an "added" from before we went isn't us being added back.
-        fun replay(wereAdmins: Set<OdinId>, werent: Set<OdinId>) =
-            replay(wereAdmins, werent, meIn = true).takeIf { it.iWentFirst() } ?: replay(wereAdmins, werent, meIn = false)
-
-        // The files can be ahead of the changes, so who was an admin before the first one we hold about them is read off
-        // the changes: whoever an admin took it from was, and whoever an admin gave it to wasn't. Each has to hold with the
-        // other people's: what someone sent while they weren't an admin can't be what decides it.
-        val given = sorted.mapNotNull { it as? GroupChange.AdminAdded }.filter { it.who != it.by }.groupBy({ it.who }, { it.by })
-        var werent = given.keys.intersect(adminsAtFirst(base))
-        var were = emptySet<OdinId>()
-        var unfounded = emptySet<OdinId>()
-
-        // One at a time, and first whoever nobody else in question made an admin: settling them can settle the others.
-        fun Set<OdinId>.firstToSettle(inQuestion: Set<OdinId>) =
-            firstOrNull { who -> given[who].orEmpty().none { it in inQuestion } } ?: first()
-
-        while (true) {
-            val replay = replay(were, werent)
-            val taken = replay.firstAdminChanges(pastHeals = false).filterValues { it.tookAdmin(base?.creator) }.keys
-            val undone = were - replay.lostAdmin(base?.creator)
-            val more = taken - were - unfounded
-            val first = replay.firstAdminChanges(pastHeals = true)
-            val notGiven = given.keys.filter { it in werent && first[it] !is GroupChange.AdminAdded }.toSet()
-            when {
-                undone.isNotEmpty() -> {
-                    were = were - undone
-                    unfounded = unfounded + undone
-                }
-                more.isNotEmpty() -> were = were + more.firstToSettle(inQuestion = more)
-                notGiven.isNotEmpty() -> {
-                    werent = werent - notGiven.firstToSettle(inQuestion = werent)
-                    were = emptySet()
-                    unfounded = emptySet()
-                }
-                else -> return replay
-            }
+    /** With [change], unless its sender had no right to it: then null. */
+    fun with(change: GroupChange, files: GroupFiles?, me: OdinId): GroupChanges? {
+        if (whole != null && change.at <= whole.at) return this
+        val now = on(files)
+        if (!mayMake(change, now, files, me)) return null
+        fun line(who: OdinId, line: PersonLine) = GroupChanges(people = mapOf(who to line))
+        fun out(who: OdinId, wasAdmin: Boolean) = line(
+            who, PersonLine(Since(change.at, false), Since(change.at, false), change.at.takeIf { wasAdmin || who in now.admins }),
+        )
+        return this + when (change) {
+            is GroupChange.Renamed ->
+                if (change.name == null && change.by != files?.author) return this
+                else GroupChanges(name = Since(change.at, change.name))
+            is GroupChange.Added -> change.group?.let { GroupChanges(whole = Since(change.at, it)) }
+                ?: line(change.who, PersonLine(member = Since(change.at, true)))
+            is GroupChange.Removed -> out(change.who, change.wasAdmin)
+            is GroupChange.Left -> out(change.by, wasAdmin = false)
+            is GroupChange.AdminAdded -> line(change.who, PersonLine(admin = Since(change.at, true)))
+            is GroupChange.AdminRemoved -> line(change.who, PersonLine(admin = Since(change.at, false), adminUntil = change.at))
+            is GroupChange.Healed -> GroupChanges(whole = Since(change.at, change.group))
         }
     }
 
-    /** As much of this as fits one file: what no longer matters goes first, then the oldest. */
-    fun fitted(base: GroupBase?, me: OdinId, fits: (GroupChanges) -> Boolean = ::fitsOneFile): GroupChanges {
+    private fun mayMake(change: GroupChange, now: GroupState, files: GroupFiles?, me: OdinId): Boolean = when {
+        change is GroupChange.Left -> true
+        change.by in now.admins || change.at < adminUntil(change.by, files) -> true
+        change is GroupChange.Added && change.who == me ->
+            files == null && whole == null || change.by in now.members && (me !in now.members || !knowsAdmins(files))
+        else -> false
+    }
+
+    /** When [who] stopped being an admin, 0 when we don't know that they were one. */
+    private fun adminUntil(who: OdinId, files: GroupFiles?): Long {
+        val line = people[who] ?: return 0
+        return line.adminUntil ?: line.admin?.takeIf { !it.value && who in base(files).admins }?.at ?: 0
+    }
+
+    /**
+     * With [changes], in the order they were sent. One refused because its sender isn't an admin may count after all once we
+     * learn they are, or were; so may one that added us, once we learn we were out. Then [heard], all the changes ever sent to
+     * this group, is asked for theirs.
+     */
+    suspend fun withAll(changes: Collection<GroupChange>, files: GroupFiles?, me: OdinId, heard: suspend () -> List<GroupChange>): GroupChanges {
+        var state = this
+        var next = changes.sortedWith(inOrderSent)
+        while (next.isNotEmpty()) {
+            val again = mutableSetOf<OdinId>()
+            var iWent = false
+            for (change in next) {
+                val before = state
+                state = state.with(change, files, me) ?: continue
+                if (state == before) continue
+                val was = before.on(files)
+                val now = state.on(files)
+                again += now.admins - was.admins
+                again += state.people.keys.filter { it !in was.admins && state.adminUntil(it, files) > before.adminUntil(it, files) }
+                iWent = iWent || me in was.members && me !in now.members
+            }
+            next = if (again.isEmpty() && !iWent) emptyList() else (changes + heard()).distinct()
+                .filter { it.by in again || iWent && it is GroupChange.Added && it.who == me }.sortedWith(inOrderSent)
+        }
+        return state
+    }
+
+    /** As much of this as fits one file: who is as the files say goes first, then whose line is oldest. */
+    fun fitted(files: GroupFiles?, fits: (GroupChanges) -> Boolean = { HomebaseProtocol.fitsHeaderContent(it.toFileContent()) }): GroupChanges {
         var kept = this
-        while (!fits(kept) && !kept.isEmpty) {
-            val drop = kept.noLongerMatters(kept.on(base, me), base, me).firstOrNull() ?: kept.changes.minWith(inOrderSent)
-            kept = kept.copy(changes = kept.changes - drop)
+        while (!fits(kept) && kept.people.isNotEmpty()) {
+            val base = kept.base(files)
+            val oldestFirst = kept.people.entries.sortedWith(compareBy({ it.value.newestAt }, { it.key.domainName }))
+            val drop = oldestFirst.firstOrNull { (who, line) ->
+                (line.member?.value ?: (who in base.members)) == (who in base.members) &&
+                    (line.admin?.value ?: (who in base.admins)) == (who in base.admins)
+            } ?: oldestFirst.first()
+            kept = kept.copy(people = kept.people - drop.key)
         }
         return kept
     }
 
-    /** The overtaken, oldest first, then those whose sender had no right to them. */
-    internal fun noLongerMatters(view: GroupView, base: GroupBase?, me: OdinId): Sequence<GroupChange> {
-        val (counted, others) = changes.sortedWith(inOrderSent).partition { it in view.counted }
-        return counted.asSequence().filter { it.isOvertaken(view) && canLose(it, view, base, me) } +
-            others.asSequence().filter { canLose(it, view, base, me) }
-    }
-
-    private fun GroupChange.isOvertaken(view: GroupView): Boolean {
-        val newer = view.counted.filter { inOrderSent.compare(it, this) > 0 }
-        return sets().all { item -> newer.any { item in it.sets() || Item.Everything in it.sets() } }
-    }
-
-    /**
-     * An overtaken change can still be what makes another count, so the group is worked out again without it, also as it
-     * will be once the creator's app has written what it knows into the files.
-     */
-    private fun canLose(change: GroupChange, view: GroupView, base: GroupBase?, me: OdinId): Boolean {
-        val fewer = copy(changes = changes - change)
-        fun same(base: GroupBase?): Boolean {
-            val with = on(base, me)
-            val without = fewer.on(base, me)
-            return without.state == with.state && without.counted == with.counted - change
-        }
-        return same(base) && (base == null || same(base.copy(state = view.state)))
-    }
+    private fun base(files: GroupFiles?) = whole?.value ?: files?.group ?: GroupState("", emptySet(), emptySet())
 }
 
-private fun fitsOneFile(changes: GroupChanges) = HomebaseProtocol.fitsHeaderContent(changes.toFileContent())
+private val inOrderSent = compareBy<GroupChange>({ it.at }, { it.by.domainName }, { it.toString() })
 
-/** At the same time the first sender by Homebase ID wins, so theirs goes last. */
-private val inOrderSent: Comparator<GroupChange> = compareBy<GroupChange> { it.at }
-    .thenByDescending { it.by.domainName }
-    .thenBy { it.toString() }
-
-private sealed interface Item {
-    data object Name : Item
-    data object Everything : Item
-    data class Member(val who: OdinId) : Item
-    data class Admin(val who: OdinId) : Item
+private inline fun <T> later(a: Since<T>?, b: Since<T>?, atOnce: (T, T) -> T): Since<T>? = when {
+    a == null || b == null -> a ?: b
+    a.at == b.at -> Since(a.at, atOnce(a.value, b.value))
+    else -> if (a.at > b.at) a else b
 }
 
-private fun GroupChange.sets(): Set<Item> = when (this) {
-    is GroupChange.Renamed -> setOf(Item.Name)
-    is GroupChange.Added -> setOf(if (group != null) Item.Everything else Item.Member(who))
-    is GroupChange.Removed -> setOf(Item.Member(who), Item.Admin(who))
-    is GroupChange.Left -> setOf(Item.Member(by), Item.Admin(by))
-    is GroupChange.AdminAdded -> setOf(Item.Admin(who))
-    is GroupChange.AdminRemoved -> setOf(Item.Admin(who))
-    is GroupChange.Healed -> setOf(Item.Everything)
-}
-
-private fun GroupChange.about(): OdinId = when (this) {
-    is GroupChange.Added -> who
-    is GroupChange.Removed -> who
-    is GroupChange.AdminAdded -> who
-    is GroupChange.AdminRemoved -> who
-    is GroupChange.Left, is GroupChange.Renamed, is GroupChange.Healed -> by
-}
-
-// Leaving doesn't say it: nobody's own word gives them a right. The group's file names its creator.
-private fun GroupChange.tookAdmin(creator: OdinId?): Boolean = when (this) {
-    is GroupChange.AdminRemoved -> true
-    is GroupChange.Removed -> wasAdmin
-    is GroupChange.Left -> by == creator
-    else -> false
-}
-
-private class GroupReplay(
-    held: GroupChanges,
-    private val base: GroupBase?,
-    private val me: OdinId,
-    wereAdmins: Set<OdinId>,
-    werent: Set<OdinId>,
-    meIn: Boolean,
-    private val trusting: Boolean,
-) {
-    /** The group as shown, and as its senders are judged by: the files may already be ahead of the changes. */
-    private class Sets(members: Set<OdinId>, admins: Set<OdinId>) {
-        val members = members.toMutableSet()
-        val admins = admins.toMutableSet()
-
-        fun isAdmin(who: OdinId) = who in admins && who in members
-        fun hasAdmin() = admins.any { it in members }
-
-        fun add(who: OdinId) {
-            if (members.add(who)) admins -= who
-        }
-
-        fun remove(who: OdinId) {
-            members -= who
-            admins -= who
-        }
-
-        fun makeAdmin(who: OdinId) {
-            if (who in members) admins += who
-        }
-
-        fun become(group: GroupState) {
-            members.clear()
-            members += group.members
-            admins.clear()
-            admins += group.admins
-        }
-    }
-
-    private val shown = Sets(base?.state?.members.orEmpty(), base?.state?.admins.orEmpty())
-    private val judged = Sets(
-        members = base?.state?.members.orEmpty() + held.firstAdmins + wereAdmins + if (meIn) setOf(me) else emptySet(),
-        admins = held.adminsAtFirst(base) + wereAdmins - werent,
-    )
-    private var name: String? = null
-    private var haveGroup = base != null
-    private var knowsAdmins = base?.knowsAdmins == true || held.firstAdmins.isNotEmpty()
-    private val counted = LinkedHashSet<GroupChange>()
-    private val joined = mutableSetOf<OdinId>()
-    private val gone = mutableSetOf<OdinId>()
-    private val leavers = held.changes.mapNotNull { (it as? GroupChange.Left)?.by ?: (it as? GroupChange.Removed)?.who }.toSet()
-    val newlyTrusted = LinkedHashSet<GroupChange.Added>()
-
-    fun take(change: GroupChange) {
-        if (!mayMake(change)) return
-        counted += change
-        // An admin made them one and they went since: a member, even if the files are already without them.
-        if (change is GroupChange.AdminAdded && change.who in leavers && change.who !in gone) judged.members += change.who
-        val hadAdmin = judged.hasAdmin()
-        when (change) {
-            is GroupChange.Renamed -> name = change.name
-            is GroupChange.Added -> change.group?.let(::become) ?: both { add(change.who) }
-            is GroupChange.Removed -> both { remove(change.who) }
-            is GroupChange.Left -> both { remove(change.by) }
-            is GroupChange.AdminAdded -> both { makeAdmin(change.who) }
-            is GroupChange.AdminRemoved -> both { admins -= change.who }
-            is GroupChange.Healed -> become(change.group)
-        }
-        when (change) {
-            is GroupChange.Left -> goes(change.by)
-            is GroupChange.Removed -> goes(change.who)
-            is GroupChange.Added -> join(change.group?.members ?: setOf(change.who))
-            is GroupChange.Healed -> join(change.group.members)
-            is GroupChange.AdminAdded -> knowsAdmins = true
-            else -> Unit
-        }
-        haveGroup = true
-        if (hadAdmin && !judged.hasAdmin()) {
-            judged.members.minByOrNull { it.domainName }?.let { first ->
-                both {
-                    members += first
-                    admins += first
-                }
-            }
-        }
-    }
-
-    private fun goes(who: OdinId) {
-        gone += who
-        joined -= who
-    }
-
-    private fun join(who: Set<OdinId>) {
-        joined += who
-        gone -= who
-    }
-
-    private fun mayMake(change: GroupChange): Boolean {
-        val byAdmin = judged.isAdmin(change.by)
-        return when (change) {
-            is GroupChange.Left -> true
-            is GroupChange.Renamed -> byAdmin && (change.name != null || change.by == base?.creator)
-            is GroupChange.Healed -> byAdmin && change.group.hasAdmin()
-            is GroupChange.Added -> byAdmin || change.who == me && isTrusted(change)
-            is GroupChange.Removed, is GroupChange.AdminAdded, is GroupChange.AdminRemoved -> byAdmin
-        }
-    }
-
-    private fun isTrusted(added: GroupChange.Added): Boolean {
-        if (added.by in gone || me in joined) return false
-        val trust = if (me in gone) GroupChange.Added.Trust.AddedBack else GroupChange.Added.Trust.NewToUs
-        if (added.trust == trust) return true
-        val now = trusting && when (trust) {
-            GroupChange.Added.Trust.AddedBack -> added.by in judged.members
-            GroupChange.Added.Trust.NewToUs -> !haveGroup || added.by in judged.members && (me !in judged.members || !knowsAdmins)
-        }
-        if (now) newlyTrusted += added.copy(trust = trust)
-        return now
-    }
-
-    private fun become(group: GroupState) {
-        both { become(group) }
-        name = group.name
-        if (group.hasAdmin()) knowsAdmins = true
-    }
-
-    private inline fun both(change: Sets.() -> Unit) {
-        shown.change()
-        judged.change()
-    }
-
-    /** Whom a counted change says were admins until it. */
-    fun lostAdmin(creator: OdinId?): Set<OdinId> = counted.filter { it.tookAdmin(creator) }.map { it.about() }.toSet()
-
-    /** Per person, the first counted change that touches whether they're an admin. */
-    fun firstAdminChanges(pastHeals: Boolean): Map<OdinId, GroupChange> {
-        val first = LinkedHashMap<OdinId, GroupChange>()
-        for (change in counted) {
-            when (change) {
-                is GroupChange.Renamed -> continue
-                is GroupChange.Added -> if (change.group == null || pastHeals) continue else break
-                is GroupChange.Healed -> if (pastHeals) continue else break
-                else -> Unit
-            }
-            val who = change.about()
-            if (who !in first) first[who] = change
-        }
-        return first
-    }
-
-    fun iWentFirst(): Boolean {
-        val first = counted.firstOrNull {
-            it is GroupChange.Left && it.by == me || it is GroupChange.Removed && it.who == me || it is GroupChange.Added && it.who == me
-        }
-        return first != null && first !is GroupChange.Added
-    }
-
-    fun view() = GroupView(
-        state = GroupState(
-            name = name ?: base?.state?.name.orEmpty(),
-            members = shown.members,
-            admins = shown.admins.intersect(shown.members),
-        ),
-        counted = counted,
+private fun PersonLine?.plus(other: PersonLine?): PersonLine {
+    if (this == null || other == null) return this ?: other ?: PersonLine()
+    val admin = later(admin, other.admin) { a, b -> a && b }
+    val known = listOfNotNull(adminUntil, other.adminUntil).maxOrNull()
+    // One says they were made an admin, the other that they no longer are: they were until then, or until they first lost it.
+    val made = (this.admin?.takeIf { it.value } ?: other.admin?.takeIf { it.value })?.at
+    val until = admin?.at?.takeIf { !admin.value && made != null && made > (known ?: 0) } ?: known
+    return PersonLine(
+        member = later(member, other.member) { a, b -> a && b },
+        admin = admin,
+        adminUntil = until.takeIf { admin?.value != true },
     )
 }
 
-private fun GroupState.hasAdmin() = admins.any { it in members }
+private fun PersonLine.since(after: Long) =
+    PersonLine(member?.takeIf { it.at > after }, admin?.takeIf { it.at > after }, adminUntil?.takeIf { it > after })

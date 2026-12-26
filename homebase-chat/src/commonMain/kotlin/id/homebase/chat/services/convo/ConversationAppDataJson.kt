@@ -1,11 +1,11 @@
 package id.homebase.chat.services.convo
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.DatabaseManager
-import id.homebase.chat.services.ChatProtocol
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.buildClassSerialDescriptor
@@ -102,7 +102,7 @@ data class ConversationAdminInfo(
             conversationId: Uuid
         ): Set<OdinId>? {
             val c = credentialsManager.requireActiveCredentials()
-            val adminUniqueId = ChatProtocol.getAdminFileUniqueId(conversationId)
+            val adminUniqueId = groupAdminFileUniqueId(conversationId)
             val file = dbm.driveMainIndex.selectHomebaseFileByUnique(
                 c.getIdentityId(), chatDrive, adminUniqueId
             ) ?: return null
@@ -126,7 +126,7 @@ data class ConversationAdminInfo(
             val c = credentialsManager.requireActiveCredentials()
             val adminUniqueToConversation = HashMap<Uuid, Uuid>(conversationIds.size)
             for (id in conversationIds) {
-                adminUniqueToConversation[ChatProtocol.getAdminFileUniqueId(id)] = id
+                adminUniqueToConversation[groupAdminFileUniqueId(id)] = id
             }
             val files = dbm.driveMainIndex.selectHomebaseFilesByUniqueIds(
                 c.getIdentityId(), chatDrive, adminUniqueToConversation.keys

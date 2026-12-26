@@ -20,6 +20,7 @@ import id.homebase.chat.services.StatusMessageData
 import kotlin.uuid.Uuid
 
 private const val STATUS_SCAN_PAGE_SIZE = 500
+private const val STATUS_SCAN_OVERLAP_MS = 24L * 60 * 60 * 1000
 
 /** The sender and parsed status of a status message someone else sent us; null for anything else. */
 internal fun HomebaseFile.incomingStatus(): Pair<OdinId, StatusMessageData>? {
@@ -35,30 +36,32 @@ internal fun HomebaseFile.incomingStatus(): Pair<OdinId, StatusMessageData>? {
 }
 
 /** The group change a status message tells, and the conversation it was sent in; null for any other file. */
-internal fun HomebaseFile.groupChange(me: OdinId, countFromMs: Long = ChatProtocol.GroupChangesCountFromMs): Pair<Uuid, GroupChange>? {
+internal fun HomebaseFile.groupChange(me: OdinId): Pair<Uuid, GroupChange>? {
     val appData = fileMetadata.appData
     if (appData.dataType != ChatProtocol.ChatStatusMessageDataType || isSoftDeleted()) return null
     // Our own, not sent yet: who sent it recorded it already, and may still take it back.
     if (ChatProtocol.isPendingSendTag in fileMetadata.localAppData?.tags.orEmpty()) return null
     val conversationId = appData.groupId ?: return null
     val status = appData.content?.let { runCatching { OdinSystemSerializer.deserialize<StatusMessageData>(it) }.getOrNull() } ?: return null
-    val at = sqlUserDateMs().takeIf { it >= countFromMs } ?: return null
+    val at = sqlUserDateMs().takeIf { it >= ChatProtocol.GroupChangesCountFromMs } ?: return null
     // Our server sets it from the connection; originalAuthor is only what the sending server says. Ours are from our own devices.
-    val by = fileMetadata.senderOdinId ?: me
-    val subject = status.subject
-    val group = status.groupHeal
+    return status.groupChange(conversationId, at, by = fileMetadata.senderOdinId ?: me, me)?.let { conversationId to it }
+}
+
+/** The change this tells of, sent in [conversationId], as [me] reads it; null when it tells of none. */
+internal fun StatusMessageData.groupChange(conversationId: Uuid, at: Long, by: OdinId, me: OdinId): GroupChange? {
+    val group = groupHeal
     if (group != null && group.conversationUniqueId != conversationId) return null
-    val change = when (status.statusMessage) {
-        StatusMessage.ConversationTitleUpdated -> GroupChange.Renamed(at, by, status.title)
+    return when (statusMessage) {
+        StatusMessage.ConversationTitleUpdated -> GroupChange.Renamed(at, by, title)
         StatusMessage.ConversationMemberAdded -> subject?.let { GroupChange.Added(at, by, it, group?.takeIf { subject == me }?.toGroupState()) }
-        StatusMessage.ConversationMemberRemoved -> subject?.let { GroupChange.Removed(at, by, it, status.subjectWasAdmin == true) }
+        StatusMessage.ConversationMemberRemoved -> subject?.let { GroupChange.Removed(at, by, it, subjectWasAdmin == true) }
         StatusMessage.ConversationMemberLeft, StatusMessage.ConversationMemberDeclinedRejoin -> if (subject == by) GroupChange.Left(at, by) else null
         StatusMessage.ConversationAdminAdded -> subject?.let { GroupChange.AdminAdded(at, by, it) }
         StatusMessage.ConversationAdminRemoved -> subject?.let { GroupChange.AdminRemoved(at, by, it) }
         StatusMessage.GroupHealRequested -> group?.toGroupState()?.let { GroupChange.Healed(at, by, it) }
         else -> null
     }
-    return change?.let { conversationId to it }
 }
 
 /** Null without an admin in it: older apps didn't always say who they are. */
@@ -96,12 +99,32 @@ internal suspend fun dispatchStatusMessages(
     }
 }
 
-/** Status messages not yet consumed (soft-deleted), created after [createdAfter] when given, oldest first. */
+/**
+ * Hands [handle] the status messages our server got since the last time it was through with them, or since [atFirst]; held
+ * back a day, so one that syncs late still falls inside.
+ */
+internal suspend fun <T> scanSyncedStatusMessages(
+    dbm: DatabaseManager,
+    identityId: Uuid,
+    driveId: Uuid,
+    positionKey: Uuid,
+    atFirst: UnixTimeUtc?,
+    handle: suspend (List<HomebaseFile>) -> T,
+): T {
+    val startedAt = UnixTimeUtc.now().milliseconds
+    val since = dbm.keyValue.selectByKey(positionKey)?.data_?.decodeToString()?.toLongOrNull()?.let(::UnixTimeUtc) ?: atFirst
+    val result = handle(activeStatusMessageFiles(dbm, identityId, driveId, since))
+    dbm.keyValue.upsertValue(positionKey, (startedAt - STATUS_SCAN_OVERLAP_MS).toString().encodeToByteArray())
+    return result
+}
+
+/** Status messages not yet consumed (soft-deleted), created after [createdAfter] and sent in [conversationId] when given, oldest first. */
 internal suspend fun activeStatusMessageFiles(
     dbm: DatabaseManager,
     identityId: Uuid,
     driveId: Uuid,
     createdAfter: UnixTimeUtc? = null,
+    conversationId: Uuid? = null,
 ): List<HomebaseFile> {
     val files = mutableListOf<HomebaseFile>()
     var cursor: QueryBatchCursor? = createdAfter?.let(QueryBatchCursor::fromStartPoint)
@@ -115,6 +138,7 @@ internal suspend fun activeStatusMessageFiles(
             sortField = QueryBatchSortField.CreatedDate,
             fileSystemType = 0,
             datatypesAnyOf = listOf(ChatProtocol.ChatStatusMessageDataType),
+            groupIdAnyOf = conversationId?.let(::listOf),
         )
         files += page.records
         cursor = page.cursor

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import co.touchlab.kermit.Logger
+import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.DriveFileProvider
@@ -20,7 +21,6 @@ import id.homebase.chat.groupsettings.GroupSettingsUiEvent.ShowAddMembers
 import id.homebase.chat.groupsettings.GroupSettingsUiEvent.ShowContactInfo
 import id.homebase.chat.groupsettings.GroupSettingsUiEvent.ShowEditGroup
 import id.homebase.chat.services.ChatMessageStream
-import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.chat.services.convo.GroupHealService
@@ -617,7 +617,7 @@ class GroupSettingsViewModel(
 
         val drive = chatTargetDrive.alias
         val mainUid = conversation.id
-        val adminUid = ChatProtocol.getAdminFileUniqueId(conversation.id)
+        val adminUid = groupAdminFileUniqueId(conversation.id)
 
         Logger.i(tag = "HealAudit") {
             "loadPeerFileExists($reason): START conversationId=${conversation.id} " +
@@ -705,7 +705,7 @@ class GroupSettingsViewModel(
         }
         val drive = chatTargetDrive.alias
         val mainUid = conversation.id
-        val adminUid = ChatProtocol.getAdminFileUniqueId(conversation.id)
+        val adminUid = groupAdminFileUniqueId(conversation.id)
         // Flip the targeted entries back to Loading so the UI shows spinners
         // (matches the initial-probe behavior in loadPeerFileExists).
         _uiState.update { s ->

@@ -1,6 +1,7 @@
 package id.homebase.chat.services.convo
 
 import id.homebase.api.chat.GroupState
+import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.common.OdinId
@@ -104,6 +105,51 @@ class GroupChangesAcrossAppsTest {
         }
     }
 
+    /** Bo loses the role while he's offline, and renames the group meanwhile: not everyone hears the two in the same order. */
+    @Test
+    fun whatSomeoneDidNotKnowingTheyLostTheRoleDiffersUntilAHeal() = runTest {
+        withApps(this, listOf(ann, bo, cy, dee)) { apps ->
+            val (anns, bos, cys, dees) = listOf(ann, bo, cy, dee).map(apps::getValue)
+            anns.service.updateAdmins(groupId, remove = listOf(bo))
+            bos.service.updateConversation(groupId, "Climbers")
+            val lost = sentBy(anns).single()
+            val renamed = sentBy(bos).single()
+
+            for ((app, heard) in mapOf(anns to listOf(renamed), bos to listOf(lost), cys to listOf(renamed, lost), dees to listOf(lost, renamed))) {
+                heard.forEach { app.gets(it) }
+            }
+            assertEquals(listOf("Hikers", "Climbers", "Climbers", "Hikers"), listOf(anns, bos, cys, dees).map { it.group().name })
+            assertEquals(setOf(setOf(ann)), apps.values.map { it.group().admins }.toSet())
+
+            anns.fixture.buildHealService(anns.service).healGroupDistribution(groupId)
+            val heal = sentBy(anns).single()
+            for (app in listOf(bos, cys, dees)) app.gets(heal)
+            assertEquals(setOf(anns.group()), apps.values.map { it.group() }.toSet())
+        }
+    }
+
+    @Test
+    fun aBatchGoesOutInOneChainAMillisecondApart() = app(bo) {
+        has()
+
+        service.updateGroupMembers(groupId, remove = listOf(cy, dee))
+
+        val (first, second) = fixture.statusMessageSender.calls
+        assertEquals(1, assertNotNull(second.userDate).milliseconds - assertNotNull(first.userDate).milliseconds)
+        assertEquals(first.messageUniqueId, second.previousMessageUniqueId)
+    }
+
+    @Test
+    fun ofABatchThatFailsHalfwayWhatWasSentCounts() = app(bo) {
+        has()
+        fixture.statusMessageSender.failWith = IllegalStateException("not sent")
+        fixture.statusMessageSender.failAfter = 1
+
+        assertFailsWith<IllegalStateException> { service.updateGroupMembers(groupId, remove = listOf(cy, dee)) }
+
+        assertEquals(setOf(ann, bo, dee), group().members)
+    }
+
     @Test
     fun whoeverMadeAChangeSeesWhatTheOthersDo() = runTest {
         withApps(this, listOf(bo, cy)) { apps ->
@@ -149,7 +195,7 @@ class GroupChangesAcrossAppsTest {
     @Test
     fun onlyAnAddWritesTheCreatorsFiles() = app(bo) {
         has()
-        val adminFileId = ChatProtocol.getAdminFileUniqueId(groupId)
+        val adminFileId = groupAdminFileUniqueId(groupId)
         val adminFile = file(adminFileId)
         suspend fun queued() = listOf(groupId, adminFileId).filter { fixture.dbm.outbox.selectByDriveAndUnique(fixture.chatDriveId, it) != null }
 
@@ -181,6 +227,18 @@ class GroupChangesAcrossAppsTest {
         assertFailsWith<IllegalStateException> { service.leaveGroup(groupId) }
 
         assertEquals(ConversationState.Active, state())
+    }
+
+    /** The file they take our leave from is ours. */
+    @Test
+    fun theCreatorLeavesAlsoWhenNobodyIsToldOfIt() = app(ann) {
+        has()
+        fixture.buildHealService(service).healGroupDistribution(groupId)
+        fixture.statusMessageSender.failWith = IllegalStateException("not sent")
+
+        service.leaveGroup(groupId)
+
+        assertEquals(ConversationState.Left, state())
     }
 
     @Test
