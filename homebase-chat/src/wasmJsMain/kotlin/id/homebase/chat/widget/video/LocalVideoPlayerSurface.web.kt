@@ -62,7 +62,7 @@ actual fun LocalVideoPlayerSurface(
     filePath: String,
     modifier: Modifier,
     onFirstFrameRendered: (() -> Unit)?,
-    @Suppress("UNUSED_PARAMETER") playback: VideoPlayback?,
+    playback: VideoPlayback?,
     onError: ((VideoFailure) -> Unit)?,
 ) {
     val density = LocalDensity.current.density
@@ -100,6 +100,8 @@ actual fun LocalVideoPlayerSurface(
             onFirstFrameRendered?.invoke()
         }
     }
+
+    element?.let { el -> playback?.FollowSpeed(el) { setVideoOverlaySpeed(el, it.toDouble()) } }
 
     DisposableEffect(filePath) {
         onDispose {

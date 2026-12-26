@@ -1,7 +1,11 @@
 package id.homebase.chat.widget.video
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -29,10 +33,11 @@ interface VideoPlaybackDriver {
  * - [attach] a driver once it has a player and [detach] it when it leaves composition;
  * - [publish] at least every 100 ms while attached: [positionMs] in `0..durationMs`, [durationMs] 0 until known,
  *   [isPlaying] true while playback is wanted (buffering included, false once paused or ended), [isBuffering]
- *   true while it waits for data.
+ *   true while it waits for data;
+ * - play at [speed] with the pitch kept, by calling [FollowSpeed] while it has a player.
  *
  * [play] at the end restarts from 0. Commands with no driver attached are dropped. Web has none of this: its `<video>` keeps the browser's own
- * controls ([platformVideoControlsStyle] is null there) and its surfaces ignore the playback they are given.
+ * controls ([platformVideoControlsStyle] is null there), and its surfaces follow only the [speed] of the playback they are given.
  * Main thread only.
  */
 @Stable
@@ -45,6 +50,29 @@ class VideoPlayback {
         private set
     var isBuffering by mutableStateOf(false)
         private set
+
+    var speed by mutableFloatStateOf(1f)
+        private set
+
+    /** Whether there is a player that follows [speed]. */
+    var takesSpeed by mutableStateOf(false)
+        private set
+
+    val isSlow: Boolean get() = speed < 1f
+
+    fun toggleSlowMotion() {
+        speed = if (isSlow) 1f else SLOW_MOTION
+    }
+
+    /** For a surface: keeps [player] at [speed], from the start and through every change. */
+    @Composable
+    internal fun FollowSpeed(player: Any, apply: (Float) -> Unit) {
+        DisposableEffect(this, player) {
+            takesSpeed = true
+            onDispose { takesSpeed = false }
+        }
+        LaunchedEffect(this, player, speed) { apply(speed) }
+    }
 
     private var driver: VideoPlaybackDriver? = null
 
@@ -123,6 +151,7 @@ class ScrubSession(private val playback: VideoPlayback) {
 
 /** Both Signal apps show ±15 s only for clips longer than 30 s. */
 const val SKIP_INTERVAL_MS = 15_000L
+private const val SLOW_MOTION = 0.5f
 private const val SEEK_SETTLED_MS = 1_000L
 private const val MAX_STALE_PUBLISHES = 10
 private const val MIN_DURATION_FOR_SKIP_MS = 30_000L

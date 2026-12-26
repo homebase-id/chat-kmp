@@ -265,6 +265,7 @@ internal fun NativeAvPlayer(
     }
 
     if (playback != null && firstFrame) {
+        playback.FollowSpeed(state) { state.playbackSpeed = it }
         DisposableEffect(playback) {
             val driver = object : VideoPlaybackDriver {
                 // A paused seek's frame-pulling pause must not land after a play() that follows it.

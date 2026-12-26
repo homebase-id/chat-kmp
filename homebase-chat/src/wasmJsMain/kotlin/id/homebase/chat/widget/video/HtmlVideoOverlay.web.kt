@@ -54,6 +54,11 @@ internal fun playVideoOverlay(el: JsAny): Unit = js(
     "{ var p = el.play(); if (p && typeof p.catch === 'function') p.catch(function () {}); }"
 )
 
+/** The default rate too: loading a source resets the rate to it. The browser keeps the pitch. */
+internal fun setVideoOverlaySpeed(el: JsAny, speed: Double): Unit = js(
+    "{ el.defaultPlaybackRate = speed; el.playbackRate = speed; }"
+)
+
 internal fun pauseVideoOverlay(el: JsAny): Unit = js(
     "{ try { el.pause(); } catch (e) {} }"
 )

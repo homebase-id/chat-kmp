@@ -1,5 +1,10 @@
 package id.homebase.chat.widget.video
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.v2.runComposeUiTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -26,6 +31,34 @@ class VideoPlaybackTest {
         assertEquals("1:05", formatPlaybackTime(65_400, VideoControlsStyle.Ios))
         assertEquals("75:00", formatPlaybackTime(75 * 60_000L, VideoControlsStyle.Ios))
         assertEquals("-0:00", formatRemainingTime(70_000, 60_000, VideoControlsStyle.Ios))
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun slowMotionIsHalfSpeedAndOnlyOfferedWithAPlayerThatFollowsIt() = runComposeUiTest {
+        val playback = VideoPlayback()
+        val speeds = mutableListOf<Float>()
+        var player by mutableStateOf<String?>(null)
+        setContent { player?.let { playback.FollowSpeed(it) { speed -> speeds += speed } } }
+        waitForIdle()
+        assertEquals(false, playback.takesSpeed)
+
+        player = "first"
+        waitForIdle()
+        assertEquals(true, playback.takesSpeed)
+        playback.toggleSlowMotion()
+        waitForIdle()
+        // Tried again after a failure: the new player goes on at the chosen speed.
+        player = "second"
+        waitForIdle()
+        assertEquals(true, playback.takesSpeed)
+        playback.toggleSlowMotion()
+        waitForIdle()
+        assertEquals(listOf(1f, 0.5f, 0.5f, 1f), speeds)
+
+        player = null
+        waitForIdle()
+        assertEquals(false, playback.takesSpeed)
     }
 
     @Test

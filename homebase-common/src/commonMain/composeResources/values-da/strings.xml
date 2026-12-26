@@ -1320,6 +1320,8 @@
     <string name="cd_play_video">Afspil video</string>
     <string name="cd_pause_video">Sæt video på pause</string>
     <string name="cd_video_skip_back">%1$d sekunder tilbage</string>
+    <string name="video_slow_motion">Slowmotion</string>
+    <string name="video_normal_speed">Normal hastighed</string>
     <string name="cd_video_skip_forward">%1$d sekunder frem</string>
     <string name="cd_video_position">Afspilningsposition</string>
     <string name="cd_file_attachment">Vedhæftet fil</string>
