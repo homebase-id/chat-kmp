@@ -69,7 +69,7 @@ class GroupChangeSendQueueTest {
 
         val sent = fixture.emptied()
         assertTrue(sent.containsAll(listOf(before, after)))
-        assertTrue(sent.messagesBefore(group).size >= 2, "both removals go before the file")
+        assertEquals(2, (sent.messagesBefore(group) - listOf(before, after)).size, "both removals go before the file")
     }
 
     @Test
