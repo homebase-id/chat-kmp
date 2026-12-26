@@ -17,9 +17,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.video.VideoPreloader
 import id.homebase.chat.conversationlist.FullScreenOverlay
+import id.homebase.chat.services.LocalAttachmentContext
 import id.homebase.chat.widget.video.MotionClipPlayer
 import id.homebase.chat.widget.video.playsMotionClips
 import id.homebase.chat.widget.video.toVideoData
@@ -51,20 +53,10 @@ internal class MotionState(val clip: FullScreenOverlay.VideoPlayerData, play: Bo
     }
 }
 
-internal fun FullScreenOverlay.ViewMessageData.motionPlayer(clip: PayloadDescriptor) = FullScreenOverlay.VideoPlayerData(
-    fileId = fileId,
-    driveId = driveId,
-    payloadKey = clip.key,
-    keyHeader = clip.keyHeaderIn(keyHeader),
-    payload = clip,
-    isEncrypted = isEncrypted,
-    peer = peer,
-)
-
 @Composable
 internal fun rememberMotionState(viewer: FullScreenOverlay.ViewMessageData, clip: PayloadDescriptor?, settled: Boolean, replay: Int = 0, landed: Boolean = true): MotionState? {
     if (clip == null || !playsMotionClips) return null
-    val motion = remember(viewer, clip, settled, replay) { MotionState(viewer.motionPlayer(clip), play = settled) }
+    val motion = remember(viewer, clip, settled, replay) { MotionState(viewer.playerOf(clip), play = settled) }
     if (landed) SideEffect { motion.arrived = true }
     if (settled) {
         val preloader = koinInject<VideoPreloader>()
