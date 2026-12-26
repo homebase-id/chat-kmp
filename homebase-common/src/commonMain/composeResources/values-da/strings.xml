@@ -435,7 +435,6 @@
     <string name="moments_detail_description_hint">Tilføj en beskrivelse</string>
     <string name="moments_detail_description_save">Gem</string>
     <string name="moments_detail_metadata_captured">Optaget</string>
-    <string name="moments_detail_metadata_device">Enhed</string>
     <string name="moments_detail_comments_section">Kommentarer</string>
     <string name="moments_detail_no_comments">Ingen kommentarer endnu</string>
     <string name="moments_detail_first_comment">Vær den første til at sige noget</string>
@@ -471,17 +470,6 @@
     <string name="moments_detail_reactions_sheet_empty">Ingen reaktioner endnu</string>
     <string name="moments_detail_reactions_filter_all">Alle %1$d</string>
     <string name="moments_feed_indicator_private">Privat øjeblik</string>
-    <string name="moments_create_title">Send til</string>
-    <string name="moments_create_section_recent">Seneste</string>
-    <string name="moments_create_section_quick">Hurtige valg</string>
-    <string name="moments_create_section_groups">Grupper</string>
-    <string name="moments_create_section_contacts">Kontakter</string>
-    <string name="moments_create_new_group">Ny gruppe</string>
-    <string name="moments_create_one_off">Engangs</string>
-    <string name="moments_create_continue">Næste</string>
-    <string name="moments_create_chat_group_label">Chatgruppe</string>
-    <string name="moments_compose_add_media">Tilføj foto eller video</string>
-    <string name="moments_compose_remove_media">Fjern</string>
     <string name="moments_chip_add_location">Tilføj placering</string>
     <string name="moments_chip_location_included">Placering</string>
     <string name="cd_moment_photo_info_chip">Fotoinfo</string>

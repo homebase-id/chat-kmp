@@ -20,9 +20,7 @@ import kotlin.uuid.Uuid
 
 /**
  * Where the Moments viewer (feed, detail pager, comments, reactions) reads its moments from and
- * sends its actions to, so one set of screens can show the Moments tab or another collection of
- * moments. Transfer history and exporting a video still reach the moments
- * drive directly: a viewer fed by another source doesn't offer them.
+ * sends its actions to, so the screens don't know they are showing a chat's ([ChatMomentsSource]).
  *
  * Contract every implementation keeps:
  * - [load] holds every moment the source currently has, in no particular order (screens sort by
@@ -103,7 +101,7 @@ fun <T, R> StateFlow<T>.view(transform: (T) -> R): StateFlow<R> = object : State
 data class MomentRemoval(val label: StringResource, val confirms: Boolean, val failure: StringResource?)
 
 /**
- * [audienceTools]: the delivery list, which reaches the moments drive directly.
+ * [audienceTools]: the delivery list.
  * [newComments]: a comment composer; without it comments are read-only.
  * [create]: posting a new moment from the feed.
  * [uploads]: its own moments upload from here, so the feed tracks their progress.

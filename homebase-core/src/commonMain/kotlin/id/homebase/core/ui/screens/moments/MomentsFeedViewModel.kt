@@ -77,20 +77,6 @@ class MomentsFeedViewModel(
     }
 
     /**
-     * Roll back the optimistic write for a moment whose outbox upload was
-     * permanently dropped, then clear the per-moment upload status entry.
-     *
-     * Why rollback rather than the normal "delete moment" path: a dropped
-     * upload never reached the server, so there's nothing to delete remotely
-     * and no recipients to notify — the only artefact is the local
-     * `DriveMainIndex` row the optimistic write created. The semantically
-     * correct undo is exactly what `OptimisticWriter.removeOptimisticFile`
-     * does (it checks `isPendingSendTag` is still set so it can't
-     * accidentally delete a successfully-delivered moment), and the
-     * `OptimisticRollback` it emits is what `MomentsFeedService` is now
-     * subscribed to for removing from the in-memory feed.
-     */
-    /**
      * Fire-and-forget reaction toggle from the feed (double/triple-tap
      * gestures on a moment card). Uses the same toggle semantics as the
      * detail screen — tap-to-add, tap-again-to-remove — so the visual
@@ -110,6 +96,7 @@ class MomentsFeedViewModel(
         }
     }
 
+    /** A dropped upload never reached the server, so only its local row is undone: nothing to delete, no one to tell. */
     fun deleteFailedMoment(momentId: Uuid) {
         viewModelScope.launch {
             try {
@@ -198,9 +185,7 @@ class MomentsFeedViewModel(
                     )
                 }
                 // Diagnostic: log every size/head change so we can confirm the
-                // feed VM is propagating service updates into uiState. Pairs
-                // with MomentsFeedService.processIncrementalBatch logs to
-                // triangulate a "remote moment didn't appear" report.
+                // feed VM is propagating source updates into uiState.
                 val newest = sorted.firstOrNull()
                 val newestId = newest?.id?.toString()
                 if (sorted.size != lastSize || newestId != lastNewestId) {

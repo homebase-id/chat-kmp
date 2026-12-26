@@ -25,8 +25,6 @@ import id.homebase.chat.services.toChatDeliveryStatus
 import id.homebase.chat.services.toErrorDetailRes
 import id.homebase.core.moments.services.MomentCommentItem
 import id.homebase.core.moments.services.MomentFeedItem
-import id.homebase.core.moments.services.MomentGroup
-import id.homebase.core.moments.services.MomentGroupService
 import id.homebase.core.moments.services.MomentSource
 import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.settings.UserPreferences
@@ -73,7 +71,6 @@ class MomentDetailViewModel(
     private val momentsSource: MomentsSource,
     private val credentialsManager: CredentialsManager,
     private val userPreferences: UserPreferences,
-    momentGroupService: MomentGroupService,
     conversationStream: ConversationStream,
     private val contactService: ContactService,
     private val driveFileProvider: DriveFileProvider,
@@ -154,21 +151,20 @@ class MomentDetailViewModel(
 
     /**
      * Resolve the moment + its shared-with audience in one flow so the main
-     * uiState combine stays within the 5-typed-overload limit. We need groups
-     * + conversations to translate `MomentSource` ids into human-readable
-     * labels; doing it here keeps the downstream combine focused on screen
+     * uiState combine stays within the 5-typed-overload limit. We need the
+     * conversations to translate a `MomentSource` id into a human-readable
+     * label; doing it here keeps the downstream combine focused on screen
      * state.
      */
     private val momentWithSharedWith: kotlinx.coroutines.flow.Flow<MomentWithSharedWith> = combine(
         momentsSource.feed,
-        momentGroupService.groups,
         conversationStream.conversations,
         contactService.contacts,
         _selfOdinId,
-    ) { feed, groups, conversationsData, contacts, self ->
+    ) { feed, conversationsData, contacts, self ->
         val match = momentIn(feed)
         val sharedWith = match?.let {
-            resolveSharedWith(it, groups, conversationsData.items, contacts, self)
+            resolveSharedWith(it, conversationsData.items, contacts, self)
         }
         val avatars = match?.let { resolveRecipientAvatars(it, contacts, self) }.orEmpty()
         MomentWithSharedWith(match, sharedWith, avatars)
@@ -242,11 +238,8 @@ class MomentDetailViewModel(
 
     /**
      * Diagnostic: log every comment-list change observed on this VM's
-     * uiState. Pairs with the source's logs to triangulate a
-     * "comment didn't appear" report — if the service shows `added comment=…`
-     * but no corresponding `uiState comments=…` line fires here, the gap is
-     * in the combine/StateFlow plumbing. If both fire but the row doesn't
-     * appear on screen, the gap is in the composable's recomposition.
+     * uiState. If the line fires but the row doesn't appear on screen, the
+     * gap is in the composable's recomposition.
      *
      * Must live in a second init block placed AFTER [uiState] is declared.
      * With `Dispatchers.Main.immediate` (the default for `viewModelScope`),
@@ -307,7 +300,6 @@ class MomentDetailViewModel(
 
     private fun resolveSharedWith(
         moment: MomentFeedItem,
-        groups: List<MomentGroup>,
         conversations: List<ConversationUiModel>,
         contacts: List<ContactUiModel>,
         self: OdinId?,
@@ -331,28 +323,7 @@ class MomentDetailViewModel(
             )
         }
 
-        // Structured audience source: render the breakdown of groups +
-        // individuals. Only used when the picker actually selected a group —
-        // `MomentAudienceViewModel` deliberately drops this field on
-        // individuals-only posts to avoid duplicating the recipients list.
-        if (source is MomentSource.Audience &&
-            (source.groupIds.isNotEmpty() || source.individuals.isNotEmpty())
-        ) {
-            val groupEntries = source.groupIds.mapNotNull { id ->
-                val group = groups.firstOrNull { it.id == id } ?: return@mapNotNull null
-                SharedWithEntry.Group(name = group.title, memberCount = group.members.size)
-            }
-            val individualEntries = source.individuals
-                .filter { it != self }
-                .map { SharedWithEntry.Individual(name = it.displayName(contacts)) }
-            val entries = groupEntries + individualEntries
-            // Mid-load: source has IDs but nothing resolved yet. Hide the row
-            // transiently rather than flashing "Private" or an empty list.
-            return entries.takeIf { it.isNotEmpty() }
-                ?.let { SharedWithDisplay.Recipients(it) }
-        }
-
-        // No structured source (null, or empty Audience). Fall back to the
+        // Not a chat. Fall back to the
         // flat recipient list the writer always populates — this is the path
         // for individuals-only posts and for legacy moments that still carry
         // recipients but no source. Filter self so the receiver doesn't see

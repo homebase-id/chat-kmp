@@ -318,8 +318,6 @@ import id.homebase.photobase.backup.BackupPauseReason
 import id.homebase.photobase.backup.SignInResume
 import id.homebase.api.client.drives.isMissingDriveKey
 import kotlinx.coroutines.launch
-import id.homebase.core.moments.services.MomentGroupService
-import id.homebase.core.moments.services.MomentsFeedService
 import id.homebase.core.moments.services.OldMomentsToPhotos
 import id.homebase.core.ui.screens.moments.ChatMomentsViewModel
 import id.homebase.core.moments.services.MomentsVideoSession
@@ -343,13 +341,11 @@ import id.homebase.core.ui.screens.feed.PostDetailViewModel
 import id.homebase.core.ui.screens.feed.following.FollowGraph
 import id.homebase.core.ui.screens.feed.following.FollowingViewModel
 import id.homebase.api.sync.database.OutboxSync
-import id.homebase.api.sync.database.enqueued
 import id.homebase.api.sync.database.KeyHeaderTransformQueue
 import id.homebase.core.config.chatLabeledDrive
 import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.config.labeledDrives
 import id.homebase.core.config.momentsLabeledDrive
-import id.homebase.core.moments.services.MomentsUserStateStore
 import id.homebase.core.sync.DriveRegistry
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
@@ -492,38 +488,7 @@ val appModule = module {
         DefaultVoiceNotePlayback(player = get(), proximityRouter = get(), scope = get())
     }
     single { MomentsPreferences(get()) }
-    // User-state store mirrors DriveRegistry's wiring — narrow lambda deps for
-    // the write path (DriveFileProvider.getFileHeaderByUid + DriveUploadProvider
-    // for the MRU lane; OptimisticWriter + OutboxSync for the watermark lane) so
-    // tests can swap in fakes.
-    single {
-        val files = get<id.homebase.api.client.drives.files.DriveFileProvider>()
-        val uploader = get<id.homebase.api.client.drives.upload.DriveUploadProvider>()
-        val optimisticWriter = get<OptimisticWriter>()
-        val outboxSync = get<OutboxSync>()
-        MomentsUserStateStore(
-            credentialsManager = get(),
-            databaseManager = get(),
-            getFileHeaderByUid = { driveId, uniqueId ->
-                files.getFileHeaderByUid(driveId, uniqueId)
-            },
-            uploadFile = { request -> uploader.uploadFile(request) },
-            updateFileByUniqueId = { request -> uploader.updateFileByUniqueId(request) },
-            stampLocalAppData = { uniqueId, content ->
-                optimisticWriter.stampLocalAppDataContent(
-                    driveId = momentsLabeledDrive.drive.alias,
-                    uniqueId = uniqueId,
-                    content = content,
-                )
-            },
-            enqueueOutbox = { request -> outboxSync.enqueueLatest(request).enqueued },
-            eventBus = get(),
-            scope = get(),
-        )
-    }
-    singleOf(::MomentsFeedService)
     singleOf(::MomentsVideoSession)
-    singleOf(::MomentGroupService)
 
     // Native Feed services. The contact page's follow lines are Feed's too.
     factory { feed().follows }
@@ -938,9 +903,6 @@ val appModule = module {
                 conversationStream.start()
                 get<ContactService>().start()
                 get<CallHistoryService>()
-                get<MomentsUserStateStore>().start()
-                get<MomentsFeedService>().start()
-                get<MomentGroupService>().start()
                 // Notify peers when our emergency-location circle membership changes (grant/revoke).
                 get<EmergencyCircleNotifier>().start()
                 get<FilesyncShareUpkeep>().start()
@@ -1688,7 +1650,6 @@ val appModule = module {
             momentsSource = params.get(),
             credentialsManager = get(),
             userPreferences = get(),
-            momentGroupService = get(),
             conversationStream = get(),
             contactService = get(),
             driveFileProvider = get(),

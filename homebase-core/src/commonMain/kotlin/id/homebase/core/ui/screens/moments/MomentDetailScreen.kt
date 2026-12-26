@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -239,7 +238,6 @@ import id.homebase.resources.moments_detail_shared_with_show
 import id.homebase.resources.moments_detail_reactions_filter_all
 import id.homebase.resources.moments_detail_reactions_see_who
 import id.homebase.resources.moments_detail_reactions_sheet_empty
-import id.homebase.resources.moments_label
 import id.homebase.resources.moments_reaction_like
 import id.homebase.resources.reactions
 import id.homebase.resources.read_by
@@ -356,8 +354,7 @@ private fun MomentDetailPagerContent(
     }
 
     // The moment we were asked to open (notification tap / deep link) may not have
-    // synced into the feed yet on a cold start. MomentsFeedService is already
-    // syncing post-auth; wait for the moment to land so we open the *right* one
+    // synced into the feed yet on a cold start: wait for the moment to land so we open the *right* one
     // instead of locking the pager onto page 0 (its initial-index lookup falls back
     // to 0 when the id isn't found). Bounded so a deleted / never-arriving moment
     // can't spin forever — after the timeout we open whatever the feed holds.
