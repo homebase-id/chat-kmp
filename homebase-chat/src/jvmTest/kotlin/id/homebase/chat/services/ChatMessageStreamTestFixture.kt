@@ -37,7 +37,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -52,10 +55,15 @@ internal class ChatMessageStreamTestFixture private constructor(
     val outboxSync: OutboxSync,
     val optimisticWriter: OptimisticWriter,
     val stream: ChatMessageStream,
+    private val background: Job,
 ) {
     var onSurfaced: (List<MessageUiModel>) -> Unit = {}
 
-    fun close() = dbm.close()
+    /** Background work first: a read still running would find the database closed. */
+    suspend fun close() {
+        background.cancelAndJoin()
+        dbm.close()
+    }
 
     fun awaitPostSyncRefresh(): CompletableDeferred<Unit> =
         CompletableDeferred<Unit>().also { done ->
@@ -181,7 +189,9 @@ internal class ChatMessageStreamTestFixture private constructor(
                 dbm, credentialsManager, eventBus, optimisticWriter, scope.backgroundScope, dispatcher ?: Dispatchers.Default,
                 surfacedListeners = listOf(SurfacedListener { fixture.onSurfaced(it) }),
             )
-            fixture = ChatMessageStreamTestFixture(dbm, eventBus, credentialsManager, outboxSync, optimisticWriter, stream)
+            fixture = ChatMessageStreamTestFixture(
+                dbm, eventBus, credentialsManager, outboxSync, optimisticWriter, stream, scope.backgroundScope.coroutineContext.job,
+            )
             return fixture
         }
     }
