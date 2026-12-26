@@ -17,7 +17,7 @@ interface VideoPlaybackDriver {
     fun pause()
     fun seekTo(positionMs: Long)
 
-    /** 1 plays, 0 pauses, ±2 scans (iOS only); false when the player can't take [rate], and nothing changed. */
+    /** 1 plays at the chosen [VideoPlayback.speed], 0 pauses, ±2 scans (iOS only); false when the player can't take [rate], and nothing changed. */
     fun setRate(rate: Float): Boolean = when (rate) {
         0f -> { pause(); true }
         1f -> { play(); true }
@@ -28,18 +28,20 @@ interface VideoPlaybackDriver {
 /**
  * The playing video's state and commands, for controls the app draws instead of the platform's player.
  *
- * A surface given one ([VideoPlayerSurface], [LocalVideoPlayerSurface]) must, on Android, iOS and desktop alike:
+ * On every platform a surface given one ([VideoPlayerSurface], [LocalVideoPlayerSurface]) plays at [speed] with the pitch
+ * kept, by calling [FollowSpeed] while it has a player: from its first frame, also a new player's after a retry. A change
+ * of speed never starts a paused video.
+ *
+ * On Android, iOS and desktop it must also:
  * - draw no playback controls of its own and leave every touch to the caller;
  * - [attach] a driver once it has a player and [detach] it when it leaves composition;
  * - [publish] at least every 100 ms while attached: [positionMs] in `0..durationMs`, [durationMs] 0 until known,
  *   [isPlaying] true while playback is wanted (buffering included, false once paused or ended), [isBuffering]
- *   true while it waits for data;
- * - play at [speed] with the pitch kept, by calling [FollowSpeed] while it has a player.
+ *   true while it waits for data.
  *
- * [play] at the end restarts from 0. Commands with no driver attached are dropped. Web has none of this: its `<video>` keeps the browser's own
- * controls ([platformVideoControlsStyle] is null there), and its surfaces follow only the [speed] and [isCovered] of the
- * playback they are given.
- * Main thread only.
+ * Web's `<video>` keeps the browser's own controls instead ([platformVideoControlsStyle] is null there).
+ *
+ * [play] at the end restarts from 0. Commands with no driver attached are dropped. Main thread only.
  */
 @Stable
 class VideoPlayback {
@@ -58,10 +60,6 @@ class VideoPlayback {
     /** Whether there is a player that follows [speed]. */
     var takesSpeed by mutableStateOf(false)
         private set
-
-    /** A menu is open over the video. For web, whose `<video>` lies over all the app draws. */
-    var isCovered by mutableStateOf(false)
-        internal set
 
     val isSlow: Boolean get() = speed < 1f
 

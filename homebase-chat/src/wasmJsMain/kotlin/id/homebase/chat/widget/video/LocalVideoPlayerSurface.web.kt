@@ -101,7 +101,8 @@ actual fun LocalVideoPlayerSurface(
         }
     }
 
-    FollowPlayback(element, playback)
+    MakeWay(element)
+    element?.let { el -> playback?.FollowSpeed(el) { setVideoOverlaySpeed(el, it) } }
 
     DisposableEffect(filePath) {
         onDispose {
@@ -190,6 +191,8 @@ actual fun TrimmableVideoPlayerSurface(
         setVideoOverlayHidden(el, hideWhenPaused && !isPlaying)
         if (isPlaying) playVideoOverlay(el) else pauseVideoOverlay(el)
     }
+
+    MakeWay(element)
 
     // External seek: the trim screen passes a fresh value (or null) whenever it wants the playhead
     // moved (e.g. after dragging a handle).

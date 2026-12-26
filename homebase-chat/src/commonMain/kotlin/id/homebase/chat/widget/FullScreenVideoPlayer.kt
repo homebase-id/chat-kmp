@@ -102,6 +102,7 @@ import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.mediaSharedKey
 import id.homebase.core.media.subsample.FlightStandIn
 import id.homebase.core.media.subsample.landed
+import id.homebase.core.ui.OverPage
 import id.homebase.core.ui.awaitUpWithinSlop
 import id.homebase.resources.MR
 import id.homebase.resources.cd_pause_video
@@ -203,7 +204,6 @@ fun FullScreenVideoPlayer(
                 menuItems = if (playback.takesSpeed && !failed) menuItems + slowMotionItem(playback) else menuItems,
                 onNavigateToMessage = onNavigateToMessage,
                 onDelete = onDelete,
-                onMenu = { playback.isCovered = it },
                 modifier = barModifier,
             )
         },
@@ -245,7 +245,7 @@ fun FullScreenVideoPlayer(
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
-                    if (!posterDone || (style == null && playback.isCovered)) {
+                    if (!posterDone || (style == null && OverPage.isOpen && !failed)) {
                         if (poster != null) poster() else VideoStillOf(still, localThumbnail)
                     }
                     // A remote surface draws its own failure; a local one leaves it to its caller.
@@ -718,11 +718,9 @@ internal fun FullScreenVideoTopBar(
     menuItems: List<ViewerMenuItem>,
     onNavigateToMessage: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
-    onMenu: (isOpen: Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showMenu by remember { mutableStateOf(false) }
-    LaunchedEffect(showMenu) { onMenu(showMenu) }
     fun closingMenu(action: (() -> Unit)?): (() -> Unit)? = action?.let { act -> { showMenu = false; act() } }
     TopAppBar(
         modifier = modifier,

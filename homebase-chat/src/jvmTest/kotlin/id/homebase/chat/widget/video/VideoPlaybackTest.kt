@@ -41,24 +41,24 @@ class VideoPlaybackTest {
         var player by mutableStateOf<String?>(null)
         setContent { player?.let { playback.FollowSpeed(it) { speed -> speeds += speed } } }
         waitForIdle()
-        assertEquals(false, playback.takesSpeed)
+        assertFalse(playback.takesSpeed)
 
         player = "first"
         waitForIdle()
-        assertEquals(true, playback.takesSpeed)
+        assertTrue(playback.takesSpeed)
         playback.toggleSlowMotion()
         waitForIdle()
         // Tried again after a failure: the new player goes on at the chosen speed.
         player = "second"
         waitForIdle()
-        assertEquals(true, playback.takesSpeed)
+        assertTrue(playback.takesSpeed)
         playback.toggleSlowMotion()
         waitForIdle()
         assertEquals(listOf(1f, 0.5f, 0.5f, 1f), speeds)
 
         player = null
         waitForIdle()
-        assertEquals(false, playback.takesSpeed)
+        assertFalse(playback.takesSpeed)
     }
 
     @Test

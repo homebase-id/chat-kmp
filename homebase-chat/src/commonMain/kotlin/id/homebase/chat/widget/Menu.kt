@@ -99,6 +99,7 @@ import id.homebase.api.isAndroid
 import id.homebase.api.isIos
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.moments.MomentMenuEntry
+import id.homebase.core.ui.OverPage
 import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.core.ui.assets.MessageForward
 import id.homebase.core.ui.theme.Dimens
@@ -950,6 +951,7 @@ fun FullScreenMediaMenu(
     onCopyImage: (() -> Unit)? = null,
     hostItems: List<ViewerMenuItem> = emptyList(),
 ) {
+    if (showMenu) OverPage.Hold()
     DropdownMenu(
         shape = RoundedCornerShape(Dimens.Message.cornerRadius),
         expanded = showMenu,
