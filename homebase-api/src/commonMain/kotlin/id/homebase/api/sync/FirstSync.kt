@@ -19,7 +19,6 @@ sealed interface FirstSync {
 
     data object Ended : FirstSync
 
-    /** A screen with nothing to show mustn't say it's empty yet. */
     val unfinished: Boolean get() = this == Running || this is Failed
 }
 
@@ -27,9 +26,12 @@ sealed interface FirstSync {
 fun Iterable<FirstSync>.together(): FirstSync =
     firstOrNull { it == FirstSync.Running } ?: firstOrNull { it is FirstSync.Failed } ?: firstOrNull { it == FirstSync.NotMounted } ?: FirstSync.Ended
 
-/** [read] runs before an [FirstSync.Ended] that comes after anything else, so a screen that hears it holds what the sync wrote. */
-fun Flow<FirstSync>.onceRead(read: suspend () -> Unit): Flow<FirstSync> = flow {
-    var last: FirstSync? = null
+/**
+ * [read] runs before an [FirstSync.Ended] that comes after anything else, so a screen that hears it holds what the sync
+ * wrote. [known]: what the caller took it to be before this flow is heard.
+ */
+fun Flow<FirstSync>.onceRead(known: FirstSync? = null, read: suspend () -> Unit): Flow<FirstSync> = flow {
+    var last = known
     collect { now ->
         if (now == FirstSync.Ended && last != null && last != FirstSync.Ended) read()
         last = now

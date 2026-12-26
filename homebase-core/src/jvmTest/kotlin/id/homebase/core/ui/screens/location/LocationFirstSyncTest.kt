@@ -13,25 +13,24 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import id.homebase.api.client.FailureKind
-import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.sync.FirstSync
 import id.homebase.api.sync.database.DatabaseManager
-import id.homebase.api.sync.database.Outbox
-import id.homebase.api.sync.database.OutboxSync
-import id.homebase.api.sync.database.OutboxUploader
-import id.homebase.api.youauth.AppDrives
+import id.homebase.core.config.LOCATION_APP
 import id.homebase.core.config.locationLabeledDrive
-import id.homebase.core.feed.newInMemoryJdbcDriver
 import id.homebase.core.location.LocationPreferences
 import id.homebase.core.location.emergency.EmergencyLocateStore
-import id.homebase.core.location.tracking.LocationDeviceId
 import id.homebase.core.sync.WaitingDrives
 import id.homebase.core.ui.screens.location.devices.FindDeviceViewModel
-import id.homebase.core.ui.screens.location.devices.LocationDeviceDirectory
+import id.homebase.core.ui.screens.location.devices.locationDb
+import id.homebase.core.ui.screens.location.devices.locationDevices
+import id.homebase.core.ui.screens.location.history.LocationHistoryUiAction
 import id.homebase.core.ui.screens.location.history.LocationHistoryViewModel
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -69,24 +68,23 @@ class LocationFirstSyncTest {
         for (text in listOf(none, off)) onNodeWithText(text).assertExists()
     }
 
+    @BeforeTest
+    fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+    @AfterTest
+    fun tearDown() = Dispatchers.resetMain()
+
     @Test
     fun itsSubScreensFollowTheDrivesFirstSync() = runTest {
-        val dispatcher = UnconfinedTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
-        val db = DatabaseManager({ newInMemoryJdbcDriver() }, dispatcher = dispatcher, readDispatcher = dispatcher)
+        val db = locationDb()
         val drives = WaitingDrives(backgroundScope, db, locationLabeledDrive)
         drives.start()
-        val uploader = object : OutboxUploader {
-            override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) {}
-        }
-        val directory = LocationDeviceDirectory(db, CredentialsManager(), LocationDeviceId(), AppDrives(), OutboxSync(db, uploader, EventBus(), backgroundScope))
-        val history = LocationHistoryViewModel(directory, LocationPreferences(db), EmergencyLocateStore(EventBus(), backgroundScope), drives.activation)
-        val find = FindDeviceViewModel(null, directory, LocationPreferences(db), drives.activation)
+        val (history, find) = history(db, drives) to findDevice(db, drives)
         fun shown() = setOf(history.uiState.value.firstSync, find.uiState.value.firstSync)
         runCurrent()
         assertEquals(setOf<FirstSync>(FirstSync.Running), shown())
 
-        drives.activation.open(locationLabeledDrive)
+        drives.activation.open(LOCATION_APP)
         runCurrent()
         drives.ends(locationLabeledDrive, FailureKind.Network)
         runCurrent()
@@ -95,6 +93,31 @@ class LocationFirstSyncTest {
         drives.ends(locationLabeledDrive)
         runCurrent()
         assertEquals(setOf<FirstSync>(FirstSync.Ended), shown())
-        Dispatchers.resetMain()
     }
+
+    @Test
+    fun tryAgainOnASubScreenMountsADriveThatWasRefused() = runTest {
+        val db = locationDb()
+        val drives = WaitingDrives(backgroundScope, db, locationLabeledDrive)
+        drives.start()
+        drives.activation.open(LOCATION_APP)
+        val (history, find) = history(db, drives) to findDevice(db, drives)
+
+        for (tryAgain in listOf<() -> Unit>({ history.onAction(LocationHistoryUiAction.SyncAgain) }, find::syncAgain)) {
+            drives.manager.denyDrive(locationLabeledDrive.drive.alias)
+            runCurrent()
+            assertEquals<FirstSync>(FirstSync.Failed(FailureKind.PermissionDenied), find.uiState.value.firstSync)
+
+            tryAgain()
+            runCurrent()
+
+            assertEquals<FirstSync>(FirstSync.Running, find.uiState.value.firstSync)
+        }
+    }
+
+    private fun TestScope.history(db: DatabaseManager, drives: WaitingDrives) =
+        LocationHistoryViewModel(locationDevices(db), LocationPreferences(db), EmergencyLocateStore(EventBus(), backgroundScope), drives.activation)
+
+    private fun TestScope.findDevice(db: DatabaseManager, drives: WaitingDrives) =
+        FindDeviceViewModel(null, locationDevices(db), LocationPreferences(db), drives.activation)
 }

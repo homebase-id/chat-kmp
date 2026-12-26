@@ -106,9 +106,6 @@ class FeedTimelineViewModel(
             _uiState.update { it.copy(selfOdinId = self) }
         }
         viewModelScope.launch {
-            gate.firstSync(timelineService.firstSync).collect { firstSync -> _uiState.update { it.copy(firstSync = firstSync) } }
-        }
-        viewModelScope.launch {
             timelineService.timeline.collect { posts ->
                 rawPosts = posts
                 _uiState.update {
@@ -208,9 +205,8 @@ class FeedTimelineViewModel(
         }
     }
 
-    /** From the error screen: what failed was the drives' first sync, or reading the posts here. */
     fun tryAgain() {
-        if (_uiState.value.firstSync is FirstSync.Failed) gate.syncAgain()
+        if (gate.firstSync.value is FirstSync.Failed) gate.syncAgain()
         refresh()
     }
 

@@ -18,6 +18,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -54,6 +55,8 @@ class DriveSyncedOnceOpenedTest {
         }
         db.close()
     }
+
+    private fun DriveSyncManager.firstSync() = firstSyncNow(listOf(vault))
 
     private fun TestScope.reconnect(manager: DriveSyncManager) {
         manager.pause()
@@ -120,11 +123,11 @@ class DriveSyncedOnceOpenedTest {
         manager.unmountDrive(vault)
         manager.openDrive(vault)
         manager.mountDrive(vault, "Vault")
-        assertEquals(false, manager.driveStatuses.value.getValue(vault).waiting)
 
         reconnect(manager)
 
         assertEquals(setOf(chat, vault), rounds.toSet())
+        assertEquals(false, manager.driveStatuses.value.getValue(vault).waiting)
     }
 
     @Test
@@ -156,6 +159,32 @@ class DriveSyncedOnceOpenedTest {
     }
 
     @Test
+    fun openingADriveTheAppWideStateCountsTakesItStraightToSyncing() = managed { manager ->
+        backgroundScope.launch { manager.syncAll() }
+        runCurrent()
+        ends(chat, DriveResult.Completed)
+        val states = mutableListOf<SyncState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { manager.syncState.collect { states += it } }
+
+        manager.openDrive(vault)
+        runCurrent()
+
+        assertEquals(listOf(SyncState.Completed, SyncState.Syncing), states)
+    }
+
+    @Test
+    fun theFirstSyncOfSeveralDrivesIsHeardAsItChanges() = managed { manager ->
+        val heard = mutableListOf<FirstSync>()
+        backgroundScope.launch { manager.firstSync(listOf(vault, chat)).collect { heard += it } }
+        runCurrent()
+        manager.openDrive(vault)
+        runCurrent()
+        ends(vault, DriveResult.Completed)
+
+        assertEquals(listOf(FirstSync.Running, FirstSync.Ended), heard, "chat never waited, so it holds nothing back")
+    }
+
+    @Test
     fun aPeersDriveNeverWaits() = managed { manager ->
         manager.unmountDrive(vault)
         manager.mountDrive(vault, "Vault", OdinId("frodo.dotyou.cloud"))
@@ -171,54 +200,52 @@ class DriveSyncedOnceOpenedTest {
         runCurrent()
 
         assertEquals(setOf(chat, vault), rounds.toSet())
-        assertEquals(FirstSync.Ended, manager.firstSync(vault).value)
+        assertEquals(false, manager.drivesWait)
+        assertEquals(FirstSync.Ended, manager.firstSync())
         assertEquals(FirstSync.Ended, manager.driveStatuses.value.getValue(vault).firstSync)
         ends(chat, DriveResult.Completed)
         assertEquals(SyncState.Syncing, manager.syncState.value, "the vault counts")
         ends(vault, DriveResult.Aborted("x", FailureKind.Server))
         assertEquals(SyncState.Failed, manager.syncState.value)
-        assertEquals(FirstSync.Ended, manager.firstSync(vault).value)
+        assertEquals(FirstSync.Ended, manager.firstSync())
     }
 
     @Test
     fun theFirstSyncRunsUntilARoundCompletes() = managed { manager ->
-        val firstSync = manager.firstSync(vault)
-        runCurrent()
-        assertEquals(FirstSync.Running, firstSync.value)
+        assertEquals(FirstSync.Running, manager.firstSync())
 
         manager.openDrive(vault)
         runCurrent()
         ends(vault, DriveResult.Aborted("x", FailureKind.Network))
-        assertEquals(FirstSync.Failed(FailureKind.Network), firstSync.value)
+        assertEquals(FirstSync.Failed(FailureKind.Network), manager.firstSync())
 
         eventBus.emit(DriveEvent.Started(vault))
         runCurrent()
-        assertEquals(FirstSync.Running, firstSync.value)
+        assertEquals(FirstSync.Running, manager.firstSync())
 
         // Cut off by a lost connection: the reconnect's round is still the first.
         manager.pause()
         runCurrent()
-        assertEquals(FirstSync.Running, firstSync.value)
+        assertEquals(FirstSync.Running, manager.firstSync())
 
         eventBus.emit(DriveEvent.Started(vault))
         ends(vault, DriveResult.Completed, records = 3)
-        assertEquals(FirstSync.Ended, firstSync.value)
+        assertEquals(FirstSync.Ended, manager.firstSync())
 
         eventBus.emit(DriveEvent.Started(vault))
         ends(vault, DriveResult.Aborted("x", FailureKind.Server))
-        assertEquals(FirstSync.Ended, firstSync.value, "a later round's failure isn't the first's")
+        assertEquals(FirstSync.Ended, manager.firstSync(), "a later round's failure isn't the first's")
     }
 
     @Test
     fun aRefusedFirstSyncFailedAndAnUnmountedDriveHasNone() = managed { manager ->
-        val firstSync = manager.firstSync(vault)
         manager.denyDrive(vault)
         runCurrent()
-        assertEquals(FirstSync.Failed(FailureKind.PermissionDenied), firstSync.value)
+        assertEquals(FirstSync.Failed(FailureKind.PermissionDenied), manager.firstSync())
 
         manager.unmountDrive(vault)
         runCurrent()
-        assertEquals(FirstSync.NotMounted, firstSync.value)
+        assertEquals(FirstSync.NotMounted, manager.firstSync())
     }
 
     @Test

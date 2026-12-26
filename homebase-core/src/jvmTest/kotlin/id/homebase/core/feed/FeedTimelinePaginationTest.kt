@@ -12,7 +12,6 @@ import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
-import id.homebase.api.sync.FirstSync
 import id.homebase.api.sync.database.MainIndexMetaHelpers
 import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.feed.services.FeedProtocol
@@ -20,7 +19,6 @@ import id.homebase.core.feed.services.FeedTimelineService
 import id.homebase.core.feed.services.PostContent
 import id.homebase.core.feed.services.PostType
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -190,7 +188,6 @@ class FeedTimelinePaginationTest {
                     // StandardTestDispatcher it stays unsubscribed and emitted batches are dropped
                     // (same reasoning as FeedTimelineServiceTest.newService).
                     scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler)),
-                    firstSync = MutableStateFlow(FirstSync.Ended),
                 )
                 body(env, service)
             } finally {

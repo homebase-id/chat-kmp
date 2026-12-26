@@ -145,8 +145,6 @@ sealed interface LocationUiAction {
     /** Tile home entered/resumed: reconfirm only the contacts already known to be stale. */
     data object TileHomeVisible : LocationUiAction
 
-    data object SyncAgainClicked : LocationUiAction
-
     /** Revoke an emergency-circle grant (real or still-pending) for [odinId]. */
     data class RemoveEmergencyContact(val odinId: String) : LocationUiAction
 

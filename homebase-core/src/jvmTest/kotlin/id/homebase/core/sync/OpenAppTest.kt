@@ -3,15 +3,10 @@ package id.homebase.core.sync
 import id.homebase.api.sync.DriveState
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.core.config.MINI_APPS
+import id.homebase.core.config.VAULT_APP
 import id.homebase.core.config.drivesOpened
-import id.homebase.core.config.emailLabeledDrive
-import id.homebase.core.config.feedLabeledDrive
-import id.homebase.core.config.locationLabeledDrive
-import id.homebase.core.config.momentsLabeledDrive
-import id.homebase.core.config.photosLabeledDrive
-import id.homebase.core.config.publicChannelLabeledDrive
+import id.homebase.core.config.drivesSyncedOnceOpened
 import id.homebase.core.config.vaultLabeledDrive
-import id.homebase.core.config.webDropLabeledDrive
 import id.homebase.core.feed.newInMemoryJdbcDriver
 import kotlin.test.assertFails
 import kotlinx.coroutines.test.runCurrent
@@ -21,13 +16,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class OpenAppTest {
-    private val all = arrayOf(
-        photosLabeledDrive, momentsLabeledDrive, feedLabeledDrive, publicChannelLabeledDrive, vaultLabeledDrive,
-        locationLabeledDrive, emailLabeledDrive, webDropLabeledDrive,
-    )
+    private val all = (MINI_APPS.flatMap { it.app.drivesOpened }.filter { it.drive.alias in drivesSyncedOnceOpened }).toTypedArray()
 
     @Test
     fun openingAnAppSyncsItsDrivesAndNoOther() = runTest {
+        assertEquals(drivesSyncedOnceOpened, all.map { it.drive.alias }.toSet(), "an app opens each drive that waits")
         for (app in MINI_APPS.map { it.app }) {
             val drives = WaitingDrives(backgroundScope, DatabaseManager({ newInMemoryJdbcDriver() }), *all)
             drives.start()
@@ -54,13 +47,27 @@ class OpenAppTest {
     }
 
     @Test
+    fun tryingAgainMountsADriveThatWasRefused() = runTest {
+        val drives = WaitingDrives(backgroundScope, DatabaseManager({ newInMemoryJdbcDriver() }), vaultLabeledDrive)
+        drives.start()
+        drives.activation.open(VAULT_APP)
+        drives.manager.denyDrive(vaultLabeledDrive.drive.alias)
+        assertEquals(false, drives.activation.isActivated(vaultLabeledDrive))
+
+        drives.activation.syncAgain(VAULT_APP)
+        runCurrent()
+
+        assertIs<DriveState.Synchronizing>(drives.activation.syncState(vaultLabeledDrive))
+    }
+
+    @Test
     fun aWaitingDriveStillCountsAsTurnedOn() = runTest {
         val drives = WaitingDrives(backgroundScope, DatabaseManager({ newInMemoryJdbcDriver() }), *all)
         drives.start()
         runCurrent()
 
         for (drive in all) assertEquals(true, drives.activation.isActivated(drive), drive.label)
-        drives.activation.syncAgain(vaultLabeledDrive)
+        drives.activation.syncAgain(VAULT_APP)
         runCurrent()
         assertEquals(all.toSet(), drives.waiting(), "asking to sync it opens nothing")
     }

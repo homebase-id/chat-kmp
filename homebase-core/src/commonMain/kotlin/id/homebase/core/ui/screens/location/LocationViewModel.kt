@@ -209,7 +209,7 @@ class LocationViewModel(
             }
         }
         viewModelScope.launch {
-            gate.firstSync(optionalDriveActivation.firstSync(locationLabeledDrive).onceRead { readDashboard(); refreshCounts() })
+            gate.firstSync.onceRead { readDashboard(); refreshCounts() }
                 .collect { firstSync -> _uiState.update { it.copy(firstSync = firstSync) } }
         }
         viewModelScope.launch {
@@ -415,8 +415,6 @@ class LocationViewModel(
             is LocationUiAction.SetEmergencyScreenVisible -> setEmergencyScreenVisible(action.visible)
 
             LocationUiAction.TileHomeVisible -> reverifyStaleLocatable()
-
-            LocationUiAction.SyncAgainClicked -> gate.syncAgain()
 
             is LocationUiAction.RemoveEmergencyContact -> removeEmergencyContact(action.odinId)
 

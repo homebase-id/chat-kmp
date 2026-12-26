@@ -98,7 +98,7 @@ class PhotoDayIndex(
 
     val watched: Boolean get() = current.subscriptionCount.value > 0
 
-    suspend fun recount() = mutex.withLock { orCountAgainLater { rebuild() } }
+    suspend fun recount() = mutex.withLock { orCountAgainLater { rebuild(touchUnchanged = false) } }
 
     /** Photobase is gone: count again from scratch next time. */
     suspend fun forget() = mutex.withLock {

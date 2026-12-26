@@ -4,8 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.api.sync.FirstSync
-import id.homebase.api.sync.onceRead
-import id.homebase.core.config.locationLabeledDrive
+import id.homebase.core.config.LOCATION_APP
 import id.homebase.core.location.LocationMapProvider
 import id.homebase.core.location.LocationPreferences
 import id.homebase.core.sync.OptionalDriveActivation
@@ -49,12 +48,16 @@ class FindDeviceViewModel(
 
     init {
         viewModelScope.launch {
-            driveActivation.firstSync(locationLabeledDrive).onceRead(::read).collect { firstSync -> _uiState.update { it.copy(firstSync = firstSync) } }
+            driveActivation.firstSync(LOCATION_APP).collect { firstSync ->
+                read()
+                _uiState.update { it.copy(firstSync = firstSync) }
+            }
         }
-        refresh()
     }
 
-    fun syncAgain() = driveActivation.syncAgain(locationLabeledDrive)
+    fun syncAgain() {
+        viewModelScope.launch { driveActivation.syncAgain(LOCATION_APP) }
+    }
 
     fun refresh() {
         _uiState.update { it.copy(isLoading = true) }

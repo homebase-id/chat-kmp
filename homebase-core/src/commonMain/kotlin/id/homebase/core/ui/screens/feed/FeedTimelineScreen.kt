@@ -111,6 +111,7 @@ fun FeedTimelineScreen(
     onOpenQuoted: (Route.PostDetail) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val firstSync by viewModel.gate.firstSync.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
     val openLinkFailedMessage = stringResource(MR.string.feed_open_link_failed)
     val channels by viewModel.channels.collectAsStateWithLifecycle()
@@ -220,7 +221,7 @@ fun FeedTimelineScreen(
                 .consumeWindowInsets(innerPadding)
                 .padding(innerPadding)
 
-            val body = feedBody(uiState)
+            val body = feedBody(uiState, firstSync)
             val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
             val wide = isExpandedLayout()
             val channelNames = remember(channels) { channels.values.map { it.name }.sorted() }
@@ -247,7 +248,7 @@ fun FeedTimelineScreen(
                         icon = Icons.Outlined.CloudOff,
                         iconContentDescription = null,
                         title = stringResource(MR.string.feed_timeline_error_title),
-                        body = (uiState.firstSync as? FirstSync.Failed)?.reason?.knownText?.let { stringResource(it) }
+                        body = (firstSync as? FirstSync.Failed)?.reason?.knownText?.let { stringResource(it) }
                             ?: stringResource(MR.string.feed_timeline_error_body),
                         actionLabel = stringResource(MR.string.feed_timeline_error_retry),
                         onAction = viewModel::tryAgain,
@@ -521,11 +522,11 @@ private fun FeedTimelineLoading(wide: Boolean, modifier: Modifier = Modifier) {
 
 internal enum class FeedBody { Error, Loading, Empty, Posts }
 
-internal fun feedBody(uiState: FeedTimelineUiState): FeedBody = when {
+internal fun feedBody(uiState: FeedTimelineUiState, firstSync: FirstSync): FeedBody = when {
     // A refresh that fails over a populated feed reports on the snackbar.
     uiState.posts.isNotEmpty() -> FeedBody.Posts
-    uiState.errorMessage != null || uiState.firstSync is FirstSync.Failed -> FeedBody.Error
-    uiState.isLoading || uiState.firstSync == FirstSync.Running -> FeedBody.Loading
+    uiState.errorMessage != null || firstSync is FirstSync.Failed -> FeedBody.Error
+    uiState.isLoading || firstSync == FirstSync.Running -> FeedBody.Loading
     else -> FeedBody.Empty
 }
 

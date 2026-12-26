@@ -2,7 +2,6 @@ package id.homebase.core.ui.screens.feed
 
 import androidx.compose.runtime.Immutable
 import id.homebase.api.common.OdinId
-import id.homebase.api.sync.FirstSync
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.widget.ReactionDisplayItem
 
@@ -12,7 +11,6 @@ import id.homebase.core.widget.ReactionDisplayItem
 @Immutable
 data class FeedTimelineUiState(
     val isLoading: Boolean = false,
-    val firstSync: FirstSync = FirstSync.Ended,
     val posts: List<FeedPostItem> = emptyList(),
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,

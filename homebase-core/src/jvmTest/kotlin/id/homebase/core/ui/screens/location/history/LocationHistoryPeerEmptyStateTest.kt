@@ -1,20 +1,13 @@
 package id.homebase.core.ui.screens.location.history
 
-import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
-import id.homebase.api.sync.database.DatabaseManager
-import id.homebase.api.sync.database.Outbox
-import id.homebase.api.sync.database.OutboxSync
-import id.homebase.api.sync.database.OutboxUploader
-import id.homebase.api.youauth.AppDrives
-import id.homebase.core.feed.newInMemoryJdbcDriver
 import id.homebase.core.location.LocationPreferences
 import id.homebase.core.location.emergency.EmergencyLocateResult
 import id.homebase.core.location.emergency.EmergencyLocateStore
-import id.homebase.core.location.tracking.LocationDeviceId
 import id.homebase.core.sync.WaitingDrives
-import id.homebase.core.ui.screens.location.devices.LocationDeviceDirectory
+import id.homebase.core.ui.screens.location.devices.locationDb
+import id.homebase.core.ui.screens.location.devices.locationDevices
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -40,24 +33,12 @@ class LocationHistoryPeerEmptyStateTest {
     fun tearDown() = Dispatchers.resetMain()
 
     private fun TestScope.viewModel(peerDomain: String?): LocationHistoryViewModel {
-        val driver = newInMemoryJdbcDriver()
-        val dispatcher = UnconfinedTestDispatcher(testScheduler)
-        val db = DatabaseManager({ driver }, dispatcher = dispatcher, readDispatcher = dispatcher)
+        val db = locationDb()
         val store = EmergencyLocateStore(EventBus(), backgroundScope)
         store.put(
             EmergencyLocateResult(peer = sam, displayName = "Sam", windowMs = 1, fetchedAtMs = 1, hours = emptyList())
         )
-        val uploader = object : OutboxUploader {
-            override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) {}
-        }
-        val directory = LocationDeviceDirectory(
-            databaseManager = db,
-            credentialsManager = CredentialsManager(),
-            deviceId = LocationDeviceId(),
-            appDrives = AppDrives(),
-            outboxSync = OutboxSync(db, uploader, EventBus(), backgroundScope),
-        )
-        return LocationHistoryViewModel(directory, LocationPreferences(db), store, WaitingDrives(backgroundScope, db).activation, peerDomain)
+        return LocationHistoryViewModel(locationDevices(db), LocationPreferences(db), store, WaitingDrives(backgroundScope, db).activation, peerDomain)
     }
 
     @Test

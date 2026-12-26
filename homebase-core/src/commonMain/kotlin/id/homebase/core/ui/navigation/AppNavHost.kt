@@ -679,7 +679,7 @@ fun AppNavHost(
     }
 
     val driveActivation = koinInject<OptionalDriveActivation>()
-    OpenAppDrives(navController, isAuthenticated) { app -> driveActivation.open(app) }
+    if (driveActivation.drivesWait) OpenAppDrives(navController, isAuthenticated, driveActivation::open)
 
     // Lifecycle: foreground tracking, refresh, badge clear on focus; Photos backup on visibility
     LifecycleResumeEffect(viewModel) {

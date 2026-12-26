@@ -33,7 +33,8 @@ data class VaultUiState(
     val webDropActivated: Boolean = false,
     val privateDrive: PrivateDriveState = PrivateDriveState(),
 ) {
-    /** Which sections there are to put a share in is known. */
+    val hasNothing: Boolean get() = sections.isEmpty() && unsortedEntries.isEmpty()
+
     val sectionsKnown: Boolean get() = !isLoading && (sections.isNotEmpty() || !firstSync.unfinished)
 }
 
@@ -71,7 +72,6 @@ sealed interface VaultOverlay {
 sealed interface VaultUiAction {
     data object SetupClicked : VaultUiAction
     data object DismissOnboardingClicked : VaultUiAction
-    data object SyncAgainClicked : VaultUiAction
 
     data class AddSection(val title: String) : VaultUiAction
     data class RenameSection(val section: VaultSection, val newTitle: String) : VaultUiAction

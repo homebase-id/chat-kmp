@@ -6,15 +6,15 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class FeedBodyTest {
-    private fun body(firstSync: FirstSync) = feedBody(FeedTimelineUiState(isLoading = false, firstSync = firstSync))
+    private fun body(firstSync: FirstSync) = feedBody(FeedTimelineUiState(isLoading = false), firstSync)
 
     @Test
     fun withNoPostsItLoadsFailsOrIsEmptyAsTheFirstSyncSays() {
         assertEquals(FeedBody.Loading, body(FirstSync.Running))
         assertEquals(FeedBody.Error, body(FirstSync.Failed(FailureKind.Network)))
         assertEquals(FeedBody.Empty, body(FirstSync.Ended))
-        assertEquals(FeedBody.Error, feedBody(FeedTimelineUiState(errorMessage = "x")))
-        assertEquals(FeedBody.Loading, feedBody(FeedTimelineUiState(isLoading = true)))
+        assertEquals(FeedBody.Error, feedBody(FeedTimelineUiState(errorMessage = "x"), FirstSync.Ended))
+        assertEquals(FeedBody.Loading, feedBody(FeedTimelineUiState(isLoading = true), FirstSync.Ended))
     }
 
     @Test

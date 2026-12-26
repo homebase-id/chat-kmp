@@ -12,11 +12,9 @@ import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
-import id.homebase.api.sync.FirstSync
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.serialization.OutboxSerializer
 import id.homebase.api.sync.database.QueryBatch
-import id.homebase.api.sync.onceRead
 import id.homebase.core.config.vaultLabeledDrive
 import id.homebase.core.ui.screens.vault.model.VAULT_FILE_TYPE
 import id.homebase.core.ui.screens.vault.model.VAULT_SECTION_TYPE
@@ -28,10 +26,8 @@ import id.homebase.core.ui.screens.vault.model.toVaultSectionModel
 import id.homebase.core.ui.screens.vault.model.toVaultSection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.concurrent.Volatile
@@ -56,7 +52,6 @@ class VaultStream(
     private val credentialsManager: CredentialsManager,
     private val eventBus: EventBus,
     private val scope: CoroutineScope,
-    firstSync: StateFlow<FirstSync>,
 ) {
     private val driveId = vaultLabeledDrive.drive.alias
 
@@ -77,9 +72,6 @@ class VaultStream(
     @Volatile
     private var queuedSectionDeletes = emptySet<Uuid>()
     private val deletedEntryIds = mutableSetOf<Uuid>()
-
-    /** The Vault drive's, its end heard once the sections and entries hold what it wrote. */
-    val firstSync: StateFlow<FirstSync> = firstSync.onceRead(::loadAll).stateIn(scope, SharingStarted.Eagerly, firstSync.value)
 
     init {
         scope.launch { observeEvents() }

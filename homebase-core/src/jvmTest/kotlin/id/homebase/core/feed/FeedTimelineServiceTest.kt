@@ -20,14 +20,12 @@ import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
-import id.homebase.api.sync.FirstSync
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.feed.services.FeedTimelineService
 import id.homebase.core.feed.services.PostContent
 import id.homebase.core.feed.services.PostType
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -109,7 +107,6 @@ class FeedTimelineServiceTest {
             credentialsManager = CredentialsManager(),
             eventBus = eventBus,
             scope = serviceScope,
-            firstSync = MutableStateFlow(FirstSync.Ended),
         )
         return service to eventBus
     }

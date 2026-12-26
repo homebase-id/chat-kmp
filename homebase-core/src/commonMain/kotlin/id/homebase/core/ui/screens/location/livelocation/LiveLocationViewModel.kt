@@ -5,8 +5,7 @@ import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
-import id.homebase.api.sync.onceRead
-import id.homebase.core.config.locationLabeledDrive
+import id.homebase.core.config.LOCATION_APP
 import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.livelocation.LiveLocationReceiveStore
 import id.homebase.core.location.LocationMapProvider
@@ -66,10 +65,7 @@ class LiveLocationViewModel(
             ownOdinId.value = runCatching { credentialsManager.getActiveCredentials()?.domain }.getOrNull()
         }
         viewModelScope.launch {
-            lastKnownFix.value = deviceDirectory.loadLatestFix()
-        }
-        viewModelScope.launch {
-            driveActivation.firstSync(locationLabeledDrive).onceRead { lastKnownFix.value = deviceDirectory.loadLatestFix() }.collect {}
+            driveActivation.firstSync(LOCATION_APP).collect { lastKnownFix.value = deviceDirectory.loadLatestFix() }
         }
     }
 

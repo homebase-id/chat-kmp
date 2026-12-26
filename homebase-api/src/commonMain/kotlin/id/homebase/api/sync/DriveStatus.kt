@@ -17,14 +17,23 @@ data class DriveStatus(
     val ownerOdinId: OdinId? = null,
     // Shown on its app's screen, not app-wide.
     val ownedByApp: Boolean = false,
-    /** Its app hasn't been opened yet: turned on, and not synced. */
+    /** Syncs only once its app is opened, and no round of it has started. */
     val waiting: Boolean = false,
-    val firstSync: FirstSync = FirstSync.Ended,
+    // False only for a drive that waited, until a round completes.
+    val firstSyncEnded: Boolean = true,
 ) {
     /** True when this drive is hosted on a peer (owner-hosted), false for own drives. */
     val isRemote: Boolean get() = ownerOdinId != null
 
-    internal fun withFirstSync(now: FirstSync) = if (firstSync == FirstSync.Ended) this else copy(firstSync = now)
+    /** Whether the app-wide sync state and the prompts that follow it count this drive. */
+    val countsAppWide: Boolean get() = !isRemote && !ownedByApp && !waiting
+
+    val firstSync: FirstSync
+        get() = when {
+            firstSyncEnded -> FirstSync.Ended
+            state is DriveState.Failed -> FirstSync.Failed(state.reason)
+            else -> FirstSync.Running
+        }
 }
 
 sealed interface DriveState {
@@ -45,10 +54,10 @@ sealed interface SyncState {
  * Aggregate sync state for the global sync indicator. **Remote (owner-hosted) drives are excluded**
  * — a community whose owner is offline/slow must never flip the whole app to [SyncState.Failed] or
  * stall it on [SyncState.Syncing]. Per-community health is surfaced separately by reading that
- * drive's own [DriveStatus]. The aggregate therefore reflects only the user's own drives, without those [DriveStatus.waiting].
+ * drive's own [DriveStatus]. The aggregate therefore reflects only the user's own drives.
  */
 fun computeSyncState(statuses: Map<Uuid, DriveStatus>): SyncState {
-    val own = statuses.values.filterNot { it.isRemote || it.ownedByApp || it.waiting }
+    val own = statuses.values.filter { it.countsAppWide }
     return when {
         own.isEmpty()                                       -> SyncState.Idle
         own.any { it.state is DriveState.Synchronizing }    -> SyncState.Syncing

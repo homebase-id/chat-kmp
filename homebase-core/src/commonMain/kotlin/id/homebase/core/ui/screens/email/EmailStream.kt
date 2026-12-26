@@ -9,10 +9,8 @@ import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
-import id.homebase.api.sync.FirstSync
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.QueryBatch
-import id.homebase.api.sync.onceRead
 import id.homebase.core.config.emailLabeledDrive
 import id.homebase.core.ui.screens.email.model.EmailCredential
 import id.homebase.core.ui.screens.email.model.EmailFileTypes
@@ -22,10 +20,8 @@ import id.homebase.core.ui.screens.email.model.toEmailCurrentKey
 import id.homebase.core.ui.screens.email.model.toEmailKeyMaterial
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -44,7 +40,6 @@ class EmailStream(
     private val credentialsManager: CredentialsManager,
     private val eventBus: EventBus,
     private val scope: CoroutineScope,
-    firstSync: StateFlow<FirstSync>,
 ) {
     private val driveId = emailLabeledDrive.drive.alias
 
@@ -61,9 +56,6 @@ class EmailStream(
     val isLoaded: StateFlow<Boolean> = _isLoaded.asStateFlow()
 
     private var started = false
-
-    /** The Email drive's, its end heard once the lists here hold what it wrote. */
-    val firstSync: StateFlow<FirstSync> = firstSync.onceRead(::loadAll).stateIn(scope, SharingStarted.Eagerly, firstSync.value)
 
     init {
         scope.launch { observeEvents() }

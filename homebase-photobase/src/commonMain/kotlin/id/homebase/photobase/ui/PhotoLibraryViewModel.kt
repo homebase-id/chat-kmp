@@ -37,7 +37,7 @@ class PhotoLibraryViewModel(
     recount: suspend () -> Unit = {},
     val syncAgain: () -> Unit = {},
 ) : ViewModel() {
-    val firstSync: StateFlow<FirstSync> = firstSync.onceRead(recount).stateIn(viewModelScope, SharingStarted.Eagerly, FirstSync.Ended)
+    val firstSync: StateFlow<FirstSync> = firstSync.onceRead(read = recount).stateIn(viewModelScope, SharingStarted.Eagerly, FirstSync.Ended)
 
     // Main only: what each gallery last counted, shown again at once when the screen comes back.
     private val held = mutableMapOf<PhotoGallery, Int>()

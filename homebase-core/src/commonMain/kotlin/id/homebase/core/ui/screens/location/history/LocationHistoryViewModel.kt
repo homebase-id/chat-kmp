@@ -3,8 +3,9 @@ package id.homebase.core.ui.screens.location.history
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
+import id.homebase.api.sync.FirstSync
 import id.homebase.api.sync.onceRead
-import id.homebase.core.config.locationLabeledDrive
+import id.homebase.core.config.LOCATION_APP
 import id.homebase.core.location.LocationMapProvider
 import id.homebase.core.location.LocationPreferences
 import id.homebase.core.location.emergency.EmergencyLocateStore
@@ -41,6 +42,7 @@ class LocationHistoryViewModel(
         LocationHistoryUiState(
             dayStartMs = localDayStart(peerLastFix?.t ?: Clock.System.now().toEpochMilliseconds()),
             peerLastFix = peerLastFix,
+            firstSync = if (peerDomain == null) driveActivation.firstSyncNow(LOCATION_APP) else FirstSync.Ended,
             showMapTiles = locationPreferences.mapProvider.value == LocationMapProvider.OpenStreetMap,
             // Peer mode: the empty state must never show the own-tracking CTA.
             allowLocationHistory = peerDomain != null ||
@@ -62,7 +64,7 @@ class LocationHistoryViewModel(
             }
         } else {
             viewModelScope.launch {
-                driveActivation.firstSync(locationLabeledDrive)
+                driveActivation.firstSync(LOCATION_APP)
                     .onceRead { refreshOwnLastFix(); readDay(_uiState.value.dayStartMs) }
                     .collect { firstSync -> _uiState.update { it.copy(firstSync = firstSync) } }
             }
@@ -89,7 +91,7 @@ class LocationHistoryViewModel(
             LocationHistoryUiAction.PreviousDay -> loadDay(shiftDay(_uiState.value.dayStartMs, -1))
             LocationHistoryUiAction.NextDay -> loadDay(shiftDay(_uiState.value.dayStartMs, 1))
             LocationHistoryUiAction.DeleteHistoryForDay -> deleteDay(_uiState.value.dayStartMs)
-            LocationHistoryUiAction.SyncAgain -> driveActivation.syncAgain(locationLabeledDrive)
+            LocationHistoryUiAction.SyncAgain -> viewModelScope.launch { driveActivation.syncAgain(LOCATION_APP) }
         }
     }
 

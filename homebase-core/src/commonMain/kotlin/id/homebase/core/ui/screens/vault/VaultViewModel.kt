@@ -142,7 +142,7 @@ class VaultViewModel(
         },
         combine(_overlayState, _pendingEditor) { o, p -> o to p },
         combine(_syncingState, privateDriveOptIn.state(VaultPrivateDrive)) { s, p -> s to p },
-        combine(_preparingShareKeys, _webDropActivated, gate.firstSync(vaultStream.firstSync), ::Triple),
+        combine(_preparingShareKeys, _webDropActivated, gate.firstSync, ::Triple),
     ) { (sections, entriesBySection, isLoaded), (overlay, pendingEditor), (syncing, privateDrive), (preparing, webDrop, firstSync) ->
         buildUiState(sections, entriesBySection, isLoaded, overlay, pendingEditor, syncing, preparing, webDrop, privateDrive, firstSync)
     }.stateIn(
@@ -166,7 +166,7 @@ class VaultViewModel(
             preparingShareKeys = _preparingShareKeys.value,
             webDropActivated = _webDropActivated.value,
             privateDrive = privateDriveOptIn.currentState(VaultPrivateDrive),
-            firstSync = vaultStream.firstSync.value,
+            firstSync = gate.firstSync.value,
         ),
     )
 
@@ -295,7 +295,6 @@ class VaultViewModel(
         when (action) {
             VaultUiAction.SignInAgain -> setUp.signInAgain()
             VaultUiAction.MakePrivate -> makePrivate()
-            VaultUiAction.SyncAgainClicked -> gate.syncAgain()
 
             VaultUiAction.SetupClicked -> gate.setUp()
 

@@ -196,7 +196,12 @@ internal fun MiniAppCheckingScreen(failed: Boolean, message: String, onRetry: ()
     }
 }
 
-/** In place of an app's content while it has none: its drive's first sync runs, or failed. */
+/** An app's content, or in its place, while it has [nothing] to show yet, that its first sync runs or failed. */
+@Composable
+fun AfterFirstSync(firstSync: FirstSync, nothing: Boolean, appLabel: StringResource, onRetry: () -> Unit, content: @Composable () -> Unit) {
+    if (nothing && firstSync.unfinished) FirstSyncScreen(firstSync, appLabel, onRetry) else content()
+}
+
 @Composable
 fun FirstSyncScreen(firstSync: FirstSync, appLabel: StringResource, onRetry: () -> Unit) {
     val failed = firstSync as? FirstSync.Failed

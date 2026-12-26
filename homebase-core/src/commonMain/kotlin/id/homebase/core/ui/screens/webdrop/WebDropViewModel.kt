@@ -68,9 +68,6 @@ class WebDropViewModel(
                 _uiState.update { it.copy(isLoaded = loaded) }
             }
         }
-        viewModelScope.launch {
-            gate.firstSync(webDropStream.firstSync).collect { firstSync -> _uiState.update { it.copy(firstSync = firstSync) } }
-        }
 
         webDropStream.start()
     }
@@ -83,8 +80,6 @@ class WebDropViewModel(
             WebDropUiAction.SetupClicked -> gate.setUp()
 
             WebDropUiAction.SignInAgain -> setUp.signInAgain()
-
-            WebDropUiAction.SyncAgainClicked -> gate.syncAgain()
 
             WebDropUiAction.DismissOnboardingClicked -> {
                 gate.dismissed()

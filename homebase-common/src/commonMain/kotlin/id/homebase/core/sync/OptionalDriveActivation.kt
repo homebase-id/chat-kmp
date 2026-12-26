@@ -10,7 +10,6 @@ import id.homebase.core.config.LabeledDrive
 import id.homebase.core.config.drivesOpened
 import id.homebase.core.config.labeledDrives
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 
 /**
@@ -64,25 +63,22 @@ class OptionalDriveActivation(
      * no call (the login pre-mount loop handles them).
      */
     suspend fun activate(drive: LabeledDrive) {
-        open(drive)
+        driveSyncManager.openDrive(drive.drive.alias)
         authConnectionCoordinator.mountDrive(drive)
     }
 
-    /** A screen of [app] opened: its drives that waited for it sync from here on. */
-    fun open(app: HomebaseApp) = app.drivesOpened.forEach(::open)
+    val drivesWait: Boolean get() = driveSyncManager.drivesWait
 
-    fun open(drive: LabeledDrive) = driveSyncManager.openDrive(drive.drive.alias)
+    fun open(app: HomebaseApp) = app.drivesOpened.forEach { driveSyncManager.openDrive(it.drive.alias) }
 
-    fun firstSync(drive: LabeledDrive): StateFlow<FirstSync> = driveSyncManager.firstSync(drive.drive.alias)
+    fun firstSync(app: HomebaseApp): Flow<FirstSync> = driveSyncManager.firstSync(app.drives.map { it.alias })
 
-    fun firstSync(app: HomebaseApp): StateFlow<FirstSync> = driveSyncManager.firstSyncOf(app.drives.map { it.alias })
+    fun firstSyncNow(app: HomebaseApp): FirstSync = driveSyncManager.firstSyncNow(app.drives.map { it.alias })
 
-    /** Try again after a failed first sync. */
-    fun syncAgain(app: HomebaseApp) = app.labeledDrives.forEach(::syncAgain)
-
-    fun syncAgain(drive: LabeledDrive) {
+    /** One refused since its grant was read is mounted again: the grant may be back. */
+    suspend fun syncAgain(app: HomebaseApp) = app.labeledDrives.forEach { drive ->
         // syncDrive throws on a drive that isn't mounted, which it may stop being between the check and the call.
-        if (isActivated(drive)) runCatching { driveSyncManager.syncDrive(drive.drive.alias) }
+        if (isActivated(drive)) runCatching { driveSyncManager.syncDrive(drive.drive.alias) } else authConnectionCoordinator.mountDenied(drive)
     }
 
     /** A gated app's install hook; [first] runs just before it registers the drive. */

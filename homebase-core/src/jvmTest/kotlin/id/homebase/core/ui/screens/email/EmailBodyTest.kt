@@ -1,7 +1,5 @@
 package id.homebase.core.ui.screens.email
 
-import id.homebase.api.client.FailureKind
-import id.homebase.api.sync.FirstSync
 import id.homebase.core.ui.screens.email.setup.EmailSetupStep
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -40,20 +38,6 @@ class EmailBodyTest {
         for (step in listOf(EmailSetupStep.NeedsMailbox, EmailSetupStep.NeedsKey, EmailSetupStep.NeedsAppPassword)) {
             assertEquals(EmailRun.RunSetup, emailRun(step, missing = true), "$step")
         }
-    }
-
-    private fun installed(step: EmailSetupStep, firstSync: FirstSync) = emailBody(
-        resolving = false, statusUnavailable = false, noServer = false, installed = true, step = step, missing = false, hookRan = true, firstSync = firstSync,
-    )
-
-    @Test
-    fun noSetUpStepShowsBeforeTheDrivesFirstSyncHasEnded() {
-        for (step in listOf(EmailSetupStep.NeedsMailbox, EmailSetupStep.NeedsKey, EmailSetupStep.NeedsAppPassword)) {
-            assertEquals(EmailBody.Busy, installed(step, FirstSync.Running), "$step")
-            assertEquals(EmailBody.LoadFailed, installed(step, FirstSync.Failed(FailureKind.Network)), "$step")
-            assertEquals(EmailBody.Setup, installed(step, FirstSync.Ended), "$step")
-        }
-        assertEquals(EmailBody.Home, installed(EmailSetupStep.Complete, FirstSync.Running), "what's here already shows")
     }
 
     @Test

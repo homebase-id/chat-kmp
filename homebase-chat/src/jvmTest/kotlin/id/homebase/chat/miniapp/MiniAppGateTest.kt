@@ -181,15 +181,17 @@ class MiniAppGateTest {
         // always reads stands in, mounted from the start.
         mounted: () -> Boolean = { true },
         denied: Flow<Boolean> = MutableStateFlow(false),
-        open: () -> Unit = {},
-        syncAgain: () -> Unit = {},
+        driveSync: MutableStateFlow<FirstSync> = MutableStateFlow(FirstSync.Ended),
+        read: suspend () -> Unit = {},
+        syncDrives: suspend () -> Unit = {},
         mount: suspend () -> Unit = { mounts.incrementAndFetch() },
     ): MiniAppGate {
         signInWith("app-token")
         return MiniAppGate(
             MiniAppGrant(SecurityContextProvider(HttpClient(engine), credentials), credentials, eventBus, config, online), signIn, scope,
-            mounts = listOf(MiniAppDrive(ownDrive ?: TargetDrive(Uuid.random(), Uuid.random()), mounted, denied, onDevice, open, syncAgain, mount)),
+            mounts = listOf(MiniAppDrive(ownDrive ?: TargetDrive(Uuid.random(), Uuid.random()), mounted, denied, onDevice, mount)),
             onNotInstalled = { notInstalled.incrementAndFetch() },
+            driveSync = driveSync, driveSyncNow = driveSync.value, read = read, syncDrives = syncDrives,
         )
             .also { if (opened) it.start() }
     }
@@ -202,23 +204,28 @@ class MiniAppGateTest {
     }
 
     @Test
-    fun aScreenOpeningOpensItsAppsDrivesBeforeAnythingIsChecked() = runBlocking<Unit> {
-        var opens = 0
-        val gate = gate(opened = false, open = { opens++ })
-        assertEquals(0, opens, "building the gate opens nothing")
+    fun theFirstSyncsEndIsHeardOnceWhatItWroteIsRead() = runBlocking<Unit> {
+        val sync = MutableStateFlow<FirstSync>(FirstSync.Running)
+        val reading = CompletableDeferred<Unit>()
+        val reads = AtomicInt(0)
+        val gate = gate(opened = false, driveSync = sync, read = { reads.incrementAndFetch(); reading.await() })
+        assertEquals(FirstSync.Running, gate.firstSync.value, "known from the start")
 
-        gate.start()
+        sync.value = FirstSync.Ended
+        waitFor("reading") { reads.load() == 1 }
+        delay(100)
+        assertEquals(FirstSync.Running, gate.firstSync.value)
 
-        assertEquals(1, opens)
-        assertEquals(0, checks)
+        reading.complete(Unit)
+        withTimeout(10.seconds) { gate.firstSync.first { it == FirstSync.Ended } }
     }
 
     @Test
     fun aDriveNotMountedYetIsStillComingWhileTheAppIsTurnedOnHere() = runBlocking<Unit> {
         val sync = MutableStateFlow<FirstSync>(FirstSync.NotMounted)
         signIn(true)
-        val gate = gate()
-        suspend fun hears(expected: FirstSync) = withTimeout(10.seconds) { gate.firstSync(sync).first { it == expected } }
+        val gate = gate(driveSync = sync)
+        suspend fun hears(expected: FirstSync) = withTimeout(10.seconds) { gate.firstSync.first { it == expected } }
 
         gate.reaches { it.installed == true }
         hears(FirstSync.Running)
@@ -241,15 +248,15 @@ class MiniAppGateTest {
 
     @Test
     fun tryingAgainSyncsTheDrivesAndChecksTheGrantAgain() = runBlocking<Unit> {
-        var again = 0
+        val again = AtomicInt(0)
         signIn(true)
-        val gate = gate(syncAgain = { again++ })
+        val gate = gate(syncDrives = { again.incrementAndFetch() })
         gate.reaches { it.granted }
         val before = checks
 
         gate.syncAgain()
 
-        assertEquals(1, again)
+        waitFor("synced again") { again.load() == 1 }
         waitFor("checked again") { checks > before }
     }
 

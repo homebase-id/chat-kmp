@@ -307,7 +307,7 @@ class PhotoGalleryViewModel(
                 _uiState.update { it.copy(syncedSoFar = state.syncedSoFar(), librarySynced = state.librarySynced()) }
             }
         }
-        viewModelScope.launch { firstSync.onceRead(recount).collect { sync -> _uiState.update { it.copy(firstSync = sync) } } }
+        viewModelScope.launch { firstSync.onceRead(read = recount).collect { sync -> _uiState.update { it.copy(firstSync = sync) } } }
         viewModelScope.launch { countFailed.collect { failed -> _uiState.update { it.copy(countFailed = failed) } } }
         // Conflated, not latest: a read can't stop partway through its parse, and the days it brings are nearby.
         viewModelScope.launch(reading) { window.filterNotNull().conflate().collect { read(it) } }

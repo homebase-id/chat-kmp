@@ -156,7 +156,7 @@ fun LocationHistoryOverviewScreen(
                         .navSharedBounds(LocationMapCardKey),
                 ) {
                     if (uiState.historyUnknown) {
-                        FirstSyncScreen(uiState.firstSync, MR.string.location_label) { viewModel.onAction(LocationUiAction.SyncAgainClicked) }
+                        FirstSyncScreen(uiState.firstSync, MR.string.location_label, viewModel.gate::syncAgain)
                     } else Box(modifier = Modifier.fillMaxSize()) {
                         val emptyCenter = uiState.devices.latestFix()
                         LocationTraceCanvas(
