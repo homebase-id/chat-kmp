@@ -74,7 +74,7 @@ interface GroupHealConversationOps {
     /**
      * Tells the group what changed, one message after the other behind [after], and takes each in as the others will read
      * it. When one can't be sent, or what goes [alongside] it fails, only the ones before it count. Returns the last one's
-     * id, or [after] when there are none.
+     * id, or [after] when there are none. Showing it is up to the caller: who leaves has to be marked as gone first.
      */
     suspend fun sendGroupChanges(
         conversationId: Uuid,

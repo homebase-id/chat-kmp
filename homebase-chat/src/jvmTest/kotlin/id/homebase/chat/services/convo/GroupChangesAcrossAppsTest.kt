@@ -148,6 +148,7 @@ class GroupChangesAcrossAppsTest {
         assertFailsWith<IllegalStateException> { service.updateGroupMembers(groupId, remove = listOf(cy, dee)) }
 
         assertEquals(setOf(ann, bo, dee), group().members)
+        assertEquals(listOf(groupId), fixture.conversationLoader.loaded, "and is shown")
     }
 
     @Test

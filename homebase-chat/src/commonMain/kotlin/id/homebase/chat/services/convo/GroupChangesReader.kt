@@ -63,7 +63,7 @@ class GroupChangesReader(private val credentialsManager: CredentialsManager, pri
     suspend fun changedIds(conversationIds: Collection<Uuid>): Set<Uuid> {
         val changesFiles = filesById(conversationIds.map { groupChangesUniqueId(it) })
         val unsent = unsent()
-        return conversationIds.filterTo(mutableSetOf()) { it in unsent || groupChangesUniqueId(it) in changesFiles }
+        return conversationIds.filterTo(mutableSetOf()) { it in unsent || changesFiles[groupChangesUniqueId(it)]?.let(::changesIn) != null }
     }
 
     private suspend fun filesById(uniqueIds: Collection<Uuid>): Map<Uuid?, HomebaseFile> =

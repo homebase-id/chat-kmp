@@ -384,9 +384,13 @@ class GroupChangesServiceTest {
         val old = """{"ids":["bo.test"],"changes":[[$START,0,1,"Old"]]}"""
         fixture.insertHomebaseFile(file(groupChangesUniqueId(groupId), ChatProtocol.GroupChangesFileType, old, null, START, tags = listOf(groupId)))
         assertEquals("Hikers", group().name)
+        val reader = GroupChangesReader(fixture.credentialsManager, fixture.dbm)
+        assertEquals(emptySet(), reader.changedIds(listOf(groupId)))
 
         gets(message(renamed("Climbers"), bo, START + 1))
         assertEquals("Climbers", group().name)
+        assertEquals(setOf(groupId), reader.changedIds(listOf(groupId, Uuid.random())))
+        assertEquals(mapOf(groupId to group()), reader.changedGroups(listOfNotNull(file(groupId))))
         val server = OwnServer().apply { stored = changesFile() }
         server.takesFrom(this)
         assertEquals(0, server.refused, "written over")

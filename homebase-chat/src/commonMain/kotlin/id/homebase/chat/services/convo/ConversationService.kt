@@ -1791,6 +1791,7 @@ class ConversationService(
         val firstAt = groupChanges.nextChangeAt(conversationId, messages.size).milliseconds
         val sent = mutableListOf<GroupChange>()
         var last = after
+        suspend fun takeIn() = withContext(NonCancellable) { groupChanges.takeIn(conversationId, sent) }
         try {
             messages.forEachIndexed { i, message ->
                 val messageId = Uuid.random()
@@ -1808,9 +1809,11 @@ class ConversationService(
                 alongside(messageId)
                 message.groupChange(conversationId, at, by = domain, me = domain)?.let { sent += it }
             }
-        } finally {
-            withContext(NonCancellable) { groupChanges.takeIn(conversationId, sent) }
+        } catch (t: Throwable) {
+            if (takeIn()) conversationStream.loadConversation(conversationId)
+            throw t
         }
+        takeIn()
         return last
     }
 
