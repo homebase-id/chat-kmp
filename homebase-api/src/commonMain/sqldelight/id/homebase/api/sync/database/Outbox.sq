@@ -23,6 +23,36 @@ INSERT INTO Outbox(driveId, uniqueId, dependencyUniqueId, priority, lastAttempt,
 VALUES (?,?, ?, ?, ?, ?, ?, ?,?, ?, ?);
 
 
+-- Two rows waiting for each other would never go out: whatever :uniqueId waits for, however far down the chain, stops waiting for it
+openLoopThrough:
+UPDATE Outbox
+SET dependencyUniqueId = NULL
+WHERE dependencyUniqueId = :uniqueId
+    AND uniqueId IN (
+        WITH RECURSIVE ahead(id) AS (
+            SELECT w.dependencyUniqueId
+            FROM Outbox AS w
+            WHERE w.uniqueId = :uniqueId AND w.dependencyUniqueId IS NOT NULL
+            UNION
+            SELECT o.dependencyUniqueId
+            FROM Outbox AS o
+            JOIN ahead ON o.uniqueId = ahead.id
+            WHERE o.dependencyUniqueId IS NOT NULL
+        )
+        SELECT id FROM ahead
+    );
+
+-- The rows a loop can run through, newest first
+selectWaitingForAWaitingRow:
+SELECT uniqueId
+FROM Outbox
+WHERE dependencyUniqueId IN (
+    SELECT uniqueId
+    FROM Outbox
+    WHERE dependencyUniqueId IN (SELECT uniqueId FROM Outbox)
+)
+ORDER BY rowId DESC;
+
 -- Checkout for sending. :belowPriority leaves bulk rows queued while their upload slots are taken (OutboxSync)
 checkout:
 UPDATE Outbox
