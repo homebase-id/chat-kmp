@@ -1,6 +1,7 @@
 package id.homebase.chat.widget.video
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -32,7 +33,7 @@ class DesktopSlowMotionTest {
         }
     }
 
-    private fun staysSlow(player: @androidx.compose.runtime.Composable (VideoPlayback, Modifier) -> Unit) {
+    private fun staysSlow(player: @Composable (VideoPlayback, Modifier) -> Unit) {
         val playback = VideoPlayback()
         val scene = ImageComposeScene(320, 240) { player(playback, Modifier.fillMaxSize()) }
         fun run(ms: Long) {

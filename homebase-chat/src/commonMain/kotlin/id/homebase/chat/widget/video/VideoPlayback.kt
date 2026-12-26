@@ -57,7 +57,7 @@ class VideoPlayback {
     var speed by mutableFloatStateOf(1f)
         private set
 
-    /** Whether there is a player that follows [speed]. */
+    /** Whether there is a player that follows [speed]. A clip trimmed and just sent has none until it plays from the drive. */
     var takesSpeed by mutableStateOf(false)
         private set
 
