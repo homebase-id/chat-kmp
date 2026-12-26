@@ -88,6 +88,10 @@ class SecurityContextProviderTest {
         provider.readSecurityContext()
         assertEquals(3, asked, "every other check asks")
 
+        provider.dropGrants(emptyList())
+        assertNull(provider.recentSecurityContext(), "it still has what was given up")
+        provider.readSecurityContext()
+
         signIn("another token")
         assertNull(provider.recentSecurityContext())
         signIn("token")

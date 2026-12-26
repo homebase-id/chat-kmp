@@ -121,7 +121,7 @@ class ConnectionService(
     private val _circles = MutableStateFlow(CircleMembershipState())
     val circles: StateFlow<CircleMembershipState> = _circles.asStateFlow()
 
-    private val onlineRefresh = OnlineRefresh(scope, isOnline) { refresh() }
+    private val onlineRefresh = OnlineRefresh(scope, isOnline, ::hydrateFromCache, ::refresh)
 
     // Trailing-debounce for push-driven invalidation (a new connection, ConnectionChanged, CircleDefinitionChanged).
     // Each event reschedules, so a burst (bulk circle edit, or the echo of our own mutation plus the
@@ -188,7 +188,7 @@ class ConnectionService(
                     }
                     // When the websocket comes back after an offline window, reconcile
                     // against the server — covers the airplane-mode-off case.
-                    is BackendEvent.ConnectionOnline -> onlineRefresh.refreshUnlessRunning()
+                    is BackendEvent.ConnectionOnline -> onlineRefresh.connected()
                     // Connection/circle state changed somewhere (another device, owner-console,
                     // server-side). These fan out to every session and echo our own mutations, so
                     // a single connection edit or a bulk circle change can arrive as a burst —
@@ -210,7 +210,7 @@ class ConnectionService(
         }
     }
 
-    fun start() = onlineRefresh.start(saved = ::hydrateFromCache)
+    fun start() = onlineRefresh.start()
 
     /**
      * Logout: cancel any in-flight refresh and drop the connection map back to

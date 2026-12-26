@@ -357,11 +357,10 @@ class AuthConnectionCoordinator(
                 // Unconditional: BG sync's syncAll() needs the drives mounted.
                 driveSyncManager.ensureMandatoryMounted()
 
-                // Resolve the cross-device registry from the local index and never block on
-                // the server here — everything below (WS connect, profile load) used to queue
-                // behind that round-trip on every login, warm restores included.
-                // [scheduleRegistryReconcile] does the server half afterwards, on a foreground start
-                // only (promoteToForeground replays it for a launch that began headless).
+                // Resolve the cross-device registry from the local index: everything below (WS connect,
+                // profile load) would queue behind a server round-trip. Only without a local copy does it
+                // ask the server, and then [scheduleRegistryReconcile] has nothing left to do. That runs on
+                // a foreground start only (promoteToForeground replays it for a launch that began headless).
                 // Unconditional: BG sync's syncAll() needs the drive list.
                 val (initialDrives, hasServerAnswer) = driveRegistry.bootstrap(deferServerReconcile = true)
                 // Resolve which optional drives this app token can actually READ before mounting

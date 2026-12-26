@@ -79,6 +79,7 @@ class SecurityContextProvider(
             secret = creds.secret,
         )
         throwForFailure(response)
+        latest = null
     }
 
     /**

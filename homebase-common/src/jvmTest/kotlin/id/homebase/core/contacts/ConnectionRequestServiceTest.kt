@@ -253,14 +253,43 @@ class ConnectionRequestServiceTest {
     }
 
     @Test
+    fun aReadThatHangsSinceTheLastConnectionIsStartedAgainWithTheNextOne() = runTest {
+        val h = Harness(this)
+        h.pending = sam
+        h.onRead = { awaitCancellation() }
+        h.bus.emit(ConnectionOnline)
+        h.awaitCall("GET /connections/requests")
+
+        h.onRead = {}
+        h.bus.emit(ConnectionOnline)
+
+        h.awaitShown(sam)
+    }
+
+    /** The other screens may open before Chat's list, which is what starts it. */
+    @Test
+    fun theLiveConnectionStartsItToo() = runTest {
+        val h = Harness(this)
+        h.bus.emit(ConnectionOnline)
+        h.settle()
+        assertEquals(oneRead, h.reads())
+
+        h.connections.start()
+        h.requests.start()
+        h.settle()
+        assertEquals(oneRead, h.reads())
+    }
+
+    @Test
     fun aRequestTheServerNoLongerHasIsntBroughtBackByTheCache() = runTest {
         val h = Harness(this, cacheOn = true)
         h.saveIncoming(sam)
-        h.bus.emit(ConnectionOnline)
-        withContext(Dispatchers.Default) { withTimeout(10_000) { h.requests.isLoaded.first { it } } }
-        h.saveIncoming(sam)
+        val saved = h.holdWrites()
 
+        h.bus.emit(ConnectionOnline)
         h.requests.start()
+        h.settle()
+        saved.countDown()
         h.settle()
 
         assertEquals(emptyList(), h.requests.incomingRequests.value)

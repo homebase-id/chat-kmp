@@ -62,14 +62,10 @@ class ConnectionRequestService(
      *  flag to decide whether to show "Unknown" vs. "Not connected" in the UI. */
     val isLoaded: StateFlow<Boolean> = _isLoaded.asStateFlow()
 
-    // The server's answer, an empty one too, isn't overwritten by a cache that's read later.
-    private var isIncomingRead = false
-    private var isOutgoingRead = false
-
     // What one session starts, cancelled at logout.
     private val session = scope + SupervisorJob(scope.coroutineContext[Job])
 
-    private val onlineRefresh = OnlineRefresh(session, connectionService.isOnline) { refresh() }
+    private val onlineRefresh = OnlineRefresh(session, connectionService.isOnline, ::hydrateFromCache, ::refresh)
 
     private val settling = MutableStateFlow<Map<OdinId, Job>>(emptyMap())
 
@@ -93,7 +89,7 @@ class ConnectionRequestService(
         job.invokeOnCompletion { settling.update { if (it[odinId] === job) it - odinId else it } }
     }
 
-    fun start() = onlineRefresh.start(saved = ::hydrateFromCache)
+    fun start() = onlineRefresh.start()
 
     private fun reset() {
         session.coroutineContext.cancelChildren()
@@ -101,13 +97,11 @@ class ConnectionRequestService(
         _incomingRequests.value = emptyList()
         _outgoingRequests.value = emptyList()
         _isLoaded.value = false
-        isIncomingRead = false
-        isOutgoingRead = false
     }
 
     init {
         val atStart = contactsSignIn.value
-        scope.launch { contactsSignIn.dropWhile { it == atStart }.filterNotNull().collect { onlineRefresh.refreshIfAsked() } }
+        scope.launch { contactsSignIn.dropWhile { it == atStart }.filterNotNull().collect { onlineRefresh.again() } }
         // Undispatched, so a replayed SessionEnded is handled before anyone can call start().
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             eventBus.events.collect { event ->
@@ -128,7 +122,7 @@ class ConnectionRequestService(
                     is BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized -> {
                         newlyConnected(event.identity)
                     }
-                    is BackendEvent.ConnectionOnline -> onlineRefresh.refreshUnlessRunning()
+                    is BackendEvent.ConnectionOnline -> onlineRefresh.connected()
                     is BackendEvent.SessionEnded -> reset()
                     else -> {}
                 }
@@ -142,10 +136,10 @@ class ConnectionRequestService(
             val cachedOutgoing = cache.hydrateOutgoingRequests()
             if (cachedIncoming == null && cachedOutgoing == null) return
             cachedIncoming?.let { incoming ->
-                if (!isIncomingRead && _incomingRequests.value.isEmpty()) _incomingRequests.value = incoming
+                if (_incomingRequests.value.isEmpty()) _incomingRequests.value = incoming
             }
             cachedOutgoing?.let { outgoing ->
-                if (!isOutgoingRead && _outgoingRequests.value.isEmpty()) _outgoingRequests.value = outgoing
+                if (_outgoingRequests.value.isEmpty()) _outgoingRequests.value = outgoing
             }
             _isLoaded.value = true
             Logger.d(tag = "ConnectionRequestService") {
@@ -169,12 +163,10 @@ class ConnectionRequestService(
                     "outgoingRecipients=${outgoing?.map { it.recipientOdinId }}"
         }
         if (incoming != null) {
-            isIncomingRead = true
             _incomingRequests.update { incoming }
             writeCache("persist incoming") { persistIncomingRequests(incoming.map { it.senderOdinId }) }
         }
         if (outgoing != null) {
-            isOutgoingRead = true
             _outgoingRequests.update { outgoing }
             writeCache("persist outgoing") { persistOutgoingRequests(outgoing.map { it.recipientOdinId }) }
         }
