@@ -632,6 +632,63 @@ class DriveSyncTest {
         }
         db.close()
     }
+
+    private val catchUpFileTypes = listOf(8890, 8891)
+
+    private fun catchUpPolicy() = chatPolicy().let {
+        val added = FileQueryParams(fileType = catchUpFileTypes)
+        it.copy(
+            initialQueries = it.initialQueries + added,
+            catchUp = DriveSyncPolicy.CatchUp(Uuid.parse("00000000-0000-0000-0000-000000000c01"), listOf(added)),
+        )
+    }
+
+    private fun isCatchUpQuery(req: QueryBatchRequest) = req.queryParams.fileType == catchUpFileTypes
+
+    /** Each entry of [rounds] is one sync round: whether the catch-up query answers. Returns the rounds that asked it. */
+    private fun roundsAskingTheCatchUp(existingInstall: Boolean, vararg rounds: Boolean): List<Int> {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        val asked = mutableListOf<Int>()
+        runTest {
+            val eventBus = EventBus()
+            val driveId = Uuid.random()
+            if (existingInstall) CursorStorage(db, driveId).saveCursor(QueryBatchCursor.fromStartPoint(UnixTimeUtc(999_999L)))
+            var crawls = 0
+            rounds.forEachIndexed { round, answers ->
+                val mockEngine = MockEngine { request ->
+                    val req = parseRequest(request)
+                    if (isWindowedCrawl(req)) crawls++
+                    if (isCatchUpQuery(req)) asked += round
+                    if (isCatchUpQuery(req) && !answers) respond("boom", HttpStatusCode.InternalServerError)
+                    else respond(emptyOkBody(), HttpStatusCode.OK)
+                }
+                // A new DriveSync each round: a restart must not ask again either.
+                buildSync(db, mockEngine, eventBus, backgroundScope, driveId, catchUpPolicy()).sync()?.join()
+                runCurrent()
+                // An empty page saves no cursor, and without one the next round would be a fresh sync.
+                CursorStorage(db, driveId).saveCursor(QueryBatchCursor.fromStartPoint(UnixTimeUtc(999_999L)))
+            }
+            assertEquals(rounds.size, crawls, "The round syncs the drive whatever the catch-up query answered")
+        }
+        db.close()
+        return asked
+    }
+
+    @Test
+    fun existingInstallRunsAddedQueriesOnce() =
+        assertEquals(listOf(0), roundsAskingTheCatchUp(existingInstall = true, true, true, true))
+
+    @Test
+    fun aFailedCatchUpIsTriedAgainAtTheNextSync() =
+        assertEquals(listOf(0, 1, 2), roundsAskingTheCatchUp(existingInstall = true, false, false, true, true))
+
+    @Test
+    fun aFreshSyncNeedsNoCatchUp() =
+        assertEquals(listOf(0), roundsAskingTheCatchUp(existingInstall = false, true, true))
+
+    @Test
+    fun aFreshSyncWhoseAddedQueryFailedCatchesUpAtTheNextSync() =
+        assertEquals(listOf(0, 1), roundsAskingTheCatchUp(existingInstall = false, false, true, true))
 }
 
 // Named as the platform's: the in-round retry matches a connection cut by class name.

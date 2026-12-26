@@ -1,5 +1,6 @@
 package id.homebase.chat.services.convo
 
+import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.upload.ContentHashes
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import id.homebase.api.client.auth.ApiCredentials
@@ -10,10 +11,12 @@ import id.homebase.api.client.connections.IntroductionSender
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.DeleteLocalFilesByFileIdRequest
 import id.homebase.api.client.drives.files.DriveOutboxUploader
+import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
 import id.homebase.api.client.drives.upload.UploadFileRequest
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
+import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.MainIndexMetaHelpers
@@ -54,15 +57,13 @@ import kotlinx.coroutines.test.TestScope
  * Use via `ConversationServiceTestFixture().use { fixture -> ... }` so the
  * in-memory DB is closed at the end of each test.
  */
-class ConversationServiceTestFixture : AutoCloseable {
+class ConversationServiceTestFixture(val testDomain: String = "owner.test") : AutoCloseable {
 
     // Fixed identityId — matches the hardcoded value in ApiCredentials.getIdentityId()
     val testIdentityId: Uuid = Uuid.parse("7b1be23b-48bb-4304-bc7b-db5910c09a92")
 
     // Chat drive alias from SystemDriveConstants.chatDrive
     val chatDriveId: Uuid = Uuid.parse("9ff813af-f2d6-1e2f-9b9d-b189e72d1a11")
-
-    val testDomain: String = "owner.test"
 
     lateinit var dbm: DatabaseManager
         private set
@@ -87,6 +88,8 @@ class ConversationServiceTestFixture : AutoCloseable {
     lateinit var payloadEncryptor: FakePayloadBundleEncryptor
         private set
     lateinit var optimisticWriter: OptimisticWriter
+        private set
+    lateinit var groupChanges: GroupChangesService
         private set
 
     /**
@@ -140,6 +143,7 @@ class ConversationServiceTestFixture : AutoCloseable {
             localAppDataLocks = localAppDataLocks,
         )
 
+        groupChanges = GroupChangesService(credentialsManager, dbm, outboxSync)
         messageSender = testChatMessageSenderService(
             scope = scope,
             outboxSync = outboxSync,
@@ -160,6 +164,7 @@ class ConversationServiceTestFixture : AutoCloseable {
             chatMessageSenderService = if (realMessageSender) messageSender else statusMessageSender,
             optimisticWriter = optimisticWriter,
             conversationStream = conversationLoader,
+            groupChanges = groupChanges,
             participantLookup = participantLookup,
             // Heal-payload-reuse helpers — null by default, but tests exercising
             // the heal redistribute path (image preservation) pass fakes. A null
@@ -186,6 +191,7 @@ class ConversationServiceTestFixture : AutoCloseable {
             optimisticWriter = optimisticWriter,
             chatMessageSenderService = statusMessageSender,
             convoOps = conversationService,
+            groupChanges = groupChanges,
         )
 
     // ---------- DB seed helpers ----------
@@ -205,6 +211,7 @@ class ConversationServiceTestFixture : AutoCloseable {
         localTags: List<Uuid> = emptyList(),
         archivalStatus: Int = 0,
         seedAdminFile: Boolean = true,
+        author: String = testDomain,
     ): Uuid {
         val participants = listOf(testDomain) + others
         val adminDataJson =
@@ -213,7 +220,7 @@ class ConversationServiceTestFixture : AutoCloseable {
             fileId = Uuid.random(),
             uniqueId = conversationId,
             participants = participants,
-            originalAuthor = testDomain,
+            originalAuthor = author,
             isGroup = true,
             adminDataJson = adminDataJson,
             title = title,
@@ -223,13 +230,13 @@ class ConversationServiceTestFixture : AutoCloseable {
 
         if (seedAdminFile) {
             // Separate admin file (takes priority over adminData when read by
-            // ConversationAdminInfo.queryFromDb — see AdminQueryTest for details).
+            // groupFiles — see AdminQueryTest for details).
             insertAdminFile(
                 fileId = Uuid.random(),
-                uniqueId = ChatProtocol.getAdminFileUniqueId(conversationId),
+                uniqueId = groupAdminFileUniqueId(conversationId),
                 groupId = conversationId,
                 admins = adminDomains,
-                originalAuthor = testDomain
+                originalAuthor = author
             )
         }
         return conversationId
@@ -407,6 +414,8 @@ class ConversationServiceTestFixture : AutoCloseable {
         return drained
     }
 
+    suspend fun changesTo(conversationId: Uuid) = GroupChangesReader(credentialsManager, dbm).load(conversationId).changes
+
     /** Load the current conversation HomebaseFile from the in-memory DB. */
     suspend fun getConversationFile(conversationId: Uuid) =
         dbm.driveMainIndex.selectHomebaseFileByUnique(
@@ -431,6 +440,15 @@ class ConversationServiceTestFixture : AutoCloseable {
 
     fun allowOutboxInserts() {
         rawDriver!!.execute(null, "DROP TRIGGER IF EXISTS fail_outbox_insert;", 0)
+    }
+
+    /** All of them, or the ones that say [naming] under [key]. */
+    suspend fun whileKeyValueWritesFail(key: Uuid? = null, naming: String = "", block: suspend () -> Unit) {
+        val driver = rawDriver!!
+        val which = key?.let { "WHEN NEW.key = x'${it.toHexString()}' AND instr(NEW.data, CAST('$naming' AS BLOB)) > 0" }.orEmpty()
+        driver.execute(null, "CREATE TRIGGER fail_key_value BEFORE INSERT ON KeyValue $which BEGIN SELECT RAISE(ABORT, 'forced'); END;", 0)
+        block()
+        driver.execute(null, "DROP TRIGGER fail_key_value;", 0)
     }
 
     // One in-memory connection serves every thread: reads on their own lane meet an open outbox checkout cursor (SQLITE_BUSY).
@@ -685,6 +703,15 @@ fun Outbox.asUploadFileRequest(): UploadFileRequest {
     return OdinSystemSerializer.deserialize<UploadFileRequest>(json.decodeToString())
 }
 
+fun Outbox.asUpdateFileRequestOrNull(): UpdateFileByUniqueIdRequest? {
+    if (this.uploadType != DriveOutboxUploader.UpdateFile) return null
+    return try {
+        OdinSystemSerializer.deserialize<UpdateFileByUniqueIdRequest>(this.json.decodeToString())
+    } catch (_: Throwable) {
+        null
+    }
+}
+
 fun Outbox.isHardDeleteRequest(): Boolean = asHardDeleteRequestOrNull() != null
 
 // ---------- Test doubles ----------
@@ -728,11 +755,15 @@ class FakeStatusMessageSender : StatusMessageSender {
         val previousMessageUniqueId: Uuid?,
         val additionalRecipients: List<OdinId>,
         val recipientOverride: List<OdinId>?,
+        val userDate: UnixTimeUtc? = null,
     )
     val calls = mutableListOf<Call>()
 
     /** Set to make every send throw, for tests that need a mid-flow service failure. */
     var failWith: Throwable? = null
+
+    /** How many go out before [failWith]. */
+    var failAfter = 0
 
     override suspend fun sendStatusMessage(
         messageUniqueId: Uuid,
@@ -742,6 +773,7 @@ class FakeStatusMessageSender : StatusMessageSender {
         payloadBundle: PayloadBundle?,
         additionalRecipients: List<OdinId>,
         recipientOverride: List<OdinId>?,
+        userDate: UnixTimeUtc?,
     ): SendMessageResult {
         calls += Call(
             messageUniqueId = messageUniqueId,
@@ -750,8 +782,9 @@ class FakeStatusMessageSender : StatusMessageSender {
             previousMessageUniqueId = previousMessageUniqueId,
             additionalRecipients = additionalRecipients,
             recipientOverride = recipientOverride,
+            userDate = userDate,
         )
-        failWith?.let { throw it }
+        if (calls.size > failAfter) failWith?.let { throw it }
         return SendMessageResult(messageUniqueId)
     }
 }

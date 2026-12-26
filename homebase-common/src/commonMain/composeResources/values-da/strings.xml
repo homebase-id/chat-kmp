@@ -589,6 +589,7 @@
     <string name="chat_group_remove_member">Fjern %1$s fra denne gruppe?</string>
     <string name="chat_group_remove_member_warning">Du kan ikke fjerne medlem. En gruppe skal bestå af mindst 2 yderligere medlemmer end dig selv..</string>
     <string name="chat_group_edit">Redigér gruppe</string>
+    <string name="chat_group_photo_no_file">Denne enhed har ikke gruppens egen fil endnu, så billedet kan ikke ændres her.</string>
     <string name="chat_group_add_members">Tilføj medlemmer</string>
     <string name="chat_group_members_list">%1$s og dig</string>
     <string name="chat_group_members_list_many">%1$s, dig og %2$s andre</string>
@@ -664,6 +665,7 @@
     <string name="chat_group_heal_progress_sending_admin_file">Sender adminfil til %1$s</string>
     <string name="chat_group_heal_progress_asking_cleanup_group_file">Beder %1$s om at rydde op i deres gruppefil</string>
     <string name="chat_group_heal_progress_asking_cleanup_admin_file">Beder %1$s om at rydde op i deres adminfil</string>
+    <string name="chat_group_heal_progress_telling_group">Fortæller %1$s, hvordan gruppen ser ud nu</string>
     <string name="chat_group_heal_progress_still_queued">Stadig i kø til %1$s (serveren prøver igen)</string>
 
     <!-- Group-info file health diagnostic (footer at the bottom of group settings).

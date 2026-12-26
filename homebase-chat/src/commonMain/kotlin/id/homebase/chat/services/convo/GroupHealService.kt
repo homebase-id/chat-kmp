@@ -11,7 +11,7 @@ import id.homebase.api.sync.database.enqueued
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.GroupHealCleanupInfo
-import id.homebase.chat.services.GroupHealInfo
+import id.homebase.chat.services.NO_GROUP_CREATOR
 import id.homebase.chat.services.StatusMessage
 import id.homebase.chat.services.StatusMessageData
 import id.homebase.chat.services.outbox.OptimisticWriter
@@ -59,9 +59,10 @@ sealed interface HealPhase {
  *   copy via [StatusMessage.GroupHealRequested], so the next heal cycle can push
  *   a clean copy. Mechanically the heal-message is a single status carrying both
  *   canonical versionTags, so heal only sends one message addressed to the
- *   *union* of these two sets — the split lets callers render one progress row
- *   per (peer, file). Null lists mean "broadcast" (legacy); empty means "skip
+ *   *union* of these sets and [tellTo] — the split lets callers render one
+ *   progress row per (peer, file). Null lists mean "broadcast" (legacy); empty means "skip
  *   the message".
+ * - [tellTo]: the same message, from an admin: it tells them what the group looks like.
  *
  * Peers with `MemberFileExistsStatus.Error` / `MemberFileExistsStatus.Loading`
  * MUST be filtered out by the caller before constructing the plan.
@@ -71,15 +72,11 @@ data class HealPlan(
     val resendAdminTo: List<OdinId>?,
     val healMessageMainTo: List<OdinId>?,
     val healMessageAdminTo: List<OdinId>?,
+    val tellTo: List<OdinId>? = null,
 ) {
-    /** Union of the per-file heal-message sets — what actually goes out on the wire. */
+    /** Union of the heal-message sets — what actually goes out on the wire. */
     val healMessageUnionTo: List<OdinId>?
-        get() {
-            val main = healMessageMainTo
-            val admin = healMessageAdminTo
-            if (main == null && admin == null) return null
-            return ((main.orEmpty()) + (admin.orEmpty())).distinct()
-        }
+        get() = listOfNotNull(tellTo, healMessageMainTo, healMessageAdminTo).takeIf { it.isNotEmpty() }?.flatten()?.distinct()
 }
 
 data class HealGroupResult(
@@ -105,7 +102,7 @@ data class HealGroupResult(
     val mainTargets: List<OdinId> = emptyList(),
     val adminTargets: List<OdinId> = emptyList(),
     /** Audience of the heal-request status message. Same peer set covers
-     *  both HealRequestGroupFile and HealRequestAdminFile rows. */
+     *  every row the message stands for: TellGroup and both heal-request ones. */
     val healMessageTargets: List<OdinId> = emptyList(),
 ) {
     val didAnything: Boolean
@@ -128,18 +125,13 @@ class GroupHealService(
     private val optimisticWriter: OptimisticWriter,
     private val chatMessageSenderService: StatusMessageSender,
     private val convoOps: GroupHealConversationOps,
+    private val groupChanges: GroupChangesService,
 ) {
     private val chatDrive = chatTargetDrive.alias
 
     /**
-     * Manually re-distribute the group files (main conversation file + admin
-     * file) to all current participants, for any of those files the caller
-     * authored. This is a recovery aid for groups where one or more recipients
-     * did not receive (or lost) the original group file. Per-file authorship is
-     * checked individually — the caller may have authored only one of the two
-     * and the other will be left untouched.
-     *
-     * Each step is debug-logged so a failure can be diagnosed in homebase.log.
+     * An admin tells every member the whole group; whoever made its files also sends those again, to who lost or never got
+     * them. Each step is logged, so a failure can be diagnosed in homebase.log.
      */
     suspend fun healGroupDistribution(
         conversationId: Uuid,
@@ -167,7 +159,9 @@ class GroupHealService(
         // server builds without the peer-exists endpoint.
         val mainTargets = plan?.resendMainTo ?: allRecipients
         val adminTargets = plan?.resendAdminTo ?: allRecipients
-        val healMessageTargets = plan?.healMessageUnionTo  // null = broadcast to all participants
+        val callerIsAdmin = !conversation.isLegacyGroup && domain in conversation.admins
+        // null = broadcast to all participants
+        val healMessageTargets = plan?.healMessageUnionTo
 
         Logger.i {
             "healGroupDistribution: START conversationId=$conversationId domain=$domain " +
@@ -187,68 +181,44 @@ class GroupHealService(
 
         // Status broadcast — send the canonical group identity BEFORE the file
         // pushes so a recipient processing the same sync batch sees the
-        // cleanup directive first. Only the original author of the main file
-        // has authority to announce the canonical identity, so the same
-        // mainAuthor == domain gate below applies — but we send the status
-        // even when only the admin file is healable, since both files share
-        // the same originalAuthor in practice.
+        // cleanup directive first. It names the main file's author, and only
+        // from them does a recipient take it as that directive.
         val preMainFile = convoOps.getConversationHomebaseFile(conversationId)
         val preAdminFile = convoOps.getConversationAdminHomebaseFile(conversationId)
-        val callerIsMainAuthor = preMainFile != null &&
-                (preMainFile.fileMetadata.originalAuthor ?: preMainFile.fileMetadata.senderOdinId) == domain
-        val healMessageRecipientsActual: List<OdinId>? = when {
-            healMessageTargets == null -> null               // null = legacy broadcast (no override)
-            healMessageTargets.isEmpty() -> emptyList()      // empty = skip the send entirely
-            else -> healMessageTargets
-        }
-        val shouldSendHealMessage = callerIsMainAuthor && healMessageRecipientsActual != emptyList<OdinId>()
+        val callerIsMainAuthor = preMainFile?.creator(domain) == domain
+        val shouldSendHealMessage = (callerIsAdmin || callerIsMainAuthor) && healMessageTargets?.isEmpty() != true
         // Audience for progress-event purposes only. When override is null we'll
         // broadcast, so use allRecipients as the visible set.
-        val healMessageAudience = healMessageRecipientsActual ?: allRecipients
+        val healMessageAudience = healMessageTargets ?: allRecipients
         if (shouldSendHealMessage) {
             onPhase?.invoke(HealPhase.HealMessageSending(healMessageAudience))
-            val statusMessageUniqueId = Uuid.random()
             try {
                 val canonicalAdminsForStatus = conversation.admins.toList()
                 Logger.i {
                     "healGroupDistribution: sending GroupHealRequested status conversationId=$conversationId " +
-                        "messageUniqueId=$statusMessageUniqueId " +
-                        "versionTag=${preMainFile.fileMetadata.versionTag} " +
+                        "versionTag=${preMainFile?.fileMetadata?.versionTag} " +
                         "adminVersionTag=${preAdminFile?.fileMetadata?.versionTag} " +
                         "title=\"${conversation.name}\" " +
                         "participants(${conversation.participants.size})=${conversation.participants.map { it.domainName }} " +
                         "admins(${canonicalAdminsForStatus.size})=${canonicalAdminsForStatus.map { it.domainName }} " +
-                        "recipientOverride=${healMessageRecipientsActual?.map { it.domainName }}"
+                        "recipientOverride=${healMessageTargets?.map { it.domainName }}"
                 }
-                chatMessageSenderService.sendStatusMessage(
-                    messageUniqueId = statusMessageUniqueId,
-                    conversationId = conversationId,
-                    statusMessage = StatusMessageData(
-                        statusMessage = StatusMessage.GroupHealRequested,
-                        groupHeal = GroupHealInfo(
-                            conversationUniqueId = conversationId,
-                            canonicalOriginalAuthor = domain,
-                            canonicalVersionTag = preMainFile.fileMetadata.versionTag,
-                            canonicalTitle = conversation.name,
-                            canonicalParticipants = conversation.participants,
-                            canonicalAdminFileUniqueId = ChatProtocol.getAdminFileUniqueId(conversationId),
-                            canonicalAdminVersionTag = preAdminFile?.fileMetadata?.versionTag,
-                            canonicalAdmins = canonicalAdminsForStatus,
-                        ),
-                    ),
-                    recipientOverride = healMessageRecipientsActual,
+                val status = StatusMessageData(
+                    statusMessage = StatusMessage.GroupHealRequested,
+                    groupHeal = convoOps.groupInfo(conversation, conversation.participants),
                 )
-                healMessageRecipientCount = healMessageRecipientsActual?.size ?: allRecipients.size
-                healMessageUniqueIdOut = statusMessageUniqueId
+                check(status.fitsOneMessage()) { "the group of ${conversation.participants.size} doesn't fit one message" }
+                healMessageUniqueIdOut = convoOps.sendGroupChanges(conversationId, listOf(status), recipientOverride = healMessageTargets)
+                healMessageRecipientCount = healMessageTargets?.size ?: allRecipients.size
                 onPhase?.invoke(HealPhase.HealMessageSent(healMessageAudience))
             } catch (t: Throwable) {
                 // Best-effort: don't let a status-send failure block the file pushes.
                 Logger.w(t) { "healGroupDistribution: GroupHealRequested status send FAILED for $conversationId" }
                 onPhase?.invoke(HealPhase.HealMessageFailed(healMessageAudience, t))
             }
-        } else if (!callerIsMainAuthor) {
-            Logger.d { "healGroupDistribution: skipping status broadcast — caller is not the original author of main file" }
-            onPhase?.invoke(HealPhase.HealMessageSkipped(healMessageAudience, "not-author"))
+        } else if (!callerIsAdmin && !callerIsMainAuthor) {
+            Logger.d { "healGroupDistribution: skipping status broadcast — caller is neither an admin nor the original author of main file" }
+            onPhase?.invoke(HealPhase.HealMessageSkipped(healMessageAudience, "not-admin"))
         } else {
             Logger.d { "healGroupDistribution: skipping status broadcast — heal message recipient set is empty (no peers reported PresentAuthoredByOther)" }
             onPhase?.invoke(HealPhase.HealMessageSkipped(emptyList(), "no-other-author-peers"))
@@ -260,7 +230,7 @@ class GroupHealService(
             Logger.w { "healGroupDistribution: no local main conversation file for $conversationId — skipping main" }
             onPhase?.invoke(HealPhase.MainSkipped(mainTargets, "no-local-file"))
         } else {
-            val mainAuthor = mainFile.fileMetadata.originalAuthor ?: mainFile.fileMetadata.senderOdinId
+            val mainAuthor = mainFile.creator(domain)
             val mainPending = mainFile.fileMetadata.localAppData?.tags?.contains(ChatProtocol.isPendingSendTag) == true
             Logger.d { "healGroupDistribution: main file fileId=${mainFile.fileId} sender=${mainFile.fileMetadata.senderOdinId} originalAuthor=${mainFile.fileMetadata.originalAuthor} resolvedAuthor=$mainAuthor versionTag=${mainFile.fileMetadata.versionTag} isPending=$mainPending localTags=${mainFile.fileMetadata.localAppData?.tags}" }
             if (mainAuthor != domain) {
@@ -300,7 +270,7 @@ class GroupHealService(
             Logger.w { "healGroupDistribution: no local admin file for $conversationId — skipping admin" }
             onPhase?.invoke(HealPhase.AdminSkipped(adminTargets, "no-local-file"))
         } else {
-            val adminAuthor = adminFile.fileMetadata.originalAuthor ?: adminFile.fileMetadata.senderOdinId
+            val adminAuthor = adminFile.creator(domain)
             val adminPending = adminFile.fileMetadata.localAppData?.tags?.contains(ChatProtocol.isPendingSendTag) == true
             Logger.d { "healGroupDistribution: admin file fileId=${adminFile.fileId} sender=${adminFile.fileMetadata.senderOdinId} originalAuthor=${adminFile.fileMetadata.originalAuthor} resolvedAuthor=$adminAuthor versionTag=${adminFile.fileMetadata.versionTag} isPending=$adminPending localTags=${adminFile.fileMetadata.localAppData?.tags}" }
             if (adminAuthor != domain) {
@@ -383,14 +353,16 @@ class GroupHealService(
      *
      * Legacy compatibility: pre-hardening senders set
      * [GroupHealInfo.canonicalAdmins] to null. In that case the admin branch
-     * falls back to the old delete-only behaviour (relying on getAdmins()'
+     * falls back to the old delete-only behaviour (relying on the
      * originalAuthor fallback to keep things functional in the gap). The
      * main-file branch always has enough data to rebuild — title and
      * participants have always been in the payload.
      *
      * Early-return cases (no side effects, message left in chat):
+     *   - It was sent in another conversation than the one it names.
+     *   - The sender isn't an admin of the group we have, and we know who is.
      *   - Sender's domain doesn't match the canonical originalAuthor (forgery
-     *     guard).
+     *     guard), which also refuses one that names nobody ([NO_GROUP_CREATOR]).
      *   - The canonical originalAuthor is us (we're seeing our own outgoing
      *     status loop back).
      *   - The local conversation is in Left/Removed/RejoinPending state — we
@@ -408,6 +380,12 @@ class GroupHealService(
         val info = status.groupHeal ?: return
         val audit = MethodAudit("handleIncomingHealRequest")
         audit.start("conversationId=${info.conversationUniqueId} sender=${sender.domainName} canonicalAuthor=${info.canonicalOriginalAuthor.domainName} messageFileId=${messageFile.fileId}")
+
+        if (messageFile.fileMetadata.appData.groupId != info.conversationUniqueId) {
+            audit.checkFail("sameConversation", "sent in ${messageFile.fileMetadata.appData.groupId}")
+            audit.finish("REJECTED at sameConversation")
+            return
+        }
 
         // Forgery guard: only the canonical author can announce themselves.
         if (sender != info.canonicalOriginalAuthor) {
@@ -432,6 +410,14 @@ class GroupHealService(
         ) {
             audit.info("local state=$state — skipping heal for left/removed conversation")
             audit.finish("skipped — left/removed")
+            return
+        }
+
+        // Naming yourself as the author would otherwise be enough to have our copy deleted. A copy that knows no admins
+        // is one this is here to repair.
+        if (sender !in convo?.admins.orEmpty() && groupChanges.knowsAdmins(info.conversationUniqueId)) {
+            audit.checkFail("senderIsAdmin", "${sender.domainName} is not an admin of our copy")
+            audit.finish("REJECTED at senderIsAdmin")
             return
         }
 
@@ -484,21 +470,15 @@ class GroupHealService(
         //             follow-up peer push).
         //   broken  → row exists but originalAuthor diverges from the
         //             canonical identity (vt drift alone is no longer a
-        //             corruption signal — see isServerFileBroken).
+        //             corruption signal).
         // A previous implementation collapsed missing into "not broken"
-        // because mainFile==null short-circuited the && isServerFileBroken
-        // check, leaving users whose file had vanished from both DB and
-        // server-side drive permanently stuck.
+        // because mainFile==null short-circuited the check, leaving users
+        // whose file had vanished from both DB and server-side drive
+        // permanently stuck.
         val mainMissing = mainFile == null
         val adminMissing = adminFile == null
-        val mainBroken = mainFile != null && isServerFileBroken(
-            serverFile = mainFile,
-            groupCanonicalAuthor = info.canonicalOriginalAuthor,
-        )
-        val adminBroken = adminFile != null && isServerFileBroken(
-            serverFile = adminFile,
-            groupCanonicalAuthor = info.canonicalOriginalAuthor,
-        )
+        val mainBroken = mainFile != null && mainFile.creator(domain) != info.canonicalOriginalAuthor
+        val adminBroken = adminFile != null && adminFile.creator(domain) != info.canonicalOriginalAuthor
         val mainNeedsHeal = mainMissing || mainBroken
         val adminNeedsHeal = adminMissing || adminBroken
 
@@ -633,7 +613,7 @@ class GroupHealService(
                 // Legacy sender (canonicalAdmins not in payload) — we can't
                 // fully rebuild the admin file. Fall back to the prior
                 // behaviour: if the admin row is broken locally, delete it so
-                // a future peer push lands cleanly; getAdmins() falls back to
+                // a future peer push lands cleanly; the admins fall back to
                 // originalAuthor in the gap. If the admin file is merely
                 // missing there's nothing to do here — a future heal from a
                 // hardened sender will carry canonicalAdmins.
@@ -745,15 +725,5 @@ class GroupHealService(
             if (enqueued.enqueued) audit.checkPass("healMsgHardDeleteEnqueue")
             else audit.checkWarn("healMsgHardDeleteEnqueue", "tryEnqueue → $enqueued")
         }.onFailure { e -> audit.threw("healMsgHardDeleteEnqueue", e) }
-    }
-
-    // Checks if the (group) file(s) on the server is broken
-    private fun isServerFileBroken(
-        serverFile: HomebaseFile,
-        groupCanonicalAuthor: OdinId,
-    ): Boolean {
-        // VersionTag is deliberately NOT consulted
-        val localAuthor = serverFile.fileMetadata.originalAuthor ?: serverFile.fileMetadata.senderOdinId
-        return localAuthor != groupCanonicalAuthor
     }
 }

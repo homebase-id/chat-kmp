@@ -72,12 +72,9 @@ import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.client.auth.ownName
 import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.client.drives.query.DriveQueryProvider
-import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.core.config.photosLabeledDrive
-import id.homebase.api.sync.DriveSyncPolicy
-import kotlin.time.Duration.Companion.days
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.auth.login.LoginViewModel
 import id.homebase.chat.addgroupmembers.AddGroupMembersViewModel
@@ -156,6 +153,7 @@ import id.homebase.chat.services.convo.ConversationMapper
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.convo.GroupHealConversationOps
 import id.homebase.core.config.chatTargetDrive
+import id.homebase.chat.services.convo.GroupChangesService
 import id.homebase.chat.services.convo.GroupHealService
 import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.chat.services.convo.LocalLastReadUpdater
@@ -359,7 +357,6 @@ import id.homebase.core.config.labeledDrives
 import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.moments.services.MomentsUserStateStore
 import id.homebase.core.sync.DriveRegistry
-import id.homebase.core.sync.RegistryDriveFileType
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import id.homebase.chat.miniapp.MiniAppGate
@@ -754,19 +751,7 @@ val appModule = module {
         DriveSyncManager(
             get(), get(), get(), get(), get(),
             mandatoryDrives = mandatorySyncDrives.associate { it.drive.alias to it.label },
-            // Windowed fresh sync (#1223): first login pulls only the last 14 days of
-            // chat plus the FULL conversation list (initialQueries); older history is
-            // reachable per conversation via ChatMessageStream.loadOlderMessagesFromServer
-            // (the "Load more" row at the top of a conversation).
-            driveSyncPolicies = mapOf(
-                SystemDriveConstants.chatDrive.alias to DriveSyncPolicy(
-                    fullSyncWindow = 14.days,
-                    initialQueries = listOf(
-                        FileQueryParams(fileType = listOf(ChatProtocol.ConversationFileType)),
-                        FileQueryParams(fileType = listOf(RegistryDriveFileType)),
-                    ),
-                ),
-            ),
+            driveSyncPolicies = mapOf(SystemDriveConstants.chatDrive.alias to chatDriveSyncPolicy),
             // Chat is the landing screen (and web's first paint): first claim on the greedy budget.
             // Feed, Moments and Photos are large and not visible on first paint: after every small drive.
             collectionHead = listOf(chatLabeledDrive.drive.alias),
@@ -991,12 +976,6 @@ val appModule = module {
                 // Likewise: it takes in friends' keys files as they sync, so a send seals with no network.
                 get<ContactKeys>()
 
-                // Let ChatMessageStream skip messages for left conversations
-                get<ChatMessageStream>().isConversationLeft = { conversationId ->
-                    conversationStream.getConversationById(conversationId)
-                        ?.conversationState.let { it == ConversationState.Left || it == ConversationState.Removed }
-                }
-
                 // region Recovery: missing or deleted conversation file
                 val conversationService = get<ConversationService>()
                 conversationStream.onRecoverConversation = { conversationId, originalAuthor ->
@@ -1125,6 +1104,7 @@ val appModule = module {
     }
     singleOf(::EmergencyContactReceiveService)
     singleOf(::ContactService)
+    singleOf(::GroupChangesService)
     singleOf(::ConversationStream) bind ConversationLoader::class
     single<id.homebase.chat.services.convo.ConversationParticipantLookup> { get<ConversationStream>() }
     // Manual `single` (not `singleOf(::ConversationService)`) because the
@@ -1145,6 +1125,7 @@ val appModule = module {
             chatMessageSenderService = get(),
             optimisticWriter = get(),
             conversationStream = get(),
+            groupChanges = get(),
             participantLookup = get(),
             driveSyncManager = get(),
             resendBytes = get<PayloadReader>().resendSource(),
@@ -1161,7 +1142,16 @@ val appModule = module {
     // emits after successful group creation, ConversationListViewModel collects and
     // surfaces the IntroducePreflight dialog if any recipient is non-Ready.
     singleOf(::PostCreateIntroductionPreflightBus)
-    singleOf(::ChatServerHistory)
+    single {
+        ChatServerHistory(
+            credentialsManager = get(),
+            dbm = get(),
+            driveQueryProvider = get(),
+            onStatusMessages = { conversationId ->
+                if (get<GroupChangesService>().lookAgain(conversationId)) get<ConversationLoader>().loadConversation(conversationId)
+            },
+        )
+    }
     single {
         val ownerSession: OwnerSessionRepository = get()
         ChatMessageStream(

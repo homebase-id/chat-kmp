@@ -4,9 +4,9 @@ import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.upload.UpdateFileByFileIdRequest
 import id.homebase.api.client.drives.upload.UploadAppFileMetaData
 import id.homebase.api.client.drives.upload.UploadFileMetadata
+import id.homebase.api.client.drives.upload.headerOnlyUpdate
 import id.homebase.api.media.MediaLocation
 import id.homebase.photobase.backup.PhotoContent
-import id.homebase.photobase.headerOnlyUpdate
 import id.homebase.photobase.mergedContent
 import id.homebase.photobase.retryingConflicts
 import kotlinx.datetime.UtcOffset

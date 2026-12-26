@@ -87,8 +87,7 @@ Tier 3 — START/finish with try/catch wrap (one-shot tag flips):
 - `introduceEveryone`
 
 Read-only accessors (`requireConversation`, `requireConversationFileId`,
-`getConversation`, `getConversationHomebaseFile`, `getConversationAdminHomebaseFile`,
-`getAdmins`) are **not instrumented** — they'd just add noise.
+`getConversation`, `getConversationHomebaseFile`, `getConversationAdminHomebaseFile`) are **not instrumented** — they'd just add noise.
 
 ---
 

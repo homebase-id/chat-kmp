@@ -99,12 +99,10 @@ class ChatMessageStreamLoadRaceTest {
 
         // processIncrementalBatch maps on Dispatchers.Default before reaching its
         // window gate, so "the event was emitted" is not "the gate was evaluated".
-        // isConversationLeft is called immediately before that gate with no
-        // suspension in between — use it as the barrier.
-        val batchAtWindowGate = CompletableDeferred<Unit>()
-        fixture.stream.isConversationLeft = { id ->
-            if (id == conversationId) batchAtWindowGate.complete(Unit)
-            false
+        // The batch's messages surface right after that gate.
+        val batchPastWindowGate = CompletableDeferred<Unit>()
+        fixture.onSurfaced = { messages ->
+            if (messages.any { it.id == racingMessage.uniqueId() }) batchPastWindowGate.complete(Unit)
         }
 
         val fetchA = gate.armNextRead(messagePageRead)
@@ -119,7 +117,7 @@ class ChatMessageStreamLoadRaceTest {
                 batchData = listOf(racingMessage),
             )
         )
-        batchAtWindowGate.await()
+        batchPastWindowGate.await()
 
         fetchA.release()
         load.join()
@@ -146,10 +144,9 @@ class ChatMessageStreamLoadRaceTest {
         val duringFetchA = fixture.buildMessageFile(userDateMs = 2_000L)
         val duringReRead = fixture.buildMessageFile(userDateMs = 3_000L)
 
-        val batchAtWindowGate = CompletableDeferred<Unit>()
-        fixture.stream.isConversationLeft = { id ->
-            if (id == conversationId) batchAtWindowGate.complete(Unit)
-            false
+        val batchPastWindowGate = CompletableDeferred<Unit>()
+        fixture.onSurfaced = { messages ->
+            if (messages.any { it.id == duringReRead.uniqueId() }) batchPastWindowGate.complete(Unit)
         }
 
         val fetchA = gate.armNextRead(messagePageRead)
@@ -182,7 +179,7 @@ class ChatMessageStreamLoadRaceTest {
                 batchData = listOf(duringReRead),
             )
         )
-        batchAtWindowGate.await()
+        batchPastWindowGate.await()
 
         reRead.release()
         load.join()

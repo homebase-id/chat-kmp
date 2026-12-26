@@ -1,6 +1,7 @@
 package id.homebase.chat.services.convo
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.chat.GroupState
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.HomebaseFile
@@ -44,7 +45,7 @@ class ConversationMapper(
 ) {
 
     private val logger = Logger.withTag("ConversationMapper")
-    private val chatDrive = chatTargetDrive.alias
+    private val groupChanges = GroupChangesReader(credentialsManager, dbm)
 
     /**
      * MANDATORY — basic conversation row required to render the list.
@@ -58,20 +59,15 @@ class ConversationMapper(
      * Explicitly does NOT populate:
      *   - `lastMessage*` fields (defaults: " ", null, false)
      *   - `unreadCount` (default 0)
-     *   - admin-file resolved `admins` set (see [applyAdmins])
-     *
-     * For group conversations this still seeds `admins` from the in-
-     * content `adminData` (already parsed as part of appData) or falls
-     * back to `originalAuthor`. That avoids a DB round-trip at first
-     * paint; [applyAdmins] upgrades to the separate admin-file set
-     * afterwards if one exists.
      *
      * Do not add DB calls, network calls, or per-row fan-out to this
      * method — anything optional belongs in an `applyX` patcher called
      * from an enrichment pass. This is the fast first-paint path; every
      * added cost here delays tap-to-render latency on cold start.
+     *
+     * @param loaded The group with its other files, which the caller reads; without them it's as this file says.
      */
-    suspend fun mapToBasic(conversationFile: HomebaseFile): ConversationUiModel {
+    suspend fun mapToBasic(conversationFile: HomebaseFile, loaded: GroupState? = null): ConversationUiModel {
         val startedAt = Clock.System.now().toEpochMilliseconds()
         val rowId = conversationFile.fileMetadata.appData.uniqueId
         try {
@@ -103,10 +99,13 @@ class ConversationMapper(
                     }
 
                 val rawRecipients = conversationData.recipients
-                val participants = rawRecipients.filterNotNull().distinct()
-                require(participants.isNotEmpty()) { "Conversation has no valid participants" }
+                val isGroup = conversationFile.isTaggedGroup()
+                val recipients = rawRecipients.filterNotNull().distinct()
+                val group = if (isGroup || recipients.size > 2) loaded ?: groupIn(conversationFile, domain) else null
+                val participants = group?.members?.toList() ?: recipients
+                // Everyone in the file may have left the group since; a file that names nobody is broken.
+                require(participants.isNotEmpty() || isGroup && recipients.isNotEmpty()) { "Conversation has no valid participants" }
 
-                val isGroup = appData.tags?.contains(ChatProtocol.ConversationGroupTag) == true
                 val isLegacyGroup = !isGroup && participants.size > 2
                 val isAnyGroup = isGroup || isLegacyGroup
 
@@ -125,7 +124,7 @@ class ConversationMapper(
                     val nullCount = rawRecipients.count { it == null }
                     @Suppress("UNUSED_VARIABLE")
                     val rawSize = rawRecipients.size
-                    val droppedDistinct = rawRecipients.filterNotNull().size - participants.size
+                    val droppedDistinct = rawRecipients.filterNotNull().let { it.size - it.distinct().size }
                     // Logger.d(tag = "ParticipantsAudit") {
                     //     "ConversationMapper.mapToBasic READ for $conversationId: " +
                     //         "rawRecipients.size=$rawSize nullCount=$nullCount distinctDropped=$droppedDistinct " +
@@ -154,25 +153,11 @@ class ConversationMapper(
                         // Leave blank when no explicit title; the UI layer builds a fallback from
                         // resolved contact names (EnrichedConversationUiModel). Building it here
                         // would bake in raw domain names, bypassing contact resolution.
-                        conversationData.title?.takeIf { it.isNotBlank() } ?: ""
+                        group?.name?.takeIf { it.isNotBlank() } ?: ""
                     } else {
                         val other = participants.first { it != domain }
                         other.domainName
                     }
-
-                // Admins from in-content adminData (synchronous, already parsed). The separate
-                // admin-file lookup happens later in the enrichment pass via applyAdmins — this
-                // is just the best-effort seed so group-admin checks work at first paint.
-                val seededAdmins: Set<OdinId> = if (isAnyGroup) {
-                    conversationData.adminData?.admins?.toSet()
-                        ?: setOf(
-                            metadata.originalAuthor
-                                ?: metadata.senderOdinId
-                                ?: domain
-                        )
-                } else {
-                    emptySet()
-                }
 
                 val avatarModel = buildConversationAvatarModel(
                     conversationFile,
@@ -230,7 +215,7 @@ class ConversationMapper(
                     lastRead = localAppData?.lastReadTime?.toInstant()
                         ?: UnixTimeUtc(0).toInstant(),
                     avatarModel = avatarModel,
-                    admins = seededAdmins,
+                    admins = group?.admins.orEmpty(),
                     draft = localAppData?.draft,
                     momentsSeenUpTo = localAppData?.momentsSeenUpTo?.toInstant(),
                     conversationState = conversationState,
@@ -329,52 +314,21 @@ class ConversationMapper(
     }
 
     /**
-     * ENRICHMENT — patches the `admins` field on an already-basic row.
-     *
-     * Pure patcher with no DB access; the caller has already resolved
-     * the admin set (typically via [ConversationAdminInfo.queryBatchFromDb]
-     * in [ConversationStream.enrichWithAdmins]).
-     */
-    fun applyAdmins(
-        ui: ConversationUiModel,
-        admins: Set<OdinId>,
-    ): ConversationUiModel = ui.copy(admins = admins)
-
-    /**
-     * COMPOSED — maps a conversation file with optional last message and
-     * optional preloaded admins in one pass.
-     *
-     * Used by incremental-update paths ([ConversationStream] BatchReceived
-     * handling) and single-row loads ([ConversationStream.loadConversation])
-     * where we want a fully-enriched row without going through the phased
-     * cold-load pipeline.
-     *
-     * The phased pipeline in [ConversationStream.start] does NOT call this —
-     * it composes the three steps itself so each phase can emit its own
-     * StateFlow update.
+     * COMPOSED — maps a conversation file, with the group's other files and an optional
+     * last message, in one pass. For incremental updates ([ConversationStream] BatchReceived
+     * handling) and single-row loads ([ConversationStream.loadConversation]); the cold-load
+     * pipeline composes the steps itself so each can emit its own StateFlow update.
      */
     suspend fun mapToConversationUi(
         conversationFile: HomebaseFile,
         lastMsg: HomebaseFile?,
-        preloadedAdmins: Map<Uuid, Set<OdinId>>? = null,
     ): ConversationUiModel {
-        val basic = mapToBasic(conversationFile)
-        if (basic.conversationState == ConversationState.Deleted) return basic
-        if (basic.conversationState == ConversationState.Invalid) return basic
+        val group = conversationFile.fileMetadata.appData.uniqueId?.takeIf { conversationFile.isTaggedGroup() }
+            ?.let { groupChanges.load(it, conversationFile).state }
+        val basic = mapToBasic(conversationFile, group)
+        if (basic.conversationState == ConversationState.Deleted || basic.conversationState == ConversationState.Invalid || lastMsg == null) return basic
 
-        val withAdmins = if (basic.isGroupConversation) {
-            val adminFileResult = if (preloadedAdmins != null) {
-                preloadedAdmins[basic.id]
-            } else {
-                queryAdmins(basic.id)
-            }
-            if (adminFileResult != null) applyAdmins(basic, adminFileResult) else basic
-        } else basic
-
-        return if (lastMsg != null) {
-            val domain = credentialsManager.requireActiveDomain()
-            applyLastMessage(withAdmins, lastMsg, domain, sqlUserDateMs = lastMsg.sqlUserDateMs())
-        } else withAdmins
+        return applyLastMessage(basic, lastMsg, credentialsManager.requireActiveDomain(), sqlUserDateMs = lastMsg.sqlUserDateMs())
     }
 
     /** One conversation loaded on its own, outside the list pipeline: the localAppData sort key can lag the newest message, so the message index corrects it. */
@@ -407,19 +361,10 @@ class ConversationMapper(
             avatarModel = ConversationAvatarModel(type = ConversationAvatarModel.Type.GroupFallback),
             admins = setOf(domain),
             conversationState = ConversationState.Deleted,
-            isGroup = appData.tags?.contains(ChatProtocol.ConversationGroupTag) == true,
+            isGroup = conversationFile.isTaggedGroup(),
             fileUpdated = metadata.updated.toInstant(),
             fileCreated = metadata.created.toInstant(),
         )
-    }
-
-    private suspend fun queryAdmins(conversationId: Uuid): Set<OdinId>? {
-        val startedAt = Clock.System.now().toEpochMilliseconds()
-        val result = ConversationAdminInfo.queryFromDb(credentialsManager, dbm, chatDrive, conversationId)
-        Logger.i(tag = "ConvListPerf") {
-            "queryAdmins=${Clock.System.now().toEpochMilliseconds() - startedAt}ms groupId=$conversationId hit=${result != null}"
-        }
-        return result
     }
 
     private suspend fun buildConversationAvatarModel(

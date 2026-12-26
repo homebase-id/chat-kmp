@@ -1,5 +1,6 @@
 package id.homebase.chat.services.convo
 
+import id.homebase.api.chat.groupChangesUniqueId
 import id.homebase.api.common.OdinId
 import id.homebase.api.sync.database.Outbox
 import id.homebase.chat.services.ChatProtocol
@@ -39,7 +40,9 @@ class GroupChangeSendQueueTest {
         ConversationServiceTestFixture().use { fixture -> body(fixture, fixture.build(scope = this, realMessageSender = true)) }
     }
 
-    private fun List<Uuid>.messagesBefore(conversationId: Uuid) = take(indexOf(conversationId).also { assertTrue(it >= 0) })
+    /** Without our own list of the group's changes, which is no message. */
+    private suspend fun List<Uuid>.messagesBefore(conversationId: Uuid) =
+        take(indexOf(conversationId).also { assertTrue(it >= 0) }) - groupChangesUniqueId(conversationId)
 
     @Test
     fun leaving_goesOut_theMessageBeforeTheFile() = offline { fixture, service ->

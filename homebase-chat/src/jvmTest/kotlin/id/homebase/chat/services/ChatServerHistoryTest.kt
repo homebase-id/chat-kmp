@@ -2,6 +2,9 @@
 
 package id.homebase.chat.services
 
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.db.SqlPreparedStatement
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.auth.ApiCredentials
@@ -14,6 +17,7 @@ import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.query.QueryBatchCursor
+import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
@@ -21,7 +25,9 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.CursorStorage
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.OdinDatabase
+import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.sync.database.QueryBatch
+import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.core.config.chatTargetDrive
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -31,7 +37,11 @@ import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import java.util.Collections
@@ -103,6 +113,7 @@ class ChatServerHistoryTest {
         conversationId: Uuid,
         userDateMs: Long,
         uniqueId: Uuid = Uuid.random(),
+        dataType: Int = 0,
     ): String {
         val content = """{\"message\":\"msg\",\"deliveryStatus\":20,\"isEdited\":false,\"version\":1}"""
         return """{
@@ -125,7 +136,7 @@ class ChatServerHistoryTest {
                 "appData": {
                     "uniqueId": "$uniqueId",
                     "fileType": ${ChatProtocol.MessageFileType},
-                    "dataType": 0,
+                    "dataType": $dataType,
                     "groupId": "$conversationId",
                     "userDate": $userDateMs,
                     "content": "$content",
@@ -238,6 +249,71 @@ class ChatServerHistoryTest {
             assertNotNull(CursorStorage(dbm, chatDriveId).loadCursor()).toJson(),
             "The server backfill must NEVER advance the drive's persisted sync cursor"
         )
+    }
+
+    @Test
+    fun loadOlderMessages_saysWhenThePageHadStatusMessages() = runTest {
+        val conversationId = Uuid.random()
+        val base = 1_600_000_000_000L
+        for ((dataType, expected) in listOf(ChatProtocol.ChatStatusMessageDataType to listOf(conversationId), 0 to emptyList())) {
+            val told = mutableListOf<Uuid>()
+            val stream = olderPagesStream(dbm, backgroundScope, serverFileJson(conversationId, base, dataType = dataType)) { id ->
+                assertTrue(localMessageCount(id) > 0, "they're here already")
+                told += id
+            }
+            stream.loadConversation(conversationId)
+
+            stream.loadOlderMessagesFromServer(conversationId)
+
+            assertEquals(expected, told, "data type $dataType")
+        }
+    }
+
+    /** A page that's saved is never fetched again. */
+    @Test
+    fun loadOlderMessages_saysSoWhenTheScreenIsLeftWhileThePageIsSaved() = runTest {
+        val conversationId = Uuid.random()
+        lateinit var loading: Job
+        val inner = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { OdinDatabase.Schema.create(it) }
+        val driver = object : SqlDriver by inner {
+            override fun execute(identifier: Int?, sql: String, parameters: Int, binders: (SqlPreparedStatement.() -> Unit)?): QueryResult<Long> {
+                if ("INTO DriveMainIndex" in sql) loading.cancel()
+                return inner.execute(identifier, sql, parameters, binders)
+            }
+        }
+        DatabaseManager({ driver }).use { db ->
+            val told = mutableListOf<Uuid>()
+            val stream = olderPagesStream(db, backgroundScope, serverFileJson(conversationId, 1_600_000_000_000L, dataType = ChatProtocol.ChatStatusMessageDataType)) { told += it }
+            stream.loadConversation(conversationId)
+
+            loading = launch(start = CoroutineStart.LAZY) { stream.loadOlderMessagesFromServer(conversationId) }
+            loading.join()
+
+            assertTrue(loading.isCancelled)
+            assertEquals(listOf(conversationId), told)
+        }
+    }
+
+    private fun olderPagesStream(db: DatabaseManager, scope: CoroutineScope, file: String, onOlderStatusMessages: suspend (Uuid) -> Unit): ChatMessageStream {
+        val eventBus = EventBus()
+        val outboxSync = OutboxSync(db, ThrowingOutboxUploader, eventBus, scope).also { it.setOnline(false) }
+        return testChatMessageStream(
+            db, credentialsManager, eventBus, OptimisticWriter(credentialsManager, db, eventBus, outboxSync), scope,
+            httpClient = HttpClient(MockEngine { respond(responseBody(listOf(file), hasMoreRows = true), HttpStatusCode.OK) }),
+            onOlderStatusMessages = onOlderStatusMessages,
+        )
+    }
+
+    @Test
+    fun loadOlderMessages_worksWhenTellingFails() = runTest {
+        val conversationId = Uuid.random()
+        val file = serverFileJson(conversationId, 1_600_000_000_000L, dataType = ChatProtocol.ChatStatusMessageDataType)
+        val stream = olderPagesStream(dbm, backgroundScope, file) { error("the reload failed") }
+        stream.loadConversation(conversationId)
+
+        stream.loadOlderMessagesFromServer(conversationId)
+
+        assertEquals(1, localMessageCount(conversationId))
     }
 
     @Test

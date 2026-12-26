@@ -13,6 +13,8 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.DriveWebSocketUpsertWorker
 import id.homebase.api.sync.database.CursorStorage
+import id.homebase.chat.services.convo.GroupChangesReader
+import id.homebase.chat.services.convo.GroupChangesService
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -175,6 +177,24 @@ class DbOpsBaselineTest {
             },
             done = { fixture.stream.isMessageInWindow(conversationId, messageId) },
         )
+    }
+
+    @Test
+    fun aGroupsAdminFileArrives() = runTest {
+        val (fixture, _) = fixture()
+        val changes = GroupChangesService(fixture.credentialsManager, fixture.dbm, fixture.outboxSync)
+        record(fixture, "group-admin-file", "A group's admin file arrives: its status messages are looked at again", {
+            changes.lookAgain(conversationId)
+        })
+    }
+
+    @Test
+    fun theListLoadsItsGroups() = runTest {
+        val (fixture, _) = fixture()
+        val reader = GroupChangesReader(fixture.credentialsManager, fixture.dbm)
+        record(fixture, "load-groups", "The conversation list reads its groups' admin and changes files, before first paint", {
+            reader.loadAll(fixture.dbm.chatReadCount.selectAllConversations(ChatMessageStreamTestFixture.testIdentityId))
+        })
     }
 
     @Test

@@ -105,6 +105,11 @@ class DriveMainIndexWrapper(
         return result
     }
 
+    suspend fun selectHomebaseFilesByFileTypes(identityId: Uuid, driveId: Uuid, fileTypes: Collection<Int>): List<HomebaseFile> =
+        databaseManager.readValue("selectJsonHeadersByFileTypes") {
+            delegate.selectJsonHeadersByFileTypes(identityId, driveId, fileTypes.map { it.toLong() }).executeAsList()
+        }.map { OdinSystemSerializer.deserialize<HomebaseFile>(it) }
+
     suspend fun selectByIdentityAndDriveAndGlobal(
         identityId: Uuid,
         driveId: Uuid,

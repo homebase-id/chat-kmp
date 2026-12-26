@@ -1,7 +1,7 @@
 package id.homebase.chat.services.convo
 
+import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.common.OdinId
-import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.StatusMessage
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -45,7 +45,7 @@ class ConversationServiceRemoveMemberTest {
 
             val rows = fixture.drainOutboxInDependencyOrder()
             assertTrue(
-                rows.any { it.uniqueId == ChatProtocol.getAdminFileUniqueId(groupId) },
+                rows.any { it.uniqueId == groupAdminFileUniqueId(groupId) },
                 "the demote must enqueue an admin-file update"
             )
             assertTrue(
@@ -154,7 +154,7 @@ class ConversationServiceRemoveMemberTest {
 
             val rows = fixture.drainOutboxInDependencyOrder()
             assertTrue(
-                rows.none { it.uniqueId == ChatProtocol.getAdminFileUniqueId(groupId) },
+                rows.none { it.uniqueId == groupAdminFileUniqueId(groupId) },
                 "removing a non-admin must not write the admin file"
             )
             assertTrue(rows.any { it.uniqueId == groupId })

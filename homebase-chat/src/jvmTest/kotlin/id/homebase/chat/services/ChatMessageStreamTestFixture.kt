@@ -57,6 +57,8 @@ internal class ChatMessageStreamTestFixture private constructor(
     val stream: ChatMessageStream,
     private val background: Job,
 ) {
+    var onSurfaced: (List<MessageUiModel>) -> Unit = {}
+
     /** Background work first: a read still running would find the database closed. */
     suspend fun close() {
         background.cancelAndJoin()
@@ -182,19 +184,22 @@ internal class ChatMessageStreamTestFixture private constructor(
                 eventBus = eventBus,
                 outboxSync = outboxSync,
             )
+            lateinit var fixture: ChatMessageStreamTestFixture
             val stream = testChatMessageStream(
                 dbm, credentialsManager, eventBus, optimisticWriter, scope.backgroundScope, dispatcher ?: Dispatchers.Default,
+                surfacedListeners = listOf(SurfacedListener { fixture.onSurfaced(it) }),
             )
-            return ChatMessageStreamTestFixture(
+            fixture = ChatMessageStreamTestFixture(
                 dbm, eventBus, credentialsManager, outboxSync, optimisticWriter, stream, scope.backgroundScope.coroutineContext.job,
             )
+            return fixture
         }
     }
 }
 
 internal fun HomebaseFile.uniqueId(): Uuid = fileMetadata.appData.uniqueId!!
 
-/** A real [ChatMessageStream] without DI; its network calls fail. */
+/** A real [ChatMessageStream] without DI; its network calls fail unless [httpClient] answers them. */
 internal fun testChatMessageStream(
     dbm: DatabaseManager,
     credentialsManager: CredentialsManager,
@@ -202,8 +207,10 @@ internal fun testChatMessageStream(
     optimisticWriter: OptimisticWriter,
     scope: CoroutineScope,
     mapDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    httpClient: HttpClient = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }),
+    onOlderStatusMessages: suspend (Uuid) -> Unit = {},
+    surfacedListeners: List<SurfacedListener> = emptyList(),
 ): ChatMessageStream {
-    val httpClient = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) })
     val driveCache = DriveFileProviderCached(httpClient, credentialsManager, NoopFileOperationsProvider())
     val drives = DriveFileProvider(httpClient, credentialsManager, driveCache)
     return ChatMessageStream(
@@ -237,8 +244,10 @@ internal fun testChatMessageStream(
             credentialsManager = credentialsManager,
             dbm = dbm,
             driveQueryProvider = DriveQueryProvider(httpClient, credentialsManager),
+            onStatusMessages = onOlderStatusMessages,
         ),
         mapDispatcher = mapDispatcher,
+        surfacedListeners = surfacedListeners,
     )
 }
 

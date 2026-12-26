@@ -1,0 +1,7 @@
+# The conversation list reads its groups' admin and changes files, before first paint
+# Regenerate: DB_OPS_UPDATE=1 ./gradlew :homebase-chat:jvmTest --tests '*DbOpsBaselineTest*'
+reads 3, writes 0, transactions 0
+
+1x read              ChatReadCountWrapper.selectAllConversations < DbOpsBaselineTest.theListLoadsItsGroups < DbOpsBaselineTest.record SELECT jsonHeader FROM DriveMainIndex WHERE identityId = ? AND fileType = ?
+1x read              DriveMainIndexWrapper.selectHomebaseFilesByFileTypes < GroupChangesReader.loadAll < DbOpsBaselineTest.theListLoadsItsGroups SELECT jsonHeader FROM DriveMainIndex WHERE identityId = ? AND +driveId = ? AND fileType IN (?,?)
+1x read              KeyValueWrapper.selectByKey < GroupChangesReader.unsent < GroupChangesReader.loadAll SELECT KeyValue.key, KeyValue.data FROM KeyValue WHERE key = ?

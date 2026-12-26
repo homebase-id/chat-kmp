@@ -2,6 +2,7 @@ package id.homebase.chat.services
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
 import id.homebase.api.client.drives.QueryBatchSortField
@@ -14,6 +15,7 @@ import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.MainIndexMetaHelpers
 import id.homebase.core.config.chatTargetDrive
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -33,6 +35,7 @@ class ChatServerHistory(
     private val credentialsManager: CredentialsManager,
     private val dbm: DatabaseManager,
     private val driveQueryProvider: DriveQueryProvider,
+    private val onStatusMessages: suspend (conversationId: Uuid) -> Unit = {},
 ) {
     data class OlderPage(val upsertedCount: Int, val serverHasMore: Boolean)
 
@@ -72,14 +75,7 @@ class ChatServerHistory(
         )
         val response = driveQueryProvider.queryBatch(chatDrive, request)
 
-        val upserted = if (response.searchResults.isNotEmpty()) {
-            fileProcessor.baseUpsertEntryZapZap(
-                identityId = creds.getIdentityId(),
-                driveId = chatDrive,
-                fileHeaders = response.searchResults,
-                cursor = null,
-            ).size
-        } else 0
+        val upserted = if (response.searchResults.isNotEmpty()) savePage(conversationId, creds.getIdentityId(), response.searchResults) else 0
 
         if (!response.hasMoreRows) {
             mutex.withLock { completedConversations.add(conversationId) }
@@ -89,6 +85,19 @@ class ChatServerHistory(
                 "fetched=${response.searchResults.size} upserted=$upserted serverHasMore=${response.hasMoreRows}"
         }
         OlderPage(upsertedCount = upserted, serverHasMore = response.hasMoreRows)
+    }
+
+    // Leaving the screen can't come in between: a page that's saved isn't fetched again.
+    private suspend fun savePage(conversationId: Uuid, identityId: Uuid, files: List<HomebaseFile>): Int = withContext(NonCancellable) {
+        val upserted = fileProcessor.baseUpsertEntryZapZap(identityId, chatDrive, fileHeaders = files, cursor = null).size
+        if (files.any { it.fileMetadata.appData.dataType == ChatProtocol.ChatStatusMessageDataType }) {
+            try {
+                onStatusMessages(conversationId)
+            } catch (e: Exception) {
+                Logger.e(tag = "ChatPaging", throwable = e) { "status messages of an older page of $conversationId failed" }
+            }
+        }
+        upserted
     }
 
     suspend fun reset() {

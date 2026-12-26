@@ -1,7 +1,6 @@
 package id.homebase.chat.services
 
 import id.homebase.api.HomebaseProtocol
-import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.sync.database.TombstoneRetention
 import kotlin.uuid.Uuid
 
@@ -20,6 +19,9 @@ object ChatProtocol {
 
     const val ConversationFileType = 8888
     const val ConversationAdminFileType = 8890
+
+    /** 2026-12-25T00:00Z. A group change sent before this never counts, so every app goes by the same ones. */
+    const val GroupChangesCountFromMs = 1_798_156_800_000L
     const val ChatStatusMessageDataType = 202
 
     /** Ambush embargo on [StatusMessage.EmergencyLocateRequested]: how long the recipient's
@@ -107,13 +109,6 @@ object ChatProtocol {
     const val ChatProfileCardMessageDataType = 222
 
     const val MessageFileType = 7878
-
-    /** Derives a deterministic uniqueId for the admin file from a conversationId. */
-    suspend fun getAdminFileUniqueId(conversationId: Uuid): Uuid {
-        // never change this; period - full stop
-        return ByteArrayUtil.reduceSha256Hash("admin$conversationId")
-    }
-
 
     /** Indicates a file was optimistically written and not coming from the server */
     val isPendingSendTag = Uuid.parse("6e87beb3-412a-4a8c-aaec-b21a7ec620a7")

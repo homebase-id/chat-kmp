@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import co.touchlab.kermit.Logger
+import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.DriveFileProvider
@@ -20,13 +21,13 @@ import id.homebase.chat.groupsettings.GroupSettingsUiEvent.ShowAddMembers
 import id.homebase.chat.groupsettings.GroupSettingsUiEvent.ShowContactInfo
 import id.homebase.chat.groupsettings.GroupSettingsUiEvent.ShowEditGroup
 import id.homebase.chat.services.ChatMessageStream
-import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.chat.services.convo.GroupHealService
 import id.homebase.chat.services.convo.HealGroupResult
 import id.homebase.chat.services.convo.HealPhase
 import id.homebase.chat.services.convo.HealPlan
+import id.homebase.chat.services.convo.creator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -617,7 +618,7 @@ class GroupSettingsViewModel(
 
         val drive = chatTargetDrive.alias
         val mainUid = conversation.id
-        val adminUid = ChatProtocol.getAdminFileUniqueId(conversation.id)
+        val adminUid = groupAdminFileUniqueId(conversation.id)
 
         Logger.i(tag = "HealAudit") {
             "loadPeerFileExists($reason): START conversationId=${conversation.id} " +
@@ -705,7 +706,7 @@ class GroupSettingsViewModel(
         }
         val drive = chatTargetDrive.alias
         val mainUid = conversation.id
-        val adminUid = ChatProtocol.getAdminFileUniqueId(conversation.id)
+        val adminUid = groupAdminFileUniqueId(conversation.id)
         // Flip the targeted entries back to Loading so the UI shows spinners
         // (matches the initial-probe behavior in loadPeerFileExists).
         _uiState.update { s ->
@@ -793,10 +794,7 @@ class GroupSettingsViewModel(
         _uiState.update { it.copy(introductionPreflight = map) }
     }
 
-    private fun isAuthor(file: HomebaseFile, currentUser: OdinId): Boolean {
-        val author = file.fileMetadata.originalAuthor ?: file.fileMetadata.senderOdinId
-        return author == currentUser
-    }
+    private fun isAuthor(file: HomebaseFile, currentUser: OdinId): Boolean = file.creator(currentUser) == currentUser
 
     private fun describeDb(row: DbFileRow): String = when (row) {
         is DbFileRow.Present -> "Present(vt=${row.versionTag}, author=${row.originalAuthor.domainName}, fileId=${row.fileId})"
@@ -840,9 +838,8 @@ class GroupSettingsViewModel(
         file: HomebaseFile?
     ): Map<OdinId, RecipientFileStatus>? {
         if (file == null) return null
-        val author = file.fileMetadata.originalAuthor ?: file.fileMetadata.senderOdinId
-        if (author != currentUser) {
-            Logger.d { "loadTransferHistory: skipping $label — caller=$currentUser is not author=$author" }
+        if (!isAuthor(file, currentUser)) {
+            Logger.d { "loadTransferHistory: skipping $label — caller=$currentUser is not author=${file.creator(currentUser)}" }
             return null
         }
 
@@ -863,7 +860,7 @@ class GroupSettingsViewModel(
      * currently-loaded [MemberFileExistsStatus] maps.
      *
      * - For each file, peers reported `Missing` go into the resend set; peers
-     *   reported `PresentAuthoredByOther` go into the heal-message set;
+     *   reported `PresentAuthoredByOther` are asked to clean up;
      *   `PresentAuthoredByMe` peers are excluded entirely (already in sync).
      * - `Error` peers are filtered out — they get skipped this round (we don't
      *   know whether resending or heal-messaging them is safe).
@@ -873,6 +870,7 @@ class GroupSettingsViewModel(
      *   the map exists but yields zero usable peers (all-Error), the plan's
      *   per-file slot becomes `null` — the service then falls back to its
      *   legacy "redistribute to every participant" behavior for that file.
+     * - An admin tells every other member what the group looks like.
      */
     private fun buildHealPlan(state: GroupSettingsUiState): HealPlan {
         // Note on the underlying transit protocol: heal redistribution
@@ -896,8 +894,8 @@ class GroupSettingsViewModel(
         val mainAuthored = state.mainFileExists != null
         val adminAuthored = state.adminFileExists != null
 
-        // Heal-message goes only to peers holding a third-party copy
-        // (PresentAuthoredByOther). They need to drop that copy before we
+        // Whom the heal message asks to clean up: peers holding a third-party
+        // copy (PresentAuthoredByOther). They need to drop that copy before we
         // can push ours; on the next heal cycle they'll re-poll as Missing
         // and pick up the resend. Missing peers don't need a heal-request
         // (nothing to drop); PresentAuthoredByMe peers are already in sync;
@@ -932,6 +930,7 @@ class GroupSettingsViewModel(
             resendAdminTo = if (adminAuthored) missingOnly(state.adminFileExists) else null,
             healMessageMainTo = if (mainAuthored) authoredByOtherOnly(state.mainFileExists) else null,
             healMessageAdminTo = if (adminAuthored) authoredByOtherOnly(state.adminFileExists) else null,
+            tellTo = recipients.takeIf { state.tellsTheGroup },
         )
     }
 
@@ -941,8 +940,8 @@ class GroupSettingsViewModel(
      * callback transitions them to InFlight / Done / Failed / Skipped as the
      * service emits [HealPhase] events.
      *
-     * Order: heal-request rows first (those peers do nothing until they get the
-     * request), then group-file resends, then admin-file resends. Within each
+     * Order: the heal message's rows first (telling the group, then the
+     * heal-requests: those peers do nothing until they get one), then group-file resends, then admin-file resends. Within each
      * group rows are sorted by peer domain for stable display.
      *
      * A null per-file slot in the plan means "caller is not the author of that
@@ -963,8 +962,10 @@ class GroupSettingsViewModel(
         // applyHealPhase fires HealMessageSent for the union.
         val healMain = plan.healMessageMainTo.orEmpty().sortedBy { it.domainName }
         val healAdmin = plan.healMessageAdminTo.orEmpty().sortedBy { it.domainName }
+        val tell = plan.tellTo.orEmpty().sortedBy { it.domainName }
 
         return buildList {
+            tell.forEach { add(HealProgressItem("tell-${it.domainName}", HealActionKind.TellGroup, it, HealProgressState.Pending)) }
             healMain.forEach { add(HealProgressItem("healMain-${it.domainName}", HealActionKind.HealRequestGroupFile, it, HealProgressState.Pending)) }
             healAdmin.forEach { add(HealProgressItem("healAdmin-${it.domainName}", HealActionKind.HealRequestAdminFile, it, HealProgressState.Pending)) }
             mainResend.forEach { add(HealProgressItem("main-${it.domainName}", HealActionKind.GroupFile, it, HealProgressState.Pending)) }
@@ -979,9 +980,8 @@ class GroupSettingsViewModel(
      * (via [viewModelScope.launch]), so [_uiState.update] from here is safe.
      */
     private fun applyHealPhase(phase: HealPhase) {
-        // HealMessage* phases map to BOTH heal-request kinds — the single status
-        // message covers main AND admin file cleanup, so any (peer, file) row
-        // whose peer is in the message audience transitions together.
+        // HealMessage* phases map to every kind in HEAL_REQUEST_KINDS — it's a single
+        // status message, so all of a peer's rows for it transition together.
         //
         // *Sent events deliberately do NOT flip rows to Done — they only mean
         // "successfully enqueued on our own server". The real per-recipient
@@ -1071,9 +1071,6 @@ class GroupSettingsViewModel(
             }
             if (healMessageFileId != null && result.healMessageTargets.isNotEmpty()) {
                 jobs += launch {
-                    // Single status message covers BOTH heal-request kinds for
-                    // a given peer, so any per-peer delivery outcome flips
-                    // both rows together.
                     pollOneFileDelivery(
                         fileId = healMessageFileId,
                         targets = result.healMessageTargets.toSet(),
@@ -1209,7 +1206,9 @@ class GroupSettingsViewModel(
     }
 
     companion object {
-        private val HEAL_REQUEST_KINDS = setOf(HealActionKind.HealRequestGroupFile, HealActionKind.HealRequestAdminFile)
+        /** One message does all of these. */
+        private val HEAL_REQUEST_KINDS =
+            setOf(HealActionKind.TellGroup, HealActionKind.HealRequestGroupFile, HealActionKind.HealRequestAdminFile)
         /** Pause between heal completion and the peer-exists recheck. Long enough
          *  for transit to plausibly land for healthy peers; short enough that
          *  the UI still feels responsive. Tunable; tracked under HealAudit. */

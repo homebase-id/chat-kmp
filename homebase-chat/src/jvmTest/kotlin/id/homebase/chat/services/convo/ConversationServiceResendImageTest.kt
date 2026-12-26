@@ -1,10 +1,7 @@
 package id.homebase.chat.services.convo
 
-import id.homebase.api.client.drives.files.DriveOutboxUploader
 import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
 import id.homebase.api.common.OdinId
-import id.homebase.api.serialization.OdinSystemSerializer
-import id.homebase.api.sync.database.Outbox
 import id.homebase.chat.services.ChatProtocol
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -94,15 +91,6 @@ class ConversationServiceResendImageTest {
                 byteSource.thumbRequests.toSet(),
                 "resend must fetch each thumbnail's encrypted bytes from the drive",
             )
-        }
-    }
-
-    private fun Outbox.asUpdateFileRequestOrNull(): UpdateFileByUniqueIdRequest? {
-        if (this.uploadType != DriveOutboxUploader.UpdateFile) return null
-        return try {
-            OdinSystemSerializer.deserialize<UpdateFileByUniqueIdRequest>(this.json.decodeToString())
-        } catch (_: Throwable) {
-            null
         }
     }
 }

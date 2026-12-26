@@ -48,6 +48,25 @@ class GroupSettingsHealSheetButtonTest {
     }
 
     @Test
+    fun theRowsSayWhatEachMemberIsSent() = runSkikoComposeUiTest(size = Size(400f, 800f)) {
+        val items = listOf(HealActionKind.TellGroup, HealActionKind.HealRequestGroupFile).map { kind ->
+            HealProgressItem(key = kind.name, kind = kind, peer = OdinId("bo.example.com"), state = HealProgressState.Pending)
+        }
+        setContent {
+            MaterialTheme {
+                GroupSettingsSheets(
+                    uiState = GroupSettingsUiState(isLoading = false, uiSheet = GroupSettingsUiSheet.HealProgress(items = items, finished = false)),
+                    onUiAction = {},
+                    onSheetClosed = {},
+                )
+            }
+        }
+        waitForIdle()
+        onNodeWithText("Telling bo.example.com what the group looks like now").assertIsDisplayed()
+        onNodeWithText("Asking bo.example.com to clean up their group file").assertIsDisplayed()
+    }
+
+    @Test
     fun aBigHealInAShortWindowLeavesOkWhole() = runSkikoComposeUiTest(size = Size(1024f, 420f)) {
         showBigHeal()
         assertOkIsWholeAndShown()

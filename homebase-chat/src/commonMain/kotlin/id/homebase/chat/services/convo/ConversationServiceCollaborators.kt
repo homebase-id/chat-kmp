@@ -6,6 +6,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.upload.PayloadBundle
+import id.homebase.chat.services.GroupHealInfo
 import id.homebase.chat.services.SendMessageResult
 import id.homebase.chat.services.StatusMessageData
 import kotlinx.coroutines.flow.Flow
@@ -27,6 +28,8 @@ interface StatusMessageSender {
          *  GroupHealRequested at only the Stale recipients. Null = legacy
          *  broadcast to every participant. */
         recipientOverride: List<OdinId>? = null,
+        /** When it's sent, for one that says when a group changed. Null = now. */
+        userDate: UnixTimeUtc? = null,
     ): SendMessageResult
 }
 
@@ -67,11 +70,26 @@ interface GroupHealConversationOps {
         preserveExistingPayloads: Boolean = false,
     )
 
+    /**
+     * Tells the group what changed, one message after the other behind [after], and takes each in as the others will read
+     * it. When one can't be sent, only the ones before it count. Returns the last one's id, or [after] when there are none.
+     */
+    suspend fun sendGroupChanges(
+        conversationId: Uuid,
+        messages: List<StatusMessageData>,
+        after: Uuid? = null,
+        recipientOverride: List<OdinId>? = null,
+    ): Uuid?
+
+    /** The whole group with [members], for a message someone takes it from. */
+    suspend fun groupInfo(conversation: ConversationUiModel, members: List<OdinId>): GroupHealInfo
+
+    /** False when it isn't ours to write. */
     suspend fun updateAdminFile(
         conversationId: Uuid,
         admins: List<OdinId>,
         recipients: List<OdinId>,
-    )
+    ): Boolean
 
     /** Shared with `recoverConversation`; lives on ConversationService. */
     suspend fun writeOrReplaceConversationPlaceholder(

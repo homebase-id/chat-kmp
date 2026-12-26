@@ -616,6 +616,7 @@
     <string name="chat_group_remove_member">Remove %1$s from this group?</string>
     <string name="chat_group_remove_member_warning">You cannot remove member. A group must have at least 2 members other than yourself.</string>
     <string name="chat_group_edit">Edit group</string>
+    <string name="chat_group_photo_no_file">This device doesn't have the group's own file yet, so the photo can't be changed here.</string>
     <string name="chat_group_add_members">Add members</string>
     <string name="chat_group_members_list">%1$s and you</string>
     <string name="chat_group_members_list_many">%1$s, you and %2$s others</string>
@@ -709,6 +710,7 @@
     <string name="chat_group_heal_progress_sending_admin_file">Sending admin file to %1$s</string>
     <string name="chat_group_heal_progress_asking_cleanup_group_file">Asking %1$s to clean up their group file</string>
     <string name="chat_group_heal_progress_asking_cleanup_admin_file">Asking %1$s to clean up their admin file</string>
+    <string name="chat_group_heal_progress_telling_group">Telling %1$s what the group looks like now</string>
     <string name="chat_group_heal_progress_still_queued">Still queued for %1$s (the server keeps retrying)</string>
 
     <!-- Group-info file health diagnostic (footer at the bottom of group settings).

@@ -143,6 +143,7 @@ import id.homebase.resources.chat_group_heal_progress_sending_group_file
 import id.homebase.resources.chat_group_heal_progress_still_queued
 import id.homebase.resources.chat_group_heal_progress_subtitle_finished
 import id.homebase.resources.chat_group_heal_progress_subtitle_running
+import id.homebase.resources.chat_group_heal_progress_telling_group
 import id.homebase.resources.chat_group_heal_progress_title
 import id.homebase.resources.chat_group_heal_request_sent
 import id.homebase.resources.chat_group_main_peer_error
@@ -959,6 +960,7 @@ private fun HealProgressRow(item: HealProgressItem) {
         HealActionKind.AdminFile -> MR.string.chat_group_heal_progress_sending_admin_file
         HealActionKind.HealRequestGroupFile -> MR.string.chat_group_heal_progress_asking_cleanup_group_file
         HealActionKind.HealRequestAdminFile -> MR.string.chat_group_heal_progress_asking_cleanup_admin_file
+        HealActionKind.TellGroup -> MR.string.chat_group_heal_progress_telling_group
     }
     Row(
         modifier = Modifier

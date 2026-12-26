@@ -1,5 +1,6 @@
 package id.homebase.chat.services.outbox
 
+import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.serialization.Base64Bytes
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
@@ -279,11 +280,11 @@ class OptimisticWriter(
      *
      * Used by the receive-side heal handler when the incoming heal message
      * carries `canonicalAdmins`. Strictly local: no outbox enqueue, no
-     * `isPendingSendTag`. The row exists so [getAdmins] can read the canonical
-     * admin set immediately, instead of falling back to `originalAuthor`.
+     * `isPendingSendTag`. The row exists so the canonical admin
+     * set can be read immediately, instead of falling back to `originalAuthor`.
      *
      * The placeholder uses the canonical [adminUniqueId] derived from the
-     * conversation id (`ChatProtocol.getAdminFileUniqueId`) so a future peer
+     * conversation id (`groupAdminFileUniqueId`) so a future peer
      * push of the real admin file replaces the placeholder by uniqueId.
      *
      * `versionTag = null` and `updated = ZeroTime` for the same reason as
@@ -298,7 +299,7 @@ class OptimisticWriter(
         val credentials = credentialsManager.requireActiveCredentials()
         val domain = credentials.domain
         val created = UnixTimeUtc.now()
-        val adminUniqueId = ChatProtocol.getAdminFileUniqueId(conversationId)
+        val adminUniqueId = groupAdminFileUniqueId(conversationId)
         val content = OdinSystemSerializer.serialize(
             id.homebase.chat.services.convo.ConversationAdminInfo(admins = admins)
         )

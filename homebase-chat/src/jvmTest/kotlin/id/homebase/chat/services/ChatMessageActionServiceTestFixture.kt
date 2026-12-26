@@ -34,6 +34,7 @@ import id.homebase.api.sync.database.OutboxUploader
 import id.homebase.chat.TestTempDirs
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.convo.ConversationService
+import id.homebase.chat.services.convo.GroupChangesService
 import id.homebase.chat.services.convo.LocalLastReadUpdater
 import id.homebase.chat.services.convo.withUnreadCount
 import id.homebase.chat.services.convo.FakeConversationLoader
@@ -246,6 +247,7 @@ class ChatMessageActionServiceTestFixture(
             chatMessageSenderService = FakeStatusMessageSender(),
             optimisticWriter = optimisticWriter,
             conversationStream = FakeConversationLoader(),
+            groupChanges = GroupChangesService(credentialsManager, dbm, outboxSync),
             participantLookup = participantLookup,
         )
 
