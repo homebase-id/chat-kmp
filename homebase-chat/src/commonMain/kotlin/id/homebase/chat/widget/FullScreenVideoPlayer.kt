@@ -754,7 +754,9 @@ internal fun FullScreenVideoTopBar(
                     modifier = Modifier.padding(end = 8.dp),
                 )
             }
-            if (onSave != null || onNavigateToMessage != null || onDelete != null || menuItems.isNotEmpty()) {
+            if (onSave != null || onNavigateToMessage != null || onDelete != null || menuItems.any { it.enabled }) {
+                // Gone while open, it would come back open.
+                DisposableEffect(Unit) { onDispose { showMenu = false } }
                 Box {
                     IconButton(onClick = { showMenu = true }) {
                         Icon(

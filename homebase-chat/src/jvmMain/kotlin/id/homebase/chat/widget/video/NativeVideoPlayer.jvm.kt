@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal const val NATIVE_FIRST_FRAME_WATCHDOG_MS = 8_000L
-private const val SPEED_TRIES = 4
+private const val PACE_WINDOW_MS = 300L
 
 // AVPlayer failures never reach Kotlin in 0.10.0, so "no frame" is judged by silence: a localhost segment fetch
 // still in flight, or finished within the window, means the load is progressing and the deadline slides.
@@ -166,6 +166,14 @@ internal fun NativeAvPlayer(
         state.volume = if (mutedState.value) 0f else 1f
     }
 
+    // Only while it plays: a Mac's player starts when it's given a speed while paused.
+    fun applySpeed() {
+        val speed = playback?.speed ?: return
+        // It ignores the speed it was last given, so that one differs by a hair.
+        val repeated = isMac && playback.isSlow && state.playbackSpeed == speed
+        state.playbackSpeed = if (repeated) speed + 0.001f else speed
+    }
+
     fun seekNow(ms: Long): Boolean {
         val d = state.duration
         if (d <= 0.0) return false
@@ -201,6 +209,7 @@ internal fun NativeAvPlayer(
 
     LaunchedEffect(videoPath) {
         val openedAt = System.currentTimeMillis()
+        var paceFrom: Pair<Long, Long>? = null
         while (true) {
             if (!firstFrame) {
                 if (state.hasMedia && !state.isLoading && state.error == null) {
@@ -233,6 +242,18 @@ internal fun NativeAvPlayer(
                 if (!isSeeking) {
                     duration = (state.duration * 1000).toFloat()
                     position = tMs.toFloat()
+                }
+                // A Mac's player goes back to 1× after a play or a seek, whenever that lands. Only its pace tells.
+                val now = System.nanoTime() / 1_000_000
+                val from = paceFrom
+                if (!isMac || playback?.isSlow != true || !playbackWanted) {
+                    paceFrom = null
+                } else if (from == null) {
+                    paceFrom = now to tMs
+                } else if (now - from.first >= PACE_WINDOW_MS) {
+                    // Faster than this is a seek.
+                    if ((tMs - from.second).toFloat() / (now - from.first) in 0.8f..1.5f) applySpeed()
+                    paceFrom = now to tMs
                 }
                 if (!ended.get()) isPlaying = state.isPlaying
                 onPosition.value?.invoke(tMs)
@@ -268,21 +289,7 @@ internal fun NativeAvPlayer(
     }
 
     if (playback != null && firstFrame) {
-        // A Mac's player goes back to 1× with each play and seek, and starts when it's given a speed while paused.
-        var speedJob by remember(playback) { mutableStateOf<Job?>(null) }
-        fun keepSpeed() {
-            speedJob?.cancel()
-            // Its play and seek come some time after they're asked, with nothing to say they're done.
-            speedJob = scope.launch {
-                repeat(SPEED_TRIES) {
-                    // It ignores the speed it was last given, so that one differs by a hair.
-                    val repeated = isMac && playback.isSlow && state.playbackSpeed == playback.speed
-                    state.playbackSpeed = if (repeated) playback.speed + 0.001f else playback.speed
-                    delay(200)
-                }
-            }
-        }
-        playback.FollowSpeed(state) { if (playbackWanted) keepSpeed() }
+        playback.FollowSpeed(state) { if (playbackWanted) applySpeed() }
         DisposableEffect(playback) {
             val driver = object : VideoPlaybackDriver {
                 // A paused seek's frame-pulling pause must not land after a play() that follows it.
@@ -301,11 +308,10 @@ internal fun NativeAvPlayer(
                     ended.set(false)
                     if (duration > 0f && position >= duration - 250f) state.restart() else state.play()
                     isPlaying = true
-                    keepSpeed()
+                    applySpeed()
                 }
 
                 override fun pause() {
-                    speedJob?.cancel()
                     playbackWanted = false
                     state.pause()
                     isPlaying = false
@@ -317,7 +323,6 @@ internal fun NativeAvPlayer(
                     pendingSeekMs = positionMs
                     val paused = !playbackWanted
                     seekJob = scope.launch { seekMs(positionMs, thenPause = paused) }
-                    if (!paused) keepSpeed()
                 }
             }
             playback.attach(driver)
