@@ -56,6 +56,7 @@ class ChatNotificationPreviewTest {
         uniqueId: Uuid = messageId,
         fileType: Int = 7878,
         tags: String = "null",
+        sender: String = "samwise.gamgee.demo.rocks",
     ): String {
         val keyHeader = KeyHeader.newRandom16()
         val encryptedKeyHeader = keyHeaderJson ?: OdinSystemSerializer.serialize(
@@ -78,8 +79,8 @@ class ChatNotificationPreviewTest {
                 "updated": 1761440502738,
                 "transitCreated": 1761440501938,
                 "isEncrypted": true,
-                "senderOdinId": "samwise.gamgee.demo.rocks",
-                "originalAuthor": "samwise.gamgee.demo.rocks",
+                "senderOdinId": "$sender",
+                "originalAuthor": "$sender",
                 "versionTag": "${Uuid.random()}",
                 "payloads": [],
                 "appData": {
@@ -274,7 +275,7 @@ class ChatNotificationPreviewTest {
         val changes = GroupChanges(name = Since(1, "Mordor trip"), people = mapOf(pippin to PersonLine(member = Since(2, true))))
         val result = preview(
             found(
-                header(changes.toFileContent(), uniqueId = groupChangesUniqueId(conversationId), fileType = 8891),
+                header(changes.toFileContent(), uniqueId = groupChangesUniqueId(conversationId), fileType = 8891, sender = "frodo.dotyou.cloud"),
                 header("""{"admins":["${sam.domainName}"]}""", uniqueId = ByteArrayUtil.reduceSha256Hash("admin$conversationId"), fileType = 8890),
                 conversationHeader(
                     """{"title":"Fellowship","recipients":["frodo.dotyou.cloud","samwise.gamgee.demo.rocks"]}""",
@@ -288,6 +289,23 @@ class ChatNotificationPreviewTest {
             ChatNotificationGroup("Mordor trip", listOf("frodo.dotyou.cloud", sam.domainName, pippin.domainName)),
             result.group,
         )
+    }
+
+    @Test
+    fun onlyOurOwnChangesFileCounts() = realTimeTest {
+        val result = preview(
+            found(
+                header(
+                    GroupChanges(name = Since(1, "Mordor trip")).toFileContent(), uniqueId = groupChangesUniqueId(conversationId), fileType = 8891,
+                ),
+                conversationHeader(
+                    """{"title":"Fellowship","recipients":["frodo.dotyou.cloud","samwise.gamgee.demo.rocks"]}""",
+                    tags = """["b4e3c2d1-7f6a-4e8b-9c5d-1a2b3c4d5e6f"]""",
+                ),
+                header("""{"message":"hi all"}"""),
+            ),
+        )
+        assertEquals("Fellowship", result.group?.title)
     }
 
     @Test

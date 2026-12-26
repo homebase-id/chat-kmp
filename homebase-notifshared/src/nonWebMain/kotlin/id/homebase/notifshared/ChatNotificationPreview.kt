@@ -136,7 +136,7 @@ private fun conversationGroup(file: HomebaseFile, adminFile: HomebaseFile?, chan
     val files = groupFiles(file, adminFile, file.author(me)) ?: return null
     val isTagged = CONVERSATION_GROUP_TAG in file.fileMetadata.appData.tags.orEmpty()
     if (!isTagged && files.group.members.size <= 2) return null
-    val group = if (isTagged) (changesFile?.let(::groupChangesIn) ?: GroupChanges()).on(files) else files.group
+    val group = if (isTagged) (changesFile?.let { groupChangesIn(it, me) } ?: GroupChanges()).on(files) else files.group
     return ChatNotificationGroup(group.name, group.members.map { it.domainName })
 }
 

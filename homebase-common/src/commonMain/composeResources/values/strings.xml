@@ -710,6 +710,7 @@
     <string name="chat_group_heal_progress_sending_admin_file">Sending admin file to %1$s</string>
     <string name="chat_group_heal_progress_asking_cleanup_group_file">Asking %1$s to clean up their group file</string>
     <string name="chat_group_heal_progress_asking_cleanup_admin_file">Asking %1$s to clean up their admin file</string>
+    <string name="chat_group_heal_progress_telling_group">Telling %1$s what the group looks like now</string>
     <string name="chat_group_heal_progress_still_queued">Still queued for %1$s (the server keeps retrying)</string>
 
     <!-- Group-info file health diagnostic (footer at the bottom of group settings).

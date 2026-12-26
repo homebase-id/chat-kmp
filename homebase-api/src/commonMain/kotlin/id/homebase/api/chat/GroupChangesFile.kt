@@ -80,10 +80,13 @@ fun groupChangesOf(content: String): GroupChanges {
     )
 }
 
-/** Null for one that's deleted or can't be read. */
-fun groupChangesIn(file: HomebaseFile): GroupChanges? {
+/** Only our own file counts: others can put one with the same id on our drive. */
+fun HomebaseFile.isOurs(me: OdinId): Boolean = listOfNotNull(fileMetadata.originalAuthor, fileMetadata.senderOdinId).all { it == me }
+
+/** Null for one that isn't [me]'s own, is deleted or can't be read. */
+fun groupChangesIn(file: HomebaseFile, me: OdinId): GroupChanges? {
     val content = file.fileMetadata.appData.content
-    if (content.isNullOrEmpty() || file.isSoftDeleted() || file.appDataFailedToDecrypt()) return null
+    if (!file.isOurs(me) || content.isNullOrEmpty() || file.isSoftDeleted() || file.appDataFailedToDecrypt()) return null
     return try {
         groupChangesOf(content)
     } catch (e: Exception) {

@@ -442,6 +442,13 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
         rawDriver!!.execute(null, "DROP TRIGGER IF EXISTS fail_outbox_insert;", 0)
     }
 
+    suspend fun whileKeyValueWritesFail(block: suspend () -> Unit) {
+        val driver = rawDriver!!
+        driver.execute(null, "CREATE TRIGGER fail_key_value BEFORE INSERT ON KeyValue BEGIN SELECT RAISE(ABORT, 'forced'); END;", 0)
+        block()
+        driver.execute(null, "DROP TRIGGER fail_key_value;", 0)
+    }
+
     // One in-memory connection serves every thread: reads on their own lane meet an open outbox checkout cursor (SQLITE_BUSY).
     private fun createInMemoryDbm(): DatabaseManager {
         val lane = Dispatchers.Default.limitedParallelism(1)

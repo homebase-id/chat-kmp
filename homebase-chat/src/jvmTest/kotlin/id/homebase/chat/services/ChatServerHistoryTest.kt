@@ -14,6 +14,7 @@ import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.query.QueryBatchCursor
+import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
@@ -21,7 +22,9 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.CursorStorage
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.OdinDatabase
+import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.sync.database.QueryBatch
+import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.core.config.chatTargetDrive
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -103,6 +106,7 @@ class ChatServerHistoryTest {
         conversationId: Uuid,
         userDateMs: Long,
         uniqueId: Uuid = Uuid.random(),
+        dataType: Int = 0,
     ): String {
         val content = """{\"message\":\"msg\",\"deliveryStatus\":20,\"isEdited\":false,\"version\":1}"""
         return """{
@@ -125,7 +129,7 @@ class ChatServerHistoryTest {
                 "appData": {
                     "uniqueId": "$uniqueId",
                     "fileType": ${ChatProtocol.MessageFileType},
-                    "dataType": 0,
+                    "dataType": $dataType,
                     "groupId": "$conversationId",
                     "userDate": $userDateMs,
                     "content": "$content",
@@ -238,6 +242,33 @@ class ChatServerHistoryTest {
             assertNotNull(CursorStorage(dbm, chatDriveId).loadCursor()).toJson(),
             "The server backfill must NEVER advance the drive's persisted sync cursor"
         )
+    }
+
+    @Test
+    fun loadOlderMessages_saysWhenThePageHadStatusMessages() = runTest {
+        val conversationId = Uuid.random()
+        val base = 1_600_000_000_000L
+        for ((dataType, expected) in listOf(ChatProtocol.ChatStatusMessageDataType to listOf(conversationId), 0 to emptyList())) {
+            val http = HttpClient(MockEngine {
+                respond(responseBody(listOf(serverFileJson(conversationId, base, dataType = dataType)), hasMoreRows = true), HttpStatusCode.OK)
+            })
+            val eventBus = EventBus()
+            val outboxSync = OutboxSync(dbm, ThrowingOutboxUploader, eventBus, backgroundScope).also { it.setOnline(false) }
+            val told = mutableListOf<Uuid>()
+            val stream = testChatMessageStream(
+                dbm, credentialsManager, eventBus, OptimisticWriter(credentialsManager, dbm, eventBus, outboxSync), backgroundScope,
+                httpClient = http,
+                onOlderStatusMessages = { id ->
+                    assertTrue(localMessageCount(id) > 0, "they're here already")
+                    told += id
+                },
+            )
+            stream.loadConversation(conversationId)
+
+            stream.loadOlderMessagesFromServer(conversationId)
+
+            assertEquals(expected, told, "data type $dataType")
+        }
     }
 
     @Test

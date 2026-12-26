@@ -184,7 +184,7 @@ internal class ChatMessageStreamTestFixture private constructor(
 
 internal fun HomebaseFile.uniqueId(): Uuid = fileMetadata.appData.uniqueId!!
 
-/** A real [ChatMessageStream] without DI; its network calls fail. */
+/** A real [ChatMessageStream] without DI; its network calls fail unless [httpClient] answers them. */
 internal fun testChatMessageStream(
     dbm: DatabaseManager,
     credentialsManager: CredentialsManager,
@@ -192,8 +192,9 @@ internal fun testChatMessageStream(
     optimisticWriter: OptimisticWriter,
     scope: CoroutineScope,
     mapDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    httpClient: HttpClient = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }),
+    onOlderStatusMessages: suspend (Uuid) -> Unit = {},
 ): ChatMessageStream {
-    val httpClient = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) })
     val driveCache = DriveFileProviderCached(httpClient, credentialsManager, NoopFileOperationsProvider())
     val drives = DriveFileProvider(httpClient, credentialsManager, driveCache)
     return ChatMessageStream(
@@ -229,6 +230,7 @@ internal fun testChatMessageStream(
             driveQueryProvider = DriveQueryProvider(httpClient, credentialsManager),
         ),
         mapDispatcher = mapDispatcher,
+        onOlderStatusMessages = onOlderStatusMessages,
     )
 }
 

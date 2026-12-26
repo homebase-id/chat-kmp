@@ -317,6 +317,8 @@ enum class HealActionKind {
     HealRequestGroupFile,
     /** Asking a peer to clean up their copy of the admin file. */
     HealRequestAdminFile,
+    /** Telling a member the group's name, members and admins. */
+    TellGroup,
 }
 
 @Immutable

@@ -1,7 +1,6 @@
 package id.homebase.chat.services.convo
 
 import co.touchlab.kermit.Logger
-import id.homebase.api.chat.GROUP_CHANGES_FILE_TYPE
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.client.auth.ownName
@@ -263,7 +262,7 @@ class ConversationStream(
     //
     // 1) Live updates — WS-push [DataEvent.BatchReceived] events drive incremental
     //    in-memory mutations via processConversationBatchIncrementally /
-    //    processMessageBatchIncrementally / processAdminFileBatch. This is the
+    //    processMessageBatchIncrementally / GroupChangesService.arrived. This is the
     //    steady-state channel (per-file events from DriveWebSocketUpsertWorker and
     //    in-process OptimisticWriter writes).
     //
@@ -295,6 +294,7 @@ class ConversationStream(
                         if (event.driveId != chatDrive) return@collect
                         Logger.d("ConversationStream: Stopped(totalCount=${event.totalCount})")
                         noteChatSyncRound(event.result, reloadFollows = event.totalCount > 0)
+                        val gotToItsEnd = event.result is BackendEvent.DriveResult.Completed
                         // Silent-DriveSync contract: the chat-drive DriveSync just
                         // landed N files in DriveMainIndex with no per-batch
                         // BatchReceived emits. Reload the conversation list from DB
@@ -349,7 +349,7 @@ class ConversationStream(
                             scope.launch {
                                 try {
                                     // Before the reload: whoever left while we were offline must not get our next message.
-                                    takeInSyncedGroupChanges()
+                                    groupChanges.takeInSynced(isAll = gotToItsEnd)
                                     loadBasicConversations()
                                     enrichWithLastMessages()
                                     if (shouldRecount) {
@@ -369,7 +369,7 @@ class ConversationStream(
                         // Nothing synced, but the app may have been closed before it took in the last ones.
                         if (event.totalCount == 0 && !groupChangesScanDone) {
                             groupChangesScanDone = true
-                            scope.launch { takeInSyncedGroupChanges().forEach { loadConversation(it) } }
+                            scope.launch { reload(groupChanges.takeInSynced(isAll = gotToItsEnd)) }
                         }
 
                         // One-shot, once per process: after the chat drive's initial sync
@@ -382,7 +382,7 @@ class ConversationStream(
                         // Deliberately NOT gated on totalCount > 0: such orphans are
                         // pre-existing, and the common cold-start case is a no-op (cursor
                         // already at HEAD, totalCount == 0). Fire-and-forget; never blocks.
-                        if (event.result is BackendEvent.DriveResult.Completed && !orphanedAtRestScanDone) {
+                        if (gotToItsEnd && !orphanedAtRestScanDone) {
                             orphanedAtRestScanDone = true
                             sweepOrphanedAtRestOnce()
                         }
@@ -391,7 +391,7 @@ class ConversationStream(
                         if (event.totalCount > 0 || !statusScanDone) {
                             val firstOfSession = !statusScanDone
                             statusScanDone = true
-                            dispatchSyncedStatusMessages(afterBootDelay = firstOfSession)
+                            dispatchSyncedStatusMessages(afterBootDelay = firstOfSession, isAll = gotToItsEnd)
                         }
                     }
 
@@ -412,36 +412,21 @@ class ConversationStream(
                                 it.fileMetadata.appData.fileType ==
                                         ChatProtocol.MessageFileType
                             }
-                        val adminFiles =
-                            event.batchData.filter {
-                                it.fileMetadata.appData.fileType ==
-                                        ChatProtocol.ConversationAdminFileType
-                            }
-
-                        val changesFiles =
-                            event.batchData.filter {
-                                it.fileMetadata.appData.fileType ==
-                                        GROUP_CHANGES_FILE_TYPE
-                            }
-
                         Logger.d(
                             "ConversationStream: BatchReceived " +
                                     "${event.batchData.size} files " +
-                                    "(conversations=${conversationFiles.size}, messages=${messageFiles.size}, adminFiles=${adminFiles.size})"
+                                    "(conversations=${conversationFiles.size}, messages=${messageFiles.size})"
                         )
+
+                        val changedGroups = groupChanges.arrived(event.batchData)
 
                         if (conversationFiles.isNotEmpty())
                             processConversationBatchIncrementally(conversationFiles)
 
-                        val changed = changesFiles.mapNotNull { it.changedConversationId() }.toSet()
-                        groupChanges.settle(changed)
-                        for (conversationId in changed) loadConversation(conversationId)
+                        reload(changedGroups)
 
                         if (messageFiles.isNotEmpty())
                             processMessageBatchIncrementally(messageFiles)
-
-                        if (adminFiles.isNotEmpty())
-                            processAdminFileBatch(adminFiles)
                     }
 
                     // Started / Progress are state-machine signals we don't act on.
@@ -458,13 +443,7 @@ class ConversationStream(
         if (messageFiles.isEmpty()) throw IllegalArgumentException("It can't be empty")
 
         // First: a heal request takes itself away once it's handled.
-        try {
-            for (conversationId in groupChanges.receive(messageFiles)) loadConversation(conversationId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.e(e) { "ConversationStream: taking in group changes FAILED: ${e.message}" }
-        }
+        reload(groupChanges.receive(messageFiles))
 
         dispatchStatusMessages(
             messageFiles,
@@ -773,6 +752,7 @@ class ConversationStream(
         val conversationFile = dbm.driveMainIndex.selectHomebaseFileByUnique(
             c.getIdentityId(), chatDrive, conversationId
         ) ?: return
+        groupChanges.listed(listOf(conversationFile))
 
         val incoming = mapper.mapLoadedConversation(conversationFile)
         val existing = _conversations.value.items.find { it.id == conversationId }
@@ -783,20 +763,23 @@ class ConversationStream(
         }
     }
 
+    /** One that fails must not end the event collector. */
+    private suspend fun reload(conversationIds: Set<Uuid>) = conversationIds.forEach { conversationId ->
+        try {
+            loadConversation(conversationId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(e) { "ConversationStream: reloading $conversationId FAILED: ${e.message}" }
+        }
+    }
+
     override suspend fun removeConversation(conversationId: Uuid) {
         val current = _conversations.value
         if (current.items.none { it.id == conversationId }) return
         _conversations.value = current.copy(
             items = current.items.filterNot { it.id == conversationId }
         )
-    }
-
-    private suspend fun processAdminFileBatch(adminFiles: List<HomebaseFile>) {
-        val conversationIds = adminFiles.mapNotNull { it.fileMetadata.appData.groupId }.distinct()
-        for (conversationId in conversationIds) {
-            groupChanges.lookAgain(conversationId)
-            loadConversation(conversationId)
-        }
     }
 
     private suspend fun processConversationBatchIncrementally(
@@ -914,6 +897,7 @@ class ConversationStream(
         val files = dbm.chatReadCount.selectAllConversations(c.getIdentityId())
         val afterQuery = Clock.System.now().toEpochMilliseconds()
 
+        groupChanges.listed(files)
         val groups = groupChangesReader.loadAll(files)
 
         val (disk, sources) = files
@@ -1004,7 +988,7 @@ class ConversationStream(
     }
 
     /** Heal requests aren't replayed from sync: that would re-run old heals after an upgrade. */
-    private fun dispatchSyncedStatusMessages(afterBootDelay: Boolean) {
+    private fun dispatchSyncedStatusMessages(afterBootDelay: Boolean, isAll: Boolean) {
         val onDesignated = onEmergencyContactDesignated
         val onRevoked = onEmergencyContactRevoked
         if (onDesignated == null && onRevoked == null) return
@@ -1013,23 +997,13 @@ class ConversationStream(
             try {
                 if (afterBootDelay) delay(ORPHAN_SWEEP_BOOT_DELAY_MS)
                 val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
-                scanSyncedStatusMessages(dbm, identityId, chatDrive, STATUS_SCAN_WATERMARK_KEY, atFirst = null) { files ->
+                scanSyncedStatusMessages(dbm, identityId, chatDrive, STATUS_SCAN_WATERMARK_KEY, atFirst = null, isAll = isAll) { files ->
                     dispatchStatusMessages(files, onHealRequested = null, onDesignated, onRevoked)
                 }
             } catch (e: Exception) {
                 Logger.e(e) { "ConversationStream: synced status scan FAILED: ${e.message}" }
             }
         }
-    }
-
-    /** The groups that changed; what fails is tried again after the next sync. */
-    private suspend fun takeInSyncedGroupChanges(): Set<Uuid> = try {
-        groupChanges.takeInSynced()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Logger.e(e) { "ConversationStream: taking in synced group changes FAILED: ${e.message}" }
-        emptySet()
     }
 
     /**

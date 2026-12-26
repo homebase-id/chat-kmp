@@ -1163,6 +1163,9 @@ val appModule = module {
             pinMessage = { messageId, dependencyUniqueId ->
                 get<ChatMessageActionService>().pinMessage(messageId, dependencyUniqueId)
             },
+            onOlderStatusMessages = { conversationId ->
+                if (get<GroupChangesService>().olderCame(conversationId)) get<ConversationLoader>().loadConversation(conversationId)
+            },
             surfacedListeners = listOf(
                 SurfacedListener { messages -> get<AgentUiTreeLoader>().warm(messages) },
                 SurfacedListener { messages ->

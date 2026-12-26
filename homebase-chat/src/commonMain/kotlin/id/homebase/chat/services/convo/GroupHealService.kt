@@ -62,6 +62,7 @@ sealed interface HealPhase {
  *   *union* of these two sets — the split lets callers render one progress row
  *   per (peer, file). Null lists mean "broadcast" (legacy); empty means "skip
  *   the message".
+ * - [tellTo]: the same message, from an admin: it tells them what the group looks like.
  *
  * Peers with `MemberFileExistsStatus.Error` / `MemberFileExistsStatus.Loading`
  * MUST be filtered out by the caller before constructing the plan.
@@ -71,15 +72,11 @@ data class HealPlan(
     val resendAdminTo: List<OdinId>?,
     val healMessageMainTo: List<OdinId>?,
     val healMessageAdminTo: List<OdinId>?,
+    val tellTo: List<OdinId>? = null,
 ) {
-    /** Union of the per-file heal-message sets — what actually goes out on the wire. */
+    /** Union of the heal-message sets — what actually goes out on the wire. */
     val healMessageUnionTo: List<OdinId>?
-        get() {
-            val main = healMessageMainTo
-            val admin = healMessageAdminTo
-            if (main == null && admin == null) return null
-            return ((main.orEmpty()) + (admin.orEmpty())).distinct()
-        }
+        get() = listOfNotNull(tellTo, healMessageMainTo, healMessageAdminTo).takeIf { it.isNotEmpty() }?.flatten()?.distinct()
 }
 
 data class HealGroupResult(

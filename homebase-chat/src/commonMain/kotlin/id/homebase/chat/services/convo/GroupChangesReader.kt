@@ -11,6 +11,7 @@ import id.homebase.api.chat.groupChangesIn
 import id.homebase.api.chat.groupChangesOf
 import id.homebase.api.chat.groupChangesUniqueId
 import id.homebase.api.chat.groupFiles
+import id.homebase.api.chat.isOurs
 import id.homebase.api.chat.toFileContent
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.HomebaseFile
@@ -41,6 +42,8 @@ class LoadedGroup(
     val files: GroupFiles?,
     val changes: GroupChanges = GroupChanges(),
     internal val changesFile: HomebaseFile? = null,
+    /** Someone else's, where ours has to go. */
+    internal val inTheWay: HomebaseFile? = null,
     internal val inFile: GroupChanges = GroupChanges(),
 ) {
     /** Null when there's nothing to read it from. */
@@ -87,7 +90,8 @@ class GroupChangesReader(private val credentialsManager: CredentialsManager, pri
         val files = dbm.driveMainIndex
             .selectHomebaseFilesByFileTypes(identityId(), chatDrive, listOf(ChatProtocol.ConversationAdminFileType, GROUP_CHANGES_FILE_TYPE))
         val (changesFiles, adminFiles) = files.partition { it.fileMetadata.appData.fileType == GROUP_CHANGES_FILE_TYPE }
-        val changesById = changesFiles.associateBy { it.changedConversationId() }
+        val me = credentialsManager.requireActiveDomain()
+        val changesById = changesFiles.filter { it.isOurs(me) }.associateBy { it.changedConversationId() }
         val adminById = adminFiles.associateBy { it.fileMetadata.appData.groupId }
         val unsent = unsent()
         return conversationFiles.filter { it.isTaggedGroup() }.associate {
@@ -99,12 +103,14 @@ class GroupChangesReader(private val credentialsManager: CredentialsManager, pri
     private suspend fun identityId() = credentialsManager.requireActiveCredentials().getIdentityId()
 
     private suspend fun loaded(conversationFile: HomebaseFile?, adminFile: HomebaseFile?, changesFile: HomebaseFile?, unsent: GroupChanges?): LoadedGroup {
-        val inFile = changesFile?.let(::groupChangesIn) ?: GroupChanges()
+        val me = credentialsManager.requireActiveDomain()
+        val inFile = changesFile?.let { groupChangesIn(it, me) } ?: GroupChanges()
         return LoadedGroup(
             conversationFile = conversationFile,
-            files = conversationFile?.let { groupFiles(it, adminFile, it.creator(credentialsManager.requireActiveDomain())) },
+            files = conversationFile?.let { groupFiles(it, adminFile, it.creator(me)) },
             changes = if (unsent == null) inFile else inFile + unsent,
-            changesFile = changesFile,
+            changesFile = changesFile?.takeIf { it.isOurs(me) },
+            inTheWay = changesFile?.takeUnless { it.isOurs(me) },
             inFile = inFile,
         )
     }

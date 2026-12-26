@@ -91,9 +91,9 @@ internal class GroupTestApp(val me: OdinId) : AutoCloseable {
     }
 
     /** With a sync, which says nothing about what it brought. */
-    suspend fun syncs(vararg messages: HomebaseFile): Set<Uuid> {
+    suspend fun syncs(vararg messages: HomebaseFile, isAll: Boolean = true): Set<Uuid> {
         messages.forEach { fixture.insertHomebaseFile(it) }
-        return changes.takeInSynced()
+        return changes.takeInSynced(isAll)
     }
 
     override fun close() = fixture.close()

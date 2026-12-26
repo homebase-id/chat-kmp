@@ -34,7 +34,7 @@ class ChatServerHistory(
     private val dbm: DatabaseManager,
     private val driveQueryProvider: DriveQueryProvider,
 ) {
-    data class OlderPage(val upsertedCount: Int, val serverHasMore: Boolean)
+    data class OlderPage(val upsertedCount: Int, val serverHasMore: Boolean, val hasStatusMessages: Boolean = false)
 
     private val chatDrive = chatTargetDrive.alias
     private val fileProcessor = MainIndexMetaHelpers.HomebaseFileProcessor(dbm)
@@ -88,7 +88,11 @@ class ChatServerHistory(
             "fetchOlderPage($conversationId) anchor=$oldestLocalSqlUserDateMs " +
                 "fetched=${response.searchResults.size} upserted=$upserted serverHasMore=${response.hasMoreRows}"
         }
-        OlderPage(upsertedCount = upserted, serverHasMore = response.hasMoreRows)
+        OlderPage(
+            upsertedCount = upserted,
+            serverHasMore = response.hasMoreRows,
+            hasStatusMessages = response.searchResults.any { it.fileMetadata.appData.dataType == ChatProtocol.ChatStatusMessageDataType },
+        )
     }
 
     suspend fun reset() {

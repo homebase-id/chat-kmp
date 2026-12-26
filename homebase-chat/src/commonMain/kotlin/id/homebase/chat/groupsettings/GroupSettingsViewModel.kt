@@ -900,7 +900,7 @@ class GroupSettingsViewModel(
         // (nothing to drop); PresentAuthoredByMe peers are already in sync;
         // Error peers we skip this round.
         // From an admin the message also tells the group as it is, so it goes to
-        // everyone; the group-file row stands for that.
+        // everyone.
         fun authoredByOtherOnly(map: Map<OdinId, MemberFileExistsStatus>?): List<OdinId> =
             map?.entries.orEmpty()
                 .filter { it.value is MemberFileExistsStatus.PresentAuthoredByOther }
@@ -929,12 +929,9 @@ class GroupSettingsViewModel(
         return HealPlan(
             resendMainTo = if (mainAuthored) missingOnly(state.mainFileExists) else null,
             resendAdminTo = if (adminAuthored) missingOnly(state.adminFileExists) else null,
-            healMessageMainTo = when {
-                state.tellsTheGroup -> recipients
-                mainAuthored -> authoredByOtherOnly(state.mainFileExists)
-                else -> null
-            },
+            healMessageMainTo = if (mainAuthored) authoredByOtherOnly(state.mainFileExists) else null,
             healMessageAdminTo = if (adminAuthored) authoredByOtherOnly(state.adminFileExists) else null,
+            tellTo = recipients.takeIf { state.tellsTheGroup },
         )
     }
 
@@ -966,8 +963,10 @@ class GroupSettingsViewModel(
         // applyHealPhase fires HealMessageSent for the union.
         val healMain = plan.healMessageMainTo.orEmpty().sortedBy { it.domainName }
         val healAdmin = plan.healMessageAdminTo.orEmpty().sortedBy { it.domainName }
+        val tell = plan.tellTo.orEmpty().sortedBy { it.domainName }
 
         return buildList {
+            tell.forEach { add(HealProgressItem("tell-${it.domainName}", HealActionKind.TellGroup, it, HealProgressState.Pending)) }
             healMain.forEach { add(HealProgressItem("healMain-${it.domainName}", HealActionKind.HealRequestGroupFile, it, HealProgressState.Pending)) }
             healAdmin.forEach { add(HealProgressItem("healAdmin-${it.domainName}", HealActionKind.HealRequestAdminFile, it, HealProgressState.Pending)) }
             mainResend.forEach { add(HealProgressItem("main-${it.domainName}", HealActionKind.GroupFile, it, HealProgressState.Pending)) }
@@ -1212,7 +1211,9 @@ class GroupSettingsViewModel(
     }
 
     companion object {
-        private val HEAL_REQUEST_KINDS = setOf(HealActionKind.HealRequestGroupFile, HealActionKind.HealRequestAdminFile)
+        /** One message does all of these. */
+        private val HEAL_REQUEST_KINDS =
+            setOf(HealActionKind.TellGroup, HealActionKind.HealRequestGroupFile, HealActionKind.HealRequestAdminFile)
         /** Pause between heal completion and the peer-exists recheck. Long enough
          *  for transit to plausibly land for healthy peers; short enough that
          *  the UI still feels responsive. Tunable; tracked under HealAudit. */

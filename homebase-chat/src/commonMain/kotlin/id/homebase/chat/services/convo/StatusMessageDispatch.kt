@@ -96,7 +96,8 @@ internal suspend fun dispatchStatusMessages(
 
 /**
  * Hands [handle] the status messages our server got since the last time it was through with them, or since [atFirst]; held
- * back a day, so one that syncs late still falls inside.
+ * back a day, so one that syncs late still falls inside. Unless [isAll], the next time starts where this one did: a sync
+ * that stopped halfway leaves some behind.
  */
 internal suspend fun <T> scanSyncedStatusMessages(
     dbm: DatabaseManager,
@@ -104,12 +105,13 @@ internal suspend fun <T> scanSyncedStatusMessages(
     driveId: Uuid,
     positionKey: Uuid,
     atFirst: UnixTimeUtc?,
+    isAll: Boolean,
     handle: suspend (List<HomebaseFile>) -> T,
 ): T {
     val startedAt = UnixTimeUtc.now().milliseconds
     val since = dbm.keyValue.selectByKey(positionKey)?.data_?.decodeToString()?.toLongOrNull()?.let(::UnixTimeUtc) ?: atFirst
     val result = handle(activeStatusMessageFiles(dbm, identityId, driveId, since))
-    dbm.keyValue.upsertValue(positionKey, (startedAt - STATUS_SCAN_OVERLAP_MS).toString().encodeToByteArray())
+    if (isAll) dbm.keyValue.upsertValue(positionKey, (startedAt - STATUS_SCAN_OVERLAP_MS).toString().encodeToByteArray())
     return result
 }
 

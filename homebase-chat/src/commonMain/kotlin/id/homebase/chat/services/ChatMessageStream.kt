@@ -65,6 +65,8 @@ class ChatMessageStream(
     private val mapDispatcher: CoroutineDispatcher = Dispatchers.Default,
     // Wired in DI, not resolved here: ChatMessageActionService -> MessageLookup -> ChatMessageStream is a cycle.
     private val pinMessage: suspend (messageId: Uuid, dependencyUniqueId: Uuid?) -> Unit = { _, _ -> },
+    // Wired in DI too: the conversation list comes after this one.
+    private val onOlderStatusMessages: suspend (conversationId: Uuid) -> Unit = {},
     surfacedListeners: List<SurfacedListener> = emptyList(),
 ) : MessageLookup {
     /** Set by ConversationStream to let us skip messages for left conversations. */
@@ -419,6 +421,7 @@ class ChatMessageStream(
             // compensation in ConversationContent (which keys off a marker row being
             // first-visible). See #1223.
             paginatedState.setServerHasMoreOlder(conversationId, page.serverHasMore)
+            if (page.hasStatusMessages) onOlderStatusMessages(conversationId)
             Logger.i(tag = "ChatPaging") {
                 "loadOlderFromServer($conversationId) fetched=${page.upsertedCount} " +
                     "localPage=${result.records.size} localHasMore=${result.hasMoreRows} " +

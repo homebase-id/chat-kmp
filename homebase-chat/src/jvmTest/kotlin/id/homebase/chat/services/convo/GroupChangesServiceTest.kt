@@ -3,7 +3,12 @@ package id.homebase.chat.services.convo
 import id.homebase.api.chat.GROUP_CHANGES_FILE_TYPE
 import id.homebase.api.chat.GroupChanges
 import id.homebase.api.chat.GroupState
+import id.homebase.api.chat.Since
+import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.chat.groupChangesUniqueId
+import id.homebase.api.chat.toFileContent
+import id.homebase.api.client.drives.files.DriveOutboxUploader
+import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.Outbox
@@ -19,6 +24,9 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 
 class GroupChangesServiceTest {
@@ -297,12 +305,12 @@ class GroupChangesServiceTest {
     fun syncedMessagesAreTakenInOnceAndFromTheDateOn() = app(cy) {
         has()
         fixture.insertHomebaseFile(message(renamed("Too old"), bo, ChatProtocol.GroupChangesCountFromMs - DAY_MS))
-        assertEquals(emptySet(), changes.takeInSynced())
+        assertEquals(emptySet(), changes.takeInSynced(isAll = true))
 
         fixture.insertHomebaseFile(message(renamed("While closed"), bo, START))
-        assertEquals(setOf(groupId), changes.takeInSynced())
+        assertEquals(setOf(groupId), changes.takeInSynced(isAll = true))
         assertEquals("While closed", group().name)
-        assertEquals(emptySet(), changes.takeInSynced())
+        assertEquals(emptySet(), changes.takeInSynced(isAll = true))
     }
 
     @Test
@@ -484,6 +492,213 @@ class GroupChangesServiceTest {
         server.syncsTo(this)
         assertEquals(emptyMap(), reader.unsent())
         check()
+    }
+
+    // endregion
+    // region only our own file counts
+
+    private suspend fun changesFileOf(who: OdinId?, name: String, author: OdinId? = who) = file(
+        groupChangesUniqueId(groupId), GROUP_CHANGES_FILE_TYPE, GroupChanges(name = Since(START, name)).toFileContent(), who, START,
+        tags = listOf(groupId), originalAuthor = author,
+    )
+
+    @Test
+    fun onlyOurOwnFileCounts() {
+        for ((sender, author) in listOf(dee to dee, dee to null, null to dee, cy to dee, dee to cy)) app(cy) {
+            has()
+            fixture.insertHomebaseFile(changesFileOf(sender, "Dee's", author))
+            assertEquals("Hikers", group().name, "sender $sender, author $author")
+            val inList = GroupChangesReader(fixture.credentialsManager, fixture.dbm).loadAll(listOf(assertNotNull(file(groupId))))
+            assertEquals("Hikers", inList.getValue(groupId).state?.name, "in the list: sender $sender, author $author")
+        }
+        for ((sender, author) in listOf(cy to cy, cy to null, null to null)) app(cy) {
+            has()
+            fixture.insertHomebaseFile(changesFileOf(sender, "Ours", author))
+            assertEquals("Ours", group().name, "sender $sender, author $author")
+
+            // One that's only tagged like it.
+            val tagged = changesFileOf(dee, "Dee's")
+            fixture.insertHomebaseFile(tagged.copy(fileMetadata = tagged.fileMetadata.let { it.copy(appData = it.appData.copy(uniqueId = Uuid.random())) }))
+            val inList = GroupChangesReader(fixture.credentialsManager, fixture.dbm).loadAll(listOf(assertNotNull(file(groupId))))
+            assertEquals("Ours", inList.getValue(groupId).state?.name, "in the list")
+        }
+    }
+
+    @Test
+    fun ourOwnTakesThePlaceOfAnother() = app(cy) {
+        has()
+        val other = changesFileOf(dee, "Dee's")
+        fixture.insertHomebaseFile(other)
+        gets(message(removed(ann, wasAdmin = true), bo, START + 1))
+        gets(message(renamed("Climbers"), bo, START + 2))
+
+        assertEquals(GroupState("Climbers", setOf(bo, cy, dee), setOf(bo)), group())
+        val rows = fixture.drainOutboxInDependencyOrder()
+        assertEquals(listOf(DriveOutboxUploader.DeleteFile, DriveOutboxUploader.UploadNewFile), rows.map { it.uploadType })
+        assertEquals(rows[0].uniqueId, rows[1].dependencyUniqueId, "ours is refused while the other is there")
+        val delete = assertNotNull(rows[0].asHardDeleteRequestOrNull())
+        assertEquals(listOf(other.fileId), delete.fileIds)
+        assertNull(delete.recipients)
+    }
+
+    /** Ours was sent, and counted as sent, before the other arrived here. */
+    @Test
+    fun ourOwnIsSentAgainWhenAnotherWasInItsPlace() = app(cy) {
+        has()
+        gets(message(renamed("Climbers"), bo, START))
+        fixture.drainOutbox()
+
+        val other = changesFileOf(dee, "Dee's")
+        fixture.insertHomebaseFile(other)
+        changes.arrived(listOf(other))
+
+        assertEquals("Climbers", group().name)
+        assertEquals(
+            listOf(DriveOutboxUploader.DeleteFile, DriveOutboxUploader.UploadNewFile),
+            fixture.drainOutboxInDependencyOrder().map { it.uploadType },
+        )
+    }
+
+    @Test
+    fun anotherFileIsLeftAloneWhenWeHaveNothingToSave() = app(cy) {
+        has()
+        val other = changesFileOf(dee, "Dee's")
+        fixture.insertHomebaseFile(other)
+        changes.arrived(listOf(other))
+
+        assertEquals(emptyList(), fixture.drainOutbox())
+    }
+
+    // endregion
+    // region what came late
+
+    /** Rounds end early when the network goes; the next one brings the rest, which our server may have had for long. */
+    @Test
+    fun aSyncThatStoppedHalfwayDoesntSkipWhatItLeftBehind() = app(cy) {
+        val position = Uuid.random()
+        suspend fun scan(isAll: Boolean) =
+            scanSyncedStatusMessages(fixture.dbm, fixture.testIdentityId, fixture.chatDriveId, position, atFirst = null, isAll) { it.size }
+        val longAgo = START - 30 * DAY_MS
+        fixture.insertHomebaseFile(message(removed(dee), bo, longAgo))
+        assertEquals(1, scan(isAll = false), "takes in what there is")
+
+        fixture.insertHomebaseFile(message(renamed("Climbers"), bo, longAgo + 1))
+        assertEquals(2, scan(isAll = true))
+        assertEquals(0, scan(isAll = true))
+    }
+
+    @Test
+    fun aPageOfOlderMessagesIsLookedAt() = app(cy) {
+        has()
+        fixture.insertHomebaseFile(message(renamed("Climbers"), bo, START))
+
+        assertTrue(changes.olderCame(groupId))
+        assertEquals("Climbers", group().name)
+        assertFalse(changes.olderCame(groupId), "nothing new")
+    }
+
+    @Test
+    fun whatCameBeforeTheGroupsFileCountsOnceItArrives() = app(cy) {
+        gets(message(renamed("Climbers"), ann, START))
+        has(admins = null)
+        assertEquals("Hikers", group().name)
+
+        changes.arrived(listOf(assertNotNull(file(groupId))))
+
+        assertEquals("Climbers", group().name)
+    }
+
+    @Test
+    fun whatCameBeforeTheGroupsFileCountsOnceItReplacesAStandIn() {
+        for (live in listOf(true, false)) app(cy) {
+            fixture.optimisticWriter.writeLocalOnlyConversationPlaceholder(fixture.chatDriveId, groupId, listOf(bo, cy), isGroup = true)
+            val standIn = assertNotNull(file(groupId))
+            changes.listed(listOf(standIn))
+            gets(message(renamed("Climbers"), ann, START))
+            fixture.dbm.driveMainIndex.deleteBy(fixture.testIdentityId, fixture.chatDriveId, standIn.fileId)
+            has(admins = null)
+            assertEquals("Hikers", group().name)
+
+            val real = listOf(assertNotNull(file(groupId)))
+            if (live) changes.arrived(real) else changes.listed(real)
+
+            assertEquals("Climbers", group().name, "live: $live")
+        }
+    }
+
+    @Test
+    fun whatCameBeforeTheGroupsFileCountsOnceASyncBringsIt() = app(cy) {
+        val another = file(
+            Uuid.random(), ChatProtocol.ConversationFileType, OdinSystemSerializer.serialize(ConversationAppDataJson(recipients = listOf(cy, dee))), dee, START,
+            tags = listOf(ChatProtocol.ConversationGroupTag),
+        )
+        changes.listed(listOf(another))
+        gets(message(renamed("Climbers"), ann, START))
+        has(admins = null)
+
+        changes.listed(listOf(another, assertNotNull(file(groupId))))
+
+        assertEquals("Climbers", group().name)
+    }
+
+    // endregion
+    // region what fails
+
+    @Test
+    fun whatFailsDoesntStopTheEventsAfterIt() = app(cy) {
+        has()
+        val adminFile = assertNotNull(file(groupAdminFileUniqueId(groupId)))
+        fixture.whileKeyValueWritesFail {
+            assertEquals(emptySet(), gets(message(renamed("Climbers"), bo, START)))
+            assertEquals(emptySet(), syncs())
+            assertFalse(changes.olderCame(groupId))
+            assertEquals(setOf(groupId), changes.arrived(listOf(adminFile)), "shown all the same")
+            changes.listed(oneAfterTheOther())
+        }
+        assertEquals("Hikers", group().name)
+
+        syncs()
+        assertEquals("Climbers", group().name)
+        assertTrue(sends())
+    }
+
+    /** The group's file, and another in its place. */
+    private suspend fun GroupTestApp.oneAfterTheOther() = assertNotNull(file(groupId)).let { listOf(it, it.copy(fileId = Uuid.random())) }
+
+    @Test
+    fun beingCancelledIsNoFailure() = app(cy) { scope ->
+        has()
+        val replaced = oneAfterTheOther()
+        val calls = listOf<suspend () -> Unit>(
+            { changes.receive(listOf(message(renamed("Climbers"), bo, START))) },
+            { changes.arrived(replaced) },
+            { changes.listed(replaced) },
+            { changes.takeInSynced(isAll = true) },
+            { changes.olderCame(groupId) },
+        )
+        for ((i, call) in calls.withIndex()) {
+            var returned = false
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                coroutineContext.cancel()
+                call()
+                returned = true
+            }.join()
+            assertFalse(returned, "call $i")
+        }
+    }
+
+    // endregion
+    // region nobody left
+
+    @Test
+    fun aGroupEverybodyLeftIsLeftOrRemoved() {
+        for ((localTags, expected) in listOf(listOf(ChatProtocol.ConversationLeftTag) to ConversationState.Left, emptyList<Uuid>() to ConversationState.Removed)) app(cy) {
+            has(members = listOf(ann, cy), admins = listOf(ann), localTags = localTags)
+            gets(message(left(ann), ann, START), message(left(cy), cy, START + 1))
+
+            assertEquals(GroupState("Hikers", emptySet(), emptySet()), group())
+            assertEquals(expected, state())
+        }
     }
 
     // endregion
