@@ -50,10 +50,12 @@ internal fun ChatMediaViewer(
             FullScreenMediaViewer(
                 data = data,
                 uncropsTile = true,
-                isDownloading = { key -> "${data.messageId}_$key" in downloading },
+                isDownloading = { key -> "${data.messageId}_$key" in downloading || "${data.fileId}_$key" in downloading },
                 uploadStatus = if (data.payloads.any { it.isVideo() }) uiState.uploadProgress[data.messageId] else null,
                 onShare = { id, key -> onUiAction(ShareMedia(id, key)) },
                 onSave = { message, key -> onUiAction(DownloadMedia(message, key)) },
+                // Needs no loaded message: a reply can open one from long ago.
+                onSaveVideo = { onUiAction(DownloadVideoMedia(it.fileId, it.payloadKey, it.keyHeader, it.payload)) },
                 onSaveSticker = { message, key ->
                     onUiAction(ConversationListUiAction.SaveStickerFromMessage(message, key))
                 },
@@ -63,7 +65,7 @@ internal fun ChatMediaViewer(
                 onCopyImage = if (data.canCopyImage()) { id, key ->
                     onUiAction(ConversationListUiAction.CopyImage(id, key))
                 } else null,
-                onDelete = { onUiAction(DeleteMessage(it)) },
+                onDelete = viewed?.takeIf { !it.isDeleted }?.let { { id -> onUiAction(DeleteMessage(id)) } },
                 onReply = viewed?.takeIf { it.actionPolicy.allowReply && !it.isDeleted }?.let { target ->
                     { _, key ->
                         onUiAction(ConversationListUiAction.ReplyToMessage(target, key))

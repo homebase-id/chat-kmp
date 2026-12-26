@@ -6,16 +6,25 @@ import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import coil3.ImageLoader
@@ -25,9 +34,14 @@ import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.contacts.AvatarResolver
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
+import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.serialization.Base64Bytes
+import id.homebase.api.video.VideoPreloadService
+import id.homebase.api.video.VideoPreloader
+import id.homebase.api.video.videoAccess
 import id.homebase.chat.conversationlist.ConversationListUiAction
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.conversationlist.MessageListContentModel
@@ -79,7 +93,13 @@ class SeveralVideosTest {
             single { AvatarResolver(MutableStateFlow(emptyList())) }
             single { UserPreferences(PreferencesSettings(Preferences.userRoot().node("/id/homebase/test"))) }
             single { ImageLoader.Builder(PlatformContext.INSTANCE).build() }
-            single { runBlocking { ViewOnceFakeServer().start() }.homebaseImageLoader }
+            // For a video that isn't on this device; it has none, so playing it fails.
+            single { runBlocking { ViewOnceFakeServer().start() } }
+            single { get<ViewOnceFakeServer>().homebaseImageLoader }
+            single { get<ViewOnceFakeServer>().payloadReader }
+            single<FileOperationsProvider> { get<ViewOnceFakeServer>().fileOps }
+            single { VideoPreloader({ get<PayloadReader>().videoAccess(it.location) }, get()) }
+            single { VideoPreloadService(get()) }
         })
     }
 
@@ -113,9 +133,11 @@ class SeveralVideosTest {
 
     private var shared: String? = null
     private var replied: String? = null
+    private var saved: String? = null
+    private val asked = mutableListOf<String>()
 
-    private fun ComposeUiTest.show(message: MessageUiModel, overlay: FullScreenOverlay.MediaViewer) {
-        val state = MessageListUiState(messages = persistentListOf(MessageListContentModel.Message(message)), fullScreenOverlay = overlay)
+    private fun ComposeUiTest.show(message: MessageUiModel, overlay: FullScreenOverlay.MediaViewer, isLoaded: Boolean = true) {
+        val state = MessageListUiState(messages = if (isLoaded) persistentListOf(MessageListContentModel.Message(message)) else persistentListOf(), fullScreenOverlay = overlay)
         setContent {
             KoinIsolatedContext(koin) {
                 HomebaseTheme(darkTheme = true) {
@@ -126,6 +148,9 @@ class SeveralVideosTest {
                                 onUiAction = {
                                     if (it is ConversationListUiAction.ShareMedia) shared = it.payloadKey
                                     if (it is ConversationListUiAction.ReplyToMessage) replied = it.payloadKey
+                                    if (it is ConversationListUiAction.DownloadVideoMedia) saved = it.payloadKey
+                                    if (it is ConversationListUiAction.CloseFullScreenOverlay) asked += "close"
+                                    if (it is ConversationListUiAction.DeleteMessage) asked += "delete"
                                 },
                                 sharedTransitionScope = this@SharedTransitionLayout, animatedVisibilityScope = this,
                             )
@@ -187,8 +212,10 @@ class SeveralVideosTest {
             // Reply and Delete are there as on a photo.
             onNodeWithContentDescription("Reply").performClick()
             assertEquals("media6", replied)
+            asked.clear()
             onNodeWithContentDescription("Conversation options").performClick()
-            onNodeWithText("Delete").assertExists()
+            onNodeWithText("Delete").performClick()
+            assertEquals(listOf("close", "delete"), asked, "the dialog isn't behind the browser's video")
         }
     }
 
@@ -211,6 +238,40 @@ class SeveralVideosTest {
         assertEquals("media1", (opened(alone, "media1") as FullScreenOverlay.VideoPlayerData).payloadKey)
         val withLink = alone.copy(payloads = (alone.payloads!! + link).toPersistentList())
         assertEquals("media1", (opened(withLink, "media1") as FullScreenOverlay.VideoPlayerData).payloadKey)
+    }
+
+    /** Opened from a reply, say: the message isn't among the loaded ones. */
+    @Test
+    fun aVideoOfAMessageThatIsntLoadedCanBeSavedButNotDeleted() = withNoPlayer {
+        val message = message("video/mp4", "video/mp4")
+        store.remove(message.id)
+        val overlay = opened(message, "media2")
+        runDesktopComposeUiTest(390, 844) {
+            show(message, overlay, isLoaded = false)
+            onNodeWithContentDescription("Conversation options").performClick()
+            onAllNodesWithText("Delete").assertCountEquals(0)
+            onNodeWithText("Save").performClick()
+            assertEquals("media2", saved)
+        }
+    }
+
+    @Test
+    fun theArrowKeysStillPageAfterAClickOnTheStripAndTheStripKeepsItsOwnDrag() = withNoPlayer {
+        val message = message(*Array(12) { "video/mp4" })
+        val overlay = opened(message, "media1")
+        runDesktopComposeUiTest(390, 844) {
+            show(message, overlay)
+            assertEquals("media1", onScreen())
+            onAllNodesWithContentDescription("Image attachment")[2].performMouseInput { click() }
+            waitForIdle()
+            onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+            waitForIdle()
+            assertEquals("media4", onScreen())
+
+            repeat(5) { onAllNodesWithContentDescription("Image attachment")[1].performTouchInput { swipe(center, center - Offset(600f, 0f), 100) } }
+            waitForIdle()
+            assertEquals("media4", onScreen())
+        }
     }
 
     @Test

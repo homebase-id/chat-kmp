@@ -52,6 +52,10 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -71,6 +75,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.KeyHeader
@@ -162,6 +167,8 @@ fun FullScreenMediaViewer(
     // Null hides the control rather than leaving it present-but-dead.
     onShare: ((messageId: Uuid, payloadKey: String) -> Unit)? = null,
     onSave: ((messageId: Uuid, payloadKey: String) -> Unit)? = null,
+    // For a host that saves a video its own way.
+    onSaveVideo: ((FullScreenOverlay.VideoPlayerData) -> Unit)? = null,
     // Save a viewed sticker into the user's library. Default no-op for non-chat hosts
     // (Moments) that have no sticker library; the chat pane passes a real handler.
     onSaveSticker: (messageId: Uuid, payloadKey: String) -> Unit = { _, _ -> },
@@ -225,7 +232,8 @@ fun FullScreenMediaViewer(
     val currentPayload = data.payloads.firstOrNull { it.key == currentPayloadKey }
     val copyAction = imageOnlyAction(currentPayload?.contentType, onCopyImage?.let { copy -> { copy(data.messageId, currentPayloadKey) } })
     val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(focusRequester, isFocused) { if (isFocused) focusRequester.requestFocus() }
+    // Again on each page: a click on the strip takes the focus, and leaves with the page it was on.
+    LaunchedEffect(focusRequester, isFocused, pagerState.settledPage) { if (isFocused) focusRequester.requestFocus() }
 
     // Taken once: a send that fails drops the local file, and would start the video over.
     val videos = remember(data) {
@@ -239,7 +247,7 @@ fun FullScreenMediaViewer(
     val backdrop = viewerBackdrop(
         showUI = if (onVideo) videoUIState.value else showUI,
         barsMayHide = isFocused && !closing && !playerHasBars,
-        onBarsRevealed = { showUI = true },
+        onBarsRevealed = { if (onVideo) videoUIState.value = true else showUI = true },
     )
     val toPage: (Int) -> Unit = { scope.launch { pagerState.animateScrollToPage(it) } }
 
@@ -279,7 +287,7 @@ fun FullScreenMediaViewer(
                 if (isSettled) FullScreenVideoPlayer(
                     data = video,
                     onDismiss = onDismiss,
-                    onSave = onSave?.let { save -> { save(data.messageId, payload.key) } },
+                    onSave = onSaveVideo?.let { save -> { save(video) } } ?: onSave?.let { save -> { save(data.messageId, payload.key) } },
                     isDownloading = isDownloading(payload.key),
                     uploadStatus = uploadStatus.takeIf { video.uploadMessageId != null },
                     extraActions = {
@@ -287,7 +295,8 @@ fun FullScreenMediaViewer(
                         if (onReply != null) ViewerReplyButton { onReply(data.messageId, payload.key) }
                     },
                     menuItems = menuItems,
-                    onDelete = onDelete?.let { delete -> { delete(data.messageId) } },
+                    // Asked with the viewer closed: on web the browser's video covers any dialog.
+                    onDelete = onDelete?.let { delete -> { onDismiss(); delete(data.messageId) } },
                     onNavigateToMessage = onNavigateToMessage,
                     showUIState = videoUIState,
                     onShare = onShare?.takeIf { canShareVideo(payload.key) }?.let { share -> { share(data.messageId, payload.key) } },
@@ -553,6 +562,12 @@ fun FullScreenMediaBars(
     }
 }
 
+/** On a video's page the strip is inside the pager, which would take a drag past the strip's end as a swipe. */
+private object KeepsItsScroll : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) = available
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity) = available
+}
+
 @Composable
 private fun ViewerReplyButton(onClick: () -> Unit) {
     IconButton(onClick = onClick) {
@@ -570,7 +585,7 @@ private fun MediaViewerRail(data: FullScreenOverlay.ViewMessageData, page: Int, 
         items = railItems,
         selectedIndex = page,
         onItemSelected = onPage,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().nestedScroll(KeepsItsScroll),
     ) { _, index, isSelected ->
         val payload = data.payloads[index]
         val railIv = remember(payload.iv) {
