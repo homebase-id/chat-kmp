@@ -2,6 +2,7 @@
 
 package id.homebase.core.ui.screens.webdrop
 
+import id.homebase.api.sync.FirstSync
 import id.homebase.core.ui.screens.webdrop.model.DropRow
 import id.homebase.core.ui.screens.webdrop.model.PickedDropFile
 import id.homebase.core.ui.screens.webdrop.model.WebDropTtlChoice
@@ -12,6 +13,7 @@ import kotlin.uuid.Uuid
 data class WebDropUiState(
     val drops: List<DropRow> = emptyList(),
     val isLoaded: Boolean = false,
+    val firstSync: FirstSync = FirstSync.Ended,
     val composeOpen: Boolean = false,
     val pickedFiles: List<PickedDropFile> = emptyList(),
     val ttlChoice: WebDropTtlChoice = WebDropTtlChoice.BurnAfterOpen,
@@ -29,6 +31,7 @@ data class WebDropUiState(
 sealed interface WebDropUiAction {
     data object SetupClicked : WebDropUiAction
     data object SignInAgain : WebDropUiAction
+    data object SyncAgainClicked : WebDropUiAction
     data object OpenCompose : WebDropUiAction
     data object DismissOnboardingClicked : WebDropUiAction
     data class FilesPicked(val files: List<PickedDropFile>) : WebDropUiAction

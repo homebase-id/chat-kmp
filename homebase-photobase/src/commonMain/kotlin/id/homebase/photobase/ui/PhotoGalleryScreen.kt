@@ -1,5 +1,7 @@
 package id.homebase.photobase.ui
 
+import id.homebase.api.sync.FirstSync
+import id.homebase.chat.miniapp.FirstSyncScreen
 import id.homebase.core.util.failureText
 import id.homebase.chat.moments.MomentShareViewModel
 import id.homebase.chat.widget.MomentShareHost
@@ -966,10 +968,9 @@ private fun GalleryGrid(
                 .consumeWindowInsets(innerPadding)
                 .padding(innerPadding),
         ) {
-            when {
-                layout != null && hasPhotos -> PhotoGrid(layout, loaded, onAction, memory, sharedTransitionScope, animatedVisibilityScope, haptics, selected)
-                // While the drive is still syncing, "nothing backed up" may not be true.
-                uiState.isSyncing -> Column(
+            when (galleryBody(hasPhotos, counted = layout != null, uiState)) {
+                GalleryBody.Photos -> PhotoGrid(checkNotNull(layout), loaded, onAction, memory, sharedTransitionScope, animatedVisibilityScope, haptics, selected)
+                GalleryBody.Syncing -> Column(
                     modifier = Modifier.align(Alignment.Center).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -977,7 +978,8 @@ private fun GalleryGrid(
                     CircularProgressIndicator()
                     SyncingLabel(uiState.syncedSoFar ?: 0)
                 }
-                layout == null && uiState.countFailed -> Column(
+                GalleryBody.SyncFailed -> FirstSyncScreen(uiState.firstSync, MR.string.photobase_label) { onAction(PhotoGalleryUiAction.SyncAgain) }
+                GalleryBody.CountFailed -> Column(
                     modifier = Modifier.align(Alignment.Center).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -990,8 +992,8 @@ private fun GalleryGrid(
                         Text(stringResource(MR.string.photobase_gallery_retry))
                     }
                 }
-                layout == null || !uiState.librarySynced -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                else -> Column(
+                GalleryBody.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                GalleryBody.Empty -> Column(
                     modifier = Modifier.align(Alignment.Center).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1036,6 +1038,18 @@ private fun GalleryGrid(
             }
         }
     }
+}
+
+internal enum class GalleryBody { Photos, Syncing, SyncFailed, CountFailed, Loading, Empty }
+
+internal fun galleryBody(hasPhotos: Boolean, counted: Boolean, uiState: PhotoGalleryUiState): GalleryBody = when {
+    hasPhotos -> GalleryBody.Photos
+    // While the drive is still syncing, "nothing backed up" may not be true.
+    uiState.isSyncing -> GalleryBody.Syncing
+    uiState.firstSync is FirstSync.Failed -> GalleryBody.SyncFailed
+    !counted && uiState.countFailed -> GalleryBody.CountFailed
+    !counted || !uiState.librarySynced || uiState.firstSync == FirstSync.Running -> GalleryBody.Loading
+    else -> GalleryBody.Empty
 }
 
 private sealed interface AlbumNaming {

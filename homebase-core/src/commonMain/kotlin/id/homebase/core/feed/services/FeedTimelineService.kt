@@ -10,23 +10,28 @@ import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.sync.FirstSync
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.QueryBatch
+import id.homebase.api.sync.onceRead
 import id.homebase.core.config.feedLabeledDrive
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onSubscription
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.yield
 
 // Aggregates the FeedDrive (where followed identities' posts land) and the user's own public-channel drive,
 // deduped by uniqueId and sorted newest-published-first. All-local: posts arrive with their payloads, so no
@@ -36,6 +41,7 @@ class FeedTimelineService(
     private val credentialsManager: CredentialsManager,
     private val eventBus: EventBus,
     private val scope: CoroutineScope,
+    firstSync: StateFlow<FirstSync>,
 ) {
 
     companion object {
@@ -88,6 +94,11 @@ class FeedTimelineService(
     val loadError: StateFlow<String?> = _loadError.asStateFlow()
 
     private var started = false
+
+    /** Feed's drives', its end heard once [timeline] holds what it wrote. */
+    val firstSync: StateFlow<FirstSync> = firstSync
+        .onceRead { while (!coldLoad()) yield() }
+        .stateIn(scope, SharingStarted.Eagerly, firstSync.value)
 
     init {
         rewindPaging()
@@ -150,9 +161,10 @@ class FeedTimelineService(
     }
 
     // Rewinds the per-drive cursors so a re-cold-load converges exactly instead of keeping the paged depth.
-    private suspend fun coldLoad() {
+    // False when a newer load took over before this one was applied.
+    private suspend fun coldLoad(): Boolean {
         try {
-            val active = credentialsManager.getActiveCredentials() ?: return
+            val active = credentialsManager.getActiveCredentials() ?: return true
             val identityId = active.getIdentityId()
 
             val gen = synchronized(lock) { ++generation }
@@ -170,7 +182,7 @@ class FeedTimelineService(
                     mergeLocked(page.records)
                 }
                 byId.size
-            } ?: return
+            } ?: return false
 
             Logger.i(tag = TAG) {
                 "coldLoad: feedSize=$size (scanned=${pages.values.sumOf { it.records.size }}, " +
@@ -182,6 +194,7 @@ class FeedTimelineService(
             Logger.e(throwable = e, tag = TAG) { "Cold-load failed: ${e.message}" }
             _loadError.value = e.message ?: e::class.simpleName ?: "cold-load failed"
         }
+        return true
     }
 
     // Walks down from the head until it meets a post already held — that overlap keeps the merged set contiguous
@@ -236,7 +249,9 @@ class FeedTimelineService(
         }
     }
 
-    suspend fun refresh() = coldLoad()
+    suspend fun refresh() {
+        coldLoad()
+    }
 
     // A notification names its post by globalTransitId or fileId, and the post can sit past the loaded pages.
     suspend fun findStoredPost(id: Uuid): FeedPostItem? {

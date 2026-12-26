@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.location
 
+import id.homebase.api.sync.onceRead
 import id.homebase.core.config.LOCATION_MINI_APP
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -208,6 +209,10 @@ class LocationViewModel(
             }
         }
         viewModelScope.launch {
+            gate.firstSync(optionalDriveActivation.firstSync(locationLabeledDrive).onceRead { readDashboard(); refreshCounts() })
+                .collect { firstSync -> _uiState.update { it.copy(firstSync = firstSync) } }
+        }
+        viewModelScope.launch {
             locationPreferences.iconVisible.collect { visible ->
                 _uiState.update { it.copy(iconVisible = visible) }
             }
@@ -411,6 +416,8 @@ class LocationViewModel(
 
             LocationUiAction.TileHomeVisible -> reverifyStaleLocatable()
 
+            LocationUiAction.SyncAgainClicked -> gate.syncAgain()
+
             is LocationUiAction.RemoveEmergencyContact -> removeEmergencyContact(action.odinId)
 
             is LocationUiAction.ConfirmEmergencyLocate -> confirmEmergencyLocate(action)
@@ -590,19 +597,21 @@ class LocationViewModel(
     /** Dashboard data: today's traces (map preview), the device list, and the
      *  members granted emergency location access. */
     fun loadDashboard() {
-        viewModelScope.launch {
-            val dayStart = localDayStart(Clock.System.now().toEpochMilliseconds())
-            val traces = runCatching { deviceDirectory.loadDayTraces(dayStart, shiftDay(dayStart, 1)) }
-                .getOrDefault(emptyList())
-            val devices = runCatching { deviceDirectory.loadDevices() }
-                .getOrDefault(emptyList())
+        viewModelScope.launch { readDashboard() }
+    }
 
-            _uiState.update {
-                it.copy(
-                    todayTraces = traces,
-                    devices = devices,
-                )
-            }
+    private suspend fun readDashboard() {
+        val dayStart = localDayStart(Clock.System.now().toEpochMilliseconds())
+        val traces = runCatching { deviceDirectory.loadDayTraces(dayStart, shiftDay(dayStart, 1)) }
+            .getOrDefault(emptyList())
+        val devices = runCatching { deviceDirectory.loadDevices() }
+            .getOrDefault(emptyList())
+
+        _uiState.update {
+            it.copy(
+                todayTraces = traces,
+                devices = devices,
+            )
         }
     }
 

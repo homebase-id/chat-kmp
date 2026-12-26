@@ -13,6 +13,7 @@ import id.homebase.api.youauth.AppClient
 import id.homebase.api.youauth.HomebaseApp
 import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.core.config.WEBDROP_APP
+import id.homebase.core.config.stickerLabeledDrive
 import id.homebase.core.startup.ForegroundSession
 import id.homebase.core.ui.screens.settings.PhotosSetUpViewModel
 import id.homebase.photobase.ui.PhotoDeviceSave
@@ -540,7 +541,7 @@ val appModule = module {
     // Native Feed services. The contact page's follow lines are Feed's too.
     factory { feed().follows }
     single { FollowGraph(followProvider = get(), eventBus = get(), scope = get(), feed = feed().session) }
-    singleOf(::FeedTimelineService)
+    single { FeedTimelineService(get(), get(), get(), get(), get<OptionalDriveActivation>().firstSync(FEED_APP)) }
     singleOf(::ChannelDefinitionService)
     single { feed().let { feed -> ChannelPostQueryService(get(), get(), feed.query, loadFeedSignIn = { feed.session.ready() }) } }
     singleOf(::FeedPostSenderService)
@@ -1283,12 +1284,12 @@ val appModule = module {
     single { ConnectionRequestService(get(), get(), get(), get(), get(), get(), contacts().session.signIn) }
     single<NotificationActions> { ChatNotificationActions(get(), get(), get(), get()) }
     singleOf(::NotificationActionBridge)
-    singleOf(::VaultStream)
+    single { VaultStream(get(), get(), get(), get(), get<OptionalDriveActivation>().firstSync(VAULT_APP)) }
     singleOf(::VaultService)
     singleOf(::VaultUploaderService)
     singleOf(::InAppShare) bind VaultFileSaver::class
 
-    singleOf(::WebDropStream)
+    single { WebDropStream(get(), get(), get(), get(), get<OptionalDriveActivation>().firstSync(WEBDROP_APP)) }
     single { FilesyncPreferences(get()) }
     single { FeedPreferences(get()) }
     single { photoBackupController() }
@@ -1339,7 +1340,7 @@ val appModule = module {
     // Sticker library (saved "My Stickers" tray) — mirrors the Vault singles. The
     // Stickers drive is optional/on-demand (mounted lazily by StickerService), so it
     // is NOT in mandatorySyncDrives.
-    singleOf(::StickerStream)
+    single { StickerStream(get(), get(), get(), get(), get<OptionalDriveActivation>().firstSync(stickerLabeledDrive)) }
     singleOf(::StickerService)
 
     single<DefragSource> {
@@ -1540,6 +1541,7 @@ val appModule = module {
             deviceDirectory = get(),
             locationPreferences = get(),
             emergencyLocateStore = get(),
+            driveActivation = get(),
             peerDomain = params.getOrNull(),
         )
     }
@@ -1555,6 +1557,7 @@ val appModule = module {
             locationService = get(),
             deviceDirectory = get(),
             shareService = get(),
+            driveActivation = get(),
         )
     }
     viewModel { params ->
@@ -1634,6 +1637,7 @@ val appModule = module {
             deviceIdArg = params.getOrNull(),
             deviceDirectory = get(),
             locationPreferences = get(),
+            driveActivation = get(),
         )
     }
     viewModel { params ->
@@ -1693,6 +1697,7 @@ val appModule = module {
             reportingUrlProvider = get(),
             permissionService = get(),
             driveSyncManager = get(),
+            driveActivation = get(),
             channelPostQueryService = get(),
             setUp = get(FeedAppQualifier),
             origin = params.getOrNull(),
@@ -1882,7 +1887,8 @@ val appModule = module {
     viewModel { params -> photoGalleryViewModel(params.getOrNull<PhotoGallery>() ?: PhotoGallery.Library) }
     viewModel {
         val galleries = get<PhotoGalleries>()
-        PhotoLibraryViewModel(PhotoGallery.away.map { it to galleries.of(it).days.days }, get(), get(PhoneFoldersQualifier), get<PhotoAlbums>(MomentAlbumsQualifier), writeScope = get())
+        PhotoLibraryViewModel(PhotoGallery.away.map { it to galleries.of(it).days.days }, get(), get(PhoneFoldersQualifier), get<PhotoAlbums>(MomentAlbumsQualifier), writeScope = get(),
+            firstSync = photosFirstSync(), recount = { PhotoGallery.away.forEach { galleries.of(it).days.recount() } }, syncAgain = get<MiniAppGate>(PhotosAppQualifier)::syncAgain)
     }
     single(FilesyncAppQualifier) { AppSetUp(FILESYNC_MINI_APP, filesync().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(FilesyncAppQualifier) {
@@ -2003,7 +2009,7 @@ val appModule = module {
         val email = get<AppClients>().of(EMAIL_APP.slug)
         MailProvider(get(), email.session.credentials, statusCredentials = get(), onRefused = { email.signOutIfRefused() })
     }
-    singleOf(::EmailStream)
+    single { EmailStream(get(), get(), get(), get(), get<OptionalDriveActivation>().firstSync(EMAIL_APP)) }
     singleOf(::EmailService)
     viewModelOf(::EmailSetupViewModel)
     viewModelOf(::EmailSecretsViewModel)
@@ -2223,6 +2229,8 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
         mover = get(),
         refresh = { syncPhotos() },
         driveState = drives.driveStatuses.map { it[PhotobaseProtocol.DriveAlias]?.state },
+        firstSync = photosFirstSync(),
+        syncAgain = get<MiniAppGate>(PhotosAppQualifier)::syncAgain,
         libraryDays = index.days,
         touchedDays = index.touched,
         countFailed = index.failed,
@@ -2241,6 +2249,8 @@ private fun Scope.photoGalleryViewModel(gallery: PhotoGallery): PhotoGalleryView
     )
 }
 
+private fun Scope.photosFirstSync() = get<MiniAppGate>(PhotosAppQualifier).firstSync(get<OptionalDriveActivation>().firstSync(PhotobaseProtocol.App))
+
 private fun Scope.photos() = get<AppClients>().of(PhotobaseProtocol.App.slug)
 
 private fun Scope.filesync() = get<AppClients>().of(FilesyncProtocol.App.slug)
@@ -2257,7 +2267,10 @@ private fun Scope.mountsOf(app: HomebaseApp, mount: (suspend () -> Unit)? = null
     val activation = get<OptionalDriveActivation>()
     val denied = get<DriveSyncManager>().deniedDrives
     return app.labeledDrives.map { drive ->
-        MiniAppDrive(drive.drive, { activation.isActivated(drive) }, denied.map { drive.drive.alias in it }, onDevice(drive.drive), mount ?: { activation.mountOnInstall(drive) })
+        MiniAppDrive(
+            drive.drive, { activation.isActivated(drive) }, denied.map { drive.drive.alias in it }, onDevice(drive.drive),
+            open = { activation.open(app) }, syncAgain = { activation.syncAgain(drive) }, mount = mount ?: { activation.mountOnInstall(drive) },
+        )
     }
 }
 

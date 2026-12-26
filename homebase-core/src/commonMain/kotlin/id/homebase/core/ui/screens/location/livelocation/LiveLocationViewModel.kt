@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
+import id.homebase.api.sync.onceRead
+import id.homebase.core.config.locationLabeledDrive
 import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.livelocation.LiveLocationReceiveStore
 import id.homebase.core.location.LocationMapProvider
@@ -12,6 +14,7 @@ import id.homebase.core.location.LocationPreferences
 import id.homebase.core.location.LocationService
 import id.homebase.core.location.tracking.DemandReason
 import id.homebase.core.location.tracking.LocationPointStore
+import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.location.devices.LocationDeviceDirectory
 import id.homebase.api.sync.database.BufferedLocationPoint
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +47,7 @@ class LiveLocationViewModel(
     private val locationService: LocationService,
     private val deviceDirectory: LocationDeviceDirectory,
     private val shareService: LiveLocationShareService,
+    driveActivation: OptionalDriveActivation,
     private val nowMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) : ViewModel() {
 
@@ -63,6 +67,9 @@ class LiveLocationViewModel(
         }
         viewModelScope.launch {
             lastKnownFix.value = deviceDirectory.loadLatestFix()
+        }
+        viewModelScope.launch {
+            driveActivation.firstSync(locationLabeledDrive).onceRead { lastKnownFix.value = deviceDirectory.loadLatestFix() }.collect {}
         }
     }
 

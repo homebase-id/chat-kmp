@@ -92,6 +92,10 @@ class EmailViewModel(
             }
         }
 
+        viewModelScope.launch {
+            gate.firstSync(emailStream.firstSync).collect { firstSync -> _uiState.update { it.copy(firstSync = firstSync) } }
+        }
+
         // AppModule notes onPostAuthenticated is deferred and often skipped on a warm relaunch,
         // so the stream is started here too rather than trusting it.
         emailStream.start()
@@ -113,7 +117,7 @@ class EmailViewModel(
                     identity = credentials?.domain
                     healthJob?.cancel()
                     lastHealthCheck = null
-                    _uiState.update { EmailUiState(driveActivated = it.driveActivated, credentialCount = it.credentialCount) }
+                    _uiState.update { EmailUiState(driveActivated = it.driveActivated, credentialCount = it.credentialCount, firstSync = it.firstSync) }
                 }
                 if (credentials != null) {
                     refreshStatusNow()
@@ -167,6 +171,8 @@ class EmailViewModel(
                     ?.let { _events.tryEmit(EmailUiEvent.OpenOwnerConsole(it)) }
 
             EmailUiAction.SignInAgain -> setUp.signInAgain()
+
+            EmailUiAction.SyncAgainClicked -> gate.syncAgain()
         }
     }
 

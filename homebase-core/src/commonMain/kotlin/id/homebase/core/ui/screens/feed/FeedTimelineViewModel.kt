@@ -6,6 +6,7 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.common.OdinId
+import id.homebase.api.sync.FirstSync
 import id.homebase.core.contacts.ContactService
 import id.homebase.core.feed.services.ChannelDefinitionService
 import id.homebase.core.feed.services.ChannelDefinition
@@ -105,6 +106,9 @@ class FeedTimelineViewModel(
             _uiState.update { it.copy(selfOdinId = self) }
         }
         viewModelScope.launch {
+            gate.firstSync(timelineService.firstSync).collect { firstSync -> _uiState.update { it.copy(firstSync = firstSync) } }
+        }
+        viewModelScope.launch {
             timelineService.timeline.collect { posts ->
                 rawPosts = posts
                 _uiState.update {
@@ -202,6 +206,12 @@ class FeedTimelineViewModel(
                 _uiState.update { it.copy(isRefreshing = false) }
             }
         }
+    }
+
+    /** From the error screen: what failed was the drives' first sync, or reading the posts here. */
+    fun tryAgain() {
+        if (_uiState.value.firstSync is FirstSync.Failed) gate.syncAgain()
+        refresh()
     }
 
     fun onPostClick(postId: Uuid) {

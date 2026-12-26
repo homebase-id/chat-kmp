@@ -12,9 +12,12 @@ import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import id.homebase.api.sync.FirstSync
+import id.homebase.chat.miniapp.FirstSyncScreen
 import id.homebase.resources.location_device_no_fix
 import id.homebase.resources.location_device_this_device
 import id.homebase.core.util.formatTimeAgo
+import id.homebase.resources.location_label
 import kotlin.time.Instant
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -119,7 +122,9 @@ fun FindDeviceScreen(
                 uiState.devices.forEachIndexed { index, device ->
                     FindDeviceRow(device, index, uiState.devices.size) { onOpenDevice(device.deviceId) }
                 }
-                if (uiState.isLoading && uiState.devices.isEmpty()) {
+                if (uiState.devices.isEmpty() && uiState.firstSync is FirstSync.Failed) {
+                    FirstSyncScreen(uiState.firstSync, MR.string.location_label, viewModel::syncAgain)
+                } else if ((uiState.isLoading || uiState.firstSync == FirstSync.Running) && uiState.devices.isEmpty()) {
                     CircularProgressIndicator(
                         modifier = Modifier.align(Alignment.CenterHorizontally).padding(32.dp),
                     )
@@ -137,7 +142,10 @@ fun FindDeviceScreen(
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     val trace = uiState.deviceTrace
                     when {
-                        uiState.isLoading && trace == null ->
+                        trace == null && uiState.firstSync is FirstSync.Failed ->
+                            FirstSyncScreen(uiState.firstSync, MR.string.location_label, viewModel::syncAgain)
+
+                        (uiState.isLoading || uiState.firstSync == FirstSync.Running) && trace == null ->
                             CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
 
                         trace == null ->

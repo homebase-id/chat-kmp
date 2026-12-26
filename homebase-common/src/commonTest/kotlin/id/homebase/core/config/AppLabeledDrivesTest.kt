@@ -11,4 +11,18 @@ class AppLabeledDrivesTest {
             assertEquals(app.drives, app.labeledDrives.map { it.drive }, app.slug)
         }
     }
+
+    @Test
+    fun everyDriveButTheThreeTheFirstScreenNeedsWaitsForItsApp() {
+        val needed = mandatorySyncDrives.map { it.drive.alias }.toSet()
+        // Drive's screens read the server: its drive is never mounted.
+        val ofApps = MINI_APPS.flatMap { it.app.labeledDrives } - filesyncLabeledDrive + stickerLabeledDrive + momentsLabeledDrive
+        assertEquals(ofApps.map { it.drive.alias }.toSet() - needed, drivesSyncedOnceOpened)
+    }
+
+    @Test
+    fun onlyPhotosOpensADriveThatIsntItsOwn() {
+        assertEquals(listOf(photosLabeledDrive, momentsLabeledDrive), PHOTOS_MINI_APP.app.drivesOpened)
+        for (app in MINI_APPS.map { it.app } - PHOTOS_MINI_APP.app) assertEquals(app.labeledDrives, app.drivesOpened, app.slug)
+    }
 }

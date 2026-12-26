@@ -28,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.api.sync.FirstSync
+import id.homebase.chat.miniapp.FirstSyncScreen
 import id.homebase.core.clipboard.rememberCopyToClipboard
 import id.homebase.core.ui.screens.email.components.EmailHomeContent
 import id.homebase.core.ui.screens.email.components.EmailNoServerContent
@@ -124,6 +126,7 @@ fun EmailScreen(
                     step = setupStep,
                     missing = gateState.missing,
                     hookRan = gateState.hookRun != null,
+                    firstSync = uiState.firstSync,
                 )
                 Crossfade(body, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) { shown ->
                     when (shown) {
@@ -170,6 +173,12 @@ fun EmailScreen(
                             )
                         }
 
+                        EmailBody.LoadFailed -> FirstSyncScreen(
+                            firstSync = uiState.firstSync,
+                            appLabel = MR.string.email_label,
+                            onRetry = { viewModel.onAction(EmailUiAction.SyncAgainClicked) },
+                        )
+
                         EmailBody.Setup -> EmailSetupContent(
                             currentStep = setupStep,
                             status = uiState.serverStatus,
@@ -194,7 +203,7 @@ fun EmailScreen(
     }
 }
 
-internal enum class EmailBody { Busy, StatusUnavailable, NoServer, Onboarding, Home, Setup }
+internal enum class EmailBody { Busy, StatusUnavailable, NoServer, Onboarding, LoadFailed, Home, Setup }
 
 internal enum class EmailRun { AskAgain, Reinstall, RunSetup }
 
@@ -208,6 +217,7 @@ internal fun emailRun(step: EmailSetupStep, missing: Boolean): EmailRun = when (
 
 // Without the permissions or the drive, Run has nothing of its own to do: it asks again when the check found one
 // missing, and tries again when the hook ran and left no drive; otherwise the check or the hook is still coming.
+// Set-up's own steps wait for the drive's first sync: what's done already may still be on its way.
 internal fun emailBody(
     resolving: Boolean,
     statusUnavailable: Boolean,
@@ -216,13 +226,18 @@ internal fun emailBody(
     step: EmailSetupStep,
     missing: Boolean,
     hookRan: Boolean,
+    firstSync: FirstSync = FirstSync.Ended,
 ): EmailBody = when {
     resolving -> EmailBody.Busy
     statusUnavailable -> EmailBody.StatusUnavailable
     noServer -> EmailBody.NoServer
     !installed -> EmailBody.Onboarding
     step == EmailSetupStep.Complete -> EmailBody.Home
-    step != EmailSetupStep.NeedsPermissions && step != EmailSetupStep.NeedsDrive -> EmailBody.Setup
+    step != EmailSetupStep.NeedsPermissions && step != EmailSetupStep.NeedsDrive -> when (firstSync) {
+        FirstSync.Running -> EmailBody.Busy
+        is FirstSync.Failed -> EmailBody.LoadFailed
+        FirstSync.Ended, FirstSync.NotMounted -> EmailBody.Setup
+    }
     missing -> EmailBody.Setup
     hookRan && step == EmailSetupStep.NeedsDrive -> EmailBody.Setup
     else -> EmailBody.Busy

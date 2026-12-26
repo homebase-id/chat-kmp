@@ -36,17 +36,20 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.FailureKind
+import id.homebase.api.sync.FirstSync
 import id.homebase.chat.conversationlist.dialog
 import id.homebase.chat.widget.ExtendPermissionAlert
 import id.homebase.chat.widget.reasons
 import id.homebase.core.util.OpenUrlFailures
 import id.homebase.core.util.getUriHandler
+import id.homebase.core.util.knownText
 import id.homebase.core.ui.screens.banner.PromptBanner
 import id.homebase.core.ui.screens.banner.TopBannerHost
 import id.homebase.resources.MR
 import id.homebase.resources.mini_app_check_failed
 import id.homebase.resources.mini_app_declined_body
 import id.homebase.resources.mini_app_declined_title
+import id.homebase.resources.mini_app_load_failed
 import id.homebase.resources.mini_app_try_again
 import id.homebase.resources.permissions_extend
 import id.homebase.resources.login_popup_blocked
@@ -192,6 +195,17 @@ internal fun MiniAppCheckingScreen(failed: Boolean, message: String, onRetry: ()
         Box(Modifier.padding(padding).consumeWindowInsets(padding)) { MiniAppChecking(failed, message, onRetry) }
     }
 }
+
+/** In place of an app's content while it has none: its drive's first sync runs, or failed. */
+@Composable
+fun FirstSyncScreen(firstSync: FirstSync, appLabel: StringResource, onRetry: () -> Unit) {
+    val failed = firstSync as? FirstSync.Failed
+    MiniAppChecking(failed = failed != null, message = failed?.text(appLabel).orEmpty(), onRetry = onRetry)
+}
+
+@Composable
+fun FirstSync.Failed.text(appLabel: StringResource): String =
+    reason.knownText?.let { stringResource(it) } ?: stringResource(MR.string.mini_app_load_failed, stringResource(appLabel))
 
 @Composable
 private fun MiniAppChecking(failed: Boolean, message: String, onRetry: () -> Unit) {

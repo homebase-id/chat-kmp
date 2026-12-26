@@ -2,10 +2,15 @@ package id.homebase.core.sync
 
 import id.homebase.api.sync.DriveState
 import id.homebase.api.sync.DriveSyncManager
+import id.homebase.api.sync.FirstSync
+import id.homebase.api.youauth.HomebaseApp
 import id.homebase.core.auth.AuthConnectionCoordinator
 import id.homebase.core.auth.awaitMounted
 import id.homebase.core.config.LabeledDrive
+import id.homebase.core.config.drivesOpened
+import id.homebase.core.config.labeledDrives
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 
 /**
@@ -58,8 +63,27 @@ class OptionalDriveActivation(
      * Call this only on the user-enable path; pre-mounted / already-registered drives need
      * no call (the login pre-mount loop handles them).
      */
-    suspend fun activate(drive: LabeledDrive) {
-        authConnectionCoordinator.mountDrive(drive)
+    suspend fun activate(drive: LabeledDrive) = turnOn(
+        mounted = isActivated(drive),
+        open = { open(drive) },
+        mount = { authConnectionCoordinator.mountDrive(drive) },
+    )
+
+    /** A screen of [app] opened: its drives that waited for it sync from here on. */
+    fun open(app: HomebaseApp) = app.drivesOpened.forEach(::open)
+
+    fun open(drive: LabeledDrive) = driveSyncManager.openDrive(drive.drive.alias)
+
+    fun firstSync(drive: LabeledDrive): StateFlow<FirstSync> = driveSyncManager.firstSync(drive.drive.alias)
+
+    fun firstSync(app: HomebaseApp): StateFlow<FirstSync> = driveSyncManager.firstSyncOf(app.drives.map { it.alias })
+
+    /** Try again after a failed first sync. */
+    fun syncAgain(app: HomebaseApp) = app.labeledDrives.forEach(::syncAgain)
+
+    fun syncAgain(drive: LabeledDrive) {
+        // syncDrive throws on a drive that isn't mounted, which it may stop being between the check and the call.
+        if (isActivated(drive)) runCatching { driveSyncManager.syncDrive(drive.drive.alias) }
     }
 
     /** A gated app's install hook; [first] runs just before it registers the drive. */
@@ -74,6 +98,12 @@ class OptionalDriveActivation(
         mountAgain = { authConnectionCoordinator.mountDrive(drive, persist = false) },
         mountDenied = { authConnectionCoordinator.mountDenied(drive) },
     )
+}
+
+// Turning an app on opens it; one already on, as a sticker's save finds it, stays as it is.
+internal suspend fun turnOn(mounted: Boolean, open: () -> Unit, mount: suspend () -> Unit) {
+    if (!mounted) open()
+    mount()
 }
 
 // A registered drive is the login pre-mount's: mounted here first, it would rewrite the registry and refresh the socket.

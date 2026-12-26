@@ -406,6 +406,7 @@ class ConversationListViewModel(
         getPayloadBytes = chatMessageActionService::getPayloadBytes,
         savedStickers = { stickerStream.stickers.value },
         awaitDriveGranted = ::ensureStickerDriveReady,
+        openStickers = stickerService::open,
     )
 
     private val stickerCreator = StickerCreator(

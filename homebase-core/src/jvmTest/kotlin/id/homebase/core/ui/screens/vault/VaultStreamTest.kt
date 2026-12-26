@@ -13,10 +13,12 @@ import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.SecureByteArray
+import id.homebase.api.sync.FirstSync
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.core.ui.screens.vault.model.VaultEntry
 import id.homebase.core.ui.screens.vault.model.VaultSection
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -148,6 +150,7 @@ class VaultStreamTest {
             credentialsManager = credentialsManager,
             eventBus = eventBus,
             scope = backgroundScope,
+            firstSync = MutableStateFlow(FirstSync.Ended),
         )
     }
 

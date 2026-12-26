@@ -3,6 +3,7 @@ package id.homebase.chat.miniapp
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.FailureKind
+import id.homebase.api.sync.FirstSync
 import id.homebase.api.util.compareStringUuId
 import id.homebase.api.youauth.MissingPermissionsResult
 import id.homebase.api.youauth.PermissionCheckResult
@@ -75,6 +76,9 @@ class MiniAppDrive(
     val mounted: () -> Boolean,
     val denied: Flow<Boolean>,
     val onDevice: suspend () -> Boolean,
+    /** A screen of the app opened. */
+    val open: () -> Unit = {},
+    val syncAgain: () -> Unit = {},
     val mount: suspend () -> Unit,
 )
 
@@ -189,6 +193,7 @@ class MiniAppGate(
 
     /** A screen opened: the app's sign-in is checked while one is, never before and never after. */
     fun start() {
+        for (drive in mounts) drive.open()
         signIn.opened()
         if (!using) signIn.used()
         using = true
@@ -338,6 +343,12 @@ class MiniAppGate(
         refresh()
     }
 
+    /** Try again after a failed [firstSync]. */
+    fun syncAgain() {
+        for (drive in mounts) drive.syncAgain()
+        retry()
+    }
+
     /** The hook again on this sign-in, failed or not, while the app is installed and its grant reads its drive. */
     fun reinstall() {
         val token = signIn.token.value
@@ -441,6 +452,16 @@ class MiniAppGate(
             checkFailed.value = failure
         }
     }
+
+    /** [ofDrive] for the app's screens: while the app is being turned on here, its drive isn't mounted yet. */
+    fun firstSync(ofDrive: Flow<FirstSync>): Flow<FirstSync> = combine(ofDrive, state) { sync, now ->
+        when {
+            sync != FirstSync.NotMounted -> sync
+            now.checkFailure != null -> FirstSync.Failed(now.checkFailure)
+            now.installed == true && !now.missing -> FirstSync.Running
+            else -> FirstSync.Ended
+        }
+    }.distinctUntilChanged()
 
     /** Until the whole grant is there. */
     suspend fun granted() {

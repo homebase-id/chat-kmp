@@ -30,10 +30,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.chat.conversationlist.ConversationListUiAction
 import id.homebase.chat.services.sticker.SavedSticker
-import id.homebase.chat.services.sticker.StickerStream
 import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.core.ui.assets.StickerFilled
 import id.homebase.core.ui.assets.StickerOutlined
@@ -52,7 +50,6 @@ import io.github.vinceglb.filekit.name
 import io.github.vinceglb.filekit.readBytes
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
-import org.koin.compose.koinInject
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
@@ -146,9 +143,6 @@ private fun StickersTabContent(
     conversationId: Uuid,
     onUiAction: (ConversationListUiAction) -> Unit,
 ) {
-    val stickerStream: StickerStream = koinInject()
-    val stickers by stickerStream.stickers.collectAsStateWithLifecycle()
-    val isLoaded by stickerStream.isLoaded.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var pendingDelete by remember { mutableStateOf<SavedSticker?>(null) }
 
@@ -164,9 +158,7 @@ private fun StickersTabContent(
         }
     }
 
-    StickerTray(
-        stickers = stickers,
-        isLoaded = isLoaded,
+    MyStickerTray(
         onStickerSelected = { sticker ->
             onUiAction(ConversationListUiAction.SendSavedSticker(conversationId, sticker))
         },

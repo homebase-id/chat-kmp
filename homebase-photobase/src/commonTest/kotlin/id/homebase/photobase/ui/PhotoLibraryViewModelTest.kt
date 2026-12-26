@@ -1,5 +1,6 @@
 package id.homebase.photobase.ui
 
+import id.homebase.api.sync.FirstSync
 import id.homebase.photobase.gallery.LibraryDays
 import id.homebase.photobase.gallery.PhotoAlbum
 import id.homebase.photobase.gallery.PhotoAlbumSource
@@ -40,6 +41,22 @@ class PhotoLibraryViewModelTest {
         favorites.value = LibraryDays(intArrayOf(2), intArrayOf(1))
         advanceUntilIdle()
         assertEquals(mapOf(PhotoGallery.Favorites to 1, PhotoGallery.Bin to 7), viewModel.counts.value)
+        shown.cancel()
+    }
+
+    @Test
+    fun aGalleryWithNoPhotosYetHasNoCountUntilTheFirstSyncHasEnded() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val firstSync = MutableStateFlow<FirstSync>(FirstSync.Running)
+        val none = MutableStateFlow(LibraryDays(IntArray(0), IntArray(0)))
+        val viewModel = PhotoLibraryViewModel(listOf(PhotoGallery.Favorites to none), firstSync = firstSync)
+        val shown = launch { viewModel.counts.collect { } }
+        advanceUntilIdle()
+        assertEquals(mapOf<PhotoGallery, Int?>(PhotoGallery.Favorites to null), viewModel.counts.value)
+
+        firstSync.value = FirstSync.Ended
+        advanceUntilIdle()
+        assertEquals(mapOf<PhotoGallery, Int?>(PhotoGallery.Favorites to 0), viewModel.counts.value)
         shown.cancel()
     }
 

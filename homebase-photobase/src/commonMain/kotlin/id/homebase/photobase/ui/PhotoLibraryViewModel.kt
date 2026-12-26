@@ -3,6 +3,8 @@ package id.homebase.photobase.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
+import id.homebase.api.sync.FirstSync
+import id.homebase.api.sync.onceRead
 import id.homebase.photobase.gallery.LibraryDays
 import id.homebase.photobase.gallery.PhotoAlbum
 import id.homebase.photobase.gallery.PhotoAlbumList
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -30,7 +33,12 @@ class PhotoLibraryViewModel(
     momentAlbumSource: PhotoAlbumList? = null,
     // The app's: leaving the screen mustn't stop a save halfway. Null runs it on the view model's own.
     private val writeScope: CoroutineScope? = null,
+    firstSync: Flow<FirstSync> = flowOf(FirstSync.Ended),
+    recount: suspend () -> Unit = {},
+    val syncAgain: () -> Unit = {},
 ) : ViewModel() {
+    val firstSync: StateFlow<FirstSync> = firstSync.onceRead(recount).stateIn(viewModelScope, SharingStarted.Eagerly, FirstSync.Ended)
+
     // Main only: what each gallery last counted, shown again at once when the screen comes back.
     private val held = mutableMapOf<PhotoGallery, Int>()
 
@@ -41,7 +49,9 @@ class PhotoLibraryViewModel(
             // Not one listed only with photos: they may have left since.
             days.map<LibraryDays, Int?> { it.photos.also { photos -> held[gallery] = photos } }.onStart { emit(held[gallery].takeIf { gallery.listedEmpty }) }
         },
-    ) { counted -> galleries.map { it.first }.zip(counted).toMap().shown() }
+    ) { counted -> galleries.map { it.first }.zip(counted).toMap() }
+        // None yet isn't none.
+        .combine(this.firstSync) { counts, sync -> counts.mapValues { (_, count) -> count.takeUnless { it == 0 && sync.unfinished } }.shown() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), galleries.associate { it.first to null }.shown())
 
     private fun Map<PhotoGallery, Int?>.shown() = filter { (gallery, count) -> gallery.listedEmpty || (count ?: 0) > 0 }

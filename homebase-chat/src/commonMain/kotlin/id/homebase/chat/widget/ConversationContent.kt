@@ -113,6 +113,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.sp
+import id.homebase.chat.services.sticker.StickerService
 import id.homebase.chat.services.sticker.StickerStream
 import com.mohamedrejeb.richeditor.model.RichTextState
 import id.homebase.api.util.truncateToCodePoints
@@ -296,7 +297,8 @@ fun ConversationContent(
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
-    val savedStickers by koinInject<StickerStream>().stickers.collectAsStateWithLifecycle()
+    val stickerStream = koinInject<StickerStream>()
+    val savedStickers by stickerStream.stickers.collectAsStateWithLifecycle()
     val savedStickerSourceIds = remember(savedStickers) { savedStickers.mapNotNullTo(HashSet()) { it.sourceFileId } }
     val focusRequester = remember { FocusRequester() }
     val focusRequesterSearch = remember { FocusRequester() }
@@ -653,9 +655,12 @@ fun ConversationContent(
     // of the fullscreen viewer. Add/Remove from the user's library + Save to device. Each row
     // dispatches then dismisses; the sheet state is cleared on dismiss.
     uiState.stickerOptionsSheet?.let { sheet ->
+        val stickerService = koinInject<StickerService>()
         StickerOptionsSheet(
             stickerImage = sheet.stickerImage,
-            isAlreadySaved = sheet.isAlreadySaved,
+            isAlreadySaved = sheet.sourceFileId in savedStickerSourceIds,
+            librarySync = stickerStream.firstSync.collectAsStateWithLifecycle().value,
+            onRetryLibrary = stickerService::syncAgain,
             onAddToLibrary = {
                 onUiAction(
                     ConversationListUiAction.SaveStickerFromMessage(sheet.messageId, sheet.payloadKey)

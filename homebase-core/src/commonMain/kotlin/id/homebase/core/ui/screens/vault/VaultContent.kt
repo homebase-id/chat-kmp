@@ -17,11 +17,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import id.homebase.api.sync.FirstSync
+import id.homebase.chat.miniapp.FirstSyncScreen
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.core.ui.screens.vault.components.VaultEmptyState
 import id.homebase.core.ui.screens.vault.model.VaultEntry
 import id.homebase.core.ui.screens.vault.model.VaultSection
 import id.homebase.resources.MR
+import id.homebase.resources.vault_label
 import id.homebase.resources.vault_unsorted
 import org.jetbrains.compose.resources.stringResource
 import kotlin.uuid.ExperimentalUuidApi
@@ -52,8 +55,14 @@ fun VaultContent(
     sectionRowStates: MutableMap<Uuid, LazyListState> = mutableMapOf(),
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    firstSync: FirstSync = FirstSync.Ended,
+    onSyncAgain: () -> Unit = {},
 ) {
     when {
+        firstSync.unfinished && sections.isEmpty() && unsortedEntries.isEmpty() -> Box(modifier) {
+            FirstSyncScreen(firstSync, MR.string.vault_label, onSyncAgain)
+        }
+
         (isLoading || isSyncing) && sections.isEmpty() && unsortedEntries.isEmpty() -> {
             Box(
                 modifier = modifier.fillMaxSize(),

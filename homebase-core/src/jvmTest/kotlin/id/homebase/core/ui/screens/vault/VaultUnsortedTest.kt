@@ -5,10 +5,12 @@ package id.homebase.core.ui.screens.vault
 import androidx.lifecycle.viewModelScope
 import id.homebase.api.client.drives.files.PayloadDownloadService
 import id.homebase.api.file.CONTENT_TYPE_MARKDOWN
+import id.homebase.api.sync.FirstSync
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.core.ui.screens.vault.note.VaultNoteEditorViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -98,7 +100,7 @@ class VaultUnsortedTest {
         env.login()
         val saved = Uuid.random()
         env.seed(vaultEntryFile(saved, groupId = null))
-        val stream = VaultStream(env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope)
+        val stream = VaultStream(env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope, MutableStateFlow(FirstSync.Ended))
 
         stream.loadAll()
         advanceUntilIdle()
@@ -111,7 +113,7 @@ class VaultUnsortedTest {
     fun aSaveWithNoSectionIsListedWhenItArrivesLive() = runTest {
         val env = FeedTestEnv(this)
         env.login()
-        val stream = VaultStream(env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope)
+        val stream = VaultStream(env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope, MutableStateFlow(FirstSync.Ended))
         advanceUntilIdle()
         val saved = Uuid.random()
 
@@ -126,7 +128,7 @@ class VaultUnsortedTest {
     fun entriesOfAMissingSectionAreUnsortedAndAnExistingSectionKeepsItsOwn() = runTest {
         val env = FeedTestEnv(this)
         env.login()
-        val stream = VaultStream(env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope)
+        val stream = VaultStream(env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope, MutableStateFlow(FirstSync.Ended))
         advanceUntilIdle()
         val kept = Uuid.random()
         val orphan = Uuid.random()
@@ -153,7 +155,7 @@ class VaultUnsortedTest {
         env.login()
         val note = Uuid.random()
         env.seed(vaultEntryFile(note, groupId = null, contentType = CONTENT_TYPE_MARKDOWN))
-        val stream = VaultStream(env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope)
+        val stream = VaultStream(env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope, MutableStateFlow(FirstSync.Ended))
         stream.loadAll()
         advanceUntilIdle()
         val service = VaultService(env.outboxSync, env.optimisticWriter, env.uploadService, backgroundScope)
@@ -182,7 +184,7 @@ class VaultUnsortedTest {
         listOf(deleteSynced, stillThere).forEach {
             env.outboxSync.tryEnqueue(DeleteFilesByGroupIdOutboxRequest(driveId = vaultDrive, groupIds = listOf(it)), sendNow = false)
         }
-        val stream = VaultStream(env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope)
+        val stream = VaultStream(env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope, MutableStateFlow(FirstSync.Ended))
 
         stream.loadAll()
         advanceUntilIdle()
@@ -199,7 +201,7 @@ class VaultUnsortedTest {
         val saved = Uuid.random()
         env.seed(vaultEntryFile(saved, groupId = null))
         env.databaseManager.outbox.insert(vaultDrive, Uuid.random(), null, 100, DriveOutboxUploader.DeleteFilesByGroupId, "{}".encodeToByteArray(), null)
-        val stream = VaultStream(env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope)
+        val stream = VaultStream(env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope, MutableStateFlow(FirstSync.Ended))
 
         stream.loadAll()
         advanceUntilIdle()
@@ -212,7 +214,7 @@ class VaultUnsortedTest {
     fun anEntryThatMovesIsListedOnceUnderItsNewSection() = runTest {
         val env = FeedTestEnv(this)
         env.login()
-        val stream = VaultStream(env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope)
+        val stream = VaultStream(env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope, MutableStateFlow(FirstSync.Ended))
         advanceUntilIdle()
         val moved = Uuid.random()
         env.eventBus.emit(BackendEvent.DataEvent.BatchReceived(vaultDrive, listOf(vaultEntryFile(moved, groupId = null))))
@@ -232,7 +234,7 @@ class VaultUnsortedTest {
         env.login()
         val deleted = Uuid.random()
         env.outboxSync.tryEnqueue(DeleteFilesByGroupIdOutboxRequest(driveId = vaultDrive, groupIds = listOf(deleted)), sendNow = false)
-        val stream = VaultStream(env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope)
+        val stream = VaultStream(env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope, MutableStateFlow(FirstSync.Ended))
         stream.loadAll()
         advanceUntilIdle()
 

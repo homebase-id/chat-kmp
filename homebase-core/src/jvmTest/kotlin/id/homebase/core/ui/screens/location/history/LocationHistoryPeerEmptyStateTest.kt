@@ -13,6 +13,7 @@ import id.homebase.core.location.LocationPreferences
 import id.homebase.core.location.emergency.EmergencyLocateResult
 import id.homebase.core.location.emergency.EmergencyLocateStore
 import id.homebase.core.location.tracking.LocationDeviceId
+import id.homebase.core.sync.WaitingDrives
 import id.homebase.core.ui.screens.location.devices.LocationDeviceDirectory
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -56,7 +57,7 @@ class LocationHistoryPeerEmptyStateTest {
             appDrives = AppDrives(),
             outboxSync = OutboxSync(db, uploader, EventBus(), backgroundScope),
         )
-        return LocationHistoryViewModel(directory, LocationPreferences(db), store, peerDomain)
+        return LocationHistoryViewModel(directory, LocationPreferences(db), store, WaitingDrives(backgroundScope, db).activation, peerDomain)
     }
 
     @Test

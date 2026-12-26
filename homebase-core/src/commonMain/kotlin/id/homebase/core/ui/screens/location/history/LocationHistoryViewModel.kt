@@ -3,9 +3,12 @@ package id.homebase.core.ui.screens.location.history
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
+import id.homebase.api.sync.onceRead
+import id.homebase.core.config.locationLabeledDrive
 import id.homebase.core.location.LocationMapProvider
 import id.homebase.core.location.LocationPreferences
 import id.homebase.core.location.emergency.EmergencyLocateStore
+import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.location.devices.LocationDeviceDirectory
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +28,7 @@ class LocationHistoryViewModel(
     private val deviceDirectory: LocationDeviceDirectory,
     private val locationPreferences: LocationPreferences,
     private val emergencyLocateStore: EmergencyLocateStore,
+    private val driveActivation: OptionalDriveActivation,
     private val peerDomain: String? = null,
 ) : ViewModel() {
 
@@ -57,6 +61,11 @@ class LocationHistoryViewModel(
                     }
             }
         } else {
+            viewModelScope.launch {
+                driveActivation.firstSync(locationLabeledDrive)
+                    .onceRead { refreshOwnLastFix(); readDay(_uiState.value.dayStartMs) }
+                    .collect { firstSync -> _uiState.update { it.copy(firstSync = firstSync) } }
+            }
             refreshOwnLastFix()
             viewModelScope.launch {
                 locationPreferences.allowLocationHistory.collect { enabled ->
@@ -80,6 +89,7 @@ class LocationHistoryViewModel(
             LocationHistoryUiAction.PreviousDay -> loadDay(shiftDay(_uiState.value.dayStartMs, -1))
             LocationHistoryUiAction.NextDay -> loadDay(shiftDay(_uiState.value.dayStartMs, 1))
             LocationHistoryUiAction.DeleteHistoryForDay -> deleteDay(_uiState.value.dayStartMs)
+            LocationHistoryUiAction.SyncAgain -> driveActivation.syncAgain(locationLabeledDrive)
         }
     }
 
@@ -104,19 +114,21 @@ class LocationHistoryViewModel(
 
     private fun loadDay(dayStartMs: Long) {
         _uiState.update { it.copy(dayStartMs = dayStartMs, isLoading = true) }
-        viewModelScope.launch {
-            val dayEndMs = shiftDay(dayStartMs, 1)
-            val traces = runCatching {
-                if (peerDomain != null) peerDayTraces(peerDomain, dayStartMs, dayEndMs)
-                else deviceDirectory.loadDayTraces(dayStartMs, dayEndMs)
-            }
-                .onFailure { logger.e(it) { "loadDayTraces failed for $dayStartMs" } }
-                .getOrDefault(emptyList())
-            _uiState.update {
-                // Drop stale results if the user already moved to another day.
-                if (it.dayStartMs != dayStartMs) it
-                else it.copy(traces = traces, isLoading = false)
-            }
+        viewModelScope.launch { readDay(dayStartMs) }
+    }
+
+    private suspend fun readDay(dayStartMs: Long) {
+        val dayEndMs = shiftDay(dayStartMs, 1)
+        val traces = runCatching {
+            if (peerDomain != null) peerDayTraces(peerDomain, dayStartMs, dayEndMs)
+            else deviceDirectory.loadDayTraces(dayStartMs, dayEndMs)
+        }
+            .onFailure { logger.e(it) { "loadDayTraces failed for $dayStartMs" } }
+            .getOrDefault(emptyList())
+        _uiState.update {
+            // Drop stale results if the user already moved to another day.
+            if (it.dayStartMs != dayStartMs) it
+            else it.copy(traces = traces, isLoading = false)
         }
     }
 

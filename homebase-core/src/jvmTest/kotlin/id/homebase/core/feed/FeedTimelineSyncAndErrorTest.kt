@@ -16,6 +16,7 @@ import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.sync.FirstSync
 import id.homebase.api.sync.database.MainIndexMetaHelpers
 import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.feed.services.FeedProtocol
@@ -23,6 +24,8 @@ import id.homebase.core.feed.services.FeedTimelineService
 import id.homebase.core.feed.services.PostContent
 import id.homebase.core.feed.services.PostType
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -215,6 +218,33 @@ class FeedTimelineSyncAndErrorTest {
         result = BackendEvent.DriveResult.Completed,
     )
 
+    // Feed's drives, never waiting unless a test says so.
+    private val firstSync = MutableStateFlow<FirstSync>(FirstSync.Ended)
+
+    @Test
+    fun theFirstSyncsEndIsHeardOnceItsPostsAreInTheTimeline() = runTest {
+        val env = FeedTestEnv(this)
+        env.login()
+        firstSync.value = FirstSync.Running
+        val service = newService(env)
+        service.start()
+        advanceUntilIdle()
+        assertEquals(FirstSync.Running, service.firstSync.value)
+
+        env.seedBothDrives()
+        val postsAtTheEnd = async(UnconfinedTestDispatcher(testScheduler)) {
+            service.firstSync.first { it == FirstSync.Ended }
+            service.timeline.value.size
+        }
+        // The round's own event asks for the same load at the same time.
+        env.eventBus.emit(stopped(feedDrive, totalCount = feedCount))
+        firstSync.value = FirstSync.Ended
+        advanceUntilIdle()
+
+        assertEquals(firstPageSize, postsAtTheEnd.await())
+        env.close()
+    }
+
     private fun TestScope.newService(env: FeedTestEnv) = FeedTimelineService(
         databaseManager = env.databaseManager,
         credentialsManager = env.credentialsManager,
@@ -222,6 +252,7 @@ class FeedTimelineSyncAndErrorTest {
         // Unconfined so start()'s EventBus collector subscribes eagerly — on a StandardTestDispatcher
         // it stays unsubscribed and emitted events are dropped (as in FeedTimelinePaginationTest).
         scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler)),
+        firstSync = firstSync,
     )
 
     private fun feedTest(body: suspend TestScope.(FeedTestEnv, FeedTimelineService) -> Unit) =

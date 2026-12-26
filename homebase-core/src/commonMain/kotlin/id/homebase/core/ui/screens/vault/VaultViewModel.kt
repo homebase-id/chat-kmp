@@ -2,6 +2,7 @@
 
 package id.homebase.core.ui.screens.vault
 
+import id.homebase.api.sync.FirstSync
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
@@ -141,9 +142,9 @@ class VaultViewModel(
         },
         combine(_overlayState, _pendingEditor) { o, p -> o to p },
         combine(_syncingState, privateDriveOptIn.state(VaultPrivateDrive)) { s, p -> s to p },
-        combine(_preparingShareKeys, _webDropActivated) { p, w -> p to w },
-    ) { (sections, entriesBySection, isLoaded), (overlay, pendingEditor), (syncing, privateDrive), (preparing, webDrop) ->
-        buildUiState(sections, entriesBySection, isLoaded, overlay, pendingEditor, syncing, preparing, webDrop, privateDrive)
+        combine(_preparingShareKeys, _webDropActivated, gate.firstSync(vaultStream.firstSync), ::Triple),
+    ) { (sections, entriesBySection, isLoaded), (overlay, pendingEditor), (syncing, privateDrive), (preparing, webDrop, firstSync) ->
+        buildUiState(sections, entriesBySection, isLoaded, overlay, pendingEditor, syncing, preparing, webDrop, privateDrive, firstSync)
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
@@ -165,6 +166,7 @@ class VaultViewModel(
             preparingShareKeys = _preparingShareKeys.value,
             webDropActivated = _webDropActivated.value,
             privateDrive = privateDriveOptIn.currentState(VaultPrivateDrive),
+            firstSync = vaultStream.firstSync.value,
         ),
     )
 
@@ -182,6 +184,7 @@ class VaultViewModel(
         preparingShareKeys: Set<String>,
         webDropActivated: Boolean,
         privateDrive: PrivateDriveState,
+        firstSync: FirstSync,
     ): VaultUiState {
         val sectionModels = sections.mapIndexed { index, section ->
             section.copy(
@@ -200,6 +203,7 @@ class VaultViewModel(
             unsortedEntries = unsorted,
             isLoading = !isLoaded,
             isSyncing = syncing,
+            firstSync = firstSync,
             fullScreenOverlay = refreshedOverlay ?: overlay,
             preparingShareKeys = preparingShareKeys,
             pendingEditor = pendingEditor,
@@ -291,6 +295,7 @@ class VaultViewModel(
         when (action) {
             VaultUiAction.SignInAgain -> setUp.signInAgain()
             VaultUiAction.MakePrivate -> makePrivate()
+            VaultUiAction.SyncAgainClicked -> gate.syncAgain()
 
             VaultUiAction.SetupClicked -> gate.setUp()
 

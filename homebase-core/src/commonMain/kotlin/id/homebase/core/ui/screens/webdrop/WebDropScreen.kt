@@ -36,6 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import id.homebase.api.sync.FirstSync
+import id.homebase.chat.miniapp.FirstSyncScreen
 import id.homebase.core.clipboard.rememberCopyToClipboard
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -111,11 +113,7 @@ fun WebDropScreen(viewModel: WebDropViewModel) {
             }
         },
     ) { innerPadding ->
-        val body = when {
-            !uiState.isLoaded -> WebDropBody.Loading
-            uiState.drops.isEmpty() -> WebDropBody.Empty
-            else -> WebDropBody.Drops
-        }
+        val body = webDropBody(uiState)
         Column(Modifier.fillMaxSize().padding(innerPadding)) {
             if (needsSetUp) {
                 AppSetUpPrompt(WEBDROP_MINI_APP, setUpFailed, signIn, onSetUp = { viewModel.onAction(WebDropUiAction.SignInAgain) })
@@ -130,6 +128,8 @@ fun WebDropScreen(viewModel: WebDropViewModel) {
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
                     ) { CircularProgressIndicator() }
+
+                    WebDropBody.LoadFailed -> FirstSyncScreen(uiState.firstSync, MR.string.webdrop_label) { viewModel.onAction(WebDropUiAction.SyncAgainClicked) }
 
                     WebDropBody.Empty -> Column(
                         modifier = Modifier
@@ -190,4 +190,12 @@ fun WebDropScreen(viewModel: WebDropViewModel) {
 
 }
 
-private enum class WebDropBody { Loading, Empty, Drops }
+internal enum class WebDropBody { Loading, LoadFailed, Empty, Drops }
+
+internal fun webDropBody(uiState: WebDropUiState): WebDropBody = when {
+    !uiState.isLoaded -> WebDropBody.Loading
+    uiState.drops.isNotEmpty() -> WebDropBody.Drops
+    uiState.firstSync == FirstSync.Running -> WebDropBody.Loading
+    uiState.firstSync is FirstSync.Failed -> WebDropBody.LoadFailed
+    else -> WebDropBody.Empty
+}

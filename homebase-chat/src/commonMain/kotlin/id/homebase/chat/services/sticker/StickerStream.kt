@@ -10,13 +10,17 @@ import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.sync.FirstSync
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.QueryBatch
+import id.homebase.api.sync.onceRead
 import id.homebase.core.config.stickerLabeledDrive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.uuid.ExperimentalUuidApi
@@ -38,6 +42,7 @@ class StickerStream(
     private val credentialsManager: CredentialsManager,
     private val eventBus: EventBus,
     private val scope: CoroutineScope,
+    firstSync: StateFlow<FirstSync>,
 ) {
     private val driveId = stickerLabeledDrive.drive.alias
 
@@ -50,6 +55,9 @@ class StickerStream(
     // uniqueIds removed optimistically; suppresses any stale DB row from re-appearing
     // until the server confirms the delete.
     private val deletedStickerIds = mutableSetOf<Uuid>()
+
+    /** The Stickers drive's, its end heard once [stickers] holds what it wrote. */
+    val firstSync: StateFlow<FirstSync> = firstSync.onceRead(::loadAll).stateIn(scope, SharingStarted.Eagerly, firstSync.value)
 
     init {
         scope.launch { observeEvents() }

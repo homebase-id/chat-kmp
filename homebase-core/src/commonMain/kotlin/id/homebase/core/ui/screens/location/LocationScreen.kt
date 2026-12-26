@@ -137,6 +137,7 @@ fun LocationScreen(
                         )
                     }
                 },
+                onSyncAgain = { viewModel.onAction(LocationUiAction.SyncAgainClicked) },
                 onOpenEmergency = onOpenEmergency,
                 onOpenHistory = onOpenHistoryOverview,
                 onOpenLiveSharing = onOpenLiveSharing,

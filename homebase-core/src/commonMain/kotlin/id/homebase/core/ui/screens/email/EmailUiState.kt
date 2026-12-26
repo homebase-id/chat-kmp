@@ -3,6 +3,7 @@ package id.homebase.core.ui.screens.email
 import id.homebase.api.client.mail.MailAppHealth
 import id.homebase.api.client.mail.MailAppStatus
 import id.homebase.api.client.mail.MailboxStatusResult
+import id.homebase.api.sync.FirstSync
 import id.homebase.core.privatedrive.PrivateDriveState
 
 /**
@@ -25,6 +26,8 @@ data class EmailUiState(
     val driveActivated: Boolean? = null,
     /** Credential files on the drive — the last setup step's signal. */
     val credentialCount: Int = 0,
+    /** Until it ends, a drive with nothing on it may have credentials still to come. */
+    val firstSync: FirstSync = FirstSync.Ended,
     /** null until email is on and the mailbox has been asked; a failed ask is `available = false`. */
     val mailboxStatus: MailboxStatusResult? = null,
     /**
@@ -66,6 +69,8 @@ sealed interface EmailUiAction {
 
     /** The email home came on screen: check the setup without waiting to be asked. */
     data object HomeShown : EmailUiAction
+
+    data object SyncAgainClicked : EmailUiAction
 
     data object MakePrivate : EmailUiAction
     data object SignInAgain : EmailUiAction
