@@ -68,7 +68,9 @@ class GroupChangesService(
         val withAdmins = byType[ChatProtocol.ConversationAdminFileType].orEmpty().mapNotNull { it.fileMetadata.appData.groupId }.toSet()
         val withFile = byType[ChatProtocol.ConversationFileType].orEmpty().mapNotNull { it.fileMetadata.appData.uniqueId }.toSet()
         changed.forEach { attempt("the changes file of $it") { settle(setOf(it)) } }
-        if (withAdmins.isNotEmpty() || withFile.isNotEmpty()) lookAtWaiting(withAdmins + withFile)
+        // Who runs a group may be news even when no change of it waits.
+        withAdmins.forEach { attempt("group $it") { lookAgain(it) } }
+        if (withFile.isNotEmpty()) lookAtWaiting(withFile - withAdmins)
         return changed + withAdmins
     }
 

@@ -645,6 +645,20 @@ class GroupChangesServiceTest {
         assertEquals(emptySet(), GroupChangesReader(fixture.credentialsManager, fixture.dbm).waiting())
     }
 
+    /** A list that didn't name him was here first, so nothing of the group waits any more. */
+    @Test
+    fun aLaterAdminFileThatNamesTheSenderMakesTheirChangeCount() = app(cy) {
+        has(admins = listOf(ann))
+        gets(message(removed(dee), bo, START + 1))
+        syncs()
+        assertEquals(emptySet(), GroupChangesReader(fixture.credentialsManager, fixture.dbm).waiting())
+
+        has(admins = listOf(ann, bo), updated = START + 2)
+        changes.arrived(listOf(assertNotNull(file(groupAdminFileUniqueId(groupId)))))
+
+        assertFalse(dee in group().members)
+    }
+
     /** Older than what a sync looks back at. */
     private fun HomebaseFile.gotLongAgo() = copy(fileMetadata = fileMetadata.copy(created = UnixTimeUtc(START - 30 * DAY_MS)))
 
