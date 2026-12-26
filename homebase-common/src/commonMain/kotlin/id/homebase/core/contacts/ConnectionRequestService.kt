@@ -62,6 +62,10 @@ class ConnectionRequestService(
      *  flag to decide whether to show "Unknown" vs. "Not connected" in the UI. */
     val isLoaded: StateFlow<Boolean> = _isLoaded.asStateFlow()
 
+    // The server's answer, an empty one too, isn't overwritten by a cache that's read later.
+    private var isIncomingRead = false
+    private var isOutgoingRead = false
+
     // What one session starts, cancelled at logout.
     private val session = scope + SupervisorJob(scope.coroutineContext[Job])
 
@@ -97,6 +101,8 @@ class ConnectionRequestService(
         _incomingRequests.value = emptyList()
         _outgoingRequests.value = emptyList()
         _isLoaded.value = false
+        isIncomingRead = false
+        isOutgoingRead = false
     }
 
     init {
@@ -136,10 +142,10 @@ class ConnectionRequestService(
             val cachedOutgoing = cache.hydrateOutgoingRequests()
             if (cachedIncoming == null && cachedOutgoing == null) return
             cachedIncoming?.let { incoming ->
-                if (_incomingRequests.value.isEmpty()) _incomingRequests.value = incoming
+                if (!isIncomingRead && _incomingRequests.value.isEmpty()) _incomingRequests.value = incoming
             }
             cachedOutgoing?.let { outgoing ->
-                if (_outgoingRequests.value.isEmpty()) _outgoingRequests.value = outgoing
+                if (!isOutgoingRead && _outgoingRequests.value.isEmpty()) _outgoingRequests.value = outgoing
             }
             _isLoaded.value = true
             Logger.d(tag = "ConnectionRequestService") {
@@ -163,10 +169,12 @@ class ConnectionRequestService(
                     "outgoingRecipients=${outgoing?.map { it.recipientOdinId }}"
         }
         if (incoming != null) {
+            isIncomingRead = true
             _incomingRequests.update { incoming }
             writeCache("persist incoming") { persistIncomingRequests(incoming.map { it.senderOdinId }) }
         }
         if (outgoing != null) {
+            isOutgoingRead = true
             _outgoingRequests.update { outgoing }
             writeCache("persist outgoing") { persistOutgoingRequests(outgoing.map { it.recipientOdinId }) }
         }

@@ -237,6 +237,36 @@ class ConnectionRequestServiceTest {
     }
 
     @Test
+    fun aReadThatHangsSinceBeforeTheConnectionIsStartedAgainOnceItsUp() = runTest {
+        val h = Harness(this)
+        h.pending = sam
+        h.online = false
+        h.onRead = { awaitCancellation() }
+        h.requests.start()
+        h.awaitCall("GET /connections/requests")
+
+        h.onRead = {}
+        h.online = true
+        h.bus.emit(ConnectionOnline)
+
+        h.awaitShown(sam)
+    }
+
+    @Test
+    fun aRequestTheServerNoLongerHasIsntBroughtBackByTheCache() = runTest {
+        val h = Harness(this, cacheOn = true)
+        h.saveIncoming(sam)
+        h.bus.emit(ConnectionOnline)
+        withContext(Dispatchers.Default) { withTimeout(10_000) { h.requests.isLoaded.first { it } } }
+        h.saveIncoming(sam)
+
+        h.requests.start()
+        h.settle()
+
+        assertEquals(emptyList(), h.requests.incomingRequests.value)
+    }
+
+    @Test
     fun aContactsSignInReadsTheRequestsOnlyWhenTheFirstReadIsBehindUs() = runTest {
         val h = Harness(this)
         h.online = false
@@ -311,6 +341,8 @@ class ConnectionRequestServiceTest {
         val requests = ConnectionRequestService(
             ConnectionRequestProvider(http, credentials), contactInfo(), connections, bus, test.backgroundScope, cache, contactsSignIn,
         )
+
+        suspend fun saveIncoming(person: OdinId) = cache.persistIncomingRequests(listOf(person))
 
         fun reads() = calls.value.filter { it in oneRead }.sorted()
 

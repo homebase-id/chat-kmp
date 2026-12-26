@@ -14,8 +14,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 /**
  * The owner console's data-upgrade page for [domainName], sending the owner back to [returnUrl]
@@ -52,13 +55,15 @@ class PendingUpgradeManager(
     private var epoch = 0L
 
     private var check: Job? = null
-    private var checkedToken: String? = null
+    private var justStarted: Triple<CoroutineScope, String, Instant>? = null
 
-    /** One still running for the same [token] is left to finish: its request is already on its way. */
-    fun checkUnlessRunning(scope: CoroutineScope, token: String) {
-        if (check?.isActive == true && checkedToken == token) return
+    /** One that [scope] started for the same [token] just now is left to finish. An older one may be stuck, so it's asked again. */
+    fun checkUnlessJustStarted(scope: CoroutineScope, token: String) {
+        val now = clock.now()
+        val isSame = justStarted?.let { (by, forToken, at) -> by === scope && forToken == token && now - at in Duration.ZERO..JUST_STARTED } == true
+        if (isSame && check?.isActive == true) return
         checkAnew(scope)
-        checkedToken = token
+        justStarted = Triple(scope, token, now)
     }
 
     fun checkAnew(scope: CoroutineScope) {
@@ -149,5 +154,6 @@ class PendingUpgradeManager(
         private const val TAG = "PendingUpgradeManager"
         const val KEY_FIRST_SEEN_MS = "pending_upgrade_first_seen_ms"
         private val ESCALATION_THRESHOLD = 7.days
+        private val JUST_STARTED = 5.seconds
     }
 }

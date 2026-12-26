@@ -7,9 +7,10 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.common.OdinId
 import io.ktor.client.HttpClient
 import kotlin.concurrent.Volatile
+import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeMark
-import kotlin.time.TimeSource
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 import kotlin.coroutines.cancellation.CancellationException
 import id.homebase.api.serialization.OdinSystemSerializer
@@ -30,7 +31,8 @@ import kotlinx.serialization.json.jsonPrimitive
 class SecurityContextProvider(
     httpClient: HttpClient,
     credentialsManager: CredentialsManager,
-    private val timeSource: TimeSource = TimeSource.Monotonic,
+    // Not a TimeSource: on phones that stands still while they sleep.
+    private val clock: Clock = Clock.System,
 ) : OdinApiProviderBase(httpClient, credentialsManager) {
 
     companion object {
@@ -57,14 +59,14 @@ class SecurityContextProvider(
     suspend fun readSecurityContext(isRecentFine: Boolean = false): SecurityContext =
         (if (isRecentFine) recentSecurityContext() else null) ?: readContext(OWN_CONTEXT)
 
-    private class Answer(val token: String, val context: SecurityContext, val at: TimeMark)
+    private class Answer(val token: String, val context: SecurityContext, val at: Instant)
 
     @Volatile private var latest: Answer? = null
 
     /** The last answer, when it's this sign-in's and seconds old: at a start several parts ask at about the same time. */
     suspend fun recentSecurityContext(): SecurityContext? {
         val token = requireCreds().accessToken
-        return latest?.takeIf { it.token == token && it.at.elapsedNow() < RECENT }?.context
+        return latest?.takeIf { it.token == token && clock.now() - it.at in Duration.ZERO..RECENT }?.context
     }
 
     /** Gives up this app's grants on [driveIds]; never adds, and the server skips any it must keep. */
@@ -95,7 +97,7 @@ class SecurityContextProvider(
         )
         throwForFailure(response)
         return parseSecurityContext(response.body).also {
-            if (path == OWN_CONTEXT) latest = Answer(credentials.accessToken, it, timeSource.markNow())
+            if (path == OWN_CONTEXT) latest = Answer(credentials.accessToken, it, clock.now())
         }
     }
 

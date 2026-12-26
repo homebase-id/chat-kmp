@@ -15,8 +15,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TestTimeSource
+import kotlin.time.Instant
 
 class SecurityContextProviderTest {
 
@@ -70,7 +71,8 @@ class SecurityContextProviderTest {
     @Test
     fun aRecentAnswerIsUsedAgainOnlyForTheSameSignInAndOnlyForSeconds() = runTest {
         var asked = 0
-        val clock = TestTimeSource()
+        var now = Instant.fromEpochSeconds(1_000)
+        val clock = object : Clock { override fun now() = now }
         val credentials = CredentialsManager()
         suspend fun signIn(token: String) =
             credentials.setActiveCredentials(ApiCredentials.create(OdinId("frodo.test"), token, SecureByteArray(ByteArray(16) { 1 })))
@@ -90,7 +92,7 @@ class SecurityContextProviderTest {
         assertNull(provider.recentSecurityContext())
         signIn("token")
         assertNotNull(provider.recentSecurityContext())
-        clock += 11.seconds
+        now += 11.seconds
         assertNull(provider.recentSecurityContext())
     }
 }

@@ -1089,7 +1089,7 @@ val appModule = module {
             scope = get(),
             cache = get(),
             appOf = get<AppClients>()::find,
-            isOnline = { get<AuthConnectionCoordinator>().isOnline.value },
+            isOnline = { get<AuthConnectionCoordinator>().connectionState.value.isConnected },
         )
     }
     singleOf(::EmergencyCircleNotifier)

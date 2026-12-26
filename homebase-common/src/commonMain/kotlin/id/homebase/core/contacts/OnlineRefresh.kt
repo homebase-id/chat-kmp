@@ -18,6 +18,7 @@ internal class OnlineRefresh(private val scope: CoroutineScope, private val isOn
     private val asked = MutableStateFlow(false)
     private var starting: Job? = null
     private var running: Job? = null
+    private var isRunningOnline = false
 
     /** Shows what's [saved], then reads as soon as there's a live connection, or after [WAIT_FOR_ONLINE] without one. */
     fun start(saved: suspend () -> Unit) {
@@ -34,9 +35,13 @@ internal class OnlineRefresh(private val scope: CoroutineScope, private val isOn
         if (asked.value) refreshUnlessRunning()
     }
 
+    /** One begun before the live connection came up is started again: it may hang, and hasn't seen what came since. */
     fun refreshUnlessRunning() {
         asked.value = true
-        if (running?.isActive == true) return
+        val online = isOnline()
+        if (running?.isActive == true && (isRunningOnline || !online)) return
+        running?.cancel()
+        isRunningOnline = online
         running = scope.launch { refresh() }
     }
 
