@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.common.OdinId
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.util.mentionsIdentity
@@ -64,7 +65,8 @@ import id.homebase.chat.services.builder.AttachmentInput
 import id.homebase.chat.services.builder.toImageAttachmentInput
 import id.homebase.chat.services.sticker.SavedSticker
 import id.homebase.chat.services.sticker.StickerService
-import id.homebase.chat.widget.MyStickerTray
+import id.homebase.chat.services.sticker.StickerStream
+import id.homebase.chat.widget.StickerTray
 import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.clipboard.platformFileFromPath
@@ -129,6 +131,7 @@ fun CommentComposer(
     draft: CommentDraft = remember { CommentDraft() },
 ) {
     val fileOps: FileOperationsProvider = koinInject()
+    val stickerStream: StickerStream = koinInject()
     val stickerService: StickerService = koinInject()
     val scope = rememberCoroutineScope()
 
@@ -172,6 +175,9 @@ fun CommentComposer(
         val mention = replyMention ?: return@LaunchedEffect
         if (field.prefillMention(mention)) prefilledMention = "@${mention.domainName} "
     }
+
+    val stickers by stickerStream.stickers.collectAsStateWithLifecycle()
+    val stickersLoaded by stickerStream.isLoaded.collectAsStateWithLifecycle()
 
     val imagePicker = rememberFilePickerLauncher(type = FileKitType.Image) { file ->
         if (file != null) pickedImage = file
@@ -238,7 +244,9 @@ fun CommentComposer(
                 )
                 // ponytail: long-press (remove) + import are chat-library affordances not relevant when
                 // picking a sticker for a comment; both are hidden.
-                ExpressionTab.Stickers -> MyStickerTray(
+                ExpressionTab.Stickers -> StickerTray(
+                    stickers = stickers,
+                    isLoaded = stickersLoaded,
                     onStickerSelected = { sticker ->
                         closePicker()
                         sendSticker(sticker)

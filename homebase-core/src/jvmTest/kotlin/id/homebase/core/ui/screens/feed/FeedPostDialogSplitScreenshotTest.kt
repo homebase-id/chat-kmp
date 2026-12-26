@@ -36,7 +36,6 @@ import id.homebase.api.client.drives.files.ThumbnailDescriptor
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.file.FileOperationsProvider
-import id.homebase.api.sync.FirstSync
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.chat.services.sticker.StickerService
 import id.homebase.chat.services.sticker.StickerStream
@@ -184,7 +183,7 @@ class FeedPostDialogSplitScreenshotTest {
                             arrayOf(FileOperationsProvider::class.java),
                         ) { _, _, _ -> throw UnsupportedOperationException("no drive in this test") } as FileOperationsProvider
                     }
-                    single { StickerStream(unwired(), unwired(), EventBus(), CoroutineScope(SupervisorJob()), MutableStateFlow(FirstSync.Ended)) }
+                    single { StickerStream(unwired(), unwired(), EventBus(), CoroutineScope(SupervisorJob())) }
                     single { unwired<StickerService>() }
                     single<ImageLoader> {
                         ImageLoader.Builder(PlatformContext.INSTANCE).components {

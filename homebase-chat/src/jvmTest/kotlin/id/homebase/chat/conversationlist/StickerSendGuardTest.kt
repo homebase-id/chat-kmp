@@ -55,7 +55,6 @@ class StickerSendGuardTest {
         getPayloadBytes = { _, _, _ -> null },
         savedStickers = { emptyList() },
         awaitDriveGranted = {},
-        openStickers = {},
     )
 
     private fun send(h: StickerHandler, sticker: SavedSticker) =

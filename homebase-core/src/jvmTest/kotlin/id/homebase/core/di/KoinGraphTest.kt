@@ -50,7 +50,6 @@ class KoinGraphTest {
                 definition<id.homebase.core.ui.screens.email.EmailStream>(kotlinx.coroutines.flow.StateFlow::class),
                 definition<id.homebase.core.ui.screens.vault.VaultStream>(kotlinx.coroutines.flow.StateFlow::class),
                 definition<id.homebase.core.ui.screens.webdrop.WebDropStream>(kotlinx.coroutines.flow.StateFlow::class),
-                definition<id.homebase.chat.services.sticker.StickerStream>(kotlinx.coroutines.flow.StateFlow::class),
                 definition<id.homebase.core.feed.services.FeedTimelineService>(kotlinx.coroutines.flow.StateFlow::class),
                 definition<id.homebase.core.sync.DriveRegistry>(kotlin.Function3::class, kotlin.Function2::class),
                 definition<id.homebase.api.sync.DriveSyncManager>(kotlin.collections.Map::class),

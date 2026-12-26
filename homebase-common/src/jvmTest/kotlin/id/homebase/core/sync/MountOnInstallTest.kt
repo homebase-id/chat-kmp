@@ -169,15 +169,4 @@ class MountOnInstallTest {
 
         assertEquals(listOf("mount again", "mount denied"), calls)
     }
-
-    @Test
-    fun turningAnAppOnOpensItBeforeItsDriveIsMounted() = runTest {
-        val calls = mutableListOf<String>()
-        turnOn(mounted = false, open = { calls += "open" }, mount = { calls += "mount" })
-        assertEquals(listOf("open", "mount"), calls)
-
-        calls.clear()
-        turnOn(mounted = true, open = { calls += "open" }, mount = { calls += "mount" })
-        assertEquals(listOf("mount"), calls, "saving a sticker finds its drive on, and opens nothing")
-    }
 }

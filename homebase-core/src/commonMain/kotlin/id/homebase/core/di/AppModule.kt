@@ -14,7 +14,6 @@ import id.homebase.api.youauth.HomebaseApp
 import id.homebase.api.youauth.PermissionExtensionConfig
 import id.homebase.core.config.WEBDROP_APP
 import id.homebase.core.config.drivesSyncedOnceOpened
-import id.homebase.core.config.stickerLabeledDrive
 import id.homebase.core.startup.ForegroundSession
 import id.homebase.core.ui.screens.settings.PhotosSetUpViewModel
 import id.homebase.photobase.ui.PhotoDeviceSave
@@ -1342,7 +1341,7 @@ val appModule = module {
     // Sticker library (saved "My Stickers" tray) — mirrors the Vault singles. The
     // Stickers drive is optional/on-demand (mounted lazily by StickerService), so it
     // is NOT in mandatorySyncDrives.
-    single { StickerStream(get(), get(), get(), get(), get<OptionalDriveActivation>().firstSync(stickerLabeledDrive)) }
+    singleOf(::StickerStream)
     singleOf(::StickerService)
 
     single<DefragSource> {

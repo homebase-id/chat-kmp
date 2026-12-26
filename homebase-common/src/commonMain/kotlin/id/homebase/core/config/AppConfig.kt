@@ -376,9 +376,10 @@ val mandatorySyncDrives: List<LabeledDrive> =
     )
 
 // The drives a device that keeps nothing between starts leaves out of its login sync, each until its app is opened.
+// Not Stickers: Chat asks whether one is saved, and a wrong no makes a duplicate.
 val drivesSyncedOnceOpened: Set<Uuid> = listOf(
     photosLabeledDrive, feedLabeledDrive, publicChannelLabeledDrive, vaultLabeledDrive, locationLabeledDrive,
-    emailLabeledDrive, webDropLabeledDrive, stickerLabeledDrive, momentsLabeledDrive,
+    emailLabeledDrive, webDropLabeledDrive, momentsLabeledDrive,
 ).mapTo(HashSet()) { it.drive.alias }
 
 // Feed's two drives: alias, type and slugs. [feedAppRegistration] sets what it asks for on them.

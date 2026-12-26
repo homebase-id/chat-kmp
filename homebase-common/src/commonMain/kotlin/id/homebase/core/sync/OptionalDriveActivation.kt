@@ -63,11 +63,10 @@ class OptionalDriveActivation(
      * Call this only on the user-enable path; pre-mounted / already-registered drives need
      * no call (the login pre-mount loop handles them).
      */
-    suspend fun activate(drive: LabeledDrive) = turnOn(
-        mounted = isActivated(drive),
-        open = { open(drive) },
-        mount = { authConnectionCoordinator.mountDrive(drive) },
-    )
+    suspend fun activate(drive: LabeledDrive) {
+        open(drive)
+        authConnectionCoordinator.mountDrive(drive)
+    }
 
     /** A screen of [app] opened: its drives that waited for it sync from here on. */
     fun open(app: HomebaseApp) = app.drivesOpened.forEach(::open)
@@ -98,12 +97,6 @@ class OptionalDriveActivation(
         mountAgain = { authConnectionCoordinator.mountDrive(drive, persist = false) },
         mountDenied = { authConnectionCoordinator.mountDenied(drive) },
     )
-}
-
-// Turning an app on opens it; one already on, as a sticker's save finds it, stays as it is.
-internal suspend fun turnOn(mounted: Boolean, open: () -> Unit, mount: suspend () -> Unit) {
-    if (!mounted) open()
-    mount()
 }
 
 // A registered drive is the login pre-mount's: mounted here first, it would rewrite the registry and refresh the socket.

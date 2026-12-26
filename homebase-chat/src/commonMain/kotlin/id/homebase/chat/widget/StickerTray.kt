@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,10 +18,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,12 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import id.homebase.api.sync.FirstSync
-import id.homebase.chat.miniapp.text
 import id.homebase.chat.services.sticker.SavedSticker
-import id.homebase.chat.services.sticker.StickerService
-import id.homebase.chat.services.sticker.StickerStream
 import id.homebase.chat.services.sticker.toImageData
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.ui.assets.HomebaseIcons
@@ -44,39 +34,8 @@ import id.homebase.core.ui.assets.StickerAdd
 import id.homebase.resources.MR
 import id.homebase.resources.cd_import_sticker
 import id.homebase.resources.cd_sticker_thumbnail
-import id.homebase.resources.cd_tab_stickers
 import id.homebase.resources.chat_stickers_empty
-import id.homebase.resources.mini_app_try_again
 import org.jetbrains.compose.resources.stringResource
-import org.koin.compose.koinInject
-
-/** [StickerTray] over the user's library; the Stickers drive is opened by it. */
-@Composable
-fun MyStickerTray(
-    onStickerSelected: (SavedSticker) -> Unit,
-    onStickerLongPress: (SavedSticker) -> Unit,
-    onImportClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    showImportTile: Boolean = true,
-) {
-    val stream: StickerStream = koinInject()
-    val service: StickerService = koinInject()
-    LaunchedEffect(service) { service.open() }
-    val stickers by stream.stickers.collectAsStateWithLifecycle()
-    val isLoaded by stream.isLoaded.collectAsStateWithLifecycle()
-    val firstSync by stream.firstSync.collectAsStateWithLifecycle()
-    StickerTray(
-        stickers = stickers,
-        isLoaded = isLoaded && (stickers.isNotEmpty() || firstSync != FirstSync.Running),
-        onStickerSelected = onStickerSelected,
-        onStickerLongPress = onStickerLongPress,
-        onImportClick = onImportClick,
-        modifier = modifier,
-        showImportTile = showImportTile,
-        failure = (firstSync as? FirstSync.Failed)?.text(MR.string.cd_tab_stickers),
-        onRetry = service::syncAgain,
-    )
-}
 
 /**
  * The composer's "My Stickers" tray: a [LazyVerticalGrid] of the user's saved stickers
@@ -98,9 +57,6 @@ fun StickerTray(
     // ponytail: the import tile is a library-management affordance; callers that only pick a
     // sticker (e.g. the feed comment composer) pass false to hide it. Default keeps chat unchanged.
     showImportTile: Boolean = true,
-    /** Why the library couldn't be loaded, in place of the empty label. */
-    failure: String? = null,
-    onRetry: () -> Unit = {},
 ) {
     val importDescription = stringResource(MR.string.cd_import_sticker)
     val stickerDescription = stringResource(MR.string.cd_sticker_thumbnail)
@@ -145,13 +101,6 @@ fun StickerTray(
                     contentAlignment = Alignment.Center,
                 ) {
                     CircularProgressIndicator(strokeWidth = 2.dp)
-                }
-            }
-
-            stickers.isEmpty() && failure != null -> item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(text = failure, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = onRetry) { Text(stringResource(MR.string.mini_app_try_again)) }
                 }
             }
 

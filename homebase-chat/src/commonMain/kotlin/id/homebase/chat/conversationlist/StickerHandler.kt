@@ -63,7 +63,6 @@ internal class StickerHandler(
      * drive — which the sync engine wouldn't push, silently losing the sticker.
      */
     private val awaitDriveGranted: suspend () -> Unit,
-    private val openStickers: () -> Unit,
 ) {
 
     /**
@@ -160,11 +159,13 @@ internal class StickerHandler(
 
     /**
      * Tapping a sticker bubble opens the sticker-options bottom sheet instead of the
-     * fullscreen viewer. It says whether this received sticker is already in the user's library, so it opens that.
+     * fullscreen viewer. We compute whether this received sticker is already in the user's
+     * library — by matching any [SavedSticker.sourceFileId] to this message's fileId — so the
+     * sheet shows "Add to my stickers" or "Remove from my stickers" accordingly.
      */
     fun handleShowStickerOptions(action: ConversationListUiAction.ShowStickerOptions) {
         val message = action.message
-        openStickers()
+        val isAlreadySaved = findSavedFromMessage(message.fileId) != null
         val stickerPayload = message.payloads?.firstOrNull { it.key == action.payloadKey }
         val payloadIv = stickerPayload?.iv?.bytes
         val stickerKeyHeader = if (payloadIv != null) {
@@ -193,6 +194,7 @@ internal class StickerHandler(
                     messageId = message.id,
                     payloadKey = action.payloadKey,
                     sourceFileId = message.fileId,
+                    isAlreadySaved = isAlreadySaved,
                     stickerImage = stickerImage,
                 )
             )

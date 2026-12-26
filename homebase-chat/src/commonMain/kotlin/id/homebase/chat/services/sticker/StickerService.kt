@@ -76,11 +76,6 @@ class StickerService(
         }
     }
 
-    /** The user's stickers are on screen, or what's asked is whether one is among them. */
-    fun open() = optionalDriveActivation.open(stickerLabeledDrive)
-
-    fun syncAgain() = optionalDriveActivation.syncAgain(stickerLabeledDrive)
-
     /** Returns the new sticker's uniqueId, or null if the upload could not be enqueued. */
     suspend fun saveSticker(
         bytes: ByteArray,

@@ -215,10 +215,11 @@ data class ReplyTargetEventDetail(
 /**
  * State for the sticker-tap bottom sheet (WhatsApp-style). Opening a sticker bubble routes
  * here instead of the fullscreen viewer; the sheet offers "Add to my stickers" /
- * "Remove from my stickers" (by whether [sourceFileId] is among the saved) and "Save to device".
+ * "Remove from my stickers" (by [isAlreadySaved]) and "Save to device".
  *
- * [sourceFileId] is the chat message's fileId — used to remove the saved copy created
- * from this message. [payloadKey] addresses the sticker image payload for the device-export path.
+ * [sourceFileId] is the chat message's fileId — used both to remove the saved copy created
+ * from this message and to recompute "already saved" when the library changes while the sheet
+ * is open. [payloadKey] addresses the sticker image payload for the device-export path.
  * [stickerImage] is the render descriptor for the larger in-sheet preview (built once when the
  * sheet opens, reusing the same drive/keyHeader the bubble used).
  */
@@ -227,6 +228,7 @@ data class StickerOptionsSheetState(
     val messageId: Uuid,
     val payloadKey: String,
     val sourceFileId: Uuid,
+    val isAlreadySaved: Boolean,
     val stickerImage: HomebaseImageData,
 )
 

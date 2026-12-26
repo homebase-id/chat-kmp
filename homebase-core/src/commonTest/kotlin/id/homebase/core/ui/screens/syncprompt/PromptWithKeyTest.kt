@@ -74,9 +74,9 @@ class PromptWithKeyTest {
 
     @Test
     fun aDriveWaitingForItsAppToOpenIsNotOneStillMounting() {
-        val stickers = Uuid.random()
+        val moments = Uuid.random()
         val apps = listOf(VAULT_MINI_APP to listOf(Uuid.random()))
-        val waiting = statuses(DriveState.Completed()) + (stickers to DriveStatus(stickers, "Stickers", DriveState.Initialized, waiting = true))
+        val waiting = statuses(DriveState.Completed()) + (moments to DriveStatus(moments, "Moments", DriveState.Initialized, waiting = true))
         assertEquals(emptyList(), appsLackingKey(waiting, apps, listOf(VAULT_MINI_APP)))
         assertEquals(setOf(VAULT_MINI_APP), appsNoLongerLocked(waiting, apps))
     }
