@@ -137,10 +137,8 @@ class MiniAppGate(
     /** Whether the app's drive is on this device already: a check that can't reach the server opens on what it has. */
     private val onDevice: suspend () -> Boolean = { mounts.firstOrNull()?.onDevice?.invoke() == true },
     private val onNotInstalled: () -> Unit = {},
-    /** The first sync of the app's drives, and as it is now. */
     driveSync: Flow<FirstSync> = flowOf(FirstSync.Ended),
     driveSyncNow: FirstSync = FirstSync.Ended,
-    /** Reads what the first sync wrote, before [firstSync] says it ended. */
     read: suspend () -> Unit = {},
     private val syncDrives: suspend () -> Unit = {},
 ) {
@@ -161,7 +159,6 @@ class MiniAppGate(
     private val _state = MutableStateFlow(MiniAppGateState())
     val state: StateFlow<MiniAppGateState> = _state.asStateFlow()
 
-    /** What the app's screens may say while they have nothing to show. */
     val firstSync: StateFlow<FirstSync> = combine(driveSync.onceRead(driveSyncNow, read).flowOn(Dispatchers.Default), _state, ::shown)
         .stateIn(scope, SharingStarted.Eagerly, shown(driveSyncNow, _state.value))
 

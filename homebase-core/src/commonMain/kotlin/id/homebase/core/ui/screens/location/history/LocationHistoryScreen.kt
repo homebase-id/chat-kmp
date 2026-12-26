@@ -36,6 +36,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -140,18 +141,20 @@ fun LocationHistoryScreen(
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
                             text = {
-                                Text(
-                                    text = stringResource(MR.string.location_history_delete_day),
-                                    color = MaterialTheme.colorScheme.error,
-                                )
+                                Text(stringResource(MR.string.location_history_delete_day))
                             },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Outlined.Delete,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
                                 )
                             },
+                            // Only the hour files on this device are deleted.
+                            enabled = !uiState.firstSync.unfinished,
+                            colors = MenuDefaults.itemColors(
+                                textColor = MaterialTheme.colorScheme.error,
+                                leadingIconColor = MaterialTheme.colorScheme.error,
+                            ),
                             onClick = {
                                 menuOpen = false
                                 showDeleteConfirm = true

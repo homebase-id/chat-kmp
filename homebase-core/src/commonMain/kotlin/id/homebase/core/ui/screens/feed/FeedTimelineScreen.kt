@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.feed
 
 import androidx.compose.runtime.key
 import id.homebase.api.sync.FirstSync
+import id.homebase.chat.miniapp.action
 import id.homebase.core.ui.navigation.Route
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -244,16 +245,19 @@ fun FeedTimelineScreen(
                 transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) },
             ) { shown ->
                 when (shown) {
-                    FeedBody.Error -> FeedMessageState(
-                        icon = Icons.Outlined.CloudOff,
-                        iconContentDescription = null,
-                        title = stringResource(MR.string.feed_timeline_error_title),
-                        body = (firstSync as? FirstSync.Failed)?.reason?.knownText?.let { stringResource(it) }
-                            ?: stringResource(MR.string.feed_timeline_error_body),
-                        actionLabel = stringResource(MR.string.feed_timeline_error_retry),
-                        onAction = viewModel::tryAgain,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    FeedBody.Error -> {
+                        val failed = firstSync as? FirstSync.Failed
+                        val action = if (failed != null) failed.action(viewModel::tryAgain) else MR.string.feed_timeline_error_retry to viewModel::tryAgain
+                        FeedMessageState(
+                            icon = Icons.Outlined.CloudOff,
+                            iconContentDescription = null,
+                            title = stringResource(MR.string.feed_timeline_error_title),
+                            body = stringResource(failed?.reason?.knownText ?: MR.string.feed_timeline_error_body),
+                            actionLabel = action?.let { (label, _) -> stringResource(label) },
+                            onAction = action?.second,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
 
                     FeedBody.Loading -> FeedTimelineLoading(wide = wide, modifier = Modifier.fillMaxSize())
 

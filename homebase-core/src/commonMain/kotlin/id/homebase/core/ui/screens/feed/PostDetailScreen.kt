@@ -5,6 +5,7 @@ import id.homebase.chat.miniapp.FirstSyncScreen
 import id.homebase.core.ui.navigation.Route
 import id.homebase.core.config.FEED_MINI_APP
 import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
+import id.homebase.core.ui.screens.privatedrive.SignsInAgain
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -284,26 +285,28 @@ fun PostDetailScreen(
         ) { innerPadding ->
             SnackbarAboveInput(snackbarHostState, Modifier.padding(innerPadding).consumeWindowInsets(innerPadding)) {
                 key(feedSignedIn) {
-                    PostDetailBody(
-                        uiState = uiState,
-                        needsSetUp = needsSetUp,
-                        channels = channels,
-                        listState = postListState,
-                        threadState = threadState,
-                        composerFocus = composerFocus,
-                        draft = viewModel.commentDraft,
-                        actions = remember(viewModel) { viewModel.actions() },
-                        shareLink = rememberShareLink(snackbarHostState),
-                        onMediaClick = { mediaPost, index, title ->
-                            feedMediaOverlay(post = mediaPost, index = index, title = title)?.let { overlay = it; overlayPost = mediaPost }
-                        },
-                        articlePage = { article ->
-                            ArticleWebContent(post = article, onClosed = onBack)
-                        },
-                        onOpenQuoted = onOpenQuoted,
-                        sharedTransitionScope = sharedScope,
-                        animatedVisibilityScope = visibilityScope,
-                    )
+                    SignsInAgain(viewModel.setUp, signIn) {
+                        PostDetailBody(
+                            uiState = uiState,
+                            needsSetUp = needsSetUp,
+                            channels = channels,
+                            listState = postListState,
+                            threadState = threadState,
+                            composerFocus = composerFocus,
+                            draft = viewModel.commentDraft,
+                            actions = remember(viewModel) { viewModel.actions() },
+                            shareLink = rememberShareLink(snackbarHostState),
+                            onMediaClick = { mediaPost, index, title ->
+                                feedMediaOverlay(post = mediaPost, index = index, title = title)?.let { overlay = it; overlayPost = mediaPost }
+                            },
+                            articlePage = { article ->
+                                ArticleWebContent(post = article, onClosed = onBack)
+                            },
+                            onOpenQuoted = onOpenQuoted,
+                            sharedTransitionScope = sharedScope,
+                            animatedVisibilityScope = visibilityScope,
+                        )
+                    }
                 }
             }
         }

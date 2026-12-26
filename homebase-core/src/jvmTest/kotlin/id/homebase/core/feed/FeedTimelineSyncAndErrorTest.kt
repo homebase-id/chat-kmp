@@ -76,6 +76,36 @@ class FeedTimelineSyncAndErrorTest {
         }
 
     @Test
+    fun readingASyncAfterPagingKeepsThePagedPosts() = feedTest { env, service ->
+        env.seedBothDrives()
+        service.start()
+        advanceUntilIdle()
+        service.timeline.first { it.isNotEmpty() }
+        service.loadMore()
+        val paged = service.timeline.value.size
+
+        env.seed(feedDrive, postFile(Uuid.random(), feedDrive, "followed", createdMs = 9_000_000))
+        env.seed(channelDrive, postFile(Uuid.random(), channelDrive, "own", createdMs = 9_000_001))
+        service.readSynced()
+
+        assertEquals(paged + 2, service.timeline.value.size, "paged posts were not discarded")
+        assertEquals(listOf("own", "followed"), service.timeline.value.take(2).map { it.caption })
+        assertFalse(service.endReached.value, "the paging cursor was left where it was")
+    }
+
+    @Test
+    fun readingAFirstSyncFillsTheFeedAndKeepsItPageable() = feedTest { env, service ->
+        service.start()
+        advanceUntilIdle()
+        env.seedBothDrives()
+
+        service.readSynced()
+
+        assertEquals(firstPageSize, service.timeline.value.size)
+        assertFalse(service.endReached.value)
+    }
+
+    @Test
     fun stoppedSyncTopUpWalksDownUntilItOverlapsWhatIsAlreadyLoaded() = feedTest { env, service ->
         env.seedBothDrives()
         service.start()
@@ -217,19 +247,19 @@ class FeedTimelineSyncAndErrorTest {
     )
 
     @Test
-    fun aRefreshReturnsWithThePostsInPlaceThoughASyncAsksForThemAtTheSameTime() = feedTest { env, service ->
+    fun readingASyncReturnsWithThePostsInPlaceThoughItsEndAsksForThemAtTheSameTime() = feedTest { env, service ->
         service.start()
         advanceUntilIdle()
         env.seedBothDrives()
 
-        val postsAfterRefresh = async(UnconfinedTestDispatcher(testScheduler)) {
-            service.refresh()
+        val postsAfterReading = async(UnconfinedTestDispatcher(testScheduler)) {
+            service.readSynced()
             service.timeline.value.size
         }
         env.eventBus.emit(stopped(feedDrive, totalCount = feedCount))
         advanceUntilIdle()
 
-        assertEquals(firstPageSize, postsAfterRefresh.await())
+        assertEquals(firstPageSize, postsAfterReading.await())
     }
 
     private fun TestScope.newService(env: FeedTestEnv) = FeedTimelineService(

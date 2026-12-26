@@ -2,6 +2,7 @@ package id.homebase.chat.miniapp
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -46,5 +47,33 @@ class AfterFirstSyncTest {
             firstSync = sync
             content(shown = true)
         }
+    }
+
+    @Test
+    fun aFailureOffersOnlyWhatCanHelpWhereItShows() = runComposeUiTest {
+        var reason by mutableStateOf(FailureKind.Network)
+        var asksForAccess by mutableStateOf(true)
+        var retries = 0
+        var signIns = 0
+        setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalFirstSyncHelp provides FirstSyncHelp({ signIns++ }, asksForAccess)) {
+                    FirstSyncScreen(FirstSync.Failed(reason), MR.string.vault_label) { retries++ }
+                }
+            }
+        }
+        for (inGateHost in listOf(true, false)) for (kind in FailureKind.entries) {
+            reason = kind
+            asksForAccess = inGateHost
+            val offered = when (kind) {
+                FailureKind.SessionExpired, FailureKind.NoDriveKey -> "Sign in again"
+                FailureKind.StorageFull -> null
+                FailureKind.PermissionDenied -> "Try again".takeIf { inGateHost }
+                else -> "Try again"
+            }
+            for (label in listOf("Sign in again", "Try again")) onAllNodesWithText(label).assertCountEquals(if (label == offered) 1 else 0)
+            offered?.let { onNodeWithText(it).performClick() }
+        }
+        runOnIdle { assertEquals(listOf(4, 9), listOf(signIns, retries)) }
     }
 }

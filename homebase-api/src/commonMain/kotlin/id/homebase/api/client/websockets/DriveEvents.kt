@@ -26,6 +26,8 @@ internal class DriveEvents(
     private val databaseManager: DatabaseManager,
     private val scope: CoroutineScope,
     private val keysOf: (Uuid) -> DriveKeys? = { null },
+    // Such a drive's files come with its first sync.
+    private val waits: (Uuid) -> Boolean = { false },
 ) {
     @Volatile
     var closed = false
@@ -83,6 +85,7 @@ internal class DriveEvents(
         val driveId = fileNotification.targetDrive?.alias ?: return Logger.w(tag = "WebSocket") {
             "$label WSFileEvent: ${notification.notificationType} names no drive, skipped"
         }
+        if (waits(driveId)) return
         val header = fileNotification.header
 
         // On arrival: the header's path leaves no other trace of an event that came.

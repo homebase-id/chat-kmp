@@ -19,7 +19,7 @@ class VaultFirstSyncTest {
     @Test
     fun aShareWaitsForTheSectionsItIsPutIn() {
         assertFalse(VaultUiState(isLoading = false, firstSync = FirstSync.Running).sectionsKnown)
-        assertTrue(VaultUiState(isLoading = false, sections = listOf(section), firstSync = FirstSync.Running).sectionsKnown)
+        assertFalse(VaultUiState(isLoading = false, sections = listOf(section), firstSync = FirstSync.Running).sectionsKnown)
         assertTrue(VaultUiState(isLoading = false).sectionsKnown)
     }
 }

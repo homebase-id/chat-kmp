@@ -1737,7 +1737,7 @@ val appModule = module {
     single(WebDropAppQualifier) { AppSetUp(WEBDROP_MINI_APP, get<AppClients>().of(WEBDROP_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(WebDropAppQualifier) { gateOf(WEBDROP_APP, getWebDropPermissionExtensionConfig(), WebDropAppQualifier) { get<WebDropStream>().loadAll() } }
     single(FeedAppQualifier) { AppSetUp(FEED_MINI_APP, feed().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
-    single(FeedAppQualifier) { gateOf(FEED_APP, getFeedAppPermissionExtensionConfig(), FeedAppQualifier) { get<FeedTimelineService>().refresh() } }
+    single(FeedAppQualifier) { gateOf(FEED_APP, getFeedAppPermissionExtensionConfig(), FeedAppQualifier) { get<FeedTimelineService>().readSynced() } }
     single(ContactsAppQualifier) { AppSetUp(CONTACTS_MINI_APP, contacts().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     // Chat's contacts drive is Contacts' too: nothing of its own to mount, and its data is on the device.
     single(ContactsAppQualifier) {
@@ -2160,9 +2160,7 @@ private const val CALL_WS_HOLD = "call"
 
 private fun org.koin.core.scope.Scope.photosMounted(): Boolean = get<OptionalDriveActivation>().isActivated(photosLabeledDrive)
 
-private fun Scope.syncPhotos() {
-    get<kotlinx.coroutines.CoroutineScope>().launch { get<OptionalDriveActivation>().syncAgain(PhotobaseProtocol.App) }
-}
+private fun Scope.syncPhotos() = get<OptionalDriveActivation>().syncMounted(PhotobaseProtocol.App)
 
 private fun Scope.photoAlbums(kind: AlbumKind): PhotoAlbums {
     val query = photos().query
@@ -2224,7 +2222,6 @@ private fun Scope.contacts() = get<AppClients>().of(CONTACTS_APP.slug)
 private fun Scope.ownPermissionCheck(app: HomebaseApp, config: PermissionExtensionConfig, recheckOnAuthorizationFailure: Boolean = true) =
     get<AppClients>().of(app.slug).let { ExtendPermissionViewModel(it.grant, it.session.credentials, get(), config, autoCheck = false, recheckOnAuthorizationFailure) }
 
-/** The gate of an app that keeps drives; [read] reads what their first sync wrote into what its screens show. */
 private fun Scope.gateOf(
     app: HomebaseApp,
     config: PermissionExtensionConfig,

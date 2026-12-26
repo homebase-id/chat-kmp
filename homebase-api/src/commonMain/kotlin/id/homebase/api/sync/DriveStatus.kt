@@ -25,7 +25,6 @@ data class DriveStatus(
     /** True when this drive is hosted on a peer (owner-hosted), false for own drives. */
     val isRemote: Boolean get() = ownerOdinId != null
 
-    /** Whether the app-wide sync state and the prompts that follow it count this drive. */
     val countsAppWide: Boolean get() = !isRemote && !ownedByApp && !waiting
 
     val firstSync: FirstSync

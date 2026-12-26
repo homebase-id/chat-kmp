@@ -86,7 +86,6 @@ data class LocationUiState(
     /** Only OSM tiles are implemented today; the canvas takes a boolean. */
     val showMapTiles: Boolean get() = mapProvider == LocationMapProvider.OpenStreetMap
 
-    /** No history here, and none being there isn't known yet. */
     val historyUnknown: Boolean get() = firstSync.unfinished && devices.isEmpty() && todayTraces.isEmpty()
 }
 

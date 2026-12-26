@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -24,6 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import id.homebase.chat.miniapp.FirstSyncHelp
+import id.homebase.chat.miniapp.LocalFirstSyncHelp
 import id.homebase.chat.miniapp.MiniAppBrowser
 import id.homebase.core.auth.BrowserLauncher
 import id.homebase.core.config.MiniApp
@@ -180,6 +183,15 @@ fun rememberSignInAgainLauncher(setUp: AppSetUp, optIn: PrivateDriveOptIn = koin
     val signIn = remember(launch, optIn, setUp) { SignInAgainLauncher(launch, optIn::completeSignIn, setUp.blockedUrl) }
     LaunchedEffect(setUp, signIn) { setUp.openSignIn.collect(signIn::open) }
     return signIn
+}
+
+/** A screen outside its app's gate host, which would offer a window the browser blocked: here the next press opens it. */
+@Composable
+fun SignsInAgain(setUp: AppSetUp, signIn: SignInAgainLauncher = rememberSignInAgainLauncher(setUp), content: @Composable () -> Unit) {
+    val help = remember(setUp, signIn) {
+        FirstSyncHelp(signInAgain = { signIn.blockedUrl?.let(signIn::open) ?: setUp.signInAgain() }, asksForAccess = false)
+    }
+    CompositionLocalProvider(LocalFirstSyncHelp provides help, content)
 }
 
 /** Onboarding's "Set it up", and its Set up's failure under it. */

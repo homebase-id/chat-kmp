@@ -96,12 +96,10 @@ class DriveSyncManager(
     // The drives of [syncedOnceOpened] opened since the sign-in, mounted by then or not.
     private val opened = MutableStateFlow<Set<Uuid>>(emptySet())
 
-    private fun waits(driveId: Uuid) = driveId in syncedOnceOpened && driveId !in opened.value
+    internal fun waits(driveId: Uuid) = driveId in syncedOnceOpened && driveId !in opened.value
 
-    /** Whether any drive syncs only once its app is opened. */
     val drivesWait: Boolean get() = syncedOnceOpened.isNotEmpty()
 
-    /** [driveIds] [together]. */
     fun firstSync(driveIds: List<Uuid>): Flow<FirstSync> =
         combine(_driveStatuses, _deniedDrives) { statuses, denied -> firstSync(driveIds, statuses, denied) }.distinctUntilChanged()
 

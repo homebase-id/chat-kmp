@@ -61,6 +61,19 @@ class OpenAppTest {
     }
 
     @Test
+    fun syncingAnAppLeavesADriveThatWasRefusedAlone() = runTest {
+        val drives = WaitingDrives(backgroundScope, DatabaseManager({ newInMemoryJdbcDriver() }), vaultLabeledDrive)
+        drives.start()
+        drives.activation.open(VAULT_APP)
+        drives.manager.denyDrive(vaultLabeledDrive.drive.alias)
+
+        drives.activation.syncMounted(VAULT_APP)
+        runCurrent()
+
+        assertEquals(false, drives.activation.isActivated(vaultLabeledDrive))
+    }
+
+    @Test
     fun aWaitingDriveStillCountsAsTurnedOn() = runTest {
         val drives = WaitingDrives(backgroundScope, DatabaseManager({ newInMemoryJdbcDriver() }), *all)
         drives.start()

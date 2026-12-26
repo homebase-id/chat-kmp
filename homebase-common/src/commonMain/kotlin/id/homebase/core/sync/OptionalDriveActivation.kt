@@ -75,10 +75,15 @@ class OptionalDriveActivation(
 
     fun firstSyncNow(app: HomebaseApp): FirstSync = driveSyncManager.firstSyncNow(app.drives.map { it.alias })
 
-    /** One refused since its grant was read is mounted again: the grant may be back. */
-    suspend fun syncAgain(app: HomebaseApp) = app.labeledDrives.forEach { drive ->
+    fun syncMounted(app: HomebaseApp) = app.labeledDrives.filter { isActivated(it) }.forEach {
         // syncDrive throws on a drive that isn't mounted, which it may stop being between the check and the call.
-        if (isActivated(drive)) runCatching { driveSyncManager.syncDrive(drive.drive.alias) } else authConnectionCoordinator.mountDenied(drive)
+        runCatching { driveSyncManager.syncDrive(it.drive.alias) }
+    }
+
+    /** The user's Try again: a drive refused since its grant was read is mounted again, as the grant may be back. */
+    suspend fun syncAgain(app: HomebaseApp) {
+        syncMounted(app)
+        app.labeledDrives.filterNot { isActivated(it) }.forEach { authConnectionCoordinator.mountDenied(it) }
     }
 
     /** A gated app's install hook; [first] runs just before it registers the drive. */
