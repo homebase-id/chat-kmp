@@ -1,6 +1,7 @@
 package id.homebase.core.ui.screens.feed
 
 import androidx.compose.runtime.key
+import id.homebase.chat.miniapp.FirstSyncScreen
 import id.homebase.core.ui.navigation.Route
 import id.homebase.core.config.FEED_MINI_APP
 import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
@@ -401,6 +402,8 @@ internal fun PostDetailBody(
                         modifier = Modifier.align(Alignment.Center),
                     )
                 }
+
+                post == null && uiState.syncFailure != null -> FirstSyncScreen(uiState.syncFailure, FEED_MINI_APP.label, actions.retryLoad)
 
                 post == null -> PostNotLoaded(
                     failure = uiState.loadFailure,

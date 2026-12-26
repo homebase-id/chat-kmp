@@ -1,5 +1,6 @@
 package id.homebase.core.ui.navigation
 
+import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.util.failureText
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.homebase.core.contacts.ProvidePeopleNames
@@ -676,6 +677,9 @@ fun AppNavHost(
         // Drive's tab shows its gate only when signed in.
         filesyncGate.takeIf { isAuthenticated && entry.destination.hasRoute(Route.Filesync::class) || entry.destination.hasRoute(Route.FilesyncSetup::class) }
     }
+
+    val driveActivation = koinInject<OptionalDriveActivation>()
+    if (driveActivation.drivesWait) OpenAppDrives(navController, isAuthenticated, driveActivation::open)
 
     // Lifecycle: foreground tracking, refresh, badge clear on focus; Photos backup on visibility
     LifecycleResumeEffect(viewModel) {

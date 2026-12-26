@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.chat.miniapp.AfterFirstSync
 import id.homebase.core.clipboard.rememberCopyToClipboard
 import id.homebase.core.ui.screens.email.components.EmailHomeContent
 import id.homebase.core.ui.screens.email.components.EmailNoServerContent
@@ -75,7 +76,7 @@ fun EmailScreen(
     val setUpFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val setupStep by viewModel.setupStep.collectAsStateWithLifecycle()
+    val setup by viewModel.setup.collectAsStateWithLifecycle()
     val setupState by setupViewModel.uiState.collectAsStateWithLifecycle()
     val gateState by viewModel.gate.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -121,11 +122,11 @@ fun EmailScreen(
                     statusUnavailable = uiState.statusError != null,
                     noServer = uiState.serverHasNoEmail,
                     installed = installed,
-                    step = setupStep,
+                    step = setup.step,
                     missing = gateState.missing,
                     hookRan = gateState.hookRun != null,
                 )
-                Crossfade(body, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) { shown ->
+                EmailBodies(body, setup, onSyncAgain = viewModel.gate::syncAgain) { shown ->
                     when (shown) {
                         EmailBody.Busy -> EmailBusy()
 
@@ -171,12 +172,12 @@ fun EmailScreen(
                         }
 
                         EmailBody.Setup -> EmailSetupContent(
-                            currentStep = setupStep,
+                            currentStep = setup.step,
                             status = uiState.serverStatus,
                             uiState = setupState,
                             onAction = setupViewModel::onAction,
                             onRun = { mode ->
-                                when (emailRun(setupStep, gateState.missing)) {
+                                when (emailRun(setup.step, gateState.missing)) {
                                     EmailRun.AskAgain -> viewModel.gate.askAgain()
                                     EmailRun.Reinstall -> viewModel.gate.reinstall()
                                     EmailRun.RunSetup -> setupViewModel.runSetup(
@@ -193,6 +194,15 @@ fun EmailScreen(
         }
     }
 }
+
+// Around the crossfade, not in it: there the checklist would show while it fades out for the home.
+@Composable
+internal fun EmailBodies(body: EmailBody, setup: EmailSetup, onSyncAgain: () -> Unit, content: @Composable (EmailBody) -> Unit) =
+    AfterFirstSync(setup.firstSync, nothing = body == EmailBody.Setup && setup.step.driveMounted, MR.string.email_label, onSyncAgain) {
+        Crossfade(body, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) { content(it) }
+    }
+
+private val EmailSetupStep.driveMounted get() = this != EmailSetupStep.NeedsPermissions && this != EmailSetupStep.NeedsDrive
 
 internal enum class EmailBody { Busy, StatusUnavailable, NoServer, Onboarding, Home, Setup }
 
@@ -222,7 +232,7 @@ internal fun emailBody(
     noServer -> EmailBody.NoServer
     !installed -> EmailBody.Onboarding
     step == EmailSetupStep.Complete -> EmailBody.Home
-    step != EmailSetupStep.NeedsPermissions && step != EmailSetupStep.NeedsDrive -> EmailBody.Setup
+    step.driveMounted -> EmailBody.Setup
     missing -> EmailBody.Setup
     hookRan && step == EmailSetupStep.NeedsDrive -> EmailBody.Setup
     else -> EmailBody.Busy

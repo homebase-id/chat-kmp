@@ -4,6 +4,7 @@ package id.homebase.core.ui.screens.vault
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import id.homebase.chat.miniapp.AfterFirstSync
 import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.widget.ScreenBackHandler
@@ -287,7 +288,7 @@ fun VaultScreen(
     ) {
         val pendingShare by viewModel.pendingShare.collectAsStateWithLifecycle()
         // Asked even with one section: a share may have waited through the set up, and comes back on a later visit.
-        if (pendingShare != null && !uiState.isLoading && uiState.pendingEditor == null) {
+        if (pendingShare != null && uiState.sectionsKnown && uiState.pendingEditor == null) {
             VaultShareSectionDialog(
                 sections = uiState.sections,
                 onPick = { viewModel.onAction(VaultUiAction.AddSharedFiles(it)) },
@@ -351,37 +352,39 @@ fun VaultScreen(
                                 onMakePrivate = { viewModel.onAction(VaultUiAction.MakePrivate) },
                                 onSignInAgain = { viewModel.onAction(VaultUiAction.SignInAgain) },
                             )
-                            VaultContent(
-                                sections = uiState.sections,
-                                unsortedEntries = uiState.unsortedEntries,
-                                isLoading = uiState.isLoading,
-                                isSyncing = uiState.isSyncing,
-                                localAttachmentStore = localAttachmentStore,
-                                onEntryClick = {
-                                    viewModel.onAction(VaultUiAction.EntryClicked(it))
-                                },
-                                onAddEntry = { section ->
-                                    activeSectionForEntry = section
-                                    showImageAddSheet = true
-                                },
-                                onFilesDropped = { section, files ->
-                                    viewModel.onAction(VaultUiAction.AddEntryToSection(section.sectionId, files))
-                                },
-                                onMoveUp = {
-                                    viewModel.onAction(VaultUiAction.MoveSectionUp(it))
-                                },
-                                onMoveDown = {
-                                    viewModel.onAction(VaultUiAction.MoveSectionDown(it))
-                                },
-                                onRenameSection = { sectionToRename = it },
-                                onDeleteSection = { sectionToDelete = it },
-                                onAddSection = { showNewSectionSheet = true },
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
-                                lazyListState = vaultListState,
-                                sectionRowStates = sectionRowStates,
-                                sharedTransitionScope = this@SharedTransitionLayout,
-                                animatedVisibilityScope = this@AnimatedContent,
-                            )
+                            AfterFirstSync(uiState.firstSync, uiState.hasNothing, MR.string.vault_label, viewModel.gate::syncAgain) {
+                                VaultContent(
+                                    sections = uiState.sections,
+                                    unsortedEntries = uiState.unsortedEntries,
+                                    isLoading = uiState.isLoading,
+                                    isSyncing = uiState.isSyncing,
+                                    localAttachmentStore = localAttachmentStore,
+                                    onEntryClick = {
+                                        viewModel.onAction(VaultUiAction.EntryClicked(it))
+                                    },
+                                    onAddEntry = { section ->
+                                        activeSectionForEntry = section
+                                        showImageAddSheet = true
+                                    },
+                                    onFilesDropped = { section, files ->
+                                        viewModel.onAction(VaultUiAction.AddEntryToSection(section.sectionId, files))
+                                    },
+                                    onMoveUp = {
+                                        viewModel.onAction(VaultUiAction.MoveSectionUp(it))
+                                    },
+                                    onMoveDown = {
+                                        viewModel.onAction(VaultUiAction.MoveSectionDown(it))
+                                    },
+                                    onRenameSection = { sectionToRename = it },
+                                    onDeleteSection = { sectionToDelete = it },
+                                    onAddSection = { showNewSectionSheet = true },
+                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    lazyListState = vaultListState,
+                                    sectionRowStates = sectionRowStates,
+                                    sharedTransitionScope = this@SharedTransitionLayout,
+                                    animatedVisibilityScope = this@AnimatedContent,
+                                )
+                            }
                         }
                     } else if (overlay is VaultOverlay.Gallery) {
                         VaultGalleryScreen(

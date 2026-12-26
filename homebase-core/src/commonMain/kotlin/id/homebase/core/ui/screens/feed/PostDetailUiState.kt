@@ -1,6 +1,7 @@
 package id.homebase.core.ui.screens.feed
 
 import id.homebase.api.common.OdinId
+import id.homebase.api.sync.FirstSync
 import id.homebase.core.feed.services.CanReact
 import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostCommentItem
@@ -26,6 +27,8 @@ data class PostDetailUiState(
     val errorMessage: String? = null,
     /** Why the post didn't load from its author; null while loading, once loaded, or when it isn't a quoted post. */
     val loadFailure: PostLoadFailure? = null,
+    /** Feed's drives couldn't be synced, so whether the post is on them isn't known. */
+    val syncFailure: FirstSync.Failed? = null,
     /** A quoted post's page on the author's site, the way out when the app can't load it. */
     val webLink: String? = null,
     /** Read from its author over peer: commenting needs the post on our drives, so it stays read-only here. */

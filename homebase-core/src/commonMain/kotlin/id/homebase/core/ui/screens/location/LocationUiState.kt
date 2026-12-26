@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.location
 
+import id.homebase.api.sync.FirstSync
 import id.homebase.core.contactbook.LocateVerifyStatus
 import id.homebase.core.contacts.ContactUiModel
 import id.homebase.core.location.LocationAppNeeds
@@ -51,6 +52,7 @@ data class LocationUiState(
     // Dashboard state
     val devices: List<LocationDeviceInfo> = emptyList(),
     val todayTraces: List<DeviceTrace> = emptyList(),
+    val firstSync: FirstSync = FirstSync.Ended,
     /** Members of our emergency-location-access circle (the "who can locate you" list on the
      *  dashboard) — read from circle membership, the source of truth, not an app-data flag. */
     val whoCanLocateMe: List<ContactUiModel> = emptyList(),
@@ -83,6 +85,8 @@ data class LocationUiState(
 ) {
     /** Only OSM tiles are implemented today; the canvas takes a boolean. */
     val showMapTiles: Boolean get() = mapProvider == LocationMapProvider.OpenStreetMap
+
+    val historyUnknown: Boolean get() = firstSync.unfinished && devices.isEmpty() && todayTraces.isEmpty()
 }
 
 /** Age past which a locate row's freshness label renders in the warning (orange) color (#879). */

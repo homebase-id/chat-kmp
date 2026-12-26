@@ -1,6 +1,8 @@
 package id.homebase.core.ui.screens.feed
 
 import androidx.compose.runtime.key
+import id.homebase.api.sync.FirstSync
+import id.homebase.chat.miniapp.action
 import id.homebase.core.ui.navigation.Route
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -67,6 +69,7 @@ import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.isExpandedLayout
 import id.homebase.core.util.getUriHandler
+import id.homebase.core.util.knownText
 import id.homebase.core.widget.TouchPullToRefreshBox
 import id.homebase.core.ui.screens.feed.widget.CommentsModalSheet
 import id.homebase.core.ui.screens.feed.widget.CommentThreadState
@@ -109,6 +112,7 @@ fun FeedTimelineScreen(
     onOpenQuoted: (Route.PostDetail) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val firstSync by viewModel.gate.firstSync.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
     val openLinkFailedMessage = stringResource(MR.string.feed_open_link_failed)
     val channels by viewModel.channels.collectAsStateWithLifecycle()
@@ -218,13 +222,7 @@ fun FeedTimelineScreen(
                 .consumeWindowInsets(innerPadding)
                 .padding(innerPadding)
 
-            val body = when {
-                // Gated on an empty list: a refresh that fails over a populated feed reports on the snackbar.
-                uiState.errorMessage != null && uiState.posts.isEmpty() -> FeedBody.Error
-                uiState.isLoading && uiState.posts.isEmpty() -> FeedBody.Loading
-                uiState.posts.isEmpty() -> FeedBody.Empty
-                else -> FeedBody.Posts
-            }
+            val body = feedBody(uiState, firstSync)
             val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
             val wide = isExpandedLayout()
             val channelNames = remember(channels) { channels.values.map { it.name }.sorted() }
@@ -247,15 +245,19 @@ fun FeedTimelineScreen(
                 transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) },
             ) { shown ->
                 when (shown) {
-                    FeedBody.Error -> FeedMessageState(
-                        icon = Icons.Outlined.CloudOff,
-                        iconContentDescription = null,
-                        title = stringResource(MR.string.feed_timeline_error_title),
-                        body = stringResource(MR.string.feed_timeline_error_body),
-                        actionLabel = stringResource(MR.string.feed_timeline_error_retry),
-                        onAction = viewModel::refresh,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    FeedBody.Error -> {
+                        val failed = firstSync as? FirstSync.Failed
+                        val action = if (failed != null) failed.action(viewModel::tryAgain) else MR.string.feed_timeline_error_retry to viewModel::tryAgain
+                        FeedMessageState(
+                            icon = Icons.Outlined.CloudOff,
+                            iconContentDescription = null,
+                            title = stringResource(MR.string.feed_timeline_error_title),
+                            body = stringResource(failed?.reason?.knownText ?: MR.string.feed_timeline_error_body),
+                            actionLabel = action?.let { (label, _) -> stringResource(label) },
+                            onAction = action?.second,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
 
                     FeedBody.Loading -> FeedTimelineLoading(wide = wide, modifier = Modifier.fillMaxSize())
 
@@ -522,6 +524,14 @@ private fun FeedTimelineLoading(wide: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
-private enum class FeedBody { Error, Loading, Empty, Posts }
+internal enum class FeedBody { Error, Loading, Empty, Posts }
+
+internal fun feedBody(uiState: FeedTimelineUiState, firstSync: FirstSync): FeedBody = when {
+    // A refresh that fails over a populated feed reports on the snackbar.
+    uiState.posts.isNotEmpty() -> FeedBody.Posts
+    uiState.errorMessage != null || firstSync is FirstSync.Failed -> FeedBody.Error
+    uiState.isLoading || firstSync == FirstSync.Running -> FeedBody.Loading
+    else -> FeedBody.Empty
+}
 
 private const val LOADING_MORE_KEY = "loading-more"

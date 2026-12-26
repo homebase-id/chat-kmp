@@ -50,6 +50,7 @@ import id.homebase.core.ui.screens.feed.widget.CommentThreadState
 import id.homebase.core.ui.screens.feed.widget.ComposerFocusRequest
 import id.homebase.core.ui.screens.feed.widget.FeedDialogSurface
 import id.homebase.core.ui.theme.HomebaseTheme
+import id.homebase.core.unwired
 import java.awt.Color
 import java.awt.GradientPaint
 import java.awt.image.BufferedImage
@@ -70,7 +71,6 @@ import org.jetbrains.skia.Image as SkiaImage
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
-import sun.misc.Unsafe
 
 private const val PrefsNode = "/id/homebase/test-feed-split"
 private const val Caption = "Potatoes are in. Boil 'em, mash 'em, stick 'em in a stew."
@@ -161,12 +161,6 @@ class FeedPostDialogSplitScreenshotTest {
             comment("samwise.gamgee.demo.rocks", "Always, Mr. Frodo.", 2, replyTo = first.id),
             comment("frodo.baggins.demo.rocks", "And a second breakfast, if there's room.", 3, hearts = 1),
         )
-    }
-
-    // Only held by the composer; sending and the sticker tab are never reached here.
-    private inline fun <reified T : Any> unwired(): T {
-        val unsafe = Unsafe::class.java.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null) as Unsafe
-        return unsafe.allocateInstance(T::class.java) as T
     }
 
     @BeforeTest

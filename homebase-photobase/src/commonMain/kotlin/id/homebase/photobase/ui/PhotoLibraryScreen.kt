@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.chat.miniapp.FirstSyncScreen
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.core.widget.SettingsSectionHeader
@@ -37,6 +38,7 @@ import id.homebase.resources.photobase_album_new
 import id.homebase.resources.photobase_albums_none
 import id.homebase.resources.photobase_albums_title
 import id.homebase.resources.photobase_album_failed
+import id.homebase.resources.photobase_label
 import id.homebase.resources.photobase_library_count
 import id.homebase.resources.photobase_moments_chats
 import id.homebase.resources.photobase_moments_title
@@ -64,6 +66,7 @@ fun PhotoLibraryScreen(viewModel: PhotoLibraryViewModel, onOpen: (PhotoGallery) 
     val albums by viewModel.albums.collectAsStateWithLifecycle()
     val phoneFolders by viewModel.phoneFolders.collectAsStateWithLifecycle()
     val momentAlbums by viewModel.momentAlbums.collectAsStateWithLifecycle()
+    val firstSync by viewModel.firstSync.collectAsStateWithLifecycle()
     var naming by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(viewModel) { viewModel.createFailed.collect { snackbar.showSnackbar(getString(MR.string.photobase_album_failed)) } }
@@ -104,7 +107,9 @@ fun PhotoLibraryScreen(viewModel: PhotoLibraryViewModel, onOpen: (PhotoGallery) 
                     )
                 }
             }
-            if (albums?.isEmpty() == true && momentAlbums.isNullOrEmpty()) {
+            if (firstSync.unfinished && albums.isNullOrEmpty() && momentAlbums.isNullOrEmpty()) {
+                item(key = "loading", span = { GridItemSpan(maxLineSpan) }) { FirstSyncScreen(firstSync, MR.string.photobase_label, viewModel.syncAgain) }
+            } else if (albums?.isEmpty() == true && momentAlbums.isNullOrEmpty()) {
                 item(key = "none", span = { GridItemSpan(maxLineSpan) }) {
                     Text(
                         stringResource(MR.string.photobase_albums_none),

@@ -3,6 +3,8 @@ package id.homebase.chat.miniapp
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.FailureKind
+import id.homebase.api.sync.FirstSync
+import id.homebase.api.sync.onceRead
 import id.homebase.api.util.compareStringUuId
 import id.homebase.api.youauth.MissingPermissionsResult
 import id.homebase.api.youauth.PermissionCheckResult
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.SharingStarted
@@ -134,6 +137,10 @@ class MiniAppGate(
     /** Whether the app's drive is on this device already: a check that can't reach the server opens on what it has. */
     private val onDevice: suspend () -> Boolean = { mounts.firstOrNull()?.onDevice?.invoke() == true },
     private val onNotInstalled: () -> Unit = {},
+    driveSync: Flow<FirstSync> = flowOf(FirstSync.Ended),
+    driveSyncNow: FirstSync = FirstSync.Ended,
+    read: suspend () -> Unit = {},
+    private val syncDrives: suspend () -> Unit = {},
 ) {
     private data class Verdict(
         val token: String?,
@@ -151,6 +158,17 @@ class MiniAppGate(
 
     private val _state = MutableStateFlow(MiniAppGateState())
     val state: StateFlow<MiniAppGateState> = _state.asStateFlow()
+
+    val firstSync: StateFlow<FirstSync> = combine(driveSync.onceRead(driveSyncNow, read).flowOn(Dispatchers.Default), _state, ::shown)
+        .stateIn(scope, SharingStarted.Eagerly, shown(driveSyncNow, _state.value))
+
+    // While the app is being turned on here, its drive isn't mounted yet.
+    private fun shown(driveSync: FirstSync, now: MiniAppGateState): FirstSync = when {
+        driveSync != FirstSync.NotMounted -> driveSync
+        now.checkFailure != null -> FirstSync.Failed(now.checkFailure)
+        now.installed == true && !now.missing -> FirstSync.Running
+        else -> FirstSync.Ended
+    }
 
     // The sign-in the user said no to the dialog on: it stands until the sign-in changes or the user asks again.
     private val declinedOn = MutableStateFlow<String?>(null)
@@ -336,6 +354,11 @@ class MiniAppGate(
         if (running == null && hosts.value.isNotEmpty()) return start()
         if (hookFailed.value != null) reinstall()
         refresh()
+    }
+
+    fun syncAgain() {
+        scope.launch { syncDrives() }
+        retry()
     }
 
     /** The hook again on this sign-in, failed or not, while the app is installed and its grant reads its drive. */

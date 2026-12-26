@@ -1,5 +1,9 @@
 package id.homebase.core.ui.screens.feed
 
+import id.homebase.api.sync.FirstSync
+import id.homebase.api.sync.onceRead
+import id.homebase.core.config.FEED_APP
+import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -80,6 +84,7 @@ class PostDetailViewModel(
     private val reportingUrlProvider: ReportingUrlProvider,
     private val permissionService: FeedPermissionService,
     private val driveSyncManager: DriveSyncManager,
+    private val driveActivation: OptionalDriveActivation,
     private val channelPostQueryService: ChannelPostQueryService,
     val setUp: AppSetUp,
     private val origin: PostOrigin? = null,
@@ -118,6 +123,7 @@ class PostDetailViewModel(
     private val _storedPost = MutableStateFlow<FeedPostItem?>(null)
     private val _storedLookupDone = MutableStateFlow(false)
     private val _authorRead = MutableStateFlow(AuthorRead())
+    private val _firstSync = MutableStateFlow(driveActivation.firstSyncNow(FEED_APP))
     private var lookUpJob: Job? = null
 
     private fun FeedPostItem.isThePost() = id == postId || globalTransitId == postId || fileId == postId
@@ -131,6 +137,12 @@ class PostDetailViewModel(
     init {
         timelineService.start()
         lookUpJob = viewModelScope.launch { lookUp() }
+        viewModelScope.launch {
+            // Without Feed's sign-in no sync of its drives starts.
+            combine(driveActivation.firstSync(FEED_APP), setUp.needsSetUp) { sync, needs -> if (needs && sync == FirstSync.Running) FirstSync.NotMounted else sync }
+                .onceRead(_firstSync.value) { if (_storedPost.value == null) _storedPost.value = timelineService.findStoredPost(postId) }
+                .collect { _firstSync.value = it }
+        }
         // A refresh drops posts past the first page too, so only the store can tell a delete from that.
         viewModelScope.launch {
             var inFeed = false
@@ -219,6 +231,7 @@ class PostDetailViewModel(
     }
 
     fun retryLoad() {
+        if (_firstSync.value is FirstSync.Failed) viewModelScope.launch { driveActivation.syncAgain(FEED_APP) }
         if (lookUpJob?.isActive == true) return
         _authorRead.value = AuthorRead()
         _storedLookupDone.value = false
@@ -271,8 +284,8 @@ class PostDetailViewModel(
         _comments,
         _replyTarget,
         _detailAux,
-        combine(_timelineEmitted, _storedLookupDone, Boolean::and),
-    ) { postRaw, comments, replyTarget, aux, lookedUp ->
+        combine(_timelineEmitted, _storedLookupDone, _firstSync) { emitted, looked, sync -> (emitted && looked) to sync },
+    ) { postRaw, comments, replyTarget, aux, (lookedUp, firstSync) ->
         // Live tallies are trustworthy on OUR OWN post only — see [_liveReactionSummary]. A feed
         // reference's header preview is kept accurate by the author's distribution, so it wins elsewhere.
         val useLiveReactions = postRaw != null && postRaw.isAuthoredBy(aux.self)
@@ -282,11 +295,13 @@ class PostDetailViewModel(
                 ?: postRaw.reactionPreview,
             commentCount = comments?.size ?: postRaw.commentCount,
         )?.withOwnReactions(aux.ownReactions)
+        val missing = missingPost(lookedUp, fromAuthor = origin != null, firstSync).takeIf { post == null }
         PostDetailUiState(
             post = post,
             comments = comments.orEmpty(),
             isLoadingComments = comments == null,
-            isLoading = !lookedUp && post == null,
+            isLoading = missing == FirstSync.Running,
+            syncFailure = missing as? FirstSync.Failed,
             replyingTo = replyTarget?.comment,
             selfOdinId = aux.self,
             displayNames = aux.displayNames,
@@ -494,6 +509,14 @@ private data class DetailAux(
     val ownReactions: List<String>?,
     val authorRead: AuthorRead,
 )
+
+/** What the page says without its post: still loading, that Feed's drives couldn't be synced, or, ended, what the look-up found. */
+internal fun missingPost(lookedUp: Boolean, fromAuthor: Boolean, firstSync: FirstSync): FirstSync = when {
+    // A quoted post may still come from its author, whose failure says more.
+    firstSync is FirstSync.Failed && !fromAuthor -> firstSync
+    !lookedUp || firstSync == FirstSync.Running -> FirstSync.Running
+    else -> FirstSync.Ended
+}
 
 // A post read from its author isn't on our drives, where commenting looks its header up.
 private data class AuthorRead(val failure: PostLoadFailure? = null, val loaded: Boolean = false)

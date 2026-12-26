@@ -8,6 +8,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.exception.AuthInProgressException
 import id.homebase.api.isIos
 import id.homebase.api.sync.DriveState
+import id.homebase.api.sync.DriveStatus
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.SyncState
 import id.homebase.api.youauth.UsernameStorage
@@ -281,8 +282,7 @@ class LoginViewModel(
     private fun observeDriveStatuses() {
         viewModelScope.launch {
             driveSyncManager.driveStatuses.collect { statuses ->
-                // Another app's drive is shown on its app's screen, as in the app-wide state.
-                val progresses = statuses.values.filterNot { it.ownedByApp }.map { status ->
+                val progresses = statuses.values.filter { it.shownAtLogin }.map { status ->
                     when (val state = status.state) {
                         is DriveState.Initialized -> DriveProgress(
                             driveId = status.driveId.toString(),
@@ -417,3 +417,6 @@ class LoginViewModel(
         }
     }
 }
+
+// Another app's drive is shown on its app's screen, as in the app-wide state; one waiting for its app to open would never finish here.
+internal val DriveStatus.shownAtLogin: Boolean get() = !ownedByApp && !waiting

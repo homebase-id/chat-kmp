@@ -71,4 +71,13 @@ class PromptWithKeyTest {
         assertEquals(setOf(VAULT_MINI_APP, PHOTOS_MINI_APP), appsNoLongerLocked(on(Triple(chat, DriveState.Completed(), false), Triple(vault, DriveState.Completed(), true)), apps))
         assertEquals(emptySet(), appsNoLongerLocked(on(Triple(chat, DriveState.Initialized, false)), apps))
     }
+
+    @Test
+    fun aDriveWaitingForItsAppToOpenIsNotOneStillMounting() {
+        val moments = Uuid.random()
+        val apps = listOf(VAULT_MINI_APP to listOf(Uuid.random()))
+        val waiting = statuses(DriveState.Completed()) + (moments to DriveStatus(moments, "Moments", DriveState.Initialized, waiting = true))
+        assertEquals(emptyList(), appsLackingKey(waiting, apps, listOf(VAULT_MINI_APP)))
+        assertEquals(setOf(VAULT_MINI_APP), appsNoLongerLocked(waiting, apps))
+    }
 }

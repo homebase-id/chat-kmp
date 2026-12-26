@@ -6,6 +6,7 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.common.OdinId
+import id.homebase.api.sync.FirstSync
 import id.homebase.core.contacts.ContactService
 import id.homebase.core.feed.services.ChannelDefinitionService
 import id.homebase.core.feed.services.ChannelDefinition
@@ -36,6 +37,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -176,9 +178,11 @@ class FeedTimelineViewModel(
         val loaded = rawPosts
         reactionWindow = loaded.size + REACTION_WINDOW
         viewModelScope.launch { ownReactionResolver.resolve(loaded, reactionWindow) }
-        if (_uiState.value.endReached || _uiState.value.isLoadingMore) return
-        _uiState.update { it.copy(isLoadingMore = true) }
         viewModelScope.launch {
+            // The read at the end of the first sync starts over from the first page.
+            gate.firstSync.first { !it.unfinished }
+            if (_uiState.value.endReached || _uiState.value.isLoadingMore) return@launch
+            _uiState.update { it.copy(isLoadingMore = true) }
             try {
                 timelineService.loadMore()
             } catch (t: Throwable) {
@@ -202,6 +206,11 @@ class FeedTimelineViewModel(
                 _uiState.update { it.copy(isRefreshing = false) }
             }
         }
+    }
+
+    fun tryAgain() {
+        if (gate.firstSync.value is FirstSync.Failed) gate.syncAgain()
+        refresh()
     }
 
     fun onPostClick(postId: Uuid) {

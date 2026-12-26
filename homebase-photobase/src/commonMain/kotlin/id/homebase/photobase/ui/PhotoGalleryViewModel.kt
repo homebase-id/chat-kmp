@@ -9,6 +9,8 @@ import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.lostConnection
 import id.homebase.api.client.serverReason
 import id.homebase.api.sync.DriveState
+import id.homebase.api.sync.FirstSync
+import id.homebase.api.sync.onceRead
 import id.homebase.api.video.isHlsVideo
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.moments.MomentPicks
@@ -72,6 +74,7 @@ data class PhotoGalleryUiState(
     val syncedSoFar: Int? = null,
     /** Until then an empty grid doesn't mean nothing is backed up. */
     val librarySynced: Boolean = false,
+    val firstSync: FirstSync = FirstSync.Ended,
     val newestFirst: Boolean = true,
     /** The photo open full screen; by id, so photos arriving while it's open don't move it. */
     val openedFileId: Uuid? = null,
@@ -150,6 +153,7 @@ sealed interface PhotoGalleryUiAction {
     data object ToggleSort : PhotoGalleryUiAction
     /** Count the library's days again, after a count failed. */
     data object Retry : PhotoGalleryUiAction
+    data object SyncAgain : PhotoGalleryUiAction
     /** The first and last day on screen, in either order. */
     data class Showing(val first: Int, val last: Int) : PhotoGalleryUiAction
     /** Tapped in the grid, or swiped to in the viewer. */
@@ -202,6 +206,8 @@ class PhotoGalleryViewModel(
     val gallery: PhotoGallery = PhotoGallery.Library,
     private val refresh: () -> Unit = {},
     driveState: Flow<DriveState?> = flowOf(DriveState.Completed()),
+    firstSync: Flow<FirstSync> = flowOf(FirstSync.Ended),
+    private val syncAgain: () -> Unit = {},
     libraryDays: Flow<LibraryDays> = emptyFlow(),
     touchedDays: Flow<Map<Int, List<HomebaseFile>>?> = emptyFlow(),
     countFailed: Flow<Boolean> = flowOf(false),
@@ -301,6 +307,7 @@ class PhotoGalleryViewModel(
                 _uiState.update { it.copy(syncedSoFar = state.syncedSoFar(), librarySynced = state.librarySynced()) }
             }
         }
+        viewModelScope.launch { firstSync.onceRead(read = recount).collect { sync -> _uiState.update { it.copy(firstSync = sync) } } }
         viewModelScope.launch { countFailed.collect { failed -> _uiState.update { it.copy(countFailed = failed) } } }
         // Conflated, not latest: a read can't stop partway through its parse, and the days it brings are nearby.
         viewModelScope.launch(reading) { window.filterNotNull().conflate().collect { read(it) } }
@@ -420,6 +427,7 @@ class PhotoGalleryViewModel(
                 window.value = window.value?.let { Window(it.first, it.last) }
             }
             PhotoGalleryUiAction.Retry -> viewModelScope.launch { recount() }
+            PhotoGalleryUiAction.SyncAgain -> syncAgain()
             PhotoGalleryUiAction.ThumbnailShown -> logThumbnailShown()
             PhotoGalleryUiAction.ToggleSort -> _uiState.update { it.copy(newestFirst = !it.newestFirst) }
             is PhotoGalleryUiAction.Showing -> window.value = Window(action.first, action.last)

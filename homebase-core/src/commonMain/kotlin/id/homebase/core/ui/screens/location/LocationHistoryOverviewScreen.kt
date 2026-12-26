@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import id.homebase.chat.miniapp.FirstSyncScreen
 import id.homebase.core.ui.screens.settings.AppsContentMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -46,6 +47,7 @@ import id.homebase.resources.location_dashboard_history_section
 import id.homebase.resources.location_devices_section
 import id.homebase.resources.location_history_overview_helper
 import id.homebase.resources.location_history_overview_needs_permission
+import id.homebase.resources.location_label
 import id.homebase.resources.location_perm_open_settings
 import id.homebase.resources.location_tracking_switch
 import id.homebase.resources.location_tracking_unavailable
@@ -153,7 +155,9 @@ fun LocationHistoryOverviewScreen(
                         .height(220.dp)
                         .navSharedBounds(LocationMapCardKey),
                 ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    if (uiState.historyUnknown) {
+                        FirstSyncScreen(uiState.firstSync, MR.string.location_label, viewModel.gate::syncAgain)
+                    } else Box(modifier = Modifier.fillMaxSize()) {
                         val emptyCenter = uiState.devices.latestFix()
                         LocationTraceCanvas(
                             traces = uiState.todayTraces,
@@ -174,15 +178,17 @@ fun LocationHistoryOverviewScreen(
                     }
                 }
 
-                SettingsSectionHeader(
-                    title = stringResource(MR.string.location_devices_section),
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column {
-                        uiState.devices.forEachIndexed { index, device ->
-                            if (index > 0) HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                            DeviceRow(device = device, onClick = { onOpenDevice(device.deviceId) })
+                if (!uiState.historyUnknown) {
+                    SettingsSectionHeader(
+                        title = stringResource(MR.string.location_devices_section),
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column {
+                            uiState.devices.forEachIndexed { index, device ->
+                                if (index > 0) HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                DeviceRow(device = device, onClick = { onOpenDevice(device.deviceId) })
+                            }
                         }
                     }
                 }

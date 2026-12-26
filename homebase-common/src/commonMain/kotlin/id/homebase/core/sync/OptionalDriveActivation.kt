@@ -2,9 +2,13 @@ package id.homebase.core.sync
 
 import id.homebase.api.sync.DriveState
 import id.homebase.api.sync.DriveSyncManager
+import id.homebase.api.sync.FirstSync
+import id.homebase.api.youauth.HomebaseApp
 import id.homebase.core.auth.AuthConnectionCoordinator
 import id.homebase.core.auth.awaitMounted
 import id.homebase.core.config.LabeledDrive
+import id.homebase.core.config.drivesOpened
+import id.homebase.core.config.labeledDrives
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -59,7 +63,27 @@ class OptionalDriveActivation(
      * no call (the login pre-mount loop handles them).
      */
     suspend fun activate(drive: LabeledDrive) {
+        driveSyncManager.openDrive(drive.drive.alias)
         authConnectionCoordinator.mountDrive(drive)
+    }
+
+    val drivesWait: Boolean get() = driveSyncManager.drivesWait
+
+    fun open(app: HomebaseApp) = app.drivesOpened.forEach { driveSyncManager.openDrive(it.drive.alias) }
+
+    fun firstSync(app: HomebaseApp): Flow<FirstSync> = driveSyncManager.firstSync(app.drives.map { it.alias })
+
+    fun firstSyncNow(app: HomebaseApp): FirstSync = driveSyncManager.firstSyncNow(app.drives.map { it.alias })
+
+    fun syncMounted(app: HomebaseApp) = app.labeledDrives.filter { isActivated(it) }.forEach {
+        // syncDrive throws on a drive that isn't mounted, which it may stop being between the check and the call.
+        runCatching { driveSyncManager.syncDrive(it.drive.alias) }
+    }
+
+    /** The user's Try again: a drive refused since its grant was read is mounted again, as the grant may be back. */
+    suspend fun syncAgain(app: HomebaseApp) {
+        syncMounted(app)
+        app.labeledDrives.filterNot { isActivated(it) }.forEach { authConnectionCoordinator.mountDenied(it) }
     }
 
     /** A gated app's install hook; [first] runs just before it registers the drive. */

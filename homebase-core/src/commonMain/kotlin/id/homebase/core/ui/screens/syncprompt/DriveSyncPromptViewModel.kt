@@ -157,7 +157,7 @@ internal fun promptWithKey(
 
 /** A reconnect is still mounting the drives: emptied, then Chat's own first, each starting Initialized. */
 private fun mounting(statuses: Map<Uuid, DriveStatus>): Boolean =
-    statuses.isEmpty() || statuses.values.any { !it.isRemote && !it.ownedByApp && it.state is DriveState.Initialized }
+    statuses.isEmpty() || statuses.values.any { it.countsAppWide && it.state is DriveState.Initialized }
 
 /**
  * The apps with a drive on here that failed for want of its key. While one of an app's drives syncs again, or a

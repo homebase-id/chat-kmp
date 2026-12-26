@@ -23,8 +23,6 @@ data class EmailUiState(
     val statusError: EmailError? = null,
     /** null while the drive mount state is still resolving. */
     val driveActivated: Boolean? = null,
-    /** Credential files on the drive — the last setup step's signal. */
-    val credentialCount: Int = 0,
     /** null until email is on and the mailbox has been asked; a failed ask is `available = false`. */
     val mailboxStatus: MailboxStatusResult? = null,
     /**

@@ -146,6 +146,12 @@ from the server in place of the sync: its screens read the local index, which is
 fast, and update from the drive's events. A big drive goes in `collectionTail` (`AppModule.kt`) so
 it syncs after the small ones.
 
+**On web a drive syncs once its app is opened, not at login:** the page keeps nothing between loads.
+Which drives wait is one list, `drivesSyncedOnceOpened` in `AppConfig.kt`; add a new app's drive to it.
+Which app a screen opens is one table, `appsOfScreens` in `OpenAppDrives.kt`; a test fails for a route
+that is in neither it nor the test's list of routes of no app. With nothing to show, a screen goes in
+`AfterFirstSync` with its gate's `firstSync` before it says it's empty.
+
 The one exception is Filesync: its drive can hold 200,000 files, and their headers must not flood
 the local database, so it is never mounted and its browser lists folders over the network.
 

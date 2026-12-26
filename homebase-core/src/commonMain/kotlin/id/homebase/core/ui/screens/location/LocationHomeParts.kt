@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import id.homebase.chat.miniapp.FirstSyncScreen
 import id.homebase.core.ui.navigation.navSharedBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -36,8 +37,10 @@ import id.homebase.core.ui.screens.location.history.LocationTraceCanvas
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.resources.MR
 import id.homebase.resources.location_dashboard_empty_today
+import id.homebase.resources.location_dashboard_history_section
 import id.homebase.resources.location_home_last_positions
 import id.homebase.resources.location_home_today
+import id.homebase.resources.location_label
 import id.homebase.resources.location_tile_badge_count
 import id.homebase.resources.location_tile_off
 import id.homebase.resources.location_tile_on
@@ -50,6 +53,7 @@ internal fun HomeMapCard(
     fetchTile: suspend (zoom: Int, x: Int, y: Int) -> ByteArray?,
     sharedTransition: Boolean,
     onClick: () -> Unit,
+    onSyncAgain: () -> Unit = {},
 ) {
     val idle = uiState.todayTraces.isEmpty()
     val lastPositions = remember(uiState.devices) {
@@ -63,7 +67,11 @@ internal fun HomeMapCard(
         modifier = Modifier.fillMaxWidth().then(if (sharedTransition) Modifier.navSharedBounds(LocationMapCardKey) else Modifier),
     ) {
         val mapModifier = Modifier.fillMaxWidth().height(180.dp).clipToBounds()
-        if (idle && lastPositions.isEmpty()) {
+        if (uiState.historyUnknown) {
+            Box(mapModifier.background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+                FirstSyncScreen(uiState.firstSync, MR.string.location_label, onSyncAgain)
+            }
+        } else if (idle && lastPositions.isEmpty()) {
             Box(mapModifier.background(MaterialTheme.colorScheme.surfaceContainerHighest))
         } else {
             LocationTraceCanvas(
@@ -77,6 +85,7 @@ internal fun HomeMapCard(
         Text(
             text = stringResource(
                 when {
+                    uiState.historyUnknown -> MR.string.location_dashboard_history_section
                     !idle -> MR.string.location_home_today
                     lastPositions.isEmpty() -> MR.string.location_dashboard_empty_today
                     else -> MR.string.location_home_last_positions

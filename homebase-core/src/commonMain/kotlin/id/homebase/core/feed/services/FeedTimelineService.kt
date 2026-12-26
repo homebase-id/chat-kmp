@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
 import kotlin.uuid.Uuid
@@ -67,6 +69,8 @@ class FeedTimelineService(
 
     // The scroll trigger fires repeatedly, and a second fetch would read the same cursors and re-append the page.
     private var loadingMore = false
+
+    private val loads = Mutex()
 
     // Bumped by every rebuild. A page fetch that started before the bump and lands after it is discarded, so it
     // can neither resurrect dropped posts nor write its stale, deeper cursor over the rewound one.
@@ -150,9 +154,10 @@ class FeedTimelineService(
     }
 
     // Rewinds the per-drive cursors so a re-cold-load converges exactly instead of keeping the paged depth.
-    private suspend fun coldLoad() {
+    // One at a time: a load overtaken by another would return before the timeline has its posts.
+    private suspend fun coldLoad() = loads.withLock {
         try {
-            val active = credentialsManager.getActiveCredentials() ?: return
+            val active = credentialsManager.getActiveCredentials() ?: return@withLock
             val identityId = active.getIdentityId()
 
             val gen = synchronized(lock) { ++generation }
@@ -170,7 +175,7 @@ class FeedTimelineService(
                     mergeLocked(page.records)
                 }
                 byId.size
-            } ?: return
+            } ?: return@withLock
 
             Logger.i(tag = TAG) {
                 "coldLoad: feedSize=$size (scanned=${pages.values.sumOf { it.records.size }}, " +

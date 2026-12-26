@@ -86,12 +86,6 @@ class EmailViewModel(
             }
         }
 
-        viewModelScope.launch {
-            emailStream.credentials.collect { credentials ->
-                _uiState.update { it.copy(credentialCount = credentials.size) }
-            }
-        }
-
         // AppModule notes onPostAuthenticated is deferred and often skipped on a warm relaunch,
         // so the stream is started here too rather than trusting it.
         emailStream.start()
@@ -104,8 +98,8 @@ class EmailViewModel(
         viewModelScope.launch {
             // On an identity switch, collectLatest cancels the previous identity's status call
             // and the reset drops everything it already answered, so none of it is shown (or
-            // copied from) under the new identity. The drive and credential fields have their
-            // own flows. A re-emission for the same identity (a token refresh), or Email's own sign-in
+            // copied from) under the new identity. The drive field has its own flow.
+            // A re-emission for the same identity (a token refresh), or Email's own sign-in
             // arriving (its Set up, a late keychain read: the mailbox is asked on it), only re-asks.
             var identity = credentialsManager.credentialsFlow.value?.domain
             combine(credentialsManager.credentialsFlow, setUp.signedIn) { credentials, _ -> credentials }.collectLatest { credentials ->
@@ -113,7 +107,7 @@ class EmailViewModel(
                     identity = credentials?.domain
                     healthJob?.cancel()
                     lastHealthCheck = null
-                    _uiState.update { EmailUiState(driveActivated = it.driveActivated, credentialCount = it.credentialCount) }
+                    _uiState.update { EmailUiState(driveActivated = it.driveActivated) }
                 }
                 if (credentials != null) {
                     refreshStatusNow()
@@ -122,13 +116,13 @@ class EmailViewModel(
         }
     }
 
-    private val setupStepSource = SetupStepSource(viewModelScope, _uiState, gate.verdict)
+    private val setupStepSource = SetupStepSource(viewModelScope, _uiState, gate.verdict, emailStream.credentials, gate.firstSync)
 
     /**
      * Where setup has got to, derived from the four signals rather than remembered. Recomputed
      * whenever any of them changes, which is what makes an interrupted setup resume itself.
      */
-    val setupStep: StateFlow<EmailSetupStep> = setupStepSource.step
+    val setup: StateFlow<EmailSetup> = setupStepSource.setup
 
     /** The step as of the latest status write, for setup's advance check. */
     fun currentSetupStep(): EmailSetupStep = setupStepSource.current()

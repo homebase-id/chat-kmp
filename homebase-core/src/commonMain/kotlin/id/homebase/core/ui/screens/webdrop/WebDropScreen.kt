@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import id.homebase.chat.miniapp.AfterFirstSync
 import id.homebase.core.clipboard.rememberCopyToClipboard
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,6 +60,7 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun WebDropScreen(viewModel: WebDropViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val firstSync by viewModel.gate.firstSync.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
     val uriHandler = getUriHandler()
@@ -120,56 +122,60 @@ fun WebDropScreen(viewModel: WebDropViewModel) {
             if (needsSetUp) {
                 AppSetUpPrompt(WEBDROP_MINI_APP, setUpFailed, signIn, onSetUp = { viewModel.onAction(WebDropUiAction.SignInAgain) })
             }
-            Crossfade(
-                targetState = body,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-            ) { shown ->
-                when (shown) {
-                    WebDropBody.Loading -> Box(
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                AfterFirstSync(firstSync, nothing = body == WebDropBody.Empty, MR.string.webdrop_label, viewModel.gate::syncAgain) {
+                    Crossfade(
+                        targetState = body,
                         modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) { CircularProgressIndicator() }
+                        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                    ) { shown ->
+                        when (shown) {
+                            WebDropBody.Loading -> Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) { CircularProgressIndicator() }
 
-                    WebDropBody.Empty -> Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Redeem,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.width(64.dp).height(64.dp),
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text(
-                            text = stringResource(MR.string.webdrop_empty_title),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = stringResource(MR.string.webdrop_empty_body),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                            WebDropBody.Empty -> Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 32.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Redeem,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.width(64.dp).height(64.dp),
+                                )
+                                Spacer(modifier = Modifier.height(16.dp))
+                                Text(
+                                    text = stringResource(MR.string.webdrop_empty_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = stringResource(MR.string.webdrop_empty_body),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
 
-                    WebDropBody.Drops -> LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 88.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(uiState.drops, key = { it.receiptFileId.toString() }) { row ->
-                            WebDropRowCard(
-                                row = row,
-                                onCopyLink = { viewModel.onAction(WebDropUiAction.CopyLinkClicked(row.receipt.url)) },
-                                onRevoke = { viewModel.onAction(WebDropUiAction.RevokeClicked(row.dropId)) }.takeIf { signedIn },
-                                onClear = { viewModel.onAction(WebDropUiAction.ClearClicked(row.receiptFileId)) }.takeIf { signedIn },
-                                modifier = Modifier.animateItem(),
-                            )
+                            WebDropBody.Drops -> LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 88.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                items(uiState.drops, key = { it.receiptFileId.toString() }) { row ->
+                                    WebDropRowCard(
+                                        row = row,
+                                        onCopyLink = { viewModel.onAction(WebDropUiAction.CopyLinkClicked(row.receipt.url)) },
+                                        onRevoke = { viewModel.onAction(WebDropUiAction.RevokeClicked(row.dropId)) }.takeIf { signedIn },
+                                        onClear = { viewModel.onAction(WebDropUiAction.ClearClicked(row.receiptFileId)) }.takeIf { signedIn },
+                                        modifier = Modifier.animateItem(),
+                                    )
+                                }
+                            }
                         }
                     }
                 }

@@ -223,6 +223,7 @@ kotlin {
         "id.homebase.api.sync.database.PhotoDaysWrapperTest",
         "id.homebase.api.sync.DriveSyncCollectionTest",
         "id.homebase.api.sync.DriveSyncManagerTest",
+        "id.homebase.api.sync.DriveSyncedOnceOpenedTest",
         "id.homebase.api.sync.DriveSyncTest",
         "id.homebase.api.sync.LogoutLoginRoundTripTest",
     )

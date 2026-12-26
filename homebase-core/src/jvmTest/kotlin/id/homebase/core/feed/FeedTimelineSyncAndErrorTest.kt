@@ -4,7 +4,11 @@ import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlPreparedStatement
+import id.homebase.api.client.FailureKind
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.connections.ConnectionNetworkProvider
+import id.homebase.api.client.contacts.ContactRepository
+import id.homebase.api.client.contacts.ContactsProvider
 import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.HomebaseFile
@@ -16,18 +20,40 @@ import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.sync.FirstSync
 import id.homebase.api.sync.database.MainIndexMetaHelpers
+import id.homebase.api.youauth.AppSession
+import id.homebase.chat.miniapp.MiniAppGate
+import id.homebase.core.TestMiniAppSignIn
+import id.homebase.core.config.FEED_APP
+import id.homebase.core.config.FEED_MINI_APP
 import id.homebase.core.config.feedLabeledDrive
+import id.homebase.core.contacts.ConnectionCacheRepository
+import id.homebase.core.contacts.ConnectionService
+import id.homebase.core.contacts.ContactService
+import id.homebase.core.feed.services.ChannelDefinitionService
 import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.feed.services.FeedTimelineService
 import id.homebase.core.feed.services.PostContent
 import id.homebase.core.feed.services.PostType
+import id.homebase.core.privatedrive.PrivateDriveOptIn
+import id.homebase.core.ui.screens.feed.FeedTimelineViewModel
+import id.homebase.core.ui.screens.privatedrive.AppSetUp
+import id.homebase.core.unwired
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respondError
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -37,6 +63,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.test.setMain
 
 // Runs against the REAL in-memory index so the QueryBatch cursors are the real ones — the paging behaviour
 // under test is entirely about those.
@@ -214,6 +241,73 @@ class FeedTimelineSyncAndErrorTest {
         totalCount = totalCount,
         result = BackendEvent.DriveResult.Completed,
     )
+
+    @Test
+    fun aRefreshReturnsWithThePostsInPlaceThoughASyncAsksForThemAtTheSameTime() = feedTest { env, service ->
+        service.start()
+        advanceUntilIdle()
+        env.seedBothDrives()
+
+        val postsAfterRefresh = async(UnconfinedTestDispatcher(testScheduler)) {
+            service.refresh()
+            service.timeline.value.size
+        }
+        env.eventBus.emit(stopped(feedDrive, totalCount = feedCount))
+        advanceUntilIdle()
+
+        assertEquals(firstPageSize, postsAfterRefresh.await())
+    }
+
+    @Test
+    fun scrollingWhileTheFirstSyncRunsLeavesNoPostOutOfReach() = feedTest { env, service ->
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        try {
+            // Here before the sync, which then writes older ones: a page read now would end the feed above them.
+            env.seedPosts(feedDrive, pageSize + 10, baseMs = 9_000_000)
+            val sync = MutableStateFlow<FirstSync>(FirstSync.Running)
+            val feed = feedViewModel(env, service, sync)
+            service.timeline.first { it.isNotEmpty() }
+            for (state in listOf(FirstSync.Running, FirstSync.Failed(FailureKind.Network))) {
+                sync.value = state
+                feed.gate.firstSync.first { it == state }
+                feed.loadMore()
+                advanceUntilIdle()
+            }
+
+            env.seedBothDrives()
+            sync.value = FirstSync.Ended
+            feed.gate.firstSync.first { it == FirstSync.Ended }
+            // Asked for during the sync, at the end of the list: nothing asks again until the list moves.
+            assertEquals(firstPageSize + pageSize, service.timeline.first { it.size > firstPageSize }.size)
+
+            while (!service.endReached.value) {
+                val shown = service.timeline.value.size
+                feed.uiState.first { !it.isLoadingMore }
+                feed.loadMore()
+                service.timeline.first { it.size > shown }
+            }
+            assertEquals(pageSize + 10 + feedCount + channelCount, service.timeline.value.size)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    private fun TestScope.feedViewModel(env: FeedTestEnv, service: FeedTimelineService, firstSync: MutableStateFlow<FirstSync>): FeedTimelineViewModel {
+        val http = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) })
+        val connections = ConnectionService(
+            ConnectionNetworkProvider(http, env.credentialsManager), env.eventBus, backgroundScope,
+            ConnectionCacheRepository(env.databaseManager, env.credentialsManager), appOf = { null },
+        )
+        val contacts = ContactRepository(
+            ContactsProvider(http, env.credentialsManager) { _, _ -> null }, { _, _, _ -> null }, env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope,
+        )
+        return FeedTimelineViewModel(
+            service, unwired(), ChannelDefinitionService(env.databaseManager, env.credentialsManager, env.eventBus, backgroundScope),
+            ContactService(contacts, connections, backgroundScope), env.credentialsManager, unwired(), unwired(), unwired(),
+            AppSetUp(FEED_MINI_APP, AppSession(FEED_APP), unwired<PrivateDriveOptIn>(), backgroundScope),
+            MiniAppGate(unwired(), TestMiniAppSignIn(), backgroundScope, driveSync = firstSync, driveSyncNow = firstSync.value, read = { service.refresh() }),
+        )
+    }
 
     private fun TestScope.newService(env: FeedTestEnv) = FeedTimelineService(
         databaseManager = env.databaseManager,

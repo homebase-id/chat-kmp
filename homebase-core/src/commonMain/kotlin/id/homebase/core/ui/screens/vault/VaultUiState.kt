@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.vault
 
+import id.homebase.api.sync.FirstSync
 import id.homebase.chat.conversationlist.AttachmentPendingFile
 import id.homebase.core.privatedrive.PrivateDriveState
 import id.homebase.core.ui.screens.vault.model.VaultEntry
@@ -12,6 +13,7 @@ import kotlin.uuid.Uuid
 data class VaultUiState(
     val isLoading: Boolean = true,
     val isSyncing: Boolean = false,
+    val firstSync: FirstSync = FirstSync.Ended,
     val sections: List<VaultSection> = emptyList(),
     val unsortedEntries: List<VaultEntry> = emptyList(),
     val fullScreenOverlay: VaultOverlay? = null,
@@ -30,7 +32,11 @@ data class VaultUiState(
     /** Gates the gallery's "Send as WebDrop" affordances on the WebDrop drive being activated. */
     val webDropActivated: Boolean = false,
     val privateDrive: PrivateDriveState = PrivateDriveState(),
-)
+) {
+    val hasNothing: Boolean get() = sections.isEmpty() && unsortedEntries.isEmpty()
+
+    val sectionsKnown: Boolean get() = !isLoading && firstSync != FirstSync.Running && (sections.isNotEmpty() || !firstSync.unfinished)
+}
 
 /** Which editor screen a crop/draw request routes to. */
 enum class VaultEditorTool { Crop, Draw }

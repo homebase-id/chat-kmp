@@ -8,6 +8,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,6 +36,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,6 +52,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.api.sync.FirstSync
+import id.homebase.chat.miniapp.FirstSyncScreen
 import id.homebase.core.ui.screens.location.LastSeenRow
 import id.homebase.core.util.formatMediumDate
 import id.homebase.resources.MR
@@ -62,6 +66,7 @@ import id.homebase.resources.location_history_next_day
 import id.homebase.resources.location_history_pick_date
 import id.homebase.resources.location_history_previous_day
 import id.homebase.resources.location_history_title
+import id.homebase.resources.location_label
 import id.homebase.resources.location_menu_more
 import id.homebase.resources.menu_back
 import id.homebase.resources.ok
@@ -136,18 +141,20 @@ fun LocationHistoryScreen(
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
                             text = {
-                                Text(
-                                    text = stringResource(MR.string.location_history_delete_day),
-                                    color = MaterialTheme.colorScheme.error,
-                                )
+                                Text(stringResource(MR.string.location_history_delete_day))
                             },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Outlined.Delete,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
                                 )
                             },
+                            // Only the hour files on this device are deleted.
+                            enabled = !uiState.firstSync.unfinished,
+                            colors = MenuDefaults.itemColors(
+                                textColor = MaterialTheme.colorScheme.error,
+                                leadingIconColor = MaterialTheme.colorScheme.error,
+                            ),
                             onClick = {
                                 menuOpen = false
                                 showDeleteConfirm = true
@@ -214,11 +221,15 @@ fun LocationHistoryScreen(
             // The map, dwell dots, stats and 24h scrubber are the reusable player.
             // The subject now lives in the title (#894), so no in-map header line —
             // the map grows into the reclaimed height.
-            DayPlaybackMap(
+            if (uiState.traces.isEmpty() && uiState.firstSync is FirstSync.Failed) {
+                Box(Modifier.weight(1f)) {
+                    FirstSyncScreen(uiState.firstSync, MR.string.location_label) { viewModel.onAction(LocationHistoryUiAction.SyncAgain) }
+                }
+            } else DayPlaybackMap(
                 traces = uiState.traces,
                 dayStartMs = uiState.dayStartMs,
                 showMapTiles = uiState.showMapTiles,
-                isLoading = uiState.isLoading,
+                isLoading = uiState.isLoading || uiState.traces.isEmpty() && uiState.firstSync == FirstSync.Running,
                 allowLocationHistory = uiState.allowLocationHistory,
                 onEnableTracking = onOpenTrackingToggle,
                 emptyCenter = uiState.emptyCenter,
