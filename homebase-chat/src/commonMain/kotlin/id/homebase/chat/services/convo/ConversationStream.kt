@@ -1,6 +1,7 @@
 package id.homebase.chat.services.convo
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.chat.GROUP_CHANGES_FILE_TYPE
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.client.auth.ownName
@@ -268,7 +269,7 @@ class ConversationStream(
     //
     // 2) DriveSync catch-up — [DriveEvent.Stopped] (any termination) for the chat drive
     //    fires the full reload pipeline (loadBasicConversations →
-    //    enrichWithLastMessages → enrichWithAdmins → conditional
+    //    enrichWithLastMessages → conditional
     //    enrichAllConversationsWithUnreadCounts). This is the silent-DriveSync
     //    contract: DriveSync.performSync emits no per-batch BatchReceived events
     //    (DataEvent or DriveEvent) — it just upserts file headers into
@@ -278,7 +279,7 @@ class ConversationStream(
     // The unread-count step in (2) is gated on [hasDirtyUnread] — it's the
     // ~500ms full-DB pass and only materially changes the result when a
     // conversation file's lastRead actually advanced during the round
-    // (peer-device mark-as-read echo). The other three steps are unconditional
+    // (peer-device mark-as-read echo). The other two steps are unconditional
     // because DriveSync may have changed conversation files, last-messages, or
     // admin membership without touching lastRead.
     init {
@@ -300,7 +301,7 @@ class ConversationStream(
                         // to converge to the post-sync snapshot — but only when the
                         // round actually upserted records. totalCount=0 means the
                         // cursor was already at HEAD (a common no-op reconnect
-                        // catch-up); DB state is unchanged, so the four-step
+                        // catch-up); DB state is unchanged, so the three-step
                         // pipeline would be pure busywork.
                         //
                         // Gate on totalCount > 0 ALONE (not on result == Success).
@@ -311,7 +312,7 @@ class ConversationStream(
                         // Waiting for the next Success round would hide those rows
                         // — and on PermissionDenied there is no next round at all.
                         //
-                        // First three steps unconditional (DriveSync may have
+                        // First two steps unconditional (DriveSync may have
                         // changed conversation files, last-messages, or admin
                         // membership without dirtying lastRead). The unread-count
                         // recount goes through [shouldRunUnreadRecountOnStopped]:
@@ -349,9 +350,8 @@ class ConversationStream(
                                 try {
                                     // Before the reload: whoever left while we were offline must not get our next message.
                                     takeInSyncedGroupChanges()
-                                    val changedGroups = loadBasicConversations()
+                                    loadBasicConversations()
                                     enrichWithLastMessages()
-                                    enrichWithAdmins(changedGroups)
                                     if (shouldRecount) {
                                         requestUnreadEnrichment("DriveSyncStopped")
                                     }
@@ -421,7 +421,7 @@ class ConversationStream(
                         val changesFiles =
                             event.batchData.filter {
                                 it.fileMetadata.appData.fileType ==
-                                        ChatProtocol.GroupChangesFileType
+                                        GROUP_CHANGES_FILE_TYPE
                             }
 
                         Logger.d(
@@ -433,10 +433,9 @@ class ConversationStream(
                         if (conversationFiles.isNotEmpty())
                             processConversationBatchIncrementally(conversationFiles)
 
-                        for (conversationId in changesFiles.mapNotNull { it.changedConversationId() }.distinct()) {
-                            groupChanges.settle(conversationId)
-                            loadConversation(conversationId)
-                        }
+                        val changed = changesFiles.mapNotNull { it.changedConversationId() }.toSet()
+                        groupChanges.settle(changed)
+                        for (conversationId in changed) loadConversation(conversationId)
 
                         if (messageFiles.isNotEmpty())
                             processMessageBatchIncrementally(messageFiles)
@@ -444,12 +443,6 @@ class ConversationStream(
                         if (adminFiles.isNotEmpty())
                             processAdminFileBatch(adminFiles)
                     }
-
-                    is BackendEvent.OutboxEvent.ItemCompleted ->
-                        if (event.driveId == chatDrive) groupChanges.onOutboxDone(event.uniqueId)
-
-                    is BackendEvent.OutboxEvent.OutboxItemDropped ->
-                        if (event.driveId == chatDrive) groupChanges.onOutboxDone(event.uniqueId)
 
                     // Started / Progress are state-machine signals we don't act on.
                     else -> {}
@@ -801,7 +794,7 @@ class ConversationStream(
     private suspend fun processAdminFileBatch(adminFiles: List<HomebaseFile>) {
         val conversationIds = adminFiles.mapNotNull { it.fileMetadata.appData.groupId }.distinct()
         for (conversationId in conversationIds) {
-            groupChanges.settle(conversationId)
+            groupChanges.lookAgain(conversationId)
             loadConversation(conversationId)
         }
     }
@@ -891,7 +884,7 @@ class ConversationStream(
     //   1. MANDATORY — [loadBasicConversations] runs one simple SELECT and
     //      flips `dataReady=true`. This is the fast first-paint path.
     //
-    //   2. ENRICHMENT — three `enrichWithX` passes run sequentially after
+    //   2. ENRICHMENT — two `enrichWithX` passes run sequentially after
     //      the basic emit. Each pass patches a subset of fields on the
     //      rows already in `_conversations`, then flips its flag on
     //      [EnrichmentState]. Passes are independently skippable, safe to
@@ -913,17 +906,15 @@ class ConversationStream(
      * anything optional belongs in an `enrichWithX` pass. This is the
      * fast first-paint path; every added cost here delays tap-to-render
      * latency on cold start.
-     *
-     * @return the groups something has changed in since their files; their admins are known already.
      */
-    private suspend fun loadBasicConversations(): Set<Uuid> {
+    private suspend fun loadBasicConversations() {
         val startedAt = Clock.System.now().toEpochMilliseconds()
         val c = credentialsManager.requireActiveCredentials()
 
         val files = dbm.chatReadCount.selectAllConversations(c.getIdentityId())
         val afterQuery = Clock.System.now().toEpochMilliseconds()
 
-        val changed = groupChangesReader.changedGroups(files)
+        val groups = groupChangesReader.loadAll(files)
 
         val (disk, sources) = files
             // Locally-deleted conversations stay on disk (soft-deleted) until the
@@ -944,7 +935,7 @@ class ConversationStream(
                 // data is corrupt" is what mass-overwrote real conv-files
                 // with placeholders during the missing-ImageSize incident.
                 val ui = try {
-                    mapper.mapToBasic(file, changed[file.fileMetadata.appData.uniqueId])
+                    mapper.mapToBasic(file, groups[file.fileMetadata.appData.uniqueId]?.state)
                 } catch (e: Error) {
                     Logger.e(throwable = e, tag = "ConvListPerf") {
                         "loadBasicConversations: JVM error mapping fileId=${file.fileId} " +
@@ -981,7 +972,6 @@ class ConversationStream(
         // placeholder file and re-syncs the row, which arrives back via the
         // normal drive-sync → reload path.
         triggerRecoveryForInvalidRows(basic.zip(sources))
-        return changed.keys
     }
 
     private fun triggerRecoveryForInvalidRows(
@@ -1226,57 +1216,6 @@ class ConversationStream(
     }
 
     /**
-     * ENRICHMENT — resolves admin sets for group conversations by reading
-     * the separate admin-file records in a single batched DB round-trip,
-     * then patches each row via [ConversationMapper.applyAdmins].
-     *
-     * Rows without a matching admin file keep their in-content
-     * `adminData` seed from [ConversationMapper.mapToBasic] — that's the
-     * intended fallback ordering.
-     *
-     * Safe to defer, safe to skip, safe to retry. Flips
-     * `enrichment.hasAdmins`.
-     *
-     * @param changedGroups have their admins from [loadBasicConversations].
-     */
-    private suspend fun enrichWithAdmins(changedGroups: Set<Uuid>) {
-        val startedAt = Clock.System.now().toEpochMilliseconds()
-
-        val current = _conversations.value
-        val groupIds = current.items.filter { it.isGroupConversation && it.id !in changedGroups }.map { it.id }
-        if (groupIds.isEmpty()) {
-            _conversations.value = current.copy(
-                enrichment = current.enrichment.copy(hasAdmins = true),
-            )
-            Logger.i(tag = "ConvListPerf") {
-                "enrichWithAdmins end-to-end=${Clock.System.now().toEpochMilliseconds() - startedAt}ms groups=0"
-            }
-            return
-        }
-
-        val adminMap = ConversationAdminInfo.queryBatchFromDb(
-            credentialsManager, dbm, chatDrive, groupIds
-        )
-
-        // One that changed since then has its admins from loadConversation.
-        val changedSince = groupChangesReader.changedIds(groupIds)
-
-        _conversations.update { now ->
-            now.copy(
-                items = now.items.map { ui ->
-                    adminMap[ui.id]?.takeIf { ui.id !in changedSince }?.let { mapper.applyAdmins(ui, it) } ?: ui
-                },
-                enrichment = now.enrichment.copy(hasAdmins = true),
-            )
-        }
-
-        Logger.i(tag = "ConvListPerf") {
-            "enrichWithAdmins end-to-end=${Clock.System.now().toEpochMilliseconds() - startedAt}ms " +
-                    "hits=${adminMap.size}/${groupIds.size}"
-        }
-    }
-
-    /**
      * ENRICHMENT — patches unread counts from `ChatReadCount` onto the
      * in-memory list, AND mirrors any peer-device read advances carried in
      * the conversation file's `localAppData.lastReadTime` (already exposed
@@ -1478,15 +1417,14 @@ class ConversationStream(
     private suspend fun runInitialLoad() {
         runGuardedInitialLoad(onFailure = ::failInitialLoad) {
             // MANDATORY — flips dataReady=true for the UI once rows or a finished sync exist.
-            val changedGroups = loadBasicConversations()
+            loadBasicConversations()
 
-            // ENRICHMENT — three passes run sequentially. All three go through
+            // ENRICHMENT — two passes run sequentially. Both go through
             // the single-threaded DB dispatcher anyway, so there's no benefit
             // to parallelism and sequencing keeps the log trace readable.
             // Ordering is deliberate: last-messages first (also drives the sort),
-            // then admins (group-settings only), then unread counts.
+            // then unread counts.
             enrichWithLastMessages()
-            enrichWithAdmins(changedGroups)
             enrichAllConversationsWithUnreadCounts(trigger = "ColdLoad")
         }
     }
@@ -1694,9 +1632,6 @@ data class EnrichmentState(
     /** `true` once [ConversationStream.enrichWithLastMessages] has patched
      *  `lastMessage*` fields + reordered by latest timestamp. */
     val hasLastMessages: Boolean = false,
-    /** `true` once [ConversationStream.enrichWithAdmins] has resolved
-     *  admin sets for group conversations. */
-    val hasAdmins: Boolean = false,
     /** `true` once [ConversationStream.enrichAllConversationsWithUnreadCounts] has applied
      *  the unread counts from ChatReadCount. */
     val hasUnreadCounts: Boolean = false,

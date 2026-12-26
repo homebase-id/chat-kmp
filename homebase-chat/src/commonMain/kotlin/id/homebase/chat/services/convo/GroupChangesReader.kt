@@ -1,11 +1,13 @@
 package id.homebase.chat.services.convo
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.chat.GROUP_CHANGES_FILE_TYPE
 import id.homebase.api.chat.GroupChanges
 import id.homebase.api.chat.GroupFiles
 import id.homebase.api.chat.GroupState
 import id.homebase.api.chat.author
 import id.homebase.api.chat.groupAdminFileUniqueId
+import id.homebase.api.chat.groupChangesIn
 import id.homebase.api.chat.groupChangesOf
 import id.homebase.api.chat.groupChangesUniqueId
 import id.homebase.api.chat.groupFiles
@@ -35,63 +37,75 @@ class GroupFileMissingException : IllegalStateException("only a stand-in for the
 
 /** A group as this device has it: what its files say, and what changed since. */
 class LoadedGroup(
-    shown: GroupFiles?,
-    /** [shown] to judge changes by, null when that's a stand-in that knows no admins. */
+    val conversationFile: HomebaseFile?,
     val files: GroupFiles?,
-    val changes: GroupChanges,
-    internal val conversationFile: HomebaseFile?,
-    internal val changesFile: HomebaseFile?,
+    val changes: GroupChanges = GroupChanges(),
+    internal val changesFile: HomebaseFile? = null,
+    internal val inFile: GroupChanges = GroupChanges(),
 ) {
-    /** Null when nothing has changed in it: then the files say it all. */
-    val state: GroupState? = changes.takeIf { !it.isEmpty && (shown != null || it.whole != null) }?.on(shown)
+    /** Null when there's nothing to read it from. */
+    val state: GroupState? = when {
+        conversationFile?.isTaggedGroup() == false -> files?.group
+        files == null && changes.whole == null -> null
+        else -> changes.on(files)
+    }
+}
 
-    /** False while we only have a guess at who runs the group. */
-    val knowsAdmins: Boolean get() = changes.knowsAdmins(files)
+/** The group as [conversationFile] alone has it. */
+internal fun groupIn(conversationFile: HomebaseFile, me: OdinId): GroupState? {
+    // An old-style group has no other files, and nobody but us to fall back on.
+    val creator = if (conversationFile.isTaggedGroup()) conversationFile.creator(me) else conversationFile.author(me)
+    return LoadedGroup(conversationFile, groupFiles(conversationFile, adminFile = null, creator)).state
 }
 
 class GroupChangesReader(private val credentialsManager: CredentialsManager, private val dbm: DatabaseManager) {
     private val chatDrive = chatTargetDrive.alias
 
     /** [conversationFile] when the caller has it already. */
-    suspend fun load(conversationId: Uuid, conversationFile: HomebaseFile? = null): LoadedGroup {
-        val changesId = groupChangesUniqueId(conversationId)
-        val adminId = groupAdminFileUniqueId(conversationId)
-        val files = filesById(listOfNotNull(changesId, adminId, conversationId.takeIf { conversationFile == null }))
-        return loaded(conversationFile ?: files[conversationId], files[adminId], files[changesId], unsent()[conversationId])
-    }
+    suspend fun load(conversationId: Uuid, conversationFile: HomebaseFile? = null): LoadedGroup =
+        load(setOf(conversationId), unsent(), listOfNotNull(conversationFile)).getValue(conversationId)
 
-    /** The ones of [conversationFiles] something has changed in, by conversation. */
-    suspend fun changedGroups(conversationFiles: Collection<HomebaseFile>): Map<Uuid, GroupState> {
-        val groups = conversationFiles.filter { it.isTaggedGroup() }.associateBy { it.fileMetadata.appData.uniqueId }
-        val changesIds = groups.keys.filterNotNull().associateWith { groupChangesUniqueId(it) }
-        val changesFiles = filesById(changesIds.values)
-        val unsent = unsent()
-        val adminIds = changesIds.filter { (id, changesId) -> changesId in changesFiles || id in unsent }.keys.associateWith { groupAdminFileUniqueId(it) }
-        val adminFiles = filesById(adminIds.values)
-        return adminIds.mapNotNull { (id, adminId) ->
-            loaded(groups[id], adminFiles[adminId], changesFiles[changesIds[id]], unsent[id]).state?.let { id to it }
-        }.toMap()
-    }
-
-    /** The ones of [conversationIds] this device has changes for. */
-    suspend fun changedIds(conversationIds: Collection<Uuid>): Set<Uuid> {
-        val changesFiles = filesById(conversationIds.map { groupChangesUniqueId(it) })
-        val unsent = unsent()
-        return conversationIds.filterTo(mutableSetOf()) { it in unsent || changesFiles[groupChangesUniqueId(it)]?.let(::changesIn) != null }
-    }
-
-    private suspend fun filesById(uniqueIds: Collection<Uuid>): Map<Uuid?, HomebaseFile> =
-        dbm.driveMainIndex.selectHomebaseFilesByUniqueIds(credentialsManager.requireActiveCredentials().getIdentityId(), chatDrive, uniqueIds)
+    internal suspend fun load(
+        conversationIds: Set<Uuid>,
+        unsent: Map<Uuid, GroupChanges>,
+        conversationFiles: List<HomebaseFile> = emptyList(),
+    ): Map<Uuid, LoadedGroup> {
+        val known = conversationFiles.associateBy { it.fileMetadata.appData.uniqueId }
+        val missing = conversationIds.filter { it !in known }
+        val adminIds = conversationIds.associateWith { groupAdminFileUniqueId(it) }
+        val changesIds = conversationIds.associateWith { groupChangesUniqueId(it) }
+        val files = dbm.driveMainIndex
+            .selectHomebaseFilesByUniqueIds(identityId(), chatDrive, missing + adminIds.values + changesIds.values)
             .associateBy { it.fileMetadata.appData.uniqueId }
+        return conversationIds.associateWith {
+            loaded(known[it] ?: files[it], files[adminIds.getValue(it)], files[changesIds.getValue(it)], unsent[it])
+        }
+    }
+
+    /** Every tagged group of [conversationFiles], by conversation. */
+    suspend fun loadAll(conversationFiles: List<HomebaseFile>): Map<Uuid?, LoadedGroup> {
+        val files = dbm.driveMainIndex
+            .selectHomebaseFilesByFileTypes(identityId(), chatDrive, listOf(ChatProtocol.ConversationAdminFileType, GROUP_CHANGES_FILE_TYPE))
+        val (changesFiles, adminFiles) = files.partition { it.fileMetadata.appData.fileType == GROUP_CHANGES_FILE_TYPE }
+        val changesById = changesFiles.associateBy { it.changedConversationId() }
+        val adminById = adminFiles.associateBy { it.fileMetadata.appData.groupId }
+        val unsent = unsent()
+        return conversationFiles.filter { it.isTaggedGroup() }.associate {
+            val id = it.fileMetadata.appData.uniqueId
+            id to loaded(it, adminById[id], changesById[id], unsent[id])
+        }
+    }
+
+    private suspend fun identityId() = credentialsManager.requireActiveCredentials().getIdentityId()
 
     private suspend fun loaded(conversationFile: HomebaseFile?, adminFile: HomebaseFile?, changesFile: HomebaseFile?, unsent: GroupChanges?): LoadedGroup {
-        val files = conversationFile?.let { groupFiles(it, adminFile, it.creator(credentialsManager.requireActiveDomain())) }
+        val inFile = changesFile?.let(::groupChangesIn) ?: GroupChanges()
         return LoadedGroup(
-            shown = files,
-            files = files?.takeUnless { conversationFile.isStandIn() && !it.knowsAdmins },
-            changes = (changesFile?.let(::changesIn) ?: GroupChanges()) + (unsent ?: GroupChanges()),
             conversationFile = conversationFile,
+            files = conversationFile?.let { groupFiles(it, adminFile, it.creator(credentialsManager.requireActiveDomain())) },
+            changes = if (unsent == null) inFile else inFile + unsent,
             changesFile = changesFile,
+            inFile = inFile,
         )
     }
 
@@ -116,13 +130,7 @@ class GroupChangesReader(private val credentialsManager: CredentialsManager, pri
     }
 }
 
-/** Null for one that can't be read, or is deleted. */
-internal fun changesIn(file: HomebaseFile): GroupChanges? {
-    val content = file.fileMetadata.appData.content?.takeIf { it.isNotEmpty() && !file.isSoftDeleted() } ?: return null
-    return try {
-        groupChangesOf(content)
-    } catch (e: Exception) {
-        Logger.w(tag = "GroupChanges", throwable = e) { "unreadable group changes file ${file.fileId}" }
-        null
-    }
-}
+internal fun HomebaseFile.isTaggedGroup() = ChatProtocol.ConversationGroupTag in fileMetadata.appData.tags.orEmpty()
+
+/** The conversation a group changes file is about. */
+internal fun HomebaseFile.changedConversationId(): Uuid? = fileMetadata.appData.tags?.singleOrNull()

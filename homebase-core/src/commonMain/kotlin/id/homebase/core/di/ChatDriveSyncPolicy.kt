@@ -1,5 +1,6 @@
 package id.homebase.core.di
 
+import id.homebase.api.chat.GROUP_CHANGES_FILE_TYPE
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.sync.DriveSyncPolicy
 import id.homebase.chat.services.ChatProtocol
@@ -8,7 +9,7 @@ import kotlin.time.Duration.Companion.days
 import kotlin.uuid.Uuid
 
 private val groupFiles =
-    FileQueryParams(fileType = listOf(ChatProtocol.ConversationAdminFileType, ChatProtocol.GroupChangesFileType))
+    FileQueryParams(fileType = listOf(ChatProtocol.ConversationAdminFileType, GROUP_CHANGES_FILE_TYPE))
 
 /**
  * A fresh sync pulls the last 14 days of chat plus, whatever their age, the files [DriveSyncPolicy.initialQueries] names;

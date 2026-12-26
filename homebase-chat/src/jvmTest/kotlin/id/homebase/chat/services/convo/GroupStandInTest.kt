@@ -32,9 +32,6 @@ class GroupStandInTest {
         if (adminFile) writer.writeLocalOnlyAdminPlaceholder(fixture.chatDriveId, groupId, hikers.admins.toList())
     }
 
-    private suspend fun GroupTestApp.queued(): List<Uuid> =
-        listOf(groupId, groupAdminFileUniqueId(groupId)).filter { fixture.dbm.outbox.selectByDriveAndUnique(fixture.chatDriveId, it) != null }
-
     private suspend fun GroupTestApp.heals() = fixture.buildHealService(service).healGroupDistribution(groupId)
 
     /** The last one [this] sent, handled as when it comes in live. */
@@ -85,8 +82,9 @@ class GroupStandInTest {
         assertNotEquals(me, assertNotNull(named, "it can't read one without"))
     }
 
+    /** Nothing in it says whose files they'd be. */
     @Test
-    fun whoMissesTheFilesGetsStandInsFromIt() = runTest {
+    fun whoMissesTheFilesGetsNothingFromIt() = runTest {
         GroupTestApp(bo).use { bos -> GroupTestApp(cy).use { cys ->
             bos.start(this).hasStandIns()
             cys.start(this)
@@ -94,8 +92,8 @@ class GroupStandInTest {
 
             bos.lastTo(cys)
 
-            assertEquals(hikers, cys.group())
-            assertTrue(cys.files().all { it?.isStandIn() == true && it.fileMetadata.originalAuthor == cy })
+            assertEquals(listOf(null, null), cys.files())
+            assertEquals(emptyList(), cys.fixture.drainOutbox())
         } }
     }
 
@@ -184,6 +182,16 @@ class GroupStandInTest {
             assertEquals(hikers, group())
             assertTrue(heals().didAnything)
         }
+    }
+
+    /** It never had the group, so it doesn't know who is in it. */
+    @Test
+    fun anyoneCanAddItsPerson() = app(bo) {
+        hasStandIns(adminFile = false)
+
+        gets(message(added(bo, info("Hikers", hikers.members.toList() + eve, listOf(ann, eve))), eve, START))
+
+        assertEquals(GroupState("Hikers", hikers.members + eve, setOf(ann, eve)), group())
     }
 
     @Test

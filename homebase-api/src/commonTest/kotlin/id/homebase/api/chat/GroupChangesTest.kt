@@ -8,7 +8,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private const val HISTORIES = 500
@@ -202,6 +201,14 @@ class GroupChangesTest {
             eve in group(added, GroupChange.AdminRemoved(20, ann, bo), files = files(admins = setOf(ann))).members,
             "no longer an admin says the same",
         )
+    }
+
+    @Test
+    fun anAdminWhoLeftIsStillJudgedAsOneOnceTheFilesNoLongerNameThem() = runTest {
+        val app = App().hear(GroupChange.Left(20, bo))
+        app.files = files(members = everyone - bo, admins = setOf(ann))
+
+        assertFalse(cy in app.hear(GroupChange.Removed(10, bo, cy)).group.members)
     }
 
     @Test
@@ -483,9 +490,6 @@ class GroupChangesTest {
             assertEquals(before, before + before)
         }
     }
-
-    @Test
-    fun aRefusedChangeSaysSo() = assertNull(GroupChanges().with(GroupChange.Renamed(10, cy, "Cy's"), files(), me))
 
     // endregion
 

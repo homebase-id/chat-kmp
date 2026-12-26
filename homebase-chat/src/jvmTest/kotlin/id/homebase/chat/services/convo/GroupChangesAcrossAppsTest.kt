@@ -196,7 +196,6 @@ class GroupChangesAcrossAppsTest {
         has()
         val adminFileId = groupAdminFileUniqueId(groupId)
         val adminFile = file(adminFileId)
-        suspend fun queued() = listOf(groupId, adminFileId).filter { fixture.dbm.outbox.selectByDriveAndUnique(fixture.chatDriveId, it) != null }
 
         service.updateAdmins(groupId, add = listOf(cy))
         service.updateAdmins(groupId, remove = listOf(cy))

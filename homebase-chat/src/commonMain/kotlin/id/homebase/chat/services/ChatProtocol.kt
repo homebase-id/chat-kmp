@@ -1,7 +1,6 @@
 package id.homebase.chat.services
 
 import id.homebase.api.HomebaseProtocol
-import id.homebase.api.chat.GROUP_CHANGES_FILE_TYPE
 import id.homebase.api.sync.database.TombstoneRetention
 import kotlin.uuid.Uuid
 
@@ -20,9 +19,6 @@ object ChatProtocol {
 
     const val ConversationFileType = 8888
     const val ConversationAdminFileType = 8890
-
-    /** What changed in a group on top of its conversation file and admin file; our own devices only, never sent. */
-    const val GroupChangesFileType = GROUP_CHANGES_FILE_TYPE
 
     /** 2026-12-25T00:00Z. A group change sent before this never counts, so every app goes by the same ones. */
     const val GroupChangesCountFromMs = 1_798_156_800_000L

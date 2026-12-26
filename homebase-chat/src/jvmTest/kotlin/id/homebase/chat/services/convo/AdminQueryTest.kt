@@ -19,13 +19,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
-/**
- * Tests for the admin query logic in [ConversationMapper.mapToConversationUi] (which calls
- * the private `queryAdmins()` method internally).
- *
- * These tests exist to lock down the current behavior before refactoring the duplicated
- * admin query logic between ConversationMapper and ConversationService.
- */
+/** Who a group's admins are, from its files. */
 class AdminQueryTest {
 
     // Fixed identityId — matches the hardcoded value in ApiCredentials.getIdentityId()
@@ -556,140 +550,36 @@ class AdminQueryTest {
         }
     }
 
-    // ---- Group 2b: ConversationAdminInfo.queryBatchFromDb() ----
+    // ---- Group 2: GroupChangesReader.loadAll() ----
 
     @Test
-    fun queryBatchFromDb_emptyInput_returnsEmptyMap() = runTest {
+    fun loadAll_returnsEveryGroupsOwnAdmins() = runTest {
         createTestDatabaseManager().use { dbm ->
-            val cm = createTestCredentialsManager()
-            val result = ConversationAdminInfo.queryBatchFromDb(cm, dbm, chatDriveId, emptyList())
-            assertTrue(result.isEmpty())
-        }
-    }
-
-    @Test
-    fun queryBatchFromDb_returnsAdminsForAllPresentFiles() = runTest {
-        createTestDatabaseManager().use { dbm ->
-            val cm = createTestCredentialsManager()
-
-            val convo1 = Uuid.random()
-            val convo2 = Uuid.random()
-            val convo3 = Uuid.random()
-
-            insertFile(dbm, buildConversationFileJson(
-                fileId = Uuid.random(), uniqueId = convo1,
-                participants = listOf(testDomain, alice, bob),
-                originalAuthor = testDomain, isGroup = true
+            val good = Uuid.random()
+            val two = Uuid.random()
+            val corrupt = Uuid.random()
+            val empty = Uuid.random()
+            val without = Uuid.random()
+            val all = listOf(good, two, corrupt, empty, without)
+            for (id in all) insertFile(dbm, buildConversationFileJson(
+                fileId = Uuid.random(), uniqueId = id, participants = listOf(testDomain, alice, bob), originalAuthor = testDomain, isGroup = true,
             ))
-            insertFile(dbm, buildConversationFileJson(
-                fileId = Uuid.random(), uniqueId = convo2,
-                participants = listOf(testDomain, alice, bob),
-                originalAuthor = testDomain, isGroup = true
+            for ((id, admins) in mapOf(good to listOf(bob), two to listOf(alice, bob))) insertFile(dbm, buildAdminFileJson(
+                fileId = Uuid.random(), uniqueId = groupAdminFileUniqueId(id), groupId = id, admins = admins, originalAuthor = testDomain,
             ))
-            insertFile(dbm, buildConversationFileJson(
-                fileId = Uuid.random(), uniqueId = convo3,
-                participants = listOf(testDomain, alice, bob),
-                originalAuthor = testDomain, isGroup = true
+            for ((id, content) in mapOf(corrupt to "not valid json", empty to "")) insertFile(dbm, buildAdminFileJsonWithRawContent(
+                fileId = Uuid.random(), uniqueId = groupAdminFileUniqueId(id), groupId = id, rawContent = content, originalAuthor = testDomain,
             ))
+            val reader = GroupChangesReader(createTestCredentialsManager(), dbm)
 
-            insertFile(dbm, buildAdminFileJson(
-                fileId = Uuid.random(),
-                uniqueId = groupAdminFileUniqueId(convo1),
-                groupId = convo1,
-                admins = listOf(alice),
-                originalAuthor = testDomain
-            ))
-            insertFile(dbm, buildAdminFileJson(
-                fileId = Uuid.random(),
-                uniqueId = groupAdminFileUniqueId(convo2),
-                groupId = convo2,
-                admins = listOf(alice, bob),
-                originalAuthor = testDomain
-            ))
-            // convo3 intentionally has no admin file
+            val loaded = reader.loadAll(dbm.chatReadCount.selectAllConversations(testIdentityId)).mapValues { it.value.state?.admins }
 
-            val result = ConversationAdminInfo.queryBatchFromDb(
-                cm, dbm, chatDriveId, listOf(convo1, convo2, convo3)
+            val creator = setOf(OdinId(testDomain))
+            assertEquals<Map<Uuid?, Set<OdinId>?>>(
+                mapOf(good to setOf(OdinId(bob)), two to setOf(OdinId(alice), OdinId(bob)), corrupt to creator, empty to creator, without to creator),
+                loaded,
             )
-
-            assertEquals(2, result.size)
-            assertEquals(setOf(OdinId(alice)), result[convo1])
-            assertEquals(setOf(OdinId(alice), OdinId(bob)), result[convo2])
-            assertTrue(result[convo3] == null, "convo3 has no admin file — must be absent")
-        }
-    }
-
-    @Test
-    fun queryBatchFromDb_skipsCorruptAndEmptyAdminFiles() = runTest {
-        createTestDatabaseManager().use { dbm ->
-            val cm = createTestCredentialsManager()
-
-            val convoGood = Uuid.random()
-            val convoCorrupt = Uuid.random()
-            val convoEmpty = Uuid.random()
-
-            insertFile(dbm, buildAdminFileJson(
-                fileId = Uuid.random(),
-                uniqueId = groupAdminFileUniqueId(convoGood),
-                groupId = convoGood,
-                admins = listOf(bob),
-                originalAuthor = testDomain
-            ))
-            insertFile(dbm, buildAdminFileJsonWithRawContent(
-                fileId = Uuid.random(),
-                uniqueId = groupAdminFileUniqueId(convoCorrupt),
-                groupId = convoCorrupt,
-                rawContent = "not valid json",
-                originalAuthor = testDomain
-            ))
-            insertFile(dbm, buildAdminFileJsonWithRawContent(
-                fileId = Uuid.random(),
-                uniqueId = groupAdminFileUniqueId(convoEmpty),
-                groupId = convoEmpty,
-                rawContent = "",
-                originalAuthor = testDomain
-            ))
-
-            val result = ConversationAdminInfo.queryBatchFromDb(
-                cm, dbm, chatDriveId, listOf(convoGood, convoCorrupt, convoEmpty)
-            )
-
-            assertEquals(1, result.size)
-            assertEquals(setOf(OdinId(bob)), result[convoGood])
-        }
-    }
-
-    @Test
-    fun queryBatchFromDb_matchesPerRowQueryResults() = runTest {
-        createTestDatabaseManager().use { dbm ->
-            val cm = createTestCredentialsManager()
-
-            val convo1 = Uuid.random()
-            val convo2 = Uuid.random()
-
-            insertFile(dbm, buildAdminFileJson(
-                fileId = Uuid.random(),
-                uniqueId = groupAdminFileUniqueId(convo1),
-                groupId = convo1,
-                admins = listOf(alice, bob),
-                originalAuthor = testDomain
-            ))
-            insertFile(dbm, buildAdminFileJson(
-                fileId = Uuid.random(),
-                uniqueId = groupAdminFileUniqueId(convo2),
-                groupId = convo2,
-                admins = listOf(bob),
-                originalAuthor = testDomain
-            ))
-
-            val singleRow1 = ConversationAdminInfo.queryFromDb(cm, dbm, chatDriveId, convo1)
-            val singleRow2 = ConversationAdminInfo.queryFromDb(cm, dbm, chatDriveId, convo2)
-            val batch = ConversationAdminInfo.queryBatchFromDb(
-                cm, dbm, chatDriveId, listOf(convo1, convo2)
-            )
-
-            assertEquals(singleRow1, batch[convo1])
-            assertEquals(singleRow2, batch[convo2])
+            for (id in all) assertEquals(loaded[id], reader.load(id).state?.admins)
         }
     }
 
@@ -895,8 +785,6 @@ class AdminQueryTest {
         }
     }
 
-    // ---- Group 4: ConversationMapper.applyAdmins() — pure patcher ----
-
     // ---- Group 5: ConversationMapper.mapToBasic() — edge cases ----
 
     @Test
@@ -969,21 +857,19 @@ class AdminQueryTest {
         // so the enrichment flags carried over from the last emit survive.
         // This test pins the contract to the data class itself — if someone
         // regresses a call site back to the constructor pattern, the flags
-        // won't carry and hasLastMessages/hasAdmins/hasUnreadCounts will
+        // won't carry and hasLastMessages/hasUnreadCounts will
         // silently drop back to false.
         val enriched = ConversationsData(
             dataReady = true,
             items = emptyList(),
             enrichment = EnrichmentState(
                 hasLastMessages = true,
-                hasAdmins = true,
                 hasUnreadCounts = true,
             ),
         )
 
         val afterCopy = enriched.copy(items = emptyList())
         assertTrue(afterCopy.enrichment.hasLastMessages)
-        assertTrue(afterCopy.enrichment.hasAdmins)
         assertTrue(afterCopy.enrichment.hasUnreadCounts)
 
         // Sanity: the constructor pattern DOES reset flags — that's the trap
@@ -991,37 +877,6 @@ class AdminQueryTest {
         // site was switched to .copy(items = ...).
         val afterCtor = ConversationsData(items = emptyList())
         assertEquals(false, afterCtor.enrichment.hasLastMessages)
-        assertEquals(false, afterCtor.enrichment.hasAdmins)
         assertEquals(false, afterCtor.enrichment.hasUnreadCounts)
-    }
-
-    @Test
-    fun applyAdmins_patchesOnlyAdminsField() = runTest {
-        createTestDatabaseManager().use { dbm ->
-            val cm = createTestCredentialsManager()
-            val mapper = ConversationMapper(cm, dbm)
-
-            val conversationId = Uuid.random()
-            val convoJson = buildConversationFileJson(
-                fileId = Uuid.random(),
-                uniqueId = conversationId,
-                participants = listOf(testDomain, alice, bob),
-                originalAuthor = testDomain,
-                isGroup = true,
-                adminDataJson = """{"admins":["$testDomain"]}"""
-            )
-            insertFile(dbm, convoJson)
-
-            val convoFile = dbm.driveMainIndex.selectHomebaseFileByUnique(
-                testIdentityId, chatDriveId, conversationId
-            )!!
-            val basic = mapper.mapToBasic(convoFile)
-            val patched = mapper.applyAdmins(basic, setOf(OdinId(alice), OdinId(bob)))
-
-            // Only admins changed
-            assertEquals(setOf(OdinId(alice), OdinId(bob)), patched.admins)
-            // Everything else identical to basic
-            assertEquals(basic.copy(admins = patched.admins), patched)
-        }
     }
 }

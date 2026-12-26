@@ -97,7 +97,6 @@ class DriveSync internal constructor(
     // resume from a stale QueryBatchCursor that no longer matches on-disk rows.
     fun resetInMemoryState() {
         cursor = null
-        caughtUp = false
     }
 
     /** Forgets where this drive's sync got to, so the next round reads it from the start. */
@@ -317,7 +316,7 @@ class DriveSync internal constructor(
             }
         } else {
             // A prefetched page 1 predates this: a change signalled meanwhile must still cause its own sync.
-            policy.catchUp?.takeUnless { isCaughtUp(it) }?.let {
+            policy.catchUp?.takeIf { databaseManager.keyValue.selectByKey(it.doneKey) == null }?.let {
                 if (runWholeQueries(query, it.queries, round, clearKillroy = false)) markCaughtUp(it)
             }
         }
@@ -518,15 +517,7 @@ class DriveSync internal constructor(
         return true
     }
 
-    private var caughtUp = false
-
-    private suspend fun isCaughtUp(catchUp: DriveSyncPolicy.CatchUp): Boolean {
-        if (!caughtUp) caughtUp = databaseManager.keyValue.selectByKey(catchUp.doneKey) != null
-        return caughtUp
-    }
-
     private suspend fun markCaughtUp(catchUp: DriveSyncPolicy.CatchUp) {
         databaseManager.keyValue.upsertValue(catchUp.doneKey, byteArrayOf(1))
-        caughtUp = true
     }
 }

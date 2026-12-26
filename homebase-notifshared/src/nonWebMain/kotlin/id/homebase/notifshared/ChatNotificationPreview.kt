@@ -1,8 +1,9 @@
 package id.homebase.notifshared
 
+import id.homebase.api.chat.GroupChanges
 import id.homebase.api.chat.author
 import id.homebase.api.chat.groupAdminFileUniqueId
-import id.homebase.api.chat.groupChangesOf
+import id.homebase.api.chat.groupChangesIn
 import id.homebase.api.chat.groupChangesUniqueId
 import id.homebase.api.chat.groupFiles
 import id.homebase.api.client.auth.ApiCredentials
@@ -124,43 +125,19 @@ private suspend fun fetchedPreview(
         ?: return ChatNotificationPreview.missed("query returned 0 results")
     val preview = chatMessagePreview(file, conversation)
     if (preview.text == null) return preview
-    val group = files[conversation]?.let(::conversationGroup)
-    return preview.copy(group = group?.withChanges(files[changesFile], files[adminFile], files.getValue(conversation), credentials.domain))
+    return preview.copy(group = files[conversation]?.let { conversationGroup(it, files[adminFile], files[changesFile], credentials.domain) })
 }
-
-/** The same group the app shows: what changed in it since goes on top of its files. */
-private fun ChatNotificationGroup.withChanges(
-    changesFile: HomebaseFile?,
-    adminFile: HomebaseFile?,
-    conversationFile: HomebaseFile,
-    me: OdinId,
-): ChatNotificationGroup = try {
-    val content = changesFile?.takeUnless { it.appDataFailedToDecrypt() }?.fileMetadata?.appData?.content
-    if (content.isNullOrEmpty()) return this
-    val now = groupChangesOf(content).on(groupFiles(conversationFile, adminFile, conversationFile.author(me)))
-    ChatNotificationGroup(now.name, now.members.map { it.domainName })
-} catch (_: Exception) {
-    this
-}
-
-private fun JsonArray?.strings(): List<String> = orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
 
 private val CONVERSATION_GROUP_TAG = Uuid.parse("b4e3c2d1-7f6a-4e8b-9c5d-1a2b3c4d5e6f")
 
-/** Null for a 1:1 conversation or a conversation file that can't be read. */
-internal fun conversationGroup(file: HomebaseFile): ChatNotificationGroup? {
-    val appData = file.fileMetadata.appData
-    if (appData.fileType != CONVERSATION_FILE_TYPE || file.appDataFailedToDecrypt()) return null
-    val content = try {
-        OdinSystemSerializer.json.parseToJsonElement(appData.content ?: return null).jsonObject
-    } catch (_: Exception) {
-        return null
-    }
-    val recipients = (content["recipients"] as? JsonArray).strings().distinct()
-    val tagged = appData.tags?.contains(CONVERSATION_GROUP_TAG) == true
-    if (!tagged && recipients.size <= 2) return null
-    val title = (content["title"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-    return ChatNotificationGroup(title, recipients)
+/** The same group the app shows. Null for a 1:1 conversation or a conversation file that can't be read. */
+private fun conversationGroup(file: HomebaseFile, adminFile: HomebaseFile?, changesFile: HomebaseFile?, me: OdinId): ChatNotificationGroup? {
+    if (file.fileMetadata.appData.fileType != CONVERSATION_FILE_TYPE) return null
+    val files = groupFiles(file, adminFile, file.author(me)) ?: return null
+    val isTagged = CONVERSATION_GROUP_TAG in file.fileMetadata.appData.tags.orEmpty()
+    if (!isTagged && files.group.members.size <= 2) return null
+    val group = if (isTagged) (changesFile?.let(::groupChangesIn) ?: GroupChanges()).on(files) else files.group
+    return ChatNotificationGroup(group.name, group.members.map { it.domainName })
 }
 
 private class StepFailed(val reason: String) : Exception(reason)

@@ -1,5 +1,6 @@
 package id.homebase.core.di
 
+import id.homebase.api.chat.GROUP_CHANGES_FILE_TYPE
 import id.homebase.chat.services.ChatProtocol
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -11,7 +12,7 @@ class ChatDriveSyncPolicyTest {
         val fileTypes = chatDriveSyncPolicy.initialQueries.map { it.fileType }
 
         assertEquals(listOf(ChatProtocol.ConversationFileType), fileTypes[0])
-        assertEquals(listOf(ChatProtocol.ConversationAdminFileType, ChatProtocol.GroupChangesFileType), fileTypes[1])
+        assertEquals(listOf(ChatProtocol.ConversationAdminFileType, GROUP_CHANGES_FILE_TYPE), fileTypes[1])
     }
 
     @Test

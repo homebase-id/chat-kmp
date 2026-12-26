@@ -26,12 +26,9 @@ sealed interface GroupChange {
 /** A value and when it was set. */
 data class Since<out T>(val at: Long, val value: T)
 
-/**
- * What changed about one person; null is as the group's files say. What they sent before [adminUntil] counts as an admin's;
- * of someone who is one now, everything does.
- */
+/** What changed about one person; null is as the files say. What they sent before [adminUntil] counts as an admin's. */
 data class PersonLine(val member: Since<Boolean>? = null, val admin: Since<Boolean>? = null, val adminUntil: Long? = null) {
-    val newestAt: Long get() = maxOf(member?.at ?: 0, admin?.at ?: 0, adminUntil ?: 0)
+    val newestAt: Long get() = maxOf(member?.at ?: 0, admin?.at ?: 0)
 }
 
 /**
@@ -44,8 +41,6 @@ data class GroupChanges(
     val name: Since<String?>? = null,
     val people: Map<OdinId, PersonLine> = emptyMap(),
 ) {
-    val isEmpty: Boolean get() = this == GroupChanges()
-
     val newestAt: Long get() = maxOf(whole?.at ?: 0, name?.at ?: 0, people.values.maxOfOrNull { it.newestAt } ?: 0)
 
     fun knowsAdmins(files: GroupFiles?): Boolean =
@@ -73,11 +68,11 @@ data class GroupChanges(
         return GroupChanges(whole, name?.takeIf { it.at > after }, people.filterValues { it != PersonLine() })
     }
 
-    /** With [change], unless its sender had no right to it: then null. */
-    fun with(change: GroupChange, files: GroupFiles?, me: OdinId): GroupChanges? {
+    /** With [change], unless its sender had no right to it. */
+    fun with(change: GroupChange, files: GroupFiles?, me: OdinId): GroupChanges {
         if (whole != null && change.at <= whole.at) return this
         val now = on(files)
-        if (!mayMake(change, now, files, me)) return null
+        if (!mayMake(change, now, files, me)) return this
         fun line(who: OdinId, line: PersonLine) = GroupChanges(people = mapOf(who to line))
         fun out(who: OdinId, wasAdmin: Boolean) = line(
             who, PersonLine(Since(change.at, false), Since(change.at, false), change.at.takeIf { wasAdmin || who in now.admins }),
@@ -100,9 +95,12 @@ data class GroupChanges(
         change is GroupChange.Left -> true
         change.by in now.admins || change.at < adminUntil(change.by, files) -> true
         change is GroupChange.Added && change.who == me ->
-            files == null && whole == null || change.by in now.members && (me !in now.members || !knowsAdmins(files))
+            neverHadIt(files) || change.by in now.members && (me !in now.members || !knowsAdmins(files))
         else -> false
     }
+
+    /** At most a stand-in for it, which says nothing. */
+    private fun neverHadIt(files: GroupFiles?) = whole == null && files?.creator == null && files?.knowsAdmins != true
 
     /** When [who] stopped being an admin, 0 when we don't know that they were one. */
     private fun adminUntil(who: OdinId, files: GroupFiles?): Long {
@@ -110,11 +108,7 @@ data class GroupChanges(
         return line.adminUntil ?: line.admin?.takeIf { !it.value && who in base(files).admins }?.at ?: 0
     }
 
-    /**
-     * With [changes], in the order they were sent. One refused because its sender isn't an admin may count after all once we
-     * learn they are, or were; so may one that added us, once we learn we were out. Then [heard], all the changes ever sent to
-     * this group, is asked for theirs.
-     */
+    /** With [changes]; one refused counts after all once we learn of its sender's right, so [heard], all of them ever, is asked again. */
     suspend fun withAll(changes: Collection<GroupChange>, files: GroupFiles?, me: OdinId, heard: suspend () -> List<GroupChange>): GroupChanges {
         var state = this
         var next = changes.sortedWith(inOrderSent)
@@ -123,7 +117,7 @@ data class GroupChanges(
             var iWent = false
             for (change in next) {
                 val before = state
-                state = state.with(change, files, me) ?: continue
+                state = state.with(change, files, me)
                 if (state == before) continue
                 val was = before.on(files)
                 val now = state.on(files)
@@ -139,17 +133,13 @@ data class GroupChanges(
 
     /** As much of this as fits one file: who is as the files say goes first, then whose line is oldest. */
     fun fitted(files: GroupFiles?, fits: (GroupChanges) -> Boolean = { HomebaseProtocol.fitsHeaderContent(it.toFileContent()) }): GroupChanges {
-        var kept = this
-        while (!fits(kept) && kept.people.isNotEmpty()) {
-            val base = kept.base(files)
-            val oldestFirst = kept.people.entries.sortedWith(compareBy({ it.value.newestAt }, { it.key.domainName }))
-            val drop = oldestFirst.firstOrNull { (who, line) ->
-                (line.member?.value ?: (who in base.members)) == (who in base.members) &&
-                    (line.admin?.value ?: (who in base.admins)) == (who in base.admins)
-            } ?: oldestFirst.first()
-            kept = kept.copy(people = kept.people - drop.key)
-        }
-        return kept
+        if (fits(this)) return this
+        val base = base(files)
+        fun isNews(who: OdinId, line: PersonLine) =
+            line.member?.value?.let { it != (who in base.members) } == true || line.admin?.value?.let { it != (who in base.admins) } == true
+        val firstToGo = people.entries.sortedWith(compareBy({ isNews(it.key, it.value) }, { it.value.newestAt }, { it.key.domainName })).map { it.key }
+        return firstToGo.indices.asSequence().map { copy(people = people - firstToGo.take(it + 1).toSet()) }.firstOrNull(fits)
+            ?: copy(people = emptyMap())
     }
 
     private fun base(files: GroupFiles?) = whole?.value ?: files?.group ?: GroupState("", emptySet(), emptySet())

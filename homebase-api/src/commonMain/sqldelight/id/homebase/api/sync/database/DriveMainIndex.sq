@@ -107,6 +107,11 @@ selectByIdentityAndDriveAndUniqueIds:
 SELECT * FROM DriveMainIndex
 WHERE identityId = ? AND driveId = ? AND uniqueId IN ?;
 
+-- All of a drive's files of a few, rare types. The + keeps the planner from walking the whole drive for them.
+selectJsonHeadersByFileTypes:
+SELECT jsonHeader FROM DriveMainIndex
+WHERE identityId = ? AND +driveId = ? AND fileType IN ?;
+
 -- Select by identity and drive and file (get single row)
 selectByIdentityAndDriveAndGlobal:
 SELECT * FROM DriveMainIndex

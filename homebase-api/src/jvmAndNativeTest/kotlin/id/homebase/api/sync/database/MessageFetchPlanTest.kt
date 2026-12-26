@@ -68,6 +68,18 @@ class MessageFetchPlanTest {
         )
     }
 
+    /** selectJsonHeadersByFileTypes, which the conversation list runs before first paint. */
+    @Test
+    fun filesOfAFewTypes_dontWalkTheDrive() {
+        val driver = createRawInMemoryDriver()
+        OdinDatabase.Schema.create(driver)
+        seedMessages(driver)
+        val plan = explainPlan(
+            driver, "SELECT jsonHeader FROM DriveMainIndex WHERE identityId = x'00' AND +driveId = x'01' AND fileType IN (8890, 8891)",
+        )
+        assertTrue(plan.contains("idx_unread_cover"), "was:\n$plan")
+    }
+
     /**
      * Many recent messages spread across many conversations + one OLD, SPARSE target
      * (groupId x'3b', 7 rows at low userDate). This is the shape that makes the global-scan

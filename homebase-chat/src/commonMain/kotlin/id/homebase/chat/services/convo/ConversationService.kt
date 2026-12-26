@@ -3,7 +3,6 @@ package id.homebase.chat.services.convo
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.chat.GroupChange
-import id.homebase.api.chat.GroupState
 import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.connections.IntroductionGroup
@@ -465,7 +464,7 @@ class ConversationService(
         }
         val participants = content?.recipients?.filterNotNull()?.distinct().orEmpty()
         val peer = participants.singleOrNull { it != domain }
-        val groupTagged = file.fileMetadata.appData.tags?.contains(ChatProtocol.ConversationGroupTag) == true
+        val groupTagged = file.isTaggedGroup()
         require(
             !groupTagged && peer != null &&
                 conversationId == XorIdUtil.getNewXorId(domain.domainName, peer.domainName)
@@ -906,13 +905,11 @@ class ConversationService(
         audit.info("resolved admins=${admins.size} recipients=${recipients.size}")
         audit.step(1, "updateAdminFile")
         runCatching {
-            if (isOursToWrite(getConversationAdminHomebaseFile(conversationId), conversationId)) {
-                updateAdminFile(
-                    conversationId = conversationId,
-                    admins = admins.toList(),
-                    recipients = recipients.filterNot { it == domain }
-                )
-            }
+            updateAdminFile(
+                conversationId = conversationId,
+                admins = admins.toList(),
+                recipients = recipients.filterNot { it == domain }
+            )
         }.onSuccess { audit.checkPass("updateAdminFile") }
             .onFailure { e ->
                 audit.threw("updateAdminFile", e)
@@ -931,7 +928,6 @@ class ConversationService(
                     remove.map { StatusMessageData(StatusMessage.ConversationAdminRemoved, subject = it) },
                 after = groupAdminFileUniqueId(conversationId),
             )
-            conversationStream.loadConversation(conversationId)
         }
         // ---- DEBUG instrumentation ----
         audit.info("status messages sent: added=${if (sendStatusMessages) add.size else 0} removed=${if (sendStatusMessages) remove.size else 0}")
@@ -1020,7 +1016,6 @@ class ConversationService(
                 StatusMessageData(StatusMessage.ConversationMemberRemoved, subject = user, subjectWasAdmin = true.takeIf { user in demoted })
             },
         )
-        if (removed.isNotEmpty()) conversationStream.loadConversation(conversationId)
 
         val normalized = (current + domain).distinct()
 
@@ -1028,9 +1023,8 @@ class ConversationService(
         // message so peers see the removed-status before the participant change lands.
         // If there were no removals, lastRemoval is null and the update has no
         // upstream dep — same as before.
-        // Someone else's file is written for an add only: apps from before the changes were kept get the group from it.
-        val file = getConversationHomebaseFile(conversationId)
-        val writesFile = isOursToWrite(file, conversationId) || added.isNotEmpty() && file?.isStandIn() != true
+        // An add travels in the file too, for apps from before the changes were kept.
+        val writesFile = mayWriteGroupFile(conversationId, travelsOnlyInIt = added.isNotEmpty())
         if (writesFile) {
             updateConversationInternal(
                 conversationId = conversationId,
@@ -1045,7 +1039,7 @@ class ConversationService(
         // the new people will get the message too
         if (added.isNotEmpty()) {
 
-            val group = groupInfo(conversationId, GroupState(conversation.name, normalized.toSet(), conversation.admins.intersect(normalized.toSet())))
+            val group = groupInfo(conversation, normalized)
             sendGroupChanges(
                 conversationId,
                 added.map { user ->
@@ -1055,7 +1049,6 @@ class ConversationService(
                 // ensure the message is sent to added after they get the new conversation file
                 after = if (writesFile) conversationId else lastRemoval,
             )
-            conversationStream.loadConversation(conversationId)
 
             trySendIntroductions((current - domain).toList(), "You share a group chat with $domain")
         }
@@ -1081,16 +1074,15 @@ class ConversationService(
             requireCallerIsGroupAdmin(conversation)
         }
 
-        // The photo travels only in the group's file, and that isn't ours to make.
-        if (payloadBundle != null && conversation.isGroup && getConversationHomebaseFile(conversationId)?.isStandIn() == true) {
+        val writesFile = !conversation.isGroup || mayWriteGroupFile(conversationId, travelsOnlyInIt = payloadBundle != null)
+        if (payloadBundle != null && !writesFile) {
             audit.finish("REJECTED: only a stand-in for the group's file")
             throw GroupFileMissingException()
         }
 
         audit.step(1, "updateConversationInternal")
         runCatching {
-            // Someone else's file is written for a photo only: the message doesn't carry it.
-            if (payloadBundle != null || !conversation.isGroup || isOursToWrite(getConversationHomebaseFile(conversationId), conversationId)) {
+            if (writesFile) {
                 updateConversationInternal(
                     conversationId = conversationId,
                     title = title,
@@ -1108,7 +1100,6 @@ class ConversationService(
         var previousMessageId: Uuid? = null
         if (title != null && title != conversation.name) {
             previousMessageId = sendGroupChanges(conversationId, listOf(StatusMessageData(StatusMessage.ConversationTitleUpdated, title = title)))
-            conversationStream.loadConversation(conversationId)
         }
 
         if (payloadBundle != null) {
@@ -1188,59 +1179,59 @@ class ConversationService(
         }
 
         val remaining = conversation.participants.filterNot { it == domain }
-        val isOursToWrite = isOursToWrite(leaveFile, conversationId)
+        val isOursToWrite = mayWriteGroupFile(conversationId)
 
-        // Chained after the message. If this fails, roll back the optimistic status message AND its outbox entry
+        val messageId = Uuid.random()
+        val leftAt = groupChanges.nextChangeAt(conversationId)
+
+        // 1. Notify the group first so they see the leave message
+        audit.step(1, "sendStatusMessage(MemberLeft) — best-effort, swallows errors")
+        try {
+            chatMessageSenderService.sendStatusMessage(
+                messageUniqueId = messageId,
+                conversationId = conversationId,
+                statusMessage = StatusMessageData(StatusMessage.ConversationMemberLeft, subject = domain),
+                userDate = leftAt,
+            )
+            audit.checkPass("step1SendLeaveMessage")
+        } catch (t: Throwable) {
+            // Nothing else tells the others when the group's file isn't ours.
+            if (!isOursToWrite) throw t
+            Logger.e("Failed to send leave status message", t)
+            audit.checkWarn("step1SendLeaveMessage", "sendStatusMessage(MemberLeft) threw — swallowed by original code; continuing with leave. Error: ${t.message}")
+        }
+
+        // 2. Remove self from participants — chained after status message.
+        // If this fails, roll back the optimistic status message AND its outbox entry
         // so a ghost "X left" message is not sent to the group while the leave didn't complete.
         //
         // applyOptimisticContentLocally=true so the participants list is updated in the
         // local DB BEFORE step 4 flips the LeftTag. Without this, the mapper sees
         // (LeftTag-set AND domain-still-in-participants) → RejoinPending, and the user
         // sees a spurious "You were re-added to this group" the moment after leaving.
-        suspend fun removeSelf(messageId: Uuid?) {
-            audit.step(2, "updateConversationInternal(participants=${remaining.size}, dep=messageId, applyOptimisticContentLocally=true)")
-            try {
-                if (isOursToWrite) {
-                    updateConversationInternal(
-                        conversationId = conversationId,
-                        title = conversation.name,
-                        participants = remaining,
-                        dependencyUniqueId = messageId,
-                        applyOptimisticContentLocally = true,
-                    )
-                }
-                audit.checkPass("step2RemoveSelf")
-            } catch (t: Throwable) {
-                audit.threw("step2RemoveSelf", t)
-                audit.info("ROLLBACK: removing optimistic status message and its outbox row")
-                // removeOptimisticFile now also cancels the queued outbox send.
-                if (messageId != null) optimisticWriter.removeOptimisticFile(chatDrive, messageId)
-                audit.finish("ABORTED at STEP 2 — rolled back step 1 message; leave did NOT complete")
-                throw t
-            }
-        }
-
-        // 1. Notify the group first so they see the leave message, 2. remove self from participants.
-        // Not loaded until the LeftTag is there: without it, we'd have been removed.
-        audit.step(1, "sendGroupChanges(MemberLeft)")
-        var isSent = false
+        audit.step(2, "updateConversationInternal(participants=${remaining.size}, dep=messageId, applyOptimisticContentLocally=true)")
         try {
-            sendGroupChanges(conversationId, listOf(StatusMessageData(StatusMessage.ConversationMemberLeft, subject = domain))) { messageId ->
-                isSent = true
-                audit.checkPass("step1SendLeaveMessage")
-                removeSelf(messageId)
+            if (isOursToWrite) {
+                updateConversationInternal(
+                    conversationId = conversationId,
+                    title = conversation.name,
+                    participants = remaining,
+                    dependencyUniqueId = messageId,
+                    applyOptimisticContentLocally = true,
+                )
             }
+            audit.checkPass("step2RemoveSelf")
         } catch (t: Throwable) {
-            // Nothing else tells the others when the group's file isn't ours.
-            if (isSent || !isOursToWrite) throw t
-            Logger.e("Failed to send leave status message", t)
-            audit.checkWarn("step1SendLeaveMessage", "sendGroupChanges(MemberLeft) threw — swallowed by original code; continuing with leave. Error: ${t.message}")
-            removeSelf(messageId = null)
-            groupChanges.takeIn(conversationId, listOf(GroupChange.Left(groupChanges.nextChangeAt(conversationId).milliseconds, domain)))
+            audit.threw("step2RemoveSelf", t)
+            audit.info("ROLLBACK: removing optimistic status message and its outbox row")
+            // removeOptimisticFile now also cancels the queued outbox send.
+            optimisticWriter.removeOptimisticFile(chatDrive, messageId)
+            audit.finish("ABORTED at STEP 2 — rolled back step 1 message; leave did NOT complete")
+            throw t
         }
 
         // 3. Remove self from admins (separate file)
-        if (conversation.admins.contains(domain) && isOursToWrite(getConversationAdminHomebaseFile(conversationId), conversationId)) {
+        if (conversation.admins.contains(domain)) {
             audit.step(3, "updateAdminFile (caller is admin, removing self from admins)")
             runCatching {
                 val updatedAdmins = conversation.admins - domain
@@ -1256,8 +1247,11 @@ class ConversationService(
                     throw e
                 }
         } else {
-            audit.info("STEP 3 skipped (caller is not an admin, or the admin file isn't theirs)")
+            audit.info("STEP 3 skipped (caller is not an admin)")
         }
+
+        // Not loaded until the LeftTag is there: without it, we'd have been removed.
+        withContext(NonCancellable) { groupChanges.takeIn(conversationId, listOf(GroupChange.Left(leftAt.milliseconds, domain))) }
 
         // 4. Mark as left locally — preserves history and blocks sending.
         // Depend on conversationId so the tags update is only sent to the server AFTER the
@@ -1359,7 +1353,7 @@ class ConversationService(
         // 2. Remove self from participants — chained after status message
         audit.step(2, "updateConversationInternal(participants=${remaining.size}, dep=messageId)")
         runCatching {
-            if (isOursToWrite(getConversationHomebaseFile(conversationId), conversationId)) {
+            if (mayWriteGroupFile(conversationId)) {
                 updateConversationInternal(
                     conversationId = conversationId,
                     title = conversation.name,
@@ -1367,7 +1361,6 @@ class ConversationService(
                     dependencyUniqueId = messageId
                 )
             }
-            conversationStream.loadConversation(conversationId)
         }.onSuccess { audit.checkPass("step2RemoveSelf") }
             .onFailure { e ->
                 audit.threw("step2RemoveSelf", e)
@@ -1779,12 +1772,13 @@ class ConversationService(
     }
 
     /**
-     * Whether to write [file], one of a group's two, or make it when it's missing. The others take it from its author only,
-     * and once we have written our copy our server no longer takes the author's.
+     * The others take the group's file from its creator only, and once we have written our copy our server no longer takes
+     * the creator's. So someone else's is written only for what [travelsOnlyInIt]; a stand-in never.
      */
-    private suspend fun isOursToWrite(file: HomebaseFile?, conversationId: Uuid): Boolean {
+    private suspend fun mayWriteGroupFile(conversationId: Uuid, travelsOnlyInIt: Boolean = false): Boolean {
         val domain = credentialsManager.requireActiveDomain()
-        return (file ?: getConversationHomebaseFile(conversationId))?.creator(domain) == domain
+        val creator = getConversationHomebaseFile(conversationId)?.creator(domain)
+        return creator == domain || travelsOnlyInIt && creator != null
     }
 
     override suspend fun sendGroupChanges(
@@ -1792,14 +1786,12 @@ class ConversationService(
         messages: List<StatusMessageData>,
         after: Uuid?,
         recipientOverride: List<OdinId>?,
-        alongside: suspend (messageId: Uuid) -> Unit,
     ): Uuid? {
         if (messages.isEmpty()) return after
         val domain = credentialsManager.requireActiveDomain()
         val firstAt = groupChanges.nextChangeAt(conversationId, messages.size).milliseconds
         val sent = mutableListOf<GroupChange>()
         var last = after
-        suspend fun takeIn() = withContext(NonCancellable) { groupChanges.takeIn(conversationId, sent) }
         try {
             messages.forEachIndexed { i, message ->
                 val messageId = Uuid.random()
@@ -1814,29 +1806,27 @@ class ConversationService(
                     userDate = UnixTimeUtc(at),
                 )
                 last = messageId
-                alongside(messageId)
                 message.groupChange(conversationId, at, by = domain, me = domain)?.let { sent += it }
             }
-        } catch (t: Throwable) {
-            if (takeIn()) conversationStream.loadConversation(conversationId)
-            throw t
+        } finally {
+            withContext(NonCancellable) {
+                if (groupChanges.takeIn(conversationId, sent)) conversationStream.loadConversation(conversationId)
+            }
         }
-        takeIn()
         return last
     }
 
-    override suspend fun groupInfo(conversationId: Uuid, group: GroupState): GroupHealInfo {
-        val file = getConversationHomebaseFile(conversationId)
-        val domain = credentialsManager.requireActiveDomain()
+    override suspend fun groupInfo(conversation: ConversationUiModel, members: List<OdinId>): GroupHealInfo {
+        val file = getConversationHomebaseFile(conversation.id)
         return GroupHealInfo(
-            conversationUniqueId = conversationId,
-            canonicalOriginalAuthor = file?.creator(domain) ?: NO_GROUP_CREATOR,
+            conversationUniqueId = conversation.id,
+            canonicalOriginalAuthor = file?.creator(credentialsManager.requireActiveDomain()) ?: NO_GROUP_CREATOR,
             canonicalVersionTag = file?.fileMetadata?.versionTag,
-            canonicalTitle = group.name,
-            canonicalParticipants = group.members.toList(),
-            canonicalAdminFileUniqueId = groupAdminFileUniqueId(conversationId),
-            canonicalAdminVersionTag = getConversationAdminHomebaseFile(conversationId)?.fileMetadata?.versionTag,
-            canonicalAdmins = group.admins.toList(),
+            canonicalTitle = conversation.name,
+            canonicalParticipants = members,
+            canonicalAdminFileUniqueId = groupAdminFileUniqueId(conversation.id),
+            canonicalAdminVersionTag = getConversationAdminHomebaseFile(conversation.id)?.fileMetadata?.versionTag,
+            canonicalAdmins = conversation.admins.intersect(members.toSet()).toList(),
         )
     }
 
@@ -2588,14 +2578,16 @@ class ConversationService(
         conversationId: Uuid,
         admins: List<OdinId>,
         recipients: List<OdinId>
-    ) {
+    ): Boolean {
         val existingFile = getConversationAdminHomebaseFile(conversationId)
+        val me = credentialsManager.requireActiveDomain()
+        if ((existingFile ?: getConversationHomebaseFile(conversationId))?.creator(me) != me) return false
         Logger.d { "updateAdminFile: conversationId=$conversationId existingFile=${existingFile?.fileMetadata?.appData?.uniqueId} versionTag=${existingFile?.fileMetadata?.versionTag} admins=$admins recipients=$recipients" }
 
         if (existingFile == null) {
             Logger.d { "updateAdminFile: no existing file, uploading new admin file" }
             uploadAdminFile(conversationId, admins, recipients)
-            return
+            return true
         }
 
         // If the file was never confirmed by the server (still pending), the local optimistic
@@ -2607,7 +2599,7 @@ class ConversationService(
             Logger.d { "updateAdminFile: stale optimistic file detected, removing and re-uploading" }
             optimisticWriter.removeOptimisticFile(chatDrive, groupAdminFileUniqueId(conversationId))
             uploadAdminFile(conversationId, admins, recipients)
-            return
+            return true
         }
 
         val keyHeader = KeyHeader(
@@ -2679,6 +2671,7 @@ class ConversationService(
         } else {
             Logger.d { "updateAdminFile: enqueued update for adminUniqueId=$adminUniqueId versionTag=${existingFile.fileMetadata.versionTag} dependencyUniqueId=$conversationId" }
         }
+        return true
     }
 
     /**

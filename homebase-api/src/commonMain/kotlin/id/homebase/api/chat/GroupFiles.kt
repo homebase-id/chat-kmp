@@ -5,6 +5,7 @@ import id.homebase.api.client.drives.appDataFailedToDecrypt
 import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.util.strictString
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -28,7 +29,7 @@ fun groupFiles(conversationFile: HomebaseFile, adminFile: HomebaseFile?, creator
         ?: content.people("admins")
     return GroupFiles(
         group = GroupState(
-            name = (content["title"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty(),
+            name = content.strictString("title").orEmpty(),
             members = content.people("recipients").orEmpty(),
             admins = admins ?: setOfNotNull(creator),
         ),

@@ -1,16 +1,21 @@
 package id.homebase.chat.services.convo
 
+import id.homebase.api.chat.GROUP_CHANGES_FILE_TYPE
+import id.homebase.api.chat.GroupChanges
 import id.homebase.api.chat.GroupState
 import id.homebase.api.chat.groupChangesUniqueId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.sync.database.Outbox
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.StatusMessage
 import id.homebase.chat.services.StatusMessageData
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
@@ -82,7 +87,7 @@ class GroupChangesServiceTest {
         )
 
         assertEquals(before, group())
-        assertNull(fixture.changedGroup(other))
+        assertEquals(GroupChanges(), fixture.changesTo(other))
     }
 
     @Test
@@ -129,7 +134,7 @@ class GroupChangesServiceTest {
 
         gets(message(renamed("Before"), bo, ChatProtocol.GroupChangesCountFromMs - 1))
         assertEquals("Hikers", group().name)
-        assertNull(fixture.changedGroup(groupId), "no file for it either")
+        assertEquals(GroupChanges(), fixture.changesTo(groupId), "no file for it either")
 
         gets(message(renamed("After"), bo, ChatProtocol.GroupChangesCountFromMs))
         assertEquals("After", group().name)
@@ -162,7 +167,7 @@ class GroupChangesServiceTest {
         gets(message(removed(dee), bo, START + 1))
 
         has(admins = listOf(ann, bo), updated = START + 2)
-        changes.settle(groupId)
+        changes.lookAgain(groupId)
 
         assertFalse(dee in group().members)
     }
@@ -212,7 +217,7 @@ class GroupChangesServiceTest {
         gets(message(renamed("New"), ann, START))
 
         assertNull(changesFile())
-        assertNull(fixture.changedGroup(groupId))
+        assertEquals(GroupChanges(), fixture.changesTo(groupId))
     }
 
     // endregion
@@ -315,7 +320,7 @@ class GroupChangesServiceTest {
                 assertEquals(1, server.refused)
 
                 var rounds = 0
-                while (phone.queued() || desktop.queued() || phone.changesFile()?.fileMetadata?.versionTag != server.stored?.fileMetadata?.versionTag) {
+                while (phone.sends() || desktop.sends() || phone.changesFile()?.fileMetadata?.versionTag != server.stored?.fileMetadata?.versionTag) {
                     assertTrue(++rounds < 5, "the two keep saving over each other")
                     server.syncsTo(phone)
                     server.syncsTo(desktop)
@@ -340,8 +345,76 @@ class GroupChangesServiceTest {
         }
     }
 
-    private suspend fun GroupTestApp.queued() =
-        fixture.dbm.outbox.selectByDriveAndUnique(fixture.chatDriveId, groupChangesUniqueId(groupId)) != null
+    private suspend fun GroupTestApp.sends() = queued(listOf(groupChangesUniqueId(groupId))).isNotEmpty()
+
+    /** Ours is on its way while the file of the device that was first arrives here. */
+    @Test
+    fun aCreateThatIsBeingSentWhenAnotherDevicesFileArrivesLosesNothing() = runTest {
+        val server = OwnServer()
+        GroupTestApp(cy).use { phone ->
+            GroupTestApp(cy).use { desktop ->
+                phone.start(this).has()
+                desktop.start(this).has()
+                phone.gets(message(renamed("Climbers"), bo, START))
+                val onItsWay = assertNotNull(server.sending(phone))
+                desktop.gets(message(removed(dee), bo, START + 1))
+                server.takesFrom(desktop)
+
+                server.syncsTo(phone)
+                server.takes(phone, onItsWay)
+                assertEquals(1, server.refused)
+                assertTrue(phone.sends(), "the update that took its place")
+                server.takesFrom(phone)
+                server.syncsTo(desktop)
+
+                assertEquals(1, server.refused)
+                assertEquals(GroupState("Climbers", setOf(ann, bo, cy), setOf(ann, bo)), desktop.group())
+            }
+        }
+    }
+
+    /** They hear, send and sync in any order, and a send can arrive after what came later. */
+    @Test
+    fun twoDevicesLoseNothingWhateverComesInBetween() = runTest {
+        val heard = listOf(
+            message(renamed("Climbers"), bo, START), message(removed(dee), bo, START + 1), message(promoted(cy), ann, START + 2),
+            message(added(eve), cy, START + 3), message(demoted(bo), ann, START + 4), message(renamed("Runners"), cy, START + 5),
+        )
+        repeat(40) { seed ->
+            val random = Random(seed)
+            val server = OwnServer()
+            val apps = List(2) { GroupTestApp(cy).start(this).has() }
+            try {
+                val onTheirWay = arrayOfNulls<Outbox>(2)
+                val unheard = List(2) { heard.shuffled(random).toMutableList() }
+                repeat(30) {
+                    val i = random.nextInt(2)
+                    when (random.nextInt(4)) {
+                        0 -> unheard[i].removeFirstOrNull()?.let { apps[i].gets(it) }
+                        1 -> if (onTheirWay[i] == null) onTheirWay[i] = server.sending(apps[i])
+                        2 -> onTheirWay[i]?.let { server.takes(apps[i], it); onTheirWay[i] = null }
+                        else -> server.syncsTo(apps[i])
+                    }
+                }
+                for (i in 0..1) {
+                    onTheirWay[i]?.let { server.takes(apps[i], it) }
+                    unheard[i].forEach { apps[i].gets(it) }
+                }
+                var rounds = 0
+                do {
+                    assertTrue(++rounds < 6, "seed $seed: they keep saving")
+                    apps.forEach { server.syncsTo(it); server.takesFrom(it) }
+                    apps.forEach { server.syncsTo(it) }
+                } while (apps.any { it.sends() || GroupChangesReader(it.fixture.credentialsManager, it.fixture.dbm).unsent().isNotEmpty() })
+
+                val all = GroupState("Runners", setOf(ann, bo, cy, eve), setOf(ann, cy))
+                for (app in apps) assertEquals(all, app.group(), "seed $seed")
+                assertEquals(apps[0].fixture.changesTo(groupId), apps[1].fixture.changesTo(groupId), "seed $seed")
+            } finally {
+                apps.forEach { it.close() }
+            }
+        }
+    }
 
     @Test
     fun aRefusedSaveWaitsForTheNewerFileInsteadOfTryingAgain() = runTest {
@@ -357,9 +430,9 @@ class GroupChangesServiceTest {
             server.takesFrom(phone)
 
             assertEquals(1, server.refused)
-            assertFalse(phone.queued(), "on the version we have it would only be refused again")
+            assertFalse(phone.sends(), "on the version we have it would only be refused again")
             server.syncsTo(phone)
-            assertTrue(phone.queued())
+            assertTrue(phone.sends())
             server.takesFrom(phone)
             assertEquals(1, server.refused)
             assertEquals("Two", phone.group().name)
@@ -382,18 +455,35 @@ class GroupChangesServiceTest {
     fun aFileFromBeforeItHeldTheGroupAsItIsNowReadsAsEmpty() = app(cy) {
         has()
         val old = """{"ids":["bo.test"],"changes":[[$START,0,1,"Old"]]}"""
-        fixture.insertHomebaseFile(file(groupChangesUniqueId(groupId), ChatProtocol.GroupChangesFileType, old, null, START, tags = listOf(groupId)))
+        fixture.insertHomebaseFile(file(groupChangesUniqueId(groupId), GROUP_CHANGES_FILE_TYPE, old, null, START, tags = listOf(groupId)))
         assertEquals("Hikers", group().name)
-        val reader = GroupChangesReader(fixture.credentialsManager, fixture.dbm)
-        assertEquals(emptySet(), reader.changedIds(listOf(groupId)))
 
         gets(message(renamed("Climbers"), bo, START + 1))
         assertEquals("Climbers", group().name)
-        assertEquals(setOf(groupId), reader.changedIds(listOf(groupId, Uuid.random())))
-        assertEquals(mapOf(groupId to group()), reader.changedGroups(listOfNotNull(file(groupId))))
         val server = OwnServer().apply { stored = changesFile() }
         server.takesFrom(this)
         assertEquals(0, server.refused, "written over")
+    }
+
+    /** The list reads them all at once, a single row its own. */
+    @Test
+    fun theListHasTheSameGroupAsTheRowOnItsOwn() = app(cy) {
+        val reader = GroupChangesReader(fixture.credentialsManager, fixture.dbm)
+        suspend fun check() {
+            val file = assertNotNull(file(groupId))
+            assertEquals(group(), reader.loadAll(listOf(file)).getValue(groupId).state)
+        }
+        has(admins = null)
+        check()
+        has(updated = START + 1)
+        check()
+        gets(message(renamed("Climbers"), bo, START))
+        check()
+        val server = OwnServer()
+        server.takesFrom(this)
+        server.syncsTo(this)
+        assertEquals(emptyMap(), reader.unsent())
+        check()
     }
 
     // endregion

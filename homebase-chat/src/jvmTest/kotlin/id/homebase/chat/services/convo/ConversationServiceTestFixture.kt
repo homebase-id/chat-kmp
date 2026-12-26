@@ -230,7 +230,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
 
         if (seedAdminFile) {
             // Separate admin file (takes priority over adminData when read by
-            // ConversationAdminInfo.queryFromDb — see AdminQueryTest for details).
+            // groupFiles — see AdminQueryTest for details).
             insertAdminFile(
                 fileId = Uuid.random(),
                 uniqueId = groupAdminFileUniqueId(conversationId),
@@ -414,8 +414,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
         return drained
     }
 
-    /** The group as it is now, null when nothing has changed in it. */
-    suspend fun changedGroup(conversationId: Uuid) = GroupChangesReader(credentialsManager, dbm).load(conversationId).state
+    suspend fun changesTo(conversationId: Uuid) = GroupChangesReader(credentialsManager, dbm).load(conversationId).changes
 
     /** Load the current conversation HomebaseFile from the in-memory DB. */
     suspend fun getConversationFile(conversationId: Uuid) =

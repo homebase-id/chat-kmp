@@ -1,6 +1,5 @@
 package id.homebase.chat.services.convo
 
-import id.homebase.api.chat.GroupState
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.common.OdinId
@@ -73,25 +72,24 @@ interface GroupHealConversationOps {
 
     /**
      * Tells the group what changed, one message after the other behind [after], and takes each in as the others will read
-     * it. When one can't be sent, or what goes [alongside] it fails, only the ones before it count. Returns the last one's
-     * id, or [after] when there are none. Showing it is up to the caller: who leaves has to be marked as gone first.
+     * it. When one can't be sent, only the ones before it count. Returns the last one's id, or [after] when there are none.
      */
     suspend fun sendGroupChanges(
         conversationId: Uuid,
         messages: List<StatusMessageData>,
         after: Uuid? = null,
         recipientOverride: List<OdinId>? = null,
-        alongside: suspend (messageId: Uuid) -> Unit = {},
     ): Uuid?
 
-    /** The whole group, for a message someone takes it from. */
-    suspend fun groupInfo(conversationId: Uuid, group: GroupState): GroupHealInfo
+    /** The whole group with [members], for a message someone takes it from. */
+    suspend fun groupInfo(conversation: ConversationUiModel, members: List<OdinId>): GroupHealInfo
 
+    /** False when it isn't ours to write. */
     suspend fun updateAdminFile(
         conversationId: Uuid,
         admins: List<OdinId>,
         recipients: List<OdinId>,
-    )
+    ): Boolean
 
     /** Shared with `recoverConversation`; lives on ConversationService. */
     suspend fun writeOrReplaceConversationPlaceholder(

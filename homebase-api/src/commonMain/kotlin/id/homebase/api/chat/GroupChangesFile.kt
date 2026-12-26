@@ -1,11 +1,15 @@
 package id.homebase.api.chat
 
+import co.touchlab.kermit.Logger
+import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.drives.appDataFailedToDecrypt
 import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.serialization.OdinSystemSerializer
 import kotlinx.serialization.Serializable
 import kotlin.uuid.Uuid
 
+/** What changed in a group on top of its conversation file and admin file; our own devices only, never sent. */
 const val GROUP_CHANGES_FILE_TYPE = 8891
 
 /** Never change this: it's how every device finds the file. */
@@ -74,4 +78,16 @@ fun groupChangesOf(content: String): GroupChanges {
         name = file.name?.let { Since(it.at, it.name) },
         people = people,
     )
+}
+
+/** Null for one that's deleted or can't be read. */
+fun groupChangesIn(file: HomebaseFile): GroupChanges? {
+    val content = file.fileMetadata.appData.content
+    if (content.isNullOrEmpty() || file.isSoftDeleted() || file.appDataFailedToDecrypt()) return null
+    return try {
+        groupChangesOf(content)
+    } catch (e: Exception) {
+        Logger.w(tag = "GroupChanges", throwable = e) { "unreadable group changes file ${file.fileId}" }
+        null
+    }
 }

@@ -13,6 +13,7 @@ import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.QueryBatch
+import id.homebase.api.sync.database.QueryBatchResult
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.GroupHealInfo
 import id.homebase.chat.services.StatusMessage
@@ -22,30 +23,22 @@ import kotlin.uuid.Uuid
 private const val STATUS_SCAN_PAGE_SIZE = 500
 private const val STATUS_SCAN_OVERLAP_MS = 24L * 60 * 60 * 1000
 
-/** The sender and parsed status of a status message someone else sent us; null for anything else. */
-internal fun HomebaseFile.incomingStatus(): Pair<OdinId, StatusMessageData>? {
+/** What a status message says; null for any other file, or one that can't be read. */
+internal fun HomebaseFile.statusMessage(): StatusMessageData? {
     val appData = fileMetadata.appData
     if (appData.dataType != ChatProtocol.ChatStatusMessageDataType) return null
-    // originalAuthor is null on our own synced copy, so this only fires on the receiver side.
-    val sender = fileMetadata.originalAuthor ?: fileMetadata.senderOdinId ?: return null
-    val content = appData.content ?: return null
-    val status = runCatching {
-        OdinSystemSerializer.deserialize<StatusMessageData>(content)
-    }.getOrNull() ?: return null
-    return sender to status
+    return appData.content?.let { runCatching { OdinSystemSerializer.deserialize<StatusMessageData>(it) }.getOrNull() }
 }
 
 /** The group change a status message tells, and the conversation it was sent in; null for any other file. */
 internal fun HomebaseFile.groupChange(me: OdinId): Pair<Uuid, GroupChange>? {
-    val appData = fileMetadata.appData
-    if (appData.dataType != ChatProtocol.ChatStatusMessageDataType || isSoftDeleted()) return null
+    if (isSoftDeleted()) return null
     // Our own, not sent yet: who sent it recorded it already, and may still take it back.
     if (ChatProtocol.isPendingSendTag in fileMetadata.localAppData?.tags.orEmpty()) return null
-    val conversationId = appData.groupId ?: return null
-    val status = appData.content?.let { runCatching { OdinSystemSerializer.deserialize<StatusMessageData>(it) }.getOrNull() } ?: return null
+    val conversationId = fileMetadata.appData.groupId ?: return null
     val at = sqlUserDateMs().takeIf { it >= ChatProtocol.GroupChangesCountFromMs } ?: return null
     // Our server sets it from the connection; originalAuthor is only what the sending server says. Ours are from our own devices.
-    return status.groupChange(conversationId, at, by = fileMetadata.senderOdinId ?: me, me)?.let { conversationId to it }
+    return statusMessage()?.groupChange(conversationId, at, by = fileMetadata.senderOdinId ?: me, me)?.let { conversationId to it }
 }
 
 /** The change this tells of, sent in [conversationId], as [me] reads it; null when it tells of none. */
@@ -82,7 +75,9 @@ internal suspend fun dispatchStatusMessages(
     onRevoked: (suspend (sender: OdinId, messageFile: HomebaseFile) -> Unit)?,
 ) {
     for (file in messageFiles) {
-        val (sender, status) = file.incomingStatus() ?: continue
+        val status = file.statusMessage() ?: continue
+        // Null on our own synced copy, so this only fires on the receiver side.
+        val sender = file.fileMetadata.originalAuthor ?: file.fileMetadata.senderOdinId ?: continue
         try {
             when (status.statusMessage) {
                 // Whom our own server got it from: the sender above can be originalAuthor, which nobody checks.
@@ -118,28 +113,52 @@ internal suspend fun <T> scanSyncedStatusMessages(
     return result
 }
 
-/** Status messages not yet consumed (soft-deleted), created after [createdAfter] and sent in [conversationId] when given, oldest first. */
+/** Status messages not yet consumed (soft-deleted), created after [createdAfter] when given, oldest first. */
 internal suspend fun activeStatusMessageFiles(
     dbm: DatabaseManager,
     identityId: Uuid,
     driveId: Uuid,
     createdAfter: UnixTimeUtc? = null,
-    conversationId: Uuid? = null,
-): List<HomebaseFile> {
+): List<HomebaseFile> = allPages(createdAfter) { cursor ->
+    QueryBatch(identityId).queryBatchAsync(
+        dbm = dbm,
+        driveId = driveId,
+        noOfItems = STATUS_SCAN_PAGE_SIZE,
+        cursor = cursor,
+        sortOrder = QueryBatchSortOrder.OldestFirst,
+        sortField = QueryBatchSortField.CreatedDate,
+        fileSystemType = 0,
+        datatypesAnyOf = listOf(ChatProtocol.ChatStatusMessageDataType),
+    )
+}
+
+/** The ones sent in one conversation after [sentAfter]. Sorted by when they were sent, for the per-conversation index. */
+internal suspend fun statusMessagesIn(
+    dbm: DatabaseManager,
+    identityId: Uuid,
+    driveId: Uuid,
+    conversationId: Uuid,
+    sentAfter: UnixTimeUtc,
+): List<HomebaseFile> = allPages(sentAfter) { cursor ->
+    QueryBatch(identityId).queryBatchAsync(
+        dbm = dbm,
+        driveId = driveId,
+        noOfItems = STATUS_SCAN_PAGE_SIZE,
+        cursor = cursor,
+        sortOrder = QueryBatchSortOrder.OldestFirst,
+        sortField = QueryBatchSortField.UserDate,
+        fileSystemType = 0,
+        filetypesAnyOf = listOf(ChatProtocol.MessageFileType),
+        datatypesAnyOf = listOf(ChatProtocol.ChatStatusMessageDataType),
+        groupIdAnyOf = listOf(conversationId),
+    )
+}
+
+private suspend fun allPages(start: UnixTimeUtc?, query: suspend (QueryBatchCursor?) -> QueryBatchResult): List<HomebaseFile> {
     val files = mutableListOf<HomebaseFile>()
-    var cursor: QueryBatchCursor? = createdAfter?.let(QueryBatchCursor::fromStartPoint)
+    var cursor = start?.let(QueryBatchCursor::fromStartPoint)
     do {
-        val page = QueryBatch(identityId).queryBatchAsync(
-            dbm = dbm,
-            driveId = driveId,
-            noOfItems = STATUS_SCAN_PAGE_SIZE,
-            cursor = cursor,
-            sortOrder = QueryBatchSortOrder.OldestFirst,
-            sortField = QueryBatchSortField.CreatedDate,
-            fileSystemType = 0,
-            datatypesAnyOf = listOf(ChatProtocol.ChatStatusMessageDataType),
-            groupIdAnyOf = conversationId?.let(::listOf),
-        )
+        val page = query(cursor)
         files += page.records
         cursor = page.cursor
     } while (page.hasMoreRows && page.records.isNotEmpty())

@@ -1,5 +1,6 @@
 package id.homebase.chat.services.convo
 
+import id.homebase.api.chat.GroupChanges
 import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.common.OdinId
@@ -27,7 +28,7 @@ import kotlinx.coroutines.test.runTest
  *   1. Detect both **broken** (file present but mismatched author) and
  *      **missing** (no local row at all) states. A previous implementation
  *      collapsed missing into "no-op" because mainFile==null short-circuited
- *      the && isServerFileBroken check, leaving recipients permanently stuck.
+ *      the broken check, leaving recipients permanently stuck.
  *   2. Hard-delete *only* the broken local files (a missing file has no
  *      fileId to act on and the server already lacks the row).
  *   3. Write a self-sufficient local placeholder (versionTag=null) for both
@@ -284,7 +285,7 @@ class ConversationServiceHealTest {
 
             assertTrue(phases.any { it is HealPhase.HealMessageFailed })
             assertEquals(emptyList(), fixture.statusMessageSender.calls)
-            assertNull(fixture.changedGroup(convoId))
+            assertEquals(GroupChanges(), fixture.changesTo(convoId))
 
             service.updateGroupMembers(convoId, add = listOf(OdinId("new.test")))
             val added = fixture.statusMessageSender.calls.single().statusMessage
@@ -300,7 +301,7 @@ class ConversationServiceHealTest {
             val healService = fixture.buildHealService(service)
             val convoId = Uuid.random()
             // Seed a "broken" main file: originalAuthor = us, but the canonical
-            // author claims to be alice. isServerFileBroken returns true (author mismatch).
+            // author claims to be alice. That makes it broken (author mismatch).
             fixture.seedGroup(
                 conversationId = convoId,
                 others = listOf(canonicalAuthorDomain, "bob.test"),

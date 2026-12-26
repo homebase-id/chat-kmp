@@ -18,6 +18,7 @@ import id.homebase.api.client.drives.upload.UploadFileMetadata
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.crypto.AesCbc
+import id.homebase.api.sync.database.Outbox
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.GroupHealInfo
@@ -49,8 +50,11 @@ internal class GroupTestApp(val me: OdinId) : AutoCloseable {
 
     suspend fun start(scope: TestScope) = apply { service = fixture.build(scope) }
 
-    suspend fun file(uniqueId: Uuid) =
-        fixture.dbm.driveMainIndex.selectHomebaseFileByUnique(fixture.testIdentityId, fixture.chatDriveId, uniqueId)
+    suspend fun file(uniqueId: Uuid) = fixture.getConversationFile(uniqueId)
+
+    /** The ones of [uniqueIds] that wait to be sent; the group's own two files unless named. */
+    suspend fun queued(uniqueIds: List<Uuid>? = null): List<Uuid> = (uniqueIds ?: listOf(groupId, groupAdminFileUniqueId(groupId)))
+        .filter { fixture.dbm.outbox.selectByDriveAndUnique(fixture.chatDriveId, it) != null }
 
     suspend fun changesFile() = file(groupChangesUniqueId(groupId))
 
@@ -184,9 +188,15 @@ internal class OwnServer {
 
     /** Sends what [app] has queued of it, as the outbox would. */
     suspend fun takesFrom(app: GroupTestApp) {
-        val uniqueId = groupChangesUniqueId(groupId)
-        val row = app.fixture.dbm.outbox.selectByDriveAndUnique(app.fixture.chatDriveId, uniqueId) ?: return
-        app.fixture.dbm.outbox.deleteBy(app.fixture.chatDriveId, uniqueId)
+        takes(app, sending(app) ?: return)
+    }
+
+    /** What [app] has on its way: until it's here, the app can replace the row. */
+    suspend fun sending(app: GroupTestApp): Outbox? =
+        app.fixture.dbm.outbox.selectByDriveAndUnique(app.fixture.chatDriveId, groupChangesUniqueId(groupId))
+
+    suspend fun takes(app: GroupTestApp, row: Outbox) {
+        app.fixture.dbm.outbox.deleteByRowId(row.rowId)
         if (row.uploadType == DriveOutboxUploader.UploadNewFile) {
             val request = row.asUploadFileRequest()
             assertTrue(request.existingFileIsSuccess)
@@ -197,7 +207,6 @@ internal class OwnServer {
             assertEquals(emptyList(), request.instructions.recipients)
             if (request.metadata.versionTag == stored?.fileMetadata?.versionTag) store(request.metadata, request.keyHeader!!) else refused++
         }
-        app.changes.onOutboxDone(uniqueId)
     }
 
     private suspend fun store(metadata: UploadFileMetadata, keyHeader: KeyHeader) {
@@ -210,7 +219,7 @@ internal class OwnServer {
 
     suspend fun syncsTo(app: GroupTestApp) {
         app.fixture.insertHomebaseFile(stored ?: return)
-        app.changes.settle(groupId)
+        app.changes.settle(setOf(groupId))
     }
 }
 
