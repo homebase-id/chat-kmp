@@ -17,8 +17,7 @@ import kotlinx.serialization.Serializable
  * Identity / sender / creation time are NOT in the descriptor — read them from
  * the surrounding HomebaseFile envelope (`uniqueId`,
  * `fileMetadata.originalAuthor`, `userDate`). See the "Don't duplicate envelope
- * fields in the descriptor" rule under "Adding a New Typed Message Kind" in
- * `CLAUDE.md`.
+ * fields in the descriptor" rule in `ADDING_TYPED_MESSAGE_KIND.md`.
  *
  * Worst case (full title/description + 10 slots with end times) is ~900 bytes,
  * comfortably under [id.homebase.chat.services.ChatProtocol.MaxHeaderContentBytes].
