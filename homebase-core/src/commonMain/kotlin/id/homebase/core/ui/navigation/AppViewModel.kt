@@ -99,7 +99,7 @@ class AppViewModel(
             credentialsManager.credentialsFlow.collect { credentials ->
                 if (credentials != null) {
                     _uiState.update { it.copy(currentOdinId = credentials.domain) }
-                    pendingUpgradeManager.checkAtSignIn(viewModelScope, credentials.clientAccessToken)
+                    pendingUpgradeManager.checkUnlessRunning(viewModelScope, credentials.clientAccessToken)
                 }
             }
         }

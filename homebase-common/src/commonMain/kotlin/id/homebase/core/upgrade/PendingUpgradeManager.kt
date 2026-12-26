@@ -55,7 +55,7 @@ class PendingUpgradeManager(
     private var checkedToken: String? = null
 
     /** One still running for the same [token] is left to finish: its request is already on its way. */
-    fun checkAtSignIn(scope: CoroutineScope, token: String) {
+    fun checkUnlessRunning(scope: CoroutineScope, token: String) {
         if (check?.isActive == true && checkedToken == token) return
         checkAnew(scope)
         checkedToken = token

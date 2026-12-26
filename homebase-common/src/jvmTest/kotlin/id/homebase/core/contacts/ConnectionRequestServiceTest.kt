@@ -237,6 +237,27 @@ class ConnectionRequestServiceTest {
     }
 
     @Test
+    fun aContactsSignInReadsTheRequestsOnlyWhenTheFirstReadIsBehindUs() = runTest {
+        val h = Harness(this)
+        h.online = false
+        h.requests.start()
+        runCurrent()
+        h.contactsSignIn.value = "signed in again"
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(emptyList(), h.reads(), "the first read is still to come")
+
+        h.bus.emit(ConnectionOnline)
+        h.settle()
+        val once = h.reads().filter { it.endsWith("/requests") }
+        assertEquals(2, once.size)
+
+        h.contactsSignIn.value = "and again"
+        h.settle()
+        assertEquals(once + once, h.reads().filter { it.endsWith("/requests") })
+    }
+
+    @Test
     fun signingOutWhileWaitingForTheLiveConnectionReadsNothing() = runTest {
         val h = Harness(this)
         h.online = false
@@ -256,6 +277,7 @@ class ConnectionRequestServiceTest {
         var onRead: suspend () -> Unit = {}
         var pending: OdinId? = null
         var online = true
+        val contactsSignIn = MutableStateFlow<String?>("signed in")
         private val calls = MutableStateFlow<List<String>>(emptyList())
         private val credentials = CredentialsManager().apply {
             runBlocking { setActiveCredentials(ApiCredentials.create(OdinId("frodo.homebase.id"), "token", SecureByteArray(ByteArray(16)))) }
@@ -287,16 +309,13 @@ class ConnectionRequestServiceTest {
         private val cache = ConnectionCacheRepository(dbm, if (cacheOn) credentials else CredentialsManager())
         val connections = ConnectionService(ConnectionNetworkProvider(http, credentials), bus, test.backgroundScope, cache, appOf = { null }, isOnline = { online })
         val requests = ConnectionRequestService(
-            ConnectionRequestProvider(http, credentials), contactInfo(), connections, bus, test.backgroundScope, cache, MutableStateFlow("signed in"),
+            ConnectionRequestProvider(http, credentials), contactInfo(), connections, bus, test.backgroundScope, cache, contactsSignIn,
         )
 
         fun reads() = calls.value.filter { it in oneRead }.sorted()
 
         suspend fun assertEachDoneOnce() {
-            val expected = listOf(
-                "GET /connections/blocked", "GET /connections/circles/with-members", "GET /connections/connected",
-                "GET /connections/requests", "GET /connections/requests", "POST /contacts/sync/$sam",
-            )
+            val expected = oneRead + "POST /contacts/sync/$sam"
             awaitCall("POST /contacts/sync/$sam")
             settle()
             assertEquals(expected, calls.value.filter { it in expected }.sorted())

@@ -41,9 +41,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TestTimeSource
-import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 
 class DriveRegistryTest {
@@ -454,7 +451,7 @@ class DriveRegistryTest {
         val recorder = WriteRecorder(existingServerFile = serverFile)
         val registry = buildRegistry(db, recorder = recorder)
 
-        val drives = registry.bootstrap()
+        val drives = registry.bootstrap().drives
 
         assertEquals(
             listOf(feedLabeledDrive.drive.alias, activatedElsewhere.drive.alias),
@@ -475,7 +472,7 @@ class DriveRegistryTest {
         )
         val registry = buildRegistry(db, recorder = recorder)
 
-        val drives = registry.bootstrap()
+        val drives = registry.bootstrap().drives
 
         assertEquals(listOf(feedLabeledDrive.drive.alias), drives.map { it.drive.alias })
         assertEquals(1, recorder.fetchCount)
@@ -499,7 +496,7 @@ class DriveRegistryTest {
         val recorder = WriteRecorder(existingServerFile = serverFile)
         val registry = buildRegistry(db, recorder = recorder)
 
-        val drives = registry.bootstrap()
+        val drives = registry.bootstrap().drives
 
         assertEquals(listOf(feedLabeledDrive.drive.alias), drives.map { it.drive.alias })
         assertEquals(1, recorder.fetchCount)
@@ -525,7 +522,7 @@ class DriveRegistryTest {
         val recorder = WriteRecorder()  // existingServerFile = null
         val registry = buildRegistry(db, recorder = recorder)
 
-        val drives = registry.bootstrap()
+        val drives = registry.bootstrap().drives
 
         assertTrue(drives.isEmpty())
         assertEquals(1, recorder.fetchCount)
@@ -542,7 +539,7 @@ class DriveRegistryTest {
 
         // Must NOT throw — bootstrap is best-effort. Caller proceeds with empty;
         // observer picks up the file on the next chat-drive sync.
-        val drives = registry.bootstrap()
+        val drives = registry.bootstrap().drives
 
         assertTrue(drives.isEmpty())
         assertEquals(1, recorder.fetchCount)
@@ -560,7 +557,7 @@ class DriveRegistryTest {
         val recorder = WriteRecorder(existingServerFile = serverFile)
         val registry = buildRegistry(db, recorder = recorder)
 
-        val drives = registry.bootstrap(deferServerReconcile = true)
+        val drives = registry.bootstrap(deferServerReconcile = true).drives
 
         assertEquals(listOf(feedLabeledDrive.drive.alias), drives.map { it.drive.alias })
         assertEquals(0, recorder.fetchCount, "deferred bootstrap must not block the caller on a server round-trip")
@@ -575,11 +572,27 @@ class DriveRegistryTest {
         val recorder = WriteRecorder(existingServerFile = serverFile)
         val registry = buildRegistry(db, recorder = recorder)
 
-        val drives = registry.bootstrap(deferServerReconcile = true)
+        val drives = registry.bootstrap(deferServerReconcile = true).drives
 
         assertEquals(listOf(feedLabeledDrive.drive.alias), drives.map { it.drive.alias })
         assertEquals(1, recorder.fetchCount)
         db.close()
+    }
+
+    /** Without an answer the server is asked again after connecting. */
+    @Test
+    fun bootstrapSaysWhetherTheServerHasAnswered() = runTest {
+        val registryFile = buildRegistryFile(listOf(feedLabeledDrive))
+        suspend fun hasAnswer(recorder: WriteRecorder, isLocal: Boolean = false): Boolean {
+            val db = createTestDatabaseManager()
+            if (isLocal) seedRegistryFile(db, listOf(feedLabeledDrive))
+            return buildRegistry(db, recorder = recorder).bootstrap(deferServerReconcile = true).hasServerAnswer.also { db.close() }
+        }
+
+        assertTrue(hasAnswer(WriteRecorder(existingServerFile = registryFile)))
+        assertTrue(hasAnswer(WriteRecorder()), "it has no registry, which is an answer")
+        assertFalse(hasAnswer(WriteRecorder(existingServerFile = registryFile), isLocal = true), "the local copy was enough")
+        assertFalse(hasAnswer(WriteRecorder(fetchResolver = { throw RuntimeException("no network") })))
     }
 
     @Test
@@ -591,7 +604,7 @@ class DriveRegistryTest {
         val recorder = WriteRecorder(existingServerFile = serverFile)
         val registry = buildRegistry(db, recorder = recorder)
 
-        val local = registry.bootstrap(deferServerReconcile = true)
+        val local = registry.bootstrap(deferServerReconcile = true).drives
         registry.start(
             onMount = {},
             onUnmount = {},
@@ -609,73 +622,6 @@ class DriveRegistryTest {
     }
 
     @Test
-    fun whatBootstrapJustReadFromTheServerIsntReadAgain() = runTest {
-        val db = createTestDatabaseManager()
-        val recorder = WriteRecorder(existingServerFile = buildRegistryFile(listOf(feedLabeledDrive)))
-        val registry = buildRegistry(db, recorder = recorder)
-        val known = registry.bootstrap(deferServerReconcile = true).mapTo(HashSet()) { it.drive.alias }
-        val mounted = mutableListOf<LabeledDrive>()
-        registry.start(onMount = {}, onUnmount = {}, initialBaseline = known)
-
-        registry.reconcileWithServer(known) { mounted += it }
-        assertEquals(1, recorder.fetchCount)
-
-        registry.reconcileWithServer(known) { mounted += it }
-        assertEquals(2, recorder.fetchCount, "it only counts once")
-        assertEquals(emptyList(), mounted)
-        registry.stop()
-        db.close()
-    }
-
-    @Test
-    fun whatBootstrapReadLongAgoIsReadAgain() = runTest {
-        val db = createTestDatabaseManager()
-        val recorder = WriteRecorder(existingServerFile = buildRegistryFile(listOf(feedLabeledDrive)))
-        val clock = TestTimeSource()
-        val registry = buildRegistry(db, recorder = recorder, timeSource = clock)
-        val known = registry.bootstrap(deferServerReconcile = true).mapTo(HashSet()) { it.drive.alias }
-
-        clock += 11.seconds
-        registry.reconcileWithServer(known) {}
-
-        assertEquals(2, recorder.fetchCount)
-        db.close()
-    }
-
-    /** As when Vault asks while the sign-in took the local copy. */
-    @Test
-    fun aSignOutForgetsWhatBootstrapRead() = runTest {
-        val db = createTestDatabaseManager()
-        val recorder = WriteRecorder(existingServerFile = buildRegistryFile(listOf(feedLabeledDrive)))
-        val registry = buildRegistry(db, recorder = recorder)
-        registry.bootstrap(deferServerReconcile = true)
-
-        registry.stop()
-        registry.reconcileWithServer(emptySet()) {}
-
-        assertEquals(2, recorder.fetchCount)
-        db.close()
-    }
-
-    @Test
-    fun aDriveSomeoneElsesBootstrapReadIsMountedWithoutAnotherRead() = runTest {
-        val db = createTestDatabaseManager()
-        seedRegistryFile(db, listOf(feedLabeledDrive))
-        val elsewhere = makeLabeledDrive("activated-elsewhere")
-        val recorder = WriteRecorder(existingServerFile = buildRegistryFile(listOf(feedLabeledDrive, elsewhere)))
-        val registry = buildRegistry(db, recorder = recorder)
-        val known = registry.bootstrap(deferServerReconcile = true).mapTo(HashSet()) { it.drive.alias }
-        registry.bootstrap()
-        val mounted = mutableListOf<LabeledDrive>()
-
-        registry.reconcileWithServer(known) { mounted += it }
-
-        assertEquals(listOf(elsewhere.drive.alias), mounted.map { it.drive.alias })
-        assertEquals(1, recorder.fetchCount)
-        db.close()
-    }
-
-    @Test
     fun reconcileWithServerDoesNotReMountDrivesAlreadyInTheBaseline() = runTest {
         val db = createTestDatabaseManager()
         seedRegistryFile(db, listOf(feedLabeledDrive))
@@ -683,7 +629,7 @@ class DriveRegistryTest {
         val recorder = WriteRecorder(existingServerFile = serverFile)
         val registry = buildRegistry(db, recorder = recorder)
 
-        val local = registry.bootstrap(deferServerReconcile = true)
+        val local = registry.bootstrap(deferServerReconcile = true).drives
         registry.start(
             onMount = {},
             onUnmount = {},
@@ -711,7 +657,7 @@ class DriveRegistryTest {
         val recorder = WriteRecorder(existingServerFile = serverFile)
         val registry = buildRegistry(db, eventBus = eventBus, recorder = recorder)
 
-        val local = registry.bootstrap(deferServerReconcile = true)
+        val local = registry.bootstrap(deferServerReconcile = true).drives
         val observed = mutableListOf<LabeledDrive>()
         val unmounted = mutableListOf<Uuid>()
         registry.start(
@@ -755,7 +701,7 @@ class DriveRegistryTest {
         val recorder = WriteRecorder(existingServerFile = serverFile)
         val registry = buildRegistry(db, recorder = recorder)
 
-        val local = registry.bootstrap(deferServerReconcile = true)
+        val local = registry.bootstrap(deferServerReconcile = true).drives
 
         val mounted = mutableListOf<LabeledDrive>()
         registry.reconcileWithServer(local.mapTo(HashSet()) { it.drive.alias }) { mounted += it }
@@ -773,7 +719,7 @@ class DriveRegistryTest {
         )
         val registry = buildRegistry(db, recorder = recorder)
 
-        val local = registry.bootstrap(deferServerReconcile = true)
+        val local = registry.bootstrap(deferServerReconcile = true).drives
         registry.start(
             onMount = {},
             onUnmount = {},
@@ -1069,7 +1015,6 @@ class DriveRegistryTest {
         eventBus: EventBus = EventBus(),
         recorder: WriteRecorder = WriteRecorder(),
         credentialsManager: CredentialsManager = CredentialsManager(),
-        timeSource: TimeSource = TimeSource.Monotonic,
     ): DriveRegistry {
         kotlinx.coroutines.runBlocking {
             credentialsManager.setActiveCredentials(
@@ -1083,7 +1028,6 @@ class DriveRegistryTest {
         return DriveRegistry(
             credentialsManager = credentialsManager,
             databaseManager = db,
-            timeSource = timeSource,
             getFileHeaderByUid = { _, _ -> recorder.fetch() },
             uploadFile = { request ->
                 // Record the attempt regardless of outcome so retries are observable.

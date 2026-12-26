@@ -363,7 +363,7 @@ class AuthConnectionCoordinator(
                 // [scheduleRegistryReconcile] does the server half afterwards, on a foreground start
                 // only (promoteToForeground replays it for a launch that began headless).
                 // Unconditional: BG sync's syncAll() needs the drive list.
-                val initialDrives = driveRegistry.bootstrap(deferServerReconcile = true)
+                val (initialDrives, hasServerAnswer) = driveRegistry.bootstrap(deferServerReconcile = true)
                 // Resolve which optional drives this app token can actually READ before mounting
                 // anything. The registry is the cross-device "activated" list and is NOT
                 // permission-aware: a drive activated on another device (or before a permission
@@ -444,7 +444,7 @@ class AuthConnectionCoordinator(
                     onUnmount = { driveId -> unmountDrive(driveId, persist = false) },
                     initialBaseline = initialDrives.mapTo(HashSet()) { it.drive.alias },
                 )
-                scheduleRegistryReconcile(initialDrives)
+                if (!hasServerAnswer) scheduleRegistryReconcile(initialDrives)
                 // Resolve read grants off the critical path and prune any live drive we've lost
                 // the grant for (rare). Kicked after connect() so the WS refresh has a client.
                 scheduleGrantReconcile(isRecentFine = true)
@@ -994,7 +994,7 @@ class AuthConnectionCoordinator(
      * Resolve read grants in the background, prune any *live* optional drive we've lost the grant for,
      * and mount again a drive a 403 took down this session once its grant is back (run at sign-in, on the
      * first foreground and on the return from the owner console). Never gates startup. Cancel-and-relaunch so
-     * a foreground reopen after a dead-network cold start retries with a fresh fetch. Both use
+     * a foreground reopen after a dead-network cold start tries again. Both use
      * `persist = false`: the persisted DriveRegistry stays as it is.
      */
     private fun scheduleGrantReconcile(isRecentFine: Boolean) {

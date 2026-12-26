@@ -277,13 +277,13 @@ class PendingUpgradeManagerTest {
         val answers = mutableListOf<CompletableDeferred<UpgradeStatus>>()
         val manager = PendingUpgradeManager(createCredentialsManager(), { asked++; CompletableDeferred<UpgradeStatus>().also { answers += it }.await() })
 
-        manager.checkAtSignIn(this, "token")
+        manager.checkUnlessRunning(this, "token")
         runCurrent()
-        manager.checkAtSignIn(this, "token")
+        manager.checkUnlessRunning(this, "token")
         runCurrent()
         assertEquals(1, asked)
 
-        manager.checkAtSignIn(this, "another token")
+        manager.checkUnlessRunning(this, "another token")
         runCurrent()
         assertEquals(2, asked)
 
@@ -294,7 +294,7 @@ class PendingUpgradeManagerTest {
         answers.last().complete(UpgradeStatus.REQUIRED)
         runCurrent()
         assertIs<PendingUpgradeState.ShowCard>(manager.state.value)
-        manager.checkAtSignIn(this, "another token")
+        manager.checkUnlessRunning(this, "another token")
         runCurrent()
         assertEquals(4, asked, "one that's done doesn't count")
         answers.last().complete(UpgradeStatus.NONE)

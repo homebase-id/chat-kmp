@@ -35,9 +35,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.uuid.Uuid
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeMark
-import kotlin.time.TimeSource
+
+/** With [hasServerAnswer], [drives] has everything the server's registry lists, too. */
+data class Bootstrap(val drives: List<LabeledDrive>, val hasServerAnswer: Boolean)
 
 /**
  * Cross-device registry of optional drives (feed, vault, …) that this identity has
@@ -93,22 +93,18 @@ class DriveRegistry(
     // uncaught handler). Tests pass `backgroundScope` from `runTest` so virtual-time
     // helpers (advanceUntilIdle) see the observer coroutine.
     private val scope: CoroutineScope = supervisedScope("drive-registry"),
-    private val timeSource: TimeSource = TimeSource.Monotonic,
 ) {
     private val stateMutex = Mutex()
     private var observerJob: Job? = null
 
     private val bootstrapMutex = Mutex()
-    private var bootstrapInFlight: CompletableDeferred<List<LabeledDrive>>? = null
+    private var bootstrapInFlight: CompletableDeferred<Bootstrap>? = null
 
     /**
      * Id-set of drives last surfaced to callers. The diff baseline for the observer.
      * Guarded by [stateMutex].
      */
     private var currentDriveIds: Set<Uuid> = emptySet()
-
-    // What [bootstrap] read from the server; [reconcileWithServer] doesn't ask again seconds later.
-    private var bootstrapRead: Pair<TimeMark, List<LabeledDrive>>? = null
 
     /**
      * Optional drives currently registered by this identity. Pure local-DB read — safe
@@ -162,14 +158,14 @@ class DriveRegistry(
      * subsequent call (e.g. after the local DB becomes populated) runs fresh. The
      * [deferServerReconcile] fast path does no network and so never joins that group.
      */
-    suspend fun bootstrap(deferServerReconcile: Boolean = false): List<LabeledDrive> {
+    suspend fun bootstrap(deferServerReconcile: Boolean = false): Bootstrap {
         if (deferServerReconcile) {
             val local = loadDrives()
             if (local.isNotEmpty()) {
                 Logger.i(tag = TAG) {
                     "bootstrap() served ${local.size} local drive(s), server reconcile deferred"
                 }
-                return local
+                return Bootstrap(local, hasServerAnswer = false)
             }
         }
         val (deferred, isLeader) = bootstrapMutex.withLock {
@@ -177,7 +173,7 @@ class DriveRegistry(
             if (existing != null) {
                 existing to false
             } else {
-                val fresh = CompletableDeferred<List<LabeledDrive>>()
+                val fresh = CompletableDeferred<Bootstrap>()
                 bootstrapInFlight = fresh
                 fresh to true
             }
@@ -203,7 +199,7 @@ class DriveRegistry(
         }
     }
 
-    private suspend fun runBootstrap(): List<LabeledDrive> {
+    private suspend fun runBootstrap(): Bootstrap {
         Logger.i(tag = TAG) { "bootstrap() begin" }
         val localOrNull = loadLocalRegistry()
         val local = localOrNull ?: emptyList()
@@ -217,7 +213,8 @@ class DriveRegistry(
         // this device's local index yet, and nothing would mount it at login. (Returning
         // local-when-non-empty was the reconciliation bug — a stale cache never caught up
         // until some later chat-drive sync happened to redeliver the registry file.)
-        val serverFile = fetchServerRegistryFile()
+        val answer = fetchServerRegistryFile()
+        val serverFile = answer.getOrNull()
         if (serverFile != null && localOrNull == null) storeLocally(serverFile)
         val server = serverFile?.let { parseRegistryContent(it) }
 
@@ -226,7 +223,7 @@ class DriveRegistry(
             // cache (empty on a fresh install — the observer picks the file up on the first
             // chat-drive sync). Offline-safe: a failed fetch never drops the user's drives.
             Logger.i(tag = TAG) { "bootstrap() end (local-only, ${local.size} drive(s))" }
-            return local
+            return Bootstrap(local, hasServerAnswer = answer.isSuccess)
         }
 
         // Union local with the server list so a drive activated elsewhere (server-only, not
@@ -235,11 +232,10 @@ class DriveRegistry(
         // dropped. The post-login observer ([start]/[reconcile]) keeps the two converging
         // thereafter, including propagating removals once the local index catches up.
         val merged = unionByAlias(local, server)
-        stateMutex.withLock { bootstrapRead = timeSource.markNow() to server }
         Logger.i(tag = TAG) {
             "bootstrap() end (reconciled local=${local.size} + server=${server.size} -> ${merged.size} drive(s))"
         }
-        return merged
+        return Bootstrap(merged, hasServerAnswer = true)
     }
 
     /** Whether the server's registry lists [driveId]; throws when the server can't be asked or its registry can't be read. */
@@ -250,16 +246,17 @@ class DriveRegistry(
     }
 
     private suspend fun fetchServerRegistry(): List<LabeledDrive>? =
-        fetchServerRegistryFile()?.let { parseRegistryContent(it) }
+        fetchServerRegistryFile().getOrNull()?.let { parseRegistryContent(it) }
 
-    private suspend fun fetchServerRegistryFile(): HomebaseFile? = try {
-        getFileHeaderByUid(SystemDriveConstants.chatDrive.alias, REGISTRY_UNIQUE_ID)
+    /** Null in it when the server has none. */
+    private suspend fun fetchServerRegistryFile(): Result<HomebaseFile?> = try {
+        Result.success(findFileHeaderByUid(SystemDriveConstants.chatDrive.alias, REGISTRY_UNIQUE_ID))
     } catch (e: CancellationException) {
         // Don't swallow cancellation — let the caller's scope tear down cleanly.
         throw e
     } catch (e: Exception) {
         Logger.w(tag = TAG, throwable = e) { "registry server fetch failed — local registry stands" }
-        null
+        Result.failure(e)
     }
 
     /**
@@ -280,8 +277,7 @@ class DriveRegistry(
      * doesn't re-emit them when the chat-drive sync later lands the same file.
      */
     suspend fun reconcileWithServer(known: Set<Uuid>, onMount: suspend (LabeledDrive) -> Unit) {
-        val justRead = stateMutex.withLock { bootstrapRead.also { bootstrapRead = null } }?.takeIf { (at, _) -> at.elapsedNow() < 10.seconds }?.second
-        val server = justRead ?: fetchServerRegistry() ?: return
+        val server = fetchServerRegistry() ?: return
         val added = stateMutex.withLock {
             val fresh = server.filter { it.drive.alias !in known && it.drive.alias !in currentDriveIds }
             currentDriveIds = currentDriveIds + fresh.map { it.drive.alias }
@@ -402,7 +398,7 @@ class DriveRegistry(
         onUnmount: suspend (Uuid) -> Unit,
         initialBaseline: Set<Uuid>? = null,
     ) {
-        observerJob?.cancel()
+        stop()
         val baseline = initialBaseline
             ?: loadDrives().mapTo(HashSet()) { it.drive.alias }
         stateMutex.withLock {
@@ -454,7 +450,6 @@ class DriveRegistry(
         observerJob?.cancel()
         observerJob = null
         stateMutex.withLock {
-            bootstrapRead = null
             currentDriveIds = emptySet()
         }
     }

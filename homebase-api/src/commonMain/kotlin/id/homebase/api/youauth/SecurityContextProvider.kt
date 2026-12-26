@@ -50,8 +50,12 @@ class SecurityContextProvider(
      */
     suspend fun getSecurityContext(): SecurityContext? = fetchContext(OWN_CONTEXT)
 
-    /** As [getSecurityContext], with the failure thrown as it is: a server answer isn't a network failure. */
-    suspend fun readSecurityContext(): SecurityContext = readContext(OWN_CONTEXT)
+    /**
+     * As [getSecurityContext], with the failure thrown as it is: a server answer isn't a network failure.
+     * With [isRecentFine] the [recentSecurityContext] will do.
+     */
+    suspend fun readSecurityContext(isRecentFine: Boolean = false): SecurityContext =
+        (if (isRecentFine) recentSecurityContext() else null) ?: readContext(OWN_CONTEXT)
 
     private class Answer(val token: String, val context: SecurityContext, val at: TimeMark)
 

@@ -101,7 +101,7 @@ class ConnectionRequestService(
 
     init {
         val atStart = contactsSignIn.value
-        scope.launch { contactsSignIn.dropWhile { it == atStart }.filterNotNull().collect { onlineRefresh.launch() } }
+        scope.launch { contactsSignIn.dropWhile { it == atStart }.filterNotNull().collect { onlineRefresh.refreshIfAsked() } }
         // Undispatched, so a replayed SessionEnded is handled before anyone can call start().
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             eventBus.events.collect { event ->
@@ -122,7 +122,7 @@ class ConnectionRequestService(
                     is BackendEvent.CircleNetworkEvent.ConnectionRequestFinalized -> {
                         newlyConnected(event.identity)
                     }
-                    is BackendEvent.ConnectionOnline -> onlineRefresh.launch()
+                    is BackendEvent.ConnectionOnline -> onlineRefresh.refreshUnlessRunning()
                     is BackendEvent.SessionEnded -> reset()
                     else -> {}
                 }

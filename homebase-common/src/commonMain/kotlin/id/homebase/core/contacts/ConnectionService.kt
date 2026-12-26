@@ -142,7 +142,6 @@ class ConnectionService(
     private suspend fun <T> asContacts(change: suspend ConnectionNetworkProvider.() -> T): T =
         (appOf(CONTACTS_APP.id) ?: throw AppNotSignedIn(CONTACTS_APP.slug)).changeCircle(provider, takesAway = false, change)
 
-
     private val connecting = MutableStateFlow<Set<OdinId>>(emptySet())
 
     /** Runs [call], our own send to or accept of [odinId]: its answer comes after the events for the connection it makes. */
@@ -189,7 +188,7 @@ class ConnectionService(
                     }
                     // When the websocket comes back after an offline window, reconcile
                     // against the server — covers the airplane-mode-off case.
-                    is BackendEvent.ConnectionOnline -> onlineRefresh.launch()
+                    is BackendEvent.ConnectionOnline -> onlineRefresh.refreshUnlessRunning()
                     // Connection/circle state changed somewhere (another device, owner-console,
                     // server-side). These fan out to every session and echo our own mutations, so
                     // a single connection edit or a bulk circle change can arrive as a burst —
@@ -215,8 +214,9 @@ class ConnectionService(
 
     /**
      * Logout: cancel any in-flight refresh and drop the connection map back to
-     * the not-loaded state, so the next login's [start] re-hydrates from cache and re-fetches. The init eventBus collector is left
-     * running (it's app-scoped, single, and gates on the new session's events).
+     * the not-loaded state, so the next login's [start] re-hydrates from cache
+     * and re-fetches. The init eventBus collector is left running (it's
+     * app-scoped, single, and gates on the new session's events).
      */
     fun reset() {
         onlineRefresh.reset()

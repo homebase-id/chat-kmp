@@ -15,32 +15,36 @@ private val WAIT_FOR_ONLINE = 5.seconds
  * read waits for it too: one before it would only be done again.
  */
 internal class OnlineRefresh(private val scope: CoroutineScope, private val isOnline: () -> Boolean, private val refresh: suspend () -> Unit) {
-    private val hasRead = MutableStateFlow(false)
-    private var first: Job? = null
+    private val asked = MutableStateFlow(false)
+    private var starting: Job? = null
     private var running: Job? = null
 
     /** Shows what's [saved], then reads as soon as there's a live connection, or after [WAIT_FOR_ONLINE] without one. */
     fun start(saved: suspend () -> Unit) {
-        if (first != null) return
-        first = scope.launch {
+        if (starting != null) return
+        starting = scope.launch {
             saved()
-            if (!isOnline()) withTimeoutOrNull(WAIT_FOR_ONLINE) { hasRead.first { it } }
-            if (!hasRead.value) launch()
+            if (!isOnline()) withTimeoutOrNull(WAIT_FOR_ONLINE) { asked.first { it } }
+            if (!asked.value) refreshUnlessRunning()
         }
     }
 
-    /** One that's running is left to finish. */
-    fun launch() {
-        hasRead.value = true
+    /** For a reason of its own to read; the first read, when that's still to come, will do. */
+    fun refreshIfAsked() {
+        if (asked.value) refreshUnlessRunning()
+    }
+
+    fun refreshUnlessRunning() {
+        asked.value = true
         if (running?.isActive == true) return
         running = scope.launch { refresh() }
     }
 
     fun reset() {
-        first?.cancel()
-        first = null
+        starting?.cancel()
+        starting = null
         running?.cancel()
         running = null
-        hasRead.value = false
+        asked.value = false
     }
 }
