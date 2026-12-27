@@ -757,7 +757,15 @@ class ConversationStream(
         if (getConversationById(conversationId)?.storedPreview != null) return
         val newest = mapper.lastMessageHere(conversationId) ?: return
         val before = _conversations.value.items
-        updateConversation(conversationId) { if (it.storedPreview == null) it.withNewestMessage(newest).copy(previewDue = true) else it }
+        updateConversation(conversationId) {
+            val known = it.newestMessage
+            when {
+                it.storedPreview != null -> it
+                // One that arrived since is newer than what was read above.
+                known != null && known.at >= newest.at -> it.copy(previewDue = true)
+                else -> it.withNewestMessage(newest).copy(previewDue = true)
+            }
+        }
         writeDuePreviews(before, _conversations.value.items)
     }
 

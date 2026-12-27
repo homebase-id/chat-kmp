@@ -5,6 +5,7 @@ import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.client.drives.query.TimeRowCursor
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.chat.data.MessageUiModel
+import id.homebase.core.util.FailureReason
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,8 +32,8 @@ data class MessageWindow(
     /** From here on nothing is missing; older ones stay out, as others around them may be. Null when that's not known. */
     val filledFrom: TimeRowCursor? = CHAT_START,
     val isLoadingOlderFromServer: Boolean = false,
-    /** The last load from the server failed; nothing but the user, or opening the chat again, tries it again. */
-    val olderFromServerFailed: Boolean = false,
+    /** Why the last load from the server failed; nothing but the user, or opening the chat again, tries it again. */
+    val olderFromServerFailure: FailureReason? = null,
 ) {
     /** The server may hold messages older than local EOS (#1223). */
     val serverHasMoreOlder: Boolean get() = filledFrom != CHAT_START
@@ -274,12 +275,16 @@ class PaginatedConversationState(
     fun setLoadingNewer(conversationId: Uuid, loading: Boolean) = updateWindow(conversationId) { it.copy(isLoadingNewer = loading) }
 
     fun startLoadingOlderFromServer(conversationId: Uuid) = updateWindow(conversationId) {
-        it.copy(isLoadingOlderFromServer = true, olderFromServerFailed = false)
+        it.copy(isLoadingOlderFromServer = true, olderFromServerFailure = null)
     }
 
-    fun endLoadingOlderFromServer(conversationId: Uuid, failed: Boolean) = updateWindow(conversationId) {
-        it.copy(isLoadingOlderFromServer = false, olderFromServerFailed = failed)
+    fun endLoadingOlderFromServer(conversationId: Uuid, failure: FailureReason?) = updateWindow(conversationId) {
+        it.copy(isLoadingOlderFromServer = false, olderFromServerFailure = failure)
     }
+
+    fun forgetOlderFromServerFailure(conversationId: Uuid) = updateWindow(conversationId) { it.copy(olderFromServerFailure = null) }
+
+    fun setFilledFrom(conversationId: Uuid, filledFrom: TimeRowCursor?) = updateWindow(conversationId) { it.copy(filledFrom = filledFrom) }
 
     /** A page from the server is in the window: the last step of loading one. */
     fun olderPageFromServerLanded(conversationId: Uuid, filledFrom: TimeRowCursor?) = updateWindow(conversationId) {

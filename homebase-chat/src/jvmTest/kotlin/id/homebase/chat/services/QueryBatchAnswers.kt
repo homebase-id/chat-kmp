@@ -27,13 +27,14 @@ internal fun serverMessage(
     dataType: Int = 0,
     content: String = """{"message":"m","deliveryStatus":20,"isEdited":false,"version":1}""",
     localTags: List<Uuid> = emptyList(),
+    arrivedAt: Long = sentAt,
 ): String = """{
     "fileId": "$uniqueId", "driveId": "${chatTargetDrive.alias}", "fileState": "active", "fileSystemType": "standard",
     "sharedSecretEncryptedKeyHeader": {
         "encryptionVersion": 1, "iv": "AAAAAAAAAAAAAAAAAAAAAA==", "encryptedAesKey": "AAAAAAAAAAAAAAAAAAAAAA=="
     },
     "fileMetadata": {
-        "globalTransitId": "${Uuid.random()}", "created": $sentAt, "updated": $sentAt, "isEncrypted": false,
+        "globalTransitId": "${Uuid.random()}", "created": $arrivedAt, "updated": $arrivedAt, "isEncrypted": false,
         "senderOdinId": "a.test", "originalAuthor": "a.test",
         "appData": {
             "uniqueId": "$uniqueId", "fileType": ${ChatProtocol.MessageFileType}, "dataType": $dataType, "groupId": "$conversationId",

@@ -35,6 +35,7 @@ import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ChatMessageActionService
 import id.homebase.chat.viewonce.ViewOnceActions
 import id.homebase.chat.services.ChatMessageSenderService
+import id.homebase.chat.services.AroundMessage
 import id.homebase.chat.services.ChatMessageStream
 import id.homebase.chat.services.ChatMessagesData
 import id.homebase.chat.services.ChatProtocol
@@ -303,7 +304,7 @@ class ConversationListViewModel(
         isMessageInWindow = chatMessageStream::isMessageInWindow,
         isExcludedFromView = ::isExcludedFromView,
         loadAroundMessage = chatMessageStream::loadConversationAroundMessage,
-        reportUnavailable = ::reportJumpTargetUnavailable,
+        reportNotShown = ::reportJumpTargetNotShown,
         reportExcluded = ::reportJumpTargetExcluded,
     )
 
@@ -455,9 +456,9 @@ class ConversationListViewModel(
                 }
             }
         },
-        seedWindowAround = { conversationId, messageId ->
-            chatMessageStream.loadConversationAroundMessage(conversationId, messageId)
-        },
+        // It may have come into the window by itself, or be left out of it for what is missing after it.
+        seedWindowAround = { conversationId, messageId -> jumpCoordinator.ensureWindowContains(conversationId, messageId) },
+        reportNotShown = ::reportJumpTargetNotShown,
         sendInfo = { res -> sendEvent(ConversationListUiEvent.ShowInfoMessage(res)) },
     )
 
@@ -465,11 +466,12 @@ class ConversationListViewModel(
     private fun CoroutineScope.handleJumpTargetMiss(
         conversationId: Uuid,
         messageId: Uuid,
+        outcome: AroundMessage,
         trigger: ConversationLoadTrigger,
         onGiveUp: () -> Unit,
     ) {
-        if (!shouldWaitForJumpTarget(trigger)) {
-            reportJumpTargetUnavailable(conversationId, messageId)
+        if (outcome is AroundMessage.NotFilled || !shouldWaitForJumpTarget(trigger)) {
+            reportJumpTargetNotShown(conversationId, messageId, outcome)
             onGiveUp()
             return
         }
@@ -477,7 +479,7 @@ class ConversationListViewModel(
             // Contained, not swallowed: this is a child of currentConversationJob, so an
             // exception here (a logout mid-wait makes requireActiveCredentials throw) would
             // cancel the parent and strand the detail pane spinning forever.
-            val outcome = try {
+            val waited = try {
                 jumpTargetWaiter.awaitJumpTarget(conversationId, messageId)
             } catch (e: CancellationException) {
                 throw e
@@ -487,7 +489,7 @@ class ConversationListViewModel(
                 }
                 JumpTargetOutcome.TimedOut
             }
-            if (outcome == JumpTargetOutcome.TimedOut) onGiveUp()
+            if (waited == JumpTargetOutcome.TimedOut || waited == JumpTargetOutcome.NotShown) onGiveUp()
         }
     }
 
@@ -2131,11 +2133,11 @@ class ConversationListViewModel(
                         // newer messages arrived since. The fallback inside
                         // loadConversationAroundMessage covers the case where
                         // the anchor's message has been purged from the DB.
-                        val found = chatMessageStream
+                        val outcome = chatMessageStream
                             .loadConversationAroundMessage(conversationId, anchorTarget, fillFromServer = messageIdForScroll != null)
-                        logJumpTargetLookup(conversationId, anchorTarget, found, trigger)
-                        if (!found && messageIdForScroll != null) {
-                            handleJumpTargetMiss(conversationId, messageIdForScroll, trigger) {
+                        logJumpTargetLookup(conversationId, anchorTarget, outcome, trigger)
+                        if (outcome != AroundMessage.Shown && messageIdForScroll != null) {
+                            handleJumpTargetMiss(conversationId, messageIdForScroll, outcome, trigger) {
                                 jumpCoordinator.disarm()
                             }
                         }
@@ -2150,10 +2152,10 @@ class ConversationListViewModel(
                         "open conversationId=$conversationId hasCached=true target=$messageIdForScroll " +
                             "→ ensureWindowContains"
                     }
-                    val found = jumpCoordinator.ensureWindowContains(conversationId, messageIdForScroll)
-                    logJumpTargetLookup(conversationId, messageIdForScroll, found, trigger)
-                    if (!found) {
-                        handleJumpTargetMiss(conversationId, messageIdForScroll, trigger) {
+                    val outcome = jumpCoordinator.ensureWindowContains(conversationId, messageIdForScroll)
+                    logJumpTargetLookup(conversationId, messageIdForScroll, outcome, trigger)
+                    if (outcome != AroundMessage.Shown) {
+                        handleJumpTargetMiss(conversationId, messageIdForScroll, outcome, trigger) {
                             jumpCoordinator.disarm()
                         }
                     }
@@ -2164,10 +2166,7 @@ class ConversationListViewModel(
                 }
 
                 launch {
-                    loadingOlderMessages(conversationId, saysWhyItFailed = false) {
-                        chatMessageStream.fillWindow(conversationId)
-                        conversationStream.onConversationFilled(conversationId)
-                    }
+                    loadingOlderMessages(conversationId, saysWhyItFailed = false) { chatMessageStream.fillWindow(conversationId) }
                 }
 
                 chatMessageStream.observeMessages(conversationId).withExit(exitOf(conversationId)).collect { (messageState, exitedAt) ->
@@ -2339,7 +2338,7 @@ class ConversationListViewModel(
                                     isLoadingNewer = window.isLoadingNewer,
                                     filledFrom = window.filledFrom,
                                     isLoadingOlderFromServer = window.isLoadingOlderFromServer,
-                                    olderFromServerFailed = window.olderFromServerFailed,
+                                    olderFromServerFailure = window.olderFromServerFailure,
                                 )
                             }
 
@@ -2398,6 +2397,7 @@ class ConversationListViewModel(
     private suspend fun loadingOlderMessages(conversationId: Uuid, saysWhyItFailed: Boolean, load: suspend () -> Unit) {
         try {
             load()
+            conversationStream.onConversationFilled(conversationId)
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             Logger.w(throwable = e, tag = TAG) { "load older from server failed id=$conversationId: ${e.message}" }
@@ -2442,7 +2442,12 @@ class ConversationListViewModel(
      * The copy claims a deletion, so this is not used for a notification tap — see
      * [shouldWaitForJumpTarget].
      */
-    private fun reportJumpTargetUnavailable(conversationId: Uuid, messageId: Uuid) {
+    private fun reportJumpTargetNotShown(conversationId: Uuid, messageId: Uuid, outcome: AroundMessage) {
+        if (outcome is AroundMessage.NotFilled) {
+            // The cause is logged where the request failed.
+            sendEvent(ShowErrorMessage(MR.string.chat_error_load_older_messages, outcome.cause))
+            return
+        }
         Logger.w(tag = TAG) {
             "jump-to-message target unavailable id=$conversationId message=$messageId — " +
                 "anchor not in DB, landed on latest page"
@@ -2485,13 +2490,16 @@ class ConversationListViewModel(
     private fun logJumpTargetLookup(
         conversationId: Uuid,
         messageId: Uuid,
-        found: Boolean,
+        outcome: AroundMessage,
         trigger: ConversationLoadTrigger,
     ) {
         if (trigger != ConversationLoadTrigger.NotificationResolved) return
         Logger.i(tag = "NotifTap") {
-            "message stage: convo=$conversationId msg=$messageId anchorFound=$found " +
-                (if (found) "(window centered on it)" else "(no DriveMainIndex row — entering bounded wait)")
+            "message stage: convo=$conversationId msg=$messageId " + when (outcome) {
+                AroundMessage.Shown -> "window centered on it"
+                AroundMessage.NotHere -> "no DriveMainIndex row — entering bounded wait"
+                is AroundMessage.NotFilled -> "local, but what came after it couldn't be fetched"
+            }
         }
     }
 }

@@ -30,6 +30,7 @@ import id.homebase.chat.services.convo.UnreadMentionIndex
 import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.core.config.chatTargetDrive
+import id.homebase.core.util.failureReason
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -354,7 +355,11 @@ class ChatMessageStream(
         paginatedState.setLoadingOlder(conversationId, true)
         try {
             val start = TimeSource.Monotonic.markNow()
-            val result = fetchWindowPage(conversationId, serverHistory.filledFrom(conversationId), window.olderCursor)
+            val filledFrom = serverHistory.filledFrom(conversationId)
+            if (reloadIfCutOff(conversationId, filledFrom)) return
+            val result = fetchWindowPage(conversationId, filledFrom, window.olderCursor)
+            // BEFORE the prepend: the last page would show the Header for one frame if the window still said it goes to the start.
+            paginatedState.setFilledFrom(conversationId, filledFrom)
             paginatedState.prependOlderMessages(
                 conversationId = conversationId,
                 olderMessages = result.records,
@@ -374,15 +379,25 @@ class ChatMessageStream(
     }
 
     /**
-     * Fill the window of a chat just opened to a full page from the server, when this device has less. One that failed when
-     * the chat was open before is tried again.
+     * A fresh sync since this window was loaded may have left a gap above some of its messages, so nothing joins on to it any
+     * more: it is loaded again, from the newest. True when it was.
+     */
+    private suspend fun reloadIfCutOff(conversationId: Uuid, filledFrom: TimeRowCursor?): Boolean {
+        val isCutOff = messagesInWindow(conversationId).any { it.isBefore(filledFrom) }
+        if (isCutOff) loadConversation(conversationId)
+        return isCutOff
+    }
+
+    /**
+     * Fill the window of a chat just opened to a full page from the server, when this device has less. A load that failed when
+     * the chat was open before may be tried again.
      */
     suspend fun fillWindow(conversationId: Uuid) {
+        paginatedState.forgetOlderFromServerFailure(conversationId)
         while (true) {
             val window = paginatedState.getWindow(conversationId) ?: return
             if (window.messages.size >= PaginatedConversationState.PAGE_SIZE || !window.canLoadOlderFromServer) return
-            val added = loadOlderMessagesFromServer(conversationId)
-            if (added.isNotEmpty()) withContext(mapDispatcher) { surface(conversationId, added) }
+            loadOlderMessagesFromServer(conversationId)
         }
     }
 
@@ -390,30 +405,29 @@ class ChatMessageStream(
      * Local history is exhausted but the server may hold older messages (#1223) — fetch one server page, upsert it locally
      * (drive cursor untouched), then re-read through the normal local paging path so [MessageWindow.olderCursor] and
      * [MessageWindow.hasOlderMessages] advance atomically and local auto-paging resumes. A failure is thrown, and stays in
-     * [MessageWindow.olderFromServerFailed].
-     *
-     * @return the messages it added to the window.
+     * [MessageWindow.olderFromServerFailure].
      */
-    suspend fun loadOlderMessagesFromServer(conversationId: Uuid): List<MessageUiModel> {
+    suspend fun loadOlderMessagesFromServer(conversationId: Uuid) {
         val window = paginatedState.getWindow(conversationId) ?: run {
             Logger.d(tag = "ChatPaging") { "loadOlderFromServer($conversationId) skip: no window" }
-            return emptyList()
+            return
         }
         if (!window.canLoadOlderFromServer) {
             Logger.d(tag = "ChatPaging") {
                 "loadOlderFromServer($conversationId) skip: loading=${window.isLoadingOlderFromServer} " +
                     "hasLocalOlder=${window.hasOlderMessages} serverHasMore=${window.serverHasMoreOlder}"
             }
-            return emptyList()
+            return
         }
         paginatedState.startLoadingOlderFromServer(conversationId)
-        try {
+        val added = try {
             val start = TimeSource.Monotonic.markNow()
             val anchor = window.messages.firstOrNull()?.sqlUserDate?.toEpochMilliseconds()
-            serverHistory.fetchOlderPage(conversationId, anchor)
+            val askedFrom = serverHistory.fetchOlderPage(conversationId, anchor)
             // Not the page's own: a fresh sync in between may have moved it.
             val filledFrom = serverHistory.filledFrom(conversationId)
-            val result = fetchPageJustSaved(conversationId, filledFrom, window)
+            if (reloadIfCutOff(conversationId, filledFrom)) return
+            val result = fetchPageJustSaved(conversationId, filledFrom, window, askedFrom)
             // A jump in the meantime put another window in its place, which this page doesn't join on to.
             val joins = paginatedState.getWindow(conversationId)?.olderCursor == window.olderCursor
             if (joins) {
@@ -435,11 +449,16 @@ class ChatMessageStream(
                     "filledFrom=$filledFrom took=${start.elapsedNow()}"
             }
             val shown = window.messages.mapTo(HashSet()) { it.id }
-            return if (joins) result.records.filterNot { it.id in shown } else emptyList()
+            if (joins) result.records.filterNot { it.id in shown } else emptyList()
         } catch (t: Throwable) {
             // Leaving the chat cancels it, which is no failure; its HTTP client closing is.
-            paginatedState.endLoadingOlderFromServer(conversationId, failed = currentCoroutineContext().isActive)
+            paginatedState.endLoadingOlderFromServer(conversationId, failure = t.failureReason().takeIf { currentCoroutineContext().isActive })
             throw t
+        }
+        if (added.isEmpty()) return
+        withContext(mapDispatcher) {
+            // A chat's first messages are news to this device; scrolling up through old ones mustn't pin each old poll.
+            if (window.messages.size < PaginatedConversationState.PAGE_SIZE) surface(conversationId, added) else refreshPinnedFor(conversationId)
         }
     }
 
@@ -464,6 +483,7 @@ class ChatMessageStream(
         paginatedState.setLoadingNewer(conversationId, true)
         try {
             val start = TimeSource.Monotonic.markNow()
+            if (reloadIfCutOff(conversationId, serverHistory.filledFrom(conversationId))) return
             val result = fetchMessages(
                 conversationId = conversationId,
                 limit = PaginatedConversationState.PAGE_SIZE,
@@ -526,35 +546,35 @@ class ChatMessageStream(
      * message isn't in the local DB (purged, never synced), falls back to
      * [loadConversation].
      *
-     * Returns true when the anchor was found and a window centered on it was
-     * built, false when it fell back to the latest page. Callers performing an
-     * explicit jump use the false result to tell the user the target is gone,
-     * rather than silently landing on the latest page.
+     * Returns [AroundMessage.Shown] when a window centered on the anchor was
+     * built; otherwise it fell back to the latest page. Callers performing an
+     * explicit jump tell the user why, rather than silently landing there.
      *
      * A target with messages missing between it and the rest of the chat is only shown once
-     * those are here: with [fillFromServer] they are fetched, without it (or when that fails)
-     * the target counts as not found.
+     * those are here: with [fillFromServer] they are fetched, without it the target counts as
+     * not here.
      */
     suspend fun loadConversationAroundMessage(
         conversationId: Uuid,
         messageUniqueId: Uuid,
         fillFromServer: Boolean = true,
-    ): Boolean = withContext(mapDispatcher) {
+    ): AroundMessage = withContext(mapDispatcher) {
         val target = getMessage(messageUniqueId) ?: run {
             Logger.d(tag = "ChatPaging") {
                 "loadAround($conversationId, $messageUniqueId) anchor not in DB; falling back to loadConversation"
             }
             loadConversation(conversationId)
-            return@withContext false
+            return@withContext AroundMessage.NotHere
         }
+        var fillFailure: Exception? = null
         var filledFrom = serverHistory.filledFrom(conversationId)
         if (fillFromServer && target.isBefore(filledFrom)) {
-            fillDownTo(conversationId, target)
+            fillFailure = fillDownTo(conversationId, target)
             filledFrom = serverHistory.filledFrom(conversationId)
         }
         if (target.isBefore(filledFrom)) {
             loadConversation(conversationId)
-            return@withContext false
+            return@withContext fillFailure?.let(AroundMessage::NotFilled) ?: AroundMessage.NotHere
         }
         // Same read-then-register race as loadConversation, and this is the path a
         // scroll-anchored open takes (#1135).
@@ -569,17 +589,19 @@ class ChatMessageStream(
         if (racedConcurrentWrite) {
             seedWindowAround(conversationId, messageUniqueId, target, serverHistory.filledFrom(conversationId), merge = true)
         }
-        true
+        AroundMessage.Shown
     }
 
-    /** Fetches what is missing down to [target], and a page more above it, as far as that works. */
-    private suspend fun fillDownTo(conversationId: Uuid, target: MessageUiModel) {
+    /** Fetches what is missing down to [target], and a page more above it, as far as that works; returns what stopped it. */
+    private suspend fun fillDownTo(conversationId: Uuid, target: MessageUiModel): Exception? {
         try {
             serverHistory.fillDownTo(conversationId, target.sqlUserDate.toEpochMilliseconds())
             serverHistory.fetchOlderPage(conversationId)
+            return null
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             Logger.w(throwable = e, tag = "ChatPaging") { "filling $conversationId down to ${target.id} failed" }
+            return e
         }
     }
 
@@ -665,7 +687,10 @@ class ChatMessageStream(
                     continue
                 }
                 try {
-                    val result = fetchWindowPage(conversationId, serverHistory.filledFrom(conversationId))
+                    val filledFrom = serverHistory.filledFrom(conversationId)
+                    if (reloadIfCutOff(conversationId, filledFrom)) continue
+                    paginatedState.setFilledFrom(conversationId, filledFrom)
+                    val result = fetchWindowPage(conversationId, filledFrom)
                     if (result.records.isEmpty()) continue
                     paginatedState.upsert(conversationId, result.records)
                     // Auto-pin here too, not only on live BatchReceived: an own-send
@@ -695,13 +720,11 @@ class ChatMessageStream(
         val grouped = messages.groupBy { it.conversationId }
         Logger.d("ChatMessageStream: processIncrementalBatch ${messages.size} messages across ${grouped.size} conversation(s)")
         grouped.forEach { (conversationId, msgs) ->
-            val window = paginatedState.getWindow(conversationId) ?: run {
-                // No window yet. If that's because an initial load is mid-fetch,
-                // flag it — otherwise this batch is lost to both this gate and the
-                // loader's pre-write snapshot (#1135).
-                paginatedState.markInitialLoadDirty(conversationId)
-                return@forEach
-            }
+            // An initial load that is mid-fetch gets a window of its own, also in place of one
+            // that is there now: flag it — otherwise this batch is lost to both this gate and
+            // the loader's pre-write snapshot (#1135).
+            paginatedState.markInitialLoadDirty(conversationId)
+            val window = paginatedState.getWindow(conversationId) ?: return@forEach
             // Gate: when the user has paged backwards (hasNewerMessages == true), the
             // window doesn't include the latest messages. Stream events that arrive while
             // the user is deep in history would land out of order; defer them until the
@@ -907,12 +930,23 @@ class ChatMessageStream(
         return null
     }
 
-    /** What is older than [window], and what was sent in the same millisecond as its oldest but saved here after that. */
-    private suspend fun fetchPageJustSaved(conversationId: Uuid, filledFrom: TimeRowCursor?, window: MessageWindow): BatchResult<MessageUiModel> {
-        val oldest = window.olderCursor?.paging ?: return fetchWindowPage(conversationId, filledFrom)
-        val tied = window.messages.count { it.sqlUserDate.toEpochMilliseconds() == oldest.time.milliseconds }
-        val cursor = QueryBatchCursor(paging = TimeRowCursor.endOf(oldest.time))
-        return fetchWindowPage(conversationId, filledFrom, cursor, limit = PaginatedConversationState.PAGE_SIZE + tied)
+    /**
+     * What a page our server was [askedFrom] added to [window]: what is older, what was sent in the same millisecond as its
+     * oldest but saved here after that, and what belongs between its messages.
+     */
+    private suspend fun fetchPageJustSaved(
+        conversationId: Uuid,
+        filledFrom: TimeRowCursor?,
+        window: MessageWindow,
+        askedFrom: TimeRowCursor?,
+    ): BatchResult<MessageUiModel> {
+        val oldest = window.olderCursor?.paging?.time ?: return fetchWindowPage(conversationId, filledFrom)
+        var from = maxOf(oldest, askedFrom?.time ?: oldest)
+        if (window.hasNewerMessages) from = minOf(from, UnixTimeUtc(window.messages.last().sqlUserDate))
+        val shown = window.messages.count { UnixTimeUtc(it.sqlUserDate) <= from }
+        return fetchWindowPage(
+            conversationId, filledFrom, QueryBatchCursor(paging = TimeRowCursor.endOf(from)), limit = PaginatedConversationState.PAGE_SIZE + shown,
+        )
     }
 
     /** The next page of what a chat shows, newest first: none of the messages it isn't filled down to yet. */

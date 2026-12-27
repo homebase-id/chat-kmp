@@ -33,6 +33,14 @@ object ChatFilledFrom {
     internal suspend fun of(dbm: DatabaseManager, conversationId: Uuid): TimeRowCursor? =
         dbm.keyValue.selectByKey(FILLED_FROM_KEY)?.data_?.decode()?.of(conversationId)
 
+    /**
+     * Where to ask our server from for what is older. What the first sync left is by our server's clock, and a sender's can run
+     * ahead: a message it didn't bring may say it was sent after that. So the first time a chat asks a day later than that.
+     */
+    internal suspend fun askFrom(dbm: DatabaseManager, conversationId: Uuid): TimeRowCursor? =
+        dbm.keyValue.selectByKey(FILLED_FROM_KEY)?.data_?.decode()
+            ?.let { stored -> stored.chats[conversationId] ?: stored.allChats?.let { TimeRowCursor.startOf(it.time.addDays(1)) } }
+
     /** A fresh sync brought every message sent since [completeSince]; what chats were filled to before says nothing now. */
     fun startOver(db: OdinDatabase, completeSince: UnixTimeUtc) = db.save(Stored(allChats = TimeRowCursor.startOf(completeSince)))
 

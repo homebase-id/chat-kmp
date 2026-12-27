@@ -1,6 +1,7 @@
 package id.homebase.chat.conversationlist
 
 import co.touchlab.kermit.Logger
+import id.homebase.chat.services.AroundMessage
 import id.homebase.resources.MR
 import id.homebase.resources.conversation_jump_message_not_arrived
 import kotlinx.coroutines.delay
@@ -15,7 +16,8 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 
-enum class JumpTargetOutcome { AlreadyLocal, Arrived, TimedOut }
+/** [NotShown]: it is on this device, but the chat couldn't be loaded around it. */
+enum class JumpTargetOutcome { AlreadyLocal, Arrived, TimedOut, NotShown }
 
 /**
  * Only a notification tap waits: it announces something not synced yet. Every other jump
@@ -35,7 +37,8 @@ class JumpTargetWaiter(
     private val isMessageLocal: suspend (messageId: Uuid) -> Boolean,
     private val requestSync: suspend (messageId: Uuid) -> Unit,
     private val setWaiting: (messageId: Uuid, waiting: Boolean) -> Unit,
-    private val seedWindowAround: suspend (conversationId: Uuid, messageId: Uuid) -> Unit,
+    private val seedWindowAround: suspend (conversationId: Uuid, messageId: Uuid) -> AroundMessage,
+    private val reportNotShown: (conversationId: Uuid, messageId: Uuid, outcome: AroundMessage) -> Unit,
     private val sendInfo: (StringResource) -> Unit,
     private val timeout: Duration = DEFAULT_TIMEOUT,
 ) {
@@ -46,7 +49,7 @@ class JumpTargetWaiter(
             Logger.i(tag = NOTIF_TAP) {
                 "message stage: convo=$conversationId msg=$messageId already local — no wait"
             }
-            return JumpTargetOutcome.AlreadyLocal
+            return show(conversationId, messageId, JumpTargetOutcome.AlreadyLocal)
         }
 
         val start = TimeSource.Monotonic.markNow()
@@ -78,11 +81,17 @@ class JumpTargetWaiter(
                 "message stage: convo=$conversationId msg=$messageId landed after " +
                     "${start.elapsedNow().inWholeMilliseconds}ms — re-seeding window around it"
             }
-            seedWindowAround(conversationId, messageId)
-            return JumpTargetOutcome.Arrived
+            return show(conversationId, messageId, JumpTargetOutcome.Arrived)
         } finally {
             setWaiting(messageId, false)
         }
+    }
+
+    private suspend fun show(conversationId: Uuid, messageId: Uuid, whenShown: JumpTargetOutcome): JumpTargetOutcome {
+        val outcome = seedWindowAround(conversationId, messageId)
+        if (outcome == AroundMessage.Shown) return whenShown
+        reportNotShown(conversationId, messageId, outcome)
+        return JumpTargetOutcome.NotShown
     }
 
     // `arrivals` is a plain Flow, so a row landing before the collector subscribes emits into

@@ -1,5 +1,6 @@
 package id.homebase.chat.conversationlist
 
+import id.homebase.chat.services.AroundMessage
 import id.homebase.core.util.ScrollPosition
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -31,8 +32,8 @@ internal class MessageJumpCoordinator(
     private val messagesUiState: MutableStateFlow<MessageListUiState>,
     private val isMessageInWindow: (conversationId: Uuid, messageId: Uuid) -> Boolean,
     private val isExcludedFromView: (conversationId: Uuid, messageId: Uuid) -> Boolean,
-    private val loadAroundMessage: suspend (conversationId: Uuid, messageId: Uuid) -> Boolean,
-    private val reportUnavailable: (conversationId: Uuid, messageId: Uuid) -> Unit,
+    private val loadAroundMessage: suspend (conversationId: Uuid, messageId: Uuid) -> AroundMessage,
+    private val reportNotShown: (conversationId: Uuid, messageId: Uuid, outcome: AroundMessage) -> Unit,
     private val reportExcluded: (conversationId: Uuid, messageId: Uuid) -> Unit,
 ) {
     var pendingTarget: Uuid? = null
@@ -70,11 +71,11 @@ internal class MessageJumpCoordinator(
 
     /**
      * Re-seeds a window centered on [messageId] unless one already holds it.
-     * False means the target is not on disk; reporting that is the caller's, because
-     * on a notification tap it means "not synced yet" and is waited on rather than told.
+     * Reporting one that isn't shown is the caller's, because on a notification tap
+     * [AroundMessage.NotHere] means "not synced yet" and is waited on rather than told.
      */
-    suspend fun ensureWindowContains(conversationId: Uuid, messageId: Uuid): Boolean {
-        if (isMessageInWindow(conversationId, messageId)) return true
+    suspend fun ensureWindowContains(conversationId: Uuid, messageId: Uuid): AroundMessage {
+        if (isMessageInWindow(conversationId, messageId)) return AroundMessage.Shown
         return loadAroundMessage(conversationId, messageId)
     }
 
@@ -108,8 +109,9 @@ internal class MessageJumpCoordinator(
 
         arm(conversationId, messageId)
         messagesUiState.update { it.copy(highlightedMessageId = messageId) }
-        if (!ensureWindowContains(conversationId, messageId)) {
-            reportUnavailable(conversationId, messageId)
+        val outcome = ensureWindowContains(conversationId, messageId)
+        if (outcome != AroundMessage.Shown) {
+            reportNotShown(conversationId, messageId, outcome)
             if (pendingTarget == messageId) disarm()
             messagesUiState.update {
                 if (it.highlightedMessageId == messageId) it.copy(highlightedMessageId = null)

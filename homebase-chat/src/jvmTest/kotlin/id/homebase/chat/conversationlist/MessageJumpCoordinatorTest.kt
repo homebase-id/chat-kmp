@@ -3,13 +3,13 @@ package id.homebase.chat.conversationlist
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.common.OdinId
 import id.homebase.chat.data.MessageUiModel
+import id.homebase.chat.services.AroundMessage
 import id.homebase.chat.services.MessageAppData
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -62,6 +62,9 @@ class MessageJumpCoordinatorTest {
         var loadAroundCalls = 0
             private set
         val reportedUnavailable = mutableListOf<Uuid>()
+        val reportedNotFilled = mutableListOf<Uuid>()
+        val offline = java.io.IOException("offline")
+        val behindAGap = mutableSetOf<Uuid>()
         val reportedExcluded = mutableListOf<Uuid>()
 
         fun coordinator(
@@ -75,21 +78,40 @@ class MessageJumpCoordinatorTest {
             },
             loadAroundMessage = { _, messageId ->
                 loadAroundCalls++
-                if (!onDisk.contains(messageId)) {
-                    false
+                if (messageId in behindAGap) {
+                    AroundMessage.NotFilled(offline)
+                } else if (!onDisk.contains(messageId)) {
+                    AroundMessage.NotHere
                 } else {
                     window.add(messageId)
                     onLoadAround(messageId)
-                    true
+                    AroundMessage.Shown
                 }
             },
-            reportUnavailable = { _, messageId -> reportedUnavailable.add(messageId) },
+            reportNotShown = { _, messageId, outcome ->
+                if (outcome is AroundMessage.NotFilled) reportedNotFilled.add(messageId) else reportedUnavailable.add(messageId)
+            },
             reportExcluded = { _, messageId -> reportedExcluded.add(messageId) },
         )
     }
 
     private fun stateWith(items: List<MessageListContentModel>) =
         MutableStateFlow(MessageListUiState(messages = items.toPersistentList()))
+
+    @Test
+    fun aTargetThatCouldntBeLoadedIsNotCalledGone_andNothingStaysArmed() = runTest {
+        val target = Uuid.random()
+        val state = stateWith(emptyList())
+        val harness = Harness(windowIds = emptyList(), onDisk = setOf(target)).apply { behindAGap += target }
+        val coordinator = harness.coordinator(state)
+
+        coordinator.jumpToMessage(conversationId, target)
+
+        assertEquals(listOf(target), harness.reportedNotFilled)
+        assertEquals(emptyList(), harness.reportedUnavailable)
+        assertNull(coordinator.pendingTarget)
+        assertNull(state.value.highlightedMessageId)
+    }
 
     @Test
     fun inWindowTarget_scrollsAndHighlightsWithoutLoading() = runTest {
@@ -225,7 +247,7 @@ class MessageJumpCoordinatorTest {
         val harness = Harness(windowIds = listOf(target))
         val coordinator = harness.coordinator(state)
 
-        assertTrue(coordinator.ensureWindowContains(conversationId, target))
+        assertEquals(AroundMessage.Shown, coordinator.ensureWindowContains(conversationId, target))
         assertEquals(0, harness.loadAroundCalls)
     }
 
@@ -239,7 +261,7 @@ class MessageJumpCoordinatorTest {
         val harness = Harness(windowIds = emptyList(), onDisk = emptySet())
         val coordinator = harness.coordinator(state)
 
-        assertFalse(coordinator.ensureWindowContains(conversationId, target))
+        assertEquals(AroundMessage.NotHere, coordinator.ensureWindowContains(conversationId, target))
         assertEquals(1, harness.loadAroundCalls)
         assertTrue(harness.reportedUnavailable.isEmpty())
     }

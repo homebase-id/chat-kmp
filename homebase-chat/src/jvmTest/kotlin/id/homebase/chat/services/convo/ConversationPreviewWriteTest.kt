@@ -532,6 +532,18 @@ class ConversationPreviewWriteTest {
     }
 
     @Test
+    fun openingAChatDoesntPutAnOlderMessageOverOneThatJustArrived() = app {
+        fixture.insertHomebaseFile(message("older", base))
+        // Not in the database: as if it came after that was read.
+        fixture.eventBus.emit(BackendEvent.DataEvent.BatchReceived(fixture.chatDriveId, listOf(message("newer", base + 1))))
+        await { it.lastMessage?.text == "newer" }
+
+        stream.onConversationFilled(convoId)
+
+        assertEquals("newer", row.lastMessage?.text)
+    }
+
+    @Test
     fun aFileReadAgainShowsItsPreviewWithNoMessageHere() = app {
         arrives(message("hello", base))
         await { it.unreadCount == 1 }

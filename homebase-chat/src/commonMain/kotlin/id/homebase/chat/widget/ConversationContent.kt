@@ -1287,9 +1287,10 @@ fun ConversationContent(
                                             else -> uiState.isLoadingOlderFromServer
                                         },
                                         modifier = if (animationsEnabled) Modifier.animateItem() else Modifier,
+                                        failure = uiState.olderFromServerFailure.takeIf { item is MessageListContentModel.LoadServerHistory },
                                         onTryAgain = {
                                             onUiAction(ConversationListUiAction.LoadOlderMessagesFromServer(conversation.conversation.id, isAskedByUser = true))
-                                        }.takeIf { item is MessageListContentModel.LoadServerHistory && uiState.olderFromServerFailed },
+                                        },
                                     )
                                 }
                             }

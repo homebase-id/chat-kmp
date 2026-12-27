@@ -463,6 +463,21 @@ class DriveSyncFreshStartTest {
     }
 
     @Test
+    fun aListOfSeveralPagesCountsAsItComesAndShowsWhenItsAllHere() {
+        val drive = Drive()
+        repeat(5) { drive.add(200L + it, LIST) }
+        with(drive) { app ->
+            app.mount(startingPoint = 1000, keeps = false, atMost = 2).round()
+            assertEquals(listOf(5), app.progress)
+        }
+        with(Drive().apply { files += drive.files; fails = { if (it == 2) HttpStatusCode.InternalServerError else null } }) { app ->
+            app.mount(startingPoint = 1000, keeps = false, atMost = 2).round()
+            assertEquals(emptyList(), app.progress)
+            assertEquals(4, app.stopped.single().totalCount, "the list reloads on what did come")
+        }
+    }
+
+    @Test
     fun aListThatCantBeWrittenEndsTheRoundAsThat() = listOf(null, HttpStatusCode.InternalServerError).forEach { messagesFail ->
         val drive = Drive()
         drive.add(200, LIST)

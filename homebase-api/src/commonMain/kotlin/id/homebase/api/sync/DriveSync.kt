@@ -435,7 +435,8 @@ class DriveSync internal constructor(
             first += page.searchResults
             round.writeMeanwhile {
                 write(page.searchResults)
-                if (!page.hasMoreRows) round.report(first.size)
+                round.totalCount += page.searchResults.size
+                if (!page.hasMoreRows) round.showProgress()
             }
         }
 
@@ -485,7 +486,11 @@ class DriveSync internal constructor(
     private suspend fun Round.report(received: Int) {
         if (received == 0) return
         totalCount += received
-        eventBus.emit(BackendEvent.DriveEvent.Progress(driveId, totalCount))
+        showProgress()
+    }
+
+    private suspend fun Round.showProgress() {
+        if (totalCount > 0) eventBus.emit(BackendEvent.DriveEvent.Progress(driveId, totalCount))
     }
 
     private suspend fun DriveQueryProvider.eachPage(

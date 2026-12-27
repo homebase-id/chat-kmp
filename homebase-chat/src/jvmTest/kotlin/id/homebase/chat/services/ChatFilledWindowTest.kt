@@ -6,11 +6,15 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
+import id.homebase.api.client.drives.query.DriveQueryProvider
+import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.client.drives.query.TimeRowCursor
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.sync.DriveSyncManager
+import id.homebase.api.sync.DriveSyncPolicy
 import id.homebase.api.sync.database.OdinDatabase
 import id.homebase.chat.poll.PollDescriptor
 import io.ktor.client.HttpClient
@@ -27,29 +31,32 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
-/** What a chat shows of what is on the device, and how it fills itself from the server, which has a message a second. */
+/** What a chat shows of what is on the device, and how it fills itself from the server, which has a message every other day. */
 class ChatFilledWindowTest {
 
     private val conversationId = ChatMessageStreamTestFixture.conversationId
     private val page = PaginatedConversationState.PAGE_SIZE
 
-    private class Sent(val row: Long, val at: Long) {
+    /** [at] is by the sender's clock, [arrived] by our server's. */
+    private class Sent(val row: Long, val at: Long, val arrived: Long = at) {
         val id: Uuid = Uuid.random()
     }
 
-    /** Answers as odin-core's QueryBatchAsync does, for one chat sorted by when its messages were sent. */
-    private inner class Server(count: Int, at: (Int) -> Long = { (it + 1) * 1000L }) {
-        val messages = List(count) { Sent(row = it + 1L, at = at(it)) }
+    /** Answers as odin-core's QueryBatchAsync does, for one chat: by when its messages were sent, or changed for a sync. */
+    private inner class Server(count: Int, at: (Int) -> Long = { (it + 1) * STEP }) {
+        val messages = MutableList(count) { Sent(row = it + 1L, at = at(it)) }
         val asked = mutableListOf<QueryBatchRequest>()
         var offline = false
         var failAfter = Int.MAX_VALUE
         var hold: CompletableDeferred<Unit>? = null
-        var answers: (Sent) -> String = { serverMessage(conversationId, it.at, it.id) }
+        var answers: (Sent) -> String = { serverMessage(conversationId, it.at, it.id, arrivedAt = it.arrived) }
 
         val client = HttpClient(MockEngine { http ->
             val request = http.queryBatchRequest()
@@ -58,17 +65,20 @@ class ChatFilledWindowTest {
             if (offline || asked.size > failAfter) respond("", HttpStatusCode.ServiceUnavailable) else respond(answer(request), HttpStatusCode.OK)
         })
 
+        fun add(at: Long, arrived: Long = at) = Sent(messages.size + 1L, at, arrived).also { messages += it }
+
         fun cursors() = asked.map { it.resultOptionsRequest.cursorState?.let(QueryBatchCursor::fromJson) }
 
         private fun answer(request: QueryBatchRequest): String {
             val options = request.resultOptionsRequest
-            assertEquals(QueryBatchSortField.UserDate to QueryBatchSortOrder.NewestFirst, options.sorting to options.ordering)
-            assertEquals(listOf(conversationId), request.queryParams.groupId)
+            val bySent = options.sorting == QueryBatchSortField.UserDate
+            if (bySent) assertEquals(QueryBatchSortOrder.NewestFirst to listOf(conversationId), options.ordering to request.queryParams.groupId)
             val cursor = options.cursorState?.let(QueryBatchCursor::fromJson) ?: QueryBatchCursor()
-            fun Sent.asCursor() = TimeRowCursor(UnixTimeUtc(at), row)
+            fun Sent.asCursor() = TimeRowCursor(UnixTimeUtc(if (bySent) at else arrived), row)
             val found = messages
+                .filter { request.queryParams.fileType?.contains(ChatProtocol.MessageFileType) != false && request.queryParams.dataType == null }
                 .filter { sent -> cursor.paging?.let { sent.asCursor() < it } != false && cursor.stop?.let { sent.asCursor() > it } != false }
-                .sortedWith(compareBy({ it.at }, { it.row })).reversed()
+                .sortedWith(compareByDescending<Sent> { it.asCursor().time }.thenByDescending { it.row })
             val answered = found.take(options.maxRecords)
             val next = QueryBatchCursor(paging = answered.lastOrNull()?.asCursor() ?: cursor.paging, stop = cursor.stop)
             return queryBatchAnswer(answered.map { answers(it) }, hasMoreRows = found.size > answered.size, cursor = next)
@@ -114,19 +124,21 @@ class ChatFilledWindowTest {
         }
     }
 
-    /** One message a second: when the first and the last were sent, and whether any between them is missing. */
+    /** One message every other day: when the first and the last were sent, and whether any between them is missing. */
     private fun describe(sentAt: List<Long>) = "${sentAt.size} from ${sentAt.firstOrNull()} to ${sentAt.lastOrNull()}, gaps at " +
-        sentAt.zipWithNext().filter { (a, b) -> b - a != 1000L }
+        sentAt.zipWithNext().filter { (a, b) -> b - a != STEP }
+
+    private fun after(number: Int) = number * STEP + 500
 
     private fun from(at: Long, row: Long? = null) = TimeRowCursor(UnixTimeUtc(at), row)
 
     @Test
     fun aChatWithNothingOnTheDeviceFillsAWindowWhenOpened() = onDevice(Server(200)) { device ->
-        device.has(completeSince = 200_500)
+        device.has(completeSince = after(200))
 
         device.open()
 
-        assertEquals(listOf<QueryBatchCursor?>(QueryBatchCursor(paging = from(200_500, 0))), device.server.cursors())
+        assertEquals(listOf<QueryBatchCursor?>(QueryBatchCursor(paging = from(after(200) + DAY, 0))), device.server.cursors())
         assertEquals(page, device.server.asked.single().resultOptionsRequest.maxRecords)
         device.assertShows(device.server.messages.takeLast(page))
         assertTrue(device.window.serverHasMoreOlder)
@@ -134,7 +146,7 @@ class ChatFilledWindowTest {
 
     @Test
     fun oneMessageIsFilledUpToo() = onDevice(Server(200)) { device ->
-        device.has(device.server.messages.last(), completeSince = 199_500)
+        device.has(device.server.messages.last(), completeSince = after(199))
         device.open()
         assertEquals(1, device.server.asked.size)
         device.assertShows(device.server.messages.takeLast(page + 1))
@@ -142,7 +154,7 @@ class ChatFilledWindowTest {
 
     @Test
     fun aFullWindowAsksForNothing() = onDevice(Server(200)) { device ->
-        device.has(*device.server.messages.takeLast(100).toTypedArray(), completeSince = 100_500)
+        device.has(*device.server.messages.takeLast(100).toTypedArray(), completeSince = after(100))
         device.open()
         assertEquals(emptyList(), device.server.asked)
         device.assertShows(device.server.messages.takeLast(page))
@@ -151,7 +163,7 @@ class ChatFilledWindowTest {
 
     @Test
     fun aShortChatAsksOnceEver() = onDevice(Server(3)) { device ->
-        device.has(completeSince = 5_000)
+        device.has(completeSince = after(3))
         device.open()
         device.assertShows(device.server.messages)
         assertFalse(device.window.serverHasMoreOlder)
@@ -171,7 +183,7 @@ class ChatFilledWindowTest {
 
     @Test
     fun scrollingUpLoadsWindowAfterWindowToTheStart() = onDevice(Server(200)) { device ->
-        device.has(completeSince = 200_500)
+        device.has(completeSince = after(200))
         device.open()
 
         device.scrollUp()
@@ -182,7 +194,7 @@ class ChatFilledWindowTest {
         assertFalse(device.window.serverHasMoreOlder)
         assertEquals(
             listOf<QueryBatchCursor?>(
-                QueryBatchCursor(paging = from(200_500, 0)), QueryBatchCursor(paging = from(126_000, 126)), QueryBatchCursor(paging = from(51_000, 51)),
+                QueryBatchCursor(paging = from(after(200) + DAY, 0)), QueryBatchCursor(paging = from(126 * STEP, 126)), QueryBatchCursor(paging = from(51 * STEP, 51)),
             ),
             device.server.cursors(),
         )
@@ -194,7 +206,7 @@ class ChatFilledWindowTest {
     fun anIslandIsHiddenUntilTheChatIsFilledPastIt() = onDevice(Server(200)) { device ->
         val messages = device.server.messages
         val island = messages[100]
-        device.has(island, messages.last(), completeSince = 199_500)
+        device.has(island, messages.last(), completeSince = after(199))
         device.stream.loadConversation(conversationId)
         device.assertShows(messages.takeLast(1))
 
@@ -209,7 +221,7 @@ class ChatFilledWindowTest {
     @Test
     fun anEditOfAnIslandDoesntBringItIntoTheOpenChat() = onDevice(Server(200)) { device ->
         val messages = device.server.messages
-        device.has(messages.last(), completeSince = 199_500)
+        device.has(messages.last(), completeSince = after(199))
         device.open()
         val surfaced = CompletableDeferred<Unit>()
         val edited = listOf(messages[10], messages.last()).map { device.file(it) }
@@ -225,38 +237,38 @@ class ChatFilledWindowTest {
 
     @Test
     fun aFailedLoadWaitsForTryAgain() = onDevice(Server(200)) { device ->
-        device.has(device.server.messages.last(), completeSince = 199_500)
+        device.has(device.server.messages.last(), completeSince = after(199))
         device.server.offline = true
 
         assertFailsWith<Exception> { device.open() }
 
-        assertTrue(device.window.olderFromServerFailed)
+        assertNotNull(device.window.olderFromServerFailure)
         assertFalse(device.window.isLoadingOlderFromServer)
         assertEquals(1, device.server.asked.size)
         device.assertShows(device.server.messages.takeLast(1))
 
         device.server.offline = false
         device.stream.loadOlderMessagesFromServer(conversationId)
-        assertFalse(device.window.olderFromServerFailed)
+        assertNull(device.window.olderFromServerFailure)
         device.assertShows(device.server.messages.takeLast(page + 1))
     }
 
     @Test
     fun leavingTheChatIsNoFailure() = onDevice(Server(200)) { device ->
-        device.has(completeSince = 200_500)
+        device.has(completeSince = after(200))
         device.server.hold = CompletableDeferred()
         val opening = async { device.open() }
         while (device.server.asked.isEmpty()) kotlinx.coroutines.yield()
         opening.cancel()
         opening.join()
-        assertFalse(device.window.olderFromServerFailed)
+        assertNull(device.window.olderFromServerFailure)
         assertFalse(device.window.isLoadingOlderFromServer)
     }
 
     @Test
     fun aRestartOfflineShowsWhatWasFilledBefore() = onDevice(Server(200)) { device ->
         val messages = device.server.messages
-        device.has(messages[10], completeSince = 200_500)
+        device.has(messages[10], completeSince = after(200))
         device.open()
         device.scrollUp()
 
@@ -278,7 +290,7 @@ class ChatFilledWindowTest {
         assertTrue(device.window.serverHasMoreOlder)
 
         device.stream.loadOlderMessagesFromServer(conversationId)
-        assertEquals(listOf<QueryBatchCursor?>(QueryBatchCursor(paging = from(181_000))), device.server.cursors())
+        assertEquals(listOf<QueryBatchCursor?>(QueryBatchCursor(paging = from(181 * STEP))), device.server.cursors())
         device.scrollUp()
         // Of the first page one was here already: without a row, ours asks for the anchor's millisecond too.
         device.assertShows(messages.takeLast(20 + 2 * page - 1))
@@ -296,9 +308,9 @@ class ChatFilledWindowTest {
 
     @Test
     fun aFreshSyncStartsAllChatsOver() = onDevice(Server(200)) { device ->
-        device.has(completeSince = 200_500)
+        device.has(completeSince = after(200))
         device.open()
-        device.has(completeSince = 190_500)
+        device.has(completeSince = after(190))
         device.stream.loadConversation(conversationId)
         device.assertShows(device.server.messages.takeLast(10))
     }
@@ -311,7 +323,7 @@ class ChatFilledWindowTest {
         val hold = CompletableDeferred<Unit>().also { device.server.hold = it }
         val loading = async { device.stream.loadOlderMessagesFromServer(conversationId) }
         while (device.server.asked.isEmpty()) kotlinx.coroutines.yield()
-        device.has(messages.last(), completeSince = 199_500)
+        device.has(messages.last(), completeSince = after(199))
         hold.complete(Unit)
         loading.await()
 
@@ -323,12 +335,12 @@ class ChatFilledWindowTest {
     fun aJumpToAnIslandFillsTheChatDownToItInOneRequest() = onDevice(Server(400)) { device ->
         val messages = device.server.messages
         val island = messages[100]
-        device.has(island, messages.last(), completeSince = 399_500)
+        device.has(island, messages.last(), completeSince = after(399))
 
-        assertTrue(device.stream.loadConversationAroundMessage(conversationId, island.id))
+        assertEquals(AroundMessage.Shown, device.stream.loadConversationAroundMessage(conversationId, island.id))
 
         assertEquals(
-            listOf<QueryBatchCursor?>(QueryBatchCursor(paging = from(399_500, 0), stop = from(island.at, 0)), QueryBatchCursor(paging = from(island.at, 0))),
+            listOf<QueryBatchCursor?>(QueryBatchCursor(paging = from(after(399) + DAY, 0), stop = from(island.at, 0)), QueryBatchCursor(paging = from(island.at, 0))),
             device.server.cursors(),
         )
         assertEquals(listOf(1000, page), device.server.asked.map { it.resultOptionsRequest.maxRecords })
@@ -339,9 +351,9 @@ class ChatFilledWindowTest {
     @Test
     fun aJumpFurtherThanOneRequestReachesGoesOnWithTheNext() = onDevice(Server(1300)) { device ->
         val messages = device.server.messages
-        device.has(messages[0], messages.last(), completeSince = 1_299_500)
+        device.has(messages[0], messages.last(), completeSince = after(1299))
 
-        assertTrue(device.stream.loadConversationAroundMessage(conversationId, messages[0].id))
+        assertEquals(AroundMessage.Shown, device.stream.loadConversationAroundMessage(conversationId, messages[0].id))
 
         assertEquals(listOf(1000, 1000, page), device.server.asked.map { it.resultOptionsRequest.maxRecords })
         device.assertShows(messages.take(1 + page / 2))
@@ -351,21 +363,22 @@ class ChatFilledWindowTest {
     @Test
     fun aJumpThatFailsKeepsWhatArrived() = onDevice(Server(1300)) { device ->
         val messages = device.server.messages
-        device.has(messages[0], messages.last(), completeSince = 1_299_500)
+        device.has(messages[0], messages.last(), completeSince = after(1299))
         device.server.failAfter = 1
 
-        assertFalse(device.stream.loadConversationAroundMessage(conversationId, messages[0].id))
+        assertIs<AroundMessage.NotFilled>(device.stream.loadConversationAroundMessage(conversationId, messages[0].id))
 
         device.assertShows(messages.takeLast(page))
-        assertEquals(from(messages[299].at, 300), device.window.filledFrom, "the 1,000 that came, below the one that was here")
+        assertEquals(from(messages[299].at, 300), device.window.filledFrom)
     }
 
     @Test
     fun aSavedScrollPositionThatIsAnIslandOpensAtTheNewest() = onDevice(Server(200)) { device ->
         val messages = device.server.messages
-        device.has(messages[10], messages.last(), completeSince = 199_500)
+        device.has(messages[10], messages.last(), completeSince = after(199))
 
-        assertFalse(device.stream.loadConversationAroundMessage(conversationId, messages[10].id, fillFromServer = false))
+        assertEquals(AroundMessage.NotHere, device.stream.loadConversationAroundMessage(conversationId, messages[10].id, fillFromServer = false))
+        assertEquals(AroundMessage.NotHere, device.stream.loadConversationAroundMessage(conversationId, Uuid.random()))
 
         assertEquals(emptyList(), device.server.asked)
         device.assertShows(messages.takeLast(1))
@@ -405,7 +418,7 @@ class ChatFilledWindowTest {
     @Test
     fun aPageThatLandsAfterAJumpDoesntJoinTheOtherWindow() = onDevice(Server(400)) { device ->
         val messages = device.server.messages
-        device.has(*messages.takeLast(200).toTypedArray(), completeSince = 200_500)
+        device.has(*messages.takeLast(200).toTypedArray(), completeSince = after(200))
         device.stream.loadConversation(conversationId)
         while (device.window.hasOlderMessages) device.stream.loadOlderMessages(conversationId)
         val hold = CompletableDeferred<Unit>().also { device.server.hold = it }
@@ -420,5 +433,159 @@ class ChatFilledWindowTest {
         assertFalse(device.window.isLoadingOlderFromServer)
         device.scrollUp()
         device.assertShows(messages.subList(350 - page / 2 - page, 351 + page / 2))
+    }
+
+    /** What a first sync brings of [device]'s server, stopping at [startingPoint] or at [atMost] messages. */
+    private suspend fun TestScope.sync(device: Device, startingPoint: Long?, atMost: Int = 1000) {
+        val app = device.app
+        val chat = ChatMessageStreamTestFixture.chatDriveId
+        val manager = DriveSyncManager(
+            DriveQueryProvider(device.server.client, app.credentialsManager), app.credentialsManager, app.eventBus, backgroundScope, app.dbm,
+            mandatoryDrives = mapOf(chat to "Chat"),
+            driveSyncPolicies = mapOf(
+                chat to DriveSyncPolicy(
+                    DriveSyncPolicy.FreshStart(
+                        first = FileQueryParams(fileType = listOf(ChatProtocol.ConversationFileType)),
+                        startingPoint = { startingPoint?.let(::UnixTimeUtc) },
+                        stopsAtStartingPoint = startingPoint != null,
+                        neverLeftOut = FileQueryParams(dataType = listOf(ChatProtocol.ChatStatusMessageDataType)),
+                        neverLeftOutSince = UnixTimeUtc.ZeroTime,
+                        onNewestWritten = ChatFilledFrom::startOver,
+                        maxFiles = atMost,
+                    ),
+                ),
+            ),
+        )
+        manager.start()
+        manager.syncAll()
+        device.server.asked.clear()
+    }
+
+    @Test
+    fun aMessageFromAClockAheadIsFoundWhenTheChatFirstAsks() = listOf(true, false).forEach { isWeb ->
+        onDevice(Server(3)) { device ->
+            val server = device.server
+            val lastRead = 10 * STEP
+            // It came a second before what the sync reaches back to, and says it was sent well after that.
+            val ahead = server.add(at = lastRead + 60_000, arrived = lastRead - 1_000)
+            val newest = server.add(at = lastRead + 120_000, arrived = lastRead + 30_000)
+            if (isWeb) sync(device, startingPoint = lastRead) else sync(device, startingPoint = null, atMost = 1)
+
+            device.stream.loadConversation(conversationId)
+            assertEquals(listOf(newest.id), device.window.messages.map { it.id })
+            device.stream.fillWindow(conversationId)
+
+            assertEquals(server.messages.map { it.id }, device.window.messages.map { it.id }, "in its place, between the others: $ahead")
+            assertEquals(1, server.asked.size, "the first page is asked for from further up, not one more")
+        }
+    }
+
+    @Test
+    fun moreThanAPageWithinThatDayIsReadUntilItsEnd() = onDevice(Server(100)) { device ->
+        val server = device.server
+        val since = after(100)
+        val local = List(100) { server.add(at = since + (it + 1) * 60_000L) }
+        val ahead = server.add(at = local[10].at + 1, arrived = since - 1)
+        device.has(*local.toTypedArray(), completeSince = since)
+        device.stream.loadConversation(conversationId)
+        while (device.window.hasOlderMessages) device.stream.loadOlderMessages(conversationId)
+
+        server.failAfter = 1
+        assertFailsWith<Exception> { device.stream.loadOlderMessagesFromServer(conversationId) }
+        assertEquals(from(since, 0), device.window.filledFrom)
+        assertEquals(from(since, 0), ChatFilledFrom.of(device.app.dbm, conversationId), "not past that day yet: the next time starts over")
+
+        server.failAfter = Int.MAX_VALUE
+        device.stream.loadOlderMessagesFromServer(conversationId)
+        assertEquals(listOf(QueryBatchCursor(paging = from(since + DAY, 0))), server.cursors().filterNotNull().filter { it.paging?.row == 0L }.distinct())
+        assertEquals(4, server.asked.size)
+        assertTrue(device.window.messages.any { it.id == ahead.id })
+        // Two pages of 75: 101 of that day, 49 before it.
+        assertEquals(150, device.window.messages.size)
+        assertEquals(from(server.messages[51].at, 52), device.window.filledFrom)
+
+        device.stream.loadOlderMessagesFromServer(conversationId)
+        assertEquals(5, server.asked.size, "from then on a page is a request")
+    }
+
+    @Test
+    fun aWindowFromBeforeAFreshStartIsLoadedAgain() = onDevice(Server(100)) { device ->
+        val messages = device.server.messages
+        device.has(*messages.takeLast(80).toTypedArray(), completeSince = after(20))
+        device.open()
+        while (device.window.serverHasMoreOlder || device.window.hasOlderMessages) device.scrollUp()
+        device.assertShows(messages)
+
+        // Its last request was cut off, so it started over, by now with more in between than it brings.
+        val later = List(3) { device.server.add(at = (150 + it) * STEP) }
+        device.has(later.last(), completeSince = later.last().at - 500)
+        val refreshed = device.app.awaitPostSyncRefresh()
+        runCurrent()
+        device.app.eventBus.emit(BackendEvent.DriveEvent.Stopped(ChatMessageStreamTestFixture.chatDriveId, 1, BackendEvent.DriveResult.Completed))
+        refreshed.await()
+
+        assertEquals(listOf(later.last().id), device.window.messages.map { it.id })
+        assertTrue(device.window.serverHasMoreOlder, "or the list says this is where the chat begins")
+        device.stream.loadOlderMessagesFromServer(conversationId)
+        assertEquals(device.server.messages.takeLast(page).map { it.id }, device.window.messages.map { it.id })
+    }
+
+    @Test
+    fun pagingAWindowFromBeforeAFreshStartLoadsItAgainToo() = onDevice(Server(200)) { device ->
+        val messages = device.server.messages
+        for (scroll in listOf<suspend () -> Unit>({ device.stream.loadOlderMessages(conversationId) }, { device.stream.loadNewerMessages(conversationId) })) {
+            device.has(*messages.toTypedArray(), completeSince = 0)
+            device.stream.loadConversationAroundMessage(conversationId, messages[100].id)
+            device.has(completeSince = after(190))
+
+            scroll()
+
+            device.assertShows(messages.takeLast(10))
+            assertEquals(from(after(190), 0), device.window.filledFrom)
+        }
+    }
+
+    @Test
+    fun aWindowThatHoldsNothingFromBeforeAFreshStartOnlyLearnsOfIt() = onDevice(Server(200)) { device ->
+        val messages = device.server.messages
+        device.has(*messages.toTypedArray(), completeSince = 0)
+        device.stream.loadConversation(conversationId)
+        device.has(completeSince = after(100))
+        device.stream.loadOlderMessages(conversationId)
+        device.assertShows(messages.takeLast(100))
+        assertEquals(from(after(100), 0), device.window.filledFrom)
+    }
+
+    @Test
+    fun openingAFullChatAgainForgetsAnEarlierFailure() = onDevice(Server(200)) { device ->
+        device.has(completeSince = after(200))
+        device.open()
+        device.server.offline = true
+        assertFailsWith<Exception> { device.scrollUp() }
+        assertNotNull(device.window.olderFromServerFailure)
+
+        device.stream.fillWindow(conversationId)
+        assertNull(device.window.olderFromServerFailure)
+        assertEquals(2, device.server.asked.size)
+    }
+
+    @Test
+    fun aChatsFirstMessagesAreToldOfHoweverTheyAreLoadedAndOldOnesAreNot() = onDevice(Server(200)) { device ->
+        val surfaced = mutableListOf<Uuid>()
+        device.app.onSurfaced = { messages -> surfaced += messages.map { it.id } }
+        device.has(device.server.messages.last(), completeSince = after(199))
+        device.stream.loadConversation(conversationId)
+
+        device.stream.loadOlderMessagesFromServer(conversationId)
+        assertEquals(device.server.messages.takeLast(page + 1).map { it.id }.toSet(), surfaced.toSet())
+        assertEquals(page + 1, surfaced.size)
+
+        device.stream.loadOlderMessagesFromServer(conversationId)
+        assertEquals(page + 1, surfaced.size)
+    }
+
+    private companion object {
+        const val DAY = 24 * 60 * 60 * 1000L
+        const val STEP = 2 * DAY
     }
 }

@@ -2,6 +2,7 @@
 
 package id.homebase.chat.conversationlist
 
+import id.homebase.chat.services.AroundMessage
 import id.homebase.resources.MR
 import id.homebase.resources.conversation_jump_message_not_arrived
 import kotlinx.coroutines.async
@@ -29,6 +30,8 @@ class JumpTargetWaiterTest {
         val waiting = mutableListOf<Pair<Uuid, Boolean>>()
         val seeded = mutableListOf<Uuid>()
         val syncRequests = mutableListOf<Uuid>()
+        val notShown = mutableListOf<AroundMessage>()
+        var outcome: AroundMessage = AroundMessage.Shown
     }
 
     private fun waiter(
@@ -41,7 +44,8 @@ class JumpTargetWaiterTest {
         isMessageLocal = { isMessageLocal() },
         requestSync = { id -> rec.syncRequests += id },
         setWaiting = { id, on -> rec.waiting += id to on },
-        seedWindowAround = { _, id -> rec.seeded += id },
+        seedWindowAround = { _, id -> rec.seeded += id; rec.outcome },
+        reportNotShown = { _, _, outcome -> rec.notShown += outcome },
         sendInfo = { rec.infos += it },
         timeout = timeout,
     )
@@ -57,8 +61,25 @@ class JumpTargetWaiterTest {
         assertEquals(0L, testScheduler.currentTime)
         assertTrue(rec.waiting.isEmpty(), "fast path must not touch the waiting affordance")
         assertTrue(rec.infos.isEmpty(), "fast path must not toast")
-        assertTrue(rec.seeded.isEmpty())
+        assertEquals(listOf(msg), rec.seeded, "it landed after the load that missed it, and may be left out of the window")
         assertTrue(rec.syncRequests.isEmpty())
+    }
+
+    @Test
+    fun messageThatIsLocalButCantBeShown_isReported_andEndsTheJump() = runTest {
+        val rec = Rec().apply { outcome = AroundMessage.NotFilled(java.io.IOException("offline")) }
+        assertEquals(JumpTargetOutcome.NotShown, waiter(rec, MutableSharedFlow(), isMessageLocal = { true }).awaitJumpTarget(convo, msg))
+
+        var local = false
+        val arrivals = MutableSharedFlow<Unit>()
+        val job = async { waiter(rec, arrivals, isMessageLocal = { local }).awaitJumpTarget(convo, msg) }
+        runCurrent()
+        local = true
+        arrivals.emit(Unit)
+        assertEquals(JumpTargetOutcome.NotShown, job.await())
+
+        assertEquals(listOf(rec.outcome, rec.outcome), rec.notShown)
+        assertTrue(rec.infos.isEmpty())
     }
 
     @Test

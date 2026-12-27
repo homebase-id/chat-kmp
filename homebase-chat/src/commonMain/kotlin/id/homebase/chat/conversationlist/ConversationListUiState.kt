@@ -29,6 +29,7 @@ import id.homebase.chat.services.convo.EnrichedConversationUiModel
 import id.homebase.core.avatars.AppConnectionStatus
 import id.homebase.core.gallery.GalleryImage
 import id.homebase.core.image.HomebaseImageData
+import id.homebase.core.util.FailureReason
 import id.homebase.core.util.ScrollPosition
 import id.homebase.core.widget.ReactionDisplayItem
 import io.github.vinceglb.filekit.PlatformFile
@@ -170,8 +171,8 @@ data class MessageListUiState(
     /** A loadOlderMessagesFromServer fetch is in flight; renders the top row as a
      *  spinner and suppresses re-entry. */
     val isLoadingOlderFromServer: Boolean = false,
-    /** It failed: the top row offers to try again, and nothing loads by itself. */
-    val olderFromServerFailed: Boolean = false,
+    /** Why it failed: the top row says so and offers to try again, and nothing loads by itself. */
+    val olderFromServerFailure: FailureReason? = null,
     /** Set when the user taps a reply-preview that points at an Event message;
      *  the screen renders [id.homebase.chat.event.EventDetailDialog] keyed off
      *  this state. Null means no host-level event detail is open. */

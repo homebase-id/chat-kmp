@@ -37,26 +37,31 @@ class ChatServerHistory(
     suspend fun filledFrom(conversationId: Uuid): TimeRowCursor? = ChatFilledFrom.of(dbm, conversationId)
 
     /**
-     * Fetch up to [PAGE_SIZE] messages older than what the chat is filled from, and upsert them into the local index. On a
-     * device that doesn't know that, older than [oldestLocalSqlUserDateMs] (null = empty local window → newest server page).
+     * Fetch a page of [PAGE_SIZE] messages older than what the chat is filled from, and upsert them into the local index; the
+     * first time as many as it takes to get past that, see [ChatFilledFrom.askFrom]. On a device that doesn't know what it is
+     * filled from, older than [oldestLocalSqlUserDateMs] (null = empty local window → newest server page).
      * Overlap at a tied userDate boundary is expected and harmless — the modified-timestamp guard in the upsert rejects rows
      * we already have. Network failures propagate; the caller resets its loading state and offers to try again. Runs on
      * Default: the chat screen calls it on Main, and decoding a page would hold Main.
+     *
+     * @return where it asked from: what it brought is older than that. Null for the newest there are.
      */
-    suspend fun fetchOlderPage(conversationId: Uuid, oldestLocalSqlUserDateMs: Long? = null) {
-        withContext(Dispatchers.Default) {
-            fetch(conversationId, filledFrom(conversationId) ?: oldestLocalSqlUserDateMs?.let { TimeRowCursor(UnixTimeUtc(it)) }, PAGE_SIZE)
-        }
+    suspend fun fetchOlderPage(conversationId: Uuid, oldestLocalSqlUserDateMs: Long? = null): TimeRowCursor? = withContext(Dispatchers.Default) {
+        val filledFrom = filledFrom(conversationId)
+        val from = ChatFilledFrom.askFrom(dbm, conversationId) ?: oldestLocalSqlUserDateMs?.let { TimeRowCursor(UnixTimeUtc(it)) }
+        var reached = fetch(conversationId, from, PAGE_SIZE)
+        while (filledFrom != null && reached >= filledFrom && reached != CHAT_START) reached = fetch(conversationId, reached, PAGE_SIZE)
+        from
     }
 
     /** Fetch what lies between [sentAtMs] and what the chat is filled from. What arrived before one of its requests failed stays. */
     suspend fun fillDownTo(conversationId: Uuid, sentAtMs: Long) = withContext(Dispatchers.Default) {
         val to = TimeRowCursor.startOf(UnixTimeUtc(sentAtMs))
-        var from = filledFrom(conversationId)
+        var from = ChatFilledFrom.askFrom(dbm, conversationId)
         while (from != null && from > to) from = fetch(conversationId, from, JUMP_PAGE_SIZE, to)
     }
 
-    /** The messages before [from], newest first: at most [count], and none from before [to]. What the chat is filled from then. */
+    /** The messages before [from], newest first: at most [count], and none from before [to]. Returns how far down they reach. */
     private suspend fun fetch(conversationId: Uuid, from: TimeRowCursor?, count: Int, to: TimeRowCursor? = null): TimeRowCursor {
         val creds = credentialsManager.requireActiveCredentials()
         val request = QueryBatchRequest(
@@ -74,12 +79,12 @@ class ChatServerHistory(
             ),
         )
         val response = driveQueryProvider.queryBatch(chatDrive, request)
-        val filledFrom = if (response.hasMoreRows) checkNotNull(response.cursor()?.paging) else to ?: CHAT_START
-        val upserted = savePage(conversationId, creds.getIdentityId(), response.searchResults, from, filledFrom)
+        val reached = if (response.hasMoreRows) checkNotNull(response.cursor()?.paging) else to ?: CHAT_START
+        val upserted = savePage(conversationId, creds.getIdentityId(), response.searchResults, from, reached)
         Logger.i(tag = "ChatPaging") {
-            "fetch($conversationId) from=$from to=$to fetched=${response.searchResults.size} upserted=$upserted filledFrom=$filledFrom"
+            "fetch($conversationId) from=$from to=$to fetched=${response.searchResults.size} upserted=$upserted reached=$reached"
         }
-        return filledFrom
+        return reached
     }
 
     // Leaving the screen can't come in between: a page that's saved isn't fetched again.
@@ -88,10 +93,10 @@ class ChatServerHistory(
         identityId: Uuid,
         files: List<HomebaseFile>,
         from: TimeRowCursor?,
-        filledFrom: TimeRowCursor,
+        reached: TimeRowCursor,
     ): Int = withContext(NonCancellable) {
         val upserted = fileProcessor.baseUpsertEntryZapZap(identityId, chatDrive, fileHeaders = files, cursor = null) { db ->
-            ChatFilledFrom.moveDown(db, conversationId, from, filledFrom)
+            ChatFilledFrom.moveDown(db, conversationId, from, reached)
         }.size
         if (files.any { it.fileMetadata.appData.dataType == ChatProtocol.ChatStatusMessageDataType }) {
             try {

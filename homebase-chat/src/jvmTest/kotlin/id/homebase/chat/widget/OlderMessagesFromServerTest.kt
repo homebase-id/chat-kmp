@@ -33,6 +33,9 @@ import id.homebase.chat.conversationlist.MessageListUiState
 import id.homebase.chat.conversationlist.messageListKey
 import id.homebase.chat.data.chatMessage
 import id.homebase.chat.services.CHAT_START
+import id.homebase.core.util.FailureReason
+import id.homebase.resources.MR
+import id.homebase.resources.error_unreachable
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -68,7 +71,7 @@ class OlderMessagesFromServerTest {
 
         fun load() {
             asked++
-            state = state.copy(isLoadingOlderFromServer = true, olderFromServerFailed = false)
+            state = state.copy(isLoadingOlderFromServer = true, olderFromServerFailure = null)
         }
 
         fun land(older: List<MessageListContentModel>, more: Boolean = true) {
@@ -80,7 +83,7 @@ class OlderMessagesFromServerTest {
         }
 
         fun fail() {
-            state = state.copy(isLoadingOlderFromServer = false, olderFromServerFailed = true)
+            state = state.copy(isLoadingOlderFromServer = false, olderFromServerFailure = FailureReason.Known(MR.string.error_unreachable))
         }
     }
 
@@ -94,7 +97,7 @@ class OlderMessagesFromServerTest {
                 items(rows, key = ::messageListKey) { row ->
                     // The spinner never lets the test come to rest: it has a test of its own.
                     if (row is MessageListContentModel.LoadServerHistory && !chat.state.isLoadingOlderFromServer) {
-                        MoreMessagesRow(isLoading = false, onTryAgain = chat::load.takeIf { chat.state.olderFromServerFailed })
+                        MoreMessagesRow(isLoading = false, failure = chat.state.olderFromServerFailure, onTryAgain = chat::load)
                     } else {
                         Box(Modifier.fillMaxWidth().height(50.dp))
                     }
@@ -176,6 +179,7 @@ class OlderMessagesFromServerTest {
         assertEquals(1, chat.asked)
 
         waitUntil { onAllNodesWithText("Try again").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Failed to load older messages: Couldn't reach your Homebase", substring = true).assertExists()
         onNodeWithText("Try again").performClick()
         waitForIdle()
         assertEquals(2, chat.asked)
