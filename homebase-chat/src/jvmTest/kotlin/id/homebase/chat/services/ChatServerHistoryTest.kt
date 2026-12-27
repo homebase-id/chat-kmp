@@ -17,6 +17,7 @@ import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.query.QueryBatchCursor
+import id.homebase.api.client.drives.query.TimeRowCursor
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
@@ -50,7 +51,6 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -59,8 +59,8 @@ import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
 /**
- * The windowed-sync server backfill (#1223): request shape, local upsert without touching
- * the drive sync cursor, and the per-session completeness flag.
+ * The server backfill (#1223): request shape, local upsert without touching the drive sync cursor, and what it
+ * says a chat is filled from.
  */
 class ChatServerHistoryTest {
 
@@ -200,7 +200,7 @@ class ChatServerHistoryTest {
         val parsed = parseRequest(request)
         assertEquals(listOf(ChatProtocol.MessageFileType), parsed.queryParams.fileType)
         assertEquals(listOf(conversationId), parsed.queryParams.groupId)
-        assertEquals(ChatServerHistory.SERVER_HISTORY_PAGE_SIZE, parsed.resultOptionsRequest.maxRecords)
+        assertEquals(PaginatedConversationState.PAGE_SIZE, parsed.resultOptionsRequest.maxRecords)
         assertEquals(QueryBatchSortOrder.NewestFirst, parsed.resultOptionsRequest.ordering)
         assertEquals(QueryBatchSortField.UserDate, parsed.resultOptionsRequest.sorting)
         val cursor = QueryBatchCursor.fromJson(assertNotNull(parsed.resultOptionsRequest.cursorState))
@@ -241,8 +241,8 @@ class ChatServerHistoryTest {
         val page = history.fetchOlderPage(conversationId, base + 10_000)
 
         assertEquals(2, page.upsertedCount)
-        assertTrue(page.serverHasMore)
-        assertTrue(history.mayHaveOlderHistory(conversationId))
+        assertEquals(TimeRowCursor(UnixTimeUtc(base + 1000)), page.filledFrom)
+        assertEquals(page.filledFrom, history.filledFrom(conversationId))
         assertEquals(2, localMessageCount(conversationId), "Fetched headers must land in the local index")
         assertEquals(
             driveCursor.toJson(),
@@ -329,7 +329,6 @@ class ChatServerHistoryTest {
         val history = buildHistory(engine)
 
         history.fetchOlderPage(conversationId, base + 10_000)
-        history.reset() // allow the second probe
         history.fetchOlderPage(conversationId, base + 10_000)
 
         assertEquals(1, localMessageCount(conversationId), "Tied-boundary overlap must not duplicate rows")
@@ -342,16 +341,16 @@ class ChatServerHistoryTest {
         val engine = MockEngine { respond(responseBody(emptyList(), hasMoreRows = false), HttpStatusCode.OK) }
         val history = buildHistory(engine)
 
-        assertTrue(history.mayHaveOlderHistory(conversationId))
+        assertNull(history.filledFrom(conversationId))
         val page = history.fetchOlderPage(conversationId, 1_700_000_000_000L)
 
-        assertFalse(page.serverHasMore)
+        assertEquals(CHAT_START, page.filledFrom)
         assertEquals(0, page.upsertedCount)
-        assertFalse(history.mayHaveOlderHistory(conversationId), "Empty page = server truly has no more")
-        assertTrue(history.mayHaveOlderHistory(other), "Completeness is per conversation")
+        assertNull(history.filledFrom(other), "Completeness is per conversation")
+        assertEquals(CHAT_START, buildHistory(engine).filledFrom(conversationId), "Kept on the device, for the next start of the app")
 
-        history.reset()
-        assertTrue(history.mayHaveOlderHistory(conversationId), "Logout reset clears the session flag")
+        dbm.wipeAndRecreate()
+        assertNull(history.filledFrom(conversationId), "Gone with the database at logout")
     }
 
     @Test

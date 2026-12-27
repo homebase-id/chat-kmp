@@ -488,11 +488,15 @@ class PaginatedConversationStateTest {
         assertFalse(initial.serverHasMoreOlder)
         assertFalse(initial.isLoadingOlderFromServer)
 
-        state.setServerHasMoreOlder(convoId, true)
-        state.setLoadingOlderFromServer(convoId, true)
+        state.startLoadingOlderFromServer(convoId)
+        assertTrue(state.getWindow(convoId)!!.isLoadingOlderFromServer)
+
+        state.olderPageFromServerLanded(convoId, serverHasMoreOlder = true, filledFromMs = 5)
         val updated = state.getWindow(convoId)!!
         assertTrue(updated.serverHasMoreOlder)
-        assertTrue(updated.isLoadingOlderFromServer)
+        assertFalse(updated.isLoadingOlderFromServer)
+        assertEquals(5, updated.filledFromMs)
+        assertEquals(1, updated.olderPagesFromServer)
     }
 
     @Test
@@ -507,14 +511,14 @@ class PaginatedConversationStateTest {
     }
 
     @Test
-    fun prependOlderMessages_clearsServerLoadingFlag() {
+    fun prependOlderMessages_leavesTheServerFlagsToTheLandedPage() {
         val state = PaginatedConversationState()
         state.setInitialWindow(
             convoId,
             listOf(message(userDateMs = 100, conversationId = convoId)),
             serverHasMoreOlder = true,
         )
-        state.setLoadingOlderFromServer(convoId, true)
+        state.startLoadingOlderFromServer(convoId)
 
         state.prependOlderMessages(
             convoId,
@@ -524,7 +528,7 @@ class PaginatedConversationStateTest {
         )
 
         val window = state.getWindow(convoId)!!
-        assertFalse(window.isLoadingOlderFromServer, "The local re-read is the terminal step of the server path")
+        assertTrue(window.isLoadingOlderFromServer, "Still loading, or the list would ask again before it knows whether there is more")
         assertTrue(window.serverHasMoreOlder, "Completeness is decided by the server response, not the re-read")
     }
 }

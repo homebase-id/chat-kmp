@@ -10,26 +10,20 @@ import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.query.QueryBatchCursor
+import id.homebase.api.client.drives.query.TimeRowCursor
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.MainIndexMetaHelpers
 import id.homebase.core.config.chatTargetDrive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.uuid.Uuid
 
 /**
- * Server-side backfill for windowed-synced conversations (#1223): when local history is
- * exhausted but the drive was fresh-synced with a [id.homebase.api.sync.DriveSyncPolicy]
- * window, older messages still exist on the server. [fetchOlderPage] pulls one page of
- * them and upserts locally with cursor = null so the drive's incremental sync cursor is
- * never touched.
- *
- * Completeness ("the server truly has nothing older") is tracked in memory per session:
- * cheap, self-healing, and reset on logout together with the windows themselves.
+ * Server-side backfill for chats whose older messages aren't on this device (#1223): the fresh sync doesn't bring them all, see
+ * [id.homebase.api.sync.DriveSyncPolicy.FreshStart]. Pages are upserted locally with cursor = null, so the drive's incremental
+ * sync cursor is never touched, and how far a chat is filled is saved with them, see [ChatFilledFrom].
  */
 class ChatServerHistory(
     private val credentialsManager: CredentialsManager,
@@ -37,25 +31,34 @@ class ChatServerHistory(
     private val driveQueryProvider: DriveQueryProvider,
     private val onStatusMessages: suspend (conversationId: Uuid) -> Unit = {},
 ) {
-    data class OlderPage(val upsertedCount: Int, val serverHasMore: Boolean)
+    data class OlderPage(val upsertedCount: Int, val filledFrom: TimeRowCursor)
 
     private val chatDrive = chatTargetDrive.alias
     private val fileProcessor = MainIndexMetaHelpers.HomebaseFileProcessor(dbm)
-    private val mutex = Mutex()
-    private val completedConversations = mutableSetOf<Uuid>()
 
-    suspend fun mayHaveOlderHistory(conversationId: Uuid): Boolean =
-        mutex.withLock { conversationId !in completedConversations }
+    suspend fun filledFrom(conversationId: Uuid): TimeRowCursor? = ChatFilledFrom.of(dbm, conversationId)
 
     /**
-     * Fetch up to [SERVER_HISTORY_PAGE_SIZE] messages strictly older than
-     * [oldestLocalSqlUserDateMs] (null = empty local window → newest server page) and
-     * upsert them into the local index. Overlap at a tied userDate boundary is expected
-     * and harmless — the modified-timestamp guard in the upsert rejects rows we already
-     * have. Network failures propagate; the caller resets its loading state and the
-     * button stays pressable. Runs on Default: the chat screen calls it on Main, and decoding a page would hold Main.
+     * Fetch up to [PAGE_SIZE] messages older than what the chat is filled from, and upsert them into the local index. On a
+     * device that doesn't know that, older than [oldestLocalSqlUserDateMs] (null = empty local window → newest server page).
+     * Overlap at a tied userDate boundary is expected and harmless — the modified-timestamp guard in the upsert rejects rows
+     * we already have. Network failures propagate; the caller resets its loading state and offers to try again. Runs on
+     * Default: the chat screen calls it on Main, and decoding a page would hold Main.
      */
     suspend fun fetchOlderPage(conversationId: Uuid, oldestLocalSqlUserDateMs: Long?): OlderPage = withContext(Dispatchers.Default) {
+        val from = filledFrom(conversationId) ?: oldestLocalSqlUserDateMs?.let { TimeRowCursor(UnixTimeUtc(it)) }
+        fetch(conversationId, from, PAGE_SIZE)
+    }
+
+    /** Fetch what lies between [sentAtMs] and what the chat is filled from. What arrived before one of its requests failed stays. */
+    suspend fun fillDownTo(conversationId: Uuid, sentAtMs: Long): Unit = withContext(Dispatchers.Default) {
+        val to = TimeRowCursor(UnixTimeUtc(sentAtMs), row = 0L)
+        var from = filledFrom(conversationId) ?: return@withContext
+        while (from > to) from = fetch(conversationId, from, JUMP_PAGE_SIZE, to).filledFrom
+    }
+
+    /** The messages before [from], newest first: at most [count], and none from before [to], which is then what the chat is filled from. */
+    private suspend fun fetch(conversationId: Uuid, from: TimeRowCursor?, count: Int, to: TimeRowCursor = CHAT_START): OlderPage {
         val creds = credentialsManager.requireActiveCredentials()
         val request = QueryBatchRequest(
             queryParams = FileQueryParams(
@@ -63,10 +66,9 @@ class ChatServerHistory(
                 groupId = listOf(conversationId),
             ),
             resultOptionsRequest = QueryBatchResultOptionsRequest(
-                cursorState = oldestLocalSqlUserDateMs?.let {
-                    QueryBatchCursor.fromStartPoint(UnixTimeUtc(it)).toJson()
-                },
-                maxRecords = SERVER_HISTORY_PAGE_SIZE,
+                cursorState = QueryBatchCursor(paging = from, stop = to.takeIf { it != CHAT_START })
+                    .takeIf { it != QueryBatchCursor() }?.toJson(),
+                maxRecords = count,
                 includeMetadataHeader = true,
                 includeTransferHistory = true,
                 ordering = QueryBatchSortOrder.NewestFirst,
@@ -74,22 +76,28 @@ class ChatServerHistory(
             ),
         )
         val response = driveQueryProvider.queryBatch(chatDrive, request)
-
-        val upserted = if (response.searchResults.isNotEmpty()) savePage(conversationId, creds.getIdentityId(), response.searchResults) else 0
-
-        if (!response.hasMoreRows) {
-            mutex.withLock { completedConversations.add(conversationId) }
+        val files = response.searchResults
+        val filledFrom = if (!response.hasMoreRows) to else {
+            response.cursorState?.let(QueryBatchCursor::fromJson)?.paging ?: TimeRowCursor(UnixTimeUtc(files.minOf { it.sqlUserDateMs() }))
         }
+        val upserted = savePage(conversationId, creds.getIdentityId(), files, from, filledFrom)
         Logger.i(tag = "ChatPaging") {
-            "fetchOlderPage($conversationId) anchor=$oldestLocalSqlUserDateMs " +
-                "fetched=${response.searchResults.size} upserted=$upserted serverHasMore=${response.hasMoreRows}"
+            "fetch($conversationId) from=$from to=$to fetched=${files.size} upserted=$upserted filledFrom=$filledFrom"
         }
-        OlderPage(upsertedCount = upserted, serverHasMore = response.hasMoreRows)
+        return OlderPage(upsertedCount = upserted, filledFrom = filledFrom)
     }
 
     // Leaving the screen can't come in between: a page that's saved isn't fetched again.
-    private suspend fun savePage(conversationId: Uuid, identityId: Uuid, files: List<HomebaseFile>): Int = withContext(NonCancellable) {
-        val upserted = fileProcessor.baseUpsertEntryZapZap(identityId, chatDrive, fileHeaders = files, cursor = null).size
+    private suspend fun savePage(
+        conversationId: Uuid,
+        identityId: Uuid,
+        files: List<HomebaseFile>,
+        from: TimeRowCursor?,
+        filledFrom: TimeRowCursor,
+    ): Int = withContext(NonCancellable) {
+        val upserted = fileProcessor.baseUpsertEntryZapZap(identityId, chatDrive, fileHeaders = files, cursor = null) { db ->
+            ChatFilledFrom.moveDown(db, conversationId, from, filledFrom)
+        }.size
         if (files.any { it.fileMetadata.appData.dataType == ChatProtocol.ChatStatusMessageDataType }) {
             try {
                 onStatusMessages(conversationId)
@@ -100,11 +108,8 @@ class ChatServerHistory(
         upserted
     }
 
-    suspend fun reset() {
-        mutex.withLock { completedConversations.clear() }
-    }
-
     companion object {
-        const val SERVER_HISTORY_PAGE_SIZE = 1000
+        const val PAGE_SIZE = PaginatedConversationState.PAGE_SIZE
+        const val JUMP_PAGE_SIZE = 1000
     }
 }
