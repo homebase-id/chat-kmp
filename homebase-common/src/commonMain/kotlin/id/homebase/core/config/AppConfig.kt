@@ -372,7 +372,7 @@ val mandatorySyncDrives: List<LabeledDrive> =
     )
 
 // The drives a device that keeps nothing between starts leaves out of its login sync, each until its app is opened.
-// Not Stickers: Chat asks whether one is saved, and a wrong no makes a duplicate.
+// Not Stickers: Chat asks whether one is saved, and a wrong no makes a duplicate. The old Moments app is gone, so its drive waits for good.
 val drivesSyncedOnceOpened: Set<Uuid> = listOf(
     photosLabeledDrive, feedLabeledDrive, publicChannelLabeledDrive, vaultLabeledDrive, locationLabeledDrive,
     emailLabeledDrive, webDropLabeledDrive, momentsLabeledDrive,

@@ -77,13 +77,15 @@ class OpenAppTest {
 
     @Test
     fun aWaitingDriveStillCountsAsTurnedOn() = runTest {
-        val drives = WaitingDrives(backgroundScope, DatabaseManager({ newInMemoryJdbcDriver() }), *all)
+        // The old Moments app's too: the notice about it asks whether its drive is on.
+        val mounted = all + momentsLabeledDrive
+        val drives = WaitingDrives(backgroundScope, DatabaseManager({ newInMemoryJdbcDriver() }), *mounted)
         drives.start()
         runCurrent()
 
-        for (drive in all) assertEquals(true, drives.activation.isActivated(drive), drive.label)
+        for (drive in mounted) assertEquals(true, drives.activation.isActivated(drive), drive.label)
         drives.activation.syncAgain(VAULT_APP)
         runCurrent()
-        assertEquals(all.toSet(), drives.waiting(), "asking to sync it opens nothing")
+        assertEquals(mounted.toSet(), drives.waiting(), "asking to sync it opens nothing")
     }
 }
