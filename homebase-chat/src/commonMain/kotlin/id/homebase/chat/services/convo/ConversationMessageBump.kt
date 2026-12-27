@@ -166,9 +166,6 @@ internal fun applyIncomingMessageBump(
             // preview (reactionPreview isn't a conversation field), so it
             // stays a no-op here and still returns null.
             //
-            // Older than the last message → the row keeps that one, but this
-            // may be the newest on this device, or the one the file has.
-            //
             // ponytail: keyed on userDate equality, not message id — the
             // conversation model doesn't denormalise the last message's id.
             // Two distinct messages sharing the same millisecond would let an

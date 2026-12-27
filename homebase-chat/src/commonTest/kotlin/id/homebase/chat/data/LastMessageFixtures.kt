@@ -31,6 +31,9 @@ internal fun textMessageHere(
     deliveryStatus = deliveryStatus,
 )
 
+internal fun payload(contentType: String, key: String = "chat_web0", content: String? = null) =
+    PayloadDescriptor(key = key, contentType = contentType, descriptorContent = content)
+
 internal fun chatMessage(
     author: OdinId?,
     sentAtMs: Long = 0,

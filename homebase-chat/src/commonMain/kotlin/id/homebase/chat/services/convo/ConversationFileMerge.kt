@@ -38,10 +38,6 @@ internal data class ConversationFileMergeResult(
  * `existing` values. What the file says of its last message (`storedPreview`) is the file's own, and comes from
  * `incoming`; which of the two shows is [ConversationUiModel.lastMessage]'s to say, never by the row's time.
  *
- * Why this matters: an earlier merge copied the preview under an
- * `incoming.latestMessageTimestamp >= existing.latestMessageTimestamp` guard, and a post-send conv-file echo, whose
- * persisted time is *equal to* `existing`'s, wiped the real preview. See ConversationFileMergeTest.
- *
  * @param now used only for the newly-Removed `exitedAt` stamp; passed in so the
  *            function stays pure (no clock read).
  */
@@ -91,9 +87,6 @@ internal fun mergeConversationFileUpdate(
     // arrivals and is almost always newer than metadata.created, so a timestamp
     // guard would silently drop participant/admin/name changes distributed by
     // peers (e.g. leave, add member).
-    //
-    // newestMessage and latestMessageTimestamp are NOT merged here: they stay on
-    // `existing`, owned by the message pipeline.
     val merged = existing.copy(
         name = incoming.name,
         isGroup = incoming.isGroup,
@@ -167,10 +160,7 @@ internal fun mergeReloadedConversationRow(
         momentsSeenUpTo = listOfNotNull(prior.momentsSeenUpTo, disk.momentsSeenUpTo).maxOrNull(),
     )
 
-    val merged = if (
-        disk.conversationState == ConversationState.Deleted ||
-        disk.conversationState == ConversationState.Invalid
-    ) {
+    val merged = if (disk.conversationState.isPlaceholder) {
         withLocalState
     } else {
         withLocalState.copy(

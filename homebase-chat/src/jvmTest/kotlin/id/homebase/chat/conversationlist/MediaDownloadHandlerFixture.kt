@@ -8,6 +8,7 @@ import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.chat.viewonce.VO_OWNER
 import id.homebase.chat.viewonce.ViewOnceActions
 import id.homebase.chat.viewonce.ViewOnceFakeServer
+import id.homebase.chat.unwired
 import id.homebase.core.util.AlbumSaver
 import id.homebase.core.util.isMobile
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,7 +38,7 @@ internal suspend fun mediaDownloadHandler(
         fileOperationsProvider = files.fileOps,
         chatMessageActionService = service,
         viewOnceActions = ViewOnceActions(service, fixture.credentialsManager),
-        chatMessageStream = unbuiltStream(),
+        chatMessageStream = unwired<ChatMessageStream>(),
         localVideoContextStore = localStore ?: LocalAttachmentContextStore(fixture.eventBus, scope.backgroundScope),
         albumSaver = object : AlbumSaver {
             override suspend fun target(name: String, asked: Boolean) = error("nothing is saved here")
@@ -46,9 +47,4 @@ internal suspend fun mediaDownloadHandler(
         dispatch = {},
         onMobile = onMobile,
     )
-}
-
-private fun unbuiltStream(): ChatMessageStream {
-    val field = sun.misc.Unsafe::class.java.getDeclaredField("theUnsafe").apply { isAccessible = true }
-    return (field.get(null) as sun.misc.Unsafe).allocateInstance(ChatMessageStream::class.java) as ChatMessageStream
 }

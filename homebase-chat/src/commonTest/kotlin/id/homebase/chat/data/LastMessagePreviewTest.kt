@@ -1,7 +1,6 @@
 package id.homebase.chat.data
 
 import id.homebase.api.client.drives.files.DescriptorContent
-import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
@@ -38,9 +37,6 @@ class LastMessagePreviewTest {
     private fun previewOf(message: MessageUiModel) = message.asLastMessage(UnixTimeUtc(5), me).preview
 
     private fun textOf(content: String) = previewOf(chatMessage(alice, content = content))?.text
-
-    private fun payload(contentType: String, key: String = "chat_web0", content: String? = null) =
-        PayloadDescriptor(key = key, contentType = contentType, descriptorContent = content)
 
     private fun assertPreview(kind: String, text: String?, message: MessageUiModel, seconds: Int? = null) =
         assertEquals(LastMessagePreview(UnixTimeUtc(5), alice, kind, text, seconds), previewOf(message), "$kind $text")

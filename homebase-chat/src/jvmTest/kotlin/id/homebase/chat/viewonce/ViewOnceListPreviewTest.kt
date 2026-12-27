@@ -1,6 +1,8 @@
 package id.homebase.chat.viewonce
 
 import id.homebase.api.sync.database.TombstoneRetention
+import id.homebase.chat.widget.labelOf
+import id.homebase.chat.data.conversation
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithText
@@ -8,7 +10,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.v2.runComposeUiTest
 import id.homebase.api.common.OdinId
-import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.data.ConversationUiModel.Companion.updateWithLatestMessage
 import id.homebase.chat.data.LastMessageKind
 import id.homebase.chat.data.MessageUiModel
@@ -17,10 +18,7 @@ import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.convo.applyIncomingMessageBump
 import id.homebase.chat.services.mapToMessageData
 import id.homebase.chat.widget.ChatBubbleTestTags
-import id.homebase.chat.widget.ContentLabel
 import id.homebase.chat.widget.InlineReplyPreview
-import id.homebase.chat.widget.rowLabel
-import id.homebase.core.avatars.ConversationAvatarModel
 import kotlinx.coroutines.test.runTest
 import id.homebase.resources.MR
 import id.homebase.resources.chat_view_once_photo
@@ -48,31 +46,8 @@ class ViewOnceListPreviewTest {
         return """{\"schemaVersion\":1,\"kind\":\"$kind\"$captionPart}"""
     }
 
-    private fun conversation() = ConversationUiModel(
-        id = Uuid.random(),
-        name = "convo",
-        latestMessageTimestamp = Instant.fromEpochMilliseconds(0),
-        avatarInitials = "",
-        avatarTiny = null,
-        lastRead = Instant.fromEpochMilliseconds(0),
-        avatarModel = ConversationAvatarModel(type = ConversationAvatarModel.Type.GroupFallback),
-        admins = emptySet(),
-        participants = listOf(me),
-    )
-
     private suspend fun lastMessageOf(message: MessageUiModel) =
-        conversation().updateWithLatestMessage(message, activeUserDomain = me)
-
-    private fun labelOf(conversation: ConversationUiModel): ContentLabel? {
-        var label: ContentLabel? = null
-        runComposeUiTest {
-            setContent {
-                label = conversation.rowLabel()
-            }
-            waitForIdle()
-        }
-        return label
-    }
+        conversation(participants = listOf(me)).updateWithLatestMessage(message, activeUserDomain = me)
 
     private suspend fun unopened(kind: String = "image", caption: String? = null) = assertNotNull(
         mapToMessageData(

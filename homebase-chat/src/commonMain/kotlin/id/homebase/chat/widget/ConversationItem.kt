@@ -69,7 +69,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.homebase.api.common.OdinId
-import id.homebase.api.util.markdownToPlainPreview
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.data.LastMessageKind
@@ -84,7 +83,6 @@ import id.homebase.core.util.formatTimestamp
 import id.homebase.core.util.onSecondaryPress
 import id.homebase.core.util.supportsTouchGestures
 import id.homebase.core.util.usesPointerUx
-import id.homebase.core.util.stripComposerLineBreakArtifacts
 import id.homebase.resources.MR
 import id.homebase.resources.chat_archive
 import id.homebase.resources.chat_archived
@@ -323,8 +321,7 @@ fun ConversationItem(
                     // so the row advertises unsent text the way every messenger does.
                     val draftRaw = enrichedData.conversation.draft
                     val draftPreview = remember(draftRaw) {
-                        draftRaw?.stripComposerLineBreakArtifacts()
-                            ?.let { markdownToPlainPreview(it, maxCodePoints = 200) }?.takeIf { it.isNotBlank() }
+                        draftRaw?.messagePlainText(maxCodePoints = 200)?.ifEmpty { null }
                     }
                     val draftLabel = stringResource(
                         MR.string.chat_preview_sender_label,
@@ -346,7 +343,7 @@ fun ConversationItem(
                         count = enrichedData.conversation.unreadCount,
                         mentioned = enrichedData.conversation.unreadMentionCount > 0,
                     )
-                    if (enrichedData.conversation.unreadCount == 0 && draftPreview == null && lastMessageHere?.isMine == true && lastMessageHere.deliveryStatus != null) {
+                    if (enrichedData.conversation.unreadCount == 0 && draftPreview == null && enrichedData.lastMessageIsMine && lastMessageHere?.deliveryStatus != null) {
                         Spacer(modifier = Modifier.width(Dimens.Spacing.label))
                         DeliveryStatus(
                             isPendingSend = lastMessageHere.isPendingSend,

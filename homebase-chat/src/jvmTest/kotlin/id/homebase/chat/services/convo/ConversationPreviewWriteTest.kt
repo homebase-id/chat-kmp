@@ -10,6 +10,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.chat.data.ConversationState
+import id.homebase.chat.unwired
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.data.LastMessageKind
 import id.homebase.chat.data.textPreview
@@ -24,7 +25,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import sun.misc.Unsafe
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -102,12 +102,12 @@ class ConversationPreviewWriteTest {
                 dbm = fixture.dbm,
                 eventBus = fixture.eventBus,
                 scope = scope,
-                shareCacheWriter = held(),
-                imageLoader = held(),
-                cacheStorage = held(),
+                shareCacheWriter = unwired(),
+                imageLoader = unwired(),
+                cacheStorage = unwired(),
                 optimisticWriter = fixture.optimisticWriter,
                 outboxSync = fixture.outboxSync,
-                optionalDriveActivation = held(),
+                optionalDriveActivation = unwired(),
                 groupChanges = fixture.groupChanges,
             )
             stream
@@ -374,13 +374,8 @@ class ConversationPreviewWriteTest {
     }
 
     private companion object {
-        val unsafe = Unsafe::class.java.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null) as Unsafe
-
-        /** A [T] the list only holds until it is started, which it isn't here. */
-        inline fun <reified T : Any> held(): T = unsafe.allocateInstance(T::class.java) as T
-
         /** Its constructor isn't visible here; all the list asks is who is signed in. */
-        fun signedOutOwner(): OwnerSessionRepository = held<OwnerSessionRepository>().also { repository ->
+        fun signedOutOwner(): OwnerSessionRepository = unwired<OwnerSessionRepository>().also { repository ->
             OwnerSessionRepository::class.java.getDeclaredField("user").apply { isAccessible = true }.set(repository, MutableStateFlow<OwnerSession?>(null))
         }
     }

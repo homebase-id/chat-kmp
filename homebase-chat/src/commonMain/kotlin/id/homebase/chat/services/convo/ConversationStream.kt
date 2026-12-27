@@ -1149,16 +1149,13 @@ class ConversationStream(
         }
         val selfId = ChatProtocol.ConversationWithYourselfId
         val selfRemoved = msgByConversation[selfId]?.first?.takeIf { it.isSoftDeleted() }
-        val selfFallback = if (selfRemoved != null) {
-            msgByConversation.remove(selfId)
-            lastActiveMessage(selfId)
-        } else null
 
         val current = _conversations.value
         val toUnarchive = ArrayList<Pair<Uuid, Instant>>()
         val updated = current.items.map { ui ->
-            if (ui.id == selfId && selfRemoved != null && selfFallback != null) {
-                return@map ui.withLastActiveMessage(selfFallback.first, selfFallback.second, domain, selfRemoved.sqlUserDateMs())
+            if (ui.id == selfId && selfRemoved != null) {
+                val (note, userDateMs) = lastActiveMessage(selfId)
+                return@map ui.withLastActiveMessage(note, userDateMs, domain, selfRemoved.sqlUserDateMs())
             }
             val pair = msgByConversation[ui.id] ?: return@map ui
             val patched = mapper.applyLastMessage(ui, pair.first, domain, sqlUserDateMs = pair.second)

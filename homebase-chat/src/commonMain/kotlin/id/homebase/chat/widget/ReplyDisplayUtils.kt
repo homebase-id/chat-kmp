@@ -16,8 +16,10 @@ import org.jetbrains.compose.resources.stringResource
 import androidx.compose.runtime.Composable
 import kotlin.uuid.Uuid
 
-fun String.replyQuotePlainText(): String =
-    markdownToPlainPreview(stripComposerLineBreakArtifacts(), maxCodePoints = 400)
+fun String.messagePlainText(maxCodePoints: Int = Int.MAX_VALUE): String =
+    markdownToPlainPreview(stripComposerLineBreakArtifacts(), maxCodePoints)
+
+fun String.replyQuotePlainText(): String = messagePlainText(maxCodePoints = 400)
 
 fun List<PayloadDescriptor>?.mediaPayloads(): List<PayloadDescriptor> =
     this?.filter { payload ->

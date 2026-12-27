@@ -8,7 +8,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.v2.runComposeUiTest
 import id.homebase.api.client.drives.files.DescriptorContent
-import id.homebase.api.client.drives.files.PayloadDescriptor
+import id.homebase.chat.data.ConversationState
+import id.homebase.chat.data.payload
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.chat.data.ConversationUiModel
@@ -28,6 +29,7 @@ import id.homebase.core.ui.theme.HomebaseTheme
 import org.koin.compose.KoinIsolatedContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 
 /** The row's preview line, drawn the same from a message on this device and from the conversation file. */
@@ -51,18 +53,6 @@ class ConversationItemPreviewTest {
         }
     }
 
-    private fun labelOf(conversation: ConversationUiModel): ContentLabel? {
-        var label: ContentLabel? = null
-        runComposeUiTest {
-            setContent { label = conversation.rowLabel() }
-            waitForIdle()
-        }
-        return label
-    }
-
-    private fun payload(contentType: String, content: String? = null) =
-        PayloadDescriptor(key = "chat_web0", contentType = contentType, descriptorContent = content)
-
     @Test
     fun aRowReadsTheSameFromTheMessageAndFromTheFile() {
         val memo = DescriptorContent.descriptorContentFromAudioFile("voice.m4a", 42)
@@ -71,8 +61,8 @@ class ConversationItemPreviewTest {
             "This message was deleted" to chatMessage(alice, 5, "Deleted File", isDeleted = true),
             "Image" to chatMessage(alice, 5, payloads = listOf(payload("image/jpeg"))),
             "a caption" to chatMessage(alice, 5, "a caption", payloads = listOf(payload("image/jpeg"))),
-            "Voice message · 00:42" to chatMessage(alice, 5, payloads = listOf(payload("audio/mp4", memo))),
-            "my_tax_2026.pdf" to chatMessage(alice, 5, payloads = listOf(payload("application/pdf", "my_tax_2026.pdf"))),
+            "Voice message · 00:42" to chatMessage(alice, 5, payloads = listOf(payload("audio/mp4", content = memo))),
+            "my_tax_2026.pdf" to chatMessage(alice, 5, payloads = listOf(payload("application/pdf", content = "my_tax_2026.pdf"))),
             "Where to?" to chatMessage(alice, 5, messageContent = MessageContent.Poll(PollDescriptor("Where to?", listOf("a", "b")))),
             "Photo" to chatMessage(alice, 5, messageContent = MessageContent.ViewOnce(ViewOnceDescriptor("image", caption = "x")), payloads = listOf(payload("image/jpeg"))),
         ).forEach { (expected, message) ->
@@ -82,6 +72,13 @@ class ConversationItemPreviewTest {
             assertEquals(expected, label.text)
             assertEquals(label, labelOf(fromFile), expected)
         }
+    }
+
+    @Test
+    fun aConversationThatCannotBeReadSaysSo() {
+        val unreadable = conversation().copy(conversationState = ConversationState.Invalid)
+        assertEquals("Failure loading conversation", labelOf(unreadable)?.text)
+        assertFalse(unreadable.isKnownEmpty)
     }
 
     @Test

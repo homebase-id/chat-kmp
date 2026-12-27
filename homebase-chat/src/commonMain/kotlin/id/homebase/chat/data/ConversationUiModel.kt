@@ -33,7 +33,6 @@ data class ConversationUiModel(
      */
     val dirty: Boolean = false,
     val avatarModel: ConversationAvatarModel,
-    /** The newest message on this device. */
     val newestMessage: LastMessageHere? = null,
     /** What the conversation file has of its last message. */
     val storedPreview: LastMessagePreview? = null,
@@ -147,7 +146,7 @@ data class ConversationUiModel(
     private val fileLastMessage: LastMessagePreview?
         get() = withFix(storedPreview)?.takeIf { it.knownKind != null }
 
-    val isKnownEmpty: Boolean get() = !hasHadMessages && newestMessage == null && storedPreview == null
+    val isKnownEmpty: Boolean get() = !hasHadMessages && newestMessage == null && storedPreview == null && conversationState != ConversationState.Invalid
 
     private fun withFix(inFile: LastMessagePreview?): LastMessagePreview? =
         if (storedPreviewFix != null && storedPreviewFix.at == inFile?.at) storedPreviewFix.preview else inFile
@@ -188,7 +187,7 @@ data class ConversationUiModel(
             stored == null -> null
             stored.at == removedAt -> StoredPreviewFix(removedAt, newest?.takeIf { it.isConfirmed }?.preview)
             // Never for a difference alone: an app version that words a preview differently would write every chat at each start.
-            stored.at == heard?.at && heard.isEditedOrDeleted && heard.preview != null && (heard.isConfirmed || heard.preview.knownKind == LastMessageKind.Deleted) ->
+            stored.at == heard?.at && heard.replacesStored && heard.preview != null ->
                 StoredPreviewFix(heard.at, heard.preview).takeIf { it.preview != stored }
             else -> storedPreviewFix
         }
@@ -217,44 +216,12 @@ data class ConversationUiModel(
 
     companion object {
         /**
-         * Makes [msg] the newest message on this device, by [withNewestMessage].
+         * Makes [msg] the newest message on this device, whatever the row's time says: the query that found it is the
+         * authority, and the time in the conversation file can be newer than any message (#1148). The row's time never
+         * goes back.
          *
-         * That is **unconditional** (only a newer preview in the conversation
-         * file is shown instead of it); of the times, only the
-         * [latestMessageTimestamp] sort key is protected against regression.
-         * The single production caller is
-         * [id.homebase.chat.services.convo.ConversationMapper.applyLastMessage]
-         * on the cold-load / post-sync enrichment path, where the
-         * `selectAllConversationPlusLastMessage` row IS the authority for "what
-         * is the last message". The persisted
-         * `localAppData.latestMessageTimestamp` seed can legitimately be
-         * *newer* than the newest real message that query can return — under
-         * the old `candidate >= latestMessageTimestamp` guard the preview lost
-         * that comparison and the row rendered "No messages yet" next to a
-         * correct timestamp (#1148). Live arrivals keep their own recency guard
-         * in [id.homebase.chat.services.convo.applyIncomingMessageBump].
-         *
-         * Such a seed used to be routine, before #1153 made the live path leave
-         * status messages alone. It can still occur: the seed is stamped
-         * monotonically (`UnixTimeUtc.later`) into owner-synced localAppData, so
-         * a status-derived value written by an older build — or by another of
-         * the owner's devices still on one — never goes away. Keep the preview
-         * unconditional.
-         *
-         * The candidate timestamp is driven by [latestTimestampOverrideMs]
-         * when the caller knows the SQL-side userDate (e.g. from
-         * `selectAllConversationPlusLastMessage`'s `msgUserDate` projection,
-         * or from `HomebaseFile.sqlUserDateMs()` for files just written to
-         * `DriveMainIndex`). This avoids the clamp inside
-         * `ChatMessageStream.mapToMessageData`, which can drop
-         * `MessageUiModel.userDate` below the SQL column when a peer's
-         * `appData.userDate` exceeds `metadata.transitCreated` — and that
-         * mismatch is what stuck Monica's unread badge at 1: the unread SQL
-         * counted the row using the SQL userDate, but every read code path
-         * advanced `lastReadTime` to the clamped (smaller) value.
-         *
-         * Falls back to `msg.userDate` when no override is supplied, matching
-         * legacy behaviour for callers that haven't been migrated.
+         * Pass the SQL-side userDate in [latestTimestampOverrideMs]: `MessageUiModel.userDate` is clamped and can be
+         * earlier, and unread messages are counted by the SQL one.
          */
         fun ConversationUiModel.updateWithLatestMessage(
             msg: MessageUiModel,

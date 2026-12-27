@@ -1,19 +1,17 @@
 package id.homebase.chat.viewonce
 
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.v2.runComposeUiTest
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.chat.widget.labelOf
+import id.homebase.chat.data.conversation
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.MainIndexMetaHelpers
-import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.data.ConversationUiModel.Companion.updateWithLatestMessage
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ChatMessageActionServiceTestFixture
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.mapToMessageData
 import id.homebase.chat.widget.ContentLabel
-import id.homebase.chat.widget.rowLabel
-import id.homebase.core.avatars.ConversationAvatarModel
 import id.homebase.api.common.OdinId
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonObject
@@ -29,7 +27,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.time.Clock
-import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 /**
@@ -77,30 +74,8 @@ class ViewOnceTombstoneKindTest {
         return assertNotNull(mapToMessageData(file, fixture.credentialsManager))
     }
 
-    private fun labelOf(message: MessageUiModel): ContentLabel? {
-        val convo = ConversationUiModel(
-            id = Uuid.random(),
-            name = "convo",
-            latestMessageTimestamp = Instant.fromEpochMilliseconds(0),
-            avatarInitials = "",
-            avatarTiny = null,
-            lastRead = Instant.fromEpochMilliseconds(0),
-            avatarModel = ConversationAvatarModel(type = ConversationAvatarModel.Type.GroupFallback),
-            admins = emptySet(),
-            participants = listOf(OdinId(VO_OWNER)),
-        )
-        var label: ContentLabel? = null
-        runComposeUiTest {
-            kotlinx.coroutines.runBlocking {
-                val updated = convo.updateWithLatestMessage(message, activeUserDomain = OdinId(VO_OWNER))
-                setContent {
-                    label = updated.rowLabel()
-                }
-            }
-            waitForIdle()
-        }
-        return label
-    }
+    private fun labelOf(message: MessageUiModel): ContentLabel? =
+        labelOf(conversation(participants = listOf(OdinId(VO_OWNER))).updateWithLatestMessage(message, activeUserDomain = OdinId(VO_OWNER)))
 
     @Test
     fun anOpenedPhotoStillReadsPhotoAfterTheServerTombstoneReplacesTheLocalOne() = runTest {

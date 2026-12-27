@@ -25,10 +25,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.vector.ImageVector
 import id.homebase.api.client.drives.files.DescriptorContent
 import id.homebase.api.client.drives.files.PayloadDescriptor
+import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.data.LastMessageKind
 import id.homebase.chat.data.LastMessagePreview
-import id.homebase.chat.profilecard.ProfileCardDescriptor
+import id.homebase.chat.data.lastMessageKind
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.viewonce.kindLabel
@@ -68,24 +69,14 @@ data class ContentLabel(val text: String, val icon: ImageVector?)
  * chrome, so they need no localization — matching the existing notification/search path
  * that also reads [MessageContent.displayLabel].
  *
- * When you add a new typed message kind, add its branch here so it gets a preview icon.
+ * A new typed message kind gets its icon with its [LastMessageKind].
  */
 fun typedMessageContentLabel(messageContent: MessageContent?): ContentLabel? = when (messageContent) {
-    is MessageContent.Poll -> ContentLabel(messageContent.displayLabel, LastMessageKind.Poll.icon)
-    is MessageContent.Event -> ContentLabel(messageContent.displayLabel, LastMessageKind.Event.icon)
-    is MessageContent.DiceRoll -> ContentLabel(messageContent.displayLabel, LastMessageKind.Dice.icon)
-    is MessageContent.Groodle -> ContentLabel(messageContent.displayLabel, LastMessageKind.Groodle.icon)
-    is MessageContent.CallEvent -> ContentLabel(messageContent.displayLabel, LastMessageKind.Call.icon)
-    is MessageContent.ContactCard -> ContentLabel(messageContent.displayLabel, LastMessageKind.Contact.icon)
-    is MessageContent.ProfileCard -> ContentLabel(messageContent.displayLabel, LastMessageKind.Profile.icon)
-    is MessageContent.Location -> ContentLabel(messageContent.displayLabel, LastMessageKind.Location.icon)
-    is MessageContent.ViewOnce -> null
-    is MessageContent.FileShare -> ContentLabel(messageContent.displayLabel, LastMessageKind.FileShare.icon)
-    is MessageContent.AgentUi -> ContentLabel(messageContent.displayLabel, LastMessageKind.Agent.icon)
+    is MessageContent.ViewOnce, null -> null
     is MessageContent.AgentUiAction -> ContentLabel(messageContent.displayLabel, Icons.Default.TouchApp)
     is MessageContent.Moment -> ContentLabel(messageContent.displayLabel, Icons.Default.AutoAwesome)
     is MessageContent.Unknown -> ContentLabel(messageContent.displayLabel, Icons.AutoMirrored.Outlined.HelpOutline)
-    null -> null
+    else -> ContentLabel(messageContent.displayLabel, messageContent.lastMessageKind?.icon)
 }
 
 /**
@@ -108,8 +99,7 @@ fun messageContentLabel(
 ): ContentLabel? {
     // Before the deleted check: a spent view-once item keeps its view-once label instead of reading as deleted; "Media" only when this device never stored the live row.
     if (messageContent is MessageContent.ViewOnce) {
-        val word = stringResource(messageContent.descriptor.kindLabel())
-        return ContentLabel(word, if (viewOnceOpened ?: (firstPayload == null)) ViewOnceOpenedIcon else ViewOnceIcon)
+        return viewOnceLabel(messageContent.descriptor.kindLabel(), viewOnceOpened ?: (firstPayload == null))
     }
     if (isDeleted) {
         return ContentLabel(
@@ -140,49 +130,38 @@ fun messageContentLabel(
 internal fun ConversationUiModel.rowLabel(): ContentLabel? {
     val here = lastMessageHere
     lastMessage?.let { return lastMessageLabel(it, isViewOnceOpened = here?.isViewOnceOpened == true) }
-    val unstored = here?.unstoredContent ?: return null
-    return messageContentLabel(
-        textContent = "", isDeleted = false, firstPayload = null, hasMultiplePayloads = false,
-        messageContent = unstored, viewOnceOpened = here.isViewOnceOpened,
-    )
+    if (here == null && conversationState == ConversationState.Invalid) return ContentLabel("Failure loading conversation", icon = null)
+    val unstored = here?.unstoredContent
+    if (unstored is MessageContent.ViewOnce) return viewOnceLabel(unstored.descriptor.kindLabel(), here.isViewOnceOpened)
+    return typedMessageContentLabel(unstored)
 }
 
 @Composable
 private fun lastMessageLabel(message: LastMessagePreview, isViewOnceOpened: Boolean): ContentLabel? {
     val kind = message.knownKind ?: return null
-    fun titled(whenUntitled: String) = ContentLabel(message.text ?: whenUntitled, kind.icon)
-    return when (kind) {
-        LastMessageKind.Text -> ContentLabel(message.text.orEmpty(), icon = null)
-        LastMessageKind.Deleted -> ContentLabel(stringResource(MR.string.chat_message_deleted), kind.icon)
-        LastMessageKind.ViewOncePhoto ->
-            ContentLabel(stringResource(MR.string.chat_view_once_photo), if (isViewOnceOpened) ViewOnceOpenedIcon else kind.icon)
-        LastMessageKind.ViewOnceVideo ->
-            ContentLabel(stringResource(MR.string.chat_view_once_video), if (isViewOnceOpened) ViewOnceOpenedIcon else kind.icon)
-        LastMessageKind.Poll -> titled(MessageContent.UNPARSEABLE_POLL_LABEL)
-        LastMessageKind.Event -> titled(MessageContent.UNPARSEABLE_EVENT_LABEL)
-        LastMessageKind.Dice -> titled(MessageContent.UNPARSEABLE_DICE_LABEL)
-        LastMessageKind.Groodle -> titled(MessageContent.UNPARSEABLE_GROODLE_LABEL)
-        LastMessageKind.Call -> titled(MessageContent.UNPARSEABLE_CALL_LABEL)
-        LastMessageKind.Contact -> titled(MessageContent.UNPARSEABLE_CONTACT_LABEL)
-        LastMessageKind.Profile -> titled(ProfileCardDescriptor.LABEL)
-        LastMessageKind.FileShare -> titled(MessageContent.UNPARSEABLE_FILE_SHARE_LABEL)
-        LastMessageKind.Agent -> titled(MessageContent.UNPARSEABLE_AGENT_UI_LABEL)
-        LastMessageKind.Location -> titled(stringResource(PayloadPreviewKind.Location.labelRes()))
-        LastMessageKind.MultipleMedia, LastMessageKind.Link, LastMessageKind.Sticker, LastMessageKind.Gif,
-        LastMessageKind.Image, LastMessageKind.Video, LastMessageKind.Audio, LastMessageKind.File -> {
-            val payload = kind.payload ?: return null
-            if (message.text != null && kind != LastMessageKind.File) ContentLabel(message.text, icon = null)
-            else payloadLabel(payload, fileName = message.text, voiceNoteSeconds = message.seconds)
-        }
+    return when {
+        kind == LastMessageKind.Text -> ContentLabel(message.text.orEmpty(), icon = null)
+        kind == LastMessageKind.Deleted -> ContentLabel(stringResource(MR.string.chat_message_deleted), kind.icon)
+        kind == LastMessageKind.ViewOncePhoto -> viewOnceLabel(MR.string.chat_view_once_photo, isViewOnceOpened)
+        kind == LastMessageKind.ViewOnceVideo -> viewOnceLabel(MR.string.chat_view_once_video, isViewOnceOpened)
+        kind == LastMessageKind.Location ->
+            ContentLabel(message.text ?: stringResource(PayloadPreviewKind.Location.labelRes()), kind.icon)
+        kind.payload == null -> ContentLabel(message.text ?: kind.untitled.orEmpty(), kind.icon)
+        message.text != null && kind != LastMessageKind.File -> ContentLabel(message.text, icon = null)
+        else -> payloadLabel(kind.payload, fileName = message.text, voiceNoteSeconds = message.seconds)
     }
 }
+
+@Composable
+private fun viewOnceLabel(word: StringResource, isOpened: Boolean) =
+    ContentLabel(stringResource(word), if (isOpened) ViewOnceOpenedIcon else ViewOnceIcon)
 
 @Composable
 private fun payloadLabel(kind: PayloadPreviewKind, fileName: String?, voiceNoteSeconds: Int?): ContentLabel = when {
     kind == PayloadPreviewKind.Audio && voiceNoteSeconds != null ->
         ContentLabel(stringResource(MR.string.chat_message_voice_duration, formatAudioTime(voiceNoteSeconds)), Icons.Default.Mic)
     kind == PayloadPreviewKind.File && fileName != null -> ContentLabel(fileName, LastMessageKind.File.icon)
-    else -> ContentLabel(stringResource(kind.labelRes()), LastMessageKind.entries.firstOrNull { it.payload == kind }?.icon)
+    else -> ContentLabel(stringResource(kind.labelRes()), kind.lastMessageKind.icon)
 }
 
 private val LastMessageKind.icon: ImageVector?

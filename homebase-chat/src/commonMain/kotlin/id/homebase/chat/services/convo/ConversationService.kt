@@ -168,6 +168,7 @@ class ConversationService(
     // lifecycle.
     private val lastReadMutex = Mutex()
     private var lastReadFlushJob: Job? = null
+    private var previewFlushJob: Job? = null
     // endregion
 
     // region draft (#1122)
@@ -279,9 +280,7 @@ class ConversationService(
             Logger.d("createConversation: $newConversationId found existing file in local DB, state=$existingState")
             audit.info("existing file found, state=$existingState")
 
-            val needsRevive = existingState == null ||
-                    existingState == ConversationState.Deleted ||
-                    existingState == ConversationState.Invalid
+            val needsRevive = existingState == null || existingState.isPlaceholder
 
             if (needsRevive) {
                 Logger.d("createConversation: $newConversationId reviving (state=$existingState)")
@@ -1985,9 +1984,7 @@ class ConversationService(
                 null
             }
 
-            val needsRevive = existingState == null
-                || existingState == ConversationState.Deleted
-                || existingState == ConversationState.Invalid
+            val needsRevive = existingState == null || existingState.isPlaceholder
 
             if (!needsRevive) {
                 Logger.d("ConversationService: recoverConversation($conversationId) — file exists and is $existingState, no action needed")
@@ -2737,26 +2734,27 @@ class ConversationService(
         // local advance rather than the caller stitching a second call on.
         participantLookup.advancedLastRead(conversationId, candidate)
 
-        writeDirtyAfter(lastReadDebounceMs)
-    }
-
-    /** For a preview to change in a conversation's file when no read time is due. */
-    suspend fun writePreviewsSoon() = writeDirtyAfter(previewDebounceMs)
-
-    private suspend fun writeDirtyAfter(delayMs: Long) {
         lastReadMutex.withLock {
             lastReadFlushJob?.cancel()
-            lastReadFlushJob = scope.launch {
-                try {
-                    delay(delayMs)
-                    awaitSyncQuiet()
-                    flushDirtyLastRead()
-                } catch (_: CancellationException) {
-                    // Expected when a subsequent advance reschedules or
-                    // flushLastReadNow drains synchronously — that path
-                    // will handle the flush.
-                }
-            }
+            lastReadFlushJob = flushAfter(lastReadDebounceMs)
+        }
+    }
+
+    /** For a preview to change in a conversation's file. A job of its own, so it never puts off a read time. */
+    suspend fun writePreviewsSoon() = lastReadMutex.withLock {
+        previewFlushJob?.cancel()
+        previewFlushJob = flushAfter(previewDebounceMs)
+    }
+
+    private fun flushAfter(delayMs: Long): Job = scope.launch {
+        try {
+            delay(delayMs)
+            awaitSyncQuiet()
+            flushDirtyLastRead()
+        } catch (_: CancellationException) {
+            // Expected when a subsequent advance reschedules or
+            // flushLastReadNow drains synchronously — that path
+            // will handle the flush.
         }
     }
 

@@ -12,8 +12,6 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.data.ConversationUiModel.Companion.updateWithLatestMessage
-import id.homebase.chat.data.LastMessageKind
-import id.homebase.chat.data.LastMessagePreview
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.mapToMessageData
 import id.homebase.core.avatars.ConversationAvatarModel
@@ -257,7 +255,6 @@ class ConversationMapper(
                 ConversationUiModel(
                     id = conversationFile.fileMetadata.appData.uniqueId ?: Uuid.random(),
                     name = "",
-                    storedPreview = LastMessagePreview(UnixTimeUtc.ZeroTime, kind = LastMessageKind.Text.word, text = "Failure loading conversation"),
                     latestMessageTimestamp = UnixTimeUtc(0).toInstant(),
                     unreadCount = 0,
                     avatarInitials = "",
@@ -329,7 +326,7 @@ class ConversationMapper(
         val group = conversationFile.fileMetadata.appData.uniqueId?.takeIf { conversationFile.isTaggedGroup() }
             ?.let { groupChanges.load(it, conversationFile).state }
         val basic = mapToBasic(conversationFile, group)
-        if (basic.isPlaceholder || lastMsg == null) return basic
+        if (basic.conversationState.isPlaceholder || lastMsg == null) return basic
 
         return applyLastMessage(basic, lastMsg, credentialsManager.requireActiveDomain(), sqlUserDateMs = lastMsg.sqlUserDateMs())
     }
@@ -344,12 +341,9 @@ class ConversationMapper(
             hasHadMessages = true,
         )
         // A deleted note to self is no last message; the list pipeline finds the one before it.
-        if (ui.isPlaceholder || message == null || (ui.isWithSelf && message.isSoftDeleted())) return timed
+        if (ui.conversationState.isPlaceholder || message == null || (ui.isWithSelf && message.isSoftDeleted())) return timed
         return applyLastMessage(timed, message, credentialsManager.requireActiveDomain(), sqlUserDateMs = sentMs)
     }
-
-    private val ConversationUiModel.isPlaceholder: Boolean
-        get() = conversationState == ConversationState.Deleted || conversationState == ConversationState.Invalid
 
     private fun mapDeletedConversation(
         conversationFile: HomebaseFile,

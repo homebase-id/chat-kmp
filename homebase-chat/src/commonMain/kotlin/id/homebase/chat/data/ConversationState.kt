@@ -10,5 +10,8 @@ enum class ConversationState {
     RejoinPending,
     Removed,
     Deleted,
-    Invalid
+    Invalid;
+
+    /** The row stands for a conversation there is nothing to show of. */
+    val isPlaceholder: Boolean get() = this == Deleted || this == Invalid
 }
