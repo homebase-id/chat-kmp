@@ -130,6 +130,8 @@ class ConversationService(
      *  `runTest` (whose dispatcher behavior around `delay` + launched
      *  coroutines doesn't reliably hold the timer parked). */
     private val lastReadDebounceMs: Long = 1_000L,
+    /** Longer: a message we send in an open chat counts as read a moment later, and one write takes both. */
+    private val previewDebounceMs: Long = 5_000L,
     /**
      * Chat-drive sync-activity probe. The lastRead flush defers while a
      * chat-drive sync round is in flight and for [syncQuietMs] after it stops,
@@ -2735,16 +2737,18 @@ class ConversationService(
         // local advance rather than the caller stitching a second call on.
         participantLookup.advancedLastRead(conversationId, candidate)
 
-        writeDirtySoon()
+        writeDirtyAfter(lastReadDebounceMs)
     }
 
-    /** After a moment, so what else happens to a conversation meanwhile goes out in the same write. */
-    suspend fun writeDirtySoon() {
+    /** For a preview to change in a conversation's file when no read time is due. */
+    suspend fun writePreviewsSoon() = writeDirtyAfter(previewDebounceMs)
+
+    private suspend fun writeDirtyAfter(delayMs: Long) {
         lastReadMutex.withLock {
             lastReadFlushJob?.cancel()
             lastReadFlushJob = scope.launch {
                 try {
-                    delay(lastReadDebounceMs)
+                    delay(delayMs)
                     awaitSyncQuiet()
                     flushDirtyLastRead()
                 } catch (_: CancellationException) {

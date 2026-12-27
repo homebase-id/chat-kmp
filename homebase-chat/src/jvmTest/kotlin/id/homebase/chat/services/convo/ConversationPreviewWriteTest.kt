@@ -91,10 +91,10 @@ class ConversationPreviewWriteTest {
         override fun close() = fixture.close()
     }
 
-    private suspend fun start(debounceMs: Long, convoId: Uuid, scope: CoroutineScope): App {
+    private suspend fun start(debounceMs: Long, previewDebounceMs: Long, convoId: Uuid, scope: CoroutineScope): App {
         val fixture = ConversationServiceTestFixture(me.domainName)
         lateinit var stream: ConversationStream
-        val service = fixture.build(scope = scope, lastReadDebounceMs = debounceMs, participantLookup = {
+        val service = fixture.build(scope = scope, lastReadDebounceMs = debounceMs, previewDebounceMs = previewDebounceMs, participantLookup = {
             stream = ConversationStream(
                 credentialsManager = fixture.credentialsManager,
                 contactService = testContactService(fixture.dbm, fixture.credentialsManager, fixture.eventBus, scope),
@@ -118,19 +118,20 @@ class ConversationPreviewWriteTest {
         return App(fixture, stream, service, convoId).also { app ->
             stream.onPreviewDirty = {
                 app.asked++
-                service.writeDirtySoon()
+                service.writePreviewsSoon()
             }
         }
     }
 
     private fun app(
         debounceMs: Long = Long.MAX_VALUE / 2,
+        previewDebounceMs: Long = debounceMs,
         conversationId: Uuid = Uuid.random(),
         test: suspend App.() -> Unit,
     ) = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
-            start(debounceMs, conversationId, scope).use { it.test() }
+            start(debounceMs, previewDebounceMs, conversationId, scope).use { it.test() }
         } finally {
             scope.cancel()
         }
@@ -286,6 +287,21 @@ class ConversationPreviewWriteTest {
         withTimeout(5_000) { while (saved()?.lastMessagePreview?.text != "mine") delay(20) }
         await { !it.dirty }
         assertEquals(1, fixture.outboxRowCount())
+    }
+
+    @Test
+    fun ourOwnMessageInAnOpenChatGoesOutWithTheReadTimeThatFollows() = app(debounceMs = 50, previewDebounceMs = Long.MAX_VALUE / 2) {
+        val before = fileUpdated()
+        val mine = message("mine", base, from = me, pending = true)
+        arrives(mine)
+        await { it.lastMessageHere?.isPendingSend == true }
+        fixture.optimisticWriter.updateLocalTags(fixture.chatDriveId, mine.fileMetadata.appData.uniqueId!!, emptyList())
+        await { it.dirty }
+        readUpTo(base)
+        withTimeout(5_000) { while (saved()?.lastReadTime?.milliseconds != base) delay(20) }
+        await { !it.dirty }
+        assertEquals("mine", saved()?.lastMessagePreview?.text)
+        assertEquals(before + 1, fileUpdated(), "one write")
     }
 
     @Test

@@ -211,7 +211,7 @@ class ConversationStream(
     private val autoUnarchiveGate = AutoUnarchiveGate()
     // endregion
 
-    /** The preview some conversation's file is to have changed. Wired in AppModule to [ConversationService.writeDirtySoon]. */
+    /** The preview some conversation's file is to have changed. Wired in AppModule to [ConversationService.writePreviewsSoon]. */
     var onPreviewDirty: (suspend () -> Unit)? = null
 
     // One already dirty counts too: the write that took its old preview may be under way.

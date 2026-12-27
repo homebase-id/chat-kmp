@@ -115,6 +115,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
     suspend fun build(
         scope: CoroutineScope = TestScope(),
         lastReadDebounceMs: Long = Long.MAX_VALUE / 2,
+        previewDebounceMs: Long = lastReadDebounceMs,
         resendBytes: id.homebase.api.client.drives.files.ResendPayloadByteSource? = null,
         fileOperationsProvider: id.homebase.api.file.FileOperationsProvider? = null,
         serverConversationHeader: (suspend (Uuid) -> HomebaseFile?)? = null,
@@ -174,6 +175,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
             resendBytes = resendBytes,
             fileOperationsProvider = fileOperationsProvider,
             lastReadDebounceMs = lastReadDebounceMs,
+            previewDebounceMs = previewDebounceMs,
             serverConversationHeader = serverConversationHeader,
         )
     }
