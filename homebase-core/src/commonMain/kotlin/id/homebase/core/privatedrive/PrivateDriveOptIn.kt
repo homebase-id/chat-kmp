@@ -54,6 +54,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 private const val TAG = "PrivateDriveOptIn"
@@ -90,7 +93,7 @@ class PrivateDriveOptIn(
     private val appDrives: AppDrives,
     private val eventBus: EventBus,
 ) : SignInPages {
-    // An app's drive is known only once its grant is read from the server, seconds after a start.
+    // An app's drive is known only once its grant is read from the server.
     private val shownDrives = ShownPrivateDrives()
 
     // lockedDrives drops a read that locks what an unreachable one did, so a reread tells the banners itself.
@@ -109,6 +112,10 @@ class PrivateDriveOptIn(
         ZkKeyStore.zeroKnowledgeDrives,
         developer,
     ) { locked, zeroKnowledge, developer -> privateDriveState(drive, locked, zeroKnowledge, developer) }.distinctUntilChanged()
+
+    /** [state] for a page alone to collect: that asks the server, so what's collected from the start doesn't carry it. */
+    fun stateOnPage(drive: PrivateDrive, page: CoroutineScope): StateFlow<PrivateDriveState> =
+        state(drive).stateIn(page, SharingStarted.WhileSubscribed(5_000), currentState(drive))
 
     fun currentState(drive: PrivateDrive): PrivateDriveState = appDrives.appOf(drive.alias)?.let { app ->
         signedInIdentity?.let { shownDrives.of(it.domainName, drive.alias, app.session.signIn.value) }?.offeredTo(drive, userPreferences.preferenceState.value.showDeveloperMenu)

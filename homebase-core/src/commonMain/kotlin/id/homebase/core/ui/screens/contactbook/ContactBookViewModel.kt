@@ -89,7 +89,7 @@ class ContactBookViewModel(
     private val _circleMembers = MutableStateFlow<CircleMembersUi?>(null)
 
     /**
-     * Refreshed when the Circles tab is opened rather than polled: there is no notification for a
+     * Refreshed when Contacts or its Circles tab is opened rather than polled: there is no notification for a
      * new candidate, and a count that is a screen-open old is accurate enough to decide whether to
      * say anything at all.
      */
@@ -111,9 +111,6 @@ class ContactBookViewModel(
         // skipped by the headless/foreground promotion race and leave the list spinning.
         // Idempotent once loaded.
         viewModelScope.launch { repo.ensureLoaded() }
-        // Counted on open, not only when the Circles tab is entered: the badge exists to say
-        // "there is something in there", which it cannot do if entering the tab is what finds out.
-        refreshEnrollmentCandidates()
         // Idempotent — already started by the conversation list / app bootstrap; calling it here
         // makes the Requests pill self-sufficient if the Contact Book is the first screen shown.
         viewModelScope.launch { connectionRequestService.start() }
@@ -462,19 +459,16 @@ class ContactBookViewModel(
     }
 
     /**
-     * Count the backlog. Silent on failure — a missing count means the banner does not appear,
-     * which is the same as having nothing to offer and is not worth interrupting anyone over.
+     * Count the backlog. Silent on failure, which keeps the last count: a missing one means the banner does not
+     * appear, which is not worth interrupting anyone over.
      */
     private fun refreshEnrollmentCandidates() {
         viewModelScope.launch {
-            val count = runCatching {
+            runCatching {
                 connectionService.getContactsEnrollmentCandidates()
                     .sumOf { it.candidates.size }
-            }.getOrElse { e ->
-                Logger.w(e, "ContactBookViewModel") { "getEnrollmentCandidates failed" }
-                0
-            }
-            _enrollmentCandidateCount.value = count
+            }.onSuccess { _enrollmentCandidateCount.value = it }
+                .onFailure { e -> Logger.w(e, "ContactBookViewModel") { "getEnrollmentCandidates failed" } }
         }
     }
 
@@ -620,6 +614,11 @@ class ContactBookViewModel(
             isLoading = false,
             drives = resolveCircleDrives(circle.circle),
         )
+    }
+
+    /** Contacts opened, for the dot on its Circles tab; open on that tab, [resumed] asks. */
+    fun opened() {
+        if (_selectedTab.value != ContactTab.CIRCLES) refreshEnrollmentCandidates()
     }
 
     /**

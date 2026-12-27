@@ -8,10 +8,10 @@ import kotlin.uuid.Uuid
  * it; chat decides what to copy and when. Nothing here deletes: a copy and its moment live apart.
  */
 interface MomentPhotoLibrary {
-    /** Whether Photos is set up and unlocked on this device, as it changes. */
-    val ready: Flow<Boolean>
+    /** Whether Photos is set up on this device, without asking the server; repeated at each sign-in, which may bring its keys. */
+    val setUp: Flow<Boolean>
 
-    /** Photos is set up on this device and its drive can be written now. */
+    /** Whether Photos' drive can be written now. Asks the server, so only with something to write. */
     suspend fun isReady(): Boolean
 
     /**

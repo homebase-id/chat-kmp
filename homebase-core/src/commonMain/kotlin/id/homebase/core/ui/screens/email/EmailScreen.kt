@@ -76,6 +76,7 @@ fun EmailScreen(
     val setUpFailed by viewModel.setUp.failed.collectAsStateWithLifecycle()
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val privateDrive by viewModel.privateDrive.collectAsStateWithLifecycle()
     val setup by viewModel.setup.collectAsStateWithLifecycle()
     val setupState by setupViewModel.uiState.collectAsStateWithLifecycle()
     val gateState by viewModel.gate.state.collectAsStateWithLifecycle()
@@ -107,7 +108,7 @@ fun EmailScreen(
         ) {
             if (installed) {
                 PrivateDriveBanners(
-                    state = uiState.privateDrive,
+                    state = privateDrive,
                     makePrivateText = MR.string.email_make_private,
                     signInTitle = MR.string.email_sign_in_again_title,
                     signInBody = MR.string.email_sign_in_again_body,

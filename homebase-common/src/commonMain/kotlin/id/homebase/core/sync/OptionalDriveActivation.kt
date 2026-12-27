@@ -10,6 +10,7 @@ import id.homebase.core.config.LabeledDrive
 import id.homebase.core.config.drivesOpened
 import id.homebase.core.config.labeledDrives
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 /**
@@ -53,7 +54,7 @@ class OptionalDriveActivation(
 
     /** Reactive form of [isActivated] for ViewModels / UI. */
     fun isActivatedFlow(drive: LabeledDrive): Flow<Boolean> =
-        driveSyncManager.driveStatuses.map { it.containsKey(drive.drive.alias) }
+        driveSyncManager.driveStatuses.map { it.containsKey(drive.drive.alias) }.distinctUntilChanged()
 
     /**
      * First-time activation: register [drive] (mountDrive persists to [DriveRegistry] by

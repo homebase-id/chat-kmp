@@ -141,10 +141,10 @@ class VaultViewModel(
             Triple(s, e, l)
         },
         combine(_overlayState, _pendingEditor) { o, p -> o to p },
-        combine(_syncingState, privateDriveOptIn.state(VaultPrivateDrive)) { s, p -> s to p },
+        _syncingState,
         combine(_preparingShareKeys, _webDropActivated, gate.firstSync, ::Triple),
-    ) { (sections, entriesBySection, isLoaded), (overlay, pendingEditor), (syncing, privateDrive), (preparing, webDrop, firstSync) ->
-        buildUiState(sections, entriesBySection, isLoaded, overlay, pendingEditor, syncing, preparing, webDrop, privateDrive, firstSync)
+    ) { (sections, entriesBySection, isLoaded), (overlay, pendingEditor), syncing, (preparing, webDrop, firstSync) ->
+        buildUiState(sections, entriesBySection, isLoaded, overlay, pendingEditor, syncing, preparing, webDrop, firstSync)
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
@@ -165,10 +165,12 @@ class VaultViewModel(
             syncing = _syncingState.value,
             preparingShareKeys = _preparingShareKeys.value,
             webDropActivated = _webDropActivated.value,
-            privateDrive = privateDriveOptIn.currentState(VaultPrivateDrive),
             firstSync = gate.firstSync.value,
         ),
     )
+
+    /** Not in [uiState], which the app's frame collects from the start. */
+    val privateDrive: StateFlow<PrivateDriveState> = privateDriveOptIn.stateOnPage(VaultPrivateDrive, viewModelScope)
 
     /**
      * Builds the [VaultUiState] from the stream + overlay inputs. Shared by the [uiState] combine
@@ -183,7 +185,6 @@ class VaultViewModel(
         syncing: Boolean,
         preparingShareKeys: Set<String>,
         webDropActivated: Boolean,
-        privateDrive: PrivateDriveState,
         firstSync: FirstSync,
     ): VaultUiState {
         val sectionModels = sections.mapIndexed { index, section ->
@@ -208,7 +209,6 @@ class VaultViewModel(
             preparingShareKeys = preparingShareKeys,
             pendingEditor = pendingEditor,
             webDropActivated = webDropActivated,
-            privateDrive = privateDrive,
         )
     }
 
