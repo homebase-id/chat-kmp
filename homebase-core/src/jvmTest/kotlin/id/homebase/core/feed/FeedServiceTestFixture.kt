@@ -18,8 +18,12 @@ import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.Outbox
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.sync.database.OutboxUploader
+import id.homebase.api.youauth.AppClient
+import id.homebase.api.youauth.AppClients
+import id.homebase.api.youauth.AppSession
 import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.chat.services.outbox.OptimisticWriterPort
+import id.homebase.core.di.allModules
 import id.homebase.core.feed.services.PeerCommentsDiskCache
 import id.homebase.core.settings.UserPreferences
 import id.homebase.upload.EMPTY_BUNDLE
@@ -31,6 +35,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondError
 import io.ktor.client.request.forms.InputProvider
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -38,8 +43,18 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
+import org.koin.core.Koin
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
 
 // A real in-memory OdinDatabase, so a real OutboxSync persists durable rows we can read back.
+/** A client whose every request fails, kept in [into] as its path and its sign-in. */
+internal fun recording(into: MutableList<Pair<String, String?>>, onRequest: () -> Unit = {}) = HttpClient(MockEngine { request ->
+    synchronized(into) { into += request.url.encodedPath to request.headers[HttpHeaders.Authorization] }
+    onRequest()
+    respondError(HttpStatusCode.InternalServerError)
+})
+
 class FeedTestEnv(
     testScope: TestScope,
     val fileOps: FileOperationsProvider = InMemoryFileOps(),
@@ -107,6 +122,35 @@ class FeedTestEnv(
         httpClient = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }),
         credentialsManager = credentialsManager,
     )
+
+    /** The app's real object graph on this env's pieces: what Chat's sign-in sends goes to [chatHttp], [signedIn]'s to [appHttp]. */
+    suspend fun withApp(chatHttp: HttpClient, appHttp: HttpClient, signedIn: List<AppSession>, body: suspend (Koin) -> Unit) {
+        val apps = AppClients(signedIn.associate { it.app.slug to AppClient(it, appHttp, fileOps, DriveFileProviderCached(appHttp, credentialsManager, fileOps)) })
+        val app = koinApplication(createEagerInstances = false) {
+            modules(
+                allModules + module {
+                    single { chatHttp }
+                    single { databaseManager }
+                    single { credentialsManager }
+                    single { eventBus }
+                    single { outboxSync }
+                    single { uploadService }
+                    single { optimisticWriter }
+                    single<FileOperationsProvider> { fileOps }
+                    single<CoroutineScope> { scope }
+                    single { userPreferences }
+                    single { peerCommentsDisk }
+                    single { apps }
+                },
+            )
+        }
+        try {
+            body(app.koin)
+        } finally {
+            app.close()
+            close()
+        }
+    }
 
     suspend fun login(domain: String = "test.example.com") {
         credentialsManager.setActiveCredentials(

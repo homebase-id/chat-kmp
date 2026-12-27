@@ -146,6 +146,8 @@ fun ContactBookScreen(
         }
     }
 
+    LaunchedEffect(viewModel) { viewModel.opened() }
+
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->

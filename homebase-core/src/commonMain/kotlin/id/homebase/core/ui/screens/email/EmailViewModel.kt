@@ -28,7 +28,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,7 +37,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -74,9 +72,8 @@ class EmailViewModel(
     private val _uiState = MutableStateFlow(EmailUiState())
     val uiState: StateFlow<EmailUiState> = _uiState.asStateFlow()
 
-    /** Not in [uiState], which the app's frame collects from the start: reading it asks the server for Email's grant. */
-    val privateDrive: StateFlow<PrivateDriveState> = privateDriveOptIn.state(EmailPrivateDrive)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), privateDriveOptIn.currentState(EmailPrivateDrive))
+    /** Not in [uiState], which the app's frame collects from the start. */
+    val privateDrive: StateFlow<PrivateDriveState> = privateDriveOptIn.stateOnPage(EmailPrivateDrive, viewModelScope)
 
     private val _events = MutableSharedFlow<EmailUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<EmailUiEvent> = _events.asSharedFlow()

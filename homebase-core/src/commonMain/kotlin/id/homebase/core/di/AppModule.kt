@@ -1813,7 +1813,9 @@ val appModule = module {
         val chat = get<CredentialsManager>()
         MomentCopies(
             fileOps = get(),
-            setUp = combine(get<OptionalDriveActivation>().isActivatedFlow(photosLabeledDrive).distinctUntilChanged(), photos.session.signIn) { mounted, token -> mounted && token != null },
+            setUp = combine(get<OptionalDriveActivation>().isActivatedFlow(photosLabeledDrive), photos.session.signIn) { mounted, token ->
+                mounted && token != null
+            },
             readyNow = { photosMounted() && PhotosDrive(photos).notReadyNow() == null },
             dedupe = ServerBackupDedupe(photos.query),
             albums = get(MomentAlbumsQualifier),

@@ -30,7 +30,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flowOf
@@ -66,7 +65,7 @@ class OldMomentsToPhotos(
             .map { }
         scope.launch {
             // collectLatest: a run stops when Photos or the Moments drive goes away.
-            combine(momentsMounted.distinctUntilChanged(), photosSetUp) { mounted, setUp -> mounted && setUp }
+            combine(momentsMounted, photosSetUp) { mounted, setUp -> mounted && setUp }
                 .collectLatest { runs ->
                     if (!runs) return@collectLatest
                     merge(flowOf(Unit), momentsSynced).conflate().collect {
@@ -88,7 +87,7 @@ class OldMomentsToPhotos(
     internal suspend fun copyAll(moments: List<HomebaseFile>) {
         val done = lines().toMutableSet()
         val before = done.size
-        val waiting = moments.flatMap(::oldMomentCopies).filter { (stored, _) -> stored.doneKey !in done }
+        val waiting = moments.asSequence().flatMap(::oldMomentCopies).filter { (stored, _) -> stored.doneKey !in done }.toList()
         // Last: it asks the server for Photos' keys.
         if (waiting.isEmpty() || !photosReadyNow()) return
         for ((stored, fallback) in waiting) {

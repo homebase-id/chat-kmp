@@ -169,9 +169,8 @@ class VaultViewModel(
         ),
     )
 
-    /** Not in [uiState], which the app's frame collects from the start: reading it asks the server for Vault's grant. */
-    val privateDrive: StateFlow<PrivateDriveState> = privateDriveOptIn.state(VaultPrivateDrive)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), privateDriveOptIn.currentState(VaultPrivateDrive))
+    /** Not in [uiState], which the app's frame collects from the start. */
+    val privateDrive: StateFlow<PrivateDriveState> = privateDriveOptIn.stateOnPage(VaultPrivateDrive, viewModelScope)
 
     /**
      * Builds the [VaultUiState] from the stream + overlay inputs. Shared by the [uiState] combine

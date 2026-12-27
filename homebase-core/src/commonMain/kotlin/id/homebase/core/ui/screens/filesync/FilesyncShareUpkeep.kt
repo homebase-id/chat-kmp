@@ -1,9 +1,7 @@
 package id.homebase.core.ui.screens.filesync
 
-import co.touchlab.kermit.Logger
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
-import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
@@ -47,23 +45,10 @@ class FilesyncShareUpkeep(
         // Drive isn't set up here: its registration brings sharing with it.
         if (!sharing.ready()) return
         lastRun = TimeSource.Monotonic.markNow()
-        step("reading the circles") { sharing.upkeep(::step) }
-    }
-
-    // A failed step mustn't end the collector, nor keep the other from running.
-    private suspend fun step(what: String, block: suspend () -> Unit) {
-        try {
-            block()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.w(e, TAG) { "$what failed" }
-            sharing.signOutIfRefused(e)
-        }
+        sharing.upkeep()
     }
 
     private companion object {
         val MIN_INTERVAL = 5.minutes
-        const val TAG = "FilesyncShareUpkeep"
     }
 }

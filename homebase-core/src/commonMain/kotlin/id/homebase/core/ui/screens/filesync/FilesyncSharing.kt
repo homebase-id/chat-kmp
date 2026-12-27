@@ -320,15 +320,24 @@ class FilesyncSharing(
         group.withDrivePermission(filesyncLabeledDrive.drive, DrivePermission.Write, granted)?.let { app.connections.updateCircle(it) }
     }
 
-    /**
-     * [sealPending] and [syncEditors] on one read of the circles, which nothing here changes meanwhile. Each is a [step]
-     * of its own, so a failed one doesn't keep the other from running.
-     */
-    suspend fun upkeep(step: suspend (what: String, suspend () -> Unit) -> Unit) = editing.withLock {
+    /** Both parts on one read of the circles; what fails is logged, and keeps neither the other nor the caller from going on. */
+    suspend fun upkeep() = step("upkeep") {
         requireSignedIn()
-        val circles = filesyncCircles()
+        val circles = editing.withLock {
+            filesyncCircles().also { step("bringing editors up to date") { syncEditors(it, removalsOnly = false) } }
+        }
         step("sealing keys") { sealPending(circles) }
-        step("bringing editors up to date") { syncEditors(circles, removalsOnly = false) }
+    }
+
+    private suspend fun step(what: String, block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e, TAG) { "$what failed" }
+            signOutIfRefused(e)
+        }
     }
 
     /** Seals each circle's key to the members it can seal to now. */

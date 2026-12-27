@@ -2,28 +2,19 @@ package id.homebase.core.startup
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.common.OdinId
-import id.homebase.api.file.FileOperationsProvider
-import id.homebase.api.youauth.AppClient
-import id.homebase.api.youauth.AppClients
 import id.homebase.api.youauth.AppSession
 import id.homebase.api.youauth.AppSignIn
 import id.homebase.api.youauth.AppSignIns
 import id.homebase.core.config.MINI_APPS
 import id.homebase.core.config.photosLabeledDrive
 import id.homebase.api.sync.DriveSyncManager
-import id.homebase.core.di.allModules
 import id.homebase.core.feed.FeedTestEnv
+import id.homebase.core.feed.recording
 import id.homebase.core.ui.screens.contactbook.ContactBookViewModel
 import id.homebase.core.ui.screens.email.EmailViewModel
 import id.homebase.core.ui.screens.vault.VaultViewModel
 import id.homebase.photobase.backup.MomentCopies
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.respondError
-import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpStatusCode
 import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -33,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -43,19 +35,12 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.koin.core.Koin
-import org.koin.dsl.koinApplication
-import org.koin.dsl.module
 
 /** The app's frame builds these as it starts, on every platform; what only their own page shows is asked for when it opens. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppPagesAtStartTest {
-    private val identity = OdinId("test.example.com")
-    private val sent = mutableListOf<String>()
-    private val http = HttpClient(MockEngine { request ->
-        val app = request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer ")
-        synchronized(sent) { sent += "$app ${request.url.encodedPath.removePrefix("/api/v2")}" }
-        respondError(HttpStatusCode.InternalServerError)
-    })
+    private val sent = mutableListOf<Pair<String, String?>>()
+    private val sessions = MINI_APPS.map { AppSession(it.app) }
     private val models = mutableListOf<ViewModel>()
 
     @BeforeTest
@@ -64,43 +49,30 @@ class AppPagesAtStartTest {
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun signedInToEveryApp(body: suspend (Koin) -> Unit) = runTest {
+    private suspend fun signIn(time: Int = 1) {
+        val signIns = sessions.associate { it.app.slug.lowercase() to AppSignIn("${it.app.slug.lowercase()}-$time", Base64.encode(ByteArray(16) { 2 }), Base64.encode(ByteArray(32) { 3 })) }
+        sessions.forEach { it.show(AppSignIns(OdinId("test.example.com"), signIns)) }
+    }
+
+    private fun signedInToEveryApp(body: suspend CoroutineScope.(Koin) -> Unit) = runTest {
         val env = FeedTestEnv(this)
         env.login()
-        val sessions = MINI_APPS.map { AppSession(it.app) }
-        val signIns = AppSignIns(identity, MINI_APPS.associate { it.app.slug.lowercase() to AppSignIn(it.app.slug.lowercase(), Base64.encode(ByteArray(16) { 2 }), Base64.encode(ByteArray(32) { 3 })) })
-        sessions.forEach { it.show(signIns) }
-        val apps = AppClients(sessions.associate { it.app.slug to AppClient(it, http, env.fileOps, DriveFileProviderCached(http, env.credentialsManager, env.fileOps)) })
-        val app = koinApplication(createEagerInstances = false) {
-            modules(
-                allModules + module {
-                    single { http }
-                    single { env.databaseManager }
-                    single { env.credentialsManager }
-                    single { env.eventBus }
-                    single { env.outboxSync }
-                    single { env.uploadService }
-                    single { env.optimisticWriter }
-                    single<FileOperationsProvider> { env.fileOps }
-                    single<CoroutineScope> { env.scope }
-                    single { env.userPreferences }
-                    single { apps }
-                },
-            )
-        }
-        try {
-            body(app.koin)
-        } finally {
-            models.forEach { it.viewModelScope.cancel() }
-            app.close()
-            env.close()
+        signIn()
+        val http = recording(sent)
+        env.withApp(chatHttp = http, appHttp = http, signedIn = sessions) { koin ->
+            try {
+                this@runTest.body(koin)
+            } finally {
+                models.forEach { it.viewModelScope.cancel() }
+            }
         }
     }
 
-    private fun calls(route: String) = synchronized(sent) { sent.filter { route in it } }
+    /** The sign-ins it was asked on. */
+    private fun calls(route: String) = synchronized(sent) { sent.filter { (path, _) -> route in path }.map { it.second?.removePrefix("Bearer ") } }
 
-    private suspend fun awaitCall(call: String) = withContext(Dispatchers.Default) {
-        withTimeout(5_000) { while (call !in synchronized(sent) { sent.toList() }) delay(10) }
+    private suspend fun awaitGrantRead(signIn: String) = withContext(Dispatchers.Default) {
+        withTimeout(5_000) { while (signIn !in calls("/auth/context")) delay(10) }
     }
 
     // Long enough for a call the start would send on another thread.
@@ -119,9 +91,9 @@ class AppPagesAtStartTest {
         assertEquals(1, calls("/mail/status").size, "the bar's Email icon waits for it")
 
         vault.viewModelScope.launch { vault.privateDrive.collect {} }
-        awaitCall("vault /auth/context")
+        awaitGrantRead("vault-1")
         email.viewModelScope.launch { email.privateDrive.collect {} }
-        awaitCall("email /auth/context")
+        awaitGrantRead("email-1")
     }
 
     @Test
@@ -131,7 +103,7 @@ class AppPagesAtStartTest {
         assertEquals(emptyList(), calls("/enrollment-candidates"))
 
         for (opened in 1..2) {
-            contacts.resumed()
+            contacts.opened()
             settled()
             assertEquals(opened, calls("/enrollment-candidates").size)
         }
@@ -145,6 +117,14 @@ class AppPagesAtStartTest {
         koin.get<DriveSyncManager>().mountDrive(photosLabeledDrive.drive.alias, photosLabeledDrive.label)
 
         assertEquals(true, copies.setUp.first())
+
+        // The same answer again: the new sign-in may open a drive the last one couldn't.
+        val told = Channel<Boolean>(Channel.UNLIMITED)
+        val listening = launch { copies.setUp.collect(told::send) }
+        assertEquals(true, told.receive())
+        signIn(time = 2)
+        assertEquals(true, told.receive())
+        listening.cancel()
         assertEquals(emptyList(), calls("/auth/context"))
     }
 }

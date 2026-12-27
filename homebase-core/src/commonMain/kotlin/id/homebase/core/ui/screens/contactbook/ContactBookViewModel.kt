@@ -619,6 +619,11 @@ class ContactBookViewModel(
         )
     }
 
+    /** Contacts opened, for the dot on its Circles tab; open on that tab, [resumed] asks. */
+    fun opened() {
+        if (_selectedTab.value != ContactTab.CIRCLES) refreshEnrollmentCandidates()
+    }
+
     /**
      * Pull fresh circle data on screen resume, e.g. returning from the add picker.
      *
@@ -627,8 +632,7 @@ class ContactBookViewModel(
      */
     // Back on screen: the circles tab and an open circle ask the server again; the collectors pick up the change.
     fun resumed() {
-        // On any tab: the dot on Circles says to look there.
-        if (_selectedTab.value == ContactTab.CIRCLES) refreshCirclesTab() else refreshEnrollmentCandidates()
+        if (_selectedTab.value == ContactTab.CIRCLES) refreshCirclesTab()
         if (_circleMembers.value != null) viewModelScope.launch { connectionService.refresh() }
     }
 
