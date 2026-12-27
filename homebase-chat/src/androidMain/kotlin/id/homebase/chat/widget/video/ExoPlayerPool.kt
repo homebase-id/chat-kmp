@@ -72,5 +72,6 @@ class ExoPlayerPool(
         // current source and transitions to IDLE.
         player.clearMediaItems()
         player.playWhenReady = false
+        player.setPlaybackSpeed(1f)
     }
 }

@@ -240,6 +240,36 @@ class DesktopVideoBackendJvmTest {
     }
 
     @Test
+    fun slowMotionOutlastsASeekThatWaitsForItsSegment() {
+        val port = startHlsServer(File(fixtures, "hls"), segmentDelayMs = 1_500)
+        val playback = VideoPlayback()
+        val firstFrame = AtomicBoolean(false)
+        scene({
+            NativeAvPlayer(
+                videoPath = "http://localhost:$port/index.m3u8",
+                aspectRatio = null,
+                modifier = Modifier.fillMaxSize(),
+                showControls = false,
+                muted = true,
+                onFirstFrameRendered = { firstFrame.set(true) },
+                onUnplayable = {},
+                playback = playback,
+            )
+        }) { scene ->
+            awaitTrue(scene, 20_000) { firstFrame.get() && playback.takesSpeed && playback.durationMs > 0 }
+            playback.toggleSlowMotion()
+            playback.seekTo(2_100)
+            awaitTrue(scene, 20_000) { playback.positionMs in 2_150..2_400 }
+            fun run(ms: Long) = System.currentTimeMillis().let { from -> awaitTrue(scene, ms + 1_000) { System.currentTimeMillis() - from >= ms } }
+            run(600)
+            val from = playback.positionMs
+            run(1_000)
+            val moved = playback.positionMs - from
+            assertTrue(moved in 350..650, "moved $moved ms in a second")
+        }
+    }
+
+    @Test
     fun segmentsShorterThanTheirByteRangesFallBackFromAStuckNativePlayer() {
         val (playlist, pieces) = paddedFixture(File(fixtures, "hls"))
         val stored = HlsSegments(playlist).all

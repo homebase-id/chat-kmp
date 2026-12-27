@@ -7,7 +7,7 @@ import androidx.compose.ui.Modifier
  * Plays the local video at [filePath] inline with the platform's controls, looping until it leaves composition.
  * Nothing of the video shows until its first frame is painted at the video's own shape, never stretched to the view;
  * [onFirstFrameRendered] fires then, once, on the main thread. An unreadable file draws nothing.
- * A non-null [playback] replaces the platform's controls with the caller's; see [VideoPlayback].
+ * A non-null [playback] replaces the platform's controls with the caller's, except on web; see [VideoPlayback].
  * [onError] is called on the main thread when the file can't be played, and the caller then shows it: every platform
  * reports a file it can't open; Android, web and desktop also one failing during playback.
  */

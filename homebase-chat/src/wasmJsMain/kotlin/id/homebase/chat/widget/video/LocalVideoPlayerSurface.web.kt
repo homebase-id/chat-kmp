@@ -62,7 +62,7 @@ actual fun LocalVideoPlayerSurface(
     filePath: String,
     modifier: Modifier,
     onFirstFrameRendered: (() -> Unit)?,
-    @Suppress("UNUSED_PARAMETER") playback: VideoPlayback?,
+    playback: VideoPlayback?,
     onError: ((VideoFailure) -> Unit)?,
 ) {
     val density = LocalDensity.current.density
@@ -100,6 +100,9 @@ actual fun LocalVideoPlayerSurface(
             onFirstFrameRendered?.invoke()
         }
     }
+
+    MakeWay(element)
+    element?.let { el -> playback?.FollowSpeed(el) { setVideoOverlaySpeed(el, it) } }
 
     DisposableEffect(filePath) {
         onDispose {
@@ -188,6 +191,8 @@ actual fun TrimmableVideoPlayerSurface(
         setVideoOverlayHidden(el, hideWhenPaused && !isPlaying)
         if (isPlaying) playVideoOverlay(el) else pauseVideoOverlay(el)
     }
+
+    MakeWay(element)
 
     // External seek: the trim screen passes a fresh value (or null) whenever it wants the playhead
     // moved (e.g. after dragging a handle).

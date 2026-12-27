@@ -5,6 +5,7 @@ package id.homebase.chat.widget.video
 import co.touchlab.kermit.Logger
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.AVFoundation.AVPlayer
+import platform.AVFoundation.defaultRate
 import platform.AVFoundation.pause
 import platform.AVFoundation.replaceCurrentItemWithPlayerItem
 import platform.AVFoundation.setMuted
@@ -85,5 +86,6 @@ class AVPlayerPool(
         player.replaceCurrentItemWithPlayerItem(null)
         player.setMuted(false)
         player.setVolume(1f)
+        player.defaultRate = 1f
     }
 }
