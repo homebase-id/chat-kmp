@@ -72,7 +72,7 @@ class MomentsPreferences(private val databaseManager: DatabaseManager) {
 
     companion object {
         // Stable namespace for Moments. Vault owns 0a01xx; Moments is the next free slot.
-        // Retired, never reuse: 0a0201 (activated), 0a0202 (the Moments app's bar icon). 0a0205 is OldMomentsToPhotos'.
+        // Retired, never reuse: 0a0201 (activated), 0a0202 (the Moments app's bar icon), 0a0205 (old moments copied into Photos).
         val VIEW_MODE_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0203")
         val FEED_PANE_WIDTH_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0204")
         val MOVED_NOTICE_SHOWN_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0206")

@@ -7,7 +7,6 @@ import id.homebase.api.youauth.HomebaseApp
 import id.homebase.core.auth.AuthConnectionCoordinator
 import id.homebase.core.auth.awaitMounted
 import id.homebase.core.config.LabeledDrive
-import id.homebase.core.config.drivesOpened
 import id.homebase.core.config.labeledDrives
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -70,7 +69,7 @@ class OptionalDriveActivation(
 
     val drivesWait: Boolean get() = driveSyncManager.drivesWait
 
-    fun open(app: HomebaseApp) = app.drivesOpened.forEach { driveSyncManager.openDrive(it.drive.alias) }
+    fun open(app: HomebaseApp) = app.labeledDrives.forEach { driveSyncManager.openDrive(it.drive.alias) }
 
     fun firstSync(app: HomebaseApp): Flow<FirstSync> = driveSyncManager.firstSync(app.drives.map { it.alias })
 

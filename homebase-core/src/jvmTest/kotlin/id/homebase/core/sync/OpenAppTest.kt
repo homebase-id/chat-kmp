@@ -4,8 +4,9 @@ import id.homebase.api.sync.DriveState
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.core.config.MINI_APPS
 import id.homebase.core.config.VAULT_APP
-import id.homebase.core.config.drivesOpened
 import id.homebase.core.config.drivesSyncedOnceOpened
+import id.homebase.core.config.labeledDrives
+import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.config.vaultLabeledDrive
 import id.homebase.core.feed.newInMemoryJdbcDriver
 import kotlin.test.assertFails
@@ -16,18 +17,19 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class OpenAppTest {
-    private val all = (MINI_APPS.flatMap { it.app.drivesOpened }.filter { it.drive.alias in drivesSyncedOnceOpened }).toTypedArray()
+    private val all = (MINI_APPS.flatMap { it.app.labeledDrives }.filter { it.drive.alias in drivesSyncedOnceOpened }).toTypedArray()
 
     @Test
     fun openingAnAppSyncsItsDrivesAndNoOther() = runTest {
-        assertEquals(drivesSyncedOnceOpened, all.map { it.drive.alias }.toSet(), "an app opens each drive that waits")
+        // The old Moments app's: nothing opens it.
+        assertEquals(drivesSyncedOnceOpened - momentsLabeledDrive.drive.alias, all.map { it.drive.alias }.toSet(), "an app opens each drive that waits")
         for (app in MINI_APPS.map { it.app }) {
             val drives = WaitingDrives(backgroundScope, DatabaseManager({ newInMemoryJdbcDriver() }), *all)
             drives.start()
             drives.activation.open(app)
             runCurrent()
 
-            val opened = app.drivesOpened.filter { it in all }.toSet()
+            val opened = app.labeledDrives.filter { it in all }.toSet()
             assertEquals(all.toSet() - opened, drives.waiting(), app.slug)
             for (drive in opened) assertIs<DriveState.Synchronizing>(drives.activation.syncState(drive), "${app.slug}: ${drive.label}")
         }
@@ -75,13 +77,15 @@ class OpenAppTest {
 
     @Test
     fun aWaitingDriveStillCountsAsTurnedOn() = runTest {
-        val drives = WaitingDrives(backgroundScope, DatabaseManager({ newInMemoryJdbcDriver() }), *all)
+        // The old Moments app's too: the notice about it asks whether its drive is on.
+        val mounted = all + momentsLabeledDrive
+        val drives = WaitingDrives(backgroundScope, DatabaseManager({ newInMemoryJdbcDriver() }), *mounted)
         drives.start()
         runCurrent()
 
-        for (drive in all) assertEquals(true, drives.activation.isActivated(drive), drive.label)
+        for (drive in mounted) assertEquals(true, drives.activation.isActivated(drive), drive.label)
         drives.activation.syncAgain(VAULT_APP)
         runCurrent()
-        assertEquals(all.toSet(), drives.waiting(), "asking to sync it opens nothing")
+        assertEquals(mounted.toSet(), drives.waiting(), "asking to sync it opens nothing")
     }
 }

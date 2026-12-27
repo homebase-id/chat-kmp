@@ -323,7 +323,6 @@ import id.homebase.core.moments.services.MomentCommentsService
 import id.homebase.core.moments.services.MomentGroupService
 import id.homebase.core.moments.services.MomentsDriveSource
 import id.homebase.core.moments.services.MomentsFeedService
-import id.homebase.core.moments.services.OldMomentsToPhotos
 import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.ui.screens.moments.ChatMomentsViewModel
 import id.homebase.core.moments.services.MomentsPostSenderService
@@ -972,7 +971,6 @@ val appModule = module {
                 // here and NOT createdAtStart: Koin starts before the database (AppStartup).
                 get<ChatMediaAutoSaveService>()
                 get<MomentPhotoCopyService>().start()
-                get<OldMomentsToPhotos>().start()
                 // Likewise: it takes the sealed key headers files arrive with, so it's in place before the first sync.
                 get<KeyHeaderTransformQueue>()
                 // Likewise: it takes in friends' keys files as they sync, so a send seals with no network.
@@ -1812,7 +1810,6 @@ val appModule = module {
     single(MomentAlbumsQualifier) { photoAlbums(AlbumKind.Moments) }
     single {
         val photos = photos()
-        val chat = get<CredentialsManager>()
         MomentCopies(
             fileOps = get(),
             // A sign-in a locked start couldn't read yet counts: asking whether Photos is ready reads it again.
@@ -1825,18 +1822,8 @@ val appModule = module {
             outboxSync = get(),
             uploadService = get(),
             scope = supervisedScope("moment-copies", ioDispatcher),
-            copyFile = photos.uploads::copyFile,
-            // The Chat app holds the Moments drive; Photos doesn't.
-            sourceToken = { chat.getActiveCredentials()?.clientAccessToken },
         )
     } bind MomentPhotoLibrary::class
-    single {
-        val copies = get<MomentCopies>()
-        OldMomentsToPhotos(
-            get(), get(), get(), get<OptionalDriveActivation>().isActivatedFlow(momentsLabeledDrive), get(), copies.setUp, copies::isReady, copies::copyOldMoment, copies::send,
-            supervisedScope("old-moments", ioDispatcher),
-        )
-    }
     single { PhotoCommentsService(get(), get(), get(), get(), get(), get(), photos().query, get()) }
     single { PhotoActionService(get(), get(), get(), get(), photos().reactions) }
     factory<PhotoInfoSource> {

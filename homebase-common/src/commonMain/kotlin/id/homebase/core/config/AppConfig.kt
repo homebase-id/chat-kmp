@@ -271,10 +271,6 @@ private val appLabeledDrives = listOf(
 /** The drives a mini app mounts on this device: its own, under the label the registry keeps them by. */
 val HomebaseApp.labeledDrives: List<LabeledDrive> get() = drives.map { appLabeledDrives.getValue(it) }
 
-/** What a screen of the app reads: its own drives, and for Photos the old Moments app's, whose moments are copied into it. */
-val HomebaseApp.drivesOpened: List<LabeledDrive>
-    get() = if (this == PhotobaseProtocol.App) labeledDrives + momentsLabeledDrive else labeledDrives
-
 // Default vault sections — stable UUIDs so re-running onboarding is idempotent
 val vaultDefaultSections = listOf(
     Uuid.parse("6da3968b-0edf-41f0-a136-0492034030e2") to "Passports",
@@ -376,7 +372,7 @@ val mandatorySyncDrives: List<LabeledDrive> =
     )
 
 // The drives a device that keeps nothing between starts leaves out of its login sync, each until its app is opened.
-// Not Stickers: Chat asks whether one is saved, and a wrong no makes a duplicate.
+// Not Stickers: Chat asks whether one is saved, and a wrong no makes a duplicate. The old Moments app is gone, so its drive waits for good.
 val drivesSyncedOnceOpened: Set<Uuid> = listOf(
     photosLabeledDrive, feedLabeledDrive, publicChannelLabeledDrive, vaultLabeledDrive, locationLabeledDrive,
     emailLabeledDrive, webDropLabeledDrive, momentsLabeledDrive,
