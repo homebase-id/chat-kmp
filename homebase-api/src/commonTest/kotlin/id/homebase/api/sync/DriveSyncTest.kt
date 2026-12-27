@@ -1,6 +1,5 @@
 package id.homebase.api.sync
 
-import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.QueryBatchRequest
@@ -12,14 +11,12 @@ import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
-import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.CursorStorage
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.createInMemoryDatabase
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
-import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.launch
@@ -76,13 +73,6 @@ class DriveSyncTest {
             policy = policy,
             running = running,
         )
-    }
-
-    /** Decrypts a captured query-batch request body and parses it. */
-    private suspend fun parseRequest(request: HttpRequestData): QueryBatchRequest {
-        val envelope = request.body.toByteArray().decodeToString()
-        val json = CryptoHelper.decryptContentAsString(envelope, sharedSecret)
-        return OdinSystemSerializer.deserialize(json)
     }
 
     /** Plaintext query-batch response with no rows. Not an {iv,data} envelope, so the
@@ -391,15 +381,6 @@ class DriveSyncTest {
         db.close()
     }
 
-    private fun freshStart(vararg fileTypes: Int) = DriveSyncPolicy.FreshStart(
-        first = FileQueryParams(fileType = fileTypes.toList()),
-        startingPoint = { null },
-        stopsAtStartingPoint = false,
-        neverLeftOut = FileQueryParams(),
-        neverLeftOutSince = UnixTimeUtc.ZeroTime,
-        onNewestWritten = { _, _ -> },
-    )
-
     private fun chatPolicy() = DriveSyncPolicy(freshStart = freshStart(CONVERSATION_FILE_TYPE))
 
     private fun isConversationQuery(req: QueryBatchRequest) =
@@ -419,7 +400,7 @@ class DriveSyncTest {
 
             val requests = mutableListOf<QueryBatchRequest>()
             val mockEngine = MockEngine { request ->
-                requests.add(parseRequest(request))
+                requests.add(request.sent<QueryBatchRequest>())
                 respond(emptyOkBody(), HttpStatusCode.OK)
             }
             val sync = buildSync(db, mockEngine, eventBus, backgroundScope, driveId, chatPolicy())
@@ -451,7 +432,7 @@ class DriveSyncTest {
             val driveId = Uuid.random()
             val requests = mutableListOf<QueryBatchRequest>()
             val mockEngine = MockEngine { request ->
-                requests.add(parseRequest(request))
+                requests.add(request.sent<QueryBatchRequest>())
                 respond("boom", HttpStatusCode.InternalServerError)
             }
             val sync = buildSync(db, mockEngine, eventBus, backgroundScope, driveId, chatPolicy())
@@ -477,7 +458,7 @@ class DriveSyncTest {
             val driveId = Uuid.random()
             val requests = mutableListOf<QueryBatchRequest>()
             val mockEngine = MockEngine { request ->
-                requests.add(parseRequest(request))
+                requests.add(request.sent<QueryBatchRequest>())
                 respond(emptyOkBody(), HttpStatusCode.OK)
             }
             // Default policy — no fresh start of its own.
@@ -519,7 +500,7 @@ class DriveSyncTest {
             var crawls = 0
             rounds.forEachIndexed { round, answers ->
                 val mockEngine = MockEngine { request ->
-                    val req = parseRequest(request)
+                    val req = request.sent<QueryBatchRequest>()
                     if (isWholeDrive(req)) crawls++
                     if (isCatchUpQuery(req)) asked += round
                     if (isCatchUpQuery(req) && !answers) respond("boom", HttpStatusCode.InternalServerError)

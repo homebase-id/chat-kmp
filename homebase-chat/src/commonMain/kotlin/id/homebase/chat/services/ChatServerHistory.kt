@@ -31,8 +31,6 @@ class ChatServerHistory(
     private val driveQueryProvider: DriveQueryProvider,
     private val onStatusMessages: suspend (conversationId: Uuid) -> Unit = {},
 ) {
-    data class OlderPage(val upsertedCount: Int, val filledFrom: TimeRowCursor)
-
     private val chatDrive = chatTargetDrive.alias
     private val fileProcessor = MainIndexMetaHelpers.HomebaseFileProcessor(dbm)
 
@@ -45,20 +43,21 @@ class ChatServerHistory(
      * we already have. Network failures propagate; the caller resets its loading state and offers to try again. Runs on
      * Default: the chat screen calls it on Main, and decoding a page would hold Main.
      */
-    suspend fun fetchOlderPage(conversationId: Uuid, oldestLocalSqlUserDateMs: Long?): OlderPage = withContext(Dispatchers.Default) {
-        val from = filledFrom(conversationId) ?: oldestLocalSqlUserDateMs?.let { TimeRowCursor(UnixTimeUtc(it)) }
-        fetch(conversationId, from, PAGE_SIZE)
+    suspend fun fetchOlderPage(conversationId: Uuid, oldestLocalSqlUserDateMs: Long? = null) {
+        withContext(Dispatchers.Default) {
+            fetch(conversationId, filledFrom(conversationId) ?: oldestLocalSqlUserDateMs?.let { TimeRowCursor(UnixTimeUtc(it)) }, PAGE_SIZE)
+        }
     }
 
     /** Fetch what lies between [sentAtMs] and what the chat is filled from. What arrived before one of its requests failed stays. */
-    suspend fun fillDownTo(conversationId: Uuid, sentAtMs: Long): Unit = withContext(Dispatchers.Default) {
-        val to = TimeRowCursor(UnixTimeUtc(sentAtMs), row = 0L)
-        var from = filledFrom(conversationId) ?: return@withContext
-        while (from > to) from = fetch(conversationId, from, JUMP_PAGE_SIZE, to).filledFrom
+    suspend fun fillDownTo(conversationId: Uuid, sentAtMs: Long) = withContext(Dispatchers.Default) {
+        val to = TimeRowCursor.startOf(UnixTimeUtc(sentAtMs))
+        var from = filledFrom(conversationId)
+        while (from != null && from > to) from = fetch(conversationId, from, JUMP_PAGE_SIZE, to)
     }
 
-    /** The messages before [from], newest first: at most [count], and none from before [to], which is then what the chat is filled from. */
-    private suspend fun fetch(conversationId: Uuid, from: TimeRowCursor?, count: Int, to: TimeRowCursor = CHAT_START): OlderPage {
+    /** The messages before [from], newest first: at most [count], and none from before [to]. What the chat is filled from then. */
+    private suspend fun fetch(conversationId: Uuid, from: TimeRowCursor?, count: Int, to: TimeRowCursor? = null): TimeRowCursor {
         val creds = credentialsManager.requireActiveCredentials()
         val request = QueryBatchRequest(
             queryParams = FileQueryParams(
@@ -66,8 +65,7 @@ class ChatServerHistory(
                 groupId = listOf(conversationId),
             ),
             resultOptionsRequest = QueryBatchResultOptionsRequest(
-                cursorState = QueryBatchCursor(paging = from, stop = to.takeIf { it != CHAT_START })
-                    .takeIf { it != QueryBatchCursor() }?.toJson(),
+                cursorState = QueryBatchCursor(paging = from, stop = to).takeIf { it != QueryBatchCursor() }?.toJson(),
                 maxRecords = count,
                 includeMetadataHeader = true,
                 includeTransferHistory = true,
@@ -76,15 +74,12 @@ class ChatServerHistory(
             ),
         )
         val response = driveQueryProvider.queryBatch(chatDrive, request)
-        val files = response.searchResults
-        val filledFrom = if (!response.hasMoreRows) to else {
-            response.cursorState?.let(QueryBatchCursor::fromJson)?.paging ?: TimeRowCursor(UnixTimeUtc(files.minOf { it.sqlUserDateMs() }))
-        }
-        val upserted = savePage(conversationId, creds.getIdentityId(), files, from, filledFrom)
+        val filledFrom = if (response.hasMoreRows) checkNotNull(response.cursor()?.paging) else to ?: CHAT_START
+        val upserted = savePage(conversationId, creds.getIdentityId(), response.searchResults, from, filledFrom)
         Logger.i(tag = "ChatPaging") {
-            "fetch($conversationId) from=$from to=$to fetched=${files.size} upserted=$upserted filledFrom=$filledFrom"
+            "fetch($conversationId) from=$from to=$to fetched=${response.searchResults.size} upserted=$upserted filledFrom=$filledFrom"
         }
-        return OlderPage(upsertedCount = upserted, filledFrom = filledFrom)
+        return filledFrom
     }
 
     // Leaving the screen can't come in between: a page that's saved isn't fetched again.

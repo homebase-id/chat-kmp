@@ -11,8 +11,10 @@ import id.homebase.core.sync.RegistryDriveFileType
 import id.homebase.core.util.isWeb
 import kotlin.uuid.Uuid
 
-/** The web app's database is in memory: it starts with nothing at every page load. */
-internal val deviceKeepsMessages: Boolean get() = !isWeb()
+/** The web app's is in memory: it starts with nothing at every page load. */
+internal val databaseIsKept: Boolean get() = !isWeb()
+
+private val groupFileTypes = listOf(ChatProtocol.ConversationAdminFileType, GROUP_CHANGES_FILE_TYPE)
 
 /**
  * A fresh sync of the chat drive: what the conversation list is made of, then the newest 1,000 messages; or, when the device
@@ -21,14 +23,7 @@ internal val deviceKeepsMessages: Boolean get() = !isWeb()
  */
 internal fun chatDriveSyncPolicy(keepsMessages: Boolean) = DriveSyncPolicy(
     freshStart = DriveSyncPolicy.FreshStart(
-        first = FileQueryParams(
-            fileType = listOf(
-                ChatProtocol.ConversationFileType,
-                ChatProtocol.ConversationAdminFileType,
-                GROUP_CHANGES_FILE_TYPE,
-                RegistryDriveFileType,
-            ),
-        ),
+        first = FileQueryParams(fileType = listOf(ChatProtocol.ConversationFileType, RegistryDriveFileType) + groupFileTypes),
         startingPoint = ::newestReadArrival,
         stopsAtStartingPoint = !keepsMessages,
         neverLeftOut = FileQueryParams(
@@ -40,6 +35,6 @@ internal fun chatDriveSyncPolicy(keepsMessages: Boolean) = DriveSyncPolicy(
     ),
     catchUp = DriveSyncPolicy.CatchUp(
         doneKey = Uuid.parse("00000000-0000-0000-0000-0000000b0103"),
-        queries = listOf(FileQueryParams(fileType = listOf(ChatProtocol.ConversationAdminFileType, GROUP_CHANGES_FILE_TYPE))),
+        queries = listOf(FileQueryParams(fileType = groupFileTypes)),
     ),
 )

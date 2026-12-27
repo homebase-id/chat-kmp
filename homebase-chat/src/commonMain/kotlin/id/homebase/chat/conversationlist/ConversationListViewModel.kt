@@ -2337,10 +2337,9 @@ class ConversationListViewModel(
                                     hasNewerMessages = window.hasNewerMessages,
                                     isLoadingOlder = window.isLoadingOlder,
                                     isLoadingNewer = window.isLoadingNewer,
-                                    serverHasMoreOlder = window.serverHasMoreOlder,
+                                    filledFrom = window.filledFrom,
                                     isLoadingOlderFromServer = window.isLoadingOlderFromServer,
                                     olderFromServerFailed = window.olderFromServerFailed,
-                                    olderPagesFromServer = window.olderPagesFromServer,
                                 )
                             }
 

@@ -289,8 +289,7 @@ class ChatMessageStream(
                 messages = result.records,
                 olderCursor = result.cursor,
                 hasOlderMessages = result.hasMoreRows,
-                serverHasMoreOlder = filledFrom != CHAT_START,
-                filledFromMs = filledFrom?.time?.milliseconds,
+                filledFrom = filledFrom,
             )
             paginatedState.endInitialLoad(conversationId)
         } catch (t: Throwable) {
@@ -315,8 +314,7 @@ class ChatMessageStream(
                 messages = fresh.records,
                 olderCursor = fresh.cursor,
                 hasOlderMessages = fresh.hasMoreRows,
-                serverHasMoreOlder = filledFrom != CHAT_START,
-                filledFromMs = filledFrom?.time?.milliseconds,
+                filledFrom = filledFrom,
                 merge = true,
             )
         }
@@ -326,7 +324,12 @@ class ChatMessageStream(
         // Read the finalized window so a merged raced write is included; runs on both the
         // raced and common paths. Dismissed messages carry AutoPinDismissedTag and are skipped.
         val windowMessages = paginatedState.getWindow(conversationId)?.messages ?: return@withContext
-        surfacedListeners.runAll(windowMessages)
+        surface(conversationId, windowMessages)
+    }
+
+    /** What [messages] coming into an open chat set off, such as the auto-pin, and then the pinned bar. */
+    private suspend fun surface(conversationId: Uuid, messages: List<MessageUiModel>) {
+        surfacedListeners.runAll(messages)
         refreshPinnedFor(conversationId)
     }
 
@@ -377,9 +380,9 @@ class ChatMessageStream(
     suspend fun fillWindow(conversationId: Uuid) {
         while (true) {
             val window = paginatedState.getWindow(conversationId) ?: return
-            if (window.messages.size >= PaginatedConversationState.PAGE_SIZE) return
-            if (window.isLoadingOlderFromServer || window.hasOlderMessages || !window.serverHasMoreOlder) return
-            loadOlderMessagesFromServer(conversationId)
+            if (window.messages.size >= PaginatedConversationState.PAGE_SIZE || !window.canLoadOlderFromServer) return
+            val added = loadOlderMessagesFromServer(conversationId)
+            if (added.isNotEmpty()) withContext(mapDispatcher) { surface(conversationId, added) }
         }
     }
 
@@ -388,29 +391,32 @@ class ChatMessageStream(
      * (drive cursor untouched), then re-read through the normal local paging path so [MessageWindow.olderCursor] and
      * [MessageWindow.hasOlderMessages] advance atomically and local auto-paging resumes. A failure is thrown, and stays in
      * [MessageWindow.olderFromServerFailed].
+     *
+     * @return the messages it added to the window.
      */
-    suspend fun loadOlderMessagesFromServer(conversationId: Uuid) {
+    suspend fun loadOlderMessagesFromServer(conversationId: Uuid): List<MessageUiModel> {
         val window = paginatedState.getWindow(conversationId) ?: run {
             Logger.d(tag = "ChatPaging") { "loadOlderFromServer($conversationId) skip: no window" }
-            return
+            return emptyList()
         }
-        if (window.isLoadingOlderFromServer || window.hasOlderMessages || !window.serverHasMoreOlder) {
+        if (!window.canLoadOlderFromServer) {
             Logger.d(tag = "ChatPaging") {
                 "loadOlderFromServer($conversationId) skip: loading=${window.isLoadingOlderFromServer} " +
                     "hasLocalOlder=${window.hasOlderMessages} serverHasMore=${window.serverHasMoreOlder}"
             }
-            return
+            return emptyList()
         }
         paginatedState.startLoadingOlderFromServer(conversationId)
         try {
             val start = TimeSource.Monotonic.markNow()
             val anchor = window.messages.firstOrNull()?.sqlUserDate?.toEpochMilliseconds()
-            val page = serverHistory.fetchOlderPage(conversationId, anchor)
+            serverHistory.fetchOlderPage(conversationId, anchor)
             // Not the page's own: a fresh sync in between may have moved it.
             val filledFrom = serverHistory.filledFrom(conversationId)
             val result = fetchPageJustSaved(conversationId, filledFrom, window)
             // A jump in the meantime put another window in its place, which this page doesn't join on to.
-            if (paginatedState.getWindow(conversationId)?.olderCursor == window.olderCursor) {
+            val joins = paginatedState.getWindow(conversationId)?.olderCursor == window.olderCursor
+            if (joins) {
                 paginatedState.prependOlderMessages(
                     conversationId = conversationId,
                     olderMessages = result.records,
@@ -423,16 +429,13 @@ class ChatMessageStream(
             // insertion emission defeats both LazyColumn key anchoring and the prepend
             // compensation in ConversationContent (which keys off a marker row being
             // first-visible). See #1223.
-            paginatedState.olderPageFromServerLanded(
-                conversationId,
-                serverHasMoreOlder = filledFrom != CHAT_START,
-                filledFromMs = filledFrom?.time?.milliseconds,
-            )
+            paginatedState.olderPageFromServerLanded(conversationId, filledFrom)
             Logger.i(tag = "ChatPaging") {
-                "loadOlderFromServer($conversationId) fetched=${page.upsertedCount} " +
-                    "localPage=${result.records.size} localHasMore=${result.hasMoreRows} " +
+                "loadOlderFromServer($conversationId) localPage=${result.records.size} localHasMore=${result.hasMoreRows} " +
                     "filledFrom=$filledFrom took=${start.elapsedNow()}"
             }
+            val shown = window.messages.mapTo(HashSet()) { it.id }
+            return if (joins) result.records.filterNot { it.id in shown } else emptyList()
         } catch (t: Throwable) {
             // Leaving the chat cancels it, which is no failure; its HTTP client closing is.
             paginatedState.endLoadingOlderFromServer(conversationId, failed = currentCoroutineContext().isActive)
@@ -544,14 +547,14 @@ class ChatMessageStream(
             loadConversation(conversationId)
             return@withContext false
         }
-        val sentAt = target.sqlUserDate.toEpochMilliseconds()
         var filledFrom = serverHistory.filledFrom(conversationId)
-        if (filledFrom != null && sentAt < filledFrom.time.milliseconds) {
-            if (!fillFromServer || !fillDownTo(conversationId, sentAt)) {
-                loadConversation(conversationId)
-                return@withContext false
-            }
+        if (fillFromServer && target.isBefore(filledFrom)) {
+            fillDownTo(conversationId, target)
             filledFrom = serverHistory.filledFrom(conversationId)
+        }
+        if (target.isBefore(filledFrom)) {
+            loadConversation(conversationId)
+            return@withContext false
         }
         // Same read-then-register race as loadConversation, and this is the path a
         // scroll-anchored open takes (#1135).
@@ -569,22 +572,15 @@ class ChatMessageStream(
         true
     }
 
-    /** The chat is complete down to [sentAt], with a page more above it if that works too. */
-    private suspend fun fillDownTo(conversationId: Uuid, sentAt: Long): Boolean {
+    /** Fetches what is missing down to [target], and a page more above it, as far as that works. */
+    private suspend fun fillDownTo(conversationId: Uuid, target: MessageUiModel) {
         try {
-            serverHistory.fillDownTo(conversationId, sentAt)
+            serverHistory.fillDownTo(conversationId, target.sqlUserDate.toEpochMilliseconds())
+            serverHistory.fetchOlderPage(conversationId)
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
-            Logger.w(throwable = e, tag = "ChatPaging") { "filling $conversationId down to $sentAt failed" }
-            return false
+            Logger.w(throwable = e, tag = "ChatPaging") { "filling $conversationId down to ${target.id} failed" }
         }
-        try {
-            if (serverHistory.filledFrom(conversationId) != CHAT_START) serverHistory.fetchOlderPage(conversationId, oldestLocalSqlUserDateMs = sentAt)
-        } catch (e: Exception) {
-            currentCoroutineContext().ensureActive()
-            Logger.w(throwable = e, tag = "ChatPaging") { "the page above $sentAt in $conversationId failed" }
-        }
-        return true
     }
 
     /**
@@ -602,11 +598,11 @@ class ChatMessageStream(
         val start = TimeSource.Monotonic.markNow()
         val halfPage = PaginatedConversationState.PAGE_SIZE / 2
         val olderHalfCursor = QueryBatchCursor(
-            paging = TimeRowCursor(UnixTimeUtc(target.userDate), 0L)
+            paging = TimeRowCursor.startOf(UnixTimeUtc(target.userDate))
         )
         val olderHalf = fetchWindowPage(conversationId, filledFrom, olderHalfCursor, limit = halfPage)
         val newerHalfCursor = QueryBatchCursor(
-            paging = TimeRowCursor(UnixTimeUtc(target.userDate), Long.MAX_VALUE)
+            paging = TimeRowCursor.endOf(UnixTimeUtc(target.userDate))
         )
         val newerHalf = fetchMessages(
             conversationId = conversationId,
@@ -623,8 +619,7 @@ class ChatMessageStream(
             hasOlderMessages = olderHalf.hasMoreRows,
             newerCursor = newerHalf.cursor,
             hasNewerMessages = newerHalf.hasMoreRows,
-            serverHasMoreOlder = filledFrom != CHAT_START,
-            filledFromMs = filledFrom?.time?.milliseconds,
+            filledFrom = filledFrom,
             merge = merge,
         )
         Logger.d(tag = "ChatPaging") {
@@ -636,8 +631,7 @@ class ChatMessageStream(
         // (the common case) leaves the bar empty until a live BatchReceived arrives.
         // Runs on both the initial seed and the raced merge=true re-seed
         // (autoPinNewTypedMessages/refreshPinnedFor are idempotent).
-        surfacedListeners.runAll(combined)
-        refreshPinnedFor(conversationId)
+        surface(conversationId, combined)
     }
 
     /**
@@ -679,8 +673,7 @@ class ChatMessageStream(
                     // silent DriveSync (this path), and must still pin. Safe against
                     // re-pinning a dismissed message because the gate is now the durable
                     // AutoPinDismissedTag, not the per-session in-memory set.
-                    surfacedListeners.runAll(result.records)
-                    refreshPinnedFor(conversationId)
+                    surface(conversationId, result.records)
                 } catch (t: Throwable) {
                     Logger.e(t) { "ChatMessageStream: refreshCachedWindows convo=$conversationId failed: ${t.message}" }
                 }
@@ -740,8 +733,10 @@ class ChatMessageStream(
     }
 
     /** An edit or a reaction brought [message], and not all that was sent after it is here. */
-    private fun MessageWindow.leavesOut(message: MessageUiModel): Boolean =
-        filledFromMs != null && message.sqlUserDate.toEpochMilliseconds() < filledFromMs && messages.none { it.id == message.id }
+    private fun MessageWindow.leavesOut(message: MessageUiModel): Boolean = message.isBefore(filledFrom) && messages.none { it.id == message.id }
+
+    private fun MessageUiModel.isBefore(filledFrom: TimeRowCursor?): Boolean =
+        filledFrom != null && sqlUserDate.toEpochMilliseconds() < filledFrom.time.milliseconds
 
     /**
      * Auto-pin (#887) typed messages — Poll/Event/Groodle, and live-location only
@@ -916,7 +911,7 @@ class ChatMessageStream(
     private suspend fun fetchPageJustSaved(conversationId: Uuid, filledFrom: TimeRowCursor?, window: MessageWindow): BatchResult<MessageUiModel> {
         val oldest = window.olderCursor?.paging ?: return fetchWindowPage(conversationId, filledFrom)
         val tied = window.messages.count { it.sqlUserDate.toEpochMilliseconds() == oldest.time.milliseconds }
-        val cursor = QueryBatchCursor(paging = oldest.copy(row = Long.MAX_VALUE))
+        val cursor = QueryBatchCursor(paging = TimeRowCursor.endOf(oldest.time))
         return fetchWindowPage(conversationId, filledFrom, cursor, limit = PaginatedConversationState.PAGE_SIZE + tied)
     }
 
@@ -927,7 +922,7 @@ class ChatMessageStream(
         cursor: QueryBatchCursor? = null,
         limit: Int = PaginatedConversationState.PAGE_SIZE,
     ): BatchResult<MessageUiModel> {
-        val stop = filledFrom?.takeIf { it != CHAT_START }?.let { TimeRowCursor(it.time, row = 0L) }
+        val stop = filledFrom?.takeIf { it != CHAT_START }?.let { TimeRowCursor.startOf(it.time) }
         return fetchMessages(conversationId, limit, (cursor ?: QueryBatchCursor()).copy(stop = stop))
     }
 

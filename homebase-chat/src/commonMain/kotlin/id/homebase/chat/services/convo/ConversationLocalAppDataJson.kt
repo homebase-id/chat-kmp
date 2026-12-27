@@ -1,6 +1,8 @@
 package id.homebase.chat.services.convo
 
+import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.common.time.UnixTimeUtc
+import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.chat.data.LastMessagePreview
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
@@ -57,6 +59,10 @@ data class ConversationLocalAppDataJson(
     /** The server time of the newest moment I've opened here; only moves forward. */
     val momentsSeenUpTo: UnixTimeUtc? = null,
 )
+
+/** What a conversation file keeps for its owner only; null when there is nothing, or it can't be read. */
+internal fun HomebaseFile.conversationLocalAppData(): ConversationLocalAppDataJson? =
+    fileMetadata.localAppData?.content?.let { runCatching { OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(it) }.getOrNull() }
 
 /**
  * Apply a draft edit with last-write-wins semantics: a stamp whose [updatedAt]

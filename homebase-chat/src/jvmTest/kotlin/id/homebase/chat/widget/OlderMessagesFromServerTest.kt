@@ -26,12 +26,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
-import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.drives.query.TimeRowCursor
+import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.chat.conversationlist.MessageListContentModel
 import id.homebase.chat.conversationlist.MessageListUiState
 import id.homebase.chat.conversationlist.messageListKey
-import id.homebase.chat.services.MessageAppData
-import id.homebase.chat.data.MessageUiModel
+import id.homebase.chat.data.chatMessage
+import id.homebase.chat.services.CHAT_START
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -39,7 +40,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 /** The top of a chat's list while the server may have more, with the list's own scrolling around it. */
@@ -47,7 +47,7 @@ class OlderMessagesFromServerTest {
 
     private val conversationId = Uuid.random()
 
-    private fun messages(count: Int) = List(count) { MessageListContentModel.Message(message()) }
+    private fun messages(count: Int) = List(count) { MessageListContentModel.Message(chatMessage(author = null)) }
 
     private inner class Chat(messages: List<MessageListContentModel>) {
         val list = LazyListState(firstVisibleItemIndex = Int.MAX_VALUE)
@@ -55,7 +55,7 @@ class OlderMessagesFromServerTest {
         var asked = 0
         var state by mutableStateOf(
             MessageListUiState(
-                isLoadingMessages = false, serverHasMoreOlder = true,
+                isLoadingMessages = false, filledFrom = null,
                 messages = (listOf(MessageListContentModel.LoadServerHistory) + messages).toPersistentList(),
             ),
         )
@@ -74,7 +74,7 @@ class OlderMessagesFromServerTest {
         fun land(older: List<MessageListContentModel>, more: Boolean = true) {
             val top = if (more) MessageListContentModel.LoadServerHistory else MessageListContentModel.Header
             state = state.copy(
-                isLoadingOlderFromServer = false, serverHasMoreOlder = more, olderPagesFromServer = state.olderPagesFromServer + 1,
+                isLoadingOlderFromServer = false, filledFrom = if (more) TimeRowCursor(UnixTimeUtc(1_000L - asked)) else CHAT_START,
                 messages = (listOf(top) + older + state.messages.drop(1)).toPersistentList(),
             )
         }
@@ -94,7 +94,7 @@ class OlderMessagesFromServerTest {
                 items(rows, key = ::messageListKey) { row ->
                     // The spinner never lets the test come to rest: it has a test of its own.
                     if (row is MessageListContentModel.LoadServerHistory && !chat.state.isLoadingOlderFromServer) {
-                        OlderFromServerRow(isLoading = false, chat.state.olderFromServerFailed, chat::load)
+                        MoreMessagesRow(isLoading = false, onTryAgain = chat::load.takeIf { chat.state.olderFromServerFailed })
                     } else {
                         Box(Modifier.fillMaxWidth().height(50.dp))
                     }
@@ -185,16 +185,9 @@ class OlderMessagesFromServerTest {
     @Test
     fun whileItLoadsTheRowIsASpinnerAndNoButton() = runComposeUiTest {
         mainClock.autoAdvance = false
-        setContent { OlderFromServerRow(isLoading = true, failed = false, onTryAgain = {}) }
+        setContent { MoreMessagesRow(isLoading = true, onTryAgain = {}) }
         mainClock.advanceTimeByFrame()
         onNode(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate)).assertExists()
         onNodeWithText("Try again").assertDoesNotExist()
     }
-
-    private fun message() = MessageUiModel(
-        id = Uuid.random(), globalTransitId = null, fileId = Uuid.random(), conversationId = conversationId, content = "m",
-        userDate = Instant.fromEpochMilliseconds(1), modified = null, created = Instant.fromEpochMilliseconds(1), originalAuthor = null,
-        sender = null, displayName = "Tester", messageAppData = MessageAppData(), reactionPreview = null, previewThumbnail = null,
-        payloads = null, keyHeader = KeyHeader.newRandom16(), versionTag = Uuid.random(), isPendingSend = false, hasMore = false,
-    )
 }

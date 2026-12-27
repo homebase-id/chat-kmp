@@ -488,15 +488,15 @@ class PaginatedConversationStateTest {
         assertFalse(initial.serverHasMoreOlder)
         assertFalse(initial.isLoadingOlderFromServer)
 
+        val filledFrom = TimeRowCursor(UnixTimeUtc(5), 1)
         state.startLoadingOlderFromServer(convoId)
         assertTrue(state.getWindow(convoId)!!.isLoadingOlderFromServer)
 
-        state.olderPageFromServerLanded(convoId, serverHasMoreOlder = true, filledFromMs = 5)
+        state.olderPageFromServerLanded(convoId, filledFrom)
         val updated = state.getWindow(convoId)!!
         assertTrue(updated.serverHasMoreOlder)
         assertFalse(updated.isLoadingOlderFromServer)
-        assertEquals(5, updated.filledFromMs)
-        assertEquals(1, updated.olderPagesFromServer)
+        assertEquals(filledFrom, updated.filledFrom)
     }
 
     @Test
@@ -505,7 +505,7 @@ class PaginatedConversationStateTest {
         state.setInitialWindow(
             convoId,
             listOf(message(userDateMs = 10, conversationId = convoId)),
-            serverHasMoreOlder = true,
+            filledFrom = null,
         )
         assertTrue(state.getWindow(convoId)!!.serverHasMoreOlder)
     }
@@ -516,7 +516,7 @@ class PaginatedConversationStateTest {
         state.setInitialWindow(
             convoId,
             listOf(message(userDateMs = 100, conversationId = convoId)),
-            serverHasMoreOlder = true,
+            filledFrom = null,
         )
         state.startLoadingOlderFromServer(convoId)
 

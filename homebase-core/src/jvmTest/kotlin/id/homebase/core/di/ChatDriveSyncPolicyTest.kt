@@ -13,15 +13,15 @@ class ChatDriveSyncPolicyTest {
 
     @Test
     fun theListsFilesComeInOneRequest() = assertEquals(
-        listOf(ChatProtocol.ConversationFileType, ChatProtocol.ConversationAdminFileType, GROUP_CHANGES_FILE_TYPE, RegistryDriveFileType),
-        assertNotNull(chatDriveSyncPolicy(keepsMessages = true).freshStart).first.fileType,
+        setOf(ChatProtocol.ConversationFileType, ChatProtocol.ConversationAdminFileType, GROUP_CHANGES_FILE_TYPE, RegistryDriveFileType),
+        assertNotNull(chatDriveSyncPolicy(keepsMessages = true).freshStart).first.fileType?.toSet(),
     )
 
     @Test
     fun onlyADeviceThatKeepsNothingStopsAtWhatWasRead() {
         assertFalse(chatDriveSyncPolicy(keepsMessages = true).freshStart!!.stopsAtStartingPoint)
         assertTrue(chatDriveSyncPolicy(keepsMessages = false).freshStart!!.stopsAtStartingPoint)
-        assertTrue(deviceKeepsMessages, "the desktop app has a database")
+        assertTrue(databaseIsKept, "the desktop app has a database")
     }
 
     @Test

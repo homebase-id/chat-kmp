@@ -12,7 +12,7 @@ import kotlin.uuid.Uuid
 private val FILLED_FROM_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000b0107")
 
 /** A chat is on this device to its very start. */
-internal val CHAT_START = TimeRowCursor(UnixTimeUtc.ZeroTime, 0L)
+internal val CHAT_START = TimeRowCursor.startOf(UnixTimeUtc.ZeroTime)
 
 /**
  * From when on every message of a chat is on this device, by when it was sent. An older one can be here too, brought by an
@@ -34,8 +34,7 @@ object ChatFilledFrom {
         dbm.keyValue.selectByKey(FILLED_FROM_KEY)?.data_?.decode()?.of(conversationId)
 
     /** A fresh sync brought every message sent since [completeSince]; what chats were filled to before says nothing now. */
-    fun startOver(db: OdinDatabase, completeSince: UnixTimeUtc) =
-        db.save(Stored(allChats = if (completeSince == UnixTimeUtc.ZeroTime) CHAT_START else TimeRowCursor(completeSince)))
+    fun startOver(db: OdinDatabase, completeSince: UnixTimeUtc) = db.save(Stored(allChats = TimeRowCursor.startOf(completeSince)))
 
     /** Every message between [from] (null: now) and [to] is here. Nothing moves when a fresh sync since then left a gap above [from]. */
     internal fun moveDown(db: OdinDatabase, conversationId: Uuid, from: TimeRowCursor?, to: TimeRowCursor) {

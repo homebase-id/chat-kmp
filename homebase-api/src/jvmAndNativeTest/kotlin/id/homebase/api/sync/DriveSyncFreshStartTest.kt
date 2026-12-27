@@ -1,6 +1,8 @@
 package id.homebase.api.sync
 
-import id.homebase.api.client.CryptoHelper
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.db.SqlPreparedStatement
 import id.homebase.api.client.FailureKind
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
@@ -16,7 +18,6 @@ import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
-import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.CursorStorage
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.OdinDatabase
@@ -24,11 +25,14 @@ import id.homebase.api.sync.database.createInMemoryDatabase
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
-import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -52,7 +56,6 @@ private const val COMMAND = 202
 /** [DriveSyncPolicy.FreshStart] against a drive that answers as odin-core's QueryBatchAsync does. */
 class DriveSyncFreshStartTest {
 
-    private val sharedSecret = ByteArray(16)
     private val driveId = Uuid.random()
     private val doneKey = Uuid.parse("00000000-0000-0000-0000-000000000c01")
 
@@ -66,14 +69,15 @@ class DriveSyncFreshStartTest {
         val asked = mutableListOf<QueryBatchRequest>()
         var fails: (nth: Int) -> HttpStatusCode? = { null }
         var onAsked: (nth: Int) -> Unit = {}
+        var holds: suspend (nth: Int) -> Unit = {}
 
         fun add(modified: Long, type: Int = MESSAGE, dataType: Int = 0) = File(files.size + 10L, type, modified, dataType).also { files += it }
 
         val engine = MockEngine { http ->
-            val body = CryptoHelper.decryptContentAsString(http.body.toByteArray().decodeToString(), sharedSecret)
-            val request = OdinSystemSerializer.deserialize<QueryBatchRequest>(body)
+            val request = http.sent<QueryBatchRequest>()
             val nth = asked.size
             asked += request
+            holds(nth)
             val failure = fails(nth)
             if (failure != null) respond("", failure) else respond(answer(request), HttpStatusCode.OK).also { onAsked(nth) }
         }
@@ -124,7 +128,7 @@ class DriveSyncFreshStartTest {
 
         suspend fun mount(startingPoint: Long?, keeps: Boolean, atMost: Int = 1000): App {
             credentials.setActiveCredentials(
-                ApiCredentials.create(OdinId("me.test"), "token", SecureByteArray(sharedSecret.copyOf())),
+                ApiCredentials.create(OdinId("me.test"), "token", SecureByteArray(ByteArray(16))),
             )
             scope.backgroundScope.launch {
                 eventBus.events.collect {
@@ -135,7 +139,9 @@ class DriveSyncFreshStartTest {
             val query = DriveQueryProvider(HttpClient(drive.engine), credentials)
             sync = DriveSync(
                 identityId = credentials.requireActiveCredentials().getIdentityId(),
-                driveId = driveId, driveQueryProvider = { query }, databaseManager = db, eventBus = eventBus, scope = scope.backgroundScope,
+                driveId = driveId, driveQueryProvider = { query }, databaseManager = db, eventBus = eventBus,
+                // As the app's scope: a write that fails is the round's to report.
+                scope = scope.backgroundScope + SupervisorJob(scope.backgroundScope.coroutineContext.job),
                 policy = DriveSyncPolicy(
                     freshStart = DriveSyncPolicy.FreshStart(
                         first = FileQueryParams(fileType = listOf(LIST, REGISTRY)),
@@ -167,8 +173,8 @@ class DriveSyncFreshStartTest {
         suspend fun assertHas(vararg files: File) = files.forEach { assertTrue(has(it), "${it.type} changed at ${it.modified} is missing") }
     }
 
-    private fun with(drive: Drive, check: suspend TestScope.(App) -> Unit) {
-        val db = DatabaseManager({ createInMemoryDatabase() })
+    private fun with(drive: Drive, database: () -> SqlDriver = { createInMemoryDatabase() }, check: suspend TestScope.(App) -> Unit) {
+        val db = DatabaseManager(database)
         runTest { check(App(this, drive, db)) }
         db.close()
     }
@@ -196,7 +202,7 @@ class DriveSyncFreshStartTest {
             assertEquals(FileQueryParams(), messages.queryParams)
             assertEquals(QueryBatchSortOrder.NewestFirst, messages.resultOptionsRequest.ordering)
             assertEquals(1000, messages.resultOptionsRequest.maxRecords)
-            assertEquals(QueryBatchCursor(stop = TimeRowCursor(UnixTimeUtc(500), 0L)), messages.cursor())
+            assertEquals(QueryBatchCursor(stop = TimeRowCursor.startOf(UnixTimeUtc(500))), messages.cursor())
             app.assertHas(conversation, atThatMoment, newest)
             assertTrue(!app.has(before))
             assertEquals(listOf(500L), app.completeSince)
@@ -234,7 +240,7 @@ class DriveSyncFreshStartTest {
             assertNull(drive.asked[1].cursor())
             app.assertHas(cut, newest)
             assertTrue(!app.has(old))
-            assertEquals(listOf(400L), app.completeSince)
+            assertEquals(listOf(401L), app.completeSince)
         }
     }
 
@@ -254,12 +260,12 @@ class DriveSyncFreshStartTest {
             assertEquals(FileQueryParams(dataType = listOf(COMMAND)), late.queryParams)
             assertEquals(QueryBatchSortOrder.OldestFirst, late.resultOptionsRequest.ordering)
             assertEquals(
-                QueryBatchCursor(paging = TimeRowCursor(UnixTimeUtc(300), 0L), stop = TimeRowCursor(UnixTimeUtc(500), Long.MAX_VALUE)),
+                QueryBatchCursor(paging = TimeRowCursor.startOf(UnixTimeUtc(300)), stop = TimeRowCursor.endOf(UnixTimeUtc(500))),
                 late.cursor(),
             )
             app.assertHas(*commands, *newest)
             assertTrue(!app.has(leftOut) && !app.has(beforeStart))
-            assertEquals(listOf(500L), app.completeSince)
+            assertEquals(listOf(501L), app.completeSince)
             assertEquals(700, app.cursor()?.paging?.time?.milliseconds)
         }
     }
@@ -301,7 +307,7 @@ class DriveSyncFreshStartTest {
         with(drive) { app ->
             app.mount(startingPoint = 303, keeps = true, atMost = 2).round()
             assertEquals(2, drive.asked.size)
-            assertEquals(listOf(302L), app.completeSince)
+            assertEquals(listOf(303L), app.completeSince)
         }
     }
 
@@ -390,7 +396,7 @@ class DriveSyncFreshStartTest {
             assertTrue(result is BackendEvent.DriveResult.Aborted, "request $failing: $result")
             assertNull(app.cursor(), "request $failing")
             assertNull(app.db.keyValue.selectByKey(doneKey))
-            assertEquals(if (failing == 2) listOf(600L) else emptyList(), app.completeSince, "only once those messages are written")
+            assertEquals(if (failing == 2) listOf(601L) else emptyList(), app.completeSince, "only once those messages are written")
             advanceTimeBy(1.hours)
             runCurrent()
             assertEquals(failing + 1, drive.asked.size, "nothing asks again by itself")
@@ -417,6 +423,61 @@ class DriveSyncFreshStartTest {
             app.mount(startingPoint = 100, keeps = false).round()
             assertEquals(FailureKind.LocalDatabase, (app.stopped.single().result as BackendEvent.DriveResult.Aborted).reason)
             assertTrue(!app.has(message))
+            assertNull(app.cursor())
+        }
+    }
+
+    @Test
+    fun theListIsWrittenAndShownWhileTheMessagesAreAskedFor() {
+        val drive = Drive()
+        val conversation = drive.add(200, LIST)
+        val message = drive.add(700)
+        with(drive) { app ->
+            app.mount(startingPoint = 100, keeps = false)
+            val answer = CompletableDeferred<Unit>()
+            drive.holds = { nth -> if (nth == 1) answer.await() }
+            val round = app.sync.sync()
+            withContext(Dispatchers.Default) { withTimeout(5_000) { while (drive.asked.size < 2 || !app.has(conversation)) delay(5) } }
+            runCurrent()
+            assertEquals(listOf(1), app.progress)
+            assertTrue(!app.has(message))
+
+            answer.complete(Unit)
+            round?.join()
+            app.assertHas(message)
+        }
+    }
+
+    @Test
+    fun theListStaysWhenTheMessagesFail() {
+        val drive = Drive()
+        val conversation = drive.add(200, LIST)
+        with(drive) { app ->
+            app.mount(startingPoint = 100, keeps = false)
+            drive.fails = { if (it == 1) HttpStatusCode.InternalServerError else null }
+            app.round()
+            app.assertHas(conversation)
+            assertEquals(listOf(1), app.progress)
+            assertEquals(1, app.stopped.single().totalCount, "which is what the list reloads on")
+        }
+    }
+
+    @Test
+    fun aListThatCantBeWrittenEndsTheRoundAsThat() = listOf(null, HttpStatusCode.InternalServerError).forEach { messagesFail ->
+        val drive = Drive()
+        drive.add(200, LIST)
+        val inner = createInMemoryDatabase()
+        val fullDisk = object : SqlDriver by inner {
+            override fun execute(identifier: Int?, sql: String, parameters: Int, binders: (SqlPreparedStatement.() -> Unit)?): QueryResult<Long> {
+                if ("INTO DriveMainIndex" in sql) error("disk full")
+                return inner.execute(identifier, sql, parameters, binders)
+            }
+        }
+        with(drive, { fullDisk }) { app ->
+            app.mount(startingPoint = 100, keeps = false)
+            drive.fails = { if (it == 1) messagesFail else null }
+            app.round()
+            assertEquals(FailureKind.LocalDatabase, (app.stopped.single().result as BackendEvent.DriveResult.Aborted).reason)
             assertNull(app.cursor())
         }
     }

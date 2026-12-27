@@ -32,7 +32,7 @@ internal fun LoadOlderFromServerNearTop(listState: LazyListState, conversationId
     val canLoad = !uiState.isLoadingMessages && !uiState.hasOlderMessages && uiState.serverHasMoreOlder &&
         !uiState.isLoadingOlderFromServer && !uiState.olderFromServerFailed
     val load by rememberUpdatedState(onLoad)
-    LaunchedEffect(listState, conversationId, canLoad, uiState.olderPagesFromServer) {
+    LaunchedEffect(listState, conversationId, canLoad, uiState.filledFrom) {
         if (!canLoad) return@LaunchedEffect
         // Until the frame a page came in with is laid out, the list looks as near its top as before.
         withFrameNanos { }
@@ -41,18 +41,21 @@ internal fun LoadOlderFromServerNearTop(listState: LazyListState, conversationId
     }
 }
 
-private fun LazyListState.isNearTop(): Boolean {
-    val total = layoutInfo.totalItemsCount
-    return total > 0 && (boundedFirstVisibleItemIndex(total) ?: return false) < PaginatedConversationState.LOAD_MORE_THRESHOLD
+internal fun LazyListState.isNearTop(): Boolean {
+    val first = boundedFirstVisibleItemIndex(layoutInfo.totalItemsCount) ?: return false
+    return first < PaginatedConversationState.LOAD_MORE_THRESHOLD
 }
 
-/** The top row while there may be older messages on the server. */
+/**
+ * The first or last row while there are more messages that way. Empty until they are asked for: a spinner that never ends
+ * reads as a hang. [onTryAgain] is there once loading them failed.
+ */
 @Composable
-internal fun OlderFromServerRow(isLoading: Boolean, failed: Boolean, onTryAgain: () -> Unit, modifier: Modifier = Modifier) {
+internal fun MoreMessagesRow(isLoading: Boolean, modifier: Modifier = Modifier, onTryAgain: (() -> Unit)? = null) {
     Box(modifier.fillMaxWidth().heightIn(min = 56.dp), contentAlignment = Alignment.Center) {
         when {
             isLoading -> CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-            failed -> TextButton(onClick = onTryAgain) { Text(stringResource(MR.string.mini_app_try_again)) }
+            onTryAgain != null -> TextButton(onClick = onTryAgain) { Text(stringResource(MR.string.mini_app_try_again)) }
         }
     }
 }

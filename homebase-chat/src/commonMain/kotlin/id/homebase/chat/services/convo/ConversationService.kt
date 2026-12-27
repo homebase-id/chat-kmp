@@ -2776,13 +2776,7 @@ class ConversationService(
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null
         val file = dbm.driveMainIndex.selectHomebaseFileByUnique(identityId, chatDrive, conversationId)
             ?: return null
-        return file.fileMetadata.localAppData?.content?.let {
-            try {
-                OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(it)
-            } catch (_: Throwable) {
-                null
-            }
-        }
+        return file.conversationLocalAppData()
     }
 
     /** Moves [conversationId]'s moments seen-up-to forward to [upTo], synced to my own devices; never back. */

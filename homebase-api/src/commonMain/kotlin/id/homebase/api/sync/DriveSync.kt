@@ -220,16 +220,22 @@ class DriveSync internal constructor(
     // The single request shape for a sync page — the per-drive loop and the batched section are
     // both built here so the two paths can never drift. The collection drops maxRecords at
     // conversion (the budget is collection-level).
-    private fun buildPageRequest() = QueryBatchRequest(
-        queryParams = FileQueryParams(
-            // we want deleted too since we resync when the socket gets a file deleted event
-        ),
+    // No file filter: we want deleted too since we resync when the socket gets a file deleted event.
+    private fun buildPageRequest() = pageRequest(FileQueryParams(), cursor, batchSize)
+
+    private fun pageRequest(
+        files: FileQueryParams,
+        from: QueryBatchCursor?,
+        maxFiles: Int,
+        order: QueryBatchSortOrder = QueryBatchSortOrder.OldestFirst,
+    ) = QueryBatchRequest(
+        queryParams = files,
         resultOptionsRequest = QueryBatchResultOptionsRequest(
-            maxRecords = batchSize,
+            maxRecords = maxFiles,
             includeMetadataHeader = true,
-            cursorState = cursor?.toJson(),
+            cursorState = from?.toJson(),
             includeTransferHistory = true,
-            ordering = QueryBatchSortOrder.OldestFirst,
+            ordering = order,
             sorting = QueryBatchSortField.AnyChangeDate
         )
     )
@@ -254,7 +260,7 @@ class DriveSync internal constructor(
             }
             round.result = BackendEvent.DriveResult.Aborted("Sync was cut off: ${e.message}", FailureKind.Network)
         } catch (e: LocalWriteFailed) {
-            round.result = dbWriteFailed(e.cause)
+            round.result = dbWriteFailed(e)
         } catch (e: ForbiddenException) {
             Logger.w("DriveSync: drive $driveId returned 403 Forbidden — unmounting for this session")
             round.result = BackendEvent.DriveResult.PermissionDenied
@@ -281,7 +287,8 @@ class DriveSync internal constructor(
 
     private class LocalWriteFailed(override val cause: Exception) : Exception(cause)
 
-    private fun dbWriteFailed(e: Exception): BackendEvent.DriveResult {
+    private fun dbWriteFailed(failure: Exception): BackendEvent.DriveResult {
+        val e = (failure as? LocalWriteFailed)?.cause ?: failure
         Logger.e("DriveSync: DB write failed for drive $driveId: ${e.message}")
         return BackendEvent.DriveResult.Aborted("DB write failed: ${e.message ?: "unknown error"}", FailureKind.LocalDatabase)
     }
@@ -324,8 +331,7 @@ class DriveSync internal constructor(
                         ?: query.queryBatch(driveId, request, ownerOdinId, skipUnreadable = true)
                     pendingPrefetch = null
 
-                    if (queryBatchResponse.cursorState != null)
-                        cursor = QueryBatchCursor.fromJson(queryBatchResponse.cursorState)
+                    queryBatchResponse.cursor()?.let { cursor = it }
                     Logger.i("Received ${queryBatchResponse.searchResults.size} records from QueryBatch() on Drive $driveId")
 
                     val searchResults = queryBatchResponse.searchResults
@@ -385,10 +391,7 @@ class DriveSync internal constructor(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: ForbiddenException) {
-                    Logger.w("DriveSync: drive $driveId returned 403 Forbidden — unmounting for this session")
-                    killroy.value = false
-                    round.result = BackendEvent.DriveResult.PermissionDenied
-                    break
+                    throw e
                 } catch (e: Exception) {
                     val isTransientNetworkError = e.isCutConnection()
                     if (isTransientNetworkError && retryCount < MAX_CUT_CONNECTION_RETRIES) {
@@ -428,52 +431,56 @@ class DriveSync internal constructor(
         killroy.value = false
 
         val first = mutableListOf<HomebaseFile>()
-        var page: QueryBatchCursor? = null
-        do {
-            val answer = askFresh(query, start.first, QueryBatchSortOrder.OldestFirst, page, start.maxFiles)
-            first += answer.searchResults
-            write(answer.searchResults)
-            page = answer.cursor()
-        } while (answer.hasMoreRows)
-        round.report(first.size)
+        query.eachPage(start.first, maxFiles = start.maxFiles) { page ->
+            first += page.searchResults
+            round.writeMeanwhile {
+                write(page.searchResults)
+                if (!page.hasMoreRows) round.report(first.size)
+            }
+        }
 
         val from = start.startingPoint(first)
         val end = from?.takeIf { start.stopsAtStartingPoint }
-        val newest = askFresh(
-            query, FileQueryParams(), QueryBatchSortOrder.NewestFirst, end?.let { QueryBatchCursor(stop = inclusive(it)) }, start.maxFiles,
+        val newest = query.ask(
+            FileQueryParams(), from = end?.let { QueryBatchCursor(stop = TimeRowCursor.startOf(it)) }, start.maxFiles, QueryBatchSortOrder.NewestFirst,
         )
+        round.awaitWrite()
         val files = newest.searchResults
-        val cutAt = if (newest.hasMoreRows) newest.cursor()?.paging?.time ?: files.minOf { it.fileMetadata.updated } else null
-        val completeSince = cutAt ?: end ?: UnixTimeUtc.ZeroTime
+        val cutAt = if (newest.hasMoreRows) checkNotNull(newest.cursor()?.paging).time else null
         // Never our own clock: our server leaves out what changed in this same millisecond. Received twice is harmless.
         val goOnFrom = QueryBatchCursor.fromStartPoint(
             maxOf((first + files).maxOfOrNull { it.fileMetadata.updated } ?: UnixTimeUtc.ZeroTime, from ?: UnixTimeUtc.ZeroTime),
         )
-        val done = { db: OdinDatabase -> policy.catchUp?.let { db.keyValueQueries.upsertValue(it.doneKey, DONE) } }
-
         val leftOutSince = from ?: start.neverLeftOutSince
-        if (cutAt == null || leftOutSince > cutAt) {
-            write(files, goOnFrom) { db -> start.onNewestWritten(db, completeSince); done(db) }
-            round.report(files.size)
-        } else {
-            write(files) { db -> start.onNewestWritten(db, completeSince) }
-            round.report(files.size)
-            page = QueryBatchCursor(paging = inclusive(leftOutSince), stop = TimeRowCursor(cutAt, Long.MAX_VALUE))
-            do {
-                val answer = askFresh(query, start.neverLeftOut, QueryBatchSortOrder.OldestFirst, page, start.maxFiles)
-                if (answer.hasMoreRows) write(answer.searchResults) else write(answer.searchResults, goOnFrom) { done(it) }
-                round.report(answer.searchResults.size)
-                page = answer.cursor()
-            } while (answer.hasMoreRows)
+        val leftSomeOut = cutAt != null && leftOutSince <= cutAt
+
+        write(files, goOnFrom.takeUnless { leftSomeOut }) { db ->
+            // Of the millisecond it was cut off in, some may be missing.
+            start.onNewestWritten(db, cutAt?.addMilliseconds(1) ?: end ?: UnixTimeUtc.ZeroTime)
+        }
+        round.report(files.size)
+        if (leftSomeOut) {
+            val leftOut = QueryBatchCursor(paging = TimeRowCursor.startOf(leftOutSince), stop = TimeRowCursor.endOf(cutAt))
+            query.eachPage(start.neverLeftOut, leftOut, start.maxFiles) { page ->
+                write(page.searchResults, goOnFrom.takeUnless { page.hasMoreRows })
+                round.report(page.searchResults.size)
+            }
         }
         cursor = goOnFrom
-        Logger.i("DriveSync: fresh start on $driveId done, ${round.totalCount} records, complete since ${completeSince.milliseconds}, goes on from $goOnFrom")
+        Logger.i("DriveSync: fresh start on $driveId done, ${round.totalCount} records, cut off at ${cutAt?.milliseconds}, goes on from $goOnFrom")
     }
 
-    // Row 0: with none, our server leaves out the rows of that very millisecond newest first.
-    private fun inclusive(time: UnixTimeUtc) = TimeRowCursor(time, row = 0L)
+    /** Writes while the next answer is asked for, as the crawl does; [awaitWrite] throws what it threw. */
+    private suspend fun Round.writeMeanwhile(write: suspend () -> Unit) {
+        awaitWrite()
+        pendingDbJob = scope.async { write() }
+    }
 
-    private fun QueryBatchResponse.cursor() = cursorState?.let(QueryBatchCursor::fromJson)
+    private suspend fun Round.awaitWrite() {
+        val writing = pendingDbJob
+        pendingDbJob = null
+        writing?.await()
+    }
 
     private suspend fun Round.report(received: Int) {
         if (received == 0) return
@@ -481,42 +488,48 @@ class DriveSync internal constructor(
         eventBus.emit(BackendEvent.DriveEvent.Progress(driveId, totalCount))
     }
 
-    private suspend fun askFresh(
-        query: DriveQueryProvider,
+    private suspend fun DriveQueryProvider.eachPage(
         files: FileQueryParams,
-        order: QueryBatchSortOrder,
+        from: QueryBatchCursor? = null,
+        maxFiles: Int,
+        onPage: suspend (QueryBatchResponse) -> Unit,
+    ) {
+        var cursor = from
+        do {
+            val page = ask(files, cursor, maxFiles)
+            onPage(page)
+            cursor = page.cursor()
+        } while (page.hasMoreRows)
+    }
+
+    private suspend fun DriveQueryProvider.ask(
+        files: FileQueryParams,
         from: QueryBatchCursor?,
         maxFiles: Int,
+        order: QueryBatchSortOrder = QueryBatchSortOrder.OldestFirst,
     ): QueryBatchResponse {
-        val request = QueryBatchRequest(
-            queryParams = files,
-            resultOptionsRequest = QueryBatchResultOptionsRequest(
-                maxRecords = maxFiles,
-                includeMetadataHeader = true,
-                cursorState = from?.toJson(),
-                includeTransferHistory = true,
-                ordering = order,
-                sorting = QueryBatchSortField.AnyChangeDate,
-            ),
-        )
         var retries = 0
         while (true) {
             try {
-                return query.queryBatch(driveId, request, ownerOdinId, skipUnreadable = true)
+                return queryBatch(driveId, pageRequest(files, from, maxFiles, order), ownerOdinId, skipUnreadable = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (!e.isCutConnection() || retries == MAX_CUT_CONNECTION_RETRIES) throw e
                 retries++
-                Logger.w("DriveSync: fresh start on $driveId was cut off, retrying (attempt $retries/$MAX_CUT_CONNECTION_RETRIES): ${e.message}")
+                Logger.w("DriveSync: a request on $driveId was cut off, retrying (attempt $retries/$MAX_CUT_CONNECTION_RETRIES): ${e.message}")
                 delay(1000L * retries)
             }
         }
     }
 
+    /** With a [cursor], the drive is synced up to there: what [DriveSyncPolicy.catchUp] is for is here too then. */
     private suspend fun write(files: List<HomebaseFile>, cursor: QueryBatchCursor? = null, alongside: (OdinDatabase) -> Unit = {}) {
         try {
-            fileHeaderProcessor.baseUpsertEntryZapZap(identityId, driveId, files, cursor, alongside)
+            fileHeaderProcessor.baseUpsertEntryZapZap(identityId, driveId, files, cursor) { db ->
+                alongside(db)
+                if (cursor != null) policy.catchUp?.let { db.keyValueQueries.upsertValue(it.doneKey, DONE) }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -547,42 +560,21 @@ class DriveSync internal constructor(
         queries: List<FileQueryParams>,
         round: Round,
     ): Boolean {
-        for (queryParams in queries) {
-            var initialCursor: QueryBatchCursor? = null
-            while (true) {
-                val request = QueryBatchRequest(
-                    queryParams = queryParams,
-                    resultOptionsRequest = QueryBatchResultOptionsRequest(
-                        maxRecords = batchSize,
-                        includeMetadataHeader = true,
-                        cursorState = initialCursor?.toJson(),
-                        includeTransferHistory = true,
-                        ordering = QueryBatchSortOrder.OldestFirst,
-                        sorting = QueryBatchSortField.AnyChangeDate
-                    )
-                )
-
-                val response = try {
-                    query.queryBatch(driveId, request, ownerOdinId, skipUnreadable = true)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Logger.w("DriveSync: whole query on $driveId failed, continuing to the crawl: ${e.message}")
-                    return false
+        try {
+            for (files in queries) {
+                query.eachPage(files, maxFiles = batchSize) { page ->
+                    if (page.searchResults.isEmpty()) return@eachPage
+                    write(page.searchResults)
+                    round.report(page.searchResults.size)
                 }
-
-                if (response.cursorState != null)
-                    initialCursor = QueryBatchCursor.fromJson(response.cursorState)
-
-                val results = response.searchResults
-                if (results.isNotEmpty()) {
-                    // No cursor: the crawl's own is the one saved.
-                    write(results)
-                    round.report(results.size)
-                }
-
-                if (!response.hasMoreRows) break
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: LocalWriteFailed) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w("DriveSync: whole query on $driveId failed, continuing to the crawl: ${e.message}")
+            return false
         }
         Logger.i("DriveSync: whole queries done on $driveId, ${round.totalCount} records")
         return true

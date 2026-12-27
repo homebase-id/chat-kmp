@@ -3,7 +3,6 @@
 package id.homebase.chat.services
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
-import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
@@ -13,17 +12,17 @@ import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.OdinDatabase
+import id.homebase.chat.poll.PollDescriptor
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
-import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -50,10 +49,10 @@ class ChatFilledWindowTest {
         var offline = false
         var failAfter = Int.MAX_VALUE
         var hold: CompletableDeferred<Unit>? = null
+        var answers: (Sent) -> String = { serverMessage(conversationId, it.at, it.id) }
 
         val client = HttpClient(MockEngine { http ->
-            val body = CryptoHelper.decryptContentAsString(http.body.toByteArray().decodeToString(), ByteArray(16))
-            val request = OdinSystemSerializer.deserialize<QueryBatchRequest>(body)
+            val request = http.queryBatchRequest()
             asked += request
             hold?.await()
             if (offline || asked.size > failAfter) respond("", HttpStatusCode.ServiceUnavailable) else respond(answer(request), HttpStatusCode.OK)
@@ -72,18 +71,8 @@ class ChatFilledWindowTest {
                 .sortedWith(compareBy({ it.at }, { it.row })).reversed()
             val answered = found.take(options.maxRecords)
             val next = QueryBatchCursor(paging = answered.lastOrNull()?.asCursor() ?: cursor.paging, stop = cursor.stop)
-            return """{"name":null,"invalidDrive":false,"queryTime":0,"includeMetadataHeader":true,"cursorState":${JsonPrimitive(next.toJson())},""" +
-                """"searchResults":[${answered.joinToString(",") { it.json() }}],"hasMoreRows":${found.size > answered.size}}"""
+            return queryBatchAnswer(answered.map { answers(it) }, hasMoreRows = found.size > answered.size, cursor = next)
         }
-
-        private fun Sent.json() = """{"fileId":"$id","driveId":"${ChatMessageStreamTestFixture.chatDriveId}","fileState":"active",
-            "fileSystemType":"standard","sharedSecretEncryptedKeyHeader":{"encryptionVersion":1,"iv":"AAAAAAAAAAAAAAAAAAAAAA==",
-            "encryptedAesKey":"AAAAAAAAAAAAAAAAAAAAAA=="},"fileMetadata":{"globalTransitId":"${Uuid.random()}","created":$at,"updated":$at,
-            "isEncrypted":false,"senderOdinId":"a.test","originalAuthor":"a.test","appData":{"uniqueId":"$id","fileType":7878,"dataType":0,
-            "groupId":"$conversationId","userDate":$at,"content":"{\"message\":\"m\",\"version\":1}","archivalStatus":0},
-            "versionTag":"${Uuid.random()}","payloads":[]},"serverMetadata":{"accessControlList":{"requiredSecurityGroup":"owner"},
-            "doNotIndex":false,"allowDistribution":true,"fileSystemType":"standard","fileByteCount":1,"originalRecipientCount":0},
-            "priority":1,"fileByteCount":1}"""
     }
 
     private inner class Device(
@@ -137,7 +126,7 @@ class ChatFilledWindowTest {
 
         device.open()
 
-        assertEquals(listOf<QueryBatchCursor?>(QueryBatchCursor(paging = from(200_500))), device.server.cursors())
+        assertEquals(listOf<QueryBatchCursor?>(QueryBatchCursor(paging = from(200_500, 0))), device.server.cursors())
         assertEquals(page, device.server.asked.single().resultOptionsRequest.maxRecords)
         device.assertShows(device.server.messages.takeLast(page))
         assertTrue(device.window.serverHasMoreOlder)
@@ -193,7 +182,7 @@ class ChatFilledWindowTest {
         assertFalse(device.window.serverHasMoreOlder)
         assertEquals(
             listOf<QueryBatchCursor?>(
-                QueryBatchCursor(paging = from(200_500)), QueryBatchCursor(paging = from(126_000, 126)), QueryBatchCursor(paging = from(51_000, 51)),
+                QueryBatchCursor(paging = from(200_500, 0)), QueryBatchCursor(paging = from(126_000, 126)), QueryBatchCursor(paging = from(51_000, 51)),
             ),
             device.server.cursors(),
         )
@@ -285,7 +274,7 @@ class ChatFilledWindowTest {
         device.has(*messages.takeLast(20).toTypedArray(), completeSince = null)
         device.stream.loadConversation(conversationId)
         device.assertShows(messages.takeLast(20))
-        assertNull(device.window.filledFromMs)
+        assertNull(device.window.filledFrom)
         assertTrue(device.window.serverHasMoreOlder)
 
         device.stream.loadOlderMessagesFromServer(conversationId)
@@ -339,12 +328,12 @@ class ChatFilledWindowTest {
         assertTrue(device.stream.loadConversationAroundMessage(conversationId, island.id))
 
         assertEquals(
-            listOf<QueryBatchCursor?>(QueryBatchCursor(paging = from(399_500), stop = from(island.at, 0)), QueryBatchCursor(paging = from(island.at, 0))),
+            listOf<QueryBatchCursor?>(QueryBatchCursor(paging = from(399_500, 0), stop = from(island.at, 0)), QueryBatchCursor(paging = from(island.at, 0))),
             device.server.cursors(),
         )
         assertEquals(listOf(1000, page), device.server.asked.map { it.resultOptionsRequest.maxRecords })
         device.assertShows(messages.subList(100 - page / 2, 101 + page / 2))
-        assertEquals(messages[100 - page].at, device.window.filledFromMs)
+        assertEquals(from(messages[100 - page].at, 100L - page + 1), device.window.filledFrom)
     }
 
     @Test
@@ -368,7 +357,7 @@ class ChatFilledWindowTest {
         assertFalse(device.stream.loadConversationAroundMessage(conversationId, messages[0].id))
 
         device.assertShows(messages.takeLast(page))
-        assertEquals(messages[299].at, device.window.filledFromMs, "the 1,000 that came, below the one that was here")
+        assertEquals(from(messages[299].at, 300), device.window.filledFrom, "the 1,000 that came, below the one that was here")
     }
 
     @Test
@@ -380,6 +369,37 @@ class ChatFilledWindowTest {
 
         assertEquals(emptyList(), device.server.asked)
         device.assertShows(messages.takeLast(1))
+    }
+
+    @Test
+    fun whatFillingAnOpenedChatBringsIsPinnedAsWhatWasHere() = runTest {
+        val poll = Server(5)
+        val pinned = poll.messages[1]
+        val question = poll.messages[2]
+        poll.answers = {
+            when (it) {
+                pinned -> serverMessage(conversationId, it.at, it.id, localTags = listOf(ChatProtocol.MessagePinnedTag))
+                question -> serverMessage(
+                    conversationId, it.at, it.id, dataType = ChatProtocol.ChatPollMessageDataType,
+                    content = OdinSystemSerializer.serialize(PollDescriptor("Lunch?", listOf("yes", "no"))),
+                )
+                else -> serverMessage(conversationId, it.at, it.id)
+            }
+        }
+        val autoPinned = mutableListOf<Uuid>()
+        val surfaced = mutableListOf<Uuid>()
+        val app = ChatMessageStreamTestFixture.build(this, httpClient = poll.client, pinMessage = { autoPinned += it })
+        app.onSurfaced = { messages -> surfaced += messages.map { it.id } }
+        app.commit(app.buildMessageFile(poll.messages.last().at, uniqueId = poll.messages.last().id))
+
+        app.stream.loadConversation(conversationId)
+        app.stream.fillWindow(conversationId)
+
+        assertEquals(listOf(question.id), autoPinned)
+        assertEquals(listOf(pinned.id), app.stream.observePinnedMessages(conversationId).first { it.isNotEmpty() }.map { it.id })
+        assertEquals(poll.messages.map { it.id }.toSet(), surfaced.toSet())
+        assertEquals(5, surfaced.size, "each once: the one that was here isn't told of again")
+        app.close()
     }
 
     @Test

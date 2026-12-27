@@ -43,6 +43,7 @@ import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import id.homebase.chat.services.convo.ConversationAppDataJson
 import id.homebase.chat.services.convo.ConversationLocalAppDataJson
+import id.homebase.chat.services.convo.conversationLocalAppData
 import id.homebase.chat.services.convo.withDraftLww
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.sync.Mutex
@@ -992,10 +993,7 @@ class OptimisticWriter(
             return null
         }
 
-        val existing = existingFile.fileMetadata.localAppData?.content?.let {
-            try { OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(it) } catch (_: Throwable) { null }
-        }
-        val updatedLocalAppData = mutate(existing ?: ConversationLocalAppDataJson())
+        val updatedLocalAppData = mutate(existingFile.conversationLocalAppData() ?: ConversationLocalAppDataJson())
         val content = OdinSystemSerializer.serialize(updatedLocalAppData).let {
             // The preview gives way to a long draft: too much would keep the read time from being saved too.
             if (updatedLocalAppData.lastMessagePreview == null || it.encodeToByteArray().size <= MAX_LOCAL_APP_DATA_BYTES) it

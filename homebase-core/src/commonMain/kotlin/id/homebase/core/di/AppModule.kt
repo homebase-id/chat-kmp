@@ -750,7 +750,7 @@ val appModule = module {
         DriveSyncManager(
             get(), get(), get(), get(), get(),
             mandatoryDrives = mandatorySyncDrives.associate { it.drive.alias to it.label },
-            driveSyncPolicies = mapOf(SystemDriveConstants.chatDrive.alias to chatDriveSyncPolicy(deviceKeepsMessages)),
+            driveSyncPolicies = mapOf(SystemDriveConstants.chatDrive.alias to chatDriveSyncPolicy(keepsMessages = databaseIsKept)),
             // Chat is the landing screen (and web's first paint): first claim on the greedy budget.
             // Feed, Moments and Photos are large and not visible on first paint: after every small drive.
             collectionHead = listOf(chatLabeledDrive.drive.alias),
@@ -763,7 +763,7 @@ val appModule = module {
             appQuery = { drive -> appDrives.value.appOf(drive)?.query },
             appSignedIn = { drive -> appDrives.value.appOf(drive)?.session?.signedIn != false },
             loadAppSignIns = { appDrives.value.load() },
-            syncedOnceOpened = if (isWeb()) drivesSyncedOnceOpened else emptySet(),
+            syncedOnceOpened = if (databaseIsKept) emptySet() else drivesSyncedOnceOpened,
         )
     }
 

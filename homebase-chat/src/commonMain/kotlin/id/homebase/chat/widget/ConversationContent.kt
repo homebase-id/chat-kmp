@@ -1117,10 +1117,10 @@ fun ConversationContent(
                                         is MessageListContentModel.Moment -> "moment"
                                         is MessageListContentModel.Header -> "header"
                                         is MessageListContentModel.UnreadSeparator -> "unread-separator"
-                                        // Both spinner rows render the same composable.
+                                        // These rows render the same composable.
                                         is MessageListContentModel.LoadingOlder,
-                                        is MessageListContentModel.LoadingNewer -> "loading"
-                                        is MessageListContentModel.LoadServerHistory -> "load-server-history"
+                                        is MessageListContentModel.LoadingNewer,
+                                        is MessageListContentModel.LoadServerHistory -> "loading"
                                         else -> null
                                     }
                                 },
@@ -1279,37 +1279,17 @@ fun ConversationContent(
                                     }
 
                                     is MessageListContentModel.LoadingOlder,
-                                    is MessageListContentModel.LoadingNewer -> {
-                                        // The row is a "more exists" placeholder keeping the Header
-                                        // honest; it only animates while a fetch is in flight — an
-                                        // idle perpetual spinner reads as a hang.
-                                        val isFetching =
-                                            if (item is MessageListContentModel.LoadingOlder) uiState.isLoadingOlder
-                                            else uiState.isLoadingNewer
-                                        Box(
-                                            modifier = (if (animationsEnabled) Modifier.animateItem() else Modifier)
-                                                .fillMaxWidth()
-                                                .padding(vertical = 16.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Box(modifier = Modifier.size(24.dp)) {
-                                                if (isFetching) {
-                                                    CircularProgressIndicator(
-                                                        modifier = Modifier.size(24.dp),
-                                                        strokeWidth = 2.dp,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    is MessageListContentModel.LoadServerHistory -> OlderFromServerRow(
-                                        isLoading = uiState.isLoadingOlderFromServer,
-                                        failed = uiState.olderFromServerFailed,
-                                        onTryAgain = {
-                                            onUiAction(ConversationListUiAction.LoadOlderMessagesFromServer(conversation.conversation.id, isAskedByUser = true))
+                                    is MessageListContentModel.LoadingNewer,
+                                    is MessageListContentModel.LoadServerHistory -> MoreMessagesRow(
+                                        isLoading = when (item) {
+                                            is MessageListContentModel.LoadingOlder -> uiState.isLoadingOlder
+                                            is MessageListContentModel.LoadingNewer -> uiState.isLoadingNewer
+                                            else -> uiState.isLoadingOlderFromServer
                                         },
                                         modifier = if (animationsEnabled) Modifier.animateItem() else Modifier,
+                                        onTryAgain = {
+                                            onUiAction(ConversationListUiAction.LoadOlderMessagesFromServer(conversation.conversation.id, isAskedByUser = true))
+                                        }.takeIf { item is MessageListContentModel.LoadServerHistory && uiState.olderFromServerFailed },
                                     )
                                 }
                             }

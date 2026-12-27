@@ -28,16 +28,17 @@ data class MessageWindow(
     val hasNewerMessages: Boolean = false,
     val isLoadingOlder: Boolean = false,
     val isLoadingNewer: Boolean = false,
-    /** The server may hold messages older than local EOS (#1223). */
-    val serverHasMoreOlder: Boolean = false,
+    /** From here on nothing is missing; older ones stay out, as others around them may be. Null when that's not known. */
+    val filledFrom: TimeRowCursor? = CHAT_START,
     val isLoadingOlderFromServer: Boolean = false,
     /** The last load from the server failed; nothing but the user, or opening the chat again, tries it again. */
     val olderFromServerFailed: Boolean = false,
-    /** Goes up with each page from the server, also with one that shows nothing new. */
-    val olderPagesFromServer: Int = 0,
-    /** Messages sent before this have others missing around them: they stay out. Null when that's not known. */
-    val filledFromMs: Long? = null,
-)
+) {
+    /** The server may hold messages older than local EOS (#1223). */
+    val serverHasMoreOlder: Boolean get() = filledFrom != CHAT_START
+
+    val canLoadOlderFromServer: Boolean get() = serverHasMoreOlder && !hasOlderMessages && !isLoadingOlderFromServer
+}
 
 /**
  * Holds the [MessageWindow] for each open conversation. Replaces
@@ -154,8 +155,7 @@ class PaginatedConversationState(
         hasOlderMessages: Boolean = false,
         newerCursor: QueryBatchCursor? = null,
         hasNewerMessages: Boolean = false,
-        serverHasMoreOlder: Boolean = false,
-        filledFromMs: Long? = null,
+        filledFrom: TimeRowCursor? = CHAT_START,
         merge: Boolean = false,
     ) {
         _windows.update { current ->
@@ -174,8 +174,7 @@ class PaginatedConversationState(
                 newerCursor = newerCursor,
                 hasOlderMessages = hasOlderMessages,
                 hasNewerMessages = hasNewerMessages,
-                serverHasMoreOlder = serverHasMoreOlder,
-                filledFromMs = filledFromMs,
+                filledFrom = filledFrom,
             ))
         }
     }
@@ -266,28 +265,13 @@ class PaginatedConversationState(
         }
     }
 
-    fun removeByFileId(conversationId: Uuid, fileId: Uuid) {
-        _windows.update { current ->
-            val existing = current[conversationId] ?: return@update current
-            current + (conversationId to existing.copy(
-                messages = existing.messages.filter { it.fileId != fileId }
-            ))
-        }
+    fun removeByFileId(conversationId: Uuid, fileId: Uuid) = updateWindow(conversationId) { window ->
+        window.copy(messages = window.messages.filter { it.fileId != fileId })
     }
 
-    fun setLoadingOlder(conversationId: Uuid, loading: Boolean) {
-        _windows.update { current ->
-            val existing = current[conversationId] ?: return@update current
-            current + (conversationId to existing.copy(isLoadingOlder = loading))
-        }
-    }
+    fun setLoadingOlder(conversationId: Uuid, loading: Boolean) = updateWindow(conversationId) { it.copy(isLoadingOlder = loading) }
 
-    fun setLoadingNewer(conversationId: Uuid, loading: Boolean) {
-        _windows.update { current ->
-            val existing = current[conversationId] ?: return@update current
-            current + (conversationId to existing.copy(isLoadingNewer = loading))
-        }
-    }
+    fun setLoadingNewer(conversationId: Uuid, loading: Boolean) = updateWindow(conversationId) { it.copy(isLoadingNewer = loading) }
 
     fun startLoadingOlderFromServer(conversationId: Uuid) = updateWindow(conversationId) {
         it.copy(isLoadingOlderFromServer = true, olderFromServerFailed = false)
@@ -298,13 +282,8 @@ class PaginatedConversationState(
     }
 
     /** A page from the server is in the window: the last step of loading one. */
-    fun olderPageFromServerLanded(conversationId: Uuid, serverHasMoreOlder: Boolean, filledFromMs: Long?) = updateWindow(conversationId) {
-        it.copy(
-            isLoadingOlderFromServer = false,
-            serverHasMoreOlder = serverHasMoreOlder,
-            filledFromMs = filledFromMs,
-            olderPagesFromServer = it.olderPagesFromServer + 1,
-        )
+    fun olderPageFromServerLanded(conversationId: Uuid, filledFrom: TimeRowCursor?) = updateWindow(conversationId) {
+        it.copy(isLoadingOlderFromServer = false, filledFrom = filledFrom)
     }
 
     private fun updateWindow(conversationId: Uuid, change: (MessageWindow) -> MessageWindow) {
