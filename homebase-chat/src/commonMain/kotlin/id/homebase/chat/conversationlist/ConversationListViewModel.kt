@@ -96,7 +96,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import id.homebase.chat.moments.momentsInWindow
 import id.homebase.chat.moments.MomentThumbnail
@@ -1549,14 +1551,7 @@ class ConversationListViewModel(
 
             is ConversationListUiAction.LoadOlderMessagesFromServer -> {
                 viewModelScope.launch {
-                    try {
-                        chatMessageStream.loadOlderMessagesFromServer(action.conversationId)
-                    } catch (e: Exception) {
-                        Logger.w(throwable = e, tag = TAG) {
-                            "load older from server failed id=${action.conversationId}: ${e.message}"
-                        }
-                        sendEvent(ShowErrorMessage(MR.string.chat_error_load_older_messages, e))
-                    }
+                    reportingOlderMessagesFailure(action.conversationId) { chatMessageStream.loadOlderMessagesFromServer(action.conversationId) }
                 }
             }
 
@@ -2137,7 +2132,7 @@ class ConversationListViewModel(
                         // loadConversationAroundMessage covers the case where
                         // the anchor's message has been purged from the DB.
                         val found = chatMessageStream
-                            .loadConversationAroundMessage(conversationId, anchorTarget)
+                            .loadConversationAroundMessage(conversationId, anchorTarget, fillFromServer = messageIdForScroll != null)
                         logJumpTargetLookup(conversationId, anchorTarget, found, trigger)
                         if (!found && messageIdForScroll != null) {
                             handleJumpTargetMiss(conversationId, messageIdForScroll, trigger) {
@@ -2167,6 +2162,8 @@ class ConversationListViewModel(
                         "open conversationId=$conversationId hasCached=true → reuse window"
                     }
                 }
+
+                launch { reportingOlderMessagesFailure(conversationId) { chatMessageStream.fillWindow(conversationId) } }
 
                 chatMessageStream.observeMessages(conversationId).withExit(exitOf(conversationId)).collect { (messageState, exitedAt) ->
                     when (messageState) {
@@ -2198,8 +2195,7 @@ class ConversationListViewModel(
                                 if (window.hasOlderMessages) {
                                     models.add(MessageListContentModel.LoadingOlder)
                                 } else if (window.serverHasMoreOlder) {
-                                    // Local EOS on a windowed-synced drive: older history may
-                                    // still exist on the server (#1223).
+                                    // Local EOS: older history may still exist on the server (#1223).
                                     models.add(MessageListContentModel.LoadServerHistory)
                                 } else {
                                     models.add(MessageListContentModel.Header)
@@ -2338,6 +2334,8 @@ class ConversationListViewModel(
                                     isLoadingNewer = window.isLoadingNewer,
                                     serverHasMoreOlder = window.serverHasMoreOlder,
                                     isLoadingOlderFromServer = window.isLoadingOlderFromServer,
+                                    olderFromServerFailed = window.olderFromServerFailed,
+                                    olderPagesFromServer = window.olderPagesFromServer,
                                 )
                             }
 
@@ -2389,6 +2387,16 @@ class ConversationListViewModel(
                     _messagesUiState.update { it.copy(isLoadingMessages = false) }
                 }
             }
+        }
+    }
+
+    private suspend fun reportingOlderMessagesFailure(conversationId: Uuid, load: suspend () -> Unit) {
+        try {
+            load()
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            Logger.w(throwable = e, tag = TAG) { "load older from server failed id=$conversationId: ${e.message}" }
+            sendEvent(ShowErrorMessage(MR.string.chat_error_load_older_messages, e))
         }
     }
 

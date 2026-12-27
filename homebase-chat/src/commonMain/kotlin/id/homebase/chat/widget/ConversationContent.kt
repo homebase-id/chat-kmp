@@ -209,7 +209,6 @@ import id.homebase.resources.chat_unpin_message
 import id.homebase.resources.chat_message_search_no_results
 import id.homebase.resources.chat_message_search_result_count
 import id.homebase.resources.chat_next_result
-import id.homebase.resources.chat_load_older_messages
 import id.homebase.resources.chat_no_messages
 import id.homebase.resources.chat_not_connected_description
 import id.homebase.resources.chat_not_connected_incoming_description
@@ -1025,40 +1024,7 @@ fun ConversationContent(
                     }
                 }
 
-                // Prepend compensation (#1223): when an older page lands while the viewport
-                // is parked on a top marker row, key-based anchoring can't hold a message
-                // steady — the "Load more" pill's key vanishes and the spinner row sits
-                // ABOVE the insertion point — so the viewport teleports to the top of the
-                // prepended block and the proximity trigger chain-loads from there. Pin the
-                // first visible message row at its previous pixel offset instead; only
-                // Message/pending rows are stable anchors (a date Section moves up when
-                // older same-day messages land above it). requestScrollToItem applies at
-                // the next measure, so there is no intermediate frame.
-                var prevMergedItems by remember(conversation.conversation.id) {
-                    mutableStateOf(mergedItems)
-                }
-                SideEffect {
-                    if (prevMergedItems === mergedItems) return@SideEffect
-                    prevMergedItems = mergedItems
-                    val visible = listState.layoutInfo.visibleItemsInfo
-                    val firstKey = visible.firstOrNull()?.key
-                    if (firstKey != MessageListContentModel.LoadServerHistory.id &&
-                        firstKey != MessageListContentModel.LoadingOlder.id
-                    ) return@SideEffect
-                    val indexByKey = HashMap<String, Int>(mergedItems.size)
-                    mergedItems.forEachIndexed { i, item ->
-                        if (item is MessageListContentModel.Message || item is PendingOutgoingMessage) {
-                            indexByKey[messageListKey(item)] = i
-                        }
-                    }
-                    val anchor = visible.firstOrNull {
-                        (it.key as? String)?.let(indexByKey::containsKey) == true
-                    } ?: return@SideEffect
-                    val newIndex = indexByKey.getValue(anchor.key as String)
-                    if (newIndex > anchor.index) {
-                        listState.requestScrollToItem(newIndex, -anchor.offset)
-                    }
-                }
+                KeepPlaceWhenOlderLand(listState, conversation.conversation.id, mergedItems)
 
                 GhostProbeEffect(conversation.conversation.id, mergedItems, listState)
 
@@ -1337,37 +1303,18 @@ fun ConversationContent(
                                         }
                                     }
 
-                                    is MessageListContentModel.LoadServerHistory -> {
-                                        Box(
-                                            modifier = (if (animationsEnabled) Modifier.animateItem() else Modifier)
-                                                .fillMaxWidth()
-                                                .padding(vertical = 8.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            if (uiState.isLoadingOlderFromServer) {
-                                                CircularProgressIndicator(
-                                                    modifier = Modifier.size(24.dp),
-                                                    strokeWidth = 2.dp,
-                                                )
-                                            } else {
-                                                TextButton(
-                                                    onClick = {
-                                                        onUiAction(
-                                                            ConversationListUiAction.LoadOlderMessagesFromServer(
-                                                                conversation.conversation.id
-                                                            )
-                                                        )
-                                                    }
-                                                ) {
-                                                    Text(stringResource(MR.string.chat_load_older_messages))
-                                                }
-                                            }
-                                        }
-                                    }
+                                    is MessageListContentModel.LoadServerHistory -> OlderFromServerRow(
+                                        isLoading = uiState.isLoadingOlderFromServer,
+                                        failed = uiState.olderFromServerFailed,
+                                        onTryAgain = {
+                                            onUiAction(ConversationListUiAction.LoadOlderMessagesFromServer(conversation.conversation.id))
+                                        },
+                                        modifier = if (animationsEnabled) Modifier.animateItem() else Modifier,
+                                    )
                                 }
                             }
                             // If only one message item (the header) show no messages info
-                            if (uiState.messages.size == 1 && pendingForConvo.isEmpty()) {
+                            if (uiState.messages.size == 1 && !uiState.serverHasMoreOlder && pendingForConvo.isEmpty()) {
                                 item { EmptyListItem(stringResource(MR.string.chat_no_messages)) }
                             }
                             listEnd()
@@ -2268,6 +2215,44 @@ internal fun dateSectionLabel(
         }
     }
 }
+
+/**
+ * When an older page lands while the viewport is parked on a top marker row, key-based anchoring can't hold a message
+ * steady (#1223) — the server row's key can vanish and the spinner row sits ABOVE the insertion point — so the viewport
+ * teleports to the top of the prepended block and the proximity trigger chain-loads from there. Pin the first visible
+ * message row at its previous pixel offset instead; only Message/pending rows are stable anchors (a date Section moves up
+ * when older same-day messages land above it). A list that had no message yet goes to its newest. requestScrollToItem
+ * applies at the next measure, so there is no intermediate frame.
+ */
+@Composable
+internal fun KeepPlaceWhenOlderLand(listState: LazyListState, conversationId: Uuid, mergedItems: List<Any>) {
+    var prevMergedItems by remember(conversationId) { mutableStateOf(mergedItems) }
+    SideEffect {
+        if (prevMergedItems === mergedItems) return@SideEffect
+        val hadMessages = prevMergedItems.any(::isAnchorRow)
+        prevMergedItems = mergedItems
+        val visible = listState.layoutInfo.visibleItemsInfo
+        val firstKey = visible.firstOrNull()?.key
+        if (firstKey != MessageListContentModel.LoadServerHistory.id &&
+            firstKey != MessageListContentModel.LoadingOlder.id
+        ) return@SideEffect
+        val indexByKey = HashMap<String, Int>(mergedItems.size)
+        mergedItems.forEachIndexed { i, item -> if (isAnchorRow(item)) indexByKey[messageListKey(item)] = i }
+        if (!hadMessages && indexByKey.isNotEmpty()) {
+            listState.requestScrollToItem(mergedItems.size) // listEnd's index
+            return@SideEffect
+        }
+        val anchor = visible.firstOrNull {
+            (it.key as? String)?.let(indexByKey::containsKey) == true
+        } ?: return@SideEffect
+        val newIndex = indexByKey.getValue(anchor.key as String)
+        if (newIndex > anchor.index) {
+            listState.requestScrollToItem(newIndex, -anchor.offset)
+        }
+    }
+}
+
+private fun isAnchorRow(item: Any) = item is MessageListContentModel.Message || item is PendingOutgoingMessage
 
 private const val JUMP_ANIMATED_ROWS = 3
 

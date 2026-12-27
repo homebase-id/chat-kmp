@@ -186,6 +186,10 @@ internal fun ConversationMessagesPane(
         }
     }
 
+    LoadOlderFromServerNearTop(listState, conversation.conversation.id, uiState) {
+        onUiAction(ConversationListUiAction.LoadOlderMessagesFromServer(conversation.conversation.id))
+    }
+
     val seen = remember(conversation.conversation.id) { mutableSetOf<Uuid>() }
     // Map row-key → the full MessageUiModel that's already loaded in the
     // window. Used by the visibility watcher below to pass real models into
