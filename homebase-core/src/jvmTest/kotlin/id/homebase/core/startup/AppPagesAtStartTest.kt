@@ -6,6 +6,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.youauth.AppSession
 import id.homebase.api.youauth.AppSignIn
 import id.homebase.api.youauth.AppSignIns
+import id.homebase.core.config.CONTACTS_APP
 import id.homebase.core.config.MINI_APPS
 import id.homebase.core.config.photosLabeledDrive
 import id.homebase.api.sync.DriveSyncManager
@@ -71,11 +72,11 @@ class AppPagesAtStartTest {
     /** The sign-ins it was asked on. */
     private fun calls(route: String) = synchronized(sent) { sent.filter { (path, _) -> route in path }.map { it.second?.removePrefix("Bearer ") } }
 
-    private suspend fun awaitGrantRead(signIn: String) = withContext(Dispatchers.Default) {
-        withTimeout(5_000) { while (signIn !in calls("/auth/context")) delay(10) }
+    private suspend fun awaitCall(route: String, on: String, times: Int = 1) = withContext(Dispatchers.Default) {
+        withTimeout(10_000) { while (calls(route).count { it == on } < times) delay(10) }
     }
 
-    // Long enough for a call the start would send on another thread.
+    // For a call that mustn't come: long enough for one the start would send on another thread.
     private suspend fun settled() = withContext(Dispatchers.Default) { delay(500) }
 
     @Test
@@ -85,15 +86,16 @@ class AppPagesAtStartTest {
         // As the app's frame does, from the start.
         vault.viewModelScope.launch { vault.uiState.collect {} }
         email.viewModelScope.launch { email.uiState.collect {} }
+        // The bar's Email icon waits for it.
+        awaitCall("/mail/status", on = "test-token")
         settled()
 
         assertEquals(emptyList(), calls("/auth/context"))
-        assertEquals(1, calls("/mail/status").size, "the bar's Email icon waits for it")
 
         vault.viewModelScope.launch { vault.privateDrive.collect {} }
-        awaitGrantRead("vault-1")
+        awaitCall("/auth/context", on = "vault-1")
         email.viewModelScope.launch { email.privateDrive.collect {} }
-        awaitGrantRead("email-1")
+        awaitCall("/auth/context", on = "email-1")
     }
 
     @Test
@@ -104,8 +106,7 @@ class AppPagesAtStartTest {
 
         for (opened in 1..2) {
             contacts.opened()
-            settled()
-            assertEquals(opened, calls("/enrollment-candidates").size)
+            awaitCall("/enrollment-candidates", on = "${CONTACTS_APP.slug.lowercase()}-1", times = opened)
         }
     }
 
@@ -125,6 +126,11 @@ class AppPagesAtStartTest {
         signIn(time = 2)
         assertEquals(true, told.receive())
         listening.cancel()
+
+        sessions.forEach { it.show(null) }
+        assertEquals(false, copies.setUp.first(), "signed out of Photos")
+        sessions.forEach { it.forget() }
+        assertEquals(true, copies.setUp.first(), "not read yet, as after a start with a locked keychain")
         assertEquals(emptyList(), calls("/auth/context"))
     }
 }

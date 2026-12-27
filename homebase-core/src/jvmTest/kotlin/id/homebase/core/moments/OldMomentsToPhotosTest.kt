@@ -1,6 +1,7 @@
 package id.homebase.core.moments
 
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.AccessControlList
 import id.homebase.api.client.drives.FileState
@@ -13,16 +14,20 @@ import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.files.FileMetadata
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.DatabaseManager
+import id.homebase.api.sync.database.MainIndexMetaHelpers
 import id.homebase.chat.moments.MomentCopyItem
 import id.homebase.chat.moments.MomentCopyOutcome
 import id.homebase.core.TestTempDirs
+import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.feed.newInMemoryJdbcDriver
 import id.homebase.core.moments.services.MediaInfo
 import id.homebase.core.moments.services.MomentPostContent
+import id.homebase.core.moments.services.MomentsProtocol
 import id.homebase.core.moments.services.OldMomentsToPhotos
 import id.homebase.core.testPayloadReader
 import id.homebase.photobase.backup.StoredMomentCopy
@@ -31,8 +36,17 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okio.FileSystem
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -51,9 +65,11 @@ class OldMomentsToPhotosTest {
     @AfterTest
     fun close() = db.close()
 
-    private fun migration(): OldMomentsToPhotos {
+    private val creds = CredentialsManager()
+    private var beforeCopy: suspend (key: String) -> Unit = {}
+
+    private fun migration(photosSetUp: Flow<Boolean> = flowOf(true), scope: CoroutineScope = kotlinx.coroutines.MainScope()): OldMomentsToPhotos {
         val http = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) })
-        val creds = CredentialsManager()
         val fileOps = OkioFileOperationsProvider(FileSystem.SYSTEM, TestTempDirs.create("old-moments"))
         val cache = DriveFileProviderCached(http, creds, fileOps)
         return OldMomentsToPhotos(
@@ -62,15 +78,16 @@ class OldMomentsToPhotosTest {
             payloadReader = testPayloadReader(http, creds, cache, fileOps, DriveFileProvider(http, creds, cache)),
             momentsMounted = flowOf(true),
             eventBus = EventBus(),
-            photosSetUp = flowOf(true),
+            photosSetUp = photosSetUp,
             photosReadyNow = { ready.also { asked++ } },
             copy = { stored, item ->
+                beforeCopy(stored.payload.key)
                 if (stored.payload.key == failOn) error("offline")
                 copied += stored to item
                 MomentCopyOutcome.Copied
             },
             send = { sends++ },
-            scope = kotlinx.coroutines.MainScope(),
+            scope = scope,
         )
     }
 
@@ -81,7 +98,7 @@ class OldMomentsToPhotosTest {
 
     private fun moment(id: Uuid = Uuid.random(), encrypted: Boolean = true, info: Map<String, MediaInfo> = emptyMap()) = HomebaseFile(
         fileId = Uuid.random(),
-        driveId = Uuid.random(),
+        driveId = momentsLabeledDrive.drive.alias,
         fileState = FileState.Active,
         fileSystemType = FileSystemType.Standard,
         keyHeader = KeyHeader(iv = ByteArray(16), aesKey = SecureByteArray(ByteArray(16) { 9 })),
@@ -91,6 +108,7 @@ class OldMomentsToPhotosTest {
             isEncrypted = encrypted,
             appData = AppFileMetaData(
                 uniqueId = id,
+                fileType = MomentsProtocol.MomentPostFileType,
                 userDate = 1_500_000_000_000L,
                 content = OdinSystemSerializer.serialize(MomentPostContent(version = 1, description = "beach", mediaInfo = info)),
             ),
@@ -155,6 +173,43 @@ class OldMomentsToPhotosTest {
         assertEquals(2, copied.size)
         migration().copyAll(moments)
         assertEquals(2, asked, "all copied: nothing to ask for")
+    }
+
+    /** Stopped between a copy and its album, the photo would never get into the album. */
+    @Test
+    fun aNewSignInDoesNotStopARunButAsksForAnother() = runTest {
+        creds.setActiveCredentials(ApiCredentials.create(OdinId("test.example.com"), "token", SecureByteArray(ByteArray(16))))
+        MainIndexMetaHelpers.HomebaseFileProcessor(db).baseUpsertEntryZapZap(
+            creds.requireActiveCredentials().getIdentityId(), momentsLabeledDrive.drive.alias, listOf(moment()), cursor = null,
+        )
+        val scope = CoroutineScope(Dispatchers.Default)
+        val copying = Channel<String>(Channel.UNLIMITED)
+        val goOn = Channel<Unit>(Channel.UNLIMITED)
+        beforeCopy = {
+            copying.send(it)
+            goOn.receive()
+        }
+        failOn = video.key
+        // Says it again at each new sign-in.
+        val setUp = MutableSharedFlow<Boolean>(replay = 1).apply { emit(true) }
+        try {
+            migration(setUp, scope).start()
+            withContext(Dispatchers.Default) {
+                withTimeout(10_000) {
+                    assertEquals(photo.key, copying.receive())
+                    setUp.emit(true)
+                    // Long enough to stop the run, if it did.
+                    delay(200)
+                    goOn.send(Unit)
+                    assertEquals(video.key, copying.receive(), "the same run goes on")
+                    goOn.send(Unit)
+                    assertEquals(video.key, copying.receive(), "the run the sign-in asked for")
+                }
+            }
+            assertEquals(listOf(photo.key), copied.map { it.first.payload.key })
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test

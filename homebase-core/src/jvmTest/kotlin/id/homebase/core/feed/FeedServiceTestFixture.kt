@@ -47,7 +47,6 @@ import org.koin.core.Koin
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 
-// A real in-memory OdinDatabase, so a real OutboxSync persists durable rows we can read back.
 /** A client whose every request fails, kept in [into] as its path and its sign-in. */
 internal fun recording(into: MutableList<Pair<String, String?>>, onRequest: () -> Unit = {}) = HttpClient(MockEngine { request ->
     synchronized(into) { into += request.url.encodedPath to request.headers[HttpHeaders.Authorization] }
@@ -55,6 +54,7 @@ internal fun recording(into: MutableList<Pair<String, String?>>, onRequest: () -
     respondError(HttpStatusCode.InternalServerError)
 })
 
+// A real in-memory OdinDatabase, so a real OutboxSync persists durable rows we can read back.
 class FeedTestEnv(
     testScope: TestScope,
     val fileOps: FileOperationsProvider = InMemoryFileOps(),

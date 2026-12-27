@@ -30,9 +30,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
@@ -66,9 +66,11 @@ class OldMomentsToPhotos(
         scope.launch {
             // collectLatest: a run stops when Photos or the Moments drive goes away.
             combine(momentsMounted, photosSetUp) { mounted, setUp -> mounted && setUp }
+                .distinctUntilChanged()
                 .collectLatest { runs ->
                     if (!runs) return@collectLatest
-                    merge(flowOf(Unit), momentsSynced).conflate().collect {
+                    // A new sign-in, which repeats set up, asks for another run: stopping this one could leave a copy without its album.
+                    merge(photosSetUp.filter { it }.map { }, momentsSynced).conflate().collect {
                         try {
                             run()
                         } catch (e: CancellationException) {

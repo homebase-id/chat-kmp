@@ -1813,9 +1813,10 @@ val appModule = module {
         val chat = get<CredentialsManager>()
         MomentCopies(
             fileOps = get(),
-            setUp = combine(get<OptionalDriveActivation>().isActivatedFlow(photosLabeledDrive), photos.session.signIn) { mounted, token ->
-                mounted && token != null
-            },
+            // A sign-in a locked start couldn't read yet counts: asking whether Photos is ready reads it again.
+            setUp = combine(
+                get<OptionalDriveActivation>().isActivatedFlow(photosLabeledDrive), photos.session.needsSetUp, photos.session.signIn,
+            ) { mounted, needsSetUp, _ -> mounted && !needsSetUp },
             readyNow = { photosMounted() && PhotosDrive(photos).notReadyNow() == null },
             dedupe = ServerBackupDedupe(photos.query),
             albums = get(MomentAlbumsQualifier),

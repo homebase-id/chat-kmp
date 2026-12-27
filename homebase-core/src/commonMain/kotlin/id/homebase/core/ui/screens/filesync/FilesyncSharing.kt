@@ -326,7 +326,11 @@ class FilesyncSharing(
         val circles = editing.withLock {
             filesyncCircles().also { step("bringing editors up to date") { syncEditors(it, removalsOnly = false) } }
         }
-        step("sealing keys") { sealPending(circles) }
+        step("sealing keys") {
+            // The step before signs Filesync out when it's refused.
+            requireSignedIn()
+            sealPending(circles)
+        }
     }
 
     private suspend fun step(what: String, block: suspend () -> Unit) {
