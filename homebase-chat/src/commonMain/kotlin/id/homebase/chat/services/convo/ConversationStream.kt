@@ -219,18 +219,15 @@ class ConversationStream(
         if (after.any { it.previewDue && it.id !in asked }) onPreviewDue?.invoke()
     }
 
-    /** A deleted conversation's file still has a draft or a preview. Wired in AppModule to [ConversationService.clearDeletedConversationTexts]. */
-    var onDeletedWithTexts: (suspend (conversationId: Uuid) -> Unit)? = null
     private val askedToClear = MutableStateFlow(emptySet<Uuid>())
 
     /** Once per conversation and session: one that fails waits for the next start. */
     private fun clearTextsOfDeleted(conversationFiles: List<HomebaseFile>) {
-        val clear = onDeletedWithTexts ?: return
         val found = conversationFiles.filter { it.isDeletedWithTexts() }.mapNotNullTo(mutableSetOf()) { it.fileMetadata.appData.uniqueId }
         val new = found - askedToClear.getAndUpdate { it + found }
         if (new.isNotEmpty()) scope.launch {
             for (id in new) try {
-                clear(id)
+                optimisticWriter.clearDeletedConversationTexts(chatDrive, id)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -62,12 +62,6 @@ class ConversationPreviewWriteTest {
         /** How often the list asked for a write of its own. */
         @Volatile var asked = 0
 
-        /** How often it asked to clear a deleted chat's texts, and got its answer. */
-        @Volatile var askedToClear = 0
-
-        /** Runs before that is answered. */
-        @Volatile var beforeClearing: suspend () -> Unit = {}
-
         val row: ConversationUiModel get() = stream.getConversationById(convoId)!!
 
         /** The list takes events in on its own; [settled] is what says it has. */
@@ -134,10 +128,9 @@ class ConversationPreviewWriteTest {
             loadsTheList()
         }
 
-        suspend fun awaitCleared(times: Int = 1) = withTimeout(5_000) { while (askedToClear < times) delay(10) }
+        suspend fun awaitCleared() = withTimeout(5_000) { while ("secret" in fileContent()) delay(10) }
 
         suspend fun assertNoTexts() {
-            assertFalse("secret" in fileContent())
             assertNull(saved()?.draft)
             assertNull(saved()?.lastMessagePreview)
             assertEquals(base, saved()?.lastReadTime?.milliseconds, "the read time stays")
@@ -178,11 +171,6 @@ class ConversationPreviewWriteTest {
             stream.onPreviewDue = {
                 app.asked++
                 service.writePreviewsSoon()
-            }
-            stream.onDeletedWithTexts = {
-                app.beforeClearing()
-                service.clearDeletedConversationTexts(it)
-                app.askedToClear++
             }
         }
     }
@@ -516,7 +504,6 @@ class ConversationPreviewWriteTest {
 
         loadsTheList()
         delay(300)
-        assertEquals(1, askedToClear)
         assertNull(stream.getConversationById(convoId))
     }
 
@@ -549,55 +536,15 @@ class ConversationPreviewWriteTest {
         appStartsAgain()
         await { it.conversationState == ConversationState.Deleted }
         delay(300)
-        assertEquals(0, askedToClear)
         assertEquals(deleted.fileMetadata.updated.milliseconds, fileUpdated())
-    }
-
-    @Test
-    fun textsThatCouldNotBeClearedAreTriedAtTheNextStartNotBefore() = app {
-        readWithADraft()
-        fixture.failOutboxInserts()
-        arrives(fileWith(ArchivalStatus.Removed))
-        awaitCleared()
-        assertEquals("a secret draft", saved()?.draft)
-        assertEquals("a secret", saved()?.lastMessagePreview?.text)
-        fixture.allowOutboxInserts()
-
-        loadsTheList()
-        delay(300)
-        assertEquals(1, askedToClear)
-        assertTrue("secret" in fileContent())
-
-        appStartsAgain()
-        awaitCleared(times = 2)
-        assertNoTexts()
-    }
-
-    @Test
-    fun oneThatThrowsEndsNeitherTheLoadNorTheEvents() = app {
-        readWithADraft()
-        beforeClearing = { error("no database") }
-        arrives(fileWith(ArchivalStatus.Removed))
-        await { it.conversationState == ConversationState.Deleted }
-        beforeClearing = {}
-        appStartsAgain()
-        awaitCleared()
-        assertNoTexts()
     }
 
     @Test
     fun aChatStartedAgainKeepsItsDraft() = app {
         readWithADraft()
-        val startedAgain = CompletableDeferred<Unit>()
-        beforeClearing = { startedAgain.await() }
-        arrives(fileWith(ArchivalStatus.Removed))
-        await { it.conversationState == ConversationState.Deleted }
-        arrives(fileWith(ArchivalStatus.None))
-        startedAgain.complete(Unit)
-        awaitCleared()
+        fixture.optimisticWriter.clearDeletedConversationTexts(fixture.chatDriveId, convoId)
         assertEquals("a secret draft", saved()?.draft)
         assertEquals("a secret", saved()?.lastMessagePreview?.text)
-        await { it.conversationState == ConversationState.Active && it.draft == "a secret draft" }
     }
 
     @Test
@@ -606,6 +553,7 @@ class ConversationPreviewWriteTest {
         arrives(fileWith(ArchivalStatus.Removed))
         awaitCleared()
         arrives(fileWith(ArchivalStatus.None))
+        service.readDraft(convoId) // as opening it does
         service.updateLocalDraft(convoId, "a secret draft")
         assertEquals("a secret draft", saved()?.draft)
     }

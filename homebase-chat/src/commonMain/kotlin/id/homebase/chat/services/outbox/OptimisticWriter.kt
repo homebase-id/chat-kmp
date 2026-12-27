@@ -43,6 +43,8 @@ import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import id.homebase.chat.services.convo.ConversationAppDataJson
 import id.homebase.chat.services.convo.ConversationLocalAppDataJson
+import id.homebase.chat.services.convo.conversationLocalAppData
+import id.homebase.chat.services.convo.isDeletedWithTexts
 import id.homebase.chat.services.convo.withDraftLww
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.sync.Mutex
@@ -922,17 +924,14 @@ class OptimisticWriter(
             it.withDraftLww(draft, updatedAt)
         }
 
-    /** What a deleted conversation's file says of its messages. Put back when it can't be queued: the next start tries again. */
-    suspend fun clearConversationTexts(driveId: Uuid, conversationId: Uuid): LocalAppDataWrite? {
-        var before = ConversationLocalAppDataJson()
-        val write = stampConversationLocalAppData(driveId, conversationId, "clearConversationTexts") {
-            before = it
+    /** Drops the draft and the preview, unless the conversation was started again since the caller read its file. */
+    suspend fun clearDeletedConversationTexts(driveId: Uuid, conversationId: Uuid): LocalAppDataWrite? {
+        val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
+        val file = dbm.driveMainIndex.selectHomebaseFileByUnique(identityId, driveId, conversationId)
+        if (file?.isDeletedWithTexts() != true) return null
+        return stampConversationLocalAppData(driveId, conversationId, "clearDeletedConversationTexts") {
             it.copy(draft = null, draftUpdatedAt = UnixTimeUtc.later(it.draftUpdatedAt, UnixTimeUtc()), lastMessagePreview = null)
         }
-        if (write?.queued is EnqueueResult.Failed) stampConversationLocalAppData(driveId, conversationId, "clearConversationTexts.undo") {
-            it.copy(draft = before.draft, draftUpdatedAt = before.draftUpdatedAt, lastMessagePreview = before.lastMessagePreview)
-        }
-        return write
     }
 
     suspend fun stampConversationMomentsSeenUpTo(
@@ -1005,10 +1004,7 @@ class OptimisticWriter(
             return null
         }
 
-        val existing = existingFile.fileMetadata.localAppData?.content?.let {
-            try { OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(it) } catch (_: Throwable) { null }
-        }
-        val updatedLocalAppData = mutate(existing ?: ConversationLocalAppDataJson())
+        val updatedLocalAppData = mutate(existingFile.conversationLocalAppData() ?: ConversationLocalAppDataJson())
         val content = OdinSystemSerializer.serialize(updatedLocalAppData).let {
             // The preview gives way to a long draft: too much would keep the read time from being saved too.
             if (updatedLocalAppData.lastMessagePreview == null || it.encodeToByteArray().size <= MAX_LOCAL_APP_DATA_BYTES) it

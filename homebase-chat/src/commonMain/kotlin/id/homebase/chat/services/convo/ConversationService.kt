@@ -2825,14 +2825,6 @@ class ConversationService(
         lastPersistedDraft = conversationId to capped
     }
 
-    /** The draft and the preview of a deleted conversation, unless it was started again since it was asked for. */
-    suspend fun clearDeletedConversationTexts(conversationId: Uuid): Unit = draftMutex.withLock {
-        if (getConversationHomebaseFile(conversationId)?.isDeletedWithTexts() != true) return@withLock
-        val result = optimisticWriter.clearConversationTexts(chatDrive, conversationId)?.queued
-        if (result == null || result is EnqueueResult.Failed) Logger.w { "clearDeletedConversationTexts: $result for convo=$conversationId" }
-        if (lastPersistedDraft?.first == conversationId) lastPersistedDraft = null
-    }
-
     /**
      * Clear the persisted draft for [conversationId] on a successful send. Stamps
      * `now()` so it wins last-write-wins over any in-flight edit on another
