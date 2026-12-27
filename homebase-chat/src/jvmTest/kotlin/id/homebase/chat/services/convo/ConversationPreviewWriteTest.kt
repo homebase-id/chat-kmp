@@ -61,6 +61,8 @@ class ConversationPreviewWriteTest {
             stream.conversations.first { data -> data.items.firstOrNull { it.id == convoId }?.let(settled) == true }
         }
 
+        val ConversationUiModel.isMarked get() = dirty || previewDue
+
         suspend fun write() = service.flushLastReadNow()
 
         suspend fun fileContent() = fixture.getConversationFile(convoId)!!.fileMetadata.localAppData?.content.orEmpty()
@@ -72,6 +74,12 @@ class ConversationPreviewWriteTest {
         suspend fun arrives(message: HomebaseFile) {
             fixture.insertHomebaseFile(message)
             fixture.eventBus.emit(BackendEvent.DataEvent.BatchReceived(fixture.chatDriveId, listOf(message)))
+        }
+
+        /** By a sync, which says only that it's done. */
+        suspend fun synced(vararg messages: HomebaseFile) {
+            messages.forEach { fixture.insertHomebaseFile(it) }
+            fixture.eventBus.emit(BackendEvent.DriveEvent.Stopped(fixture.chatDriveId, messages.size, BackendEvent.DriveResult.Completed))
         }
 
         fun message(text: String, sentAt: Long, from: OdinId = alice, pending: Boolean = false) = file(
@@ -118,7 +126,7 @@ class ConversationPreviewWriteTest {
         fixture.seedOneOnOne(other = other.domainName, conversationId = convoId)
         stream.loadConversation(convoId)
         return App(fixture, stream, service, convoId).also { app ->
-            stream.onPreviewDirty = {
+            stream.onPreviewDue = {
                 app.asked++
                 service.writePreviewsSoon()
             }
@@ -166,7 +174,7 @@ class ConversationPreviewWriteTest {
         assertEquals(alice, preview.from)
         assertEquals(base, preview.at.milliseconds)
 
-        await { it.storedPreview != null && !it.dirty }
+        await { it.storedPreview != null && !it.isMarked }
         write()
         assertEquals(before + 1, fileUpdated(), "and nothing more")
     }
@@ -191,7 +199,7 @@ class ConversationPreviewWriteTest {
         assertEquals(before, fileUpdated(), "not while it is being sent")
 
         fixture.optimisticWriter.updateLocalTags(fixture.chatDriveId, mine.fileMetadata.appData.uniqueId!!, emptyList())
-        await { it.dirty }
+        await { it.isMarked }
         write()
         assertEquals(before + 1, fileUpdated())
         assertEquals("mine", saved()?.lastMessagePreview?.text)
@@ -214,19 +222,19 @@ class ConversationPreviewWriteTest {
         await { it.unreadCount == 1 }
         readUpTo(base)
         write()
-        await { it.storedPreview?.text == "first secret" && !it.dirty }
+        await { it.storedPreview?.text == "first secret" && !it.isMarked }
         val before = fileUpdated()
 
         val edited = message.changedTo("second secret")
         arrives(edited)
-        await { it.dirty }
+        await { it.isMarked }
         write()
         assertEquals("second secret", saved()?.lastMessagePreview?.text)
         assertFalse("first secret" in fileContent())
-        await { it.storedPreview?.text == "second secret" && !it.dirty }
+        await { it.storedPreview?.text == "second secret" && !it.isMarked }
 
         arrives(edited.changedTo(null))
-        await { it.dirty }
+        await { it.isMarked }
         write()
         assertEquals(LastMessageKind.Deleted, saved()?.lastMessagePreview?.knownKind)
         assertFalse("secret" in fileContent())
@@ -235,24 +243,26 @@ class ConversationPreviewWriteTest {
     }
 
     @Test
-    fun aSecondEditAsksAgainAsTheWriteOfTheFirstMayBeUnderWay() = app {
+    fun anEditAfterTheWriteAsksAgain() = app {
         val message = message("one", base)
         arrives(message)
         await { it.unreadCount == 1 }
         readUpTo(base)
         write()
-        await { it.storedPreview?.text == "one" && !it.dirty }
+        await { it.storedPreview?.text == "one" && !it.isMarked }
         assertEquals(0, asked)
 
         val edited = message.changedTo("two")
         arrives(edited)
-        await { it.dirty }
+        await { it.isMarked }
+        write()
+        assertEquals("two", saved()?.lastMessagePreview?.text)
         arrives(edited.changedTo("three"))
-        await { it.lastMessage?.text == "three" }
+        await { it.isMarked }
         withTimeout(5_000) { while (asked < 2) delay(10) }
         write()
         assertEquals("three", saved()?.lastMessagePreview?.text)
-        await { !it.dirty }
+        await { !it.isMarked }
     }
 
     @Test
@@ -264,20 +274,72 @@ class ConversationPreviewWriteTest {
         await { it.lastMessage?.text == "second note" }
         readUpTo(base + 5)
         write()
-        await { it.storedPreview?.text == "second note" && !it.dirty }
+        await { it.storedPreview?.text == "second note" && !it.isMarked }
 
         arrives(second.changedTo(null))
-        await { it.dirty && it.lastMessage?.text == "first note" }
+        await { it.isMarked && it.lastMessage?.text == "first note" }
         write()
         assertEquals("first note", saved()?.lastMessagePreview?.text)
         assertFalse("second note" in fileContent())
-        await { it.storedPreview?.text == "first note" && !it.dirty }
+        await { it.storedPreview?.text == "first note" && !it.isMarked }
 
         arrives(first.changedTo(null))
-        await { it.dirty && it.lastMessage == null }
+        await { it.isMarked && it.lastMessage == null }
         write()
         assertNull(saved()?.lastMessagePreview)
         assertFalse("note" in fileContent())
+    }
+
+    @Test
+    fun twoNotesRemovedBeforeTheWriteLeaveNeitherInTheFile() = app(conversationId = ChatProtocol.ConversationWithYourselfId) {
+        val notes = listOf("first", "second", "third").mapIndexed { i, text -> message("$text note", base + i, from = me) }
+        notes.forEach { arrives(it) }
+        await { it.lastMessage?.text == "third note" }
+        readUpTo(base + 2)
+        write()
+        await { it.storedPreview?.text == "third note" && !it.isMarked }
+
+        arrives(notes[2].changedTo(null))
+        await { it.lastMessage?.text == "second note" }
+        arrives(notes[1].changedTo(null))
+        await { it.lastMessage?.text == "first note" }
+        write()
+        assertEquals("first note", saved()?.lastMessagePreview?.text)
+    }
+
+    @Test
+    fun theFilesNoteRemovedBehindANewerRemovedOneGoesToo() = app(conversationId = ChatProtocol.ConversationWithYourselfId) {
+        val notes = listOf("first", "second", "third").mapIndexed { i, text -> message("$text note", base + i, from = me) }
+        arrives(notes[0])
+        arrives(notes[1])
+        await { it.lastMessage?.text == "second note" }
+        readUpTo(base + 1)
+        write()
+        await { it.storedPreview?.text == "second note" && !it.isMarked }
+
+        synced(notes[1].changedTo(null), notes[2].changedTo(null))
+        await { it.isMarked && it.lastMessage?.text == "first note" }
+        write()
+        assertEquals("first note", saved()?.lastMessagePreview?.text)
+    }
+
+    @Test
+    fun whatAnotherDeviceAlreadyWroteIsNotWrittenAgain() = app {
+        val message = message("secret", base)
+        arrives(message)
+        await { it.unreadCount == 1 }
+        readUpTo(base)
+        write()
+        await { it.storedPreview?.text == "secret" && !it.isMarked }
+
+        arrives(message.changedTo(null))
+        await { it.isMarked }
+        val deleted = row.lastMessage
+        fixture.optimisticWriter.stampConversationLastReadTime(fixture.chatDriveId, convoId, UnixTimeUtc(base)) { deleted }
+        val before = fileUpdated()
+        write()
+        assertEquals(before, fileUpdated())
+        await { !it.isMarked }
     }
 
     @Test
@@ -287,7 +349,7 @@ class ConversationPreviewWriteTest {
         await { it.lastMessageHere?.isPendingSend == true }
         fixture.optimisticWriter.updateLocalTags(fixture.chatDriveId, mine.fileMetadata.appData.uniqueId!!, emptyList())
         withTimeout(5_000) { while (saved()?.lastMessagePreview?.text != "mine") delay(20) }
-        await { !it.dirty }
+        await { !it.isMarked }
         assertEquals(1, fixture.outboxRowCount())
     }
 
@@ -298,10 +360,10 @@ class ConversationPreviewWriteTest {
         arrives(mine)
         await { it.lastMessageHere?.isPendingSend == true }
         fixture.optimisticWriter.updateLocalTags(fixture.chatDriveId, mine.fileMetadata.appData.uniqueId!!, emptyList())
-        await { it.dirty }
+        await { it.isMarked }
         readUpTo(base)
         withTimeout(5_000) { while (saved()?.lastReadTime?.milliseconds != base) delay(20) }
-        await { !it.dirty }
+        await { !it.isMarked }
         assertEquals("mine", saved()?.lastMessagePreview?.text)
         assertEquals(before + 1, fileUpdated(), "one write")
     }
@@ -313,12 +375,10 @@ class ConversationPreviewWriteTest {
         await { it.unreadCount == 1 }
         readUpTo(base)
         write()
-        await { it.storedPreview?.text == "secret" && !it.dirty }
+        await { it.storedPreview?.text == "secret" && !it.isMarked }
 
-        fixture.insertHomebaseFile(secret.changedTo(null))
-        fixture.insertHomebaseFile(message("unread", base + 5))
-        fixture.eventBus.emit(BackendEvent.DriveEvent.Stopped(fixture.chatDriveId, 2, BackendEvent.DriveResult.Completed))
-        await { it.dirty && it.lastMessage?.text == "unread" }
+        synced(secret.changedTo(null), message("unread", base + 5))
+        await { it.isMarked && it.lastMessage?.text == "unread" }
         write()
         assertEquals(LastMessageKind.Deleted, saved()?.lastMessagePreview?.knownKind)
         assertFalse("secret" in fileContent())
@@ -332,7 +392,7 @@ class ConversationPreviewWriteTest {
         readUpTo(base)
         withTimeout(5_000) { while (saved()?.lastReadTime == null) service.writePreviewsSoon() }
         withTimeout(5_000) { while (fixture.outboxRowCount() == 0L) delay(5) }
-        await { !it.dirty }
+        await { !it.isMarked }
     }
 
     @Test
@@ -346,7 +406,7 @@ class ConversationPreviewWriteTest {
         assertEquals(base, saved()?.lastReadTime?.milliseconds)
         assertEquals(2_000, saved()?.draft?.length)
         assertNull(saved()?.lastMessagePreview)
-        await { !it.dirty }
+        await { !it.isMarked }
     }
 
     @Test

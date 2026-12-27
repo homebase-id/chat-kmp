@@ -78,9 +78,9 @@ internal fun mergeConversationFileUpdate(
     // device's mark-as-read (or our own pushed advance echoing back) advances it
     // and syncs it. lastRead = max keeps it monotonic against a stale echo; dirty
     // (we still owe a server push) is retired once the remote read reaches our
-    // local value — see reconciledWithRemote. Must override dirty
+    // local value — see reconciledWithRemoteLastRead. Must override dirty
     // explicitly: the existing.copy base would otherwise preserve a now-stale flag.
-    val reconciled = existing.reconciledWithRemote(incoming.lastRead, incoming.storedPreview)
+    val reconciled = existing.reconciledWithRemoteLastRead(incoming.lastRead)
 
     // Structural fields (membership, identity) always come from the conversation
     // file, regardless of timestamp. The in-memory timestamp is driven by message
@@ -107,8 +107,7 @@ internal fun mergeConversationFileUpdate(
         exitedAt = resolvedExitedAt,
         fileUpdated = incoming.fileUpdated,
         lastRead = reconciled.lastRead,
-        storedPreview = reconciled.storedPreview,
-        storedPreviewFix = reconciled.storedPreviewFix,
+        storedPreview = existing.storedPreviewAfter(incoming),
         hasHadMessages = existing.hasHadMessages || incoming.hasHadMessages,
         dirty = reconciled.dirty,
     )
@@ -151,7 +150,7 @@ internal fun mergeReloadedConversationRow(
 ): ConversationReloadMergeResult {
     if (prior == null) return ConversationReloadMergeResult(disk, remoteLastReadAdvanced = false)
 
-    val reconciled = prior.reconciledWithRemote(disk.lastRead, disk.storedPreview)
+    val reconciled = prior.reconciledWithRemoteLastRead(disk.lastRead)
     val withLocalState = disk.copy(
         lastRead = reconciled.lastRead,
         dirty = reconciled.dirty,
@@ -165,7 +164,8 @@ internal fun mergeReloadedConversationRow(
     } else {
         withLocalState.copy(
             newestMessage = prior.newestMessage,
-            storedPreviewFix = reconciled.storedPreviewFix,
+            storedPreview = prior.storedPreviewAfter(disk),
+            previewDue = prior.previewDue,
             hasHadMessages = prior.hasHadMessages || disk.hasHadMessages,
             latestMessageTimestamp = maxOf(
                 disk.latestMessageTimestamp,

@@ -85,7 +85,7 @@ class ConversationUiModelLastReadTest {
     @Test
     fun clearedDirtyIfUnchanged_clears_whenLastReadStillMatchesPushedValue() {
         val convo = model(lastReadMs = 5_000, latestMs = 10_000, dirty = true)
-        val cleared = convo.clearedDirtyIfUnchanged(5_000, pushedPreview = null)
+        val cleared = convo.clearedDirtyIfUnchanged(5_000)
         assertFalse(cleared.dirty, "matching pushed value clears dirty")
     }
 
@@ -94,7 +94,7 @@ class ConversationUiModelLastReadTest {
         // A newer advance landed (lastRead now 7000) while 5000 was being pushed:
         // stay dirty so 7000 goes out next round.
         val convo = model(lastReadMs = 7_000, latestMs = 10_000, dirty = true)
-        val result = convo.clearedDirtyIfUnchanged(5_000, pushedPreview = null)
+        val result = convo.clearedDirtyIfUnchanged(5_000)
         assertTrue(result.dirty, "a newer advance must keep the conversation dirty")
         assertSame(convo, result)
     }
@@ -102,49 +102,49 @@ class ConversationUiModelLastReadTest {
     @Test
     fun clearedDirtyIfUnchanged_noOp_whenNotDirty() {
         val convo = model(lastReadMs = 5_000, latestMs = 10_000, dirty = false)
-        assertSame(convo, convo.clearedDirtyIfUnchanged(5_000, pushedPreview = null))
+        assertSame(convo, convo.clearedDirtyIfUnchanged(5_000))
     }
 
     // ---- reconciledWithRemote (merge against a received file) ----
 
     @Test
-    fun reconciledWithRemote_peerAhead_takesRemoteAndClearsDirty() {
+    fun reconciledWithRemoteLastRead_peerAhead_takesRemoteAndClearsDirty() {
         // A peer device read further than us; their value arrives. lastRead
         // advances to theirs and we no longer owe a push (the server has it).
         val convo = model(lastReadMs = 2_000, latestMs = 10_000, dirty = true)
-        val merged = convo.reconciledWithRemote(instant(3_000), remotePreview = null)
+        val merged = convo.reconciledWithRemoteLastRead(instant(3_000))
         assertEquals(instant(3_000), merged.lastRead, "lastRead takes the higher remote")
         assertFalse(merged.dirty, "remote >= local retires the pending push")
     }
 
     @Test
-    fun reconciledWithRemote_equal_clearsDirty() {
+    fun reconciledWithRemoteLastRead_equal_clearsDirty() {
         // Our own pushed advance echoes back at the same value: drop the flag.
         val convo = model(lastReadMs = 3_000, latestMs = 10_000, dirty = true)
-        val merged = convo.reconciledWithRemote(instant(3_000), remotePreview = null)
+        val merged = convo.reconciledWithRemoteLastRead(instant(3_000))
         assertEquals(instant(3_000), merged.lastRead, "lastRead unchanged")
         assertFalse(merged.dirty, "remote == local retires the pending push")
     }
 
     @Test
-    fun reconciledWithRemote_localAhead_keepsLocalAndStaysDirty() {
+    fun reconciledWithRemoteLastRead_localAhead_keepsLocalAndStaysDirty() {
         // Our local advance still leads the network — keep it and keep owing.
         val convo = model(lastReadMs = 5_000, latestMs = 10_000, dirty = true)
-        val merged = convo.reconciledWithRemote(instant(3_000), remotePreview = null)
+        val merged = convo.reconciledWithRemoteLastRead(instant(3_000))
         assertEquals(instant(5_000), merged.lastRead, "lastRead keeps the higher local")
         assertTrue(merged.dirty, "a still-leading local advance keeps owing a push")
     }
 
     @Test
-    fun reconciledWithRemote_notDirty_staysNotDirty() {
+    fun reconciledWithRemoteLastRead_notDirty_staysNotDirty() {
         // Nothing was owed; a remote advance must not invent a push obligation.
         val advancing = model(lastReadMs = 2_000, latestMs = 10_000, dirty = false)
-        val a = advancing.reconciledWithRemote(instant(3_000), remotePreview = null)
+        val a = advancing.reconciledWithRemoteLastRead(instant(3_000))
         assertEquals(instant(3_000), a.lastRead)
         assertFalse(a.dirty, "clean stays clean even as lastRead advances")
 
         val leading = model(lastReadMs = 5_000, latestMs = 10_000, dirty = false)
-        val b = leading.reconciledWithRemote(instant(3_000), remotePreview = null)
+        val b = leading.reconciledWithRemoteLastRead(instant(3_000))
         assertEquals(instant(5_000), b.lastRead)
         assertFalse(b.dirty)
     }

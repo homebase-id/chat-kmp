@@ -169,6 +169,7 @@ class ConversationService(
     private val lastReadMutex = Mutex()
     private var lastReadFlushJob: Job? = null
     private var previewFlushJob: Job? = null
+    private val flushMutex = Mutex()
     // endregion
 
     // region draft (#1122)
@@ -2892,67 +2893,74 @@ class ConversationService(
      * write), and enqueue the resulting outbox request. Called by the debounce
      * coroutine and by [flushLastReadNow].
      */
-    private suspend fun flushDirtyLastRead() {
-        val ids = participantLookup.getDirtyConversationIds()
-        if (ids.isEmpty()) return
-        Logger.d(tag = "MarkAsRead") {
-            "ConversationService.flushDirtyLastRead: flushing ${ids.size} dirty conversation(s)"
-        }
+    private suspend fun flushDirtyLastRead() = flushMutex.withLock {
         // Cancelled halfway, a file would be changed here, its row no longer dirty, and nothing queued.
-        for (id in ids) withContext(NonCancellable) {
-            // Read the value off the list WITHOUT clearing dirty. We only clear
-            // after a successful push (compare-and-clear below), so a push
-            // failure simply leaves the conversation dirty for the next round —
-            // no value-less re-flagging required.
+        for (id in participantLookup.getDirtyConversationIds()) withContext(NonCancellable) {
             val convo = participantLookup.getConversationById(id) ?: return@withContext
-            val target = UnixTimeUtc(convo.lastRead.toEpochMilliseconds())
-            var preview: LastMessagePreview? = null
-            try {
-                val write = optimisticWriter.stampConversationLastReadTime(
-                    driveId = chatDrive,
-                    conversationId = id,
-                    newLastReadTime = target,
-                    // Ride the list sort key along with the lastRead push so the
-                    // post-sync basic list lands in last-message order. mapToBasic
-                    // reads it back from localAppData.
-                    // Without a message the row's time is when the conversation was made.
-                    latestMessageTimestamp = UnixTimeUtc(convo.latestMessageTimestamp.toEpochMilliseconds())
-                        .takeIf { convo.hasHadMessages || convo.newestMessage != null },
-                    lastReadArrivedAt = arrivalOfLastRead(id, target),
-                    lastMessagePreview = { inFile -> convo.previewToStore(inFile).also { preview = it } },
-                )
-                if (write == null) {
-                    if (optimisticWriter.isLocalOnlyConversation(chatDrive, id)) {
-                        participantLookup.clearLastReadDirtyIfUnchanged(id, target, preview)
-                        return@withContext
-                    }
-                    Logger.w(tag = "MarkAsRead") {
-                        "ConversationService.flushDirtyLastRead: stamp returned null for convo=$id — " +
-                                "conversation file missing or optimistic write failed (left dirty)"
-                    }
-                    return@withContext
-                }
-                // A queued row carries the snapshot from when it was queued, so enqueueLatest
-                // supersedes it. Only a real Failed leaves the conversation dirty for a retry.
-                val result = write.queued
-                if (!result.enqueued && result != EnqueueResult.AlreadyQueued) {
-                    Logger.w(tag = "MarkAsRead") {
-                        "ConversationService.flushDirtyLastRead: enqueue → $result for convo=$id — left dirty, will retry next flush"
-                    }
-                    return@withContext
-                }
-                // Clear dirty only if nothing advanced lastRead while we were
-                // pushing — a concurrent advance leaves it dirty so the newer
-                // value goes out next round.
-                participantLookup.clearLastReadDirtyIfUnchanged(id, target, preview)
+            // Before the messages are read: one that changes after that is due again.
+            participantLookup.setPreviewDue(id, false)
+            val isWritten = try {
+                writeLastRead(convo)
             } catch (t: Throwable) {
-                Logger.w(throwable = t, tag = "MarkAsRead") {
-                    "ConversationService.flushDirtyLastRead: stamp/enqueue threw for convo=$id — " +
-                            "left dirty, will retry next flush"
-                }
-                // Leave dirty — the next debounce flush retries it.
+                Logger.w(throwable = t, tag = "MarkAsRead") { "ConversationService.flushDirtyLastRead: stamp/enqueue threw for convo=$id" }
+                false
             }
+            // `dirty` is only cleared after a successful push, so the next flush retries it.
+            if (!isWritten && convo.previewDue) participantLookup.setPreviewDue(id, true)
         }
+    }
+
+    private suspend fun writeLastRead(convo: ConversationUiModel): Boolean {
+        val id = convo.id
+        if (!convo.dirty) {
+            val inFile = readLocalAppData(id)?.lastMessagePreview
+            if (previewToStore(convo, inFile) == inFile) return true
+        }
+        val target = UnixTimeUtc(convo.lastRead.toEpochMilliseconds())
+        val write = optimisticWriter.stampConversationLastReadTime(
+            driveId = chatDrive,
+            conversationId = id,
+            newLastReadTime = target,
+            // Ride the list sort key along with the lastRead push so the
+            // post-sync basic list lands in last-message order. mapToBasic
+            // reads it back from localAppData.
+            // Without a message the row's time is when the conversation was made.
+            latestMessageTimestamp = UnixTimeUtc(convo.latestMessageTimestamp.toEpochMilliseconds())
+                .takeIf { convo.hasHadMessages || convo.newestMessage != null },
+            lastReadArrivedAt = arrivalOfLastRead(id, target),
+            lastMessagePreview = { inFile -> previewToStore(convo, inFile) },
+        )
+        if (write == null && !optimisticWriter.isLocalOnlyConversation(chatDrive, id)) {
+            Logger.w(tag = "MarkAsRead") {
+                "ConversationService.flushDirtyLastRead: stamp returned null for convo=$id — " +
+                        "conversation file missing or optimistic write failed (left dirty)"
+            }
+            return false
+        }
+        // A queued row carries the snapshot from when it was queued, so enqueueLatest
+        // supersedes it. Only a real Failed leaves the conversation dirty for a retry.
+        val result = write?.queued
+        if (result != null && !result.enqueued && result != EnqueueResult.AlreadyQueued) {
+            Logger.w(tag = "MarkAsRead") {
+                "ConversationService.flushDirtyLastRead: enqueue → $result for convo=$id — left dirty, will retry next flush"
+            }
+            return false
+        }
+        // Clear dirty only if nothing advanced lastRead while we were
+        // pushing — a concurrent advance leaves it dirty so the newer
+        // value goes out next round.
+        participantLookup.clearLastReadDirtyIfUnchanged(id, target)
+        return true
+    }
+
+    private suspend fun previewToStore(convo: ConversationUiModel, inFile: LastMessagePreview?): LastMessagePreview? = try {
+        mapper.previewToStore(convo.id, inFile, convo.lastRead)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // The read time goes out without it.
+        Logger.w(throwable = e, tag = "MarkAsRead") { "the last message of convo=${convo.id} couldn't be read" }
+        inFile
     }
 
     private suspend fun arrivalOfLastRead(conversationId: Uuid, lastRead: UnixTimeUtc): UnixTimeUtc? = try {

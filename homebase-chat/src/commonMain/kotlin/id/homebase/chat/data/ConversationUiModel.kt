@@ -25,8 +25,7 @@ data class ConversationUiModel(
     val copiesMomentsToPhotos: Boolean = true,
     val lastRead: Instant,
     /**
-     * True when [lastRead] has advanced locally, or the file's preview is to
-     * change ([withNewestMessage]), but that hasn't been
+     * True when [lastRead] has advanced locally but that advance hasn't been
      * pushed to the server yet. The deferred lastRead writeback flush walks
      * the conversation list, pushes the dirty ones, and clears the flag.
      * Bookkeeping for the writeback — not rendered by the UI.
@@ -34,9 +33,10 @@ data class ConversationUiModel(
     val dirty: Boolean = false,
     val avatarModel: ConversationAvatarModel,
     val newestMessage: LastMessageHere? = null,
-    /** What the conversation file has of its last message. */
+    /** What the conversation file has of its last message, or will once [previewDue] is written. */
     val storedPreview: LastMessagePreview? = null,
-    val storedPreviewFix: StoredPreviewFix? = null,
+    /** The file's preview may have to change; what to is asked of the messages when it is written. */
+    val previewDue: Boolean = false,
     /** The chat has had a message, even if none is on this device. */
     val hasHadMessages: Boolean = false,
     /**
@@ -105,33 +105,28 @@ data class ConversationUiModel(
 
     /**
      * Clear the dirty flag when pushing an update to the server but only if
-     * its current [lastRead] still equals [pushedMs] and [pushedPreview] is still
-     * what the file should have (i.e. nothing advanced
+     * its current [lastRead] still equals [pushedMs] (i.e. nothing advanced
      * while the writeback was in flight). If a newer advance landed, it stays
      * dirty so the newer value gets pushed next round. Compare-and-clear, expressed
      * on the entity so the "still at the pushed value?" rule lives with the data.
      */
-    fun clearedDirtyIfUnchanged(pushedMs: Long, pushedPreview: LastMessagePreview?): ConversationUiModel =
-        if (dirty && lastRead.toEpochMilliseconds() == pushedMs && previewToStore(pushedPreview) == pushedPreview) copy(dirty = false)
-        else this
+    fun clearedDirtyIfUnchanged(pushedMs: Long): ConversationUiModel =
+        if (dirty && lastRead.toEpochMilliseconds() == pushedMs) copy(dirty = false) else this
 
     /**
-     * Reconcile this (local) model's [lastRead], [storedPreview] and [dirty] against
-     * what a conversation file just received from the
-     * network carries (a peer device's mark-as-read, or our own pushed advance echoing
+     * Reconcile this (local) model's [lastRead] + [dirty] against a
+     * [remoteLastRead] carried by a conversation file just received from the
+     * network (a peer device's mark-as-read, or our own pushed advance echoing
      * back). [lastRead] never regresses — take the max. [dirty] (we still owe
      * the server a push) is kept ONLY while our local read still leads the
-     * remote or its preview isn't what it should be; once the remote catches up the server already
+     * remote; once the remote catches up (remote >= local) the server already
      * has our position, so the flag is stale — clear it.
      */
-    fun reconciledWithRemote(remoteLastRead: Instant, remotePreview: LastMessagePreview?): ConversationUiModel {
-        val reconciled = copy(
+    fun reconciledWithRemoteLastRead(remoteLastRead: Instant): ConversationUiModel =
+        copy(
             lastRead = maxOf(lastRead, remoteLastRead),
-            storedPreview = remotePreview,
-            storedPreviewFix = storedPreviewFix?.takeIf { it.at == remotePreview?.at && it.preview != remotePreview },
+            dirty = dirty && lastRead > remoteLastRead,
         )
-        return reconciled.copy(dirty = dirty && (lastRead > remoteLastRead || reconciled.owesPreview))
-    }
 
     /** The later of what this device has and what the file has; at the same time it is the same message, and this device's says more. */
     val lastMessageHere: LastMessageHere?
@@ -144,57 +139,29 @@ data class ConversationUiModel(
     val lastMessageFrom: OdinId? get() = lastMessageHere.let { if (it != null) it.from else fileLastMessage?.from }
 
     private val fileLastMessage: LastMessagePreview?
-        get() = withFix(storedPreview)?.takeIf { it.knownKind != null }
+        get() = storedPreview?.takeIf { it.knownKind != null }
 
     val isKnownEmpty: Boolean get() = !hasHadMessages && newestMessage == null && storedPreview == null && conversationState != ConversationState.Invalid
 
-    private fun withFix(inFile: LastMessagePreview?): LastMessagePreview? =
-        if (storedPreviewFix != null && storedPreviewFix.at == inFile?.at) storedPreviewFix.preview else inFile
-
-    /**
-     * What the conversation file is to have in place of [inFile]: the newest message here when it is read or our own and
-     * our server has it, never an older one than the file's; otherwise what the file has, put right if that message was
-     * edited, deleted or removed.
-     */
-    fun previewToStore(inFile: LastMessagePreview?): LastMessagePreview? {
-        val current = withFix(inFile)
-        val newest = newestMessage?.takeIf { it.isConfirmed && (it.isMine || it.at.toInstant() <= lastRead) } ?: return current
-        return when {
-            current != null && current.at > newest.at -> current
-            // A kind this app doesn't know: a newer app may have stored it.
-            newest.preview == null -> current?.takeIf { it.at == newest.at }
-            else -> newest.preview
-        }
-    }
-
-    private val owesPreview: Boolean get() = previewToStore(storedPreview) != storedPreview
+    /** [storedPreview] now that [file] was read; one still to be written here is ahead of it. */
+    fun storedPreviewAfter(file: ConversationUiModel): LastMessagePreview? = if (previewDue) storedPreview else file.storedPreview
 
     /**
      * The one place a row's last message is set. [newest] is the newest message on this device from now on; [heard] the
      * one that arrived or changed, when that is another; [removedAt] the time of one that is gone.
      *
-     * Marks the conversation for a write only when the message in the file was edited, deleted or removed, or when our
-     * server got one sent from this device. Another one waits for the read time: marking it here would have each of a
-     * person's devices write the file for every message that arrives.
+     * A preview is due only when the file's message was edited, deleted or removed, or our server got one sent from
+     * here: for any other, each of a person's devices would write the file for every message that arrives.
      */
     fun withNewestMessage(
         newest: LastMessageHere?,
         heard: LastMessageHere? = newest,
         removedAt: UnixTimeUtc? = null,
     ): ConversationUiModel {
-        val stored = storedPreview
-        val fix = when {
-            stored == null -> null
-            stored.at == removedAt -> StoredPreviewFix(removedAt, newest?.takeIf { it.isConfirmed }?.preview)
-            // Never for a difference alone: an app version that words a preview differently would write every chat at each start.
-            stored.at == heard?.at && heard.replacesStored && heard.preview != null ->
-                StoredPreviewFix(heard.at, heard.preview).takeIf { it.preview != stored }
-            else -> storedPreviewFix
-        }
+        val stored = if (storedPreview?.at == removedAt) null else storedPreview?.correctedBy(heard)
         val isSentFromHere = heard != null && heard.isMine && heard.isConfirmed &&
             newestMessage?.at == heard.at && !newestMessage.isSent
-        val next = copy(newestMessage = newest, storedPreviewFix = fix)
-        return if (!dirty && (fix != null || isSentFromHere) && next.owesPreview) next.copy(dirty = true) else next
+        return copy(newestMessage = newest, storedPreview = stored, previewDue = previewDue || stored != storedPreview || isSentFromHere)
     }
 
     /** True when this conversation is a group — either tagged or legacy (>2 participants). */
@@ -217,7 +184,7 @@ data class ConversationUiModel(
     companion object {
         /**
          * Makes [msg] the newest message on this device, whatever the row's time says: the query that found it is the
-         * authority, and the time in the conversation file can be newer than any message (#1148). The row's time never
+         * authority, and the time in the conversation file can be newer than any message. The row's time never
          * goes back.
          *
          * Pass the SQL-side userDate in [latestTimestampOverrideMs]: `MessageUiModel.userDate` is clamped and can be

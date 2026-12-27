@@ -13,6 +13,7 @@ import id.homebase.chat.widget.mediaPayloads
 import id.homebase.chat.widget.messagePlainText
 import id.homebase.chat.widget.payloadPreviewKind
 import kotlinx.serialization.Serializable
+import kotlin.time.Instant
 
 /**
  * What a conversation's row says of its last message: made from a message on this device, or read from the conversation
@@ -104,9 +105,22 @@ data class LastMessageHere(
     val unstoredContent: MessageContent? = null,
 )
 
-/** The conversation file's preview, while it is still of the message at [at], is to become [preview]: that message was edited, deleted or removed. */
-@Immutable
-data class StoredPreviewFix(val at: UnixTimeUtc, val preview: LastMessagePreview?)
+/** This, or what became of its message when [heard] is that message, edited or deleted. */
+internal fun LastMessagePreview.correctedBy(heard: LastMessageHere?): LastMessagePreview =
+    // Never for a difference alone: an app version that words a preview differently would write every chat at each start.
+    if (heard != null && heard.at == at && heard.replacesStored && heard.preview != null) heard.preview else this
+
+/**
+ * What a conversation file is to have in place of [stored]: the [newest] message when it is read or our own and our
+ * server has it, and never an older one than [stored].
+ */
+internal fun previewToStore(stored: LastMessagePreview?, newest: LastMessageHere?, lastRead: Instant): LastMessagePreview? = when {
+    newest == null || !newest.isConfirmed || !(newest.isMine || newest.at.toInstant() <= lastRead) -> stored
+    stored != null && stored.at > newest.at -> stored
+    // A kind this app doesn't know: a newer app may have stored it.
+    newest.preview == null -> stored?.takeIf { it.at == newest.at }
+    else -> newest.preview
+}
 
 /** [at] is the message's `DriveMainIndex.userDate`. */
 internal fun MessageUiModel.asLastMessage(at: UnixTimeUtc, activeUserDomain: OdinId?): LastMessageHere {
@@ -152,5 +166,8 @@ private fun MessageUiModel.previewAt(at: UnixTimeUtc, from: OdinId?): LastMessag
 
 private const val MAX_CHARACTERS = 40
 
-private fun String.cutForPreview(): String? =
-    collapseWhitespace().truncateToGraphemes(MAX_CHARACTERS).trimEnd().ifEmpty { null }
+private fun String.cutForPreview(): String? {
+    val line = collapseWhitespace()
+    val cut = line.truncateToGraphemes(MAX_CHARACTERS)
+    return (if (cut.length < line.length) cut.trimEnd() + "…" else cut).ifEmpty { null }
+}

@@ -39,7 +39,7 @@ import kotlin.uuid.Uuid
  *    (soft-delete, delivery-status change, or reaction fan-out; a
  *    reaction re-emit carries the original `userDate` because reactions
  *    don't change authored time). Refresh the preview so a deletion
- *    shows and clears the stale text (#1023), but
+ *    shows and clears the stale text, but
  *    **never** bump unread or advance the timestamp. A reaction echo
  *    doesn't touch any conversation-level field, so it stays a no-op and
  *    returns null.

@@ -890,7 +890,7 @@ class OptimisticWriter(
         newLastReadTime: UnixTimeUtc,
         latestMessageTimestamp: UnixTimeUtc? = null,
         lastReadArrivedAt: UnixTimeUtc? = null,
-        lastMessagePreview: (inFile: LastMessagePreview?) -> LastMessagePreview? = { it },
+        lastMessagePreview: suspend (inFile: LastMessagePreview?) -> LastMessagePreview? = { it },
     ): LocalAppDataWrite? =
         stampConversationLocalAppData(driveId, conversationId, "stampConversationLastReadTime") {
             it.copy(
@@ -966,7 +966,7 @@ class OptimisticWriter(
         conversationId: Uuid,
         opName: String,
         dependencyUniqueId: Uuid? = null,
-        mutate: (ConversationLocalAppDataJson) -> ConversationLocalAppDataJson,
+        mutate: suspend (ConversationLocalAppDataJson) -> ConversationLocalAppDataJson,
     ): LocalAppDataWrite? = localAppDataLocks.lockFor(driveId, conversationId).withLock {
         stampConversationLocalAppDataLocked(driveId, conversationId, opName, mutate)
             ?.let { LocalAppDataWrite(it, outboxSync.enqueueLatest(it, dependencyUniqueId = dependencyUniqueId)) }
@@ -976,7 +976,7 @@ class OptimisticWriter(
         driveId: Uuid,
         conversationId: Uuid,
         opName: String,
-        mutate: (ConversationLocalAppDataJson) -> ConversationLocalAppDataJson,
+        mutate: suspend (ConversationLocalAppDataJson) -> ConversationLocalAppDataJson,
     ): UpdateLocalAppdataContentOutboxRequest? {
         Logger.d(tag = "MarkAsRead") {
             "OptimisticWriter.$opName: enter convo=$conversationId drive=$driveId"

@@ -12,6 +12,11 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.data.ConversationUiModel.Companion.updateWithLatestMessage
+import id.homebase.chat.data.LastMessagePreview
+import id.homebase.chat.data.MessageUiModel
+import id.homebase.chat.data.asLastMessage
+import id.homebase.chat.data.correctedBy
+import id.homebase.chat.data.previewToStore
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.mapToMessageData
 import id.homebase.core.avatars.ConversationAvatarModel
@@ -345,6 +350,24 @@ class ConversationMapper(
         if (ui.conversationState.isPlaceholder || message == null || (ui.isWithSelf && message.isSoftDeleted())) return timed
         return applyLastMessage(timed, message, credentialsManager.requireActiveDomain(), sqlUserDateMs = sentMs)
     }
+
+    /** What the conversation file is to have in place of [inFile], by the messages on this device now. */
+    suspend fun previewToStore(conversationId: Uuid, inFile: LastMessagePreview?, lastRead: Instant): LastMessagePreview? {
+        val domain = credentialsManager.requireActiveDomain()
+        val stored = inFile?.let {
+            val message = messageSentAt(conversationId, it.at) ?: return@let it
+            if (message.leavesNoTrace) null else it.correctedBy(message.asLastMessage(it.at, domain))
+        }
+        val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
+        val newest = if (conversationId == ChatProtocol.ConversationWithYourselfId) dbm.chatReadCount.selectLastActiveMessage(identityId, conversationId)
+        else dbm.chatReadCount.selectLastMessage(identityId, conversationId)
+        val here = newest?.first?.let { mapToMessageData(it, credentialsManager) }?.asLastMessage(UnixTimeUtc(newest.second), domain)
+        return previewToStore(stored, here, lastRead)
+    }
+
+    suspend fun messageSentAt(conversationId: Uuid, at: UnixTimeUtc): MessageUiModel? =
+        dbm.chatReadCount.selectMessageSentAt(credentialsManager.requireActiveCredentials().getIdentityId(), conversationId, at.milliseconds)
+            ?.let { mapToMessageData(it, credentialsManager) }
 
     private fun mapDeletedConversation(
         conversationFile: HomebaseFile,

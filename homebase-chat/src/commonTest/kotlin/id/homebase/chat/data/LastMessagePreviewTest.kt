@@ -144,8 +144,9 @@ class LastMessagePreviewTest {
     fun textLosesItsMarkdownFirstAndIsCutThen() {
         val forty = "1234567890123456789012345678901234567890"
         assertEquals("bold and more", textOf("**bold** and _more_"))
-        assertEquals("a $forty".take(40), textOf("a **$forty**"), "the closing marks are past the cut")
-        assertEquals("$forty".take(39), textOf("${forty.take(39)} **bold**"), "no space left at the end")
+        assertEquals("a $forty".take(40) + "…", textOf("a **$forty**"), "the closing marks are past the cut")
+        assertEquals(forty.take(39) + "…", textOf("${forty.take(39)} **bold**"), "no space left at the end")
+        assertEquals(forty, textOf("**$forty**"), "nothing is missing")
         assertEquals("bold", textOf("**bold"), "never closed")
         assertEquals("see the site now", textOf("see [the site](https://example.com/a/very/long/path/that/is/not/shown) now"))
         assertEquals("hi @frodo.demo.rocks!", textOf("hi @frodo.demo.rocks!"))
@@ -162,12 +163,12 @@ class LastMessagePreviewTest {
         val start = "a".repeat(39)
         val family = "👨‍👩‍👧"
         val title = start + family + "tail"
-        val expected = start + family
+        val expected = "$start$family…"
         assertEquals(expected, textOf(title))
         assertEquals(expected, previewOf(chatMessage(alice, messageContent = MessageContent.Event(EventDescriptor(title = title, startUtcMs = 1, timezone = "UTC"))))?.text)
         assertEquals(expected, previewOf(chatMessage(alice, payloads = listOf(payload("application/pdf", content = title))))?.text)
         assertEquals(expected, previewOf(chatMessage(alice, content = title, payloads = listOf(payload("image/jpeg"))))?.text)
-        assertEquals(start, textOf("$start\uD83D"), "half an emoji in the message")
+        assertEquals("$start…", textOf("$start\uD83D"), "half an emoji in the message")
     }
 
     private fun read(json: String) = OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(json)

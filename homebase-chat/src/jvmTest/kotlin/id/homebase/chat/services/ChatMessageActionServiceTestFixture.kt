@@ -736,15 +736,18 @@ class FakeConversationParticipantLookup :
     // advancedLastRead (through the [advancedLastRead] override / [setLastRead]);
     // this fake only reads + clears it.
     override fun getDirtyConversationIds(): List<Uuid> =
-        conversations.values.filter { it.dirty }.map { it.id }
+        conversations.values.filter { it.dirty || it.previewDue }.map { it.id }
+
+    override fun setPreviewDue(conversationId: Uuid, isDue: Boolean) {
+        conversations[conversationId] = (conversations[conversationId] ?: return).copy(previewDue = isDue)
+    }
 
     override suspend fun clearLastReadDirtyIfUnchanged(
         conversationId: Uuid,
         pushed: id.homebase.api.common.time.UnixTimeUtc,
-        pushedPreview: id.homebase.chat.data.LastMessagePreview?,
     ) {
         val convo = conversations[conversationId] ?: return
-        conversations[conversationId] = convo.clearedDirtyIfUnchanged(pushed.milliseconds, pushedPreview)
+        conversations[conversationId] = convo.clearedDirtyIfUnchanged(pushed.milliseconds)
     }
 }
 
