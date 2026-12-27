@@ -21,10 +21,4 @@ class AppLabeledDrivesTest {
         assertEquals(ofApps.map { it.drive.alias }.toSet() - needed, drivesSyncedOnceOpened)
         assertFalse(stickerLabeledDrive.drive.alias in drivesSyncedOnceOpened, "a sticker not known to be saved is saved twice")
     }
-
-    @Test
-    fun onlyPhotosOpensADriveThatIsntItsOwn() {
-        assertEquals(listOf(photosLabeledDrive, momentsLabeledDrive), PHOTOS_MINI_APP.app.drivesOpened)
-        for (app in MINI_APPS.map { it.app } - PHOTOS_MINI_APP.app) assertEquals(app.labeledDrives, app.drivesOpened, app.slug)
-    }
 }

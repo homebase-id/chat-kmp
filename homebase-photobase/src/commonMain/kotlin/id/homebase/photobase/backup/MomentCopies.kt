@@ -92,8 +92,6 @@ class MomentCopies(
     }
 
     private companion object {
-        const val TAG = "MomentCopies"
-
         // The picture as it was sent: never re-encoded, whatever the backup's own settings.
         val FULL_QUALITY = BackupSettings(photoQuality = MediaQuality.ORIGINAL, videoQuality = MediaQuality.ORIGINAL)
     }
