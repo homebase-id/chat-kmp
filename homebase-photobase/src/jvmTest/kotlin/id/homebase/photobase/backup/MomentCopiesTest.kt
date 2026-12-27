@@ -130,7 +130,7 @@ class MomentCopiesTest {
         val service = UploadService(PayloadBundleEncryptionService(fileOps, VideoPayloadProcessor(fileOps), EventBus()), outbox, NoLocalRows, seeder)
         return MomentCopies(
             fileOps = fileOps,
-            ready = flowOf(true),
+            setUp = flowOf(true),
             readyNow = { true },
             dedupe = { ids -> OnServer(ids.filterTo(mutableSetOf()) { it in photos }, ids.filterTo(mutableSetOf()) { it in deletedForGood }) },
             albums = PhotoAlbums(
