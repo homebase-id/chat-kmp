@@ -285,7 +285,7 @@ member who has Photos set up, so it stays theirs whatever happens to the chat.
 
 - **When.** `MomentPhotoCopyService` (homebase-chat) scans on whatever can bring a moment to copy: a chat batch
   that arrives, a REST sync round of the chat drive that found something, an own moment's send that completes,
-  Photos becoming set up and unlocked, the chats loaded, and the app's start. Each scan, one at a time, reads
+  Photos set up or signed in again, the chats loaded, and the app's start. Each scan, one at a time, reads
   every moment message, shared or marked, not yet done. One it can't copy yet (its chat or its marked message not
   synced, the contacts not loaded to name the album, Photos locked, a failure) stays to the next scan. One that never can is done: its marked message deleted, no photo or video
   (stickers and audio aren't copied), a descriptor that doesn't parse, an own send that failed, every item held by

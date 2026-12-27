@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -74,16 +75,16 @@ class MomentPhotoCopier(
     // One run at a time: two would both find an item unhandled and copy it twice.
     private val runLock = Mutex()
 
-    val ready: Flow<Boolean> get() = library.ready
+    val setUp: Flow<Boolean> get() = library.setUp
 
     suspend fun copy(read: suspend () -> List<MessageUiModel>) = runLock.withLock {
-        if (!library.isReady()) return@withLock
+        if (!library.setUp.first()) return@withLock
         val found = read().filter {
             it.dataType == ChatProtocol.ChatMomentMessageDataType && !it.isDeleted && !it.isPendingSend
         }
         val done = ledger.done(found.map { it.id })
         val moments = found.filter { it.id !in done }
-        if (moments.isEmpty()) return@withLock
+        if (moments.isEmpty() || !library.isReady()) return@withLock
         val handled = ledger.handled(moments.map { it.id })
         var queued = false
         for ((conversationId, fresh) in moments.groupBy { it.conversationId }) {
@@ -149,20 +150,21 @@ class MomentPhotoCopier(
 
     /** Renames each album whose chat is now named otherwise; [conversations] are the chats as listed. */
     suspend fun rename(conversations: List<ConversationUiModel>) {
-        if (!library.isReady()) return
+        if (!library.setUp.first()) return
         val albums = library.albumNames()
-        if (albums.isEmpty()) return
-        for (conversation in conversations) {
-            val current = albums[conversation.id] ?: continue
-            val name = albumNameOf(conversation)?.takeIf { it.isNotBlank() } ?: continue
-            if (library.storedName(name) != current) library.rename(conversation.id, name)
+        val renamed = conversations.mapNotNull { conversation ->
+            val current = albums[conversation.id] ?: return@mapNotNull null
+            val name = albumNameOf(conversation)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            (conversation.id to name).takeIf { library.storedName(name) != current }
         }
+        if (renamed.isEmpty() || !library.isReady()) return
+        for ((id, name) in renamed) library.rename(id, name)
     }
 }
 
 /**
- * The copier on what can bring a moment to copy: a chat batch, a REST sync round, an own moment sent, Photos becoming
- * ready, the chats loaded, and the start. Each asks for one scan of every moment not yet done.
+ * The copier on what can bring a moment to copy: a chat batch, a REST sync round, an own moment sent, Photos set up or
+ * signed in again, the chats loaded, and the start. Each asks for one scan of every moment not yet done.
  */
 class MomentPhotoCopyService(
     private val library: MomentPhotoLibrary?,
@@ -203,7 +205,7 @@ class MomentPhotoCopyService(
             for (scan in scans) guarded { copier.copy(::momentsNotDone) }
         }
         scope.launch {
-            copier.ready.filter { it }.collect { scan() }
+            copier.setUp.filter { it }.collect { scan() }
         }
         scope.launch {
             conversationStream.conversations.map { it.dataReady }.distinctUntilChanged().filter { it }.collect { scan() }
