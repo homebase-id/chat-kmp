@@ -51,6 +51,9 @@ import kotlinx.coroutines.sync.withLock
 // versionTag == null marks a local-only placeholder: the server has no such file to update.
 internal val HomebaseFile.isLocalOnlyPlaceholder: Boolean get() = fileMetadata.versionTag == null
 
+// The server takes 4096 characters: this many bytes encrypted, in base64.
+internal const val MAX_LOCAL_APP_DATA_BYTES = 3071
+
 class OptimisticWriter(
     private val credentialsManager: CredentialsManager,
     private val dbm: DatabaseManager,
@@ -993,7 +996,11 @@ class OptimisticWriter(
             try { OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(it) } catch (_: Throwable) { null }
         }
         val updatedLocalAppData = mutate(existing ?: ConversationLocalAppDataJson())
-        val content = OdinSystemSerializer.serialize(updatedLocalAppData)
+        val content = OdinSystemSerializer.serialize(updatedLocalAppData).let {
+            // The preview gives way to a long draft: too much would keep the read time from being saved too.
+            if (updatedLocalAppData.lastMessagePreview == null || it.encodeToByteArray().size <= MAX_LOCAL_APP_DATA_BYTES) it
+            else OdinSystemSerializer.serialize(updatedLocalAppData.copy(lastMessagePreview = null))
+        }
 
         return pushLocalAppDataContent(existingFile, driveId, content, opName)
     }

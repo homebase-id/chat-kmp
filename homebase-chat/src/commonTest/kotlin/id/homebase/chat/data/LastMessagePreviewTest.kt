@@ -170,13 +170,6 @@ class LastMessagePreviewTest {
         assertEquals(start, textOf("$start\uD83D"), "half an emoji in the message")
     }
 
-    @Test
-    fun charactersPiledHighWithMarksDoNotFillTheConversationFile() {
-        val pile = "e" + "́".repeat(500)
-        assertEquals("hello $pile".length, textOf("hello $pile $pile")?.length)
-        assertNull(textOf("e" + "́".repeat(5_000)))
-    }
-
     private fun read(json: String) = OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(json)
 
     @Test

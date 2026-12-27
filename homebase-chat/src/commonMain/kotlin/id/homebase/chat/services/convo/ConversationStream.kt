@@ -15,6 +15,7 @@ import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
+import id.homebase.chat.data.LastMessageHere
 import id.homebase.chat.data.LastMessagePreview
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.data.asLastMessage
@@ -752,6 +753,15 @@ class ConversationStream(
         writeChangedPreviews(before, after.items)
     }
 
+    /** The messages the conversation files have, where a newer one is here: one sync can bring that and an edit or deletion of the older. */
+    private suspend fun storedMessagesBehind(newestMs: Map<Uuid, Long?>, identityId: Uuid, domain: OdinId): Map<Uuid, LastMessageHere> =
+        _conversations.value.items.mapNotNull { row ->
+            val at = row.storedPreview?.at ?: return@mapNotNull null
+            if ((newestMs[row.id] ?: return@mapNotNull null) <= at.milliseconds) return@mapNotNull null
+            val file = dbm.chatReadCount.selectMessageSentAt(identityId, row.id, at.milliseconds) ?: return@mapNotNull null
+            mapToMessageData(file, credentialsManager)?.let { row.id to it.asLastMessage(at, domain) }
+        }.toMap()
+
     private suspend fun lastActiveMessage(conversationId: Uuid): Pair<MessageUiModel?, Long?> {
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null to null
         val last = dbm.chatReadCount.selectLastActiveMessage(identityId, conversationId) ?: return null to null
@@ -1150,15 +1160,18 @@ class ConversationStream(
         val selfId = ChatProtocol.ConversationWithYourselfId
         val selfRemoved = msgByConversation[selfId]?.first?.takeIf { it.isSoftDeleted() }
 
+        val selfFallback = if (selfRemoved != null) lastActiveMessage(selfId) else null
+        val changedBehind = storedMessagesBehind(msgByConversation.mapValues { it.value.second }, c.getIdentityId(), domain)
+
         val current = _conversations.value
         val toUnarchive = ArrayList<Pair<Uuid, Instant>>()
         val updated = current.items.map { ui ->
-            if (ui.id == selfId && selfRemoved != null) {
-                val (note, userDateMs) = lastActiveMessage(selfId)
-                return@map ui.withLastActiveMessage(note, userDateMs, domain, selfRemoved.sqlUserDateMs())
+            if (ui.id == selfId && selfRemoved != null && selfFallback != null) {
+                return@map ui.withLastActiveMessage(selfFallback.first, selfFallback.second, domain, selfRemoved.sqlUserDateMs())
             }
             val pair = msgByConversation[ui.id] ?: return@map ui
             val patched = mapper.applyLastMessage(ui, pair.first, domain, sqlUserDateMs = pair.second)
+                .let { row -> changedBehind[ui.id]?.let { row.withNewestMessage(row.newestMessage, heard = it) } ?: row }
             val archivedAt = patched.archivedAt
             if (archivedAt == null || !shouldAutoUnarchive(
                     state = patched.conversationState,

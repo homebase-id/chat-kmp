@@ -38,6 +38,7 @@ import id.homebase.chat.viewonce.ViewOnceOpenedIcon
 import id.homebase.core.ui.assets.Filesync
 import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.resources.MR
+import id.homebase.resources.chat_conversation_unreadable
 import id.homebase.resources.chat_message_audio
 import id.homebase.resources.chat_message_deleted
 import id.homebase.resources.chat_message_file
@@ -130,7 +131,9 @@ fun messageContentLabel(
 internal fun ConversationUiModel.rowLabel(): ContentLabel? {
     val here = lastMessageHere
     lastMessage?.let { return lastMessageLabel(it, isViewOnceOpened = here?.isViewOnceOpened == true) }
-    if (here == null && conversationState == ConversationState.Invalid) return ContentLabel("Failure loading conversation", icon = null)
+    if (here == null && conversationState == ConversationState.Invalid) {
+        return ContentLabel(stringResource(MR.string.chat_conversation_unreadable), icon = null)
+    }
     val unstored = here?.unstoredContent
     if (unstored is MessageContent.ViewOnce) return viewOnceLabel(unstored.descriptor.kindLabel(), here.isViewOnceOpened)
     return typedMessageContentLabel(unstored)

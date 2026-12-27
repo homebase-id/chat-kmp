@@ -156,22 +156,9 @@ internal fun applyIncomingMessageBump(
                 next
             }
 
-            // Same userDate as the current last message → a re-emit of THAT
-            // message (soft-delete, delivery-status change, or reaction
-            // fan-out — reactions don't advance userDate). Refresh the preview
-            // so a deletion shows and clears the stale
-            // text (#1023), but never bump unread or advance the timestamp:
-            // that's exactly what the old strict `>` guard protected against
-            // for reaction echoes. A reaction echo carries an unchanged
-            // preview (reactionPreview isn't a conversation field), so it
-            // stays a no-op here and still returns null.
-            //
-            // ponytail: keyed on userDate equality, not message id — the
-            // conversation model doesn't denormalise the last message's id.
-            // Two distinct messages sharing the same millisecond would let an
-            // older re-emit overwrite the preview; astronomically rare in one
-            // thread and self-heals on the next message / cold-load. Add a
-            // lastMessageId field if it ever bites.
+            // Not newer: a re-emit of the last message (a deletion, a tick, a reaction), or an older one, which may be
+            // the newest here or the one the file has. Never unread, and the row's time stays.
+            // ponytail: known by its time, not its id, so two sent in the same millisecond are one here.
             else -> {
                 val next = existing.withHeard()
                 if (next != existing) didChange = true

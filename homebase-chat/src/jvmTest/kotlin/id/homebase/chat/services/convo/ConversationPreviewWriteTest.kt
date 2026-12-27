@@ -16,6 +16,7 @@ import id.homebase.chat.data.LastMessageKind
 import id.homebase.chat.data.textPreview
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.testContactService
+import id.homebase.chat.services.outbox.MAX_LOCAL_APP_DATA_BYTES
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,6 +32,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 /**
@@ -302,6 +304,63 @@ class ConversationPreviewWriteTest {
         await { !it.dirty }
         assertEquals("mine", saved()?.lastMessagePreview?.text)
         assertEquals(before + 1, fileUpdated(), "one write")
+    }
+
+    @Test
+    fun aDeletionFoundTogetherWithANewerMessageLeavesNoOldText() = app {
+        val secret = message("secret", base)
+        arrives(secret)
+        await { it.unreadCount == 1 }
+        readUpTo(base)
+        write()
+        await { it.storedPreview?.text == "secret" && !it.dirty }
+
+        fixture.insertHomebaseFile(secret.changedTo(null))
+        fixture.insertHomebaseFile(message("unread", base + 5))
+        fixture.eventBus.emit(BackendEvent.DriveEvent.Stopped(fixture.chatDriveId, 2, BackendEvent.DriveResult.Completed))
+        await { it.dirty && it.lastMessage?.text == "unread" }
+        write()
+        assertEquals(LastMessageKind.Deleted, saved()?.lastMessagePreview?.knownKind)
+        assertFalse("secret" in fileContent())
+    }
+
+    @Test
+    fun aWriteUnderWayIsFinishedWhenAnotherIsAskedFor() = app(debounceMs = 1) {
+        val message = message("read", base)
+        arrives(message)
+        await { it.unreadCount == 1 }
+        readUpTo(base)
+        withTimeout(5_000) { while (saved()?.lastReadTime == null) service.writePreviewsSoon() }
+        withTimeout(5_000) { while (fixture.outboxRowCount() == 0L) delay(5) }
+        await { !it.dirty }
+    }
+
+    @Test
+    fun aLongDraftComesBeforeThePreview() = app {
+        arrives(message("👨‍👩‍👧‍👦".repeat(40), base))
+        await { it.unreadCount == 1 }
+        fixture.optimisticWriter.stampConversationDraft(fixture.chatDriveId, convoId, "d".repeat(2_000), UnixTimeUtc(base))
+        readUpTo(base)
+        write()
+        assertTrue(fileContent().encodeToByteArray().size <= MAX_LOCAL_APP_DATA_BYTES)
+        assertEquals(base, saved()?.lastReadTime?.milliseconds)
+        assertEquals(2_000, saved()?.draft?.length)
+        assertNull(saved()?.lastMessagePreview)
+        await { !it.dirty }
+    }
+
+    @Test
+    fun readingAChatWithoutMessagesDoesNotMakeItOneThatHadThem() = app {
+        stream.advancedLastRead(convoId, Instant.fromEpochMilliseconds(base))
+        write()
+        assertEquals(base, saved()?.lastReadTime?.milliseconds)
+        assertNull(saved()?.latestMessageTimestamp)
+        assertTrue(stream.getConversationById(convoId)!!.isKnownEmpty)
+
+        val made = fixture.getConversationFile(convoId)!!.fileMetadata.created
+        fixture.optimisticWriter.stampConversationLastReadTime(fixture.chatDriveId, convoId, UnixTimeUtc(base), latestMessageTimestamp = made)
+        val row = ConversationMapper(fixture.credentialsManager, fixture.dbm).mapToBasic(fixture.getConversationFile(convoId)!!)
+        assertTrue(row.isKnownEmpty, "saved by an older version")
     }
 
     @Test

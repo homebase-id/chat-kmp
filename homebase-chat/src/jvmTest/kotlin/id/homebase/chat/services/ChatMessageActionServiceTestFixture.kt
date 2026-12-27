@@ -686,6 +686,7 @@ class FakeConversationParticipantLookup :
             id = conversationId,
             name = "",
             latestMessageTimestamp = latestMessageTimestamp,
+            hasHadMessages = true,
             avatarInitials = "",
             avatarTiny = null,
             lastRead = lastRead,

@@ -283,23 +283,18 @@ is MessageContent.Poll -> {
 ## Step 6b — Conversation-list preview icon + title
 
 The conversation list shows a typed message as `<kind icon> <title>` (a poll bubble icon
-next to the poll question, etc.). Add a branch for your kind in
-`typedMessageContentLabel(messageContent)` in
-`homebase-chat/src/commonMain/kotlin/id/homebase/chat/widget/MessageContentLabel.kt`, reusing
-the same Material icon your bubble uses:
-
-```kotlin
-is MessageContent.Poll -> ContentLabel(messageContent.displayLabel, LastMessageKind.Poll.icon)
-```
+next to the poll question, etc.). In
+`homebase-chat/src/commonMain/kotlin/id/homebase/chat/data/LastMessagePreview.kt`, add your kind to `LastMessageKind`,
+with the word it is stored as, which never changes, and its name for one without a title; and to
+`MessageContent.lastMessageKind`. Give it the Material icon your bubble uses in `LastMessageKind.icon`
+(`widget/MessageContentLabel.kt`).
 
 The text is `MessageContent.displayLabel` — the same value that already feeds notifications and
-search (Step 3) — so no new string resource is needed. Cover the new branch in
+search (Step 3) — so no new string resource is needed. Cover the new kind in
 `TypedMessageContentLabelTest`.
 
-The row itself is drawn from a `LastMessagePreview` (`homebase-chat/…/data/LastMessagePreview.kt`), the same for a
-message on the device and for the one kept in the conversation file. Add your kind to `LastMessageKind` with its word,
-which is stored and never changes, its branch in `previewAt` (the kind and its title, nothing else), and its label and
-icon in `MessageContentLabel.kt`. An app that doesn't know the word shows the row with its time and no text.
+The row is drawn from a `LastMessagePreview`, the same for a message on the device and for the one kept in the
+conversation file: the kind and its title, nothing else. An app that doesn't know the word shows the row with its time and no text.
 
 ---
 

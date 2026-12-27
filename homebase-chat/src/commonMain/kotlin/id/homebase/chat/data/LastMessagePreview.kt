@@ -152,11 +152,5 @@ private fun MessageUiModel.previewAt(at: UnixTimeUtc, from: OdinId?): LastMessag
 
 private const val MAX_CHARACTERS = 40
 
-// One character can carry any number of marks, and a text too big for the header would stop the read time from being saved.
-private const val MAX_LENGTH = 600
-
-private fun String.cutForPreview(): String? {
-    val line = collapseWhitespace()
-    return (MAX_CHARACTERS downTo 1).asSequence().map { line.truncateToGraphemes(it).trimEnd() }
-        .firstOrNull { it.length <= MAX_LENGTH }?.ifEmpty { null }
-}
+private fun String.cutForPreview(): String? =
+    collapseWhitespace().truncateToGraphemes(MAX_CHARACTERS).trimEnd().ifEmpty { null }

@@ -196,7 +196,8 @@ class ConversationMapper(
                     id = conversationId,
                     name = title,
                     storedPreview = localAppData?.lastMessagePreview,
-                    hasHadMessages = localAppData?.latestMessageTimestamp != null,
+                    // Apps used to save the time the conversation was made for one without messages.
+                    hasHadMessages = localAppData?.latestMessageTimestamp.let { it != null && it != metadata.created },
                     // Sort key for the list. Prefer the persisted last-message time
                     // (rides along with the lastRead writeback in localAppData) so the
                     // basic / post-sync list lands in last-message order without waiting

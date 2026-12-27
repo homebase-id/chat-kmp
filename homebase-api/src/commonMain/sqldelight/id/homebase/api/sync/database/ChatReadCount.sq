@@ -73,6 +73,16 @@ WHERE identityId = ?
 ORDER BY userDate DESC
 LIMIT 1;
 
+selectMessageSentAt:
+SELECT jsonHeader
+FROM DriveMainIndex
+WHERE identityId = ?
+  AND groupId = ?
+  AND fileType = 7878
+  AND dataType NOT IN (202, 220, 221)
+  AND userDate = ?
+LIMIT 1;
+
 -- selectAllConversationPlusLastMessage's pick for one conversation, leaving out soft-deleted messages.
 selectLastActiveMessage:
 SELECT jsonHeader, userDate

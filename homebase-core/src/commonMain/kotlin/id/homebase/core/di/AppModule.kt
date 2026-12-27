@@ -946,6 +946,8 @@ val appModule = module {
                 // and Compose composition are still in progress, saving ~800ms.
                 val conversationStream = get<ConversationStream>()
                 conversationStream.reset()
+                // Before start: the first load can already find a preview to change.
+                conversationStream.onPreviewDirty = { get<ConversationService>().writePreviewsSoon() }
                 conversationStream.start()
                 get<ContactService>().start()
                 get<CallHistoryService>()
@@ -1009,8 +1011,6 @@ val appModule = module {
                     conversationService.unarchiveConversation(conversationId)
                 }
                 // endregion
-
-                conversationStream.onPreviewDirty = { conversationService.writePreviewsSoon() }
 
                 get<VaultPreferences>().reset()
                 get<EmailPreferences>().reset()
