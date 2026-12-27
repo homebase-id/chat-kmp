@@ -2,7 +2,6 @@ package id.homebase.core.ui.screens.vault
 
 import id.homebase.api.sync.FirstSync
 import id.homebase.chat.conversationlist.AttachmentPendingFile
-import id.homebase.core.privatedrive.PrivateDriveState
 import id.homebase.core.ui.screens.vault.model.VaultEntry
 import id.homebase.core.ui.screens.vault.model.VaultSection
 import io.github.vinceglb.filekit.PlatformFile
@@ -31,7 +30,6 @@ data class VaultUiState(
     val pendingEditor: VaultPendingEditor? = null,
     /** Gates the gallery's "Send as WebDrop" affordances on the WebDrop drive being activated. */
     val webDropActivated: Boolean = false,
-    val privateDrive: PrivateDriveState = PrivateDriveState(),
 ) {
     val hasNothing: Boolean get() = sections.isEmpty() && unsortedEntries.isEmpty()
 

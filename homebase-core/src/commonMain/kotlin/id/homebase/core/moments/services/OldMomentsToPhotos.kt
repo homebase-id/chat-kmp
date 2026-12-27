@@ -49,7 +49,7 @@ class OldMomentsToPhotos(
     private val payloadReader: PayloadReader,
     private val momentsMounted: Flow<Boolean>,
     private val eventBus: EventBus,
-    private val photosReady: Flow<Boolean>,
+    private val photosSetUp: Flow<Boolean>,
     private val photosReadyNow: suspend () -> Boolean,
     private val copy: suspend (StoredMomentCopy, MomentCopyItem) -> MomentCopyOutcome,
     private val send: suspend () -> Unit,
@@ -66,13 +66,12 @@ class OldMomentsToPhotos(
             .map { }
         scope.launch {
             // collectLatest: a run stops when Photos or the Moments drive goes away.
-            combine(momentsMounted, photosReady) { mounted, ready -> mounted && ready }
-                .distinctUntilChanged()
+            combine(momentsMounted.distinctUntilChanged(), photosSetUp) { mounted, setUp -> mounted && setUp }
                 .collectLatest { runs ->
                     if (!runs) return@collectLatest
                     merge(flowOf(Unit), momentsSynced).conflate().collect {
                         try {
-                            if (photosReadyNow()) run()
+                            run()
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
@@ -89,26 +88,27 @@ class OldMomentsToPhotos(
     internal suspend fun copyAll(moments: List<HomebaseFile>) {
         val done = lines().toMutableSet()
         val before = done.size
-        for (file in moments) {
-            for ((stored, fallback) in oldMomentCopies(file)) {
-                val key = "${stored.momentId}/${stored.payload.key}"
-                if (key in done) continue
-                val outcome = try {
-                    copy(stored, fallback)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Logger.w(tag = TAG, throwable = e) { "old moment ${stored.momentId} ${stored.payload.key}: tried again later" }
-                    continue
-                }
-                Logger.i(tag = TAG) { "old moment ${stored.momentId} ${stored.payload.key}: $outcome" }
-                done += key
-                databaseManager.keyValue.upsertValue(DONE_KEY, done.joinToString("\n").encodeToByteArray())
+        val waiting = moments.flatMap(::oldMomentCopies).filter { (stored, _) -> stored.doneKey !in done }
+        // Last: it asks the server for Photos' keys.
+        if (waiting.isEmpty() || !photosReadyNow()) return
+        for ((stored, fallback) in waiting) {
+            val outcome = try {
+                copy(stored, fallback)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(tag = TAG, throwable = e) { "old moment ${stored.momentId} ${stored.payload.key}: tried again later" }
+                continue
             }
+            Logger.i(tag = TAG) { "old moment ${stored.momentId} ${stored.payload.key}: $outcome" }
+            done += stored.doneKey
+            databaseManager.keyValue.upsertValue(DONE_KEY, done.joinToString("\n").encodeToByteArray())
         }
         // Tags and downloaded copies wait in the outbox.
         if (done.size > before) send()
     }
+
+    private val StoredMomentCopy.doneKey get() = "$momentId/${payload.key}"
 
     internal fun oldMomentCopies(file: HomebaseFile): List<Pair<StoredMomentCopy, MomentCopyItem>> {
         val momentId = file.fileMetadata.appData.uniqueId ?: return emptyList()

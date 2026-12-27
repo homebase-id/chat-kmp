@@ -141,6 +141,7 @@ fun VaultScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val privateDrive by viewModel.privateDrive.collectAsStateWithLifecycle()
     val vaultListState = rememberLazyListState()
 
     // Per-section horizontal scroll positions, hoisted ABOVE the AnimatedContent
@@ -344,7 +345,7 @@ fun VaultScreen(
                     if (overlay == null) {
                         Column(contentModifier) {
                             PrivateDriveBanners(
-                                state = uiState.privateDrive,
+                                state = privateDrive,
                                 makePrivateText = MR.string.vault_make_private,
                                 signInTitle = MR.string.vault_sign_in_again_title,
                                 signInBody = MR.string.vault_sign_in_again_body,

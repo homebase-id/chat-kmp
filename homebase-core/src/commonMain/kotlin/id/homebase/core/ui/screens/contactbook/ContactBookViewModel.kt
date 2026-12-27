@@ -89,7 +89,7 @@ class ContactBookViewModel(
     private val _circleMembers = MutableStateFlow<CircleMembersUi?>(null)
 
     /**
-     * Refreshed when the Circles tab is opened rather than polled: there is no notification for a
+     * Refreshed when Contacts or its Circles tab is opened rather than polled: there is no notification for a
      * new candidate, and a count that is a screen-open old is accurate enough to decide whether to
      * say anything at all.
      */
@@ -111,9 +111,6 @@ class ContactBookViewModel(
         // skipped by the headless/foreground promotion race and leave the list spinning.
         // Idempotent once loaded.
         viewModelScope.launch { repo.ensureLoaded() }
-        // Counted on open, not only when the Circles tab is entered: the badge exists to say
-        // "there is something in there", which it cannot do if entering the tab is what finds out.
-        refreshEnrollmentCandidates()
         // Idempotent — already started by the conversation list / app bootstrap; calling it here
         // makes the Requests pill self-sufficient if the Contact Book is the first screen shown.
         viewModelScope.launch { connectionRequestService.start() }
@@ -630,7 +627,8 @@ class ContactBookViewModel(
      */
     // Back on screen: the circles tab and an open circle ask the server again; the collectors pick up the change.
     fun resumed() {
-        if (_selectedTab.value == ContactTab.CIRCLES) refreshCirclesTab()
+        // On any tab: the dot on Circles says to look there.
+        if (_selectedTab.value == ContactTab.CIRCLES) refreshCirclesTab() else refreshEnrollmentCandidates()
         if (_circleMembers.value != null) viewModelScope.launch { connectionService.refresh() }
     }
 

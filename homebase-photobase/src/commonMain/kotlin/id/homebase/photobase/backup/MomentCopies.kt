@@ -38,7 +38,7 @@ class MomentCopyFailedException(message: String) : Exception(message)
  */
 class MomentCopies(
     private val fileOps: FileOperationsProvider,
-    override val ready: Flow<Boolean>,
+    override val setUp: Flow<Boolean>,
     private val readyNow: suspend () -> Boolean,
     private val dedupe: BackupDedupe,
     private val albums: PhotoAlbums,

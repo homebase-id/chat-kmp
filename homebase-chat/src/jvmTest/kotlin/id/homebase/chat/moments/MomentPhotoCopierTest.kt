@@ -35,13 +35,14 @@ class MomentPhotoCopierTest {
 
     private val library = object : MomentPhotoLibrary {
         var readyNow = true
+        var asked = 0
         var failNext = false
         val copied = mutableListOf<MomentCopyItem>()
         val albums = mutableMapOf<Uuid, String>()
         val renamed = mutableListOf<Pair<Uuid, String>>()
         var sends = 0
 
-        override val ready = flowOf(true)
+        override val setUp = flowOf(true)
 
         override fun storedName(name: String) = name.trim()
 
@@ -49,7 +50,7 @@ class MomentPhotoCopierTest {
             sends++
         }
 
-        override suspend fun isReady() = readyNow
+        override suspend fun isReady() = readyNow.also { asked++ }
 
         override suspend fun copy(item: MomentCopyItem): MomentCopyOutcome {
             if (failNext) {
@@ -179,6 +180,25 @@ class MomentPhotoCopierTest {
         copier.copy(moments())
 
         assertEquals(listOf(2_000L), library.copied.map { it.sentAtMs })
+    }
+
+    @Test
+    fun photosIsAskedWhetherItsReadyOnlyWithSomethingToWrite() = withCopier { copier, moments ->
+        copier.copy(moments())
+        copier.rename(listOf(conversation))
+        assertEquals(0, library.asked, "no moment, and no album")
+
+        moment(2_000, MomentDescriptor.shared("", emptyMap()), media("chat_web0"))
+        copier.copy(moments())
+        assertEquals(1, library.asked)
+
+        copier.copy(moments())
+        copier.rename(listOf(conversation))
+        assertEquals(1, library.asked, "copied already, and named as its chat")
+
+        copier.rename(listOf(conversation.copy(name = "Anna B")))
+        assertEquals(2, library.asked)
+        assertEquals(listOf(chat to "Anna B"), library.renamed)
     }
 
     @Test

@@ -320,10 +320,20 @@ class FilesyncSharing(
         group.withDrivePermission(filesyncLabeledDrive.drive, DrivePermission.Write, granted)?.let { app.connections.updateCircle(it) }
     }
 
-    /** Seals each circle's key to the members it can seal to now. */
-    suspend fun sealPending() {
+    /**
+     * [sealPending] and [syncEditors] on one read of the circles, which nothing here changes meanwhile. Each is a [step]
+     * of its own, so a failed one doesn't keep the other from running.
+     */
+    suspend fun upkeep(step: suspend (what: String, suspend () -> Unit) -> Unit) = editing.withLock {
         requireSignedIn()
-        val pending = audienceCircles().keys.chunked(PARALLEL).flatMap { chunk ->
+        val circles = filesyncCircles()
+        step("sealing keys") { sealPending(circles) }
+        step("bringing editors up to date") { syncEditors(circles, removalsOnly = false) }
+    }
+
+    /** Seals each circle's key to the members it can seal to now. */
+    private suspend fun sealPending(circles: List<CircleWithMembers>) {
+        val pending = audiencesOf(circles).keys.chunked(PARALLEL).flatMap { chunk ->
             coroutineScope { chunk.map { async { it to unsealedMembersOrNone(it) } }.awaitAll() }
         }.filter { it.second.isNotEmpty() }
         if (pending.isEmpty()) return
@@ -343,11 +353,14 @@ class FilesyncSharing(
      * Gives drive Write to exactly the people a live Edit share reaches: one person through the editors circle, a group
      * through its own circle, which grants it while the group has such a share. Write is what lets them change a file,
      * and it also lets them add files anywhere on the drive. Every change here that can end an Edit share runs it;
-     * [FilesyncShareUpkeep] runs it for the ones that expire.
+     * [upkeep] runs it for the ones that expire.
      */
     suspend fun syncEditors(removalsOnly: Boolean = false) = editing.withLock {
         requireSignedIn()
-        val circles = filesyncCircles()
+        syncEditors(filesyncCircles(), removalsOnly)
+    }
+
+    private suspend fun syncEditors(circles: List<CircleWithMembers>, removalsOnly: Boolean) {
         val listed = circles.firstOrNull { it.circle.slug == FilesyncProtocol.EditorsCircleSlug }
         // One deposited joins at their next call: counted, so they're neither added again nor left in.
         val current = (listed?.members.orEmpty() + listed?.pendingMembers.orEmpty().map { it.odinId }).toSet()
@@ -358,7 +371,7 @@ class FilesyncSharing(
         val groups = readable.associate { Uuid.parse(it.circle.id) to it.circle }
         val writing = groups.filterValues { it.withDrivePermission(filesyncLabeledDrive.drive, DrivePermission.Write, granted = false) != null }.keys
         // When an Edit share can only have ended, there's nothing to read unless Write could be taken from someone.
-        if (removalsOnly && current.isEmpty() && writing.isEmpty()) return@withLock
+        if (removalsOnly && current.isEmpty() && writing.isEmpty()) return
         // A person's own circle decides whether they're an editor; a group's decides only its own Write.
         val people = shared.entries.mapNotNull { (id, a) -> (a as? FilesyncAudience.Person)?.let { id to it.odinId } }.toMap()
             .let { all -> if (removalsOnly) all.filterValues { it in current } else all }

@@ -1813,9 +1813,7 @@ val appModule = module {
         val chat = get<CredentialsManager>()
         MomentCopies(
             fileOps = get(),
-            ready = combine(get<OptionalDriveActivation>().isActivatedFlow(photosLabeledDrive), photos.driveKeys.lockedDrives) { mounted, locked ->
-                mounted && PhotobaseProtocol.DriveAlias !in locked
-            }.distinctUntilChanged(),
+            setUp = combine(get<OptionalDriveActivation>().isActivatedFlow(photosLabeledDrive).distinctUntilChanged(), photos.session.signIn) { mounted, token -> mounted && token != null },
             readyNow = { photosMounted() && PhotosDrive(photos).notReadyNow() == null },
             dedupe = ServerBackupDedupe(photos.query),
             albums = get(MomentAlbumsQualifier),
@@ -1830,7 +1828,7 @@ val appModule = module {
     single {
         val copies = get<MomentCopies>()
         OldMomentsToPhotos(
-            get(), get(), get(), get<OptionalDriveActivation>().isActivatedFlow(momentsLabeledDrive), get(), copies.ready, copies::isReady, copies::copyOldMoment, copies::send,
+            get(), get(), get(), get<OptionalDriveActivation>().isActivatedFlow(momentsLabeledDrive), get(), copies.setUp, copies::isReady, copies::copyOldMoment, copies::send,
             supervisedScope("old-moments", ioDispatcher),
         )
     }

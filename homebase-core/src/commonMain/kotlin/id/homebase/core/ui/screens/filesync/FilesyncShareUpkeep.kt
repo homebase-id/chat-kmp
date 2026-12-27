@@ -47,12 +47,11 @@ class FilesyncShareUpkeep(
         // Drive isn't set up here: its registration brings sharing with it.
         if (!sharing.ready()) return
         lastRun = TimeSource.Monotonic.markNow()
-        step("sealing keys") { sharing.sealPending() }
-        step("bringing editors up to date") { sharing.syncEditors() }
+        step("reading the circles") { sharing.upkeep(::step) }
     }
 
     // A failed step mustn't end the collector, nor keep the other from running.
-    private suspend fun <T> step(what: String, block: suspend () -> T): T? =
+    private suspend fun step(what: String, block: suspend () -> Unit) {
         try {
             block()
         } catch (e: CancellationException) {
@@ -60,8 +59,8 @@ class FilesyncShareUpkeep(
         } catch (e: Exception) {
             Logger.w(e, TAG) { "$what failed" }
             sharing.signOutIfRefused(e)
-            null
         }
+    }
 
     private companion object {
         val MIN_INTERVAL = 5.minutes

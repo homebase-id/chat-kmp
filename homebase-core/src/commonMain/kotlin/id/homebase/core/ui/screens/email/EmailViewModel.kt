@@ -14,6 +14,7 @@ import id.homebase.core.email.Thunderbird
 import id.homebase.core.email.launchMailClient
 import id.homebase.core.privatedrive.EmailPrivateDrive
 import id.homebase.core.privatedrive.PrivateDriveOptIn
+import id.homebase.core.privatedrive.PrivateDriveState
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.email.setup.EmailSetupStep
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,6 +38,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -68,8 +71,12 @@ class EmailViewModel(
     private var lastHealthCheck: TimeSource.Monotonic.ValueTimeMark? = null
     private var healthJob: Job? = null
 
-    private val _uiState = MutableStateFlow(EmailUiState(privateDrive = privateDriveOptIn.currentState(EmailPrivateDrive)))
+    private val _uiState = MutableStateFlow(EmailUiState())
     val uiState: StateFlow<EmailUiState> = _uiState.asStateFlow()
+
+    /** Not in [uiState], which the app's frame collects from the start: reading it asks the server for Email's grant. */
+    val privateDrive: StateFlow<PrivateDriveState> = privateDriveOptIn.state(EmailPrivateDrive)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), privateDriveOptIn.currentState(EmailPrivateDrive))
 
     private val _events = MutableSharedFlow<EmailUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<EmailUiEvent> = _events.asSharedFlow()
@@ -77,9 +84,6 @@ class EmailViewModel(
     init {
         // The drive changes what the server reports, so re-ask.
         viewModelScope.launch { gate.state.map { it.hookRun }.distinctUntilChanged().drop(1).filterNotNull().collect { refreshStatus() } }
-        viewModelScope.launch {
-            privateDriveOptIn.state(EmailPrivateDrive).collect { privateDrive -> _uiState.update { it.copy(privateDrive = privateDrive) } }
-        }
         viewModelScope.launch {
             optionalDriveActivation.isActivatedFlow(emailLabeledDrive).collect { activated ->
                 _uiState.update { it.copy(driveActivated = activated) }

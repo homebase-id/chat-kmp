@@ -45,6 +45,8 @@ class OldMomentsToPhotosTest {
     private val copied = mutableListOf<Pair<StoredMomentCopy, MomentCopyItem>>()
     private var failOn: String? = null
     private var sends = 0
+    private var ready = true
+    private var asked = 0
 
     @AfterTest
     fun close() = db.close()
@@ -60,8 +62,8 @@ class OldMomentsToPhotosTest {
             payloadReader = testPayloadReader(http, creds, cache, fileOps, DriveFileProvider(http, creds, cache)),
             momentsMounted = flowOf(true),
             eventBus = EventBus(),
-            photosReady = flowOf(true),
-            photosReadyNow = { true },
+            photosSetUp = flowOf(true),
+            photosReadyNow = { ready.also { asked++ } },
             copy = { stored, item ->
                 if (stored.payload.key == failOn) error("offline")
                 copied += stored to item
@@ -135,6 +137,24 @@ class OldMomentsToPhotosTest {
         migration().copyAll(moments)
         assertEquals(emptyList(), copied)
         assertEquals(0, sends, "nothing new to send")
+    }
+
+    @Test
+    fun photosIsAskedWhetherItsReadyOnlyWithAMomentToCopy() = runTest {
+        val moments = listOf(moment())
+        migration().copyAll(emptyList())
+        assertEquals(0, asked)
+
+        ready = false
+        migration().copyAll(moments)
+        assertEquals(1, asked)
+        assertEquals(emptyList(), copied, "not ready: left for a later run")
+
+        ready = true
+        migration().copyAll(moments)
+        assertEquals(2, copied.size)
+        migration().copyAll(moments)
+        assertEquals(2, asked, "all copied: nothing to ask for")
     }
 
     @Test
