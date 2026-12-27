@@ -922,6 +922,19 @@ class OptimisticWriter(
             it.withDraftLww(draft, updatedAt)
         }
 
+    /** What a deleted conversation's file says of its messages. Put back when it can't be queued: the next start tries again. */
+    suspend fun clearConversationTexts(driveId: Uuid, conversationId: Uuid): LocalAppDataWrite? {
+        var before = ConversationLocalAppDataJson()
+        val write = stampConversationLocalAppData(driveId, conversationId, "clearConversationTexts") {
+            before = it
+            it.copy(draft = null, draftUpdatedAt = UnixTimeUtc.later(it.draftUpdatedAt, UnixTimeUtc()), lastMessagePreview = null)
+        }
+        if (write?.queued is EnqueueResult.Failed) stampConversationLocalAppData(driveId, conversationId, "clearConversationTexts.undo") {
+            it.copy(draft = before.draft, draftUpdatedAt = before.draftUpdatedAt, lastMessagePreview = before.lastMessagePreview)
+        }
+        return write
+    }
+
     suspend fun stampConversationMomentsSeenUpTo(
         driveId: Uuid,
         conversationId: Uuid,

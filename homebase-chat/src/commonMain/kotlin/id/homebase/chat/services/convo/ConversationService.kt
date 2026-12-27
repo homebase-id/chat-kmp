@@ -2774,15 +2774,7 @@ class ConversationService(
 
     private suspend fun readLocalAppData(conversationId: Uuid): ConversationLocalAppDataJson? {
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null
-        val file = dbm.driveMainIndex.selectHomebaseFileByUnique(identityId, chatDrive, conversationId)
-            ?: return null
-        return file.fileMetadata.localAppData?.content?.let {
-            try {
-                OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(it)
-            } catch (_: Throwable) {
-                null
-            }
-        }
+        return dbm.driveMainIndex.selectHomebaseFileByUnique(identityId, chatDrive, conversationId)?.conversationLocalAppData()
     }
 
     /** Moves [conversationId]'s moments seen-up-to forward to [upTo], synced to my own devices; never back. */
@@ -2831,6 +2823,14 @@ class ConversationService(
             return@withLock
         }
         lastPersistedDraft = conversationId to capped
+    }
+
+    /** The draft and the preview of a deleted conversation, unless it was started again since it was asked for. */
+    suspend fun clearDeletedConversationTexts(conversationId: Uuid): Unit = draftMutex.withLock {
+        if (getConversationHomebaseFile(conversationId)?.isDeletedWithTexts() != true) return@withLock
+        val result = optimisticWriter.clearConversationTexts(chatDrive, conversationId)?.queued
+        if (result == null || result is EnqueueResult.Failed) Logger.w { "clearDeletedConversationTexts: $result for convo=$conversationId" }
+        if (lastPersistedDraft?.first == conversationId) lastPersistedDraft = null
     }
 
     /**
