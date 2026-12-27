@@ -291,6 +291,52 @@ class ConversationPreviewWriteTest {
     }
 
     @Test
+    fun aMessageRemovedBeforeItWasSentLeavesTheRow() = app {
+        arrives(message("before", base))
+        await { it.lastMessage?.text == "before" }
+        val unsent = message("oops", base + 5, from = me, pending = true)
+        arrives(unsent)
+        await { it.lastMessage?.text == "oops" }
+
+        assertTrue(fixture.optimisticWriter.removeOptimisticFile(fixture.chatDriveId, unsent.fileMetadata.appData.uniqueId!!))
+        await { it.lastMessage?.text == "before" }
+        assertEquals(base, row.latestMessageTimestamp.toEpochMilliseconds())
+        assertEquals(1, row.unreadCount)
+    }
+
+    @Test
+    fun theOnlyMessageRemovedBeforeItWasSentLeavesAnEmptyChat() = app {
+        val unsent = message("oops", base, from = me, pending = true)
+        arrives(unsent)
+        await { it.lastMessage?.text == "oops" }
+        fixture.optimisticWriter.removeOptimisticFile(fixture.chatDriveId, unsent.fileMetadata.appData.uniqueId!!)
+        await { it.isKnownEmpty }
+    }
+
+    @Test
+    fun anOlderMessageThatShowsAgainCountsAsUnread() = app {
+        val unsent = message("oops", base + 5, from = me, pending = true)
+        arrives(unsent)
+        await { it.lastMessage?.text == "oops" }
+        arrives(message("sent before that, arrived after", base))
+        fixture.optimisticWriter.removeOptimisticFile(fixture.chatDriveId, unsent.fileMetadata.appData.uniqueId!!)
+        await { it.lastMessage?.text == "sent before that, arrived after" && it.unreadCount == 1 }
+    }
+
+    @Test
+    fun removingAnUnsentMessageLeavesARowThatShowsAnother() = app {
+        val unsent = message("oops", base, from = me, pending = true)
+        arrives(unsent)
+        arrives(message("a reply", base + 5))
+        await { it.lastMessage?.text == "a reply" }
+        val shown = row
+        fixture.optimisticWriter.removeOptimisticFile(fixture.chatDriveId, unsent.fileMetadata.appData.uniqueId!!)
+        arrives(message("one more", base + 9))
+        await { it.lastMessage?.text == "one more" }
+        assertEquals(shown.unreadCount + 1, row.unreadCount)
+    }
+
+    @Test
     fun twoNotesRemovedBeforeTheWriteLeaveNeitherInTheFile() = app(conversationId = ChatProtocol.ConversationWithYourselfId) {
         val notes = listOf("first", "second", "third").mapIndexed { i, text -> message("$text note", base + i, from = me) }
         notes.forEach { arrives(it) }

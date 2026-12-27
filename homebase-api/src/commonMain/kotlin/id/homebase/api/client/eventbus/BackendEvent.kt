@@ -186,6 +186,7 @@ sealed interface BackendEvent {
         data class OptimisticRollback(
             val driveId: Uuid,
             val uniqueId: Uuid,
+            val groupId: Uuid?,
         ) : OutboxEvent
 
         /** Fired when an item is permanently dropped — either a permanent

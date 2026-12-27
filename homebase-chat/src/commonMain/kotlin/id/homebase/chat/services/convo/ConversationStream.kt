@@ -404,6 +404,9 @@ class ConversationStream(
                         }
                     }
 
+                    is BackendEvent.OutboxEvent.OptimisticRollback ->
+                        if (event.driveId == chatDrive) event.groupId?.let { refreshRow(it, ::showLastMessageAgain) }
+
                     is BackendEvent.DataEvent.BatchReceived -> {
                         if (event.driveId != chatDrive) return@collect
                         // Every BatchReceived is a live event from the WS push path
@@ -732,6 +735,22 @@ class ConversationStream(
         writeDuePreviews(current.items, updated)
     }
 
+    /** One that arrived meanwhile is left to its own event, which counts it. */
+    private suspend fun showLastMessageAgain(conversationId: Uuid) {
+        val newest = mapper.lastMessageHere(conversationId)
+        val before = _conversations.value.items
+        val shown = before.firstOrNull { it.id == conversationId }?.newestMessage ?: return
+        if (newest != null && newest.at >= shown.at) return
+        updateConversation(conversationId) { row ->
+            if (row.newestMessage != shown) return@updateConversation row
+            val lastAt = UnixTimeUtc.later(newest?.at, row.storedPreview?.at)?.toInstant()
+            row.withNewestMessage(newest).copy(latestMessageTimestamp = lastAt ?: row.latestMessageTimestamp)
+        }
+        writeDuePreviews(before, _conversations.value.items)
+        // The one before it wasn't counted if it arrived after the removed one was written.
+        refreshUnreadCount(conversationId)
+    }
+
     private suspend fun showLastActiveMessage(conversationId: Uuid, removedAtMs: Long) {
         val (msg, userDateMs) = lastActiveMessage(conversationId)
         val domain = credentialsManager.getActiveDomain()
@@ -784,10 +803,12 @@ class ConversationStream(
         }
     }
 
+    private suspend fun reload(conversationIds: Set<Uuid>) = conversationIds.forEach { refreshRow(it, ::loadConversation) }
+
     /** One that fails must not end the event collector. */
-    private suspend fun reload(conversationIds: Set<Uuid>) = conversationIds.forEach { conversationId ->
+    private suspend fun refreshRow(conversationId: Uuid, refresh: suspend (Uuid) -> Unit) {
         try {
-            loadConversation(conversationId)
+            refresh(conversationId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
