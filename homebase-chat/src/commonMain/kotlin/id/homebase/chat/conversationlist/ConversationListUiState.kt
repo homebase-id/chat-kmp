@@ -24,12 +24,12 @@ import id.homebase.chat.moments.MomentThumbnail
 import id.homebase.chat.moments.UnseenMoments
 import id.homebase.api.client.drives.query.TimeRowCursor
 import id.homebase.chat.services.CHAT_START
+import id.homebase.chat.services.LoadFailure
 import id.homebase.chat.services.ReplyPreview
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
 import id.homebase.core.avatars.AppConnectionStatus
 import id.homebase.core.gallery.GalleryImage
 import id.homebase.core.image.HomebaseImageData
-import id.homebase.core.util.FailureReason
 import id.homebase.core.util.ScrollPosition
 import id.homebase.core.widget.ReactionDisplayItem
 import io.github.vinceglb.filekit.PlatformFile
@@ -171,8 +171,8 @@ data class MessageListUiState(
     /** A loadOlderMessagesFromServer fetch is in flight; renders the top row as a
      *  spinner and suppresses re-entry. */
     val isLoadingOlderFromServer: Boolean = false,
-    /** Why it failed: the top row says so and offers to try again, and nothing loads by itself. */
-    val olderFromServerFailure: FailureReason? = null,
+    /** Why it failed: the top row says so, and nothing loads by itself. */
+    val olderFromServerFailure: LoadFailure? = null,
     /** Set when the user taps a reply-preview that points at an Event message;
      *  the screen renders [id.homebase.chat.event.EventDetailDialog] keyed off
      *  this state. Null means no host-level event detail is open. */
@@ -198,7 +198,7 @@ data class MessageListUiState(
     /** What the open conversation's Moments button shows; null when it has no moments. */
     val unseenMoments: UnseenMoments? = null,
 ) {
-    /** The server may hold messages older than local EOS (#1223): the list loads them
+    /** The server may hold messages older than local EOS: the list loads them
      *  when it comes near its top, once local paging is exhausted. */
     val serverHasMoreOlder: Boolean get() = filledFrom != CHAT_START
 }
@@ -363,7 +363,7 @@ sealed class MessageListContentModel(val id: String) {
     data object LoadingOlder : MessageListContentModel("loading-older")
 
     /** Row at the top of the list when local history is exhausted but the server may
-     *  hold older messages (#1223): a spinner while they load, "Try again" when that failed. */
+     *  hold older messages: a spinner while they load, why when that failed. */
     data object LoadServerHistory : MessageListContentModel("load-server-history")
 
     /** Spinner row at the bottom of the list while newer messages are loading. */

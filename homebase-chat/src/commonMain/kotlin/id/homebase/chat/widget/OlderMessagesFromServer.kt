@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import id.homebase.chat.conversationlist.MessageListUiState
+import id.homebase.chat.services.LoadFailure
 import id.homebase.chat.services.PaginatedConversationState
 import id.homebase.core.util.FailureReason
 import id.homebase.core.util.boundedFirstVisibleItemIndex
@@ -54,17 +55,17 @@ internal fun LazyListState.isNearTop(): Boolean {
 
 /**
  * The first or last row while there are more messages that way. Empty until they are asked for: a spinner that never ends
- * reads as a hang. After a [failure] it says so and offers to try again.
+ * reads as a hang. After a [failure] it says why, and offers to try again when that can help.
  */
 @Composable
-internal fun MoreMessagesRow(isLoading: Boolean, modifier: Modifier = Modifier, failure: FailureReason? = null, onTryAgain: () -> Unit = {}) {
+internal fun MoreMessagesRow(isLoading: Boolean, modifier: Modifier = Modifier, failure: LoadFailure? = null, onTryAgain: () -> Unit = {}) {
     Box(modifier.fillMaxWidth().heightIn(min = 56.dp), contentAlignment = Alignment.Center) {
         when {
             isLoading -> CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
             failure != null -> Column(Modifier.padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                val reason = when (failure) {
-                    is FailureReason.Known -> stringResource(failure.res)
-                    is FailureReason.Quoted -> failure.text
+                val reason = when (val reason = failure.reason) {
+                    is FailureReason.Known -> stringResource(reason.res)
+                    is FailureReason.Quoted -> reason.text
                 }
                 Text(
                     text = stringResource(MR.string.chat_error_load_older_messages, reason),
@@ -72,7 +73,7 @@ internal fun MoreMessagesRow(isLoading: Boolean, modifier: Modifier = Modifier, 
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
-                TextButton(onClick = onTryAgain) { Text(stringResource(MR.string.mini_app_try_again)) }
+                if (failure.canTryAgain) TextButton(onClick = onTryAgain) { Text(stringResource(MR.string.mini_app_try_again)) }
             }
         }
     }

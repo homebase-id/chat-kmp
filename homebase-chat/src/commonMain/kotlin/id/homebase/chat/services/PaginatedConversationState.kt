@@ -1,17 +1,24 @@
 package id.homebase.chat.services
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.FailureKind
 import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.client.drives.query.TimeRowCursor
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.core.util.FailureReason
+import id.homebase.core.util.failureReason
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlin.uuid.Uuid
+
+/** Why a load failed, and whether trying it again can help. */
+data class LoadFailure(val reason: FailureReason, val canTryAgain: Boolean)
+
+internal fun Throwable.loadFailure() = LoadFailure(failureReason(), canTryAgain = FailureKind.of(this).clearsUpByItself)
 
 /**
  * Snapshot of an open conversation's locally-loaded message slice.
@@ -33,10 +40,12 @@ data class MessageWindow(
     val filledFrom: TimeRowCursor? = CHAT_START,
     val isLoadingOlderFromServer: Boolean = false,
     /** Why the last load from the server failed; nothing but the user, or opening the chat again, tries it again. */
-    val olderFromServerFailure: FailureReason? = null,
+    val olderFromServerFailure: LoadFailure? = null,
 ) {
-    /** The server may hold messages older than local EOS (#1223). */
+    /** The server may hold messages older than local EOS. */
     val serverHasMoreOlder: Boolean get() = filledFrom != CHAT_START
+
+    val hasReadNothing: Boolean get() = olderCursor?.paging == null
 
     val canLoadOlderFromServer: Boolean get() = serverHasMoreOlder && !hasOlderMessages && !isLoadingOlderFromServer
 }
@@ -278,13 +287,17 @@ class PaginatedConversationState(
         it.copy(isLoadingOlderFromServer = true, olderFromServerFailure = null)
     }
 
-    fun endLoadingOlderFromServer(conversationId: Uuid, failure: FailureReason?) = updateWindow(conversationId) {
+    fun endLoadingOlderFromServer(conversationId: Uuid, failure: LoadFailure?) = updateWindow(conversationId) {
         it.copy(isLoadingOlderFromServer = false, olderFromServerFailure = failure)
     }
 
     fun forgetOlderFromServerFailure(conversationId: Uuid) = updateWindow(conversationId) { it.copy(olderFromServerFailure = null) }
 
     fun setFilledFrom(conversationId: Uuid, filledFrom: TimeRowCursor?) = updateWindow(conversationId) { it.copy(filledFrom = filledFrom) }
+
+    fun setOlder(conversationId: Uuid, olderCursor: QueryBatchCursor?, hasOlderMessages: Boolean) = updateWindow(conversationId) {
+        it.copy(olderCursor = olderCursor, hasOlderMessages = hasOlderMessages)
+    }
 
     /** A page from the server is in the window: the last step of loading one. */
     fun olderPageFromServerLanded(conversationId: Uuid, filledFrom: TimeRowCursor?) = updateWindow(conversationId) {

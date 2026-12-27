@@ -429,6 +429,7 @@ class DriveSync internal constructor(
     private suspend fun startFresh(start: DriveSyncPolicy.FreshStart, query: DriveQueryProvider, round: Round) {
         // Only here: a change signalled from now on may be too new for the requests below, and causes its own sync.
         killroy.value = false
+        val began = UnixTimeUtc.now()
 
         val first = mutableListOf<HomebaseFile>()
         query.eachPage(start.first, maxFiles = start.maxFiles) { page ->
@@ -457,7 +458,7 @@ class DriveSync internal constructor(
 
         write(files, goOnFrom.takeUnless { leftSomeOut }) { db ->
             // Of the millisecond it was cut off in, some may be missing.
-            start.onNewestWritten(db, cutAt?.addMilliseconds(1) ?: end ?: UnixTimeUtc.ZeroTime)
+            start.onNewestWritten(db, cutAt?.addMilliseconds(1) ?: end ?: UnixTimeUtc.ZeroTime, began)
         }
         round.report(files.size)
         if (leftSomeOut) {

@@ -31,7 +31,7 @@ data class DriveSyncPolicy(
      * @param stopsAtStartingPoint Whether the newest changes end there, or only at [maxFiles].
      * @param neverLeftOutSince How far back [neverLeftOut] goes without a starting point.
      * @param onNewestWritten In the transaction that writes the newest changes: every file changed at or after `completeSince`
-     *   is here now, [UnixTimeUtc.ZeroTime] for all there are.
+     *   is here now, [UnixTimeUtc.ZeroTime] for all there are. `began` is when this attempt did, by this device's clock.
      */
     data class FreshStart(
         val first: FileQueryParams,
@@ -39,7 +39,7 @@ data class DriveSyncPolicy(
         val stopsAtStartingPoint: Boolean,
         val neverLeftOut: FileQueryParams,
         val neverLeftOutSince: UnixTimeUtc,
-        val onNewestWritten: (db: OdinDatabase, completeSince: UnixTimeUtc) -> Unit,
+        val onNewestWritten: (db: OdinDatabase, completeSince: UnixTimeUtc, began: UnixTimeUtc) -> Unit,
         val maxFiles: Int = 1000,
     )
 }

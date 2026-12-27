@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
 import kotlin.uuid.Uuid
 
 /**
- * Server-side backfill for chats whose older messages aren't on this device (#1223): the fresh sync doesn't bring them all, see
+ * Server-side backfill for chats whose older messages aren't on this device: the fresh sync doesn't bring them all, see
  * [id.homebase.api.sync.DriveSyncPolicy.FreshStart]. Pages are upserted locally with cursor = null, so the drive's incremental
  * sync cursor is never touched, and how far a chat is filled is saved with them, see [ChatFilledFrom].
  */
@@ -41,7 +41,7 @@ class ChatServerHistory(
      * first time as many as it takes to get past that, see [ChatFilledFrom.askFrom]. On a device that doesn't know what it is
      * filled from, older than [oldestLocalSqlUserDateMs] (null = empty local window → newest server page).
      * Overlap at a tied userDate boundary is expected and harmless — the modified-timestamp guard in the upsert rejects rows
-     * we already have. Network failures propagate; the caller resets its loading state and offers to try again. Runs on
+     * we already have. Network failures propagate; the caller resets its loading state and says so. Runs on
      * Default: the chat screen calls it on Main, and decoding a page would hold Main.
      *
      * @return where it asked from: what it brought is older than that. Null for the newest there are.
@@ -78,9 +78,10 @@ class ChatServerHistory(
                 sorting = QueryBatchSortField.UserDate,
             ),
         )
+        val askedAt = UnixTimeUtc.now()
         val response = driveQueryProvider.queryBatch(chatDrive, request)
         val reached = if (response.hasMoreRows) checkNotNull(response.cursor()?.paging) else to ?: CHAT_START
-        val upserted = savePage(conversationId, creds.getIdentityId(), response.searchResults, from, reached)
+        val upserted = savePage(conversationId, creds.getIdentityId(), response.searchResults, from, reached, askedAt)
         Logger.i(tag = "ChatPaging") {
             "fetch($conversationId) from=$from to=$to fetched=${response.searchResults.size} upserted=$upserted reached=$reached"
         }
@@ -94,9 +95,10 @@ class ChatServerHistory(
         files: List<HomebaseFile>,
         from: TimeRowCursor?,
         reached: TimeRowCursor,
+        askedAt: UnixTimeUtc,
     ): Int = withContext(NonCancellable) {
         val upserted = fileProcessor.baseUpsertEntryZapZap(identityId, chatDrive, fileHeaders = files, cursor = null) { db ->
-            ChatFilledFrom.moveDown(db, conversationId, from, reached)
+            ChatFilledFrom.moveDown(db, conversationId, from, reached, askedAt)
         }.size
         if (files.any { it.fileMetadata.appData.dataType == ChatProtocol.ChatStatusMessageDataType }) {
             try {

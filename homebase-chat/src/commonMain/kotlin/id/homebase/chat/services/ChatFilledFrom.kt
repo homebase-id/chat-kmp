@@ -20,11 +20,15 @@ internal val CHAT_START = TimeRowCursor.startOf(UnixTimeUtc.ZeroTime)
  */
 object ChatFilledFrom {
 
-    /** [allChats] is what the first sync left; [chats] the ones filled further from our server. */
+    /**
+     * [allChats] is what the first sync left; [chats] the ones filled further from our server. [fromNewestAt] is when those that
+     * were filled from the newest on asked for it, by this device's clock.
+     */
     @Serializable
     private data class Stored(
         val allChats: TimeRowCursor? = null,
         val chats: Map<@Serializable(with = UuidSerializer::class) Uuid, TimeRowCursor> = emptyMap(),
+        val fromNewestAt: Map<@Serializable(with = UuidSerializer::class) Uuid, UnixTimeUtc> = emptyMap(),
     ) {
         fun of(conversationId: Uuid) = chats[conversationId] ?: allChats
     }
@@ -41,16 +45,38 @@ object ChatFilledFrom {
         dbm.keyValue.selectByKey(FILLED_FROM_KEY)?.data_?.decode()
             ?.let { stored -> stored.chats[conversationId] ?: stored.allChats?.let { TimeRowCursor.startOf(it.time.addDays(1)) } }
 
-    /** A fresh sync brought every message sent since [completeSince]; what chats were filled to before says nothing now. */
-    fun startOver(db: OdinDatabase, completeSince: UnixTimeUtc) = db.save(Stored(allChats = TimeRowCursor.startOf(completeSince)))
+    /**
+     * A fresh sync that [began] then brought every message sent since [completeSince]. What a chat was filled to before says
+     * nothing now, as others may be missing in between; one filled from the newest on while the sync ran has no such gap.
+     */
+    fun startOver(db: OdinDatabase, completeSince: UnixTimeUtc, began: UnixTimeUtc) {
+        val stored = db.stored()
+        val since = TimeRowCursor.startOf(completeSince)
+        db.save(
+            Stored(
+                allChats = since,
+                chats = stored.chats.filter { (id, filledFrom) -> filledFrom < since && stored.fromNewestAt[id]?.let { it >= began } == true },
+            ),
+        )
+    }
 
-    /** Every message between [from] (null: now) and [to] is here. Nothing moves when a fresh sync since then left a gap above [from]. */
-    internal fun moveDown(db: OdinDatabase, conversationId: Uuid, from: TimeRowCursor?, to: TimeRowCursor) {
-        val stored = db.keyValueQueries.selectByKey(FILLED_FROM_KEY).executeAsOneOrNull()?.data_?.decode() ?: Stored()
+    /**
+     * Every message between [from] (null: [askedAt]) and [to] is here. Nothing moves when a fresh sync since then left a gap
+     * above [from].
+     */
+    internal fun moveDown(db: OdinDatabase, conversationId: Uuid, from: TimeRowCursor?, to: TimeRowCursor, askedAt: UnixTimeUtc) {
+        val stored = db.stored()
         val now = stored.of(conversationId)
         if (now != null && (to >= now || from != null && from < now)) return
-        db.save(stored.copy(chats = stored.chats + (conversationId to to)))
+        db.save(
+            stored.copy(
+                chats = stored.chats + (conversationId to to),
+                fromNewestAt = if (from == null) stored.fromNewestAt + (conversationId to askedAt) else stored.fromNewestAt,
+            ),
+        )
     }
+
+    private fun OdinDatabase.stored() = keyValueQueries.selectByKey(FILLED_FROM_KEY).executeAsOneOrNull()?.data_?.decode() ?: Stored()
 
     private fun ByteArray.decode() = OdinSystemSerializer.deserialize<Stored>(decodeToString())
 

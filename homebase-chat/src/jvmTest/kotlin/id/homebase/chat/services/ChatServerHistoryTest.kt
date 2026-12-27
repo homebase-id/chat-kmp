@@ -57,7 +57,7 @@ import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
 /**
- * The server backfill (#1223): request shape, local upsert without touching the drive sync cursor, and what it
+ * The server backfill: request shape, local upsert without touching the drive sync cursor, and what it
  * says a chat is filled from.
  */
 class ChatServerHistoryTest {

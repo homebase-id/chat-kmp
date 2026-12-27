@@ -2199,7 +2199,7 @@ internal fun dateSectionLabel(
 
 /**
  * When an older page lands while the viewport is parked on a top marker row, key-based anchoring can't hold a message
- * steady (#1223) — the server row's key can vanish and the spinner row sits ABOVE the insertion point — so the viewport
+ * steady — the server row's key can vanish and the spinner row sits ABOVE the insertion point — so the viewport
  * teleports to the top of the prepended block and the proximity trigger chain-loads from there. Pin the first visible
  * message row at its previous pixel offset instead; only Message/pending rows are stable anchors (a date Section moves up
  * when older same-day messages land above it). A list that had no message yet goes to its newest. requestScrollToItem

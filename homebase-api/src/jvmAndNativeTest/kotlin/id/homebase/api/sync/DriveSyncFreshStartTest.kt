@@ -119,6 +119,7 @@ class DriveSyncFreshStartTest {
 
     private inner class App(val scope: TestScope, val drive: Drive, val db: DatabaseManager) {
         val completeSince = mutableListOf<Long>()
+        val began = mutableListOf<UnixTimeUtc>()
         val stopped = mutableListOf<BackendEvent.DriveEvent.Stopped>()
         val progress = mutableListOf<Int>()
         var whileWriting: () -> Unit = {}
@@ -149,7 +150,7 @@ class DriveSyncFreshStartTest {
                         stopsAtStartingPoint = !keeps,
                         neverLeftOut = FileQueryParams(dataType = listOf(COMMAND)),
                         neverLeftOutSince = UnixTimeUtc(50),
-                        onNewestWritten = { _: OdinDatabase, since -> whileWriting(); completeSince += since.milliseconds },
+                        onNewestWritten = { _: OdinDatabase, since, attemptBegan -> whileWriting(); completeSince += since.milliseconds; began += attemptBegan },
                         maxFiles = atMost,
                     ),
                     catchUp = DriveSyncPolicy.CatchUp(doneKey, listOf(FileQueryParams(fileType = listOf(LIST)))),
@@ -403,7 +404,11 @@ class DriveSyncFreshStartTest {
 
             drive.asked.clear()
             drive.fails = { null }
+            val startedOver = UnixTimeUtc.now()
+            lateinit var firstAnswer: UnixTimeUtc
+            drive.onAsked = { if (it == 0) firstAnswer = UnixTimeUtc.now() }
             app.round()
+            assertTrue(app.began.last() in startedOver..firstAnswer, "each attempt says when it began itself, before it asks")
             assertEquals(3, drive.asked.size)
             assertAsksForTheList(drive.asked[0])
             assertNull(drive.asked[1].cursor())

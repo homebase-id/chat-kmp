@@ -303,7 +303,7 @@ class ConversationListViewModel(
         messagesUiState = _messagesUiState,
         isMessageInWindow = chatMessageStream::isMessageInWindow,
         isExcludedFromView = ::isExcludedFromView,
-        loadAroundMessage = chatMessageStream::loadConversationAroundMessage,
+        loadAroundMessage = { conversationId, messageId -> loadAroundJumpTarget(conversationId, messageId) },
         reportNotShown = ::reportJumpTargetNotShown,
         reportExcluded = ::reportJumpTargetExcluded,
     )
@@ -444,23 +444,32 @@ class ConversationListViewModel(
         // seed, hanging the jump with no toast and no spinner.
         isMessageLocal = { messageId -> chatMessageStream.getMessage(messageId) != null },
         requestSync = ::requestJumpTargetSync,
-        setWaiting = { messageId, waiting ->
-            _messagesUiState.update { state ->
-                when {
-                    waiting -> state.copy(awaitingJumpMessageId = messageId)
-                    // Compare-and-clear: a cancelled wait's teardown runs on a later Main
-                    // dispatch and must not wipe a newer conversation's pending jump.
-                    state.awaitingJumpMessageId == messageId ->
-                        state.copy(awaitingJumpMessageId = null)
-                    else -> state
-                }
-            }
-        },
+        setWaiting = ::setAwaitingJump,
         // It may have come into the window by itself, or be left out of it for what is missing after it.
         seedWindowAround = { conversationId, messageId -> jumpCoordinator.ensureWindowContains(conversationId, messageId) },
         reportNotShown = ::reportJumpTargetNotShown,
         sendInfo = { res -> sendEvent(ConversationListUiEvent.ShowInfoMessage(res)) },
     )
+
+    private fun setAwaitingJump(messageId: Uuid, waiting: Boolean) {
+        _messagesUiState.update { state ->
+            when {
+                waiting -> state.copy(awaitingJumpMessageId = messageId)
+                // Compare-and-clear: a cancelled wait's teardown runs on a later Main
+                // dispatch and must not wipe a newer conversation's pending jump.
+                state.awaitingJumpMessageId == messageId ->
+                    state.copy(awaitingJumpMessageId = null)
+                else -> state
+            }
+        }
+    }
+
+    private suspend fun loadAroundJumpTarget(conversationId: Uuid, messageId: Uuid): AroundMessage =
+        try {
+            chatMessageStream.loadConversationAroundMessage(conversationId, messageId, onFetch = { setAwaitingJump(messageId, true) })
+        } finally {
+            setAwaitingJump(messageId, false)
+        }
 
     /** [onGiveUp] disarms the caller's per-emission scroll retry. */
     private fun CoroutineScope.handleJumpTargetMiss(
@@ -1527,6 +1536,8 @@ class ConversationListViewModel(
                     viewModelScope.launch {
                         try {
                             jumpCoordinator.jumpToMessage(conversationId, action.messageId)
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             Logger.w(throwable = e, tag = TAG) {
                                 "jump-to-message failed id=$conversationId message=${action.messageId}: ${e.message}"
@@ -2133,8 +2144,11 @@ class ConversationListViewModel(
                         // newer messages arrived since. The fallback inside
                         // loadConversationAroundMessage covers the case where
                         // the anchor's message has been purged from the DB.
-                        val outcome = chatMessageStream
-                            .loadConversationAroundMessage(conversationId, anchorTarget, fillFromServer = messageIdForScroll != null)
+                        val outcome = if (messageIdForScroll != null) {
+                            loadAroundJumpTarget(conversationId, anchorTarget)
+                        } else {
+                            chatMessageStream.loadConversationAroundMessage(conversationId, anchorTarget, fillFromServer = false)
+                        }
                         logJumpTargetLookup(conversationId, anchorTarget, outcome, trigger)
                         if (outcome != AroundMessage.Shown && messageIdForScroll != null) {
                             handleJumpTargetMiss(conversationId, messageIdForScroll, outcome, trigger) {
@@ -2199,7 +2213,7 @@ class ConversationListViewModel(
                                 if (window.hasOlderMessages) {
                                     models.add(MessageListContentModel.LoadingOlder)
                                 } else if (window.serverHasMoreOlder) {
-                                    // Local EOS: older history may still exist on the server (#1223).
+                                    // Local EOS: older history may still exist on the server.
                                     models.add(MessageListContentModel.LoadServerHistory)
                                 } else {
                                     models.add(MessageListContentModel.Header)

@@ -17,5 +17,5 @@ internal fun freshStart(vararg fileTypes: Int) = DriveSyncPolicy.FreshStart(
     stopsAtStartingPoint = false,
     neverLeftOut = FileQueryParams(),
     neverLeftOutSince = UnixTimeUtc.ZeroTime,
-    onNewestWritten = { _, _ -> },
+    onNewestWritten = { _, _, _ -> },
 )

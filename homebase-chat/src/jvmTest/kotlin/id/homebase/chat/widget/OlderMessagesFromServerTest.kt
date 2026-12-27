@@ -33,6 +33,7 @@ import id.homebase.chat.conversationlist.MessageListUiState
 import id.homebase.chat.conversationlist.messageListKey
 import id.homebase.chat.data.chatMessage
 import id.homebase.chat.services.CHAT_START
+import id.homebase.chat.services.LoadFailure
 import id.homebase.core.util.FailureReason
 import id.homebase.resources.MR
 import id.homebase.resources.error_unreachable
@@ -82,8 +83,11 @@ class OlderMessagesFromServerTest {
             )
         }
 
-        fun fail() {
-            state = state.copy(isLoadingOlderFromServer = false, olderFromServerFailure = FailureReason.Known(MR.string.error_unreachable))
+        fun fail(canTryAgain: Boolean = true) {
+            state = state.copy(
+                isLoadingOlderFromServer = false,
+                olderFromServerFailure = LoadFailure(FailureReason.Known(MR.string.error_unreachable), canTryAgain),
+            )
         }
     }
 
@@ -184,6 +188,16 @@ class OlderMessagesFromServerTest {
         waitForIdle()
         assertEquals(2, chat.asked)
         onNodeWithText("Try again").assertDoesNotExist()
+    }
+
+    @Test
+    fun aFailureThatWouldHappenAgainOnlySaysWhy() = runComposeUiTest {
+        val chat = Chat(emptyList())
+        show(chat)
+        chat.fail(canTryAgain = false)
+        waitUntil { onAllNodesWithText("Failed to load older messages", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Try again").assertDoesNotExist()
+        assertEquals(1, chat.asked)
     }
 
     @Test

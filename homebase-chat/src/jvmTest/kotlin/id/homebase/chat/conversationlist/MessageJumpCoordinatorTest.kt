@@ -6,10 +6,15 @@ import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.AroundMessage
 import id.homebase.chat.services.MessageAppData
 import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -69,7 +74,7 @@ class MessageJumpCoordinatorTest {
 
         fun coordinator(
             state: MutableStateFlow<MessageListUiState>,
-            onLoadAround: (Uuid) -> Unit = {},
+            onLoadAround: suspend (Uuid) -> Unit = {},
         ) = MessageJumpCoordinator(
             messagesUiState = state,
             isMessageInWindow = { _, messageId -> window.contains(messageId) },
@@ -238,6 +243,51 @@ class MessageJumpCoordinatorTest {
         assertEquals(0, harness.loadAroundCalls)
         assertNull(state.value.scrollPosition)
         assertNull(state.value.highlightedMessageId)
+    }
+
+    @Test
+    fun aSecondTapOnATargetStillBeingFetchedDoesNothing() = runTest {
+        val target = Uuid.random()
+        val harness = Harness(windowIds = emptyList(), onDisk = setOf(target))
+        val fetched = CompletableDeferred<Unit>()
+        val coordinator = harness.coordinator(stateWith(emptyList())) { fetched.await() }
+        val first = launch { coordinator.jumpToMessage(conversationId, target) }
+        runCurrent()
+
+        coordinator.jumpToMessage(conversationId, target)
+        assertEquals(1, harness.loadAroundCalls)
+
+        fetched.complete(Unit)
+        first.join()
+        assertEquals(target, coordinator.pendingTarget)
+        harness.window.clear()
+        coordinator.jumpToMessage(conversationId, target)
+        assertEquals(2, harness.loadAroundCalls, "once it is done, a tap jumps again")
+    }
+
+    @Test
+    fun aJumpStillBeingFetchedGivesWayToTheNextOneAndToOpeningAChat() = runTest {
+        val target = Uuid.random()
+        val other = Uuid.random()
+        val rendered = message(Uuid.random())
+        val next = listOf<suspend (MessageJumpCoordinator) -> Unit>(
+            { it.jumpToMessage(conversationId, other) },
+            { it.jumpToMessage(conversationId, rendered.message.id) },
+            { it.arm(Uuid.random(), null) },
+        )
+        for (supersede in next) {
+            val harness = Harness(windowIds = listOf(rendered.message.id), onDisk = setOf(target, other))
+            val coordinator = harness.coordinator(stateWith(listOf(rendered))) { if (it == target) awaitCancellation() }
+            val first = launch { coordinator.jumpToMessage(conversationId, target) }
+            runCurrent()
+
+            supersede(coordinator)
+            first.join()
+
+            assertTrue(first.isCancelled)
+            assertNotEquals(target, coordinator.pendingTarget)
+            assertTrue(harness.reportedUnavailable.isEmpty() && harness.reportedNotFilled.isEmpty())
+        }
     }
 
     @Test

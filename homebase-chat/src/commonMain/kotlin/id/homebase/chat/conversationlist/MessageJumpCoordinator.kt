@@ -2,8 +2,11 @@ package id.homebase.chat.conversationlist
 
 import id.homebase.chat.services.AroundMessage
 import id.homebase.core.util.ScrollPosition
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlin.uuid.Uuid
 
 /** Outcome of matching an armed jump target against a freshly emitted window. */
@@ -41,7 +44,14 @@ internal class MessageJumpCoordinator(
 
     private var pendingConversationId: Uuid? = null
 
+    private class Jump(val messageId: Uuid, val job: Job)
+
+    private var running: Jump? = null
+
+    /** A jump still fetching its target from our server gives way: it would put its window in place of the newer one's. */
     fun arm(conversationId: Uuid, messageId: Uuid?) {
+        running?.job?.cancel()
+        running = null
         pendingTarget = messageId
         pendingConversationId = messageId?.let { conversationId }
     }
@@ -79,7 +89,9 @@ internal class MessageJumpCoordinator(
         return loadAroundMessage(conversationId, messageId)
     }
 
+    /** Does nothing while a jump to [messageId] is still running. */
     suspend fun jumpToMessage(conversationId: Uuid, messageId: Uuid) {
+        if (running?.messageId == messageId) return
         // Before the window checks: an excluded target IS in the window, so they
         // would read it as "not here yet" and arm a retry that can never resolve.
         if (isExcludedFromView(conversationId, messageId)) {
@@ -94,6 +106,7 @@ internal class MessageJumpCoordinator(
         }
 
         if (renderedIndex != -1) {
+            if (running != null) arm(conversationId, null)
             messagesUiState.update {
                 it.copy(
                     scrollPosition = ScrollPosition(
@@ -109,7 +122,12 @@ internal class MessageJumpCoordinator(
 
         arm(conversationId, messageId)
         messagesUiState.update { it.copy(highlightedMessageId = messageId) }
-        val outcome = ensureWindowContains(conversationId, messageId)
+        val jump = Jump(messageId, currentCoroutineContext().job).also { running = it }
+        val outcome = try {
+            ensureWindowContains(conversationId, messageId)
+        } finally {
+            if (running === jump) running = null
+        }
         if (outcome != AroundMessage.Shown) {
             reportNotShown(conversationId, messageId, outcome)
             if (pendingTarget == messageId) disarm()
