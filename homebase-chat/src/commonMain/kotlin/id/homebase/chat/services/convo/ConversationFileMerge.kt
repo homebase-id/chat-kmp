@@ -108,6 +108,7 @@ internal fun mergeConversationFileUpdate(
         fileUpdated = incoming.fileUpdated,
         lastRead = reconciled.lastRead,
         storedPreview = existing.storedPreviewAfter(incoming),
+        previewDue = existing.previewDue || incoming.previewDue,
         hasHadMessages = existing.hasHadMessages || incoming.hasHadMessages,
         dirty = reconciled.dirty,
     )
@@ -178,6 +179,33 @@ internal fun mergeReloadedConversationRow(
         merged = merged,
         remoteLastReadAdvanced = reconciled.lastRead != prior.lastRead,
     )
+}
+
+/** The rows [now], with the last messages that a load begun at [before] put in [loaded]. What a row got meanwhile stays. */
+internal fun withLoadedLastMessages(
+    now: List<ConversationUiModel>,
+    before: List<ConversationUiModel>,
+    loaded: List<ConversationUiModel>,
+): List<ConversationUiModel> {
+    if (now === before) return loaded
+    val rowsBefore = before.associateBy { it.id }
+    val rowsLoaded = loaded.associateBy { it.id }
+    return now.map { row ->
+        val was = rowsBefore[row.id] ?: return@map row
+        val new = rowsLoaded.getValue(row.id)
+        if (row === was) return@map new
+        val here = row.newestMessage
+        val hasHeard = here != was.newestMessage && (here == null || new.newestMessage == null || here.at >= new.newestMessage.at)
+        row.copy(
+            newestMessage = if (hasHeard) here else new.newestMessage,
+            storedPreview = if (row.storedPreview != was.storedPreview) row.storedPreview else new.storedPreview,
+            previewDue = row.previewDue || new.previewDue,
+            latestMessageTimestamp = if (row.latestMessageTimestamp != was.latestMessageTimestamp) maxOf(row.latestMessageTimestamp, new.latestMessageTimestamp)
+            else new.latestMessageTimestamp,
+            conversationState = if (row.conversationState != was.conversationState) row.conversationState else new.conversationState,
+            archivedAt = if (row.archivedAt != was.archivedAt) row.archivedAt else new.archivedAt,
+        )
+    }
 }
 
 internal class ReloadedRows(

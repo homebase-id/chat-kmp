@@ -135,12 +135,16 @@ internal fun MessageUiModel.asLastMessage(at: UnixTimeUtc, activeUserDomain: Odi
         isSent = isOnServer,
         isConfirmed = isConfirmed,
         isPendingSend = isPendingSend,
-        replacesStored = isDeleted || (isEdited && isConfirmed),
+        replacesStored = isDeleted || (isConfirmed && (isEdited || isAgentCardEdited)),
         deliveryStatus = messageAppData.deliveryStatus,
         isViewOnceOpened = messageContent is MessageContent.ViewOnce && payloads.isNullOrEmpty(),
         unstoredContent = messageContent.takeIf { preview == null },
     )
 }
+
+// An agent edits its card in place; no other message with typed content can be edited.
+private val MessageUiModel.isAgentCardEdited: Boolean
+    get() = ((messageContent as? MessageContent.AgentUi)?.descriptor?.rev ?: 0) > 0
 
 private fun MessageUiModel.previewAt(at: UnixTimeUtc, from: OdinId?): LastMessagePreview? {
     fun preview(kind: LastMessageKind, text: String? = null, seconds: Int? = null) =

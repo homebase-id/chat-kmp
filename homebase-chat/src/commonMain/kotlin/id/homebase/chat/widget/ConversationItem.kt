@@ -69,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.homebase.api.common.OdinId
+import id.homebase.api.util.truncateToGraphemes
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.data.LastMessageKind
@@ -321,7 +322,7 @@ fun ConversationItem(
                     // so the row advertises unsent text the way every messenger does.
                     val draftRaw = enrichedData.conversation.draft
                     val draftPreview = remember(draftRaw) {
-                        draftRaw?.messagePlainText(maxCodePoints = 200)?.ifEmpty { null }
+                        draftRaw?.messagePlainText()?.truncateToGraphemes(200)?.ifEmpty { null }
                     }
                     val draftLabel = stringResource(
                         MR.string.chat_preview_sender_label,

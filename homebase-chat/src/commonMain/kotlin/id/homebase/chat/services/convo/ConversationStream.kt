@@ -780,6 +780,7 @@ class ConversationStream(
             writeDuePreviews(before = emptyList(), after = listOf(incoming))
         } else {
             updateConversation(existing, incoming)
+            writeDuePreviews(before = listOf(existing), after = _conversations.value.items.filter { it.id == conversationId })
         }
     }
 
@@ -1182,11 +1183,13 @@ class ConversationStream(
             patched.copy(conversationState = ConversationState.Active, archivedAt = null)
         }
 
-        _conversations.value = current.copy(
-            items = updated,
-            enrichment = current.enrichment.copy(hasLastMessages = true),
-        )
-        writeDuePreviews(current.items, updated)
+        val shown = _conversations.updateAndGet {
+            it.copy(
+                items = withLoadedLastMessages(now = it.items, before = current.items, loaded = updated),
+                enrichment = it.enrichment.copy(hasLastMessages = true),
+            )
+        }
+        writeDuePreviews(current.items, shown.items)
         correctStoredPreviews(domain)
 
         for ((id, baseline) in toUnarchive) {

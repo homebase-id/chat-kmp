@@ -2,11 +2,13 @@ package id.homebase.chat.data
 
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
+import id.homebase.chat.agentui.AgentUiDescriptor
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.convo.applyIncomingMessageBump
 import id.homebase.chat.services.convo.mergeConversationFileUpdate
 import id.homebase.chat.services.convo.mergeReloadedConversationRow
 import id.homebase.chat.services.convo.withLastActiveMessage
+import id.homebase.chat.services.convo.withLoadedLastMessages
 import id.homebase.chat.data.ConversationUiModel.Companion.updateWithLatestMessage
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -272,6 +274,45 @@ class LastMessageRulesTest {
             assertEquals("deleted", it.toStore()?.kind)
             assertEquals("unread", it.lastMessage?.text)
         }
+    }
+
+    @Test
+    fun anEditedAgentCardMarks() {
+        fun card(title: String, rev: Int) = chatMessage(alice, 5, messageContent = MessageContent.AgentUi(AgentUiDescriptor(fallback = "f", title = title, rev = rev)))
+        val chat = conversation(lastReadMs = 5, latestMs = 5).hears(card("Draft", 0)).let { it.copy(storedPreview = it.toStore(null)) }
+        assertFalse(chat.isMarked)
+        val edited = chat.hears(card("Done", 1))
+        assertTrue(edited.isMarked)
+        assertEquals("Done", edited.toStore()?.text)
+        assertFalse(edited.copy(previewDue = false).hears(card("Done", 2)).isMarked, "the title stayed")
+    }
+
+    @Test
+    fun whatARowHeardDuringALoadStays() {
+        val quiet = conversation(latestMs = 5)
+        val deleted = conversation(stored = stored("secret", 5), lastReadMs = 5, latestMs = 5)
+        val read = conversation(latestMs = 5)
+        val behind = conversation(latestMs = 5)
+        val before = listOf(quiet, deleted, read, behind)
+        val loaded = before.map { it.updateWithLatestMessage(chatMessage(alice, 5, "secret"), me) }
+        val inserted = conversation()
+        val now = listOf(
+            quiet,
+            deleted.hears(chatMessage(alice, 5, "", isDeleted = true)),
+            read.reads(5),
+            behind.hears(chatMessage(alice, 3, "an older one")),
+            inserted,
+        )
+
+        val rows = withLoadedLastMessages(now, before, loaded)
+        assertEquals("secret", rows[0].lastMessage?.text)
+        assertEquals("deleted", rows[1].lastMessage?.kind)
+        assertTrue(rows[1].previewDue)
+        assertEquals("deleted", rows[1].toStore()?.kind)
+        assertEquals("secret", rows[2].lastMessage?.text)
+        assertTrue(rows[2].dirty)
+        assertEquals("secret", rows[3].lastMessage?.text)
+        assertEquals(inserted, rows[4])
     }
 
     @Test

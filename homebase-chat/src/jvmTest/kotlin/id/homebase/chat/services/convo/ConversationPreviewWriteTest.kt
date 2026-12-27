@@ -385,6 +385,23 @@ class ConversationPreviewWriteTest {
     }
 
     @Test
+    fun aDeletionFoundByReloadingTheChatIsWrittenToo() = app {
+        val secret = message("secret", base)
+        arrives(secret)
+        await { it.unreadCount == 1 }
+        readUpTo(base)
+        write()
+        await { it.storedPreview?.text == "secret" && !it.isMarked }
+
+        fixture.insertHomebaseFile(secret.changedTo(null))
+        stream.loadConversation(convoId)
+        assertTrue(row.previewDue)
+        assertEquals(1, asked)
+        write()
+        assertFalse("secret" in fileContent())
+    }
+
+    @Test
     fun aWriteUnderWayIsFinishedWhenAnotherIsAskedFor() = app(debounceMs = 1) {
         val message = message("read", base)
         arrives(message)
