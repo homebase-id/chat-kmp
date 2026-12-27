@@ -116,6 +116,7 @@ internal fun file(
     keyHeader: KeyHeader = KeyHeader.newRandom16(),
     payloads: List<PayloadDescriptor>? = null,
     fileState: FileState = FileState.Active,
+    created: Long = updated,
 ) = HomebaseFile(
     fileId = Uuid.random(),
     driveId = Uuid.parse("9ff813af-f2d6-1e2f-9b9d-b189e72d1a11"),
@@ -128,7 +129,7 @@ internal fun file(
             uniqueId = uniqueId, tags = tags, fileType = fileType, dataType = dataType, groupId = groupId, userDate = userDate, content = content,
         ),
         localAppData = LocalAppMetadata(tags = localTags),
-        created = UnixTimeUtc(updated),
+        created = UnixTimeUtc(created),
         updated = UnixTimeUtc(updated),
         senderOdinId = sender,
         originalAuthor = originalAuthor,

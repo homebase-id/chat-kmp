@@ -10,6 +10,8 @@ import id.homebase.api.client.connections.IntroductionSender
 import id.homebase.api.client.drives.FileStateFilter
 import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.drives.QueryBatchSortField
+import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.drives.files.DeleteFilesByGroupIdOutboxRequest
 import id.homebase.api.client.drives.files.DeleteLocalFilesByFileIdRequest
@@ -2904,6 +2906,7 @@ class ConversationService(
                     // post-sync basic list lands in last-message order. mapToBasic
                     // reads it back from localAppData.
                     latestMessageTimestamp = UnixTimeUtc(convo.latestMessageTimestamp.toEpochMilliseconds()),
+                    lastReadArrivedAt = arrivalOfLastRead(id, target),
                 )
                 if (write == null) {
                     if (optimisticWriter.isLocalOnlyConversation(chatDrive, id)) {
@@ -2937,6 +2940,27 @@ class ConversationService(
                 // Leave dirty — the next debounce flush retries it.
             }
         }
+    }
+
+    private suspend fun arrivalOfLastRead(conversationId: Uuid, lastRead: UnixTimeUtc): UnixTimeUtc? = try {
+        QueryBatch(credentialsManager.requireActiveCredentials().getIdentityId()).queryBatchAsync(
+            dbm = dbm,
+            driveId = chatDrive,
+            noOfItems = 10,
+            cursor = QueryBatchCursor.fromStartPoint(lastRead),
+            sortField = QueryBatchSortField.UserDate,
+            fileSystemType = FileSystemType.Standard.value,
+            filetypesAnyOf = listOf(ChatProtocol.MessageFileType),
+            groupIdAnyOf = listOf(conversationId),
+        )
+            // One our server hasn't confirmed yet has this device's time; ten gets past those.
+            .records.firstOrNull { !it.isLocalOnlyPlaceholder }?.fileMetadata?.created
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // The read time goes out without it.
+        Logger.w(throwable = e, tag = "MarkAsRead") { "when the last read message of convo=$conversationId arrived couldn't be read" }
+        null
     }
 
     /**
