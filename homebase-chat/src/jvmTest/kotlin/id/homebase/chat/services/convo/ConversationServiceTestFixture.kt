@@ -295,9 +295,6 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
         fileId: Uuid = Uuid.random(),
         archivalStatus: Int = 0,
         userDateMs: Long? = null,
-        createdMs: Long? = null,
-        updatedMs: Long? = null,
-        localTags: List<Uuid> = emptyList(),
     ) {
         val now = Clock.System.now().epochSeconds
         val userDate = userDateMs ?: (now * 1000)
@@ -314,8 +311,8 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
               },
               "fileMetadata": {
                 "globalTransitId": "${Uuid.random()}",
-                "created": ${createdMs ?: (now * 1000)},
-                "updated": ${updatedMs ?: (now * 1000)},
+                "created": ${now}000,
+                "updated": ${now}000,
                 "transitCreated": ${now}000,
                 "transitUpdated": 0,
                 "isEncrypted": false,
@@ -332,7 +329,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
                   "previewThumbnail": null,
                   "archivalStatus": $archivalStatus
                 },
-                "localAppData": ${if (localTags.isEmpty()) "null" else """{"tags": [${localTags.joinToString { "\"$it\"" }}]}"""},
+                "localAppData": null,
                 "referencedFile": null,
                 "reactionPreview": null,
                 "versionTag": "${Uuid.random()}",

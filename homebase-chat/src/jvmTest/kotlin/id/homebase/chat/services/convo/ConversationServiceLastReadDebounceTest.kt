@@ -110,28 +110,31 @@ class ConversationServiceLastReadDebounceTest {
                 val service = fixture.build(scope = serviceScope)
                 val convoId = fixture.seedOneOnOne(other = "alice.test")
                 suspend fun readUpTo(ms: Long) {
-                    fixture.participantLookup.setLastRead(
-                        convoId, Instant.fromEpochMilliseconds(ms), latestMessageTimestamp = Instant.fromEpochMilliseconds(10_000L), dirty = true,
-                    )
+                    fixture.participantLookup.setLastRead(convoId, Instant.fromEpochMilliseconds(ms), dirty = true)
                     service.flushLastReadNow()
                 }
+                suspend fun message(sentAt: Long, created: Long, updated: Long = created, confirmed: Boolean = true) = fixture.insertHomebaseFile(
+                    file(
+                        Uuid.random(), ChatProtocol.MessageFileType, content = null, sender = OdinId("alice.test"), updated = updated,
+                        created = created, groupId = convoId, userDate = sentAt, versionTag = Uuid.random().takeIf { confirmed },
+                    ),
+                )
 
                 readUpTo(1_000)
                 assertNull(fixture.lastReadArrivedAt(convoId), "no message here")
 
-                fixture.seedMessage(convoId, "alice.test", userDateMs = 4_000, createdMs = 4_100)
-                // Alice's clock is behind; a reaction changed it long after the next one came.
-                fixture.seedMessage(convoId, "alice.test", userDateMs = 5_000, createdMs = 95_000, updatedMs = 200_000)
-                fixture.seedMessage(convoId, "alice.test", userDateMs = 6_000, createdMs = 96_000)
+                message(sentAt = 4_000, created = 4_100)
+                // The sender's clock is behind; a reaction changed it long after the next one came.
+                message(sentAt = 5_000, created = 95_000, updated = 200_000)
+                message(sentAt = 6_000, created = 96_000)
                 readUpTo(5_000)
                 assertEquals(95_000, fixture.lastReadArrivedAt(convoId), "when the last one read arrived, not the unread one, nor when it was sent or changed")
 
-                fixture.seedMessage(convoId, fixture.testDomain, userDateMs = 7_000, createdMs = 900_000, localTags = listOf(ChatProtocol.isPendingSendTag))
+                message(sentAt = 7_000, created = 900_000, confirmed = false)
                 readUpTo(7_000)
-                assertEquals(96_000, fixture.lastReadArrivedAt(convoId), "one still being sent has this device's time")
+                assertEquals(96_000, fixture.lastReadArrivedAt(convoId), "one our server hasn't confirmed has this device's time")
 
-                // Sent later, but here earlier.
-                fixture.seedMessage(convoId, "alice.test", userDateMs = 8_000, createdMs = 50_000)
+                message(sentAt = 8_000, created = 50_000)
                 readUpTo(8_000)
                 assertEquals(96_000, fixture.lastReadArrivedAt(convoId), "never back")
             }

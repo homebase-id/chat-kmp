@@ -10,6 +10,8 @@ import id.homebase.api.client.connections.IntroductionSender
 import id.homebase.api.client.drives.FileStateFilter
 import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.drives.QueryBatchSortField
+import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.drives.files.DeleteFilesByGroupIdOutboxRequest
 import id.homebase.api.client.drives.files.DeleteLocalFilesByFileIdRequest
@@ -34,8 +36,6 @@ import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.database.DatabaseManager
-import id.homebase.api.client.drives.query.QueryBatchCursor
-import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.sync.database.QueryBatch
 import id.homebase.api.sync.database.EnqueueResult
 import id.homebase.api.sync.database.OutboxSync
@@ -2942,20 +2942,19 @@ class ConversationService(
         }
     }
 
-    /** Null when no message up to [lastRead] is stored here. One still being sent has this device's time, so it doesn't count. */
     private suspend fun arrivalOfLastRead(conversationId: Uuid, lastRead: UnixTimeUtc): UnixTimeUtc? =
         QueryBatch(credentialsManager.requireActiveCredentials().getIdentityId()).queryBatchAsync(
             dbm = dbm,
             driveId = chatDrive,
             noOfItems = 10,
-            // Newest first from here, this moment included.
             cursor = QueryBatchCursor.fromStartPoint(lastRead),
             sortField = QueryBatchSortField.UserDate,
             fileSystemType = FileSystemType.Standard.value,
             filetypesAnyOf = listOf(ChatProtocol.MessageFileType),
             groupIdAnyOf = listOf(conversationId),
-        ).records.map { it.fileMetadata }
-            .firstOrNull { ChatProtocol.isPendingSendTag !in it.localAppData?.tags.orEmpty() }?.created
+        )
+            // One our server hasn't confirmed yet has this device's time; ten gets past those.
+            .records.firstOrNull { !it.isLocalOnlyPlaceholder }?.fileMetadata?.created
 
     /**
      * Cancel any pending debounce and synchronously flush all pending lastRead
