@@ -360,6 +360,26 @@ internal class MessageJumpTest : ChatOnDeviceTest() {
     }
 
     @Test
+    fun aMessageTheChatsOwnLoadBringsIsWhereTheListStays() = onDevice(Server(400)) { device ->
+        val messages = device.server.messages
+        device.has(*messages.takeLast(10).toTypedArray(), completeSince = after(390))
+        val hold = CompletableDeferred<Unit>().also { device.server.holdLookup = it }
+        val chat = Chat(device, this)
+
+        chat.openAt(messages[380].id)
+        backgroundScope.launch { device.stream.fillWindow(conversationId) }
+        chat.until("the list is there") { chat.landed.isNotEmpty() }
+        assertNull(chat.state.value.awaitingJumpMessageId)
+        val filled = device.window
+        hold.complete(Unit)
+        repeat(50) { chat.until("") { true }; Thread.sleep(2) }
+
+        assertSame(filled, device.window)
+        assertEquals(listOf(messages[380].id), chat.landed)
+        assertEquals(emptyList(), chat.reported)
+    }
+
+    @Test
     fun aNotificationsMessageThatCameWhileTheChatOpenedAsksForNothing() = onDevice(Server(400)) { device ->
         val messages = device.server.messages
         device.has(*messages.takeLast(10).toTypedArray(), completeSince = after(390))

@@ -296,6 +296,29 @@ class MessageJumpCoordinatorTest {
     }
 
     @Test
+    fun aTargetAnotherLoadBringsEndsTheJumpHoweverItsOwnLoadEnds() = runTest {
+        val ends = listOf<suspend () -> AroundMessage>({ AroundMessage.Shown }, { AroundMessage.NotHere }, { throw IllegalStateException("offline") })
+        for (end in ends) {
+            val target = Uuid.random()
+            val hold = CompletableDeferred<Unit>()
+            val state = stateWith(emptyList())
+            val harness = Harness(windowIds = emptyList()).apply { fetch = { hold.await(); end() } }
+            val coordinator = harness.coordinator(this, state)
+            coordinator.jumpTo(conversationId, target)
+            runCurrent()
+
+            assertEquals(JumpTargetResolution.Landed(0), coordinator.resolvePendingJump(listOf(message(target))))
+            assertNull(state.value.awaitingJumpMessageId)
+            hold.complete(Unit)
+            runCurrent()
+
+            assertEquals(emptyList(), harness.reported)
+            assertEquals(target, state.value.highlightedMessageId)
+            assertNull(coordinator.pendingTarget)
+        }
+    }
+
+    @Test
     fun openingAtAMessageCancelledMeanwhileStillOpensTheChatButDoesntJump() = runTest {
         val target = Uuid.random()
         val state = stateWith(emptyList())

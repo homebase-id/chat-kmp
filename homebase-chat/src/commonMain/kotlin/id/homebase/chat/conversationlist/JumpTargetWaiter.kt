@@ -24,8 +24,8 @@ class JumpTargetWaiter(
     suspend fun awaitArrival(conversationId: Uuid, messageId: Uuid): Boolean {
         if (isMessageLocal(messageId)) return true
         val start = TimeSource.Monotonic.markNow()
-        Logger.i(tag = NOTIF_TAP) {
-            "message stage: convo=$conversationId msg=$messageId NOT in local DB — " +
+        Logger.i(tag = TAG) {
+            "convo=$conversationId msg=$messageId NOT in local DB — " +
                 "waiting up to ${timeout.inWholeSeconds}s (no row at all, so not a tombstone/deletion)"
         }
         requestSync()
@@ -39,10 +39,10 @@ class JumpTargetWaiter(
 
         val waited = start.elapsedNow().inWholeMilliseconds
         if (arrived) {
-            Logger.i(tag = NOTIF_TAP) { "message stage: convo=$conversationId msg=$messageId landed after ${waited}ms" }
+            Logger.i(tag = TAG) { "convo=$conversationId msg=$messageId landed after ${waited}ms" }
         } else {
-            Logger.w(tag = NOTIF_TAP) {
-                "message stage: convo=$conversationId msg=$messageId still absent after ${waited}ms — reporting 'hasn't arrived yet'"
+            Logger.w(tag = TAG) {
+                "convo=$conversationId msg=$messageId still absent after ${waited}ms — reporting 'hasn't arrived yet'"
             }
         }
         return arrived
@@ -60,7 +60,7 @@ class JumpTargetWaiter(
     }
 
     companion object {
-        private const val NOTIF_TAP = "NotifTap"
+        const val TAG = "MessageJump"
         internal val POLL_INTERVAL: Duration = 1.seconds
         val DEFAULT_TIMEOUT: Duration = 15.seconds
     }

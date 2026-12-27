@@ -537,7 +537,7 @@ class ChatMessageStream(
     /**
      * True when [messageId] is present in the cached in-memory window for
      * [conversationId]. Lets a jump-to-message caller decide whether it needs a
-     * re-seeded (centered) window — see [loadConversationAroundMessage] — or can
+     * re-seeded (centered) window — see [showAround] and [fetchAround] — or can
      * reuse the existing one. Returns false when the conversation has no window
      * cached at all.
      */
@@ -605,7 +605,8 @@ class ChatMessageStream(
             }
         }
         when {
-            showAround(conversationId, messageId) -> AroundMessage.Shown
+            // Another load may have brought it into the window, where someone is scrolling by now.
+            isMessageInWindow(conversationId, messageId) || showAround(conversationId, messageId) -> AroundMessage.Shown
             wasFilled -> AroundMessage.NotHere
             else -> AroundMessage.NotSynced
         }

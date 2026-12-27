@@ -78,13 +78,19 @@ internal class MessageJumpCoordinator(
         val (conversationId, messageId) = armed ?: return JumpTargetResolution.Pending
         val index = messages.indexOfLast { it.shows(messageId) }
         if (index >= 0) {
-            armed = null
+            isOver()
             return JumpTargetResolution.Landed(index)
         }
         if (!isExcludedFromView(conversationId, messageId)) return JumpTargetResolution.Pending
-        armed = null
+        isOver()
         reportExcluded(conversationId, messageId)
         return JumpTargetResolution.ExcludedFromView
+    }
+
+    // Another load can bring the target before the jump's own: that one then ends without a word.
+    private fun isOver() {
+        armed = null
+        messagesUiState.update { it.copy(awaitingJumpMessageId = null) }
     }
 
     /** In the chat that is open. Does nothing while a jump to [messageId] is still running. */
@@ -141,18 +147,21 @@ internal class MessageJumpCoordinator(
         isMessageInWindow(conversationId, messageId) || showFromHere(conversationId, messageId)
 
     private fun start(conversationId: Uuid, messageId: Uuid, load: suspend () -> AroundMessage) {
-        armed = Target(conversationId, messageId)
+        val target = Target(conversationId, messageId)
+        armed = target
         messagesUiState.update { it.copy(highlightedMessageId = messageId) }
         running = scope.launch {
             val outcome = try {
                 load()
             } catch (e: Exception) {
                 ensureActive()
+                if (armed != target) return@launch
                 giveUp()
                 reportFailed(conversationId, messageId, e)
                 return@launch
             }
             ensureActive()
+            if (armed != target) return@launch
             if (outcome == AroundMessage.Shown) {
                 // Still armed: the window it loaded isn't drawn yet.
                 messagesUiState.update { it.copy(awaitingJumpMessageId = null) }

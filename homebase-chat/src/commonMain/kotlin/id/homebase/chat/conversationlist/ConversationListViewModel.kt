@@ -462,7 +462,7 @@ class ConversationListViewModel(
 
     private fun requestJumpTargetSync() {
         runCatching { driveSyncManager?.syncDrive(chatTargetDrive.alias) }.onFailure {
-            Logger.w(tag = "NotifTap", throwable = it) { "message stage: syncDrive kick failed" }
+            Logger.w(tag = JumpTargetWaiter.TAG, throwable = it) { "syncDrive kick failed" }
         }
     }
 

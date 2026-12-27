@@ -46,7 +46,7 @@ class CursorStorage(
         return cursor
     }
     
-    /** Whether the drive has finished a sync on this device: one saves its cursor with the last answer. */
+    /** False until a fresh start has finished. A crawl saves its cursor with every page, so then it says only that one began. */
     suspend fun hasCursor(): Boolean = databaseManager.keyValue.selectByKey(driveId) != null
 
     /**
