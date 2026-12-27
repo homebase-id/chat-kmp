@@ -459,19 +459,16 @@ class ContactBookViewModel(
     }
 
     /**
-     * Count the backlog. Silent on failure — a missing count means the banner does not appear,
-     * which is the same as having nothing to offer and is not worth interrupting anyone over.
+     * Count the backlog. Silent on failure, which keeps the last count: a missing one means the banner does not
+     * appear, which is not worth interrupting anyone over.
      */
     private fun refreshEnrollmentCandidates() {
         viewModelScope.launch {
-            val count = runCatching {
+            runCatching {
                 connectionService.getContactsEnrollmentCandidates()
                     .sumOf { it.candidates.size }
-            }.getOrElse { e ->
-                Logger.w(e, "ContactBookViewModel") { "getEnrollmentCandidates failed" }
-                0
-            }
-            _enrollmentCandidateCount.value = count
+            }.onSuccess { _enrollmentCandidateCount.value = it }
+                .onFailure { e -> Logger.w(e, "ContactBookViewModel") { "getEnrollmentCandidates failed" } }
         }
     }
 
