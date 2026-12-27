@@ -77,7 +77,7 @@ class OpenAppTest {
 
     @Test
     fun aWaitingDriveStillCountsAsTurnedOn() = runTest {
-        // The old Moments app's too: the notice about it asks whether its drive is on.
+        // The old Moments app's too: it stays registered for whoever set the app up.
         val mounted = all + momentsLabeledDrive
         val drives = WaitingDrives(backgroundScope, DatabaseManager({ newInMemoryJdbcDriver() }), *mounted)
         drives.start()
