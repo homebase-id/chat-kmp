@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
@@ -216,6 +217,25 @@ class ConversationStream(
     private suspend fun writeDuePreviews(before: List<ConversationUiModel>, after: List<ConversationUiModel>) {
         val asked = before.filter { it.previewDue }.mapTo(HashSet()) { it.id }
         if (after.any { it.previewDue && it.id !in asked }) onPreviewDue?.invoke()
+    }
+
+    private val askedToClear = MutableStateFlow(emptySet<Uuid>())
+
+    /** Once per conversation and session, until it's started again. */
+    private fun clearTextsOfDeleted(conversationFiles: List<HomebaseFile>) {
+        val (deleted, others) = conversationFiles.partition { it.isSoftDeleted() }
+        val found = deleted.filter { it.isDeletedWithTexts() }.mapNotNull { it.fileMetadata.appData.uniqueId }
+        val startedAgain = others.mapNotNullTo(mutableSetOf()) { it.fileMetadata.appData.uniqueId }
+        val new = found - askedToClear.getAndUpdate { it - startedAgain + found }
+        if (new.isNotEmpty()) scope.launch {
+            for (id in new) try {
+                optimisticWriter.clearDeletedConversationTexts(chatDrive, id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.e(e) { "ConversationStream: clearing the texts of deleted $id FAILED: ${e.message}" }
+            }
+        }
     }
 
     // region Unread-count dirty bits
@@ -827,6 +847,8 @@ class ConversationStream(
     private suspend fun processConversationBatchIncrementally(
         conversationFiles: List<HomebaseFile>,
     ) {
+        clearTextsOfDeleted(conversationFiles)
+
         // For each file in the batch, map to model (fetch last message from DB if needed)
         val incomingConversations =
             conversationFiles.map { file ->
@@ -997,6 +1019,7 @@ class ConversationStream(
         // placeholder file and re-syncs the row, which arrives back via the
         // normal drive-sync → reload path.
         triggerRecoveryForInvalidRows(basic.zip(sources))
+        clearTextsOfDeleted(files)
     }
 
     private fun triggerRecoveryForInvalidRows(
@@ -1399,6 +1422,7 @@ class ConversationStream(
         _conversations.value = ConversationsData(dataReady = false)
         _shareableConversations.value = emptyList()
         deletedIds.clear()
+        askedToClear.value = emptySet()
         statusScanDone = false
         groupChangesScanDone = false
     }
