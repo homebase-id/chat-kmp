@@ -314,6 +314,16 @@ class ConversationPreviewWriteTest {
     }
 
     @Test
+    fun anOlderMessageThatShowsAgainCountsAsUnread() = app {
+        val unsent = message("oops", base + 5, from = me, pending = true)
+        arrives(unsent)
+        await { it.lastMessage?.text == "oops" }
+        arrives(message("sent before that, arrived after", base))
+        fixture.optimisticWriter.removeOptimisticFile(fixture.chatDriveId, unsent.fileMetadata.appData.uniqueId!!)
+        await { it.lastMessage?.text == "sent before that, arrived after" && it.unreadCount == 1 }
+    }
+
+    @Test
     fun removingAnUnsentMessageLeavesARowThatShowsAnother() = app {
         val unsent = message("oops", base, from = me, pending = true)
         arrives(unsent)

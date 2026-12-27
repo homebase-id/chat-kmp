@@ -735,20 +735,20 @@ class ConversationStream(
         writeDuePreviews(current.items, updated)
     }
 
-    /**
-     * An own message was removed before it was sent: the row goes back to the one before it. One that arrived meanwhile is
-     * left to its own event, which counts it.
-     */
+    /** One that arrived meanwhile is left to its own event, which counts it. */
     private suspend fun showLastMessageAgain(conversationId: Uuid) {
         val newest = mapper.lastMessageHere(conversationId)
         val before = _conversations.value.items
+        val shown = before.firstOrNull { it.id == conversationId }?.newestMessage ?: return
+        if (newest != null && newest.at >= shown.at) return
         updateConversation(conversationId) { row ->
-            val shown = row.newestMessage ?: return@updateConversation row
-            if (newest != null && newest.at >= shown.at) return@updateConversation row
+            if (row.newestMessage != shown) return@updateConversation row
             val lastAt = UnixTimeUtc.later(newest?.at, row.storedPreview?.at)?.toInstant()
             row.withNewestMessage(newest).copy(latestMessageTimestamp = lastAt ?: row.latestMessageTimestamp)
         }
         writeDuePreviews(before, _conversations.value.items)
+        // The one before it wasn't counted if it arrived after the removed one was written.
+        refreshUnreadCount(conversationId)
     }
 
     private suspend fun showLastActiveMessage(conversationId: Uuid, removedAtMs: Long) {
