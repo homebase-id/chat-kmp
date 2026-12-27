@@ -12,7 +12,6 @@ import id.homebase.api.common.publicImageUrl
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.sync.DriveState
 import id.homebase.api.sync.database.DatabaseManager
-import id.homebase.api.sync.database.OutboxSync
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.data.MessageUiModel
@@ -22,6 +21,7 @@ import id.homebase.chat.services.mapToMessageData
 import id.homebase.chat.services.StatusMessage
 import id.homebase.chat.services.StatusMessageData
 import id.homebase.core.contacts.ContactService
+import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.core.avatars.ConversationAvatarModel
 import id.homebase.core.config.chatLabeledDrive
 import id.homebase.core.config.chatTargetDrive
@@ -85,7 +85,7 @@ class ConversationStream(
     private val shareCacheWriter: ShareConversationCacheWriter,
     private val imageLoader: HomebaseImageLoader,
     private val cacheStorage: ShareCacheStorage,
-    private val outboxSync: OutboxSync,
+    private val optimisticWriter: OptimisticWriter,
     private val optionalDriveActivation: OptionalDriveActivation,
     private val groupChanges: GroupChangesService,
 ) : ConversationLoader, ConversationParticipantLookup {
@@ -863,9 +863,7 @@ class ConversationStream(
         // [mergeConversationFileUpdate]; this method keeps only the side effects.
         val merged = mergeConversationFileUpdate(existing = existing, incoming = incoming)
 
-        _conversations.update { current ->
-            current.copy(items = current.items.map { if (it.id == existing.id) merged else it })
-        }
+        updateConversation(existing.id) { merged }
 
         // What was sent after we left no longer shows and counts, or does again.
         if (existing.exitedAt != merged.exitedAt) scope.launch {

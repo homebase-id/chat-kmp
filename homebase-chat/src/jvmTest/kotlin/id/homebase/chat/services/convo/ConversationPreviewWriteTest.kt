@@ -87,6 +87,8 @@ class ConversationPreviewWriteTest {
             fixture.eventBus.emit(BackendEvent.DriveEvent.Stopped(fixture.chatDriveId, messages.size, BackendEvent.DriveResult.Completed))
         }
 
+        suspend fun comes(message: HomebaseFile, live: Boolean) = if (live) arrives(message) else synced(message)
+
         fun message(text: String, sentAt: Long, from: OdinId = alice, pending: Boolean = false) = file(
             Uuid.random(), ChatProtocol.MessageFileType, content = """{"message":"$text"}""", sender = from, updated = sentAt,
             groupId = convoId, userDate = sentAt, versionTag = Uuid.random().takeUnless { pending },
@@ -122,15 +124,17 @@ class ConversationPreviewWriteTest {
             assertEquals(unread, inChat.count { it.userDate > row.lastRead })
         }
 
-        suspend fun leftAt() = assertNotNull(row.exitedAt).toEpochMilliseconds()
+        suspend fun awaitLeft(): Long {
+            await { it.conversationState == ConversationState.Left && it.exitedAt != null }
+            return assertNotNull(row.exitedAt).toEpochMilliseconds()
+        }
 
         fun addedAgain(at: Long) =
             message(added(me, info("Hikers", listOf(me, alice), listOf(alice), of = convoId, creator = alice)), alice, at, convoId)
 
-        /** We're out from [at] on, and more was sent since. */
         suspend fun removedByAlice(at: Long, live: Boolean) {
             val removal = message(removed(me), alice, at, convoId)
-            if (live) arrives(removal) else synced(removal)
+            comes(removal, live)
             await { it.conversationState == ConversationState.Removed && it.exitedAt?.toEpochMilliseconds() == at }
         }
 
@@ -151,7 +155,7 @@ class ConversationPreviewWriteTest {
                 shareCacheWriter = unwired(),
                 imageLoader = unwired(),
                 cacheStorage = unwired(),
-                outboxSync = fixture.outboxSync,
+                optimisticWriter = fixture.optimisticWriter,
                 optionalDriveActivation = unwired(),
                 groupChanges = fixture.groupChanges,
             )
@@ -523,8 +527,7 @@ class ConversationPreviewWriteTest {
             await { it.unreadCount == 1 }
 
             service.leaveGroup(convoId, forceLocalOnly = group == Group.RunByUs)
-            await { it.conversationState == ConversationState.Left && it.exitedAt != null }
-            assertTrue(leftAt() in sentBefore..<base)
+            assertTrue(awaitLeft() in sentBefore..<base)
             arrives(message("after", base))
             shows("before", unread = 1)
 
@@ -554,7 +557,7 @@ class ConversationPreviewWriteTest {
             shows("before", unread = 1)
 
             val again = addedAgain(base + 300)
-            if (live) arrives(again) else synced(again)
+            comes(again, live)
             await { it.conversationState == ConversationState.Active }
             shows("in between", unread = 2)
         }
@@ -566,13 +569,12 @@ class ConversationPreviewWriteTest {
             synced(message("before", System.currentTimeMillis() - 1_000))
             await { it.unreadCount == 1 }
             service.leaveGroup(convoId)
-            await { it.conversationState == ConversationState.Left && it.exitedAt != null }
-            val first = leftAt()
+            val first = awaitLeft()
             synced(message("in between", first + 100))
             shows("before", unread = 1)
 
             val again = addedAgain(first + 200)
-            if (live) arrives(again) else synced(again)
+            comes(again, live)
             await { it.conversationState == ConversationState.RejoinPending }
             shows("in between", unread = 2)
 
@@ -582,8 +584,7 @@ class ConversationPreviewWriteTest {
                 await { it.conversationState == ConversationState.Active }
                 service.leaveGroup(convoId)
             }
-            await { it.conversationState == ConversationState.Left && it.exitedAt != null }
-            assertTrue(leftAt() > first + 200)
+            assertTrue(awaitLeft() > first + 200)
             synced(message("after", base))
             shows("in between", unread = 2)
         }
@@ -601,7 +602,7 @@ class ConversationPreviewWriteTest {
             shows("before", unread = 1)
 
             val again = addedAgain(base + 300)
-            if (live) arrives(again) else synced(again)
+            comes(again, live)
             await { it.exitedAt == null }
             shows("in between", unread = 2)
         }

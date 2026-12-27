@@ -193,7 +193,7 @@ class ConversationMapper(
                 val exitedAt = if (conversationState == ConversationState.Left
                     || conversationState == ConversationState.Removed
                 ) {
-                    // lastExitedAt is for a group without such changes: an old-style one, or one left before they were kept.
+                    // lastExitedAt: for an old-style group, or one left before its changes were kept.
                     (loaded?.outSince(domain) ?: localAppData?.lastExitedAt)?.toInstant()
                 } else null
 
@@ -354,7 +354,7 @@ class ConversationMapper(
     /** What the conversation file is to have in place of [inFile], by the messages on this device now. */
     suspend fun previewToStore(conversation: ConversationUiModel, inFile: LastMessagePreview?): LastMessagePreview? {
         val domain = credentialsManager.requireActiveDomain()
-        val stored = inFile?.takeIf { it.at.milliseconds <= conversation.shownUntilMs }?.let {
+        val stored = inFile?.takeIf { conversation.shows(it.at) }?.let {
             val message = messageSentAt(conversation.id, it.at) ?: return@let it
             if (message.leavesNoTrace) null else it.correctedBy(message.asLastMessage(it.at, domain))
         }

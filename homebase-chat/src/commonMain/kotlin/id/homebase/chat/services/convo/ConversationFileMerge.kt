@@ -4,6 +4,11 @@ import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import kotlin.uuid.Uuid
 
+/** Left, and since when, stays until a rejoin or being added again: a server's answer can lack the tag. */
+private fun ConversationUiModel.keepingLeft(prior: ConversationUiModel?): ConversationUiModel =
+    if (prior?.conversationState != ConversationState.Left || conversationState == ConversationState.RejoinPending) this
+    else copy(conversationState = ConversationState.Left, exitedAt = exitedAt ?: prior.exitedAt)
+
 /**
  * Pure merge of a conversation-FILE refresh ([incoming]) into the current
  * in-memory model ([existing]).
@@ -25,18 +30,7 @@ internal fun mergeConversationFileUpdate(
     existing: ConversationUiModel,
     incoming: ConversationUiModel,
 ): ConversationUiModel {
-    // Left is sticky — only cleared by an explicit rejoin action, not by outbox
-    // responses which may not preserve localAppData tags. RejoinPending is the
-    // one exception: it means the server shows us back in participants while we
-    // still have the Left tag locally.
-    val resolvedState = if (existing.conversationState == ConversationState.Left
-        && incoming.conversationState != ConversationState.Left
-        && incoming.conversationState != ConversationState.RejoinPending
-    ) {
-        ConversationState.Left
-    } else {
-        incoming.conversationState
-    }
+    val file = incoming.keepingLeft(existing)
 
     // Carries the conversation file's localAppData.lastReadTime forward — a peer
     // device's mark-as-read (or our own pushed advance echoing back) advances it
@@ -67,8 +61,8 @@ internal fun mergeConversationFileUpdate(
         // device (or this one) wouldn't update the list row. #1122.
         draft = incoming.draft,
         momentsSeenUpTo = listOfNotNull(existing.momentsSeenUpTo, incoming.momentsSeenUpTo).maxOrNull(),
-        conversationState = resolvedState,
-        exitedAt = incoming.exitedAt,
+        conversationState = file.conversationState,
+        exitedAt = file.exitedAt,
         fileUpdated = incoming.fileUpdated,
         lastRead = reconciled.lastRead,
         storedPreview = existing.storedPreviewAfter(incoming),
@@ -179,17 +173,14 @@ internal class ReloadedRows(
 
 /**
  * A full reload's [disk] rows reconciled against the [current] in-memory list, in [disk] order.
- * Left is sticky until an explicit rejoin or being added again; the rest is [mergeReloadedConversationRow].
+ * Left stays, see [keepingLeft]; the rest is [mergeReloadedConversationRow].
  */
 internal fun reloadedRows(current: List<ConversationUiModel>, disk: List<ConversationUiModel>): ReloadedRows {
     val priorById = current.associateBy { it.id }
     val advanced = mutableListOf<Uuid>()
     val items = disk.map { row ->
         val prior = priorById[row.id]
-        val withLeft = if (prior?.conversationState == ConversationState.Left && row.conversationState != ConversationState.RejoinPending) {
-            row.copy(conversationState = ConversationState.Left)
-        } else row
-        val reload = mergeReloadedConversationRow(withLeft, prior)
+        val reload = mergeReloadedConversationRow(row.keepingLeft(prior), prior)
         if (reload.remoteLastReadAdvanced) advanced += row.id
         reload.merged
     }

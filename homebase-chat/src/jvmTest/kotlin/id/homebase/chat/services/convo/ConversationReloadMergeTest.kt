@@ -214,6 +214,7 @@ class ConversationReloadMergeTest {
         val left = enrichedInMemory(state = ConversationState.Left).copy(exitedAt = Instant.fromEpochMilliseconds(1_000))
         val disk = diskBasic(state = ConversationState.Left).copy(exitedAt = Instant.fromEpochMilliseconds(2_000))
         assertEquals(disk.exitedAt, reloadedRows(listOf(left), listOf(disk)).items.single().exitedAt)
+        assertEquals(left.exitedAt, reloadedRows(listOf(left), listOf(diskBasic(state = ConversationState.Active))).items.single().exitedAt)
     }
 
     @Test

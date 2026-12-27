@@ -221,6 +221,7 @@ class ConversationFileMergeTest {
 
         assertEquals(second, merged(first, ConversationState.Left, second))
         assertEquals(second, merged(null, ConversationState.Removed, second))
+        assertEquals(first, merged(first, ConversationState.Active, null), "a server's answer without the tag")
         assertEquals(null, merged(first, ConversationState.RejoinPending, null))
     }
 
