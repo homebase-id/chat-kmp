@@ -8,6 +8,10 @@ against one of these says so, and why. How the architect works is in `../ARCHITE
 - **Starting in the background is the same on iOS and Android,** preferably 100%. A push or the system wakes the app,
   and it takes the same steps in the same order on both.
 - **Opening in the foreground is the same on all platforms,** as far as possible: Android, iOS, desktop and web.
+- **Listen first, then catch up** (2026-12-27). What a query and the live connection keep up to date together is asked
+  for only once the server has confirmed it is listening on that drive. The other way round, a message that arrives
+  between the two is seen by neither. This goes for every new connection, and per app: Chat's drives are confirmed with
+  the handshake, the other apps' drives by a later answer of their own.
 
 So a startup step goes in common code (`AppStartup` in homebase-core, `AuthConnectionCoordinator` in homebase-common).
 A platform's own entry point holds only what that platform alone can do. A design that touches startup lists the steps
