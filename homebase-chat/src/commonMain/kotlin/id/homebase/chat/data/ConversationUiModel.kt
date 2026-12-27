@@ -187,7 +187,8 @@ data class ConversationUiModel(
         val fix = when {
             stored == null -> null
             stored.at == removedAt -> StoredPreviewFix(removedAt, newest?.takeIf { it.isConfirmed }?.preview)
-            stored.at == heard?.at && heard.preview != null && (heard.isConfirmed || heard.preview.knownKind == LastMessageKind.Deleted) ->
+            // Never for a difference alone: an app version that words a preview differently would write every chat at each start.
+            stored.at == heard?.at && heard.isEditedOrDeleted && heard.preview != null && (heard.isConfirmed || heard.preview.knownKind == LastMessageKind.Deleted) ->
                 StoredPreviewFix(heard.at, heard.preview).takeIf { it.preview != stored }
             else -> storedPreviewFix
         }

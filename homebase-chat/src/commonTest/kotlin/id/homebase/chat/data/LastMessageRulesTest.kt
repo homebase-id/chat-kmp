@@ -176,6 +176,13 @@ class LastMessageRulesTest {
     }
 
     @Test
+    fun aPreviewAnotherAppVersionWordedDifferentlyDoesNotMark() {
+        val stored = conversation(stored = stored("cut shor", 5), lastReadMs = 5, latestMs = 5)
+        assertFalse(stored.updateWithLatestMessage(chatMessage(alice, 5, "cut shorter"), me).dirty, "or each start writes every chat")
+        assertFalse(stored.hears(chatMessage(alice, 5, "cut shorter")).dirty)
+    }
+
+    @Test
     fun removingTheStoredMessagePutsTheOneBeforeItInItsPlace() {
         val chat = conversation(stored = stored("secret", 5, from = me), lastReadMs = 5, latestMs = 5).hears(chatMessage(me, 5, "secret"))
             .withLastActiveMessage(chatMessage(me, 3, "before"), 3, me, removedAtMs = 5)
@@ -244,7 +251,7 @@ class LastMessageRulesTest {
     fun whatChangedDuringTheWriteStaysOwed() {
         val pushed = conversation(stored = stored("typo", 5), lastReadMs = 5, latestMs = 5).hears(chatMessage(alice, 5, "fixed"))
         assertFalse(pushed.clearedDirtyIfUnchanged(5, stored("fixed", 5)).dirty)
-        assertTrue(pushed.hears(chatMessage(alice, 5, "fixed twice")).clearedDirtyIfUnchanged(5, stored("fixed", 5)).dirty)
+        assertTrue(pushed.hears(chatMessage(alice, 5, "fixed twice", isEdited = true)).clearedDirtyIfUnchanged(5, stored("fixed", 5)).dirty)
     }
 
     @Test

@@ -73,6 +73,7 @@ data class LastMessageHere(
     /** Our own server has it as it is here. */
     val isConfirmed: Boolean,
     val isPendingSend: Boolean,
+    val isEditedOrDeleted: Boolean = false,
     val deliveryStatus: Int?,
     val isViewOnceOpened: Boolean = false,
     val unstoredContent: MessageContent? = null,
@@ -94,6 +95,7 @@ internal fun MessageUiModel.asLastMessage(at: UnixTimeUtc, activeUserDomain: Odi
         isSent = isOnServer,
         isConfirmed = !isPendingSend && !isFailedSend && !isUnreadable,
         isPendingSend = isPendingSend,
+        isEditedOrDeleted = isEdited || isDeleted,
         deliveryStatus = messageAppData.deliveryStatus,
         isViewOnceOpened = messageContent is MessageContent.ViewOnce && payloads.isNullOrEmpty(),
         unstoredContent = messageContent.takeIf { preview == null },
