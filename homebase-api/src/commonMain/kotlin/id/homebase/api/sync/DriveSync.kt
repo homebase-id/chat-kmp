@@ -1,6 +1,7 @@
 package id.homebase.api.sync
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResponse
 import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
@@ -12,12 +13,14 @@ import id.homebase.api.client.causes
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.query.QueryBatchCursor
+import id.homebase.api.client.drives.query.TimeRowCursor
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.sync.database.CursorStorage
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.MainIndexMetaHelpers
+import id.homebase.api.sync.database.OdinDatabase
 import id.homebase.api.coroutines.supervisedScope
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CancellationException
@@ -153,10 +156,9 @@ class DriveSync internal constructor(
      * Batched-round entry: takes the sync lock and returns this round's page-1 request so
      * [DriveSyncManager.syncAll] can fold it into one query-batch-collection call. Null = a round
      * is already in flight (killroy set — identical semantics to [sync]). A null [BatchedRound.request]
-     * means "hold the lock but run a plain round" (fresh sync whose policy pre-steps move the cursor
-     * before page 1). The lock stays held across the collection round trip, so killroy coalescing and
-     * cursor confinement keep exactly [sync]'s semantics; the caller MUST always follow up with
-     * [resumeBatchedRound], on every path.
+     * means "hold the lock but run a plain round" (a fresh sync with requests of its own). The lock stays
+     * held across the collection round trip, so killroy coalescing and cursor confinement keep exactly
+     * [sync]'s semantics; the caller MUST always follow up with [resumeBatchedRound], on every path.
      *
      * Started is emitted HERE, not at resume — the round begins now, and the drive must show
      * Synchronizing while the collection round trip is in flight.
@@ -170,8 +172,7 @@ class DriveSync internal constructor(
         syncing.value = true // Atomic
         val cancelsAtBegin = cancels.value
         eventBus.emit(BackendEvent.DriveEvent.Started(driveId))
-        val prefetchable = cursor != null ||
-            (policy.fullSyncWindow == null && policy.initialQueries.isEmpty())
+        val prefetchable = cursor != null || policy.freshStart == null
         return BatchedRound(if (prefetchable) buildPageRequest() else null, cancelsAtBegin)
     }
 
@@ -254,6 +255,9 @@ class DriveSync internal constructor(
             round.result = BackendEvent.DriveResult.Aborted("Sync was cut off: ${e.message}", FailureKind.Network)
         } catch (e: LocalWriteFailed) {
             round.result = dbWriteFailed(e.cause)
+        } catch (e: ForbiddenException) {
+            Logger.w("DriveSync: drive $driveId returned 403 Forbidden — unmounting for this session")
+            round.result = BackendEvent.DriveResult.PermissionDenied
         } catch (e: Exception) {
             Logger.e("DriveSync: round on $driveId failed: ${e.message}")
             round.result = BackendEvent.DriveResult.Aborted("Sync failed: ${e.message}", FailureKind.of(e))
@@ -292,37 +296,17 @@ class DriveSync internal constructor(
 
         if (!startedEmitted) eventBus.emit(BackendEvent.DriveEvent.Started(driveId))
 
-        // Snapshot fresh-sync state BEFORE the windowed loop below mutates `cursor`.
-        // Fresh = first login or a discarded stale cursor (loadCursor returned null).
-        // Both policy knobs gate on this; re-reading the field later would be wrong
-        // because the first windowed batch overwrites `cursor`.
-        val isFreshSync = cursor == null
-        if (isFreshSync) {
-            // (a) Custom initial queries (e.g. the chat conversation list). These
-            //     persist NO cursor, so an interruption simply re-runs them on the
-            //     next fresh sync. totalCount carries forward so the windowed
-            //     Progress counts continue upward (DriveSyncManager's monotonic
-            //     `>= current.count` guard would otherwise swallow the first one).
-            val ranAll = runWholeQueries(query, policy.initialQueries, round, clearKillroy = true)
-            if (ranAll) policy.catchUp?.let { markCaughtUp(it) }
+        val freshStart = policy.freshStart?.takeIf { cursor == null }
+        if (freshStart != null) return startFresh(freshStart, query, round)
 
-            // (b) Seed the windowed crawl floor. fromStartPoint sets paging.time
-            //     only; OldestFirst makes the first page return rows changed after
-            //     the floor. Subsequent pages advance via the response cursorState.
-            policy.fullSyncWindow?.let { window ->
-                val floor = UnixTimeUtc().addMilliseconds(-window.inWholeMilliseconds)
-                cursor = QueryBatchCursor.fromStartPoint(floor)
-                Logger.i("DriveSync: fresh sync on $driveId seeded window floor=${floor.milliseconds}")
-            }
-        } else {
+        if (cursor != null) {
             // A prefetched page 1 predates this: a change signalled meanwhile must still cause its own sync.
             policy.catchUp?.takeIf { databaseManager.keyValue.selectByKey(it.doneKey) == null }?.let {
-                if (runWholeQueries(query, it.queries, round, clearKillroy = false)) markCaughtUp(it)
+                if (runWholeQueries(query, it.queries, round)) markCaughtUp(it)
             }
         }
 
         var retryCount = 0
-        val maxRetries = 3
 
         while (true) {
             Logger.i("Synchronizing drive $driveId")
@@ -406,21 +390,16 @@ class DriveSync internal constructor(
                     round.result = BackendEvent.DriveResult.PermissionDenied
                     break
                 } catch (e: Exception) {
-                    // Only a connection cut mid-read is worth retrying at once; an offline device fails now.
-                    val isTransientNetworkError = e.causes().any {
-                        it::class.simpleName == "SocketException" ||
-                            it.message?.contains("Software caused connection abort") == true ||
-                            it.message?.contains("Connection reset") == true
-                    }
-                    if (isTransientNetworkError && retryCount < maxRetries) {
+                    val isTransientNetworkError = e.isCutConnection()
+                    if (isTransientNetworkError && retryCount < MAX_CUT_CONNECTION_RETRIES) {
                         retryCount++
-                        Logger.w("Network abort on drive $driveId, retrying (attempt $retryCount/$maxRetries): ${e.message}")
+                        Logger.w("Network abort on drive $driveId, retrying (attempt $retryCount/$MAX_CUT_CONNECTION_RETRIES): ${e.message}")
                         delay(1000L * retryCount)
                         continue
                     }
                     val cursorInfo = if (cursor != null) "mid-sync" else "fresh sync (cursor=null)"
                     val reason = if (isTransientNetworkError)
-                        "Network error after $maxRetries retries: ${e.message}"
+                        "Network error after $MAX_CUT_CONNECTION_RETRIES retries: ${e.message}"
                     else
                         "Non-transient error (${e::class.simpleName}): ${e.message}"
                     Logger.e("Drive $driveId sync failed ($cursorInfo): $reason")
@@ -443,6 +422,115 @@ class DriveSync internal constructor(
 
     }
 
+    /** See [DriveSyncPolicy.FreshStart]. A request that fails ends the round. */
+    private suspend fun startFresh(start: DriveSyncPolicy.FreshStart, query: DriveQueryProvider, round: Round) {
+        // Only here: a change signalled from now on may be too new for the requests below, and causes its own sync.
+        killroy.value = false
+
+        val first = mutableListOf<HomebaseFile>()
+        var page: QueryBatchCursor? = null
+        do {
+            val answer = askFresh(query, start.first, QueryBatchSortOrder.OldestFirst, page, start.maxFiles)
+            first += answer.searchResults
+            write(answer.searchResults)
+            page = answer.cursor()
+        } while (answer.hasMoreRows)
+        round.report(first.size)
+
+        val from = start.startingPoint(first)
+        val end = from?.takeIf { start.stopsAtStartingPoint }
+        val newest = askFresh(
+            query, FileQueryParams(), QueryBatchSortOrder.NewestFirst, end?.let { QueryBatchCursor(stop = inclusive(it)) }, start.maxFiles,
+        )
+        val files = newest.searchResults
+        val cutAt = if (newest.hasMoreRows) newest.cursor()?.paging?.time ?: files.minOf { it.fileMetadata.updated } else null
+        val completeSince = cutAt ?: end ?: UnixTimeUtc.ZeroTime
+        // Never our own clock: our server leaves out what changed in this same millisecond. Received twice is harmless.
+        val goOnFrom = QueryBatchCursor.fromStartPoint(
+            maxOf((first + files).maxOfOrNull { it.fileMetadata.updated } ?: UnixTimeUtc.ZeroTime, from ?: UnixTimeUtc.ZeroTime),
+        )
+        val done = { db: OdinDatabase -> policy.catchUp?.let { db.keyValueQueries.upsertValue(it.doneKey, DONE) } }
+
+        val leftOutSince = from ?: start.neverLeftOutSince
+        if (cutAt == null || leftOutSince > cutAt) {
+            write(files, goOnFrom) { db -> start.onNewestWritten(db, completeSince); done(db) }
+            round.report(files.size)
+        } else {
+            write(files) { db -> start.onNewestWritten(db, completeSince) }
+            round.report(files.size)
+            page = QueryBatchCursor(paging = inclusive(leftOutSince), stop = TimeRowCursor(cutAt, Long.MAX_VALUE))
+            do {
+                val answer = askFresh(query, start.neverLeftOut, QueryBatchSortOrder.OldestFirst, page, start.maxFiles)
+                if (answer.hasMoreRows) write(answer.searchResults) else write(answer.searchResults, goOnFrom) { done(it) }
+                round.report(answer.searchResults.size)
+                page = answer.cursor()
+            } while (answer.hasMoreRows)
+        }
+        cursor = goOnFrom
+        Logger.i("DriveSync: fresh start on $driveId done, ${round.totalCount} records, complete since ${completeSince.milliseconds}, goes on from $goOnFrom")
+    }
+
+    // Row 0: with none, our server leaves out the rows of that very millisecond newest first.
+    private fun inclusive(time: UnixTimeUtc) = TimeRowCursor(time, row = 0L)
+
+    private fun QueryBatchResponse.cursor() = cursorState?.let(QueryBatchCursor::fromJson)
+
+    private suspend fun Round.report(received: Int) {
+        if (received == 0) return
+        totalCount += received
+        eventBus.emit(BackendEvent.DriveEvent.Progress(driveId, totalCount))
+    }
+
+    private suspend fun askFresh(
+        query: DriveQueryProvider,
+        files: FileQueryParams,
+        order: QueryBatchSortOrder,
+        from: QueryBatchCursor?,
+        maxFiles: Int,
+    ): QueryBatchResponse {
+        val request = QueryBatchRequest(
+            queryParams = files,
+            resultOptionsRequest = QueryBatchResultOptionsRequest(
+                maxRecords = maxFiles,
+                includeMetadataHeader = true,
+                cursorState = from?.toJson(),
+                includeTransferHistory = true,
+                ordering = order,
+                sorting = QueryBatchSortField.AnyChangeDate,
+            ),
+        )
+        var retries = 0
+        while (true) {
+            try {
+                return query.queryBatch(driveId, request, ownerOdinId, skipUnreadable = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!e.isCutConnection() || retries == MAX_CUT_CONNECTION_RETRIES) throw e
+                retries++
+                Logger.w("DriveSync: fresh start on $driveId was cut off, retrying (attempt $retries/$MAX_CUT_CONNECTION_RETRIES): ${e.message}")
+                delay(1000L * retries)
+            }
+        }
+    }
+
+    private suspend fun write(files: List<HomebaseFile>, cursor: QueryBatchCursor? = null, alongside: (OdinDatabase) -> Unit = {}) {
+        try {
+            fileHeaderProcessor.baseUpsertEntryZapZap(identityId, driveId, files, cursor, alongside)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw LocalWriteFailed(e)
+        }
+    }
+
+    // Only a connection cut mid-read is worth retrying at once; an offline device fails now.
+    private fun Exception.isCutConnection() = causes().any {
+        it::class.simpleName == "SocketException" ||
+            it.message?.contains("Software caused connection abort") == true ||
+            it.message?.contains("Connection reset") == true
+    }
+
     /**
      * Runs each of [queries] to completion (full pagination), upserting results with
      * `cursor = null` so the drive's persisted CursorStorage position is never
@@ -451,17 +539,14 @@ class DriveSync internal constructor(
      * main crawl, paginating with a LOCAL cursor that's never saved.
      *
      * Best-effort: a query failure is logged and answers false, and we fall through
-     * to the crawl rather than aborting the whole round — a conversation-list hiccup
-     * must not block message sync. Running them again is harmless (idempotent upserts).
+     * to the crawl rather than aborting the whole round: the next sync asks again.
+     * Running them again is harmless (idempotent upserts).
      */
     private suspend fun runWholeQueries(
         query: DriveQueryProvider,
         queries: List<FileQueryParams>,
         round: Round,
-        clearKillroy: Boolean,
     ): Boolean {
-        if (queries.isEmpty()) return true
-
         for (queryParams in queries) {
             var initialCursor: QueryBatchCursor? = null
             while (true) {
@@ -478,7 +563,6 @@ class DriveSync internal constructor(
                 )
 
                 val response = try {
-                    if (clearKillroy) killroy.value = false // Atomic
                     query.queryBatch(driveId, request, ownerOdinId, skipUnreadable = true)
                 } catch (e: CancellationException) {
                     throw e
@@ -492,22 +576,9 @@ class DriveSync internal constructor(
 
                 val results = response.searchResults
                 if (results.isNotEmpty()) {
-                    // cursor = null: do NOT clobber the windowed drive cursor —
-                    // performBaseUpsert persists any non-null cursor to CursorStorage.
-                    try {
-                        fileHeaderProcessor.baseUpsertEntryZapZap(
-                            identityId = identityId,
-                            driveId = driveId,
-                            fileHeaders = results,
-                            cursor = null
-                        )
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        throw LocalWriteFailed(e)
-                    }
-                    round.totalCount += results.size
-                    eventBus.emit(BackendEvent.DriveEvent.Progress(driveId, round.totalCount))
+                    // No cursor: the crawl's own is the one saved.
+                    write(results)
+                    round.report(results.size)
                 }
 
                 if (!response.hasMoreRows) break
@@ -518,6 +589,11 @@ class DriveSync internal constructor(
     }
 
     private suspend fun markCaughtUp(catchUp: DriveSyncPolicy.CatchUp) {
-        databaseManager.keyValue.upsertValue(catchUp.doneKey, byteArrayOf(1))
+        databaseManager.keyValue.upsertValue(catchUp.doneKey, DONE)
+    }
+
+    private companion object {
+        const val MAX_CUT_CONNECTION_RETRIES = 3
+        val DONE = byteArrayOf(1)
     }
 }

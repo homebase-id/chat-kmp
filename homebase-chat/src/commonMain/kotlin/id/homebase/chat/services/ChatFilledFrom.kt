@@ -1,0 +1,57 @@
+package id.homebase.chat.services
+
+import id.homebase.api.client.drives.query.TimeRowCursor
+import id.homebase.api.common.time.UnixTimeUtc
+import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.serialization.UuidSerializer
+import id.homebase.api.sync.database.DatabaseManager
+import id.homebase.api.sync.database.OdinDatabase
+import kotlinx.serialization.Serializable
+import kotlin.uuid.Uuid
+
+private val FILLED_FROM_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000b0107")
+
+/** A chat is on this device to its very start. */
+internal val CHAT_START = TimeRowCursor(UnixTimeUtc.ZeroTime, 0L)
+
+/**
+ * From when on every message of a chat is on this device, by when it was sent. An older one can be here too, brought by an
+ * edit or a reaction, with others missing around it. The row is our server's, among messages sent in the same millisecond.
+ */
+object ChatFilledFrom {
+
+    /** [allChats] is what the first sync left; [chats] the ones filled further from our server. */
+    @Serializable
+    private data class Stored(
+        val allChats: TimeRowCursor? = null,
+        val chats: Map<@Serializable(with = UuidSerializer::class) Uuid, TimeRowCursor> = emptyMap(),
+    ) {
+        fun of(conversationId: Uuid) = chats[conversationId] ?: allChats
+    }
+
+    /** Null when nothing says so: a device that synced before this was kept, for a chat it asked our server nothing about since. */
+    internal suspend fun of(dbm: DatabaseManager, conversationId: Uuid): TimeRowCursor? =
+        dbm.keyValue.selectByKey(FILLED_FROM_KEY)?.data_?.decode()?.of(conversationId)
+
+    /** A fresh sync brought every message sent since [completeSince]; what chats were filled to before says nothing now. */
+    fun startOver(db: OdinDatabase, completeSince: UnixTimeUtc) =
+        db.save(Stored(allChats = if (completeSince == UnixTimeUtc.ZeroTime) CHAT_START else TimeRowCursor(completeSince)))
+
+    /** Every message between [from] (null: now) and [to] is here. Nothing moves when a fresh sync since then left a gap above [from]. */
+    internal fun moveDown(db: OdinDatabase, conversationId: Uuid, from: TimeRowCursor?, to: TimeRowCursor) {
+        val stored = db.keyValueQueries.selectByKey(FILLED_FROM_KEY).executeAsOneOrNull()?.data_?.decode() ?: Stored()
+        val now = stored.of(conversationId)
+        if (now != null && (to >= now || from != null && from < now)) return
+        db.save(stored.copy(chats = stored.chats + (conversationId to to)))
+    }
+
+    private fun ByteArray.decode() = OdinSystemSerializer.deserialize<Stored>(decodeToString())
+
+    private fun OdinDatabase.save(value: Stored) {
+        keyValueQueries.upsertValue(FILLED_FROM_KEY, OdinSystemSerializer.serialize(value).encodeToByteArray())
+    }
+}
+
+/** Which of two is the later. Without a row it's after every message of its millisecond, as our server reads it newest first. */
+internal operator fun TimeRowCursor.compareTo(other: TimeRowCursor) =
+    compareValuesBy(this, other, { it.time }, { it.row ?: Long.MAX_VALUE })

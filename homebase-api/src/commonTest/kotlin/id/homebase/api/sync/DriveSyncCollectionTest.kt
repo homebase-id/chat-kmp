@@ -6,6 +6,7 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.QueryBatchCollectionRequest
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResponse
+import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.query.QueryBatchCursor
@@ -33,6 +34,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -43,7 +45,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
@@ -108,6 +110,17 @@ class DriveSyncCollectionTest {
         val json = CryptoHelper.decryptContentAsString(envelope, sharedSecret)
         return OdinSystemSerializer.deserialize(json)
     }
+
+    private fun freshStartPolicy() = DriveSyncPolicy(
+        freshStart = DriveSyncPolicy.FreshStart(
+            first = FileQueryParams(fileType = listOf(8888)),
+            startingPoint = { null },
+            stopsAtStartingPoint = false,
+            neverLeftOut = FileQueryParams(),
+            neverLeftOutSince = UnixTimeUtc.ZeroTime,
+            onNewestWritten = { _, _ -> },
+        ),
+    )
 
     private fun isCollectionPath(request: HttpRequestData) =
         request.url.encodedPath == "/api/v2/drives/query-batch-collection"
@@ -645,7 +658,7 @@ class DriveSyncCollectionTest {
     }
 
     @Test
-    fun freshPolicyDriveExcludedFromCollectionAndRunsPolicyPreSteps() {
+    fun aDriveWithAFreshStartOfItsOwnIsLeftOutOfTheCollection() {
         val db = DatabaseManager({ createInMemoryDatabase() })
         runTest {
             val eventBus = EventBus()
@@ -667,44 +680,68 @@ class DriveSyncCollectionTest {
                 db, buildCredentials(), eventBus, backgroundScope, engine,
                 mandatoryDrives = (plain + windowed).associateWith { "Drive $it" },
                 driveSyncPolicies = mapOf(
-                    windowed to DriveSyncPolicy(
-                        fullSyncWindow = 30.days,
-                        initialQueries = listOf(FileQueryParams(fileType = listOf(8888))),
-                    )
+                    windowed to freshStartPolicy()
                 ),
             )
 
-            val before = UnixTimeUtc().milliseconds
             manager.start()
             runCurrent()
             manager.syncAll()
             runCurrent()
-            val after = UnixTimeUtc().milliseconds
 
             val collection = engine.requestHistory.single { isCollectionPath(it) }
             assertEquals(
                 plain.map { it.toString() }.toSet(),
                 parseCollectionRequest(collection).queries.map { it.name }.toSet(),
-                "A fresh drive with policy pre-steps must not be a collection section"
+                "A drive with a fresh start of its own must not be a collection section"
             )
 
             val perDrive = engine.requestHistory.filterNot { isCollectionPath(it) }
-            assertEquals(2, perDrive.size, "Policy drive: initial query, then the windowed crawl")
+            assertEquals(2, perDrive.size, "Policy drive: its first files, then the newest")
             perDrive.forEach {
                 assertTrue(it.url.encodedPath.contains(windowed.toString()))
             }
             val initialQuery = parseQueryBatchRequest(perDrive[0])
             assertEquals(listOf(8888), initialQuery.queryParams.fileType)
             assertEquals(null, initialQuery.resultOptionsRequest.cursorState)
-            val crawl = parseQueryBatchRequest(perDrive[1])
-            assertEquals(null, crawl.queryParams.fileType, "The windowed crawl is the plain sync query")
-            val floor = QueryBatchCursor.fromJson(assertNotNull(crawl.resultOptionsRequest.cursorState))
-                .paging!!.time.milliseconds
-            val thirtyDaysMs = 30L * 24 * 60 * 60 * 1000
-            assertTrue(
-                floor in (before - thirtyDaysMs)..(after - thirtyDaysMs),
-                "The crawl cursor must be seeded at now - fullSyncWindow (floor=$floor)"
+            val newest = parseQueryBatchRequest(perDrive[1])
+            assertEquals(null, newest.queryParams.fileType)
+            assertEquals(QueryBatchSortOrder.NewestFirst, newest.resultOptionsRequest.ordering)
+        }
+        db.close()
+    }
+
+    /** A reconnect is what syncs a failed drive again: it starts over then, and nothing asks in between. */
+    @Test
+    fun aFreshStartThatFailedStartsOverAtTheNextSyncOfFailedDrives() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            val drive = Uuid.random()
+            val eventBus = EventBus()
+            var offline = true
+            val asked = mutableListOf<List<Int>?>()
+            val engine = MockEngine { request ->
+                asked += parseQueryBatchRequest(request).queryParams.fileType
+                if (offline) throw kotlinx.io.IOException("offline") else respond(emptyOkBody(), HttpStatusCode.OK)
+            }
+            val manager = buildManager(
+                db, buildCredentials(), eventBus, backgroundScope, engine,
+                mandatoryDrives = mapOf(drive to "Chat"), driveSyncPolicies = mapOf(drive to freshStartPolicy()),
             )
+            runCurrent()
+            manager.start()
+            manager.syncAll()
+            advanceTimeBy(1.hours)
+            runCurrent()
+            assertEquals<List<List<Int>?>>(listOf(listOf(8888)), asked)
+            assertTrue(manager.driveStatuses.value.getValue(drive).state is DriveState.Failed)
+
+            offline = false
+            manager.syncAllFailed()
+            runCurrent()
+
+            assertEquals(listOf(listOf(8888), listOf(8888), null), asked)
+            assertTrue(manager.driveStatuses.value.getValue(drive).state is DriveState.Completed)
         }
         db.close()
     }
@@ -722,10 +759,7 @@ class DriveSyncCollectionTest {
                 db, buildCredentials(), eventBus, backgroundScope, engine,
                 mandatoryDrives = mapOf(plain to "Plain", windowed to "Windowed"),
                 driveSyncPolicies = mapOf(
-                    windowed to DriveSyncPolicy(
-                        fullSyncWindow = 30.days,
-                        initialQueries = listOf(FileQueryParams(fileType = listOf(8888))),
-                    )
+                    windowed to freshStartPolicy()
                 ),
             )
             val events = mutableListOf<BackendEvent>()
@@ -780,10 +814,7 @@ class DriveSyncCollectionTest {
                 db, buildCredentials(), eventBus, backgroundScope, engine,
                 mandatoryDrives = (plain + windowed).associateWith { "Drive $it" },
                 driveSyncPolicies = mapOf(
-                    windowed to DriveSyncPolicy(
-                        fullSyncWindow = 30.days,
-                        initialQueries = listOf(FileQueryParams(fileType = listOf(8888))),
-                    )
+                    windowed to freshStartPolicy()
                 ),
             )
 

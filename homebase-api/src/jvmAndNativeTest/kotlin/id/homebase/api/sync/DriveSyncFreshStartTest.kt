@@ -1,0 +1,446 @@
+package id.homebase.api.sync
+
+import id.homebase.api.client.CryptoHelper
+import id.homebase.api.client.FailureKind
+import id.homebase.api.client.auth.ApiCredentials
+import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.drives.QueryBatchRequest
+import id.homebase.api.client.drives.QueryBatchSortField
+import id.homebase.api.client.drives.QueryBatchSortOrder
+import id.homebase.api.client.drives.query.DriveQueryProvider
+import id.homebase.api.client.drives.query.FileQueryParams
+import id.homebase.api.client.drives.query.QueryBatchCursor
+import id.homebase.api.client.drives.query.TimeRowCursor
+import id.homebase.api.client.eventbus.BackendEvent
+import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.common.OdinId
+import id.homebase.api.common.SecureByteArray
+import id.homebase.api.common.time.UnixTimeUtc
+import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.sync.database.CursorStorage
+import id.homebase.api.sync.database.DatabaseManager
+import id.homebase.api.sync.database.OdinDatabase
+import id.homebase.api.sync.database.createInMemoryDatabase
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonPrimitive
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.hours
+import kotlin.uuid.Uuid
+
+private const val LIST = 8888
+private const val REGISTRY = 4242
+private const val MESSAGE = 7878
+private const val COMMAND = 202
+
+/** [DriveSyncPolicy.FreshStart] against a drive that answers as odin-core's QueryBatchAsync does. */
+class DriveSyncFreshStartTest {
+
+    private val sharedSecret = ByteArray(16)
+    private val driveId = Uuid.random()
+    private val doneKey = Uuid.parse("00000000-0000-0000-0000-000000000c01")
+
+    private class File(val row: Long, val type: Int, var modified: Long, val dataType: Int) {
+        val id: Uuid = Uuid.random()
+    }
+
+    /** Its clock stands still unless moved: what changes at [now] is only seen later, as in odin-core. */
+    private inner class Drive(var now: Long = 1_000_000) {
+        val files = mutableListOf<File>()
+        val asked = mutableListOf<QueryBatchRequest>()
+        var fails: (nth: Int) -> HttpStatusCode? = { null }
+        var onAsked: (nth: Int) -> Unit = {}
+
+        fun add(modified: Long, type: Int = MESSAGE, dataType: Int = 0) = File(files.size + 10L, type, modified, dataType).also { files += it }
+
+        val engine = MockEngine { http ->
+            val body = CryptoHelper.decryptContentAsString(http.body.toByteArray().decodeToString(), sharedSecret)
+            val request = OdinSystemSerializer.deserialize<QueryBatchRequest>(body)
+            val nth = asked.size
+            asked += request
+            val failure = fails(nth)
+            if (failure != null) respond("", failure) else respond(answer(request), HttpStatusCode.OK).also { onAsked(nth) }
+        }
+
+        private fun answer(request: QueryBatchRequest): String {
+            val options = request.resultOptionsRequest
+            assertEquals(QueryBatchSortField.AnyChangeDate, options.sorting)
+            val newestFirst = options.ordering == QueryBatchSortOrder.NewestFirst
+            val cursor = options.cursorState?.let(QueryBatchCursor::fromJson) ?: QueryBatchCursor()
+            val order = compareBy<File>({ it.modified }, { it.row })
+            fun File.isPast(limit: TimeRowCursor): Boolean {
+                val row = limit.row ?: if (newestFirst) Long.MAX_VALUE else 0L
+                val against = compareValuesBy(this, File(row, 0, limit.time.milliseconds, 0), { it.modified }, { it.row })
+                return if (newestFirst) against < 0 else against > 0
+            }
+            val found = files
+                .filter { it.modified < now }
+                .filter { file -> request.queryParams.fileType?.contains(file.type) != false && request.queryParams.dataType?.contains(file.dataType) != false }
+                .filter { file -> cursor.paging?.let { file.isPast(it) } != false }
+                .filter { file -> cursor.stop?.let { stop -> !file.isPast(stop) && !(stop.row == file.row && stop.time.milliseconds == file.modified) } != false }
+                .sortedWith(if (newestFirst) order.reversed() else order)
+            val page = found.take(options.maxRecords)
+            val next = QueryBatchCursor(
+                paging = page.lastOrNull()?.let { TimeRowCursor(UnixTimeUtc(it.modified), it.row) } ?: cursor.paging,
+                stop = cursor.stop,
+            )
+            return """{"name":null,"invalidDrive":false,"queryTime":0,"includeMetadataHeader":true,"cursorState":${JsonPrimitive(next.toJson())},""" +
+                """"searchResults":[${page.joinToString(",") { it.json() }}],"hasMoreRows":${found.size > page.size}}"""
+        }
+
+        private fun File.json() = """{"fileId":"$id","driveId":"$driveId","fileState":"active","fileSystemType":"standard",
+            "sharedSecretEncryptedKeyHeader":{"encryptionVersion":1,"iv":"AAAAAAAAAAAAAAAAAAAAAA==","encryptedAesKey":"AAAAAAAAAAAAAAAAAAAAAA=="},
+            "fileMetadata":{"globalTransitId":"${Uuid.random()}","created":1,"updated":$modified,"isEncrypted":false,"senderOdinId":"a.test",
+            "originalAuthor":"a.test","appData":{"uniqueId":"$id","fileType":$type,"dataType":$dataType,"userDate":$modified,"content":"x",
+            "archivalStatus":0},"versionTag":"${Uuid.random()}","payloads":[]},"serverMetadata":{"accessControlList":{"requiredSecurityGroup":"owner"},
+            "doNotIndex":false,"allowDistribution":true,"fileSystemType":"standard","fileByteCount":1,"originalRecipientCount":0},
+            "priority":1,"fileByteCount":1}"""
+    }
+
+    private inner class App(val scope: TestScope, val drive: Drive, val db: DatabaseManager) {
+        val completeSince = mutableListOf<Long>()
+        val stopped = mutableListOf<BackendEvent.DriveEvent.Stopped>()
+        val progress = mutableListOf<Int>()
+        var whileWriting: () -> Unit = {}
+        private val eventBus = EventBus()
+        private val credentials = CredentialsManager()
+        lateinit var sync: DriveSync
+
+        suspend fun mount(startingPoint: Long?, keeps: Boolean, atMost: Int = 1000): App {
+            credentials.setActiveCredentials(
+                ApiCredentials.create(OdinId("me.test"), "token", SecureByteArray(sharedSecret.copyOf())),
+            )
+            scope.backgroundScope.launch {
+                eventBus.events.collect {
+                    if (it is BackendEvent.DriveEvent.Stopped) stopped += it
+                    if (it is BackendEvent.DriveEvent.Progress) progress += it.totalCount
+                }
+            }
+            val query = DriveQueryProvider(HttpClient(drive.engine), credentials)
+            sync = DriveSync(
+                identityId = credentials.requireActiveCredentials().getIdentityId(),
+                driveId = driveId, driveQueryProvider = { query }, databaseManager = db, eventBus = eventBus, scope = scope.backgroundScope,
+                policy = DriveSyncPolicy(
+                    freshStart = DriveSyncPolicy.FreshStart(
+                        first = FileQueryParams(fileType = listOf(LIST, REGISTRY)),
+                        startingPoint = { files -> startingPoint?.takeIf { files.isNotEmpty() }?.let(::UnixTimeUtc) },
+                        stopsAtStartingPoint = !keeps,
+                        neverLeftOut = FileQueryParams(dataType = listOf(COMMAND)),
+                        neverLeftOutSince = UnixTimeUtc(50),
+                        onNewestWritten = { _: OdinDatabase, since -> whileWriting(); completeSince += since.milliseconds },
+                        maxFiles = atMost,
+                    ),
+                    catchUp = DriveSyncPolicy.CatchUp(doneKey, listOf(FileQueryParams(fileType = listOf(LIST)))),
+                ),
+            )
+            scope.runCurrent()
+            return this
+        }
+
+        suspend fun round() {
+            sync.sync()?.join()
+            scope.runCurrent()
+        }
+
+        fun cursor() = CursorStorage(db, driveId).loadCursor()
+
+        suspend fun has(file: File) = db.driveMainIndex.selectByIdentityAndDriveAndFile(
+            credentials.requireActiveCredentials().getIdentityId(), driveId, file.id,
+        ) != null
+
+        suspend fun assertHas(vararg files: File) = files.forEach { assertTrue(has(it), "${it.type} changed at ${it.modified} is missing") }
+    }
+
+    private fun with(drive: Drive, check: suspend TestScope.(App) -> Unit) {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest { check(App(this, drive, db)) }
+        db.close()
+    }
+
+    private fun QueryBatchRequest.cursor() = resultOptionsRequest.cursorState?.let(QueryBatchCursor::fromJson)
+
+    private fun assertAsksForTheList(request: QueryBatchRequest) {
+        assertEquals(listOf(LIST, REGISTRY), request.queryParams.fileType)
+        assertNull(request.cursor())
+    }
+
+    @Test
+    fun aDeviceThatKeepsNothingAsksForTheListThenForWhatChangedSinceTheStartingPoint() {
+        val drive = Drive()
+        val conversation = drive.add(300, LIST)
+        val before = drive.add(499)
+        val atThatMoment = drive.add(500)
+        val newest = drive.add(700)
+        with(drive) { app ->
+            app.mount(startingPoint = 500, keeps = false).round()
+
+            assertEquals(2, drive.asked.size)
+            assertAsksForTheList(drive.asked[0])
+            val messages = drive.asked[1]
+            assertEquals(FileQueryParams(), messages.queryParams)
+            assertEquals(QueryBatchSortOrder.NewestFirst, messages.resultOptionsRequest.ordering)
+            assertEquals(1000, messages.resultOptionsRequest.maxRecords)
+            assertEquals(QueryBatchCursor(stop = TimeRowCursor(UnixTimeUtc(500), 0L)), messages.cursor())
+            app.assertHas(conversation, atThatMoment, newest)
+            assertTrue(!app.has(before))
+            assertEquals(listOf(500L), app.completeSince)
+            assertEquals(QueryBatchCursor.fromStartPoint(UnixTimeUtc(700)), app.cursor())
+            assertEquals(listOf(1, 3), app.progress, "the list shows once its files are here, before any message")
+            assertEquals(BackendEvent.DriveResult.Completed, app.stopped.single().result)
+        }
+    }
+
+    @Test
+    fun aDeviceThatKeepsThemAsksForTheNewestWhateverWasRead() {
+        val drive = Drive()
+        val all = arrayOf(drive.add(300, LIST), drive.add(400), drive.add(700))
+        with(drive) { app ->
+            app.mount(startingPoint = 500, keeps = true).round()
+
+            assertEquals(2, drive.asked.size)
+            assertAsksForTheList(drive.asked[0])
+            assertNull(drive.asked[1].cursor())
+            app.assertHas(*all)
+            assertEquals(listOf(0L), app.completeSince, "the server had no more: there is no gap at all")
+        }
+    }
+
+    @Test
+    fun withNoStartingPointBothTakeTheNewest() = listOf(true, false).forEach { keeps ->
+        val drive = Drive()
+        drive.add(300, LIST)
+        val old = drive.add(100)
+        val cut = drive.add(400)
+        val newest = drive.add(700)
+        with(drive) { app ->
+            app.mount(startingPoint = null, keeps, atMost = 2).round()
+
+            assertNull(drive.asked[1].cursor())
+            app.assertHas(cut, newest)
+            assertTrue(!app.has(old))
+            assertEquals(listOf(400L), app.completeSince)
+        }
+    }
+
+    @Test
+    fun whatTheCutLeavesOutOfTheCommandsComesInARequestOfItsOwn() = listOf(true, false).forEach { keeps ->
+        val drive = Drive()
+        drive.add(200, LIST)
+        val beforeStart = drive.add(299, dataType = COMMAND)
+        val commands = arrayOf(drive.add(300, dataType = COMMAND), drive.add(350, dataType = COMMAND), drive.add(400, dataType = COMMAND))
+        val leftOut = drive.add(380)
+        val newest = arrayOf(drive.add(500), drive.add(600), drive.add(700))
+        with(drive) { app ->
+            app.mount(startingPoint = 300, keeps, atMost = 3).round()
+
+            assertEquals(3, drive.asked.size)
+            val late = drive.asked[2]
+            assertEquals(FileQueryParams(dataType = listOf(COMMAND)), late.queryParams)
+            assertEquals(QueryBatchSortOrder.OldestFirst, late.resultOptionsRequest.ordering)
+            assertEquals(
+                QueryBatchCursor(paging = TimeRowCursor(UnixTimeUtc(300), 0L), stop = TimeRowCursor(UnixTimeUtc(500), Long.MAX_VALUE)),
+                late.cursor(),
+            )
+            app.assertHas(*commands, *newest)
+            assertTrue(!app.has(leftOut) && !app.has(beforeStart))
+            assertEquals(listOf(500L), app.completeSince)
+            assertEquals(700, app.cursor()?.paging?.time?.milliseconds)
+        }
+    }
+
+    @Test
+    fun commandsThatDontFitOneAnswerArePaged() {
+        val drive = Drive()
+        drive.add(200, LIST)
+        val commands = Array(5) { drive.add(300L + it, dataType = COMMAND) }
+        drive.add(600)
+        drive.add(700)
+        with(drive) { app ->
+            app.mount(startingPoint = 250, keeps = false, atMost = 2).round()
+            app.assertHas(*commands)
+            assertEquals(2 + 3, drive.asked.size)
+        }
+    }
+
+    @Test
+    fun withNothingEverReadTheCommandsGoBackToWhenTheyBeganToCount() {
+        val drive = Drive()
+        drive.add(200, LIST)
+        val tooOld = drive.add(49, dataType = COMMAND)
+        val counts = drive.add(50, dataType = COMMAND)
+        drive.add(600)
+        drive.add(700)
+        with(drive) { app ->
+            app.mount(startingPoint = null, keeps = true, atMost = 2).round()
+            app.assertHas(counts)
+            assertTrue(!app.has(tooOld))
+        }
+    }
+
+    @Test
+    fun aStartingPointTheNewestReachPastNeedsNoThirdRequest() {
+        val drive = Drive()
+        drive.add(200, LIST)
+        repeat(4) { drive.add(300L + it) }
+        with(drive) { app ->
+            app.mount(startingPoint = 303, keeps = true, atMost = 2).round()
+            assertEquals(2, drive.asked.size)
+            assertEquals(listOf(302L), app.completeSince)
+        }
+    }
+
+    @Test
+    fun theNextSyncGoesOnFromTheNewestReceivedAndLosesNothing() {
+        val drive = Drive(now = 700)
+        drive.add(200, LIST)
+        val newest = drive.add(699)
+        val justNow = drive.add(700)
+        with(drive) { app ->
+            app.mount(startingPoint = 100, keeps = false).round()
+            app.assertHas(newest)
+            assertTrue(!app.has(justNow), "our server leaves out what changed in its current millisecond, without a word")
+
+            drive.now = 900
+            val sameMillisecond = File(row = 5, MESSAGE, modified = 699, dataType = 0).also { drive.files += it }
+            app.round()
+
+            app.assertHas(justNow, sameMillisecond)
+            assertEquals(3, drive.asked.size, "with a cursor a sync is one request")
+            assertEquals(QueryBatchSortOrder.OldestFirst, drive.asked[2].resultOptionsRequest.ordering)
+            assertEquals(QueryBatchCursor.fromStartPoint(UnixTimeUtc(699)), drive.asked[2].cursor())
+            assertEquals(1, app.completeSince.size)
+        }
+    }
+
+    @Test
+    fun aChangeSignalledDuringTheStartIsSyncedAfterIt() {
+        val drive = Drive()
+        drive.add(200, LIST)
+        with(drive) { app ->
+            app.mount(startingPoint = 100, keeps = false)
+            lateinit var late: File
+            drive.onAsked = { nth ->
+                if (nth == 1) {
+                    late = drive.add(drive.now + 1)
+                    drive.now += 10
+                    app.sync.sync()
+                }
+            }
+            app.round()
+            withContext(Dispatchers.Default) { withTimeout(5_000) { while (app.sync.isSyncing()) delay(5) } }
+            app.assertHas(late)
+            assertEquals(3, drive.asked.size)
+        }
+    }
+
+    @Test
+    fun nothingSinceTheStartingPointStillLeavesACursor() {
+        val drive = Drive()
+        val conversation = drive.add(300, LIST)
+        with(drive) { app ->
+            app.mount(startingPoint = 500, keeps = false).round()
+            app.assertHas(conversation)
+            assertEquals(listOf(500L), app.completeSince)
+            assertEquals(QueryBatchCursor.fromStartPoint(UnixTimeUtc(500)), app.cursor())
+        }
+    }
+
+    @Test
+    fun anEmptyDriveStartsOnce() = listOf(true, false).forEach { keeps ->
+        val drive = Drive()
+        with(drive) { app ->
+            app.mount(startingPoint = null, keeps).round()
+            assertEquals(listOf(0L), app.completeSince)
+            val first = drive.add(100)
+            app.round()
+            assertEquals(3, drive.asked.size)
+            app.assertHas(first)
+        }
+    }
+
+    @Test
+    fun oneCutOffAtAnyRequestSavesNoCursorAndStartsOver() = (0..2).forEach { failing ->
+        val drive = Drive()
+        drive.add(200, LIST)
+        val command = drive.add(300, dataType = COMMAND)
+        drive.add(600)
+        drive.add(700)
+        with(drive) { app ->
+            app.mount(startingPoint = 250, keeps = true, atMost = 2)
+            drive.fails = { if (it == failing) HttpStatusCode.InternalServerError else null }
+            app.round()
+
+            val result = app.stopped.single().result
+            assertTrue(result is BackendEvent.DriveResult.Aborted, "request $failing: $result")
+            assertNull(app.cursor(), "request $failing")
+            assertNull(app.db.keyValue.selectByKey(doneKey))
+            assertEquals(if (failing == 2) listOf(600L) else emptyList(), app.completeSince, "only once those messages are written")
+            advanceTimeBy(1.hours)
+            runCurrent()
+            assertEquals(failing + 1, drive.asked.size, "nothing asks again by itself")
+
+            drive.asked.clear()
+            drive.fails = { null }
+            app.round()
+            assertEquals(3, drive.asked.size)
+            assertAsksForTheList(drive.asked[0])
+            assertNull(drive.asked[1].cursor())
+            app.assertHas(command)
+            assertEquals(700, app.cursor()?.paging?.time?.milliseconds)
+            assertNotNull(app.db.keyValue.selectByKey(doneKey))
+        }
+    }
+
+    @Test
+    fun theMessagesAndSinceWhenTheyAreCompleteAreOneTransaction() {
+        val drive = Drive()
+        drive.add(200, LIST)
+        val message = drive.add(700)
+        with(drive) { app ->
+            app.whileWriting = { error("the app was killed") }
+            app.mount(startingPoint = 100, keeps = false).round()
+            assertEquals(FailureKind.LocalDatabase, (app.stopped.single().result as BackendEvent.DriveResult.Aborted).reason)
+            assertTrue(!app.has(message))
+            assertNull(app.cursor())
+        }
+    }
+
+    @Test
+    fun aRefusedDriveIsReportedAsThat() {
+        val drive = Drive().apply { fails = { HttpStatusCode.Forbidden } }
+        with(drive) { app ->
+            app.mount(startingPoint = null, keeps = true).round()
+            assertEquals(BackendEvent.DriveResult.PermissionDenied, app.stopped.single().result)
+            assertEquals(1, drive.asked.size)
+        }
+    }
+
+    @Test
+    fun aRestartGoesOnFromTheCursor() {
+        val drive = Drive()
+        drive.add(200, LIST)
+        drive.add(700)
+        with(drive) { app ->
+            app.mount(startingPoint = null, keeps = true).round()
+            App(this, drive, app.db).mount(startingPoint = null, keeps = true).round()
+            assertEquals(3, drive.asked.size)
+            assertEquals(QueryBatchCursor.fromStartPoint(UnixTimeUtc(700)), drive.asked[2].cursor())
+        }
+    }
+}

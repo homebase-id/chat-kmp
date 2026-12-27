@@ -180,6 +180,22 @@ class ConversationPreviewWriteTest {
     }
 
     @Test
+    fun theListShowsWhileItsFirstSyncStillAsksForTheMessages() = app {
+        arrives(message("hello there", base))
+        await { it.unreadCount == 1 }
+        readUpTo(base)
+        write()
+        stream.reset()
+
+        fixture.eventBus.emit(BackendEvent.DriveEvent.Progress(fixture.chatDriveId, 1))
+
+        await { it.lastMessage?.text == "hello there" }
+        assertTrue(stream.conversations.value.dataReady)
+        assertFalse(stream.conversations.value.enrichment.hasLastMessages)
+        assertEquals(base, row.latestMessageTimestamp.toEpochMilliseconds())
+    }
+
+    @Test
     fun markedAsReadFromANotificationTheFileGetsThePreviewToo() = app {
         fixture.insertHomebaseFile(message("while the app was closed", base))
         stream.removeConversation(convoId)

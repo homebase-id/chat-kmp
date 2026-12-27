@@ -162,14 +162,16 @@ object MainIndexMetaHelpers {
          * @param driveId Drive ID (required, not in header)
          * @param fileHeaders List of SharedSecretEncryptedFileHeader containing file metadata
          * @param cursor Optional current cursor to be saved
+         * @param alongside What else is only true once these are written, in the same transaction
          */
         suspend fun baseUpsertEntryZapZap(
             identityId: Uuid,
             driveId: Uuid,
             fileHeaders: List<HomebaseFile>,
-            cursor: QueryBatchCursor?
+            cursor: QueryBatchCursor?,
+            alongside: (OdinDatabase) -> Unit = {},
         ): List<HomebaseFile> {
-            return performBaseUpsert(identityId, driveId, fileHeaders, cursor)
+            return performBaseUpsert(identityId, driveId, fileHeaders, cursor, alongside)
         }
 
         /**
@@ -181,7 +183,8 @@ object MainIndexMetaHelpers {
             identityId: Uuid,
             driveId: Uuid,
             fileHeaders: List<HomebaseFile>,
-            cursor: QueryBatchCursor?
+            cursor: QueryBatchCursor?,
+            alongside: (OdinDatabase) -> Unit = {},
         ): List<HomebaseFile> {
             // The headers that actually changed a row (passed the DriveMainIndex
             // timestamp guard, n > 0). Callers — notably DriveWebSocketUpsertWorker
@@ -214,6 +217,8 @@ object MainIndexMetaHelpers {
                         rewriteTags(db, identityId, driveId, fileHeader)
                     }
                 }
+
+                alongside(db)
 
                 // Advances even when the timestamp guard rejected every row.
                 if (cursor != null) {

@@ -404,6 +404,12 @@ class ConversationStream(
                         }
                     }
 
+                    // A first sync writes the conversations before it asks for any message.
+                    is BackendEvent.DriveEvent.Progress ->
+                        if (event.driveId == chatDrive && !_conversations.value.dataReady) {
+                            runGuardedInitialLoad(onFailure = {}) { loadBasicConversations() }
+                        }
+
                     is BackendEvent.DataEvent.BatchReceived -> {
                         if (event.driveId != chatDrive) return@collect
                         // Every BatchReceived is a live event from the WS push path
@@ -438,7 +444,7 @@ class ConversationStream(
                             processMessageBatchIncrementally(messageFiles)
                     }
 
-                    // Started / Progress are state-machine signals we don't act on.
+                    // Started is a state-machine signal we don't act on.
                     else -> {}
                 }
             }
