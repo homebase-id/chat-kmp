@@ -36,8 +36,9 @@ data class ConversationLocalAppDataJson(
      */
     val latestMessageTimestamp: UnixTimeUtc? = null,
     /**
-     * When the last message read here reached our own server; only moves forward. Not [lastReadTime], which is by the
-     * sender's clock, nor the message's modified time, which a reaction moves past messages not read yet.
+     * When the last message read here reached our own server. Not [lastReadTime], which is by the sender's clock, nor
+     * the message's modified time, which a reaction moves past messages not read yet. A device moves it only forward,
+     * but one with an older copy, or an app that doesn't know it, can put back an older one or none.
      */
     val lastReadArrivedAt: UnixTimeUtc? = null,
     /**

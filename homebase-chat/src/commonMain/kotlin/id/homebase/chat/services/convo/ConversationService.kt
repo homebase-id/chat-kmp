@@ -2942,7 +2942,7 @@ class ConversationService(
         }
     }
 
-    private suspend fun arrivalOfLastRead(conversationId: Uuid, lastRead: UnixTimeUtc): UnixTimeUtc? =
+    private suspend fun arrivalOfLastRead(conversationId: Uuid, lastRead: UnixTimeUtc): UnixTimeUtc? = try {
         QueryBatch(credentialsManager.requireActiveCredentials().getIdentityId()).queryBatchAsync(
             dbm = dbm,
             driveId = chatDrive,
@@ -2955,6 +2955,13 @@ class ConversationService(
         )
             // One our server hasn't confirmed yet has this device's time; ten gets past those.
             .records.firstOrNull { !it.isLocalOnlyPlaceholder }?.fileMetadata?.created
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // The read time goes out without it.
+        Logger.w(throwable = e, tag = "MarkAsRead") { "when the last read message of convo=$conversationId arrived couldn't be read" }
+        null
+    }
 
     /**
      * Cancel any pending debounce and synchronously flush all pending lastRead

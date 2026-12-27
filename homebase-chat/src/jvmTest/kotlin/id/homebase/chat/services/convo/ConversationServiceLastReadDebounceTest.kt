@@ -137,6 +137,11 @@ class ConversationServiceLastReadDebounceTest {
                 message(sentAt = 8_000, created = 50_000)
                 readUpTo(8_000)
                 assertEquals(96_000, fixture.lastReadArrivedAt(convoId), "never back")
+
+                fixture.corruptMessages()
+                readUpTo(9_000)
+                assertTrue(fixture.participantLookup.getDirtyConversationIds().isEmpty(), "the read time goes out all the same")
+                assertEquals(96_000, fixture.lastReadArrivedAt(convoId))
             }
         } finally { serviceScope.cancel() }
     }
