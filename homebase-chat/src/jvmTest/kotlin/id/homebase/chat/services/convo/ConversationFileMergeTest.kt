@@ -36,8 +36,6 @@ class ConversationFileMergeTest {
     private val bob = OdinId("bob.test")
     private val convoId = Uuid.parse("11111111-1111-1111-1111-111111111111")
 
-    private val now = Instant.fromEpochMilliseconds(9_999_999L)
-
     /** A conversation as it lives in memory (real preview from the message pipeline). */
     private fun existing(
         lastMessage: String = "hello there",
@@ -117,16 +115,15 @@ class ConversationFileMergeTest {
         val result = mergeConversationFileUpdate(
             existing = existing(lastMessage = "hello there", latestMs = 10_000L),
             incoming = incomingFile(latestMs = 10_000L),
-            now = now,
         )
 
         assertEquals(
             "hello there",
-            result.merged.lastMessage?.text,
+            result.lastMessage?.text,
             "post-send conv-file echo (same timestamp, placeholder preview) must not blank lastMessage",
         )
-        assertEquals(10_000L, result.merged.latestMessageTimestamp.toEpochMilliseconds())
-        assertEquals(alice, result.merged.lastMessageFrom)
+        assertEquals(10_000L, result.latestMessageTimestamp.toEpochMilliseconds())
+        assertEquals(alice, result.lastMessageFrom)
     }
 
     /**
@@ -141,13 +138,12 @@ class ConversationFileMergeTest {
         val result = mergeConversationFileUpdate(
             existing = existing(lastMessage = "hello there", latestMs = 10_000L),
             incoming = incomingFile(latestMs = 15_000L),
-            now = now,
         )
 
-        assertEquals("hello there", result.merged.lastMessage?.text)
+        assertEquals("hello there", result.lastMessage?.text)
         assertEquals(
             10_000L,
-            result.merged.latestMessageTimestamp.toEpochMilliseconds(),
+            result.latestMessageTimestamp.toEpochMilliseconds(),
             "a strictly-newer placeholder file must not advance the sort key past the message pipeline",
         )
     }
@@ -162,16 +158,14 @@ class ConversationFileMergeTest {
         val edited = mergeConversationFileUpdate(
             existing = existing(draft = "old draft"),
             incoming = incomingFile(latestMs = 10_000L, draft = "new draft"),
-            now = now,
         )
-        assertEquals("new draft", edited.merged.draft)
+        assertEquals("new draft", edited.draft)
 
         val cleared = mergeConversationFileUpdate(
             existing = existing(draft = "old draft"),
             incoming = incomingFile(latestMs = 10_000L, draft = null),
-            now = now,
         )
-        assertEquals(null, cleared.merged.draft, "a cleared draft on the fresh file must clear the row")
+        assertEquals(null, cleared.draft, "a cleared draft on the fresh file must clear the row")
     }
 
     /** Structural fields still merge from the file; only the preview is frozen. */
@@ -185,14 +179,13 @@ class ConversationFileMergeTest {
                 isPinned = true,
                 participants = listOf(me, alice, bob),
             ),
-            now = now,
         )
 
-        assertEquals("new name", result.merged.name)
-        assertTrue(result.merged.isPinned)
-        assertEquals(listOf(me, alice, bob), result.merged.participants)
+        assertEquals("new name", result.name)
+        assertTrue(result.isPinned)
+        assertEquals(listOf(me, alice, bob), result.participants)
         // ...while the preview stays from existing.
-        assertEquals("hello there", result.merged.lastMessage?.text)
+        assertEquals("hello there", result.lastMessage?.text)
     }
 
     /** lastRead reconciliation is preserved by the extraction. */
@@ -201,11 +194,10 @@ class ConversationFileMergeTest {
         val result = mergeConversationFileUpdate(
             existing = existing(lastRead = 5_000L, dirty = true),
             incoming = incomingFile(latestMs = 10_000L, lastRead = 10_000L).copy(storedPreview = textPreview("hello there", 10_000L, alice)),
-            now = now,
         )
 
-        assertEquals(10_000L, result.merged.lastRead.toEpochMilliseconds())
-        assertFalse(result.merged.dirty, "dirty clears once the remote lastRead reaches our local value")
+        assertEquals(10_000L, result.lastRead.toEpochMilliseconds())
+        assertFalse(result.dirty, "dirty clears once the remote lastRead reaches our local value")
     }
 
     /** Left is sticky against an outbox echo that omits the Left tag. */
@@ -214,29 +206,22 @@ class ConversationFileMergeTest {
         val result = mergeConversationFileUpdate(
             existing = existing(state = ConversationState.Left, isGroup = true),
             incoming = incomingFile(latestMs = 10_000L, state = ConversationState.Active, isGroup = true),
-            now = now,
         )
 
-        assertEquals(ConversationState.Left, result.merged.conversationState)
+        assertEquals(ConversationState.Left, result.conversationState)
     }
 
-    /** First Removed transition reports isNewlyRemoved and stamps exitedAt = now. */
     @Test
-    fun newlyRemoved_isReportedAndStampsExitedAt() {
-        val result = mergeConversationFileUpdate(
-            existing = existing(state = ConversationState.Active, isGroup = true),
-            incoming = incomingFile(
-                latestMs = 10_000L,
-                state = ConversationState.Removed,
-                isGroup = true,
-                participants = listOf(alice, bob), // we are no longer a participant
-            ),
-            now = now,
-        )
+    fun whenWeLeftIsWhatTheFileSays() {
+        val (first, second) = Instant.fromEpochMilliseconds(1_000L) to Instant.fromEpochMilliseconds(2_000L)
+        fun merged(inMemory: Instant?, state: ConversationState, inFile: Instant?) = mergeConversationFileUpdate(
+            existing = existing(state = ConversationState.Left, isGroup = true).copy(exitedAt = inMemory),
+            incoming = incomingFile(latestMs = 10_000L, state = state, isGroup = true).copy(exitedAt = inFile),
+        ).exitedAt
 
-        assertTrue(result.isNewlyRemoved)
-        assertEquals(ConversationState.Removed, result.merged.conversationState)
-        assertEquals(now, result.merged.exitedAt)
+        assertEquals(second, merged(first, ConversationState.Left, second))
+        assertEquals(second, merged(null, ConversationState.Removed, second))
+        assertEquals(null, merged(first, ConversationState.RejoinPending, null))
     }
 
     @Test
@@ -246,8 +231,7 @@ class ConversationFileMergeTest {
         fun merged(inMemory: Instant?, onFile: Instant?) = mergeConversationFileUpdate(
             existing = existing().copy(momentsSeenUpTo = inMemory),
             incoming = incomingFile(latestMs = 10_000L).copy(momentsSeenUpTo = onFile),
-            now = now,
-        ).merged.momentsSeenUpTo
+        ).momentsSeenUpTo
 
         assertEquals(later, merged(earlier, later))
         assertEquals(later, merged(later, earlier))

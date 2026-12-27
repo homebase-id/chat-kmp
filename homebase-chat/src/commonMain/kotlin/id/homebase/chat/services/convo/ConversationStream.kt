@@ -22,7 +22,6 @@ import id.homebase.chat.services.mapToMessageData
 import id.homebase.chat.services.StatusMessage
 import id.homebase.chat.services.StatusMessageData
 import id.homebase.core.contacts.ContactService
-import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.core.avatars.ConversationAvatarModel
 import id.homebase.core.config.chatLabeledDrive
 import id.homebase.core.config.chatTargetDrive
@@ -86,7 +85,6 @@ class ConversationStream(
     private val shareCacheWriter: ShareConversationCacheWriter,
     private val imageLoader: HomebaseImageLoader,
     private val cacheStorage: ShareCacheStorage,
-    private val optimisticWriter: OptimisticWriter,
     private val outboxSync: OutboxSync,
     private val optionalDriveActivation: OptionalDriveActivation,
     private val groupChanges: GroupChangesService,
@@ -856,28 +854,29 @@ class ConversationStream(
         _conversations.update { it.withInserted(conversation) }
     }
 
-    private suspend fun updateConversation(
+    private fun updateConversation(
         existing: ConversationUiModel,
         incoming: ConversationUiModel
     ) {
         // All value reconciliation (state stickiness, exitedAt, lastRead/dirty,
         // structural-vs-preview field ownership) lives in the pure
         // [mergeConversationFileUpdate]; this method keeps only the side effects.
-        val result = mergeConversationFileUpdate(
-            existing = existing,
-            incoming = incoming,
-            now = UnixTimeUtc().toInstant(),
-        )
-
-        // Stamp lastExitedAt in localAppData the first time we detect a Removed
-        // transition. The mapper reads it back from localAppData on subsequent
-        // loads (cold start, reconnect).
-        if (result.isNewlyRemoved) {
-            optimisticWriter.stampConversationExitedAt(chatDrive, existing.id)
-        }
+        val merged = mergeConversationFileUpdate(existing = existing, incoming = incoming)
 
         _conversations.update { current ->
-            current.copy(items = current.items.map { if (it.id == existing.id) result.merged else it })
+            current.copy(items = current.items.map { if (it.id == existing.id) merged else it })
+        }
+
+        // What was sent after we left no longer shows and counts, or does again.
+        if (existing.exitedAt != merged.exitedAt) scope.launch {
+            try {
+                enrichWithLastMessages()
+                requestUnreadEnrichment("ExitChanged")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.e(e) { "ConversationStream: refresh after leaving or rejoining FAILED: ${e.message}" }
+            }
         }
     }
 
@@ -939,7 +938,7 @@ class ConversationStream(
                 // data is corrupt" is what mass-overwrote real conv-files
                 // with placeholders during the missing-ImageSize incident.
                 val ui = try {
-                    mapper.mapToBasic(file, groups[file.fileMetadata.appData.uniqueId]?.state)
+                    mapper.mapToBasic(file, groups[file.fileMetadata.appData.uniqueId])
                 } catch (e: Error) {
                     Logger.e(throwable = e, tag = "ConvListPerf") {
                         "loadBasicConversations: JVM error mapping fileId=${file.fileId} " +
@@ -1167,13 +1166,16 @@ class ConversationStream(
             if (ui.id == selfId && selfRemoved != null && selfFallback != null) {
                 return@map ui.withLastActiveMessage(selfFallback.first, selfFallback.second, domain, selfRemoved.sqlUserDateMs())
             }
-            val pair = msgByConversation[ui.id] ?: return@map ui
-            val patched = mapper.applyLastMessage(ui, pair.first, domain, sqlUserDateMs = pair.second)
+            val newest = msgByConversation[ui.id] ?: return@map ui
+            val (message, sentMs) = (if ((newest.second ?: 0) <= ui.shownUntilMs) newest
+            else dbm.chatReadCount.selectLastMessage(c.getIdentityId(), ui.id, ui.shownUntilMs)) ?: return@map ui
+            if (message == null) return@map ui
+            val patched = mapper.applyLastMessage(ui, message, domain, sqlUserDateMs = sentMs)
             val archivedAt = patched.archivedAt
             if (archivedAt == null || !shouldAutoUnarchive(
                     state = patched.conversationState,
                     archivedAt = archivedAt,
-                    lastMessageUserDate = pair.second
+                    lastMessageUserDate = sentMs
                         ?.let { Instant.fromEpochMilliseconds(it) }
                         ?: patched.latestMessageTimestamp,
                     lastMessageIsFromActiveUser = patched.newestMessage?.isMine == true,
@@ -1275,7 +1277,10 @@ class ConversationStream(
             unread = dbm.chatReadCount.selectAllUnreadCount(c.getIdentityId(), c.domain)
         }
 
-        val unreadMap = unread.associate { it.conversationId to it.unreadCount.toInt() }
+        val left = _conversations.value.items.filter { it.exitedAt != null }.associateBy { it.id }
+        val unreadMap = unread.associate { row ->
+            row.conversationId to (left[row.conversationId]?.let { countUnread(it) } ?: row.unreadCount.toInt())
+        }
         val mentionMap = if (_conversations.value.items.any { it.isGroup && unreadMap.containsKey(it.id) }) {
             unreadMentions.refresh(c.getIdentityId(), c.domain.domainName)
         } else {
@@ -1327,7 +1332,7 @@ class ConversationStream(
         // query.
         if (convo.advancedLastRead(candidate) === convo) return
 
-        val newCount = countUnread(conversationId)
+        val newCount = countUnread(convo)
 
         updateConversation(conversationId) { current ->
             val advanced = current.advancedLastRead(candidate)
@@ -1339,7 +1344,7 @@ class ConversationStream(
 
     override suspend fun refreshUnreadCount(conversationId: Uuid) {
         val before = getConversationById(conversationId) ?: return
-        val newCount = countUnread(conversationId)
+        val newCount = countUnread(before)
         updateConversation(conversationId) {
             val unchanged = it.lastRead == before.lastRead &&
                 it.latestMessageTimestamp == before.latestMessageTimestamp
@@ -1347,10 +1352,10 @@ class ConversationStream(
         }
     }
 
-    private suspend fun countUnread(conversationId: Uuid): Int {
+    private suspend fun countUnread(conversation: ConversationUiModel): Int {
         val c = credentialsManager.requireActiveCredentials()
         return dbm.chatReadCount
-            .selectUnreadCountForConversation(c.getIdentityId(), conversationId, c.domain)
+            .selectUnreadCountForConversation(c.getIdentityId(), conversation.id, c.domain, conversation.shownUntilMs)
             .toInt()
     }
 
