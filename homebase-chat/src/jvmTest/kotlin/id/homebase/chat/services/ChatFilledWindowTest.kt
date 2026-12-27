@@ -2,24 +2,11 @@
 
 package id.homebase.chat.services
 
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
-import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchSortField
-import id.homebase.api.client.drives.QueryBatchSortOrder
-import id.homebase.api.client.drives.query.DriveQueryProvider
-import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.query.QueryBatchCursor
-import id.homebase.api.client.drives.query.TimeRowCursor
 import id.homebase.api.client.eventbus.BackendEvent
-import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
-import id.homebase.api.sync.DriveSyncManager
-import id.homebase.api.sync.DriveSyncPolicy
-import id.homebase.api.sync.database.OdinDatabase
 import id.homebase.chat.poll.PollDescriptor
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -27,7 +14,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -37,112 +23,13 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
 /** What a chat shows of what is on the device, and how it fills itself from the server, which has a message every other day. */
-class ChatFilledWindowTest {
-
-    private val conversationId = ChatMessageStreamTestFixture.conversationId
-    private val page = PaginatedConversationState.PAGE_SIZE
-
-    /** [at] is by the sender's clock, [arrived] by our server's. */
-    private class Sent(val row: Long, val at: Long, val arrived: Long = at) {
-        val id: Uuid = Uuid.random()
-    }
-
-    /** Answers as odin-core's QueryBatchAsync does, for one chat: by when its messages were sent, or changed for a sync. */
-    private inner class Server(count: Int, at: (Int) -> Long = { (it + 1) * STEP }) {
-        val messages = MutableList(count) { Sent(row = it + 1L, at = at(it)) }
-        val asked = mutableListOf<QueryBatchRequest>()
-        var offline = false
-        var failAfter = Int.MAX_VALUE
-        var failsWith = HttpStatusCode.ServiceUnavailable
-        var hold: CompletableDeferred<Unit>? = null
-        var holdChat: CompletableDeferred<Unit>? = null
-        /** Runs in the middle of a sync: the list of chats is here, the messages aren't. */
-        var whileTheNewestAreAsked: suspend () -> Unit = {}
-        var answers: (Sent) -> String = { serverMessage(conversationId, it.at, it.id, arrivedAt = it.arrived) }
-
-        val client = HttpClient(MockEngine { http ->
-            val request = http.queryBatchRequest()
-            asked += request
-            if (request.isForTheNewest) whileTheNewestAreAsked()
-            hold?.await()
-            if (request.resultOptionsRequest.sorting == QueryBatchSortField.UserDate) holdChat?.await()
-            if (offline || asked.size > failAfter) respond("", failsWith) else respond(answer(request), HttpStatusCode.OK)
-        })
-
-        fun add(at: Long, arrived: Long = at) = Sent(messages.size + 1L, at, arrived).also { messages += it }
-
-        private val QueryBatchRequest.isForTheNewest
-            get() = resultOptionsRequest.sorting != QueryBatchSortField.UserDate && queryParams.fileType == null && queryParams.dataType == null
-
-        fun cursors() = asked.map { it.resultOptionsRequest.cursorState?.let(QueryBatchCursor::fromJson) }
-
-        private fun answer(request: QueryBatchRequest): String {
-            val options = request.resultOptionsRequest
-            val bySent = options.sorting == QueryBatchSortField.UserDate
-            if (bySent) assertEquals(QueryBatchSortOrder.NewestFirst to listOf(conversationId), options.ordering to request.queryParams.groupId)
-            val cursor = options.cursorState?.let(QueryBatchCursor::fromJson) ?: QueryBatchCursor()
-            fun Sent.asCursor() = TimeRowCursor(UnixTimeUtc(if (bySent) at else arrived), row)
-            val found = messages
-                .filter { request.queryParams.fileType?.contains(ChatProtocol.MessageFileType) != false && request.queryParams.dataType == null }
-                .filter { sent -> cursor.paging?.let { sent.asCursor() < it } != false && cursor.stop?.let { sent.asCursor() > it } != false }
-                .sortedWith(compareByDescending<Sent> { it.asCursor().time }.thenByDescending { it.row })
-            val answered = found.take(options.maxRecords)
-            val next = QueryBatchCursor(paging = answered.lastOrNull()?.asCursor() ?: cursor.paging, stop = cursor.stop)
-            return queryBatchAnswer(answered.map { answers(it) }, hasMoreRows = found.size > answered.size, cursor = next)
-        }
-    }
-
-    private inner class Device(
-        val server: Server,
-        val app: ChatMessageStreamTestFixture,
-        private val database: JdbcSqliteDriver,
-        private val scope: TestScope,
-    ) {
-        val stream get() = app.stream
-        val window get() = checkNotNull(stream.window(conversationId))
-
-        /** What the first sync brought: everything since [completeSince], null for a device that synced before that was kept. */
-        suspend fun has(vararg messages: Sent, completeSince: Long?) {
-            messages.forEach { app.commit(file(it)) }
-            if (completeSince != null) app.dbm.withWriteTransaction { ChatFilledFrom.startOver(it, UnixTimeUtc(completeSince), began = UnixTimeUtc.now().addMilliseconds(1)) }
-        }
-
-        fun file(sent: Sent) = app.buildMessageFile(sent.at, uniqueId = sent.id)
-
-        suspend fun open() {
-            stream.loadConversation(conversationId)
-            stream.fillWindow(conversationId)
-        }
-
-        suspend fun scrollUp() = if (window.hasOlderMessages) stream.loadOlderMessages(conversationId) else stream.loadOlderMessagesFromServer(conversationId)
-
-        suspend fun restarted() = Device(server, ChatMessageStreamTestFixture.build(scope, httpClient = server.client, inner = database), database, scope)
-
-        fun assertShows(vararg messages: List<Sent>) = assertEquals(describe(messages.flatMap { it }.map { it.at }), describe(window.messages.map { it.sqlUserDate.toEpochMilliseconds() }))
-    }
-
-    private fun onDevice(server: Server, check: suspend TestScope.(Device) -> Unit) = runTest {
-        val database = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { OdinDatabase.Schema.create(it) }
-        val device = Device(server, ChatMessageStreamTestFixture.build(this, httpClient = server.client, inner = database), database, this)
-        try {
-            check(device)
-        } finally {
-            device.app.close()
-        }
-    }
-
-    /** One message every other day: when the first and the last were sent, and whether any between them is missing. */
-    private fun describe(sentAt: List<Long>) = "${sentAt.size} from ${sentAt.firstOrNull()} to ${sentAt.lastOrNull()}, gaps at " +
-        sentAt.zipWithNext().filter { (a, b) -> b - a != STEP }
-
-    private fun after(number: Int) = number * STEP + 500
-
-    private fun from(at: Long, row: Long? = null) = TimeRowCursor(UnixTimeUtc(at), row)
+internal class ChatFilledWindowTest : ChatOnDeviceTest() {
 
     @Test
     fun aChatWithNothingOnTheDeviceFillsAWindowWhenOpened() = onDevice(Server(200)) { device ->
@@ -349,7 +236,7 @@ class ChatFilledWindowTest {
         val island = messages[100]
         device.has(island, messages.last(), completeSince = after(399))
 
-        assertEquals(AroundMessage.Shown, device.stream.loadConversationAroundMessage(conversationId, island.id))
+        assertEquals(AroundMessage.Shown, device.stream.fetchAround(conversationId, island.id))
 
         assertEquals(
             listOf<QueryBatchCursor?>(QueryBatchCursor(paging = from(after(399) + DAY, 0), stop = from(island.at, 0)), QueryBatchCursor(paging = from(island.at, 0))),
@@ -365,7 +252,7 @@ class ChatFilledWindowTest {
         val messages = device.server.messages
         device.has(messages[0], messages.last(), completeSince = after(1299))
 
-        assertEquals(AroundMessage.Shown, device.stream.loadConversationAroundMessage(conversationId, messages[0].id))
+        assertEquals(AroundMessage.Shown, device.stream.fetchAround(conversationId, messages[0].id))
 
         assertEquals(listOf(1000, 1000, page), device.server.asked.map { it.resultOptionsRequest.maxRecords })
         device.assertShows(messages.take(1 + page / 2))
@@ -376,12 +263,14 @@ class ChatFilledWindowTest {
     fun aJumpThatFailsKeepsWhatArrived() = onDevice(Server(1300)) { device ->
         val messages = device.server.messages
         device.has(messages[0], messages.last(), completeSince = after(1299))
+        device.stream.loadConversation(conversationId)
+        val before = device.window
         device.server.failAfter = 1
 
-        assertIs<AroundMessage.NotFilled>(device.stream.loadConversationAroundMessage(conversationId, messages[0].id))
+        assertIs<AroundMessage.NotFetched>(device.stream.fetchAround(conversationId, messages[0].id))
 
-        device.assertShows(messages.takeLast(page))
-        assertEquals(from(messages[299].at, 300), device.window.filledFrom)
+        assertSame(before, device.window)
+        assertEquals(from(messages[299].at, 300), ChatFilledFrom.of(device.app.dbm, conversationId))
     }
 
     @Test
@@ -389,11 +278,12 @@ class ChatFilledWindowTest {
         val messages = device.server.messages
         device.has(messages[10], messages.last(), completeSince = after(199))
 
-        assertEquals(AroundMessage.NotHere, device.stream.loadConversationAroundMessage(conversationId, messages[10].id, fillFromServer = false))
-        assertEquals(AroundMessage.NotHere, device.stream.loadConversationAroundMessage(conversationId, Uuid.random()))
-
+        for (saved in listOf(messages[10].id, Uuid.random())) {
+            device.stream.loadConversationAroundMessage(conversationId, saved)
+            device.assertShows(messages.takeLast(1))
+        }
         assertEquals(emptyList(), device.server.asked)
-        device.assertShows(messages.takeLast(1))
+        assertEquals(emptyList(), device.server.lookups)
     }
 
     @Test
@@ -447,43 +337,6 @@ class ChatFilledWindowTest {
         device.assertShows(messages.subList(350 - page / 2 - page, 351 + page / 2))
     }
 
-    /**
-     * What a first sync brings of [device]'s server, stopping at [startingPoint] or at [atMost] messages. Leaves what the chat
-     * itself asked for in [Server.asked].
-     */
-    private suspend fun TestScope.sync(device: Device, startingPoint: Long?, atMost: Int = 1000, bringsAny: Boolean = true) {
-        val app = device.app
-        val chat = ChatMessageStreamTestFixture.chatDriveId
-        val manager = DriveSyncManager(
-            DriveQueryProvider(device.server.client, app.credentialsManager), app.credentialsManager, app.eventBus, backgroundScope, app.dbm,
-            mandatoryDrives = mapOf(chat to "Chat"),
-            driveSyncPolicies = mapOf(
-                chat to DriveSyncPolicy(
-                    DriveSyncPolicy.FreshStart(
-                        first = FileQueryParams(fileType = listOf(ChatProtocol.ConversationFileType)),
-                        startingPoint = { startingPoint?.let(::UnixTimeUtc) },
-                        stopsAtStartingPoint = startingPoint != null,
-                        neverLeftOut = FileQueryParams(dataType = listOf(ChatProtocol.ChatStatusMessageDataType)),
-                        neverLeftOutSince = UnixTimeUtc.ZeroTime,
-                        onNewestWritten = ChatFilledFrom::startOver,
-                        maxFiles = atMost,
-                    ),
-                ),
-            ),
-        )
-        val refreshed = app.awaitPostSyncRefresh()
-        manager.start()
-        manager.syncAll()
-        if (bringsAny) refreshed.await()
-        device.server.asked.removeAll { it.resultOptionsRequest.sorting != QueryBatchSortField.UserDate }
-    }
-
-    /** What an app asked for or synced before this was in an earlier millisecond than what comes after it. */
-    private fun later() {
-        val now = UnixTimeUtc.now()
-        while (UnixTimeUtc.now() <= now) Thread.onSpinWait()
-    }
-
     @Test
     fun aChatOpenedWhileTheWebAppSyncsKeepsWhatItAskedFor() = onDevice(Server(200)) { device ->
         val messages = device.server.messages
@@ -498,6 +351,40 @@ class ChatFilledWindowTest {
         device.scrollUp()
         assertEquals(2, device.server.asked.size)
         device.assertShows(messages.takeLast(2 * page))
+    }
+
+    @Test
+    fun aMessageThatCameByItselfDuringTheSyncDoesntCostTheChatItsPage() = listOf(199, 197).forEach { live ->
+        onDevice(Server(200)) { device ->
+            val messages = device.server.messages
+            device.server.whileTheNewestAreAsked = {
+                device.app.commit(device.file(messages[live]))
+                device.open()
+                assertEquals(messages.takeLast(page).map { it.id }, device.window.messages.map { it.id }, "also those the socket missed")
+            }
+            sync(device, startingPoint = after(195))
+
+            device.assertShows(messages.takeLast(page))
+            device.open()
+            assertEquals(listOf(null), device.server.cursors())
+        }
+    }
+
+    @Test
+    fun aChatIsOnlyFilledOnceTheLoadThatRunsIs() = onDevice(Server(200)) { device ->
+        device.has(completeSince = after(200))
+        device.stream.loadConversation(conversationId)
+        val hold = CompletableDeferred<Unit>().also { device.server.hold = it }
+        val loading = async { device.stream.loadOlderMessagesFromServer(conversationId) }
+        while (device.server.asked.isEmpty()) kotlinx.coroutines.yield()
+
+        assertFalse(device.stream.fillWindow(conversationId))
+        assertFalse(device.stream.loadOlderMessagesFromServer(conversationId))
+
+        hold.complete(Unit)
+        assertTrue(loading.await())
+        assertTrue(device.stream.fillWindow(conversationId), "a full one is, with nothing to load")
+        assertEquals(1, device.server.asked.size)
     }
 
     @Test
@@ -586,17 +473,6 @@ class ChatFilledWindowTest {
         sync(again, startingPoint = after(295))
         again.stream.loadConversation(conversationId)
         again.assertShows(device.server.messages.takeLast(5))
-    }
-
-    @Test
-    fun aJumpSaysWhenItFetchesAndOnlyThen() = onDevice(Server(200)) { device ->
-        val messages = device.server.messages
-        device.has(messages[10], messages.last(), completeSince = after(199))
-        val fetching = mutableListOf<Int>()
-        device.stream.loadConversationAroundMessage(conversationId, messages.last().id, onFetch = { fetching += device.server.asked.size })
-        assertEquals(emptyList(), fetching)
-        device.stream.loadConversationAroundMessage(conversationId, messages[10].id, onFetch = { fetching += device.server.asked.size })
-        assertEquals(listOf(0), fetching, "before the first request")
     }
 
     @Test
@@ -730,10 +606,5 @@ class ChatFilledWindowTest {
 
         device.stream.loadOlderMessagesFromServer(conversationId)
         assertEquals(page + 1, surfaced.size)
-    }
-
-    private companion object {
-        const val DAY = 24 * 60 * 60 * 1000L
-        const val STEP = 2 * DAY
     }
 }

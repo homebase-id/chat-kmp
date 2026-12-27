@@ -7,13 +7,13 @@ import id.homebase.chat.services.AroundMessage
 import id.homebase.chat.services.MessageAppData
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -58,65 +58,50 @@ class MessageJumpCoordinatorTest {
             )
         )
 
-    private class Harness(
+    private inner class Harness(
         windowIds: List<Uuid>,
         private val onDisk: Set<Uuid> = windowIds.toSet(),
         private val excludedFromView: Set<Uuid> = emptySet(),
     ) {
         val window = windowIds.toMutableList()
-        var loadAroundCalls = 0
-            private set
-        val reportedUnavailable = mutableListOf<Uuid>()
-        val reportedNotFilled = mutableListOf<Uuid>()
-        val offline = java.io.IOException("offline")
-        val behindAGap = mutableSetOf<Uuid>()
-        val reportedExcluded = mutableListOf<Uuid>()
+        val shownFromHere = mutableListOf<Uuid>()
+        val fetched = mutableListOf<Uuid>()
+        val awaited = mutableListOf<Uuid>()
+        var fetch: suspend (Uuid) -> AroundMessage = { AroundMessage.NotHere }
+        var arrives: suspend (Uuid) -> Boolean = { false }
+        val reported = mutableListOf<Pair<Uuid, Any>>()
 
-        fun coordinator(
-            state: MutableStateFlow<MessageListUiState>,
-            onLoadAround: suspend (Uuid) -> Unit = {},
-        ) = MessageJumpCoordinator(
+        fun coordinator(scope: CoroutineScope, state: MutableStateFlow<MessageListUiState>) = MessageJumpCoordinator(
+            scope = scope,
             messagesUiState = state,
             isMessageInWindow = { _, messageId -> window.contains(messageId) },
             isExcludedFromView = { _, messageId ->
                 window.contains(messageId) && excludedFromView.contains(messageId)
             },
-            loadAroundMessage = { _, messageId ->
-                loadAroundCalls++
-                if (messageId in behindAGap) {
-                    AroundMessage.NotFilled(offline)
-                } else if (!onDisk.contains(messageId)) {
-                    AroundMessage.NotHere
-                } else {
-                    window.add(messageId)
-                    onLoadAround(messageId)
-                    AroundMessage.Shown
-                }
+            showFromHere = { _, messageId ->
+                shownFromHere += messageId
+                onDisk.contains(messageId).also { if (it) window += messageId }
             },
-            reportNotShown = { _, messageId, outcome ->
-                if (outcome is AroundMessage.NotFilled) reportedNotFilled.add(messageId) else reportedUnavailable.add(messageId)
+            fetch = { _, messageId ->
+                fetched += messageId
+                fetch(messageId).also { if (it == AroundMessage.Shown) window += messageId }
             },
-            reportExcluded = { _, messageId -> reportedExcluded.add(messageId) },
+            isHere = { onDisk.contains(it) },
+            awaitArrival = { _, messageId -> awaited += messageId; arrives(messageId) },
+            reportNotShown = { _, messageId, outcome -> reported += messageId to outcome },
+            reportExcluded = { _, messageId -> reported += messageId to "excluded" },
+            reportFailed = { _, messageId, cause -> reported += messageId to cause },
         )
+    }
+
+    private fun assertAtRest(state: MessageListUiState, coordinator: MessageJumpCoordinator) {
+        assertNull(coordinator.pendingTarget)
+        assertNull(state.highlightedMessageId)
+        assertNull(state.awaitingJumpMessageId)
     }
 
     private fun stateWith(items: List<MessageListContentModel>) =
         MutableStateFlow(MessageListUiState(messages = items.toPersistentList()))
-
-    @Test
-    fun aTargetThatCouldntBeLoadedIsNotCalledGone_andNothingStaysArmed() = runTest {
-        val target = Uuid.random()
-        val state = stateWith(emptyList())
-        val harness = Harness(windowIds = emptyList(), onDisk = setOf(target)).apply { behindAGap += target }
-        val coordinator = harness.coordinator(state)
-
-        coordinator.jumpToMessage(conversationId, target)
-
-        assertEquals(listOf(target), harness.reportedNotFilled)
-        assertEquals(emptyList(), harness.reportedUnavailable)
-        assertNull(coordinator.pendingTarget)
-        assertNull(state.value.highlightedMessageId)
-    }
 
     @Test
     fun inWindowTarget_scrollsAndHighlightsWithoutLoading() = runTest {
@@ -124,11 +109,12 @@ class MessageJumpCoordinatorTest {
         val items = listOf(message(Uuid.random()), message(target), message(Uuid.random()))
         val state = stateWith(items)
         val harness = Harness(windowIds = items.map { it.message.id })
-        val coordinator = harness.coordinator(state)
+        val coordinator = harness.coordinator(this, state)
 
-        coordinator.jumpToMessage(conversationId, target)
+        coordinator.jumpTo(conversationId, target)
+        runCurrent()
 
-        assertEquals(0, harness.loadAroundCalls)
+        assertTrue(harness.shownFromHere.isEmpty() && harness.fetched.isEmpty())
         val scroll = assertNotNull(state.value.scrollPosition)
         assertEquals(1, scroll.firstVisibleItemIndex)
         assertTrue(scroll.triggerScroll)
@@ -137,29 +123,26 @@ class MessageJumpCoordinatorTest {
     }
 
     @Test
-    fun outOfWindowTarget_loadsAroundThenResolvesOnNextEmission() = runTest {
+    fun outOfWindowTarget_isShownFromHereThenResolvesOnNextEmission() = runTest {
         val target = Uuid.random()
-        val loadedItems = listOf(message(Uuid.random()), message(target))
         val state = stateWith(listOf(message(Uuid.random())))
-        val harness = Harness(
-            windowIds = state.value.messages.map { (it as MessageListContentModel.Message).message.id },
-            onDisk = setOf(target),
-        )
-        val coordinator = harness.coordinator(state)
+        val harness = Harness(windowIds = emptyList(), onDisk = setOf(target))
+        val coordinator = harness.coordinator(this, state)
 
-        coordinator.jumpToMessage(conversationId, target)
+        coordinator.jumpTo(conversationId, target)
+        runCurrent()
 
-        assertEquals(1, harness.loadAroundCalls)
-        assertEquals(target, coordinator.pendingTarget)
+        assertEquals(listOf(target), harness.shownFromHere)
+        assertEquals(emptyList(), harness.fetched)
         assertNull(state.value.scrollPosition)
         assertEquals(target, state.value.highlightedMessageId)
+        assertNull(state.value.awaitingJumpMessageId)
 
-        assertEquals(
-            JumpTargetResolution.Landed(1),
-            coordinator.resolvePendingJump(loadedItems),
-        )
+        assertEquals(JumpTargetResolution.Pending, coordinator.resolvePendingJump(listOf(message(Uuid.random()))))
+        assertEquals(target, coordinator.pendingTarget)
+        assertEquals(JumpTargetResolution.Landed(1), coordinator.resolvePendingJump(listOf(message(Uuid.random()), message(target))))
         assertNull(coordinator.pendingTarget)
-        assertTrue(harness.reportedUnavailable.isEmpty())
+        assertTrue(harness.reported.isEmpty())
     }
 
     @Test
@@ -168,151 +151,163 @@ class MessageJumpCoordinatorTest {
         val line = MessageListContentModel.Moment(listOf(Uuid.random(), target), alice, "Alice", false, baseTime)
         val state = stateWith(listOf(message(Uuid.random())))
         val harness = Harness(windowIds = emptyList(), onDisk = setOf(target))
-        val coordinator = harness.coordinator(state)
+        val coordinator = harness.coordinator(this, state)
 
-        coordinator.jumpToMessage(conversationId, target)
+        coordinator.jumpTo(conversationId, target)
+        runCurrent()
 
         assertEquals(JumpTargetResolution.Landed(1), coordinator.resolvePendingJump(listOf(message(Uuid.random()), line)))
         assertNull(coordinator.pendingTarget)
     }
 
     @Test
-    fun outOfWindowTarget_staysArmedUntilTheTargetLands() = runTest {
-        val target = Uuid.random()
-        val state = stateWith(listOf(message(Uuid.random())))
-        val harness = Harness(windowIds = emptyList(), onDisk = setOf(target))
-        val coordinator = harness.coordinator(state)
+    fun whatStopsAJumpIsReportedAndNothingStaysArmed() = runTest {
+        val offline = java.io.IOException("offline")
+        for (outcome in listOf(AroundMessage.NotHere, AroundMessage.NotFetched(offline), AroundMessage.NotSynced)) {
+            val target = Uuid.random()
+            val state = stateWith(listOf(message(Uuid.random())))
+            val harness = Harness(windowIds = emptyList()).apply { fetch = { outcome } }
+            val coordinator = harness.coordinator(this, state)
 
-        coordinator.jumpToMessage(conversationId, target)
+            coordinator.jumpTo(conversationId, target)
+            runCurrent()
 
-        assertEquals(
-            JumpTargetResolution.Pending,
-            coordinator.resolvePendingJump(listOf(message(Uuid.random()))),
-        )
-        assertEquals(target, coordinator.pendingTarget)
+            assertEquals(listOf<Pair<Uuid, Any>>(target to outcome), harness.reported)
+            assertEquals(if (outcome == AroundMessage.NotSynced) listOf(target) else emptyList(), harness.awaited)
+            assertAtRest(state.value, coordinator)
+            assertNull(state.value.scrollPosition)
+        }
     }
 
     @Test
-    fun missingTarget_reportsUnavailableAndClearsTheJump() = runTest {
+    fun aJumpThatBreaksIsReportedToo() = runTest {
         val target = Uuid.random()
-        val state = stateWith(listOf(message(Uuid.random())))
-        val harness = Harness(windowIds = emptyList(), onDisk = emptySet())
-        val coordinator = harness.coordinator(state)
+        val broken = IllegalStateException("signed out")
+        val state = stateWith(emptyList())
+        val harness = Harness(windowIds = emptyList()).apply { fetch = { throw broken } }
+        val coordinator = harness.coordinator(this, state)
 
-        coordinator.jumpToMessage(conversationId, target)
+        coordinator.jumpTo(conversationId, target)
+        runCurrent()
 
-        assertEquals(listOf(target), harness.reportedUnavailable)
-        assertNull(coordinator.pendingTarget)
-        assertNull(state.value.highlightedMessageId)
-        assertNull(state.value.scrollPosition)
+        assertEquals(listOf<Pair<Uuid, Any>>(target to broken), harness.reported)
+        assertAtRest(state.value, coordinator)
     }
 
     @Test
     fun targetExcludedByTheExitCutoff_disarmsAndReportsInsteadOfRetryingForever() = runTest {
         val target = Uuid.random()
         val rendered = listOf(message(Uuid.random()))
-        val state = stateWith(rendered)
-        val harness = Harness(
-            windowIds = rendered.map { it.message.id } + target,
-            excludedFromView = setOf(target),
-        )
-        val coordinator = harness.coordinator(state)
+        val harness = Harness(windowIds = emptyList(), onDisk = setOf(target), excludedFromView = setOf(target))
+        val coordinator = harness.coordinator(this, stateWith(rendered))
 
-        coordinator.arm(conversationId, target)
+        coordinator.openAt(conversationId, target, isAnnounced = false) {}
 
-        assertEquals(
-            JumpTargetResolution.ExcludedFromView,
-            coordinator.resolvePendingJump(rendered),
-        )
+        assertEquals(JumpTargetResolution.ExcludedFromView, coordinator.resolvePendingJump(rendered))
         assertNull(coordinator.pendingTarget)
-        assertEquals(listOf(target), harness.reportedExcluded)
-        assertTrue(harness.reportedUnavailable.isEmpty())
+        assertEquals(listOf<Pair<Uuid, Any>>(target to "excluded"), harness.reported)
     }
 
     @Test
-    fun jumpToExcludedTarget_reportsWithoutArmingOrReseeding() = runTest {
+    fun jumpToExcludedTarget_reportsWithoutArmingOrLoading() = runTest {
         val target = Uuid.random()
         val state = stateWith(listOf(message(Uuid.random())))
         val harness = Harness(windowIds = listOf(target), excludedFromView = setOf(target))
-        val coordinator = harness.coordinator(state)
+        val coordinator = harness.coordinator(this, state)
 
-        coordinator.jumpToMessage(conversationId, target)
+        coordinator.jumpTo(conversationId, target)
+        runCurrent()
 
-        assertEquals(listOf(target), harness.reportedExcluded)
-        assertNull(coordinator.pendingTarget)
-        assertEquals(0, harness.loadAroundCalls)
+        assertEquals(listOf<Pair<Uuid, Any>>(target to "excluded"), harness.reported)
+        assertTrue(harness.shownFromHere.isEmpty())
         assertNull(state.value.scrollPosition)
-        assertNull(state.value.highlightedMessageId)
+        assertAtRest(state.value, coordinator)
     }
 
     @Test
     fun aSecondTapOnATargetStillBeingFetchedDoesNothing() = runTest {
         val target = Uuid.random()
-        val harness = Harness(windowIds = emptyList(), onDisk = setOf(target))
-        val fetched = CompletableDeferred<Unit>()
-        val coordinator = harness.coordinator(stateWith(emptyList())) { fetched.await() }
-        val first = launch { coordinator.jumpToMessage(conversationId, target) }
+        val answer = CompletableDeferred<AroundMessage>()
+        val state = stateWith(emptyList())
+        val harness = Harness(windowIds = emptyList()).apply { fetch = { answer.await() } }
+        val coordinator = harness.coordinator(this, state)
+        coordinator.jumpTo(conversationId, target)
         runCurrent()
+        assertEquals(target, state.value.awaitingJumpMessageId)
 
-        coordinator.jumpToMessage(conversationId, target)
-        assertEquals(1, harness.loadAroundCalls)
+        coordinator.jumpTo(conversationId, target)
+        runCurrent()
+        assertEquals(listOf(target), harness.fetched)
 
-        fetched.complete(Unit)
-        first.join()
-        assertEquals(target, coordinator.pendingTarget)
-        harness.window.clear()
-        coordinator.jumpToMessage(conversationId, target)
-        assertEquals(2, harness.loadAroundCalls, "once it is done, a tap jumps again")
+        answer.complete(AroundMessage.NotHere)
+        runCurrent()
+        coordinator.jumpTo(conversationId, target)
+        runCurrent()
+        assertEquals(listOf(target, target), harness.fetched, "once it is done, a tap jumps again")
     }
 
     @Test
-    fun aJumpStillBeingFetchedGivesWayToTheNextOneAndToOpeningAChat() = runTest {
-        val target = Uuid.random()
-        val other = Uuid.random()
+    fun anythingThatCancelsAJumpStopsItInEveryStep() = runTest {
         val rendered = message(Uuid.random())
-        val next = listOf<suspend (MessageJumpCoordinator) -> Unit>(
-            { it.jumpToMessage(conversationId, other) },
-            { it.jumpToMessage(conversationId, rendered.message.id) },
-            { it.arm(Uuid.random(), null) },
+        val other = Uuid.random()
+        val whileFetching: Harness.(CompletableDeferred<Unit>) -> Unit = { hold -> fetch = { if (it != other) hold.await(); AroundMessage.Shown } }
+        val whileWaiting: Harness.(CompletableDeferred<Unit>) -> Unit = { hold ->
+            fetch = { if (it != other) AroundMessage.NotSynced else AroundMessage.Shown }
+            arrives = { hold.await(); true }
+        }
+        val ways = listOf<suspend (MessageJumpCoordinator) -> Unit>(
+            { it.cancel() },
+            { it.jumpTo(conversationId, other) },
+            { it.jumpTo(conversationId, rendered.message.id) },
+            { it.openAt(Uuid.random(), other, isAnnounced = false) {} },
         )
-        for (supersede in next) {
-            val harness = Harness(windowIds = listOf(rendered.message.id), onDisk = setOf(target, other))
-            val coordinator = harness.coordinator(stateWith(listOf(rendered))) { if (it == target) awaitCancellation() }
-            val first = launch { coordinator.jumpToMessage(conversationId, target) }
+        for ((isAnnounced, step) in listOf(false to whileFetching, false to whileWaiting, true to whileWaiting)) for (cancel in ways) {
+            val target = Uuid.random()
+            val hold = CompletableDeferred<Unit>()
+            val state = stateWith(listOf(rendered))
+            val harness = Harness(windowIds = listOf(rendered.message.id)).apply { step(hold) }
+            val coordinator = harness.coordinator(this, state)
+            if (isAnnounced) coordinator.openAt(conversationId, target, isAnnounced = true) {} else coordinator.jumpTo(conversationId, target)
             runCurrent()
 
-            supersede(coordinator)
-            first.join()
+            cancel(coordinator)
+            runCurrent()
+            hold.complete(Unit)
+            runCurrent()
 
-            assertTrue(first.isCancelled)
             assertNotEquals(target, coordinator.pendingTarget)
-            assertTrue(harness.reportedUnavailable.isEmpty() && harness.reportedNotFilled.isEmpty())
+            assertNotEquals(target, state.value.highlightedMessageId)
+            assertNull(state.value.awaitingJumpMessageId)
+            assertTrue(harness.reported.isEmpty())
+            assertFalse(target in harness.window)
         }
     }
 
     @Test
-    fun ensureWindowContains_skipsTheReseedWhenTheWindowAlreadyHoldsTheTarget() = runTest {
+    fun aJumpThatHasLoadedButIsntDrawnYetIsCancelledToo() = runTest {
         val target = Uuid.random()
-        val state = stateWith(listOf(message(target)))
-        val harness = Harness(windowIds = listOf(target))
-        val coordinator = harness.coordinator(state)
+        val state = stateWith(emptyList())
+        val coordinator = Harness(windowIds = emptyList(), onDisk = setOf(target)).coordinator(this, state)
+        coordinator.jumpTo(conversationId, target)
+        runCurrent()
 
-        assertEquals(AroundMessage.Shown, coordinator.ensureWindowContains(conversationId, target))
-        assertEquals(0, harness.loadAroundCalls)
+        coordinator.cancel()
+
+        assertAtRest(state.value, coordinator)
+        assertEquals(JumpTargetResolution.Pending, coordinator.resolvePendingJump(listOf(message(target))))
     }
 
     @Test
-    fun ensureWindowContains_missDoesNotReport_soANotificationTapCanWaitInstead() = runTest {
-        // The conversation-open path decides what a miss means: on a notification tap it
-        // is "not synced yet" and gets a bounded wait, so reporting here would claim a
-        // deletion before the waiter ever runs.
+    fun openingAtAMessageCancelledMeanwhileStillOpensTheChatButDoesntJump() = runTest {
         val target = Uuid.random()
-        val state = stateWith(listOf(message(Uuid.random())))
-        val harness = Harness(windowIds = emptyList(), onDisk = emptySet())
-        val coordinator = harness.coordinator(state)
+        val state = stateWith(emptyList())
+        val harness = Harness(windowIds = emptyList())
+        val coordinator = harness.coordinator(this, state)
 
-        assertEquals(AroundMessage.NotHere, coordinator.ensureWindowContains(conversationId, target))
-        assertEquals(1, harness.loadAroundCalls)
-        assertTrue(harness.reportedUnavailable.isEmpty())
+        coordinator.openAt(conversationId, target, isAnnounced = false) { coordinator.cancel() }
+        runCurrent()
+
+        assertEquals(emptyList(), harness.fetched)
+        assertAtRest(state.value, coordinator)
     }
 }

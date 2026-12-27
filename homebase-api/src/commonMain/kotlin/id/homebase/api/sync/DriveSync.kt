@@ -479,9 +479,9 @@ class DriveSync internal constructor(
     }
 
     private suspend fun Round.awaitWrite() {
-        val writing = pendingDbJob
+        pendingDbJob?.await()
+        // Only now: a round cancelled in between still has it to wait for.
         pendingDbJob = null
-        writing?.await()
     }
 
     private suspend fun Round.report(received: Int) {

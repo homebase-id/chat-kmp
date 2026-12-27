@@ -2,11 +2,12 @@ package id.homebase.chat.conversationlist
 
 import id.homebase.chat.services.AroundMessage
 import id.homebase.core.util.ScrollPosition
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
 /** Outcome of matching an armed jump target against a freshly emitted window. */
@@ -22,43 +23,61 @@ internal sealed interface JumpTargetResolution {
 }
 
 /**
- * Single decision point for "take me to this message" — pinned bar, reply quote,
- * search result and the conversation-open path all route through here.
+ * Single decision point for "take me to this message": pinned bar, reply quote, search result, notification and opening a
+ * chat at a message all route through here. One jump runs at a time, so one [cancel] stops any of them.
  *
- * A re-centered window arrives reactively, so the load-around branch can't
- * resolve a scroll index in the same tick (the rendered list is still the old
- * window). It arms [pendingTarget] and the message collector in
- * `ConversationListViewModel.loadMessagesForConversation` resolves it when the
- * new window emits.
+ * A re-centered window arrives reactively, so a jump that loads can't resolve a scroll index in the same tick (the rendered
+ * list is still the old window). It arms [pendingTarget] and the message collector in
+ * `ConversationListViewModel.loadMessagesForConversation` resolves it when the new window emits.
+ *
+ * Only for the main thread, [scope] included: a jump that is cancelled can't come back between two of its steps.
+ *
+ * @param showFromHere Shows the chat around a message, or returns false and leaves it as it is.
+ * @param fetch The same with what is missing from our server.
+ * @param awaitArrival Waits for a sync to bring a message; false when it didn't come in time.
  */
 internal class MessageJumpCoordinator(
+    private val scope: CoroutineScope,
     private val messagesUiState: MutableStateFlow<MessageListUiState>,
     private val isMessageInWindow: (conversationId: Uuid, messageId: Uuid) -> Boolean,
     private val isExcludedFromView: (conversationId: Uuid, messageId: Uuid) -> Boolean,
-    private val loadAroundMessage: suspend (conversationId: Uuid, messageId: Uuid) -> AroundMessage,
+    private val showFromHere: suspend (conversationId: Uuid, messageId: Uuid) -> Boolean,
+    private val fetch: suspend (conversationId: Uuid, messageId: Uuid) -> AroundMessage,
+    private val isHere: suspend (messageId: Uuid) -> Boolean,
+    private val awaitArrival: suspend (conversationId: Uuid, messageId: Uuid) -> Boolean,
     private val reportNotShown: (conversationId: Uuid, messageId: Uuid, outcome: AroundMessage) -> Unit,
     private val reportExcluded: (conversationId: Uuid, messageId: Uuid) -> Unit,
+    private val reportFailed: suspend (conversationId: Uuid, messageId: Uuid, cause: Exception) -> Unit,
 ) {
     var pendingTarget: Uuid? = null
         private set
 
     private var pendingConversationId: Uuid? = null
 
-    private class Jump(val messageId: Uuid, val job: Job)
+    private var running: Job? = null
 
-    private var running: Jump? = null
-
-    /** A jump still fetching its target from our server gives way: it would put its window in place of the newer one's. */
-    fun arm(conversationId: Uuid, messageId: Uuid?) {
-        running?.job?.cancel()
-        running = null
+    private fun arm(conversationId: Uuid, messageId: Uuid) {
         pendingTarget = messageId
-        pendingConversationId = messageId?.let { conversationId }
+        pendingConversationId = conversationId
     }
 
-    fun disarm() {
+    private fun disarm() {
         pendingTarget = null
         pendingConversationId = null
+    }
+
+    /** Whatever jump there is: nothing moves the list any more, and nothing is reported. What it fetched stays. */
+    fun cancel() {
+        running?.cancel()
+        giveUp()
+    }
+
+    private fun giveUp() {
+        val target = pendingTarget
+        disarm()
+        messagesUiState.update {
+            it.copy(awaitingJumpMessageId = null, highlightedMessageId = it.highlightedMessageId.takeUnless { id -> id != null && id == target })
+        }
     }
 
     /**
@@ -79,19 +98,10 @@ internal class MessageJumpCoordinator(
         return JumpTargetResolution.ExcludedFromView
     }
 
-    /**
-     * Re-seeds a window centered on [messageId] unless one already holds it.
-     * Reporting one that isn't shown is the caller's, because on a notification tap
-     * [AroundMessage.NotHere] means "not synced yet" and is waited on rather than told.
-     */
-    suspend fun ensureWindowContains(conversationId: Uuid, messageId: Uuid): AroundMessage {
-        if (isMessageInWindow(conversationId, messageId)) return AroundMessage.Shown
-        return loadAroundMessage(conversationId, messageId)
-    }
-
-    /** Does nothing while a jump to [messageId] is still running. */
-    suspend fun jumpToMessage(conversationId: Uuid, messageId: Uuid) {
-        if (running?.messageId == messageId) return
+    /** In the chat that is open. Does nothing while a jump to [messageId] is still running. */
+    fun jumpTo(conversationId: Uuid, messageId: Uuid) {
+        if (running?.isActive == true && pendingTarget == messageId && pendingConversationId == conversationId) return
+        cancel()
         // Before the window checks: an excluded target IS in the window, so they
         // would read it as "not here yet" and arm a retry that can never resolve.
         if (isExcludedFromView(conversationId, messageId)) {
@@ -106,7 +116,6 @@ internal class MessageJumpCoordinator(
         }
 
         if (renderedIndex != -1) {
-            if (running != null) arm(conversationId, null)
             messagesUiState.update {
                 it.copy(
                     scrollPosition = ScrollPosition(
@@ -120,22 +129,59 @@ internal class MessageJumpCoordinator(
             return
         }
 
+        start(conversationId, messageId) {
+            if (hasInWindow(conversationId, messageId)) AroundMessage.Shown else fetchAndShow(conversationId, messageId, isAnnounced = false)
+        }
+    }
+
+    /**
+     * Opens a chat at [messageId] when this device can show that. When not it opens with what is here, through [loadWhatIsHere],
+     * and the jump goes on beside it. For one a notification [isAnnounced] it waits first: a sync is still to bring that.
+     */
+    suspend fun openAt(conversationId: Uuid, messageId: Uuid, isAnnounced: Boolean, loadWhatIsHere: suspend () -> Unit) {
+        cancel()
+        arm(conversationId, messageId)
+        if (hasInWindow(conversationId, messageId)) return
+        loadWhatIsHere()
+        if (pendingTarget != messageId) return
+        start(conversationId, messageId) { fetchAndShow(conversationId, messageId, isAnnounced) }
+    }
+
+    private suspend fun hasInWindow(conversationId: Uuid, messageId: Uuid) =
+        isMessageInWindow(conversationId, messageId) || showFromHere(conversationId, messageId)
+
+    private fun start(conversationId: Uuid, messageId: Uuid, load: suspend () -> AroundMessage) {
         arm(conversationId, messageId)
         messagesUiState.update { it.copy(highlightedMessageId = messageId) }
-        val jump = Jump(messageId, currentCoroutineContext().job).also { running = it }
-        val outcome = try {
-            ensureWindowContains(conversationId, messageId)
-        } finally {
-            if (running === jump) running = null
-        }
-        if (outcome != AroundMessage.Shown) {
-            reportNotShown(conversationId, messageId, outcome)
-            if (pendingTarget == messageId) disarm()
-            messagesUiState.update {
-                if (it.highlightedMessageId == messageId) it.copy(highlightedMessageId = null)
-                else it
+        running = scope.launch {
+            val outcome = try {
+                load()
+            } catch (e: Exception) {
+                ensureActive()
+                giveUp()
+                reportFailed(conversationId, messageId, e)
+                return@launch
+            }
+            ensureActive()
+            if (outcome == AroundMessage.Shown) {
+                // Still armed: the window it loaded isn't drawn yet.
+                messagesUiState.update { it.copy(awaitingJumpMessageId = null) }
+            } else {
+                giveUp()
+                reportNotShown(conversationId, messageId, outcome)
             }
         }
+    }
+
+    private suspend fun fetchAndShow(conversationId: Uuid, messageId: Uuid, isAnnounced: Boolean): AroundMessage {
+        messagesUiState.update { it.copy(awaitingJumpMessageId = messageId) }
+        if (!isAnnounced || isHere(messageId)) {
+            val outcome = fetch(conversationId, messageId)
+            if (outcome != AroundMessage.NotSynced) return outcome
+        }
+        if (!awaitArrival(conversationId, messageId)) return AroundMessage.NotSynced
+        // It may have come into the window by itself, or be left out of it for what is missing after it.
+        return if (hasInWindow(conversationId, messageId)) AroundMessage.Shown else fetch(conversationId, messageId)
     }
 }
 

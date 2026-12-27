@@ -33,6 +33,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -450,6 +451,41 @@ class DriveSyncFreshStartTest {
             answer.complete(Unit)
             round?.join()
             app.assertHas(message)
+        }
+    }
+
+    @Test
+    fun aRoundCancelledWhileTheListIsWrittenReportsAfterThat() {
+        val drive = Drive()
+        val conversation = drive.add(200, LIST)
+        val writing = CompletableDeferred<Unit>()
+        val mayWrite = Mutex(locked = true)
+        val inner = createInMemoryDatabase()
+        val slowDisk = object : SqlDriver by inner {
+            override fun execute(identifier: Int?, sql: String, parameters: Int, binders: (SqlPreparedStatement.() -> Unit)?): QueryResult<Long> {
+                if ("INTO DriveMainIndex" in sql && writing.complete(Unit)) while (!mayWrite.tryLock()) continue
+                return inner.execute(identifier, sql, parameters, binders)
+            }
+        }
+        with(drive, { slowDisk }) { app ->
+            app.mount(startingPoint = 100, keeps = false)
+            val round = checkNotNull(app.sync.sync())
+            writing.await()
+            // The messages were answered: it waits for the write.
+            withContext(Dispatchers.Default) { withTimeout(5_000) { while (drive.asked.size < 2) delay(5); delay(100) } }
+            runCurrent()
+
+            round.cancel()
+            runCurrent()
+            val stoppedBeforeTheWrite = app.stopped.toList()
+            mayWrite.unlock()
+            round.join()
+            runCurrent()
+
+            assertEquals(emptyList(), stoppedBeforeTheWrite)
+            app.assertHas(conversation)
+            assertEquals(1, app.stopped.single().totalCount)
+            assertEquals(BackendEvent.DriveResult.Cancelled, app.stopped.single().result)
         }
     }
 

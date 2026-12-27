@@ -189,8 +189,9 @@ class ConversationPreviewWriteTest {
 
         fixture.eventBus.emit(BackendEvent.DriveEvent.Progress(fixture.chatDriveId, 1))
 
-        await { it.lastMessage?.text == "hello there" }
-        assertTrue(stream.conversations.value.dataReady)
+        // Not just the row: the write's own event can bring that by itself.
+        withTimeout(5_000) { stream.conversations.first { it.dataReady } }
+        assertEquals("hello there", row.lastMessage?.text)
         assertFalse(stream.conversations.value.enrichment.hasLastMessages)
         assertEquals(base, row.latestMessageTimestamp.toEpochMilliseconds())
     }

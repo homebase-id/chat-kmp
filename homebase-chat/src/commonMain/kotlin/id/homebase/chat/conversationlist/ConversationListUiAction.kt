@@ -270,6 +270,9 @@ sealed interface ConversationListUiAction {
     data class ShowReactionDetails(val messageId: Uuid) : ConversationListUiAction
     data class DecryptFile(val messageId: Uuid, val payloadKey: String) : ConversationListUiAction
     data class ScrollToMessageId(val messageId: Uuid) : ConversationListUiAction
+
+    /** The person goes to the newest messages themselves: a jump that is still loading its message no longer moves the list. */
+    data object CancelJump : ConversationListUiAction
     data object JumpToNextMention : ConversationListUiAction
     data class MentionSeen(val messageId: Uuid) : ConversationListUiAction
 

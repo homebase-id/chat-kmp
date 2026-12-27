@@ -2912,7 +2912,7 @@
     <string name="dev_menu_force_logout_confirm_action">Gennemtving log ud</string>
     <string name="conversation_jump_message_after_exit">Den besked blev sendt, efter du forlod denne samtale</string>
     <string name="conversation_jump_message_not_arrived">Denne besked er ikke kommet endnu</string>
-    <string name="conversation_jump_waiting_for_message">Venter på, at beskeden kommer</string>
+    <string name="conversation_jump_waiting_for_message">Indlæser beskeden</string>
     <string name="location_emergency_add_title">Tilføj nødkontakter</string>
     <string name="location_emergency_add_none_eligible">Ingen kontakter kan tilføjes. Kontakter skal være forbundet først.</string>
     <string name="location_emergency_add_succeeded">Tilføjet</string>

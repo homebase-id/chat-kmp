@@ -121,6 +121,7 @@ class ChatServerHistoryTest {
         val conversationId = Uuid.random()
         val anchor = 1_700_000_000_000L
         val engine = MockEngine { respond(queryBatchAnswer(emptyList()), HttpStatusCode.OK) }
+        CursorStorage(dbm, chatDriveId).saveCursor(QueryBatchCursor.fromStartPoint(UnixTimeUtc(anchor)))
 
         buildHistory(engine).fetchOlderPage(conversationId, anchor)
 

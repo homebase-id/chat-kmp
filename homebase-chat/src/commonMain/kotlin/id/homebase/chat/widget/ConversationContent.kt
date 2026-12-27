@@ -1092,6 +1092,9 @@ fun ConversationContent(
                         CompositionLocalProvider(LocalExpandedMessages provides expandedMessages, LocalAgentUiConversation provides agentUiConversation) {
                         LazyColumn(
                             modifier = Modifier.keyboardPanelAnchoredList(bottomPanel, listState)
+                                .onScrollTowardsNewestByHand {
+                                    if (uiState.awaitingJumpMessageId != null) onUiAction(ConversationListUiAction.CancelJump)
+                                }
                                 .fillMaxSize().dismissKeyboardOnTap(),
                             state = listState,
                             contentPadding = PaddingValues(
@@ -1371,6 +1374,7 @@ fun ConversationContent(
                                         // history.)
                                         onUiAction(ConversationListUiAction.ScrollToLatest(conversation.conversation.id))
                                     } else {
+                                        onUiAction(ConversationListUiAction.CancelJump)
                                         coroutineScope.launch { listState.animateScrollToNewestItem() }
                                     }
                                 },

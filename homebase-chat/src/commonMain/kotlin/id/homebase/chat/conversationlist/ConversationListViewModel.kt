@@ -87,13 +87,13 @@ import id.homebase.resources.chat_search_result_messages
 import id.homebase.resources.chat_search_result_pinned
 import id.homebase.resources.contactbook_error_message
 import id.homebase.resources.conversation_jump_message_after_exit
+import id.homebase.resources.conversation_jump_message_not_arrived
 import id.homebase.resources.conversation_jump_message_unavailable
 import id.homebase.resources.live_share_ended
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -300,12 +300,18 @@ class ConversationListViewModel(
     }
 
     private val jumpCoordinator = MessageJumpCoordinator(
+        scope = viewModelScope,
         messagesUiState = _messagesUiState,
         isMessageInWindow = chatMessageStream::isMessageInWindow,
         isExcludedFromView = ::isExcludedFromView,
-        loadAroundMessage = { conversationId, messageId -> loadAroundJumpTarget(conversationId, messageId) },
+        showFromHere = chatMessageStream::showAround,
+        fetch = chatMessageStream::fetchAround,
+        isHere = ::isJumpTargetHere,
+        // Not a bound reference: jumpTargetWaiter is initialised below this.
+        awaitArrival = { conversationId, messageId -> jumpTargetWaiter.awaitArrival(conversationId, messageId) },
         reportNotShown = ::reportJumpTargetNotShown,
         reportExcluded = ::reportJumpTargetExcluded,
+        reportFailed = ::reportJumpFailed,
     )
 
     private val mediaDownloadHandler = MediaDownloadHandler(
@@ -439,68 +445,13 @@ class ConversationListViewModel(
 
     private val jumpTargetWaiter = JumpTargetWaiter(
         arrivals = chatDriveArrivals(),
-        // Must be the same predicate loadConversationAroundMessage opens with, not a cheaper
-        // raw-row check: a row that exists but doesn't map would end the wait and then fail to
-        // seed, hanging the jump with no toast and no spinner.
-        isMessageLocal = { messageId -> chatMessageStream.getMessage(messageId) != null },
+        isMessageLocal = ::isJumpTargetHere,
         requestSync = ::requestJumpTargetSync,
-        setWaiting = ::setAwaitingJump,
-        // It may have come into the window by itself, or be left out of it for what is missing after it.
-        seedWindowAround = { conversationId, messageId -> jumpCoordinator.ensureWindowContains(conversationId, messageId) },
-        reportNotShown = ::reportJumpTargetNotShown,
-        sendInfo = { res -> sendEvent(ConversationListUiEvent.ShowInfoMessage(res)) },
     )
 
-    private fun setAwaitingJump(messageId: Uuid, waiting: Boolean) {
-        _messagesUiState.update { state ->
-            when {
-                waiting -> state.copy(awaitingJumpMessageId = messageId)
-                // Compare-and-clear: a cancelled wait's teardown runs on a later Main
-                // dispatch and must not wipe a newer conversation's pending jump.
-                state.awaitingJumpMessageId == messageId ->
-                    state.copy(awaitingJumpMessageId = null)
-                else -> state
-            }
-        }
-    }
-
-    private suspend fun loadAroundJumpTarget(conversationId: Uuid, messageId: Uuid): AroundMessage =
-        try {
-            chatMessageStream.loadConversationAroundMessage(conversationId, messageId, onFetch = { setAwaitingJump(messageId, true) })
-        } finally {
-            setAwaitingJump(messageId, false)
-        }
-
-    /** [onGiveUp] disarms the caller's per-emission scroll retry. */
-    private fun CoroutineScope.handleJumpTargetMiss(
-        conversationId: Uuid,
-        messageId: Uuid,
-        outcome: AroundMessage,
-        trigger: ConversationLoadTrigger,
-        onGiveUp: () -> Unit,
-    ) {
-        if (outcome is AroundMessage.NotFilled || !shouldWaitForJumpTarget(trigger)) {
-            reportJumpTargetNotShown(conversationId, messageId, outcome)
-            onGiveUp()
-            return
-        }
-        launch {
-            // Contained, not swallowed: this is a child of currentConversationJob, so an
-            // exception here (a logout mid-wait makes requireActiveCredentials throw) would
-            // cancel the parent and strand the detail pane spinning forever.
-            val waited = try {
-                jumpTargetWaiter.awaitJumpTarget(conversationId, messageId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Logger.e(throwable = e, tag = "NotifTap") {
-                    "message stage: wait for msg=$messageId failed: ${e.message}"
-                }
-                JumpTargetOutcome.TimedOut
-            }
-            if (waited == JumpTargetOutcome.TimedOut || waited == JumpTargetOutcome.NotShown) onGiveUp()
-        }
-    }
+    // Must be the same predicate showAround uses, not a cheaper raw-row check: a row that exists but
+    // doesn't map would end the wait and then not be shown.
+    private suspend fun isJumpTargetHere(messageId: Uuid): Boolean = chatMessageStream.getMessage(messageId) != null
 
     /** The only two routes by which a chat-drive row reaches `DriveMainIndex`. */
     private fun chatDriveArrivals(): Flow<Unit> {
@@ -1425,6 +1376,7 @@ class ConversationListViewModel(
 
             is ConversationListUiAction.ClearSelection -> {
                 currentConversationJob?.cancel()
+                jumpCoordinator.cancel()
                 // Drop the frozen unread boundary so re-entering recomputes it from
                 // the (now advanced) lastRead — a fully-read conversation then shows
                 // no separator on the next open.
@@ -1533,20 +1485,11 @@ class ConversationListViewModel(
             is ConversationListUiAction.ScrollToMessageId -> {
                 val conversationId = _uiState.value.selectedConversationId
                 if (conversationId != null) {
-                    viewModelScope.launch {
-                        try {
-                            jumpCoordinator.jumpToMessage(conversationId, action.messageId)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            Logger.w(throwable = e, tag = TAG) {
-                                "jump-to-message failed id=$conversationId message=${action.messageId}: ${e.message}"
-                            }
-                            sendEvent(ShowErrorMessage(MR.string.chat_error_scroll_to_message, e))
-                        }
-                    }
+                    jumpCoordinator.jumpTo(conversationId, action.messageId)
                 }
             }
+
+            is ConversationListUiAction.CancelJump -> jumpCoordinator.cancel()
 
             is ConversationListUiAction.OpenReplyTarget -> messageActionsHandler.handleOpenReplyTarget(action)
             is ConversationListUiAction.OpenMoment -> _uiState.value.selectedConversationId?.let { conversationId ->
@@ -1573,6 +1516,7 @@ class ConversationListViewModel(
             }
 
             is ConversationListUiAction.ScrollToLatest -> {
+                jumpCoordinator.cancel()
                 // Mark the reload as scroll-to-latest BEFORE loading: when the
                 // user is paged deep into history (hasNewerMessages == true) the
                 // loaded window's bottom isn't the real latest message, so we
@@ -2013,6 +1957,7 @@ class ConversationListViewModel(
         trigger: ConversationLoadTrigger = ConversationLoadTrigger.Unknown
     ) {
         val loadStart = TimeSource.Monotonic.markNow()
+        jumpCoordinator.cancel()
 
         val hasCachedMessages = chatMessageStream.hasCachedMessages(conversationId)
         Logger.i(tag = "ConversationListViewModel") {
@@ -2079,7 +2024,6 @@ class ConversationListViewModel(
                 // doesn't flash stale pins before the new conversation's collector emits.
                 pinnedMessages = if (isNewSelection) persistentListOf() else base.pinnedMessages,
                 currentPinIndex = if (isNewSelection) 0 else base.currentPinIndex,
-                awaitingJumpMessageId = null,
             )
         }
 
@@ -2125,54 +2069,26 @@ class ConversationListViewModel(
             }
 
             try {
-                jumpCoordinator.arm(conversationId, messageIdForScroll)
                 var setInitialScroll = true
 
-                if (!hasCachedMessages) {
+                if (messageIdForScroll != null) {
+                    val isAnnounced = shouldWaitForJumpTarget(trigger)
+                    Logger.d(tag = "ChatPaging") {
+                        "open conversationId=$conversationId hasCached=$hasCachedMessages at message=$messageIdForScroll announced=$isAnnounced"
+                    }
+                    jumpCoordinator.openAt(conversationId, messageIdForScroll, isAnnounced) {
+                        // What a notification announces comes after the newest.
+                        if (!hasCachedMessages || isAnnounced) chatMessageStream.loadConversation(conversationId)
+                    }
+                } else if (!hasCachedMessages) {
                     val savedAnchor = if (!scrollToBottom) {
                         userPreferences.getConversationScrollAnchor(conversationId.toString())
                     } else null
-                    val anchorTarget = messageIdForScroll ?: savedAnchor
                     Logger.d(tag = "ChatPaging") {
-                        "open conversationId=$conversationId hasCached=false scrollToBottom=$scrollToBottom " +
-                            "savedAnchor=$savedAnchor messageIdForScroll=$messageIdForScroll → " +
-                            (if (anchorTarget != null) "loadAround($anchorTarget)" else "loadLatest")
+                        "open conversationId=$conversationId hasCached=false scrollToBottom=$scrollToBottom savedAnchor=$savedAnchor"
                     }
-                    if (anchorTarget != null) {
-                        // Around-anchor open: load a centered window so the
-                        // user lands exactly where they left off, even if many
-                        // newer messages arrived since. The fallback inside
-                        // loadConversationAroundMessage covers the case where
-                        // the anchor's message has been purged from the DB.
-                        val outcome = if (messageIdForScroll != null) {
-                            loadAroundJumpTarget(conversationId, anchorTarget)
-                        } else {
-                            chatMessageStream.loadConversationAroundMessage(conversationId, anchorTarget, fillFromServer = false)
-                        }
-                        logJumpTargetLookup(conversationId, anchorTarget, outcome, trigger)
-                        if (outcome != AroundMessage.Shown && messageIdForScroll != null) {
-                            handleJumpTargetMiss(conversationId, messageIdForScroll, outcome, trigger) {
-                                jumpCoordinator.disarm()
-                            }
-                        }
-                    } else {
-                        chatMessageStream.loadConversation(conversationId)
-                    }
-                } else if (messageIdForScroll != null) {
-                    // Cached, but the jump target may live outside the in-memory
-                    // window (e.g. an album item older than the ~PAGE_SIZE window);
-                    // reusing that window would never contain it.
-                    Logger.d(tag = "ChatPaging") {
-                        "open conversationId=$conversationId hasCached=true target=$messageIdForScroll " +
-                            "→ ensureWindowContains"
-                    }
-                    val outcome = jumpCoordinator.ensureWindowContains(conversationId, messageIdForScroll)
-                    logJumpTargetLookup(conversationId, messageIdForScroll, outcome, trigger)
-                    if (outcome != AroundMessage.Shown) {
-                        handleJumpTargetMiss(conversationId, messageIdForScroll, outcome, trigger) {
-                            jumpCoordinator.disarm()
-                        }
-                    }
+                    if (savedAnchor != null) chatMessageStream.loadConversationAroundMessage(conversationId, savedAnchor)
+                    else chatMessageStream.loadConversation(conversationId)
                 } else {
                     Logger.d(tag = "ChatPaging") {
                         "open conversationId=$conversationId hasCached=true → reuse window"
@@ -2407,11 +2323,13 @@ class ConversationListViewModel(
         }
     }
 
-    /** The list's top row shows a failure too, so one the user didn't ask for says no more than that. */
-    private suspend fun loadingOlderMessages(conversationId: Uuid, saysWhyItFailed: Boolean, load: suspend () -> Unit) {
+    /**
+     * [load] returns false when it left the chat to another one. The list's top row shows a failure too, so one the user
+     * didn't ask for says no more than that.
+     */
+    private suspend fun loadingOlderMessages(conversationId: Uuid, saysWhyItFailed: Boolean, load: suspend () -> Boolean) {
         try {
-            load()
-            conversationStream.onConversationFilled(conversationId)
+            if (load()) conversationStream.onConversationFilled(conversationId)
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             Logger.w(throwable = e, tag = TAG) { "load older from server failed id=$conversationId: ${e.message}" }
@@ -2447,26 +2365,29 @@ class ConversationListViewModel(
         events.send(event)
     }
 
-    /**
-     * A jump-to-message (album item, search result, cross-conversation link)
-     * resolved to a message that's no longer on disk, so no window could be
-     * centered on it. Surface a snackbar instead of silently landing on the
-     * latest page, and log it so the miss is visible in homebase.log.
-     *
-     * The copy claims a deletion, so this is not used for a notification tap — see
-     * [shouldWaitForJumpTarget].
-     */
+    /** A jump that can't end at its message leaves the chat where it was, and says why. */
     private fun reportJumpTargetNotShown(conversationId: Uuid, messageId: Uuid, outcome: AroundMessage) {
-        if (outcome is AroundMessage.NotFilled) {
+        if (outcome is AroundMessage.NotFetched) {
             // The cause is logged where the request failed.
             sendEvent(ShowErrorMessage(MR.string.chat_error_load_older_messages, outcome.cause))
             return
         }
-        Logger.w(tag = TAG) {
-            "jump-to-message target unavailable id=$conversationId message=$messageId — " +
-                "anchor not in DB, landed on latest page"
+        Logger.w(tag = TAG) { "jump-to-message target not shown id=$conversationId message=$messageId: $outcome" }
+        sendEvent(
+            ShowInfoMessage(
+                if (outcome == AroundMessage.NotSynced) MR.string.conversation_jump_message_not_arrived
+                else MR.string.conversation_jump_message_unavailable,
+            ),
+        )
+    }
+
+    private suspend fun reportJumpFailed(conversationId: Uuid, messageId: Uuid, cause: Exception) {
+        Logger.w(throwable = cause, tag = TAG) {
+            "jump-to-message failed id=$conversationId message=$messageId: ${cause.message}"
         }
-        sendEvent(ShowInfoMessage(MR.string.conversation_jump_message_unavailable))
+        // Signed out meanwhile: the chat went with it.
+        if (credentialsManager.getActiveDomain() == null) return
+        sendEvent(ShowErrorMessage(MR.string.chat_error_scroll_to_message, cause))
     }
 
     /** In the window but never rendered (past the exit cutoff, or a moment left out), so no window satisfies the jump. */
@@ -2499,22 +2420,6 @@ class ConversationListViewModel(
         val message = window.firstOrNull { it.id == messageId } ?: return false
         return message.isHiddenByExit(exitedAtFor(conversationId)) ||
             messageId in momentsInWindow(window, _uiState.value.ownerSession?.odinId).leftOut
-    }
-
-    private fun logJumpTargetLookup(
-        conversationId: Uuid,
-        messageId: Uuid,
-        outcome: AroundMessage,
-        trigger: ConversationLoadTrigger,
-    ) {
-        if (trigger != ConversationLoadTrigger.NotificationResolved) return
-        Logger.i(tag = "NotifTap") {
-            "message stage: convo=$conversationId msg=$messageId " + when (outcome) {
-                AroundMessage.Shown -> "window centered on it"
-                AroundMessage.NotHere -> "no DriveMainIndex row — entering bounded wait"
-                is AroundMessage.NotFilled -> "local, but what came after it couldn't be fetched"
-            }
-        }
     }
 }
 

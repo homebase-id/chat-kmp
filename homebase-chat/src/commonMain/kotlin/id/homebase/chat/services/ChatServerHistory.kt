@@ -38,8 +38,8 @@ class ChatServerHistory(
 
     /**
      * Fetch a page of [PAGE_SIZE] messages older than what the chat is filled from, and upsert them into the local index; the
-     * first time as many as it takes to get past that, see [ChatFilledFrom.askFrom]. On a device that doesn't know what it is
-     * filled from, older than [oldestLocalSqlUserDateMs] (null = empty local window → newest server page).
+     * first time as many as it takes to get past that, see [ChatFilledFrom.askFrom]. On a device that synced before that was
+     * kept, older than [oldestLocalSqlUserDateMs]; on one that never finished a sync, and with no message here, the newest.
      * Overlap at a tied userDate boundary is expected and harmless — the modified-timestamp guard in the upsert rejects rows
      * we already have. Network failures propagate; the caller resets its loading state and says so. Runs on
      * Default: the chat screen calls it on Main, and decoding a page would hold Main.
@@ -48,17 +48,29 @@ class ChatServerHistory(
      */
     suspend fun fetchOlderPage(conversationId: Uuid, oldestLocalSqlUserDateMs: Long? = null): TimeRowCursor? = withContext(Dispatchers.Default) {
         val filledFrom = filledFrom(conversationId)
-        val from = ChatFilledFrom.askFrom(dbm, conversationId) ?: oldestLocalSqlUserDateMs?.let { TimeRowCursor(UnixTimeUtc(it)) }
+        val from = ChatFilledFrom.askFrom(dbm, conversationId) ?: oldestLocalSqlUserDateMs?.takeIf { hasSynced() }?.let { TimeRowCursor(UnixTimeUtc(it)) }
         var reached = fetch(conversationId, from, PAGE_SIZE)
         while (filledFrom != null && reached >= filledFrom && reached != CHAT_START) reached = fetch(conversationId, reached, PAGE_SIZE)
         from
     }
 
-    /** Fetch what lies between [sentAtMs] and what the chat is filled from. What arrived before one of its requests failed stays. */
-    suspend fun fillDownTo(conversationId: Uuid, sentAtMs: Long) = withContext(Dispatchers.Default) {
+    // The cursor is saved with a sync's last answer. Until then what is here came by itself, and others may be missing around it.
+    private suspend fun hasSynced() = dbm.keyValue.selectByKey(chatDrive) != null
+
+    /**
+     * Fetch what lies between [sentAtMs] and where [fetchOlderPage] would ask from. What arrived before one of its requests
+     * failed stays. On a device that synced before that was kept, the oldest message is the one [oldestSentAfter] that: one
+     * older still came by itself, and has a gap after it.
+     *
+     * @return false when there was nothing to fetch.
+     */
+    suspend fun fillDownTo(conversationId: Uuid, sentAtMs: Long, oldestSentAfter: suspend () -> Long?): Boolean = withContext(Dispatchers.Default) {
         val to = TimeRowCursor.startOf(UnixTimeUtc(sentAtMs))
         var from = ChatFilledFrom.askFrom(dbm, conversationId)
-        while (from != null && from > to) from = fetch(conversationId, from, JUMP_PAGE_SIZE, to)
+            ?: if (hasSynced()) oldestSentAfter()?.let { TimeRowCursor(UnixTimeUtc(it)) } else null
+        if (from != null && from <= to) return@withContext false
+        while (from == null || from > to) from = fetch(conversationId, from, JUMP_PAGE_SIZE, to)
+        true
     }
 
     /** The messages before [from], newest first: at most [count], and none from before [to]. Returns how far down they reach. */
