@@ -12,29 +12,23 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
 
-/** Only a notification tap waits at once: it announces something not synced yet. Any other jump asks our server first. */
-fun shouldWaitForJumpTarget(trigger: ConversationLoadTrigger): Boolean =
-    trigger == ConversationLoadTrigger.NotificationResolved
-
-/**
- * Waits for a sync to bring a message that isn't on this device, one our server has or a notification announced. A deleted
- * one never gets here: `mapToMessageData` maps a soft-deleted header to a non-null `MessageUiModel(isDeleted = true)`.
- */
+/** Waits for a sync to bring a message, one our server has or a notification announced. */
 class JumpTargetWaiter(
     private val arrivals: Flow<Unit>,
     private val isMessageLocal: suspend (messageId: Uuid) -> Boolean,
-    private val requestSync: suspend (messageId: Uuid) -> Unit,
+    private val requestSync: () -> Unit,
     private val timeout: Duration = DEFAULT_TIMEOUT,
 ) {
 
-    /** False when it didn't come in time. */
+    /** True at once when it is here, false when it didn't come in time. */
     suspend fun awaitArrival(conversationId: Uuid, messageId: Uuid): Boolean {
+        if (isMessageLocal(messageId)) return true
         val start = TimeSource.Monotonic.markNow()
         Logger.i(tag = NOTIF_TAP) {
             "message stage: convo=$conversationId msg=$messageId NOT in local DB — " +
                 "waiting up to ${timeout.inWholeSeconds}s (no row at all, so not a tombstone/deletion)"
         }
-        requestSync(messageId)
+        requestSync()
 
         val arrived = withTimeoutOrNull(timeout) {
             // A round reporting Completed with 0 records is the false negative this whole

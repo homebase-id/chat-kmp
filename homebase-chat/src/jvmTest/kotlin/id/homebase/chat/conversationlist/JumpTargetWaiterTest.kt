@@ -21,18 +21,18 @@ class JumpTargetWaiterTest {
 
     private val convo = Uuid.random()
     private val msg = Uuid.random()
-    private val syncRequests = mutableListOf<Uuid>()
+    private var syncRequests = 0
     private var local = false
 
-    private fun waiter(arrivals: Flow<Unit>) = JumpTargetWaiter(arrivals, isMessageLocal = { local }, requestSync = { syncRequests += it })
+    private fun waiter(arrivals: Flow<Unit>) = JumpTargetWaiter(arrivals, isMessageLocal = { local }, requestSync = { syncRequests++ })
 
     @Test
-    fun enteringTheWait_requestsATargetedSync() = runTest {
+    fun enteringTheWait_requestsASync() = runTest {
         val job = async { waiter(MutableSharedFlow()).awaitArrival(convo, msg) }
         runCurrent()
 
         assertTrue(job.isActive)
-        assertEquals(listOf(msg), syncRequests)
+        assertEquals(1, syncRequests)
 
         job.cancel()
     }
@@ -97,11 +97,11 @@ class JumpTargetWaiterTest {
     }
 
     @Test
-    fun onlyNotificationTapsWaitAtOnce_everyOtherJumpAsksTheServerFirst() = runTest {
-        assertTrue(shouldWaitForJumpTarget(ConversationLoadTrigger.NotificationResolved))
-        assertTrue(!shouldWaitForJumpTarget(ConversationLoadTrigger.Navigation))
-        assertTrue(!shouldWaitForJumpTarget(ConversationLoadTrigger.ShareIntent))
-        assertTrue(!shouldWaitForJumpTarget(ConversationLoadTrigger.Unknown))
+    fun oneThatIsHereIsntWaitedFor() = runTest {
+        local = true
+        assertTrue(waiter(MutableSharedFlow()).awaitArrival(convo, msg))
+        assertEquals(0, syncRequests)
+        assertEquals(0L, testScheduler.currentTime)
     }
 
     @Test

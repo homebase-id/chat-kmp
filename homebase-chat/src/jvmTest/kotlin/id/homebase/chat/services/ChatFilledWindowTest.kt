@@ -267,7 +267,7 @@ internal class ChatFilledWindowTest : ChatOnDeviceTest() {
         val before = device.window
         device.server.failAfter = 1
 
-        assertIs<AroundMessage.NotFetched>(device.stream.fetchAround(conversationId, messages[0].id))
+        assertFailsWith<Exception> { device.stream.fetchAround(conversationId, messages[0].id) }
 
         assertSame(before, device.window)
         assertEquals(from(messages[299].at, 300), ChatFilledFrom.of(device.app.dbm, conversationId))
@@ -371,19 +371,21 @@ internal class ChatFilledWindowTest : ChatOnDeviceTest() {
     }
 
     @Test
-    fun aChatIsOnlyFilledOnceTheLoadThatRunsIs() = onDevice(Server(200)) { device ->
+    fun aChatIsStillLoadingWhileAnotherLoadRuns() = onDevice(Server(200)) { device ->
         device.has(completeSince = after(200))
         device.stream.loadConversation(conversationId)
         val hold = CompletableDeferred<Unit>().also { device.server.hold = it }
         val loading = async { device.stream.loadOlderMessagesFromServer(conversationId) }
         while (device.server.asked.isEmpty()) kotlinx.coroutines.yield()
 
-        assertFalse(device.stream.fillWindow(conversationId))
-        assertFalse(device.stream.loadOlderMessagesFromServer(conversationId))
+        device.stream.fillWindow(conversationId)
+        device.stream.loadOlderMessagesFromServer(conversationId)
+        assertTrue(device.window.isLoadingOlderFromServer, "which is what tells the caller its newest may not be here yet")
 
         hold.complete(Unit)
-        assertTrue(loading.await())
-        assertTrue(device.stream.fillWindow(conversationId), "a full one is, with nothing to load")
+        loading.await()
+        device.stream.fillWindow(conversationId)
+        assertFalse(device.window.isLoadingOlderFromServer)
         assertEquals(1, device.server.asked.size)
     }
 

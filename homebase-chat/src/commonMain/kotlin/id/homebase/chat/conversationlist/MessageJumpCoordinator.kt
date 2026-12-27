@@ -34,7 +34,7 @@ internal sealed interface JumpTargetResolution {
  *
  * @param showFromHere Shows the chat around a message, or returns false and leaves it as it is.
  * @param fetch The same with what is missing from our server.
- * @param awaitArrival Waits for a sync to bring a message; false when it didn't come in time.
+ * @param awaitArrival Waits for a sync to bring a message; true at once when it is here, false when it didn't come in time.
  */
 internal class MessageJumpCoordinator(
     private val scope: CoroutineScope,
@@ -43,28 +43,18 @@ internal class MessageJumpCoordinator(
     private val isExcludedFromView: (conversationId: Uuid, messageId: Uuid) -> Boolean,
     private val showFromHere: suspend (conversationId: Uuid, messageId: Uuid) -> Boolean,
     private val fetch: suspend (conversationId: Uuid, messageId: Uuid) -> AroundMessage,
-    private val isHere: suspend (messageId: Uuid) -> Boolean,
     private val awaitArrival: suspend (conversationId: Uuid, messageId: Uuid) -> Boolean,
     private val reportNotShown: (conversationId: Uuid, messageId: Uuid, outcome: AroundMessage) -> Unit,
     private val reportExcluded: (conversationId: Uuid, messageId: Uuid) -> Unit,
     private val reportFailed: suspend (conversationId: Uuid, messageId: Uuid, cause: Exception) -> Unit,
 ) {
-    var pendingTarget: Uuid? = null
-        private set
+    private data class Target(val conversationId: Uuid, val messageId: Uuid)
 
-    private var pendingConversationId: Uuid? = null
+    private var armed: Target? = null
+
+    val pendingTarget: Uuid? get() = armed?.messageId
 
     private var running: Job? = null
-
-    private fun arm(conversationId: Uuid, messageId: Uuid) {
-        pendingTarget = messageId
-        pendingConversationId = conversationId
-    }
-
-    private fun disarm() {
-        pendingTarget = null
-        pendingConversationId = null
-    }
 
     /** Whatever jump there is: nothing moves the list any more, and nothing is reported. What it fetched stays. */
     fun cancel() {
@@ -74,9 +64,9 @@ internal class MessageJumpCoordinator(
 
     private fun giveUp() {
         val target = pendingTarget
-        disarm()
+        armed = null
         messagesUiState.update {
-            it.copy(awaitingJumpMessageId = null, highlightedMessageId = it.highlightedMessageId.takeUnless { id -> id != null && id == target })
+            it.copy(awaitingJumpMessageId = null, highlightedMessageId = it.highlightedMessageId.takeUnless { id -> id == target })
         }
     }
 
@@ -85,22 +75,21 @@ internal class MessageJumpCoordinator(
      * it lands or once it turns out this view will never render it.
      */
     fun resolvePendingJump(messages: List<MessageListContentModel>): JumpTargetResolution {
-        val target = pendingTarget ?: return JumpTargetResolution.Pending
-        val conversationId = pendingConversationId ?: return JumpTargetResolution.Pending
-        val index = messages.indexOfLast { it.shows(target) }
+        val (conversationId, messageId) = armed ?: return JumpTargetResolution.Pending
+        val index = messages.indexOfLast { it.shows(messageId) }
         if (index >= 0) {
-            disarm()
+            armed = null
             return JumpTargetResolution.Landed(index)
         }
-        if (!isExcludedFromView(conversationId, target)) return JumpTargetResolution.Pending
-        disarm()
-        reportExcluded(conversationId, target)
+        if (!isExcludedFromView(conversationId, messageId)) return JumpTargetResolution.Pending
+        armed = null
+        reportExcluded(conversationId, messageId)
         return JumpTargetResolution.ExcludedFromView
     }
 
     /** In the chat that is open. Does nothing while a jump to [messageId] is still running. */
     fun jumpTo(conversationId: Uuid, messageId: Uuid) {
-        if (running?.isActive == true && pendingTarget == messageId && pendingConversationId == conversationId) return
+        if (running?.isActive == true && armed == Target(conversationId, messageId)) return
         cancel()
         // Before the window checks: an excluded target IS in the window, so they
         // would read it as "not here yet" and arm a retry that can never resolve.
@@ -140,10 +129,11 @@ internal class MessageJumpCoordinator(
      */
     suspend fun openAt(conversationId: Uuid, messageId: Uuid, isAnnounced: Boolean, loadWhatIsHere: suspend () -> Unit) {
         cancel()
-        arm(conversationId, messageId)
+        val target = Target(conversationId, messageId)
+        armed = target
         if (hasInWindow(conversationId, messageId)) return
         loadWhatIsHere()
-        if (pendingTarget != messageId) return
+        if (armed != target) return
         start(conversationId, messageId) { fetchAndShow(conversationId, messageId, isAnnounced) }
     }
 
@@ -151,7 +141,7 @@ internal class MessageJumpCoordinator(
         isMessageInWindow(conversationId, messageId) || showFromHere(conversationId, messageId)
 
     private fun start(conversationId: Uuid, messageId: Uuid, load: suspend () -> AroundMessage) {
-        arm(conversationId, messageId)
+        armed = Target(conversationId, messageId)
         messagesUiState.update { it.copy(highlightedMessageId = messageId) }
         running = scope.launch {
             val outcome = try {
@@ -175,7 +165,7 @@ internal class MessageJumpCoordinator(
 
     private suspend fun fetchAndShow(conversationId: Uuid, messageId: Uuid, isAnnounced: Boolean): AroundMessage {
         messagesUiState.update { it.copy(awaitingJumpMessageId = messageId) }
-        if (!isAnnounced || isHere(messageId)) {
+        if (!isAnnounced) {
             val outcome = fetch(conversationId, messageId)
             if (outcome != AroundMessage.NotSynced) return outcome
         }

@@ -39,7 +39,7 @@ internal class MessageJumpTest : ChatOnDeviceTest() {
         private val arrivals = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         var syncsAskedFor = 0
 
-        private val waiter = JumpTargetWaiter(arrivals, isMessageLocal = { isHere(it) }, requestSync = { syncsAskedFor++ })
+        private val waiter = JumpTargetWaiter(arrivals, isMessageLocal = { device.stream.getMessage(it) != null }, requestSync = { syncsAskedFor++ })
         val jumps = MessageJumpCoordinator(
             scope = scope.backgroundScope,
             messagesUiState = state,
@@ -47,7 +47,6 @@ internal class MessageJumpTest : ChatOnDeviceTest() {
             isExcludedFromView = { _, _ -> false },
             showFromHere = device.stream::showAround,
             fetch = device.stream::fetchAround,
-            isHere = ::isHere,
             awaitArrival = waiter::awaitArrival,
             reportNotShown = { _, _, outcome -> reported += outcome },
             reportExcluded = { _, messageId -> reported += messageId },
@@ -64,8 +63,6 @@ internal class MessageJumpTest : ChatOnDeviceTest() {
                 }
             }
         }
-
-        private suspend fun isHere(messageId: Uuid) = device.stream.getMessage(messageId) != null
 
         fun jumpTo(messageId: Uuid) = jumps.jumpTo(conversationId, messageId)
 
@@ -256,7 +253,7 @@ internal class MessageJumpTest : ChatOnDeviceTest() {
             // A proxy knows no message at all.
             chat.jumpTo(if (n == 0) target else Uuid.random())
             chat.until("it is reported") { chat.reported.isNotEmpty() }
-            assertIs<AroundMessage.NotFetched>(chat.reported.single())
+            assertIs<Exception>(chat.reported.single())
             assertSame(before, chat.device.window)
             chat.assertNothingLeftOfTheJump()
             assertEquals(n + 1, chat.device.server.lookups.size, "nothing asks again by itself")
@@ -274,7 +271,7 @@ internal class MessageJumpTest : ChatOnDeviceTest() {
         chat.device.server.failAfter = 1
         chat.jumpTo(messages[0].id)
         chat.until("it is reported") { chat.reported.isNotEmpty() }
-        assertIs<AroundMessage.NotFetched>(chat.reported.single())
+        assertIs<Exception>(chat.reported.single())
         assertSame(before, chat.device.window)
         chat.assertNothingLeftOfTheJump()
 
@@ -340,6 +337,44 @@ internal class MessageJumpTest : ChatOnDeviceTest() {
         hold.complete(Unit)
         chat.until("the jump landed") { chat.landed.isNotEmpty() }
         device.assertShows(messages.subList(100 - page / 2, 101 + page / 2))
+    }
+
+    @Test
+    fun theChatFillsBesideTheJumpAndNothingIsAskedForTwice() = onDevice(Server(400)) { device ->
+        val messages = device.server.messages
+        device.has(*messages.takeLast(10).toTypedArray(), completeSince = after(390))
+        val bothRun = CompletableDeferred<Unit>()
+        device.server.holdLookup = bothRun
+        device.server.hold = CompletableDeferred<Unit>().also { hold -> bothRun.invokeOnCompletion { hold.complete(Unit) } }
+        val chat = Chat(device, this)
+
+        chat.openAt(messages[100].id)
+        val filling = backgroundScope.launch { device.stream.fillWindow(conversationId) }
+        chat.until("both ask") { device.server.asked.isNotEmpty() && device.server.lookups.isNotEmpty() }
+        bothRun.complete(Unit)
+        chat.until("both are done") { chat.landed.isNotEmpty() && filling.isCompleted }
+
+        assertEquals(listOf(page, 1000, page), device.requests)
+        assertEquals(device.server.cursors().size, device.server.cursors().distinctBy { it?.paging }.size)
+        device.assertShows(messages.subList(100 - page / 2, 101 + page / 2))
+    }
+
+    @Test
+    fun aNotificationsMessageThatCameWhileTheChatOpenedAsksForNothing() = onDevice(Server(400)) { device ->
+        val messages = device.server.messages
+        device.has(*messages.takeLast(10).toTypedArray(), completeSince = after(390))
+        val announced = device.server.add(at = 401 * STEP)
+        val chat = Chat(device, this)
+
+        chat.jumps.openAt(conversationId, announced.id, isAnnounced = true) {
+            device.app.commit(device.file(announced))
+            device.stream.loadConversation(conversationId)
+        }
+        chat.until("the jump landed") { chat.landed == listOf(announced.id) }
+
+        assertEquals(0, chat.syncsAskedFor)
+        assertEquals(emptyList(), device.server.lookups)
+        assertEquals(emptyList(), device.server.asked)
     }
 
     @Test

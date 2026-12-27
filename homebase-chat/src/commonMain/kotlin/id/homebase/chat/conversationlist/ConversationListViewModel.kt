@@ -18,7 +18,6 @@ import id.homebase.api.client.auth.OwnerSession
 import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.client.auth.effectiveOwnerSessionFlow
 import id.homebase.api.client.auth.synthesizeOwnerSession
-import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.coroutines.ioDispatcher
@@ -79,7 +78,6 @@ import id.homebase.resources.MR
 import id.homebase.resources.chat_error_load_conversations
 import id.homebase.resources.chat_error_load_messages
 import id.homebase.resources.chat_error_load_older_messages
-import id.homebase.resources.chat_error_scroll_to_message
 import id.homebase.resources.chat_introduce_preflight_in_progress
 import id.homebase.resources.chat_location_unavailable
 import id.homebase.resources.chat_search_result_conversations
@@ -177,7 +175,6 @@ class ConversationListViewModel(
     private val contactService: ContactService,
     private val connectionService: ConnectionService,
     private val connectionRequestService: ConnectionRequestService,
-    private val driveFileProvider: DriveFileProvider,
     private val payloadReader: PayloadReader,
     private val shareContentProcessor: ShareContentProcessor,
     private val vCardDescriptorFactory: VCardDescriptorFactory,
@@ -299,6 +296,14 @@ class ConversationListViewModel(
         }
     }
 
+    private val jumpTargetWaiter = JumpTargetWaiter(
+        arrivals = chatDriveArrivals(),
+        // Must be the same predicate showAround uses, not a cheaper raw-row check: a row that exists but
+        // doesn't map would end the wait and then not be shown.
+        isMessageLocal = { messageId -> chatMessageStream.getMessage(messageId) != null },
+        requestSync = ::requestJumpTargetSync,
+    )
+
     private val jumpCoordinator = MessageJumpCoordinator(
         scope = viewModelScope,
         messagesUiState = _messagesUiState,
@@ -306,9 +311,7 @@ class ConversationListViewModel(
         isExcludedFromView = ::isExcludedFromView,
         showFromHere = chatMessageStream::showAround,
         fetch = chatMessageStream::fetchAround,
-        isHere = ::isJumpTargetHere,
-        // Not a bound reference: jumpTargetWaiter is initialised below this.
-        awaitArrival = { conversationId, messageId -> jumpTargetWaiter.awaitArrival(conversationId, messageId) },
+        awaitArrival = jumpTargetWaiter::awaitArrival,
         reportNotShown = ::reportJumpTargetNotShown,
         reportExcluded = ::reportJumpTargetExcluded,
         reportFailed = ::reportJumpFailed,
@@ -443,16 +446,6 @@ class ConversationListViewModel(
         awaitDriveGranted = ::ensureStickerDriveReady,
     )
 
-    private val jumpTargetWaiter = JumpTargetWaiter(
-        arrivals = chatDriveArrivals(),
-        isMessageLocal = ::isJumpTargetHere,
-        requestSync = ::requestJumpTargetSync,
-    )
-
-    // Must be the same predicate showAround uses, not a cheaper raw-row check: a row that exists but
-    // doesn't map would end the wait and then not be shown.
-    private suspend fun isJumpTargetHere(messageId: Uuid): Boolean = chatMessageStream.getMessage(messageId) != null
-
     /** The only two routes by which a chat-drive row reaches `DriveMainIndex`. */
     private fun chatDriveArrivals(): Flow<Unit> {
         val chatDrive = chatTargetDrive.alias
@@ -467,26 +460,9 @@ class ConversationListViewModel(
             .map { }
     }
 
-    /**
-     * The header probe is diagnostic only — `getFileHeaderByUid` can't write into
-     * `DriveMainIndex`, so it can't satisfy the jump. It distinguishes a client sync gap
-     * from a message still sitting in the transit inbox. Only runs on the miss path.
-     */
-    private suspend fun requestJumpTargetSync(messageId: Uuid) {
-        val chatDrive = chatTargetDrive.alias
-        runCatching { driveSyncManager?.syncDrive(chatDrive) }.onFailure {
-            Logger.w(tag = "NotifTap", throwable = it) {
-                "message stage: syncDrive($chatDrive) kick failed for msg=$messageId"
-            }
-        }
-        val serverHasIt = runCatching {
-            driveFileProvider.getFileHeaderByUid(chatDrive, messageId) != null
-        }
-        Logger.i(tag = "NotifTap") {
-            "message stage: server header probe msg=$messageId " +
-                (serverHasIt.getOrNull()
-                    ?.let { "present=$it (${if (it) "client sync gap" else "not in our drive yet — transit/inbox"})" }
-                    ?: "failed: ${serverHasIt.exceptionOrNull()?.message}")
+    private fun requestJumpTargetSync() {
+        runCatching { driveSyncManager?.syncDrive(chatTargetDrive.alias) }.onFailure {
+            Logger.w(tag = "NotifTap", throwable = it) { "message stage: syncDrive kick failed" }
         }
     }
 
@@ -2072,7 +2048,7 @@ class ConversationListViewModel(
                 var setInitialScroll = true
 
                 if (messageIdForScroll != null) {
-                    val isAnnounced = shouldWaitForJumpTarget(trigger)
+                    val isAnnounced = trigger == ConversationLoadTrigger.NotificationResolved
                     Logger.d(tag = "ChatPaging") {
                         "open conversationId=$conversationId hasCached=$hasCachedMessages at message=$messageIdForScroll announced=$isAnnounced"
                     }
@@ -2323,13 +2299,12 @@ class ConversationListViewModel(
         }
     }
 
-    /**
-     * [load] returns false when it left the chat to another one. The list's top row shows a failure too, so one the user
-     * didn't ask for says no more than that.
-     */
-    private suspend fun loadingOlderMessages(conversationId: Uuid, saysWhyItFailed: Boolean, load: suspend () -> Boolean) {
+    /** The list's top row shows a failure too, so one the user didn't ask for says no more than that. */
+    private suspend fun loadingOlderMessages(conversationId: Uuid, saysWhyItFailed: Boolean, load: suspend () -> Unit) {
         try {
-            if (load()) conversationStream.onConversationFilled(conversationId)
+            load()
+            // While another load of the chat still runs, its newest messages may not be here yet.
+            if (chatMessageStream.window(conversationId)?.isLoadingOlderFromServer == false) conversationStream.onConversationFilled(conversationId)
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             Logger.w(throwable = e, tag = TAG) { "load older from server failed id=$conversationId: ${e.message}" }
@@ -2367,11 +2342,6 @@ class ConversationListViewModel(
 
     /** A jump that can't end at its message leaves the chat where it was, and says why. */
     private fun reportJumpTargetNotShown(conversationId: Uuid, messageId: Uuid, outcome: AroundMessage) {
-        if (outcome is AroundMessage.NotFetched) {
-            // The cause is logged where the request failed.
-            sendEvent(ShowErrorMessage(MR.string.chat_error_load_older_messages, outcome.cause))
-            return
-        }
         Logger.w(tag = TAG) { "jump-to-message target not shown id=$conversationId message=$messageId: $outcome" }
         sendEvent(
             ShowInfoMessage(
@@ -2387,7 +2357,7 @@ class ConversationListViewModel(
         }
         // Signed out meanwhile: the chat went with it.
         if (credentialsManager.getActiveDomain() == null) return
-        sendEvent(ShowErrorMessage(MR.string.chat_error_scroll_to_message, cause))
+        sendEvent(ShowErrorMessage(MR.string.chat_error_load_older_messages, cause))
     }
 
     /** In the window but never rendered (past the exit cutoff, or a moment left out), so no window satisfies the jump. */

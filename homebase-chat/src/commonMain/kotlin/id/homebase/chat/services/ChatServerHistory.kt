@@ -12,11 +12,14 @@ import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.client.drives.query.TimeRowCursor
 import id.homebase.api.common.time.UnixTimeUtc
+import id.homebase.api.sync.database.CursorStorage
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.MainIndexMetaHelpers
 import id.homebase.core.config.chatTargetDrive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.uuid.Uuid
 
@@ -33,6 +36,8 @@ class ChatServerHistory(
 ) {
     private val chatDrive = chatTargetDrive.alias
     private val fileProcessor = MainIndexMetaHelpers.HomebaseFileProcessor(dbm)
+    private val loads = mutableMapOf<Uuid, Mutex>()
+    private val loadsLock = Mutex()
 
     suspend fun filledFrom(conversationId: Uuid): TimeRowCursor? = ChatFilledFrom.of(dbm, conversationId)
 
@@ -46,16 +51,23 @@ class ChatServerHistory(
      *
      * @return where it asked from: what it brought is older than that. Null for the newest there are.
      */
-    suspend fun fetchOlderPage(conversationId: Uuid, oldestLocalSqlUserDateMs: Long? = null): TimeRowCursor? = withContext(Dispatchers.Default) {
+    suspend fun fetchOlderPage(conversationId: Uuid, oldestLocalSqlUserDateMs: Long? = null): TimeRowCursor? = oneLoadAtATime(conversationId) {
         val filledFrom = filledFrom(conversationId)
-        val from = ChatFilledFrom.askFrom(dbm, conversationId) ?: oldestLocalSqlUserDateMs?.takeIf { hasSynced() }?.let { TimeRowCursor(UnixTimeUtc(it)) }
+        val from = askFrom(conversationId) { oldestLocalSqlUserDateMs }
         var reached = fetch(conversationId, from, PAGE_SIZE)
         while (filledFrom != null && reached >= filledFrom && reached != CHAT_START) reached = fetch(conversationId, reached, PAGE_SIZE)
         from
     }
 
-    // The cursor is saved with a sync's last answer. Until then what is here came by itself, and others may be missing around it.
-    private suspend fun hasSynced() = dbm.keyValue.selectByKey(chatDrive) != null
+    // Two side by side, such as a jump and scrolling up, would ask for the same messages.
+    private suspend fun <T> oneLoadAtATime(conversationId: Uuid, load: suspend () -> T): T = withContext(Dispatchers.Default) {
+        loadsLock.withLock { loads.getOrPut(conversationId) { Mutex() } }.withLock { load() }
+    }
+
+    // Before a sync has finished what is here came by itself, and others may be missing around it.
+    private suspend fun askFrom(conversationId: Uuid, oldestHere: suspend () -> Long?): TimeRowCursor? =
+        ChatFilledFrom.askFrom(dbm, conversationId)
+            ?: if (CursorStorage(dbm, chatDrive).hasCursor()) oldestHere()?.let { TimeRowCursor(UnixTimeUtc(it)) } else null
 
     /**
      * Fetch what lies between [sentAtMs] and where [fetchOlderPage] would ask from. What arrived before one of its requests
@@ -64,12 +76,12 @@ class ChatServerHistory(
      *
      * @return false when there was nothing to fetch.
      */
-    suspend fun fillDownTo(conversationId: Uuid, sentAtMs: Long, oldestSentAfter: suspend () -> Long?): Boolean = withContext(Dispatchers.Default) {
+    suspend fun fillDownTo(conversationId: Uuid, sentAtMs: Long, oldestSentAfter: suspend () -> Long?): Boolean = oneLoadAtATime(conversationId) {
         val to = TimeRowCursor.startOf(UnixTimeUtc(sentAtMs))
-        var from = ChatFilledFrom.askFrom(dbm, conversationId)
-            ?: if (hasSynced()) oldestSentAfter()?.let { TimeRowCursor(UnixTimeUtc(it)) } else null
-        if (from != null && from <= to) return@withContext false
-        while (from == null || from > to) from = fetch(conversationId, from, JUMP_PAGE_SIZE, to)
+        val from = askFrom(conversationId, oldestSentAfter)
+        if (from != null && from <= to) return@oneLoadAtATime false
+        var reached = fetch(conversationId, from, JUMP_PAGE_SIZE, to)
+        while (reached > to) reached = fetch(conversationId, reached, JUMP_PAGE_SIZE, to)
         true
     }
 

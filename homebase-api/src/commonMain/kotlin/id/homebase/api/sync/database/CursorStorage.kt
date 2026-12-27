@@ -46,6 +46,9 @@ class CursorStorage(
         return cursor
     }
     
+    /** Whether the drive has finished a sync on this device: one saves its cursor with the last answer. */
+    suspend fun hasCursor(): Boolean = databaseManager.keyValue.selectByKey(driveId) != null
+
     /**
      * Save QueryBatchCursor for the predefined cursor Guid
      */

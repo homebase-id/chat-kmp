@@ -86,7 +86,6 @@ class MessageJumpCoordinatorTest {
                 fetched += messageId
                 fetch(messageId).also { if (it == AroundMessage.Shown) window += messageId }
             },
-            isHere = { onDisk.contains(it) },
             awaitArrival = { _, messageId -> awaited += messageId; arrives(messageId) },
             reportNotShown = { _, messageId, outcome -> reported += messageId to outcome },
             reportExcluded = { _, messageId -> reported += messageId to "excluded" },
@@ -162,8 +161,7 @@ class MessageJumpCoordinatorTest {
 
     @Test
     fun whatStopsAJumpIsReportedAndNothingStaysArmed() = runTest {
-        val offline = java.io.IOException("offline")
-        for (outcome in listOf(AroundMessage.NotHere, AroundMessage.NotFetched(offline), AroundMessage.NotSynced)) {
+        for (outcome in listOf(AroundMessage.NotHere, AroundMessage.NotSynced)) {
             val target = Uuid.random()
             val state = stateWith(listOf(message(Uuid.random())))
             val harness = Harness(windowIds = emptyList()).apply { fetch = { outcome } }

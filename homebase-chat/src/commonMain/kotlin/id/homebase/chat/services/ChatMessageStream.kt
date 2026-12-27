@@ -398,16 +398,13 @@ class ChatMessageStream(
     /**
      * Fill the window of a chat just opened to a full page from the server, when this device has less. A load that failed when
      * the chat was open before may be tried again.
-     *
-     * @return false when another load of the chat is still running, or it was closed: its newest messages may not be here yet.
      */
-    suspend fun fillWindow(conversationId: Uuid): Boolean {
+    suspend fun fillWindow(conversationId: Uuid) {
         paginatedState.forgetOlderFromServerFailure(conversationId)
         while (true) {
-            val window = paginatedState.getWindow(conversationId) ?: return false
-            if (window.isLoadingOlderFromServer) return false
-            if (window.messages.size >= PaginatedConversationState.PAGE_SIZE || !window.canLoadOlderFromServer) return true
-            if (!loadOlderMessagesFromServer(conversationId)) return false
+            val window = paginatedState.getWindow(conversationId) ?: return
+            if (window.messages.size >= PaginatedConversationState.PAGE_SIZE || !window.canLoadOlderFromServer) return
+            loadOlderMessagesFromServer(conversationId)
         }
     }
 
@@ -416,20 +413,18 @@ class ChatMessageStream(
      * (drive cursor untouched), then re-read through the normal local paging path so [MessageWindow.olderCursor] and
      * [MessageWindow.hasOlderMessages] advance atomically and local auto-paging resumes. A failure is thrown, and stays in
      * [MessageWindow.olderFromServerFailure].
-     *
-     * @return whether it ran.
      */
-    suspend fun loadOlderMessagesFromServer(conversationId: Uuid): Boolean {
+    suspend fun loadOlderMessagesFromServer(conversationId: Uuid) {
         val window = paginatedState.getWindow(conversationId) ?: run {
             Logger.d(tag = "ChatPaging") { "loadOlderFromServer($conversationId) skip: no window" }
-            return false
+            return
         }
         if (!window.canLoadOlderFromServer) {
             Logger.d(tag = "ChatPaging") {
                 "loadOlderFromServer($conversationId) skip: loading=${window.isLoadingOlderFromServer} " +
                     "hasLocalOlder=${window.hasOlderMessages} serverHasMore=${window.serverHasMoreOlder}"
             }
-            return false
+            return
         }
         paginatedState.startLoadingOlderFromServer(conversationId)
         val added = try {
@@ -438,7 +433,7 @@ class ChatMessageStream(
             val askedFrom = serverHistory.fetchOlderPage(conversationId, anchor)
             // Not the page's own: a fresh sync in between may have moved it.
             val filledFrom = serverHistory.filledFrom(conversationId)
-            if (reloadIfCutOff(conversationId, filledFrom)) return true
+            if (reloadIfCutOff(conversationId, filledFrom)) return
             val result = fetchPageJustSaved(conversationId, filledFrom, window, askedFrom)
             // For a window with nothing read into it yet, the page is the newest there is.
             val joins = joins(conversationId, window) { it.olderCursor } ||
@@ -470,12 +465,11 @@ class ChatMessageStream(
             paginatedState.endLoadingOlderFromServer(conversationId, failure = t.loadFailure().takeIf { currentCoroutineContext().isActive })
             throw t
         }
-        if (added.isEmpty()) return true
+        if (added.isEmpty()) return
         withContext(mapDispatcher) {
             // A chat's first messages are news to this device; scrolling up through old ones mustn't pin each old poll.
             if (window.messages.size < PaginatedConversationState.PAGE_SIZE) surface(conversationId, added) else refreshPinnedFor(conversationId)
         }
-        return true
     }
 
     /**
@@ -590,32 +584,31 @@ class ChatMessageStream(
 
     /**
      * [showAround], once our server has said when [messageId] was sent, if it isn't here, and the chat is filled down to it.
-     * Until then, and when that fails, the chat stays as it is.
+     * Until then the chat stays as it is, also when that fails, which is thrown.
      */
     suspend fun fetchAround(conversationId: Uuid, messageId: Uuid): AroundMessage = withContext(mapDispatcher) {
-        try {
-            val here = getMessage(messageId)
-            val sentAtMs = if (here != null) {
-                here.sqlUserDate.toEpochMilliseconds().takeIf { here.conversationId == conversationId }
-            } else {
-                driveFileProvider.getFileHeaderByUid(chatDrive, messageId, identityNotFoundOnly = true)
-                    ?.takeIf { it.fileMetadata.appData.fileType == ChatProtocol.MessageFileType && it.fileMetadata.appData.groupId == conversationId }
-                    ?.sqlUserDateMs()
-            } ?: return@withContext AroundMessage.NotHere
-            val wasFilled = serverHistory.fillDownTo(conversationId, sentAtMs) { oldestSentAfter(conversationId, sentAtMs) }
-            if (!wasFilled && here == null) return@withContext AroundMessage.NotSynced
-        } catch (e: Exception) {
-            currentCoroutineContext().ensureActive()
-            Logger.w(throwable = e, tag = "ChatPaging") { "filling $conversationId down to $messageId failed" }
-            return@withContext AroundMessage.NotFetched(e)
+        val here = getMessage(messageId)
+        val sentAtMs = if (here != null) {
+            here.sqlUserDate.toEpochMilliseconds().takeIf { here.conversationId == conversationId }
+        } else {
+            driveFileProvider.getFileHeaderByUid(chatDrive, messageId, identityNotFoundOnly = true)
+                ?.takeIf { it.fileMetadata.appData.fileType == ChatProtocol.MessageFileType && it.fileMetadata.appData.groupId == conversationId }
+                ?.sqlUserDateMs()
+        } ?: return@withContext AroundMessage.NotHere
+        val wasFilled = serverHistory.fillDownTo(conversationId, sentAtMs) { oldestSentAfter(conversationId, sentAtMs) }
+        if (wasFilled) {
+            try {
+                serverHistory.fetchOlderPage(conversationId)
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                Logger.w(throwable = e, tag = "ChatPaging") { "a page above $messageId in $conversationId failed" }
+            }
         }
-        try {
-            serverHistory.fetchOlderPage(conversationId)
-        } catch (e: Exception) {
-            currentCoroutineContext().ensureActive()
-            Logger.w(throwable = e, tag = "ChatPaging") { "a page above $messageId in $conversationId failed" }
+        when {
+            showAround(conversationId, messageId) -> AroundMessage.Shown
+            wasFilled -> AroundMessage.NotHere
+            else -> AroundMessage.NotSynced
         }
-        if (showAround(conversationId, messageId)) AroundMessage.Shown else AroundMessage.NotHere
     }
 
     private suspend fun oldestSentAfter(conversationId: Uuid, sentAtMs: Long): Long? = fetchMessages(
@@ -960,7 +953,7 @@ class ChatMessageStream(
     }
 
     /**
-     * What a page our server was [askedFrom] (null: now) added to [window]: what is older, what was sent in the same millisecond as its
+     * What a page our server was [askedFrom] added to [window]: what is older, what was sent in the same millisecond as its
      * oldest but saved here after that, and what belongs between its messages.
      */
     private suspend fun fetchPageJustSaved(

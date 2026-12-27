@@ -454,19 +454,23 @@ class DriveSyncFreshStartTest {
         }
     }
 
+    private fun diskThat(onFileWrite: () -> Unit): SqlDriver {
+        val inner = createInMemoryDatabase()
+        return object : SqlDriver by inner {
+            override fun execute(identifier: Int?, sql: String, parameters: Int, binders: (SqlPreparedStatement.() -> Unit)?): QueryResult<Long> {
+                if ("INTO DriveMainIndex" in sql) onFileWrite()
+                return inner.execute(identifier, sql, parameters, binders)
+            }
+        }
+    }
+
     @Test
     fun aRoundCancelledWhileTheListIsWrittenReportsAfterThat() {
         val drive = Drive()
         val conversation = drive.add(200, LIST)
         val writing = CompletableDeferred<Unit>()
         val mayWrite = Mutex(locked = true)
-        val inner = createInMemoryDatabase()
-        val slowDisk = object : SqlDriver by inner {
-            override fun execute(identifier: Int?, sql: String, parameters: Int, binders: (SqlPreparedStatement.() -> Unit)?): QueryResult<Long> {
-                if ("INTO DriveMainIndex" in sql && writing.complete(Unit)) while (!mayWrite.tryLock()) continue
-                return inner.execute(identifier, sql, parameters, binders)
-            }
-        }
+        val slowDisk = diskThat { if (writing.complete(Unit)) while (!mayWrite.tryLock()) continue }
         with(drive, { slowDisk }) { app ->
             app.mount(startingPoint = 100, keeps = false)
             val round = checkNotNull(app.sync.sync())
@@ -522,13 +526,7 @@ class DriveSyncFreshStartTest {
     fun aListThatCantBeWrittenEndsTheRoundAsThat() = listOf(null, HttpStatusCode.InternalServerError).forEach { messagesFail ->
         val drive = Drive()
         drive.add(200, LIST)
-        val inner = createInMemoryDatabase()
-        val fullDisk = object : SqlDriver by inner {
-            override fun execute(identifier: Int?, sql: String, parameters: Int, binders: (SqlPreparedStatement.() -> Unit)?): QueryResult<Long> {
-                if ("INTO DriveMainIndex" in sql) error("disk full")
-                return inner.execute(identifier, sql, parameters, binders)
-            }
-        }
+        val fullDisk = diskThat { error("disk full") }
         with(drive, { fullDisk }) { app ->
             app.mount(startingPoint = 100, keeps = false)
             drive.fails = { if (it == 1) messagesFail else null }

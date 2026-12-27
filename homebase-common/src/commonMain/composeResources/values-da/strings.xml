@@ -3322,7 +3322,6 @@
     <string name="chat_error_send_shared_content">Kunne ikke sende det delte indhold: %1$s</string>
     <string name="chat_error_send_message">Kunne ikke sende beskeden: %1$s</string>
     <string name="chat_error_send_reply">Kunne ikke sende svaret: %1$s</string>
-    <string name="chat_error_scroll_to_message">Kunne ikke rulle til beskeden: %1$s</string>
     <string name="chat_error_load_older_messages">Kunne ikke indlæse ældre beskeder: %1$s</string>
     <string name="chat_initial_sync_failed">Kunne ikke indlæse dine samtaler. Tjek din forbindelse, og prøv igen.</string>
     <string name="chat_error_load_conversations">Kunne ikke indlæse samtaler: %1$s</string>

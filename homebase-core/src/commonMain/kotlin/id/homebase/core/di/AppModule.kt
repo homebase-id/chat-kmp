@@ -1450,7 +1450,6 @@ val appModule = module {
             contactService = get(),
             connectionService = get(),
             connectionRequestService = get(),
-            driveFileProvider = get<id.homebase.api.client.drives.files.DriveFileProvider>(),
             payloadReader = get(),
             shareContentProcessor = get(),
             vCardDescriptorFactory = get(),
