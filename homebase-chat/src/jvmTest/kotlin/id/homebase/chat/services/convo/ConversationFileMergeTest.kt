@@ -200,15 +200,19 @@ class ConversationFileMergeTest {
         assertFalse(result.dirty, "dirty clears once the remote lastRead reaches our local value")
     }
 
-    /** Left is sticky against an outbox echo that omits the Left tag. */
     @Test
-    fun leftState_isStickyAgainstActiveEcho() {
-        val result = mergeConversationFileUpdate(
-            existing = existing(state = ConversationState.Left, isGroup = true),
-            incoming = incomingFile(latestMs = 10_000L, state = ConversationState.Active, isGroup = true),
-        )
+    fun leftStaysWhenAServersAnswerLacksTheTag() {
+        val since = Instant.fromEpochMilliseconds(1_000L)
+        fun merged(state: ConversationState, isLegacy: Boolean) = mergeConversationFileUpdate(
+            existing = existing(state = ConversationState.Left, isGroup = !isLegacy).copy(isLegacyGroup = isLegacy, exitedAt = since),
+            incoming = incomingFile(latestMs = 10_000L, state = state, isGroup = !isLegacy).copy(isLegacyGroup = isLegacy),
+        ).let { it.conversationState to it.exitedAt }
 
-        assertEquals(ConversationState.Left, result.conversationState)
+        assertEquals(ConversationState.Left to since, merged(ConversationState.Removed, isLegacy = false))
+        assertEquals(ConversationState.Left to since, merged(ConversationState.Active, isLegacy = true))
+        assertEquals(ConversationState.Active to null, merged(ConversationState.Active, isLegacy = false), "rejoined on another device")
+        assertEquals(ConversationState.Deleted to null, merged(ConversationState.Deleted, isLegacy = false))
+        assertEquals(ConversationState.Deleted to null, merged(ConversationState.Deleted, isLegacy = true))
     }
 
     @Test
@@ -221,7 +225,6 @@ class ConversationFileMergeTest {
 
         assertEquals(second, merged(first, ConversationState.Left, second))
         assertEquals(second, merged(null, ConversationState.Removed, second))
-        assertEquals(first, merged(first, ConversationState.Active, null), "a server's answer without the tag")
         assertEquals(null, merged(first, ConversationState.RejoinPending, null))
     }
 

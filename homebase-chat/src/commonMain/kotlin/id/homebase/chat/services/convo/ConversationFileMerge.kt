@@ -4,10 +4,12 @@ import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import kotlin.uuid.Uuid
 
-/** Left, and since when, stays until a rejoin or being added again: a server's answer can lack the tag. */
-private fun ConversationUiModel.keepingLeft(prior: ConversationUiModel?): ConversationUiModel =
-    if (prior?.conversationState != ConversationState.Left || conversationState == ConversationState.RejoinPending) this
+/** Left stays when a server's answer lacks the tag. Only an old-style group then still has us as a member. */
+private fun ConversationUiModel.keepingLeft(prior: ConversationUiModel?): ConversationUiModel {
+    val lacksTheTag = conversationState == ConversationState.Removed || isLegacyGroup && !conversationState.isPlaceholder
+    return if (prior?.conversationState != ConversationState.Left || !lacksTheTag) this
     else copy(conversationState = ConversationState.Left, exitedAt = exitedAt ?: prior.exitedAt)
+}
 
 /**
  * Pure merge of a conversation-FILE refresh ([incoming]) into the current

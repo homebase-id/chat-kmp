@@ -60,7 +60,11 @@ class LoadedGroup(
     }
 
     /** Since when [me] is out of the group; null when no change says so. */
-    fun outSince(me: OdinId): UnixTimeUtc? = changes.people[me]?.member?.takeIf { !it.value }?.let { UnixTimeUtc(it.at) }
+    fun outSince(me: OdinId): UnixTimeUtc? {
+        val ours = changes.people[me]?.member
+        val at = if (ours != null) ours.at.takeIf { !ours.value } else changes.whole?.takeIf { me !in it.value.members }?.at
+        return at?.let(::UnixTimeUtc)
+    }
 }
 
 /** The group as [conversationFile] alone has it. */

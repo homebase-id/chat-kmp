@@ -22,9 +22,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
@@ -187,7 +189,14 @@ class ConversationPreviewWriteTest {
     ) = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
-            start(debounceMs, previewDebounceMs, conversationId, group, scope).use { it.test() }
+            start(debounceMs, previewDebounceMs, conversationId, group, scope).use {
+                try {
+                    it.test()
+                } finally {
+                    // Before the database closes under what still runs: that would fail whichever test comes next.
+                    scope.coroutineContext.job.cancelAndJoin()
+                }
+            }
         } finally {
             scope.cancel()
         }
@@ -588,6 +597,33 @@ class ConversationPreviewWriteTest {
             synced(message("after", base))
             shows("in between", unread = 2)
         }
+    }
+
+    @Test
+    fun leftHereAndRejoinedOnAnotherDevice() = app(group = Group.MadeByAlice) {
+        synced(message("before", System.currentTimeMillis() - 1_000))
+        await { it.unreadCount == 1 }
+        service.leaveGroup(convoId)
+        val left = awaitLeft()
+        fixture.insertHomebaseFile(fixture.getConversationFile(convoId)!!.let {
+            it.copy(fileMetadata = it.fileMetadata.copy(
+                updated = it.fileMetadata.updated.addMilliseconds(10),
+                localAppData = it.fileMetadata.localAppData?.copy(tags = emptyList()),
+            ))
+        })
+        synced(addedAgain(left + 100), message("since", left + 200))
+        await { it.conversationState == ConversationState.Active && it.exitedAt == null }
+        shows("since", unread = 2)
+    }
+
+    @Test
+    fun aGroupWhoseWholeStateLacksUsIsLeftSinceThen() = app(group = Group.MadeByAlice) {
+        arrives(message("before", base))
+        await { it.unreadCount == 1 }
+        arrives(message(healed(info("Hikers", listOf(alice, OdinId("bob.test")), listOf(alice), of = convoId, creator = alice)), alice, base + 100, convoId))
+        await { it.conversationState == ConversationState.Removed && it.exitedAt?.toEpochMilliseconds() == base + 100 }
+        synced(message("after", base + 200))
+        shows("before", unread = 1)
     }
 
     @Test
