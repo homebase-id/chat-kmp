@@ -2,6 +2,8 @@ package id.homebase.chat.services.convo
 
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
+import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.chat.services.ChatProtocol
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -93,6 +95,45 @@ class ConversationServiceLastReadDebounceTest {
                         .fileMetadata.localAppData?.content?.contains("\"latestMessageTimestamp\":10000") == true,
                     "stamped conv-file must carry the model's latestMessageTimestamp (10000) — the list sort key ride-along",
                 )
+            }
+        } finally { serviceScope.cancel() }
+    }
+
+    private suspend fun ConversationServiceTestFixture.lastReadArrivedAt(conversationId: Uuid) = getConversationFile(conversationId)!!
+        .fileMetadata.localAppData?.content?.let { OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(it) }?.lastReadArrivedAt?.milliseconds
+
+    @Test
+    fun theReadTimeTakesAlongWhenTheLastReadMessageArrived() = runBlocking {
+        val serviceScope = newServiceScope()
+        try {
+            ConversationServiceTestFixture().use { fixture ->
+                val service = fixture.build(scope = serviceScope)
+                val convoId = fixture.seedOneOnOne(other = "alice.test")
+                suspend fun readUpTo(ms: Long) {
+                    fixture.participantLookup.setLastRead(
+                        convoId, Instant.fromEpochMilliseconds(ms), latestMessageTimestamp = Instant.fromEpochMilliseconds(10_000L), dirty = true,
+                    )
+                    service.flushLastReadNow()
+                }
+
+                readUpTo(1_000)
+                assertNull(fixture.lastReadArrivedAt(convoId), "no message here")
+
+                fixture.seedMessage(convoId, "alice.test", userDateMs = 4_000, createdMs = 4_100)
+                // Alice's clock is behind; a reaction changed it long after the next one came.
+                fixture.seedMessage(convoId, "alice.test", userDateMs = 5_000, createdMs = 95_000, updatedMs = 200_000)
+                fixture.seedMessage(convoId, "alice.test", userDateMs = 6_000, createdMs = 96_000)
+                readUpTo(5_000)
+                assertEquals(95_000, fixture.lastReadArrivedAt(convoId), "when the last one read arrived, not the unread one, nor when it was sent or changed")
+
+                fixture.seedMessage(convoId, fixture.testDomain, userDateMs = 7_000, createdMs = 900_000, localTags = listOf(ChatProtocol.isPendingSendTag))
+                readUpTo(7_000)
+                assertEquals(96_000, fixture.lastReadArrivedAt(convoId), "one still being sent has this device's time")
+
+                // Sent later, but here earlier.
+                fixture.seedMessage(convoId, "alice.test", userDateMs = 8_000, createdMs = 50_000)
+                readUpTo(8_000)
+                assertEquals(96_000, fixture.lastReadArrivedAt(convoId), "never back")
             }
         } finally { serviceScope.cancel() }
     }

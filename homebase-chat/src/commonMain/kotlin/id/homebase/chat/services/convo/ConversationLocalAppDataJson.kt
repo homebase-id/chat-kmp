@@ -36,6 +36,12 @@ data class ConversationLocalAppDataJson(
      */
     val latestMessageTimestamp: UnixTimeUtc? = null,
     /**
+     * When the last message read here reached our own server; only moves forward. The newest of all conversations is
+     * where a device with an empty database starts asking for messages. Not [lastReadTime], which is by the sender's
+     * clock, nor the message's modified time, which a reaction moves past messages not read yet.
+     */
+    val lastReadArrivedAt: UnixTimeUtc? = null,
+    /**
      * Unsent composer text for this conversation (markdown), persisted so it
      * survives leaving the thread / an app kill and syncs across the owner's own
      * devices — never distributed to peers (it rides `localAppData.content`, not

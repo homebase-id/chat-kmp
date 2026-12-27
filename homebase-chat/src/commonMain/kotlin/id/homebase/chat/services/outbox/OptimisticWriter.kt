@@ -885,6 +885,7 @@ class OptimisticWriter(
         conversationId: Uuid,
         newLastReadTime: UnixTimeUtc,
         latestMessageTimestamp: UnixTimeUtc? = null,
+        lastReadArrivedAt: UnixTimeUtc? = null,
     ): LocalAppDataWrite? =
         stampConversationLocalAppData(driveId, conversationId, "stampConversationLastReadTime") {
             it.copy(
@@ -893,6 +894,7 @@ class OptimisticWriter(
                 // write. Monotonic so a device behind on sync can't stamp an older
                 // last-message time over a newer one another device already pushed.
                 latestMessageTimestamp = UnixTimeUtc.later(it.latestMessageTimestamp, latestMessageTimestamp),
+                lastReadArrivedAt = UnixTimeUtc.later(it.lastReadArrivedAt, lastReadArrivedAt),
             )
         }
 
