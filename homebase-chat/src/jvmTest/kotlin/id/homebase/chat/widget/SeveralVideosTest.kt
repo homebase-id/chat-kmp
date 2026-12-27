@@ -162,13 +162,11 @@ class SeveralVideosTest {
         waitForIdle()
     }
 
-    /** The video Share would send: the one on screen. Null when that's no video. */
+    /** The video Share would send: the one on screen. */
     private fun ComposeUiTest.onScreen(): String? {
         shared = null
-        waitForIdle()
-        if (onAllNodesWithTag("videoShare").fetchSemanticsNodes().isEmpty()) onRoot().performTouchInput { click() }
-        waitForIdle()
-        if (onAllNodesWithTag("videoShare").fetchSemanticsNodes().isEmpty()) return null
+        // The player's failure brings the bars in, from its own thread: a tap before that would only hide them.
+        waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("videoShare").fetchSemanticsNodes().isNotEmpty() }
         onNodeWithTag("videoShare").performClick()
         return shared
     }
