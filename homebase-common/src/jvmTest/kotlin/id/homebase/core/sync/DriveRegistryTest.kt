@@ -22,6 +22,7 @@ import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.MainIndexMetaHelpers
 import id.homebase.core.config.LabeledDrive
 import id.homebase.core.config.feedLabeledDrive
+import id.homebase.core.config.momentsLabeledDrive
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -105,6 +106,39 @@ class DriveRegistryTest {
         val db = createTestDatabaseManager()
         val registry = buildRegistry(db)
         assertFalse(registry.hasDrive(Uuid.random()))
+        db.close()
+    }
+
+    // ---------- a drive whose app is gone ----------
+
+    @Test
+    fun aRetiredDriveIsNeverMountedButStaysRegistered() = runTest {
+        val db = createTestDatabaseManager()
+        val drives = listOf(momentsLabeledDrive, feedLabeledDrive)
+        seedRegistryFile(db, drives)
+        val recorder = WriteRecorder(existingServerFile = buildRegistryFile(drives))
+        val registry = buildRegistry(db, recorder = recorder)
+
+        assertEquals(listOf(feedLabeledDrive), registry.loadDrives())
+        assertEquals(listOf(feedLabeledDrive), registry.bootstrap().drives)
+        val mounted = mutableListOf<LabeledDrive>()
+        registry.reconcileWithServer(known = emptySet()) { mounted += it }
+        assertEquals(listOf(feedLabeledDrive), mounted)
+        assertTrue(registry.hasDrive(momentsLabeledDrive.drive.alias), "the notice about the app asks for it")
+
+        val vaultDrive = makeLabeledDrive("Vault")
+        registry.addDrive(vaultDrive)
+        assertEquals((drives + vaultDrive).map { it.drive.alias }, decryptedAliases(recorder.updates.single()), "an older app on another device still goes by it")
+        db.close()
+    }
+
+    @Test
+    fun aRegistryWithOnlyARetiredDriveDoesntWaitForTheServer() = runTest {
+        val db = createTestDatabaseManager()
+        seedRegistryFile(db, listOf(momentsLabeledDrive))
+        val registry = buildRegistry(db, recorder = WriteRecorder(existingServerFile = buildRegistryFile(listOf(feedLabeledDrive))))
+
+        assertEquals(Bootstrap(emptyList(), hasServerAnswer = false), registry.bootstrap(deferServerReconcile = true))
         db.close()
     }
 

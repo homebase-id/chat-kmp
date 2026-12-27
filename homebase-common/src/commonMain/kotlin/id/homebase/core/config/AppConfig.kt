@@ -371,11 +371,14 @@ val mandatorySyncDrives: List<LabeledDrive> =
         profileLabeledDrive,
     )
 
+// Drives of apps that are gone: an identity may still have them registered, but no device mounts them.
+val retiredDrives: Set<Uuid> = setOf(momentsLabeledDrive.drive.alias)
+
 // The drives a device that keeps nothing between starts leaves out of its login sync, each until its app is opened.
-// Not Stickers: Chat asks whether one is saved, and a wrong no makes a duplicate. The old Moments app is gone, so its drive waits for good.
+// Not Stickers: Chat asks whether one is saved, and a wrong no makes a duplicate.
 val drivesSyncedOnceOpened: Set<Uuid> = listOf(
     photosLabeledDrive, feedLabeledDrive, publicChannelLabeledDrive, vaultLabeledDrive, locationLabeledDrive,
-    emailLabeledDrive, webDropLabeledDrive, momentsLabeledDrive,
+    emailLabeledDrive, webDropLabeledDrive,
 ).mapTo(HashSet()) { it.drive.alias }
 
 // Feed's two drives: alias, type and slugs. [feedAppRegistration] sets what it asks for on them.

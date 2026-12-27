@@ -25,6 +25,7 @@ import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.MainIndexMetaHelpers
 import id.homebase.api.coroutines.supervisedScope
 import id.homebase.core.config.LabeledDrive
+import id.homebase.core.config.retiredDrives
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -111,7 +112,10 @@ class DriveRegistry(
      * offline. Returns an empty list when no registry file exists yet (fresh install)
      * or when credentials aren't active.
      */
-    suspend fun loadDrives(): List<LabeledDrive> = loadLocalRegistry() ?: emptyList()
+    suspend fun loadDrives(): List<LabeledDrive> = loadLocalRegistry()?.inUse() ?: emptyList()
+
+    // Left in the file, which an older app version on another device still goes by.
+    private fun List<LabeledDrive>.inUse() = filter { it.drive.alias !in retiredDrives }
 
     // Null = no registry row locally, which is "not synced yet", never "no drives": the file is
     // never deleted, and the windowed chat sync can skip a registry file older than its window.
@@ -123,8 +127,9 @@ class DriveRegistry(
         return parseRegistryContent(file)
     }
 
+    /** Whether the registry on this device lists [driveId], a retired drive too. */
     suspend fun hasDrive(driveId: Uuid): Boolean =
-        loadDrives().any { it.drive.alias == driveId }
+        loadLocalRegistry().orEmpty().any { it.drive.alias == driveId }
 
     /**
      * Resolve the registry on login by reconciling the local index with the server.
@@ -161,8 +166,9 @@ class DriveRegistry(
      */
     suspend fun bootstrap(deferServerReconcile: Boolean = false): Bootstrap {
         if (deferServerReconcile) {
-            val local = loadDrives()
-            if (local.isNotEmpty()) {
+            // Of all it lists: one with only a retired drive has nothing to ask the server for either.
+            val local = loadLocalRegistry()?.takeIf { it.isNotEmpty() }?.inUse()
+            if (local != null) {
                 Logger.i(tag = TAG) {
                     "bootstrap() served ${local.size} local drive(s), server reconcile deferred"
                 }
@@ -203,7 +209,7 @@ class DriveRegistry(
     private suspend fun runBootstrap(): Bootstrap {
         Logger.i(tag = TAG) { "bootstrap() begin" }
         val localOrNull = loadLocalRegistry()
-        val local = localOrNull ?: emptyList()
+        val local = localOrNull?.inUse().orEmpty()
         Logger.i(tag = TAG) {
             "bootstrap local-DB returned ${local.size} drive(s) (fileExists=${localOrNull != null})"
         }
@@ -217,7 +223,7 @@ class DriveRegistry(
         val answer = fetchServerRegistryFile()
         val serverFile = answer.getOrNull()
         if (serverFile != null && localOrNull == null) storeLocally(serverFile)
-        val server = serverFile?.let { parseRegistryContent(it) }
+        val server = serverFile?.let { parseRegistryContent(it) }?.inUse()
 
         if (server == null) {
             // Offline / fetch error / no registry file on the server yet. Trust the local
@@ -247,7 +253,7 @@ class DriveRegistry(
     }
 
     private suspend fun fetchServerRegistry(): List<LabeledDrive>? =
-        fetchServerRegistryFile().getOrNull()?.let { parseRegistryContent(it) }
+        fetchServerRegistryFile().getOrNull()?.let { parseRegistryContent(it) }?.inUse()
 
     /** Null in it when the server has none. */
     private suspend fun fetchServerRegistryFile(): Result<HomebaseFile?> = try {
@@ -459,7 +465,7 @@ class DriveRegistry(
         onMount: suspend (LabeledDrive) -> Unit,
         onUnmount: suspend (Uuid) -> Unit,
     ) {
-        val fresh = loadLocalRegistry() ?: run {
+        val fresh = loadLocalRegistry()?.inUse() ?: run {
             Logger.w(tag = TAG) { "reconcile: no local registry file — keeping mounted drives" }
             return
         }

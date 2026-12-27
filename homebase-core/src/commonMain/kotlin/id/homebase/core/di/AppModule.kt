@@ -752,11 +752,10 @@ val appModule = module {
             mandatoryDrives = mandatorySyncDrives.associate { it.drive.alias to it.label },
             driveSyncPolicies = mapOf(SystemDriveConstants.chatDrive.alias to chatDriveSyncPolicy),
             // Chat is the landing screen (and web's first paint): first claim on the greedy budget.
-            // Feed, Moments and Photos are large and not visible on first paint: after every small drive.
+            // Feed and Photos are large and not visible on first paint: after every small drive.
             collectionHead = listOf(chatLabeledDrive.drive.alias),
             collectionTail = listOf(
                 feedLabeledDrive.drive.alias,
-                momentsLabeledDrive.drive.alias,
                 photosLabeledDrive.drive.alias,
             ),
             // Resolved on first use: AppDrives' sign-ins come from the auth flow, built after this.

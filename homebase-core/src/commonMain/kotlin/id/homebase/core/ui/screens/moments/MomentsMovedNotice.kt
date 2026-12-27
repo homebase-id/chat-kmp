@@ -8,12 +8,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.core.auth.AuthConnectionCoordinator
+import id.homebase.core.auth.awaitMounted
 import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.moments.MomentsPreferences
-import id.homebase.core.sync.OptionalDriveActivation
+import id.homebase.core.sync.DriveRegistry
 import id.homebase.resources.MR
 import id.homebase.resources.moments_moved_body
 import id.homebase.resources.moments_moved_ok
@@ -32,10 +34,13 @@ internal fun MomentsMovedNotice() {
 
 @Composable
 private fun MomentsMovedDialog(preferences: MomentsPreferences) {
-    val activation = koinInject<OptionalDriveActivation>()
-    // The Moments drive is only ever switched on by setting up the Moments app.
-    val usedMomentsApp by remember(activation) { activation.isActivatedFlow(momentsLabeledDrive) }
-        .collectAsStateWithLifecycle(remember(activation) { activation.isActivated(momentsLabeledDrive) })
+    val registry = koinInject<DriveRegistry>()
+    val coordinator = koinInject<AuthConnectionCoordinator>()
+    // The Moments drive is only ever registered by setting up the Moments app. The login brings the registry here.
+    val usedMomentsApp by produceState(false, registry, coordinator) {
+        coordinator.loginMount.awaitMounted()
+        value = registry.hasDrive(momentsLabeledDrive.drive.alias)
+    }
     if (!usedMomentsApp) return
     val scope = rememberCoroutineScope()
     val dismiss: () -> Unit = { scope.launch { preferences.setMovedNoticeShown() } }
