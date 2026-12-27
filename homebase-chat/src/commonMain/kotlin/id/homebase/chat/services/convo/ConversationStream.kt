@@ -740,7 +740,7 @@ class ConversationStream(
         val newest = mapper.lastMessageHere(conversationId)
         updateConversation(conversationId) {
             it.withNewestMessage(newest).copy(
-                latestMessageTimestamp = listOfNotNull(newest?.at, it.storedPreview?.at).maxOrNull()?.toInstant() ?: it.fileCreated,
+                latestMessageTimestamp = UnixTimeUtc.later(newest?.at, it.storedPreview?.at)?.toInstant() ?: it.fileCreated,
             )
         }
     }
