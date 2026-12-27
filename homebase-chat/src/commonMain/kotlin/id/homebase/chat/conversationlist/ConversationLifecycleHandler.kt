@@ -1,6 +1,7 @@
 package id.homebase.chat.conversationlist
 
 import co.touchlab.kermit.Logger
+import com.mohamedrejeb.richeditor.model.RichTextState
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.chat.conversationlist.ConversationListUiEvent.NavigateToContactInfo
 import id.homebase.chat.conversationlist.ConversationListUiEvent.NavigateToConversationSettings
@@ -51,6 +52,7 @@ internal class ConversationLifecycleHandler(
     private val scope: CoroutineScope,
     private val uiState: MutableStateFlow<ConversationListUiState>,
     private val messagesUiState: MutableStateFlow<MessageListUiState>,
+    private val messageInputTextState: RichTextState,
     private val conversationService: ConversationService,
     private val conversationStream: ConversationStream,
     private val credentialsManager: CredentialsManager,
@@ -438,7 +440,11 @@ internal class ConversationLifecycleHandler(
             uiState.update { it.copy(inFlightOperationLabel = null) }
             // ClearSelection owns the whole close: the id, the message list, the per-convo job
             // and the frozen unread boundary, which it can only drop while the id is still set.
-            if (close) dispatch(ConversationListUiAction.ClearSelection)
+            if (close) {
+                // Closing a chat saves what is typed as its draft.
+                messageInputTextState.clear()
+                dispatch(ConversationListUiAction.ClearSelection)
+            }
             sendEvent(ShowInfoMessage(MR.string.chat_conversation_deleted_confirmation))
         } catch (e: Exception) {
             Logger.w(throwable = e, tag = "ConversationListViewModel") {

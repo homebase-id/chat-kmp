@@ -43,6 +43,8 @@ import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import id.homebase.chat.services.convo.ConversationAppDataJson
 import id.homebase.chat.services.convo.ConversationLocalAppDataJson
+import id.homebase.chat.services.convo.conversationLocalAppData
+import id.homebase.chat.services.convo.isDeletedWithTexts
 import id.homebase.chat.services.convo.withDraftLww
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.sync.Mutex
@@ -506,6 +508,7 @@ class OptimisticWriter(
                 BackendEvent.OutboxEvent.OptimisticRollback(
                     driveId = driveId,
                     uniqueId = uniqueId,
+                    groupId = file.fileMetadata.appData.groupId,
                 )
             )
             return true
@@ -922,6 +925,12 @@ class OptimisticWriter(
             it.withDraftLww(draft, updatedAt)
         }
 
+    /** Drops the draft and the preview, unless the conversation was started again since the caller read its file. */
+    suspend fun clearDeletedConversationTexts(driveId: Uuid, conversationId: Uuid): LocalAppDataWrite? =
+        stampConversationLocalAppData(driveId, conversationId, "clearDeletedConversationTexts", onlyIf = { it.isDeletedWithTexts() }) {
+            it.copy(draft = null, draftUpdatedAt = UnixTimeUtc.later(it.draftUpdatedAt, UnixTimeUtc()), lastMessagePreview = null)
+        }
+
     suspend fun stampConversationMomentsSeenUpTo(
         driveId: Uuid,
         conversationId: Uuid,
@@ -966,9 +975,10 @@ class OptimisticWriter(
         conversationId: Uuid,
         opName: String,
         dependencyUniqueId: Uuid? = null,
+        onlyIf: (HomebaseFile) -> Boolean = { true },
         mutate: suspend (ConversationLocalAppDataJson) -> ConversationLocalAppDataJson,
     ): LocalAppDataWrite? = localAppDataLocks.lockFor(driveId, conversationId).withLock {
-        stampConversationLocalAppDataLocked(driveId, conversationId, opName, mutate)
+        stampConversationLocalAppDataLocked(driveId, conversationId, opName, onlyIf, mutate)
             ?.let { LocalAppDataWrite(it, outboxSync.enqueueLatest(it, dependencyUniqueId = dependencyUniqueId)) }
     }
 
@@ -976,6 +986,7 @@ class OptimisticWriter(
         driveId: Uuid,
         conversationId: Uuid,
         opName: String,
+        onlyIf: (HomebaseFile) -> Boolean,
         mutate: suspend (ConversationLocalAppDataJson) -> ConversationLocalAppDataJson,
     ): UpdateLocalAppdataContentOutboxRequest? {
         Logger.d(tag = "MarkAsRead") {
@@ -992,10 +1003,8 @@ class OptimisticWriter(
             return null
         }
 
-        val existing = existingFile.fileMetadata.localAppData?.content?.let {
-            try { OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(it) } catch (_: Throwable) { null }
-        }
-        val updatedLocalAppData = mutate(existing ?: ConversationLocalAppDataJson())
+        if (!onlyIf(existingFile)) return null
+        val updatedLocalAppData = mutate(existingFile.conversationLocalAppData() ?: ConversationLocalAppDataJson())
         val content = OdinSystemSerializer.serialize(updatedLocalAppData).let {
             // The preview gives way to a long draft: too much would keep the read time from being saved too.
             if (updatedLocalAppData.lastMessagePreview == null || it.encodeToByteArray().size <= MAX_LOCAL_APP_DATA_BYTES) it

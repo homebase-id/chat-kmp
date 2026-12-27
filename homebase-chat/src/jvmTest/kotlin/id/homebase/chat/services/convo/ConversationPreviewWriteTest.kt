@@ -4,11 +4,17 @@ import id.homebase.api.client.auth.OwnerSession
 import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.drives.files.LocalAppMetadata
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
+import com.mohamedrejeb.richeditor.model.RichTextState
+import id.homebase.chat.conversationlist.ConversationLifecycleHandler
+import id.homebase.chat.conversationlist.ConversationListUiAction
+import id.homebase.chat.conversationlist.ConversationListUiState
+import id.homebase.chat.conversationlist.MessageListUiState
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.unwired
 import id.homebase.chat.data.ConversationUiModel
@@ -18,11 +24,13 @@ import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.mapToMessageData
 import id.homebase.chat.services.testContactService
 import id.homebase.chat.services.outbox.MAX_LOCAL_APP_DATA_BYTES
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -104,6 +112,40 @@ class ConversationPreviewWriteTest {
                 appData = fileMetadata.appData.copy(content = text?.let { """{"message":"$it","isEdited":true}""" } ?: ""),
             ),
         )
+
+        /** The chat's file as our server has it once [archivalStatus] is on it. */
+        suspend fun fileWith(archivalStatus: ArchivalStatus): HomebaseFile = fixture.getConversationFile(convoId)!!.let {
+            it.copy(fileMetadata = it.fileMetadata.copy(
+                updated = it.fileMetadata.updated.addMilliseconds(10),
+                appData = it.fileMetadata.appData.copy(archivalStatus = archivalStatus),
+            ))
+        }
+
+        suspend fun readWithADraft() {
+            arrives(message("a secret", base))
+            await { it.unreadCount == 1 }
+            readUpTo(base)
+            write()
+            await { !it.isMarked }
+            service.updateLocalDraft(convoId, "a secret draft")
+        }
+
+        suspend fun loadsTheList() = fixture.eventBus.emit(BackendEvent.DriveEvent.Stopped(fixture.chatDriveId, 1, BackendEvent.DriveResult.Completed))
+
+        suspend fun appStartsAgain() {
+            stream.reset()
+            loadsTheList()
+        }
+
+        suspend fun awaitCleared() = withTimeout(5_000) { while ("secret" in fileContent()) delay(10) }
+
+        suspend fun assertNoTexts() {
+            assertNull(saved()?.draft)
+            assertNull(saved()?.lastMessagePreview)
+            assertEquals(base, saved()?.lastReadTime?.milliseconds, "the read time stays")
+            delay(300)
+            assertTrue(stream.getConversationById(convoId)?.conversationState in listOf(null, ConversationState.Deleted))
+        }
 
         suspend fun readUpTo(ms: Long) = service.updateLocalLastReadTime(convoId, UnixTimeUtc(ms))
 
@@ -346,6 +388,52 @@ class ConversationPreviewWriteTest {
     }
 
     @Test
+    fun aMessageRemovedBeforeItWasSentLeavesTheRow() = app {
+        arrives(message("before", base))
+        await { it.lastMessage?.text == "before" }
+        val unsent = message("oops", base + 5, from = me, pending = true)
+        arrives(unsent)
+        await { it.lastMessage?.text == "oops" }
+
+        assertTrue(fixture.optimisticWriter.removeOptimisticFile(fixture.chatDriveId, unsent.fileMetadata.appData.uniqueId!!))
+        await { it.lastMessage?.text == "before" }
+        assertEquals(base, row.latestMessageTimestamp.toEpochMilliseconds())
+        assertEquals(1, row.unreadCount)
+    }
+
+    @Test
+    fun theOnlyMessageRemovedBeforeItWasSentLeavesAnEmptyChat() = app {
+        val unsent = message("oops", base, from = me, pending = true)
+        arrives(unsent)
+        await { it.lastMessage?.text == "oops" }
+        fixture.optimisticWriter.removeOptimisticFile(fixture.chatDriveId, unsent.fileMetadata.appData.uniqueId!!)
+        await { it.isKnownEmpty }
+    }
+
+    @Test
+    fun anOlderMessageThatShowsAgainCountsAsUnread() = app {
+        val unsent = message("oops", base + 5, from = me, pending = true)
+        arrives(unsent)
+        await { it.lastMessage?.text == "oops" }
+        arrives(message("sent before that, arrived after", base))
+        fixture.optimisticWriter.removeOptimisticFile(fixture.chatDriveId, unsent.fileMetadata.appData.uniqueId!!)
+        await { it.lastMessage?.text == "sent before that, arrived after" && it.unreadCount == 1 }
+    }
+
+    @Test
+    fun removingAnUnsentMessageLeavesARowThatShowsAnother() = app {
+        val unsent = message("oops", base, from = me, pending = true)
+        arrives(unsent)
+        arrives(message("a reply", base + 5))
+        await { it.lastMessage?.text == "a reply" }
+        val shown = row
+        fixture.optimisticWriter.removeOptimisticFile(fixture.chatDriveId, unsent.fileMetadata.appData.uniqueId!!)
+        arrives(message("one more", base + 9))
+        await { it.lastMessage?.text == "one more" }
+        assertEquals(shown.unreadCount + 1, row.unreadCount)
+    }
+
+    @Test
     fun twoNotesRemovedBeforeTheWriteLeaveNeitherInTheFile() = app(conversationId = ChatProtocol.ConversationWithYourselfId) {
         val notes = listOf("first", "second", "third").mapIndexed { i, text -> message("$text note", base + i, from = me) }
         notes.forEach { arrives(it) }
@@ -503,6 +591,106 @@ class ConversationPreviewWriteTest {
     }
 
     @Test
+    fun aDeletedChatsTextsGoOnceOurServerTookTheDeletion() = app {
+        readWithADraft()
+        service.deleteConversation(convoId)
+        stream.onConversationDeleted(convoId)
+        assertTrue("a secret draft" in fileContent(), "a deletion that fails keeps the draft")
+
+        val deleted = fileWith(ArchivalStatus.Removed)
+        arrives(deleted)
+        awaitCleared()
+        assertNoTexts()
+        assertEquals(deleted.fileMetadata.updated.milliseconds + 1, fileUpdated(), "one write")
+
+        loadsTheList()
+        delay(300)
+        assertNull(stream.getConversationById(convoId))
+    }
+
+    @Test
+    fun aChatDeletedEarlierLosesItsTextsAtTheNextStart() = app {
+        readWithADraft()
+        fixture.insertHomebaseFile(fileWith(ArchivalStatus.Removed))
+        appStartsAgain()
+        awaitCleared()
+        assertNoTexts()
+    }
+
+    @Test
+    fun aChatDeletedInThisSessionIsClearedByALoadToo() = app {
+        readWithADraft()
+        stream.onConversationDeleted(convoId)
+        fixture.insertHomebaseFile(fileWith(ArchivalStatus.Removed))
+        loadsTheList()
+        awaitCleared()
+        assertNoTexts()
+    }
+
+    @Test
+    fun aDeletedChatWithoutTextsIsNotWritten() = app {
+        readUpTo(base)
+        write()
+        val deleted = fileWith(ArchivalStatus.Removed)
+        arrives(deleted)
+        await { it.conversationState == ConversationState.Deleted }
+        appStartsAgain()
+        await { it.conversationState == ConversationState.Deleted }
+        delay(300)
+        assertEquals(deleted.fileMetadata.updated.milliseconds, fileUpdated())
+    }
+
+    @Test
+    fun aChatStartedAgainKeepsItsDraft() = app {
+        readWithADraft()
+        fixture.optimisticWriter.clearDeletedConversationTexts(fixture.chatDriveId, convoId)
+        assertEquals("a secret draft", saved()?.draft)
+        assertEquals("a secret", saved()?.lastMessagePreview?.text)
+    }
+
+    @Test
+    fun aChatDeletedASecondTimeIsClearedAgain() = app {
+        readWithADraft()
+        arrives(fileWith(ArchivalStatus.Removed))
+        awaitCleared()
+        arrives(fileWith(ArchivalStatus.None))
+        service.updateLocalDraft(convoId, "a second secret")
+        arrives(fileWith(ArchivalStatus.Removed))
+        awaitCleared()
+        assertNoTexts()
+    }
+
+    @Test
+    fun theSameDraftIsSavedAgainInAChatStartedAgain() = app {
+        readWithADraft()
+        arrives(fileWith(ArchivalStatus.Removed))
+        awaitCleared()
+        arrives(fileWith(ArchivalStatus.None))
+        service.readDraft(convoId) // as opening it does
+        service.updateLocalDraft(convoId, "a secret draft")
+        assertEquals("a secret draft", saved()?.draft)
+    }
+
+    @Test
+    fun deletingTheOpenChatEmptiesTheTextFieldBeforeItCloses() = app {
+        val field = RichTextState().apply { setText("typed") }
+        val atClose = CompletableDeferred<String>()
+        ConversationLifecycleHandler(
+            scope = CoroutineScope(currentCoroutineContext()),
+            uiState = MutableStateFlow(ConversationListUiState(selectedConversationId = convoId)),
+            messagesUiState = MutableStateFlow(MessageListUiState()),
+            messageInputTextState = field,
+            conversationService = service,
+            conversationStream = stream,
+            credentialsManager = fixture.credentialsManager,
+            reportUrlFor = { "" },
+            sendEvent = {},
+            dispatch = { if (it is ConversationListUiAction.ClearSelection) atClose.complete(field.annotatedString.text) },
+        ).handleConfirmDeleteConversation(ConversationListUiAction.ConfirmDeleteConversation(convoId))
+        assertEquals("", withTimeout(5_000) { atClose.await() })
+    }
+
+    @Test
     fun anotherWriteOfTheFileKeepsThePreview() = app {
         arrives(message("hello", base))
         await { it.unreadCount == 1 }
@@ -553,6 +741,18 @@ class ConversationPreviewWriteTest {
         arrives(message("after", base + 1_000))
         await { it.unreadCount == 2 }
         removedByAlice(base + 500, live = true)
+        shows("before", unread = 1)
+    }
+
+    @Test
+    fun anUnsentMessageRemovedAfterWeWereOutLeavesTheRowToTheOneBeforeIt() = app(group = Group.MadeByAlice) {
+        arrives(message("before", base))
+        val unsent = message("oops", base + 50, from = me, pending = true)
+        arrives(unsent)
+        await { it.lastMessage?.text == "oops" }
+        removedByAlice(base + 100, live = true)
+        synced(message("after", base + 200))
+        fixture.optimisticWriter.removeOptimisticFile(fixture.chatDriveId, unsent.fileMetadata.appData.uniqueId!!)
         shows("before", unread = 1)
     }
 
