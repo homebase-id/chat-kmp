@@ -210,10 +210,24 @@ class ChatReadCountWrapper(
         }
     }
 
-    suspend fun selectLatestMessageUserDateMs(identityId: Uuid, groupId: Uuid): Long? =
-        databaseManager.readValue("chatReadCount.selectLatestMessageUserDate") {
-            delegate.selectLatestMessageUserDate(identityId, groupId).executeAsOneOrNull()?.latestUserDate
-        }
+    /** The conversation's last message, soft-deleted ones too, with its `DriveMainIndex.userDate`; null in place of a header that can't be read. */
+    suspend fun selectLastMessage(identityId: Uuid, groupId: Uuid): Pair<HomebaseFile?, Long>? =
+        databaseManager.readValue("chatReadCount.selectLastMessage") {
+            delegate.selectLastMessage(identityId, groupId).executeAsOneOrNull()
+        }?.let { headerOrNull(it.jsonHeader, groupId) to it.userDate }
+
+    /** The conversation's message with this `DriveMainIndex.userDate`, a soft-deleted one too. */
+    suspend fun selectMessageSentAt(identityId: Uuid, groupId: Uuid, userDateMs: Long): HomebaseFile? =
+        databaseManager.readValue("chatReadCount.selectMessageSentAt") {
+            delegate.selectMessageSentAt(identityId, groupId, userDateMs).executeAsOneOrNull()
+        }?.let { headerOrNull(it, groupId) }
+
+    private fun headerOrNull(json: String, groupId: Uuid): HomebaseFile? = try {
+        OdinSystemSerializer.deserialize<HomebaseFile>(json)
+    } catch (e: Exception) {
+        logger.e(e) { "A message of $groupId can't be read" }
+        null
+    }
 
     /** The conversation's newest message that is not soft-deleted, with its `DriveMainIndex.userDate`. */
     suspend fun selectLastActiveMessage(identityId: Uuid, groupId: Uuid): Pair<HomebaseFile, Long>? =

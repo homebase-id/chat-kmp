@@ -25,7 +25,6 @@ class ConversationUiModelLastReadTest {
     ) = ConversationUiModel(
         id = Uuid.random(),
         name = "",
-        lastMessage = "",
         latestMessageTimestamp = Instant.fromEpochMilliseconds(latestMs),
         avatarInitials = "",
         avatarTiny = null,
@@ -106,7 +105,7 @@ class ConversationUiModelLastReadTest {
         assertSame(convo, convo.clearedDirtyIfUnchanged(5_000))
     }
 
-    // ---- reconciledWithRemoteLastRead (merge against a received file) ----
+    // ---- reconciledWithRemote (merge against a received file) ----
 
     @Test
     fun reconciledWithRemoteLastRead_peerAhead_takesRemoteAndClearsDirty() {

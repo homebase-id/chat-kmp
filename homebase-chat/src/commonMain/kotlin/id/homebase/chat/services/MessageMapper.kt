@@ -402,6 +402,7 @@ suspend fun mapToMessageData(
                 keyHeader = header.keyHeader,
                 versionTag = Uuid.NIL,
                 isPendingSend = false,
+                isUnreadable = true,
                 isStatusMessage = isStatusMessage,
                 dataType = appData.dataType ?: 0,
                 hasMore = hasMore

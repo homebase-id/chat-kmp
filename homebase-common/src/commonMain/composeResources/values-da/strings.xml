@@ -787,6 +787,7 @@
     <string name="share_picker_new_post_subtitle">Del til dit Feed</string>
     <string name="chat_message_emoji_options">Emoji menu</string>
     <string name="chat_message_edited">Redigeret</string>
+    <string name="chat_conversation_unreadable">Samtalen kunne ikke indlæses</string>
     <string name="chat_message_deleted">Denne besked blev slettet</string>
 
     <string name="chat_message_image">Billede</string>

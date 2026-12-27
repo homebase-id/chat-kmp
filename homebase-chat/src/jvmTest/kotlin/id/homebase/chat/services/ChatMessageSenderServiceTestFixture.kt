@@ -258,7 +258,11 @@ class SeedableConversationLookup(private val testDomain: String) : ConversationP
     override suspend fun refreshUnreadCount(conversationId: Uuid) {}
 
     override fun getDirtyConversationIds(): List<Uuid> =
-        conversations.values.filter { it.dirty }.map { it.id }
+        conversations.values.filter { it.dirty || it.previewDue }.map { it.id }
+
+    override fun setPreviewDue(conversationId: Uuid, isDue: Boolean) {
+        conversations[conversationId] = (conversations[conversationId] ?: return).copy(previewDue = isDue)
+    }
 
     override suspend fun clearLastReadDirtyIfUnchanged(
         conversationId: Uuid,
@@ -279,7 +283,6 @@ internal fun testConversation(
 ): ConversationUiModel = ConversationUiModel(
     id = conversationId,
     name = "test",
-    lastMessage = "",
     latestMessageTimestamp = Instant.fromEpochMilliseconds(0),
     admins = setOf(OdinId(owner)),
     unreadCount = 0,

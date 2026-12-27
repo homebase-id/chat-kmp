@@ -37,7 +37,6 @@ class ConversationEnricherTest {
     private fun oneOnOneConvo() = ConversationUiModel(
         id = Uuid.random(),
         name = "alice.test",
-        lastMessage = " ",
         latestMessageTimestamp = Instant.fromEpochMilliseconds(0),
         unreadCount = 0,
         avatarInitials = "",

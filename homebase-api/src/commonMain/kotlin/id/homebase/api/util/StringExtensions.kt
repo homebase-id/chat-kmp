@@ -47,14 +47,12 @@ fun String.decodeHtmlEntities(): String {
     }
 }
 
-private val whitespaceRun = Regex("\\s+")
 private val quoteBetweenWords = Regex("(\\w)([\"“”])(\\w)")
 
 fun String.sanitizePreviewText(): String =
     decodeHtmlEntities()
         .replace(quoteBetweenWords, "$1 $2$3")
-        .replace(whitespaceRun, " ")
-        .trim()
+        .collapseWhitespace()
 
 private const val NOTE_PREVIEW_MAX_LENGTH = 200
 

@@ -12,7 +12,6 @@ class ApplyUnreadCountsTest {
     private fun group(lastReadMs: Long, unreadCount: Int, unreadMentionCount: Int = 0) = ConversationUiModel(
         id = Uuid.random(),
         name = "",
-        lastMessage = "",
         latestMessageTimestamp = Instant.fromEpochMilliseconds(2_000L),
         unreadCount = unreadCount,
         unreadMentionCount = unreadMentionCount,

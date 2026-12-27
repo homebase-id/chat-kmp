@@ -1,12 +1,10 @@
 package id.homebase.chat.data
 
 import androidx.compose.runtime.Immutable
-import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.api.common.OdinId
-import id.homebase.api.util.truncateToCodePoints
+import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.chat.services.ChatProtocol
-import id.homebase.chat.services.content.MessageContent
 import id.homebase.core.avatars.ConversationAvatarModel
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -16,7 +14,6 @@ data class ConversationUiModel(
     // TODO: Move the data objects / classes into Conversation.kt ?
     val id: Uuid,
     val name: String,
-    val lastMessage: String,
     val latestMessageTimestamp: Instant, // Timestamp of the last message in this convo
     val unreadCount: Int = 0,
     /** Unread messages that mention the signed-in identity; group conversations only. */
@@ -35,19 +32,13 @@ data class ConversationUiModel(
      */
     val dirty: Boolean = false,
     val avatarModel: ConversationAvatarModel,
-    val lastMessageDeliveryStatus: Int? = null,
-    val lastMessageIsPendingSend: Boolean = false,
-    val lastMessageIsDeleted: Boolean = false,
-    val lastMessageFirstPayload: PayloadDescriptor? = null,
-    val lastMessageHasMultiplePayloads: Boolean = false,
-    /**
-     * Parsed typed content of the last message (poll, event, dice roll, …) when it is one,
-     * else null. Lets the list preview show the kind's icon + title via
-     * [id.homebase.chat.widget.typedMessageContentLabel].
-     */
-    val lastMessageContent: MessageContent? = null,
-    val lastMessageIsFromActiveUser: Boolean = false,
-    val lastMessageSender: OdinId? = null,
+    val newestMessage: LastMessageHere? = null,
+    /** What the conversation file has of its last message, or will once [previewDue] is written. */
+    val storedPreview: LastMessagePreview? = null,
+    /** The file's preview may have to change; what to is asked of the messages when it is written. */
+    val previewDue: Boolean = false,
+    /** The chat has had a message, even if none is on this device. */
+    val hasHadMessages: Boolean = false,
     /**
      * Unsent composer draft for this conversation (markdown), surfaced as a
      * "Draft:" preview in the list row when non-blank. Owner-private, synced
@@ -137,6 +128,42 @@ data class ConversationUiModel(
             dirty = dirty && lastRead > remoteLastRead,
         )
 
+    /** The later of what this device has and what the file has; at the same time it is the same message, and this device's says more. */
+    val lastMessageHere: LastMessageHere?
+        get() = newestMessage?.takeIf { newest -> fileLastMessage.let { it == null || newest.at >= it.at } }
+
+    /** What the row says, or null when that isn't known: no message here nor in the file, or of a kind this app doesn't know. */
+    val lastMessage: LastMessagePreview?
+        get() = lastMessageHere.let { if (it != null) it.preview else fileLastMessage }
+
+    val lastMessageFrom: OdinId? get() = lastMessageHere.let { if (it != null) it.from else fileLastMessage?.from }
+
+    private val fileLastMessage: LastMessagePreview?
+        get() = storedPreview?.takeIf { it.knownKind != null }
+
+    val isKnownEmpty: Boolean get() = !hasHadMessages && newestMessage == null && storedPreview == null && conversationState != ConversationState.Invalid
+
+    /** [storedPreview] now that [file] was read; one still to be written here is ahead of it. */
+    fun storedPreviewAfter(file: ConversationUiModel): LastMessagePreview? = if (previewDue) storedPreview else file.storedPreview
+
+    /**
+     * The one place a row's last message is set. [newest] is the newest message on this device from now on; [heard] the
+     * one that arrived or changed, when that is another; [removedAt] the time of one that is gone.
+     *
+     * A preview is due only when the file's message was edited, deleted or removed, or our server got one sent from
+     * here: for any other, each of a person's devices would write the file for every message that arrives.
+     */
+    fun withNewestMessage(
+        newest: LastMessageHere?,
+        heard: LastMessageHere? = newest,
+        removedAt: UnixTimeUtc? = null,
+    ): ConversationUiModel {
+        val stored = if (storedPreview?.at == removedAt) null else storedPreview?.correctedBy(heard)
+        val isSentFromHere = heard != null && heard.isMine && heard.isConfirmed &&
+            newestMessage?.at == heard.at && !newestMessage.isSent
+        return copy(newestMessage = newest, storedPreview = stored, previewDue = previewDue || stored != storedPreview || isSentFromHere)
+    }
+
     /** True when this conversation is a group — either tagged or legacy (>2 participants). */
     val isGroupConversation: Boolean
         get() = isGroup || isLegacyGroup
@@ -156,44 +183,12 @@ data class ConversationUiModel(
 
     companion object {
         /**
-         * Patches the conversation's last-message fields from [msg].
+         * Makes [msg] the newest message on this device, whatever the row's time says: the query that found it is the
+         * authority, and the time in the conversation file can be newer than any message. The row's time never
+         * goes back.
          *
-         * The preview is applied **unconditionally**; only the
-         * [latestMessageTimestamp] sort key is protected against regression.
-         * The single production caller is
-         * [id.homebase.chat.services.convo.ConversationMapper.applyLastMessage]
-         * on the cold-load / post-sync enrichment path, where the
-         * `selectAllConversationPlusLastMessage` row IS the authority for "what
-         * is the last message" and the row being patched always still carries
-         * `mapToBasic`'s `" "` placeholder. The persisted
-         * `localAppData.latestMessageTimestamp` seed can legitimately be
-         * *newer* than the newest real message that query can return — under
-         * the old `candidate >= latestMessageTimestamp` guard the preview lost
-         * that comparison and the row rendered "No messages yet" next to a
-         * correct timestamp (#1148). Live arrivals keep their own recency guard
-         * in [id.homebase.chat.services.convo.applyIncomingMessageBump].
-         *
-         * Such a seed used to be routine, before #1153 made the live path leave
-         * status messages alone. It can still occur: the seed is stamped
-         * monotonically (`UnixTimeUtc.later`) into owner-synced localAppData, so
-         * a status-derived value written by an older build — or by another of
-         * the owner's devices still on one — never goes away. Keep the preview
-         * unconditional.
-         *
-         * The candidate timestamp is driven by [latestTimestampOverrideMs]
-         * when the caller knows the SQL-side userDate (e.g. from
-         * `selectAllConversationPlusLastMessage`'s `msgUserDate` projection,
-         * or from `HomebaseFile.sqlUserDateMs()` for files just written to
-         * `DriveMainIndex`). This avoids the clamp inside
-         * `ChatMessageStream.mapToMessageData`, which can drop
-         * `MessageUiModel.userDate` below the SQL column when a peer's
-         * `appData.userDate` exceeds `metadata.transitCreated` — and that
-         * mismatch is what stuck Monica's unread badge at 1: the unread SQL
-         * counted the row using the SQL userDate, but every read code path
-         * advanced `lastReadTime` to the clamped (smaller) value.
-         *
-         * Falls back to `msg.userDate` when no override is supplied, matching
-         * legacy behaviour for callers that haven't been migrated.
+         * Pass the SQL-side userDate in [latestTimestampOverrideMs]: `MessageUiModel.userDate` is clamped and can be
+         * earlier, and unread messages are counted by the SQL one.
          */
         fun ConversationUiModel.updateWithLatestMessage(
             msg: MessageUiModel,
@@ -203,18 +198,8 @@ data class ConversationUiModel(
             val candidate = latestTimestampOverrideMs
                 ?.let { Instant.fromEpochMilliseconds(it) }
                 ?: msg.userDate
-            return this.copy(
-                lastMessage = msg.content.truncateToCodePoints(40),
-                latestMessageTimestamp = maxOf(candidate, latestMessageTimestamp),
-                lastMessageDeliveryStatus = msg.messageAppData.deliveryStatus,
-                lastMessageIsPendingSend = msg.isPendingSend,
-                lastMessageIsDeleted = msg.isDeleted,
-                lastMessageFirstPayload = msg.payloads?.firstOrNull(),
-                lastMessageHasMultiplePayloads = (msg.payloads?.size ?: 0) > 1,
-                lastMessageContent = msg.messageContent,
-                lastMessageIsFromActiveUser = msg.isFromActiveUser(activeUserDomain),
-                lastMessageSender = msg.originalAuthor,
-            )
+            return withNewestMessage(msg.asLastMessage(UnixTimeUtc(candidate), activeUserDomain))
+                .copy(latestMessageTimestamp = maxOf(candidate, latestMessageTimestamp))
         }
     }
 }

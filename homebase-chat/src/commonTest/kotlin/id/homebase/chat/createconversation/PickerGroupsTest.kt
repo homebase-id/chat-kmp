@@ -28,7 +28,6 @@ class PickerGroupsTest {
     private fun group(name: String, members: List<String>) = ConversationUiModel(
         id = Uuid.random(),
         name = name,
-        lastMessage = "",
         latestMessageTimestamp = Instant.fromEpochMilliseconds(0),
         avatarInitials = "",
         avatarTiny = null,

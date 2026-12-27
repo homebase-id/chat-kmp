@@ -5,7 +5,9 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
+import id.homebase.chat.data.LastMessageKind
 import id.homebase.chat.data.MessageUiModel
+import id.homebase.chat.data.textMessageHere
 import id.homebase.chat.services.MessageAppData
 import id.homebase.core.avatars.ConversationAvatarModel
 import kotlin.test.Test
@@ -52,7 +54,6 @@ class ConversationMessageBumpTest {
     ) = ConversationUiModel(
         id = id,
         name = "alice",
-        lastMessage = "",
         latestMessageTimestamp = Instant.fromEpochMilliseconds(latestMs),
         unreadCount = unread,
         avatarInitials = "",
@@ -117,9 +118,10 @@ class ConversationMessageBumpTest {
         assertNotNull(updated)
         val convo = updated.first()
         assertEquals(1, convo.unreadCount)
-        assertEquals("hello", convo.lastMessage)
+        assertEquals("hello", convo.lastMessage?.text)
         assertEquals(1_000L, convo.latestMessageTimestamp.toEpochMilliseconds())
-        assertEquals(false, convo.lastMessageIsFromActiveUser)
+        assertEquals(alice, convo.lastMessageFrom)
+        assertEquals(false, convo.newestMessage?.isMine)
     }
 
     /**
@@ -164,8 +166,9 @@ class ConversationMessageBumpTest {
         assertNotNull(updated)
         val convo = updated.first()
         assertEquals(0, convo.unreadCount)
-        assertEquals("my own message", convo.lastMessage)
-        assertEquals(true, convo.lastMessageIsFromActiveUser)
+        assertEquals("my own message", convo.lastMessage?.text)
+        assertEquals(me, convo.lastMessageFrom)
+        assertEquals(true, convo.newestMessage?.isMine)
     }
 
     @Test
@@ -210,7 +213,7 @@ class ConversationMessageBumpTest {
 
     @Test
     fun olderMessage_returnsNull_noChange() {
-        val items = listOf(convo(latestMs = 5_000L, unread = 2))
+        val items = listOf(convo(latestMs = 5_000L, unread = 2).copy(newestMessage = textMessageHere("newest", atMs = 5_000L)))
         val msg = message(author = alice, userDateMs = 1_000L)
 
         val updated = applyIncomingMessageBump(
@@ -276,8 +279,7 @@ class ConversationMessageBumpTest {
      * early-returned, so the Chats-list preview stayed frozen on the
      * pre-deletion text ("You: where is the event?") while the open thread
      * correctly showed "This message was deleted". The fix refreshes the
-     * denormalised preview on a same-`userDate` re-emit — flipping
-     * `lastMessageIsDeleted` — without bumping unread or advancing the
+     * preview on a same-`userDate` re-emit without bumping unread or advancing the
      * timestamp.
      */
     @Test
@@ -293,8 +295,8 @@ class ConversationMessageBumpTest {
             activeDomain = me,
         )
         assertNotNull(arrival)
-        assertEquals("where is the event?", arrival.first().lastMessage)
-        assertEquals(false, arrival.first().lastMessageIsDeleted)
+        assertEquals("where is the event?", arrival.first().lastMessage?.text)
+        assertEquals(LastMessageKind.Text, arrival.first().lastMessage?.knownKind)
         assertEquals(1, arrival.first().unreadCount)
 
         // The message is soft-deleted: same userDate, isDeleted = true.
@@ -311,7 +313,7 @@ class ConversationMessageBumpTest {
             "a same-userDate soft-delete re-emit must refresh the list preview",
         )
         val convo = afterDelete.first()
-        assertEquals(true, convo.lastMessageIsDeleted, "list preview must reflect the deletion")
+        assertEquals(LastMessageKind.Deleted, convo.lastMessage?.knownKind, "list preview must reflect the deletion")
         assertEquals(1, convo.unreadCount, "a re-emit must not bump unread")
         assertEquals(
             userDateMs,
@@ -340,7 +342,7 @@ class ConversationMessageBumpTest {
             activeDomain = me,
         )
         assertNotNull(arrival)
-        assertEquals("original", arrival.first().lastMessage)
+        assertEquals("original", arrival.first().lastMessage?.text)
         assertEquals(1, arrival.first().unreadCount)
 
         // The message is edited: same userDate, new content, isEdited = true.
@@ -357,7 +359,7 @@ class ConversationMessageBumpTest {
             "a same-userDate edit re-emit must refresh the list preview",
         )
         val convo = afterEdit.first()
-        assertEquals("edited", convo.lastMessage, "list preview must show the edited text")
+        assertEquals("edited", convo.lastMessage?.text, "list preview must show the edited text")
         assertEquals(1, convo.unreadCount, "an edit re-emit must not bump unread")
         assertEquals(
             userDateMs,
@@ -691,21 +693,21 @@ class ConversationMessageBumpTest {
     @Test
     fun fallback_movesTheSortKeyBack_soAnEditOfTheShownMessageStillReachesThePreview() {
         val a = message(author = me, userDateMs = 1_000L, content = "A")
-        val fallenBack = convo(latestMs = 2_000L).withLastActiveMessage(a, 1_000L, me)
-        assertEquals("A", fallenBack.lastMessage)
+        val fallenBack = convo(latestMs = 2_000L).withLastActiveMessage(a, 1_000L, me, removedAtMs = 2_000L)
+        assertEquals("A", fallenBack.lastMessage?.text)
         assertEquals(Instant.fromEpochMilliseconds(1_000L), fallenBack.latestMessageTimestamp)
 
         val edit = message(author = me, userDateMs = 1_000L, content = "A2", isEdited = true)
         val updated = applyIncomingMessageBump(listOf(fallenBack), convoId, edit, Instant.fromEpochMilliseconds(1_000L), me)
-        assertEquals("A2", assertNotNull(updated).single().lastMessage)
+        assertEquals("A2", assertNotNull(updated).single().lastMessage?.text)
     }
 
     @Test
     fun fallback_withNothingLeft_clearsThePreview() {
-        val shown = convo(latestMs = 2_000L).withLastActiveMessage(message(author = me, userDateMs = 2_000L, content = "gone"), 2_000L, me)
-        val cleared = shown.withLastActiveMessage(null, null, me)
-        assertEquals(" ", cleared.lastMessage)
-        assertEquals(false, cleared.lastMessageIsFromActiveUser)
+        val shown = convo(latestMs = 2_000L).withLastActiveMessage(message(author = me, userDateMs = 2_000L, content = "gone"), 2_000L, me, removedAtMs = 3_000L)
+        val cleared = shown.withLastActiveMessage(null, null, me, removedAtMs = 2_000L)
+        assertNull(cleared.lastMessage)
+        assertNull(cleared.lastMessageFrom)
     }
 
     // endregion

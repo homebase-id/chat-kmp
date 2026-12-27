@@ -1,0 +1,518 @@
+package id.homebase.chat.services.convo
+
+import id.homebase.api.client.auth.OwnerSession
+import id.homebase.api.client.auth.OwnerSessionRepository
+import id.homebase.api.client.drives.FileState
+import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.drives.files.LocalAppMetadata
+import id.homebase.api.client.eventbus.BackendEvent
+import id.homebase.api.common.OdinId
+import id.homebase.api.common.time.UnixTimeUtc
+import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.chat.data.ConversationState
+import id.homebase.chat.unwired
+import id.homebase.chat.data.ConversationUiModel
+import id.homebase.chat.data.LastMessageKind
+import id.homebase.chat.data.textPreview
+import id.homebase.chat.services.ChatProtocol
+import id.homebase.chat.services.testContactService
+import id.homebase.chat.services.outbox.MAX_LOCAL_APP_DATA_BYTES
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
+
+/**
+ * The conversation file's last-message preview from the event that a message arrived to the write that goes out: the real
+ * list, the real service and a real database. [ConversationServiceLastReadDebounceTest] says how writes are counted.
+ */
+class ConversationPreviewWriteTest {
+
+    private val me = OdinId("owner.test")
+    private val alice = OdinId("alice.test")
+    private val base = System.currentTimeMillis() + 60_000
+
+    private inner class App(
+        val fixture: ConversationServiceTestFixture,
+        val stream: ConversationStream,
+        val service: ConversationService,
+        val convoId: Uuid,
+    ) : AutoCloseable {
+        /** How often the list asked for a write of its own. */
+        @Volatile var asked = 0
+
+        val row: ConversationUiModel get() = stream.getConversationById(convoId)!!
+
+        /** The list takes events in on its own; [settled] is what says it has. */
+        suspend fun await(settled: (ConversationUiModel) -> Boolean) = withTimeout(5_000) {
+            stream.conversations.first { data -> data.items.firstOrNull { it.id == convoId }?.let(settled) == true }
+        }
+
+        val ConversationUiModel.isMarked get() = dirty || previewDue
+
+        suspend fun write() = service.flushLastReadNow()
+
+        suspend fun fileContent() = fixture.getConversationFile(convoId)!!.fileMetadata.localAppData?.content.orEmpty()
+
+        suspend fun saved() = fileContent().ifEmpty { null }?.let { OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(it) }
+
+        suspend fun fileUpdated() = fixture.getConversationFile(convoId)!!.fileMetadata.updated.milliseconds
+
+        suspend fun arrives(message: HomebaseFile) {
+            fixture.insertHomebaseFile(message)
+            fixture.eventBus.emit(BackendEvent.DataEvent.BatchReceived(fixture.chatDriveId, listOf(message)))
+        }
+
+        /** By a sync, which says only that it's done. */
+        suspend fun synced(vararg messages: HomebaseFile) {
+            messages.forEach { fixture.insertHomebaseFile(it) }
+            fixture.eventBus.emit(BackendEvent.DriveEvent.Stopped(fixture.chatDriveId, messages.size, BackendEvent.DriveResult.Completed))
+        }
+
+        fun message(text: String, sentAt: Long, from: OdinId = alice, pending: Boolean = false) = file(
+            Uuid.random(), ChatProtocol.MessageFileType, content = """{"message":"$text"}""", sender = from, updated = sentAt,
+            groupId = convoId, userDate = sentAt, versionTag = Uuid.random().takeUnless { pending },
+            localTags = if (pending) listOf(ChatProtocol.isPendingSendTag) else emptyList(),
+        )
+
+        fun HomebaseFile.changedTo(text: String?): HomebaseFile = copy(
+            fileState = if (text == null) FileState.Deleted else FileState.Active,
+            fileMetadata = fileMetadata.copy(
+                updated = fileMetadata.updated.addMilliseconds(10),
+                appData = fileMetadata.appData.copy(content = text?.let { """{"message":"$it","isEdited":true}""" } ?: ""),
+            ),
+        )
+
+        suspend fun readUpTo(ms: Long) = service.updateLocalLastReadTime(convoId, UnixTimeUtc(ms))
+
+        override fun close() = fixture.close()
+    }
+
+    private suspend fun start(debounceMs: Long, previewDebounceMs: Long, convoId: Uuid, scope: CoroutineScope): App {
+        val fixture = ConversationServiceTestFixture(me.domainName)
+        lateinit var stream: ConversationStream
+        val service = fixture.build(scope = scope, lastReadDebounceMs = debounceMs, previewDebounceMs = previewDebounceMs, participantLookup = {
+            stream = ConversationStream(
+                credentialsManager = fixture.credentialsManager,
+                contactService = testContactService(fixture.dbm, fixture.credentialsManager, fixture.eventBus, scope),
+                ownerSessionRepository = signedOutOwner(),
+                dbm = fixture.dbm,
+                eventBus = fixture.eventBus,
+                scope = scope,
+                shareCacheWriter = unwired(),
+                imageLoader = unwired(),
+                cacheStorage = unwired(),
+                optimisticWriter = fixture.optimisticWriter,
+                outboxSync = fixture.outboxSync,
+                optionalDriveActivation = unwired(),
+                groupChanges = fixture.groupChanges,
+            )
+            stream
+        })
+        val other = if (convoId == ChatProtocol.ConversationWithYourselfId) me else alice
+        fixture.seedOneOnOne(other = other.domainName, conversationId = convoId)
+        stream.loadConversation(convoId)
+        return App(fixture, stream, service, convoId).also { app ->
+            stream.onPreviewDue = {
+                app.asked++
+                service.writePreviewsSoon()
+            }
+        }
+    }
+
+    private fun app(
+        debounceMs: Long = Long.MAX_VALUE / 2,
+        previewDebounceMs: Long = debounceMs,
+        conversationId: Uuid = Uuid.random(),
+        test: suspend App.() -> Unit,
+    ) = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            start(debounceMs, previewDebounceMs, conversationId, scope).use { it.test() }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun receivingAnUnreadMessageWritesNothing() = app {
+        val before = fileUpdated()
+        arrives(message("unread", base))
+        await { it.unreadCount == 1 && it.lastMessage?.text == "unread" }
+        assertEquals(0, asked)
+        write()
+        assertEquals(before, fileUpdated())
+        assertEquals(0, fixture.outboxRowCount())
+    }
+
+    @Test
+    fun readingWritesOnceTheReadTimeAndThePreviewTogether() = app {
+        val before = fileUpdated()
+        arrives(message("**hello** there", base))
+        await { it.unreadCount == 1 }
+        readUpTo(base)
+        write()
+        assertEquals(before + 1, fileUpdated(), "one write")
+        assertEquals(1, fixture.outboxRowCount())
+        assertEquals(base, saved()?.lastReadTime?.milliseconds)
+        assertEquals(base, saved()?.latestMessageTimestamp?.milliseconds)
+        val preview = assertNotNull(saved()?.lastMessagePreview)
+        assertEquals("hello there", preview.text)
+        assertEquals(alice, preview.from)
+        assertEquals(base, preview.at.milliseconds)
+
+        await { it.storedPreview != null && !it.isMarked }
+        write()
+        assertEquals(before + 1, fileUpdated(), "and nothing more")
+    }
+
+    @Test
+    fun markedAsReadFromANotificationTheFileGetsThePreviewToo() = app {
+        fixture.insertHomebaseFile(message("while the app was closed", base))
+        stream.removeConversation(convoId)
+        stream.loadConversation(convoId)
+        readUpTo(base)
+        write()
+        assertEquals("while the app was closed", saved()?.lastMessagePreview?.text)
+    }
+
+    @Test
+    fun ourOwnMessageIsWrittenOnceTheServerHasIt() = app {
+        val before = fileUpdated()
+        val mine = message("mine", base, from = me, pending = true)
+        arrives(mine)
+        await { it.lastMessageHere?.isPendingSend == true }
+        write()
+        assertEquals(before, fileUpdated(), "not while it is being sent")
+
+        fixture.optimisticWriter.updateLocalTags(fixture.chatDriveId, mine.fileMetadata.appData.uniqueId!!, emptyList())
+        await { it.isMarked }
+        write()
+        assertEquals(before + 1, fileUpdated())
+        assertEquals("mine", saved()?.lastMessagePreview?.text)
+        assertEquals(me, saved()?.lastMessagePreview?.from)
+    }
+
+    @Test
+    fun ourOwnMessageFromAnotherDeviceWritesNothingHere() = app {
+        val before = fileUpdated()
+        arrives(message("from my phone", base, from = me))
+        await { it.lastMessage?.text == "from my phone" }
+        write()
+        assertEquals(before, fileUpdated())
+    }
+
+    @Test
+    fun anEditAndADeletionLeaveNoOldTextInTheFile() = app {
+        val message = message("first secret", base)
+        arrives(message)
+        await { it.unreadCount == 1 }
+        readUpTo(base)
+        write()
+        await { it.storedPreview?.text == "first secret" && !it.isMarked }
+        val before = fileUpdated()
+
+        val edited = message.changedTo("second secret")
+        arrives(edited)
+        await { it.isMarked }
+        write()
+        assertEquals("second secret", saved()?.lastMessagePreview?.text)
+        assertFalse("first secret" in fileContent())
+        await { it.storedPreview?.text == "second secret" && !it.isMarked }
+
+        arrives(edited.changedTo(null))
+        await { it.isMarked }
+        write()
+        assertEquals(LastMessageKind.Deleted, saved()?.lastMessagePreview?.knownKind)
+        assertFalse("secret" in fileContent())
+        assertEquals(before + 2, fileUpdated(), "one write each")
+        assertEquals(base, saved()?.lastReadTime?.milliseconds, "the read time stays")
+    }
+
+    @Test
+    fun anEditAfterTheWriteAsksAgain() = app {
+        val message = message("one", base)
+        arrives(message)
+        await { it.unreadCount == 1 }
+        readUpTo(base)
+        write()
+        await { it.storedPreview?.text == "one" && !it.isMarked }
+        assertEquals(0, asked)
+
+        val edited = message.changedTo("two")
+        arrives(edited)
+        await { it.isMarked }
+        write()
+        assertEquals("two", saved()?.lastMessagePreview?.text)
+        arrives(edited.changedTo("three"))
+        await { it.isMarked }
+        withTimeout(5_000) { while (asked < 2) delay(10) }
+        write()
+        assertEquals("three", saved()?.lastMessagePreview?.text)
+        await { !it.isMarked }
+    }
+
+    @Test
+    fun removingTheLastNoteToSelfPutsTheOneBeforeItInTheFileThenNone() = app(conversationId = ChatProtocol.ConversationWithYourselfId) {
+        val first = message("first note", base, from = me)
+        val second = message("second note", base + 5, from = me)
+        arrives(first)
+        arrives(second)
+        await { it.lastMessage?.text == "second note" }
+        readUpTo(base + 5)
+        write()
+        await { it.storedPreview?.text == "second note" && !it.isMarked }
+
+        arrives(second.changedTo(null))
+        await { it.isMarked && it.lastMessage?.text == "first note" }
+        write()
+        assertEquals("first note", saved()?.lastMessagePreview?.text)
+        assertFalse("second note" in fileContent())
+        await { it.storedPreview?.text == "first note" && !it.isMarked }
+
+        arrives(first.changedTo(null))
+        await { it.isMarked && it.lastMessage == null }
+        write()
+        assertNull(saved()?.lastMessagePreview)
+        assertFalse("note" in fileContent())
+    }
+
+    @Test
+    fun twoNotesRemovedBeforeTheWriteLeaveNeitherInTheFile() = app(conversationId = ChatProtocol.ConversationWithYourselfId) {
+        val notes = listOf("first", "second", "third").mapIndexed { i, text -> message("$text note", base + i, from = me) }
+        notes.forEach { arrives(it) }
+        await { it.lastMessage?.text == "third note" }
+        readUpTo(base + 2)
+        write()
+        await { it.storedPreview?.text == "third note" && !it.isMarked }
+
+        arrives(notes[2].changedTo(null))
+        await { it.lastMessage?.text == "second note" }
+        arrives(notes[1].changedTo(null))
+        await { it.lastMessage?.text == "first note" }
+        write()
+        assertEquals("first note", saved()?.lastMessagePreview?.text)
+    }
+
+    @Test
+    fun theFilesNoteRemovedBehindANewerRemovedOneGoesToo() = app(conversationId = ChatProtocol.ConversationWithYourselfId) {
+        val notes = listOf("first", "second", "third").mapIndexed { i, text -> message("$text note", base + i, from = me) }
+        arrives(notes[0])
+        arrives(notes[1])
+        await { it.lastMessage?.text == "second note" }
+        readUpTo(base + 1)
+        write()
+        await { it.storedPreview?.text == "second note" && !it.isMarked }
+
+        synced(notes[1].changedTo(null), notes[2].changedTo(null))
+        await { it.isMarked && it.lastMessage?.text == "first note" }
+        write()
+        assertEquals("first note", saved()?.lastMessagePreview?.text)
+    }
+
+    @Test
+    fun whatAnotherDeviceAlreadyWroteIsNotWrittenAgain() = app {
+        val message = message("secret", base)
+        arrives(message)
+        await { it.unreadCount == 1 }
+        readUpTo(base)
+        write()
+        await { it.storedPreview?.text == "secret" && !it.isMarked }
+
+        arrives(message.changedTo(null))
+        await { it.isMarked }
+        val deleted = row.lastMessage
+        fixture.optimisticWriter.stampConversationLastReadTime(fixture.chatDriveId, convoId, UnixTimeUtc(base)) { deleted }
+        val before = fileUpdated()
+        write()
+        assertEquals(before, fileUpdated())
+        await { !it.isMarked }
+    }
+
+    @Test
+    fun theWriteGoesOutByItselfAfterTheDelay() = app(debounceMs = 50) {
+        val mine = message("mine", base, from = me, pending = true)
+        arrives(mine)
+        await { it.lastMessageHere?.isPendingSend == true }
+        fixture.optimisticWriter.updateLocalTags(fixture.chatDriveId, mine.fileMetadata.appData.uniqueId!!, emptyList())
+        withTimeout(5_000) { while (saved()?.lastMessagePreview?.text != "mine") delay(20) }
+        await { !it.isMarked }
+        assertEquals(1, fixture.outboxRowCount())
+    }
+
+    @Test
+    fun ourOwnMessageInAnOpenChatGoesOutWithTheReadTimeThatFollows() = app(debounceMs = 50, previewDebounceMs = Long.MAX_VALUE / 2) {
+        val before = fileUpdated()
+        val mine = message("mine", base, from = me, pending = true)
+        arrives(mine)
+        await { it.lastMessageHere?.isPendingSend == true }
+        fixture.optimisticWriter.updateLocalTags(fixture.chatDriveId, mine.fileMetadata.appData.uniqueId!!, emptyList())
+        await { it.isMarked }
+        readUpTo(base)
+        withTimeout(5_000) { while (saved()?.lastReadTime?.milliseconds != base) delay(20) }
+        await { !it.isMarked }
+        assertEquals("mine", saved()?.lastMessagePreview?.text)
+        assertEquals(before + 1, fileUpdated(), "one write")
+    }
+
+    @Test
+    fun aDeletionFoundTogetherWithANewerMessageLeavesNoOldText() = app {
+        val secret = message("secret", base)
+        arrives(secret)
+        await { it.unreadCount == 1 }
+        readUpTo(base)
+        write()
+        await { it.storedPreview?.text == "secret" && !it.isMarked }
+
+        synced(secret.changedTo(null), message("unread", base + 5))
+        await { it.isMarked && it.lastMessage?.text == "unread" }
+        write()
+        assertEquals(LastMessageKind.Deleted, saved()?.lastMessagePreview?.knownKind)
+        assertFalse("secret" in fileContent())
+    }
+
+    @Test
+    fun aDeletionFoundByReloadingTheChatIsWrittenToo() = app {
+        val secret = message("secret", base)
+        arrives(secret)
+        await { it.unreadCount == 1 }
+        readUpTo(base)
+        write()
+        await { it.storedPreview?.text == "secret" && !it.isMarked }
+
+        fixture.insertHomebaseFile(secret.changedTo(null))
+        stream.loadConversation(convoId)
+        assertTrue(row.previewDue)
+        assertEquals(1, asked)
+        write()
+        assertFalse("secret" in fileContent())
+    }
+
+    @Test
+    fun aWriteUnderWayIsFinishedWhenAnotherIsAskedFor() = app(debounceMs = 1) {
+        val message = message("read", base)
+        arrives(message)
+        await { it.unreadCount == 1 }
+        readUpTo(base)
+        withTimeout(5_000) { while (saved()?.lastReadTime == null) service.writePreviewsSoon() }
+        withTimeout(5_000) { while (fixture.outboxRowCount() == 0L) delay(5) }
+        await { !it.isMarked }
+    }
+
+    @Test
+    fun aLongDraftComesBeforeThePreview() = app {
+        arrives(message("👨‍👩‍👧‍👦".repeat(40), base))
+        await { it.unreadCount == 1 }
+        fixture.optimisticWriter.stampConversationDraft(fixture.chatDriveId, convoId, "d".repeat(2_000), UnixTimeUtc(base))
+        readUpTo(base)
+        write()
+        assertTrue(fileContent().encodeToByteArray().size <= MAX_LOCAL_APP_DATA_BYTES)
+        assertEquals(base, saved()?.lastReadTime?.milliseconds)
+        assertEquals(2_000, saved()?.draft?.length)
+        assertNull(saved()?.lastMessagePreview)
+        await { !it.isMarked }
+    }
+
+    @Test
+    fun readingAChatWithoutMessagesDoesNotMakeItOneThatHadThem() = app {
+        stream.advancedLastRead(convoId, Instant.fromEpochMilliseconds(base))
+        write()
+        assertEquals(base, saved()?.lastReadTime?.milliseconds)
+        assertNull(saved()?.latestMessageTimestamp)
+        assertTrue(stream.getConversationById(convoId)!!.isKnownEmpty)
+
+        val made = fixture.getConversationFile(convoId)!!.fileMetadata.created
+        fixture.optimisticWriter.stampConversationLastReadTime(fixture.chatDriveId, convoId, UnixTimeUtc(base), latestMessageTimestamp = made)
+        val row = ConversationMapper(fixture.credentialsManager, fixture.dbm).mapToBasic(fixture.getConversationFile(convoId)!!)
+        assertTrue(row.isKnownEmpty, "saved by an older version")
+    }
+
+    @Test
+    fun aWriteForThePreviewAloneNeverPutsTheReadTimeBack() = app {
+        fixture.optimisticWriter.stampConversationLastReadTime(fixture.chatDriveId, convoId, UnixTimeUtc(base + 100))
+        fixture.optimisticWriter.stampConversationLastReadTime(fixture.chatDriveId, convoId, UnixTimeUtc(base))
+        assertEquals(base + 100, saved()?.lastReadTime?.milliseconds)
+    }
+
+    @Test
+    fun anotherWriteOfTheFileKeepsThePreview() = app {
+        arrives(message("hello", base))
+        await { it.unreadCount == 1 }
+        readUpTo(base)
+        write()
+        fixture.optimisticWriter.stampConversationDraft(fixture.chatDriveId, convoId, "a draft", UnixTimeUtc(base))
+        assertEquals("hello", saved()?.lastMessagePreview?.text)
+        assertEquals("a draft", saved()?.draft)
+    }
+
+    @Test
+    fun aNewerPreviewFromAnotherDeviceStaysInTheFile() = app {
+        arrives(message("older", base))
+        await { it.unreadCount == 1 }
+        readUpTo(base)
+        // Written after this device last looked at the file.
+        fixture.optimisticWriter.stampConversationLastReadTime(fixture.chatDriveId, convoId, UnixTimeUtc(base + 9)) {
+            textPreview("newer", base + 9, alice)
+        }
+        await { it.storedPreview?.text == "newer" }
+        assertEquals("newer", row.lastMessage?.text)
+        write()
+        assertEquals("newer", saved()?.lastMessagePreview?.text)
+    }
+
+    @Test
+    fun aKindFromANewerAppNeverBreaksTheConversation() = app {
+        val file = fixture.getConversationFile(convoId)!!
+        val content = """{"lastReadTime":7,"latestMessageTimestamp":$base,"lastMessagePreview":{"at":$base,"from":"alice.test","kind":"hologram","text":"x"}}"""
+        fixture.insertHomebaseFile(
+            file.copy(
+                fileMetadata = file.fileMetadata.copy(
+                    updated = file.fileMetadata.updated.addMilliseconds(1),
+                    localAppData = LocalAppMetadata(content = content),
+                ),
+            ),
+        )
+        stream.loadConversation(convoId)
+        assertEquals(ConversationState.Active, row.conversationState)
+        assertEquals(listOf(me, alice), row.participants)
+        assertNull(row.lastMessage)
+        assertFalse(row.isKnownEmpty)
+
+        fixture.optimisticWriter.stampConversationDraft(fixture.chatDriveId, convoId, "a draft", UnixTimeUtc(base))
+        assertEquals("hologram", saved()?.lastMessagePreview?.kind)
+        assertEquals(7, saved()?.lastReadTime?.milliseconds)
+    }
+
+    @Test
+    fun aFileReadAgainShowsItsPreviewWithNoMessageHere() = app {
+        arrives(message("hello", base))
+        await { it.unreadCount == 1 }
+        readUpTo(base)
+        write()
+        val row = ConversationMapper(fixture.credentialsManager, fixture.dbm).mapToBasic(fixture.getConversationFile(convoId)!!)
+        assertNull(row.newestMessage)
+        assertEquals("hello", row.lastMessage?.text)
+        assertEquals(alice, row.lastMessageFrom)
+        assertTrue(!row.isKnownEmpty)
+    }
+
+    private companion object {
+        /** Its constructor isn't visible here; all the list asks is who is signed in. */
+        fun signedOutOwner(): OwnerSessionRepository = unwired<OwnerSessionRepository>().also { repository ->
+            OwnerSessionRepository::class.java.getDeclaredField("user").apply { isAccessible = true }.set(repository, MutableStateFlow<OwnerSession?>(null))
+        }
+    }
+}

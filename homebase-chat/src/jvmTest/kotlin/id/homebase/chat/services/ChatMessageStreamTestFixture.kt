@@ -199,6 +199,33 @@ internal class ChatMessageStreamTestFixture private constructor(
 
 internal fun HomebaseFile.uniqueId(): Uuid = fileMetadata.appData.uniqueId!!
 
+/** A real [ContactService] without DI; its network calls fail unless [httpClient] answers them. */
+internal fun testContactService(
+    dbm: DatabaseManager,
+    credentialsManager: CredentialsManager,
+    eventBus: EventBus,
+    scope: CoroutineScope,
+    httpClient: HttpClient = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }),
+) = ContactService(
+    contactRepository = ContactRepository(
+        contactsProvider = ContactsProvider(httpClient, credentialsManager) { _, _ -> null },
+        contactPayloadReader = { _, _, _ -> null },
+        databaseManager = dbm,
+        credentialsManager = credentialsManager,
+        eventBus = eventBus,
+        scope = scope,
+    ),
+    connections = ConnectionService(
+        provider = ConnectionNetworkProvider(httpClient, credentialsManager),
+        appOf = { null },
+        isOnline = { true },
+        eventBus = eventBus,
+        scope = scope,
+        cache = ConnectionCacheRepository(dbm, credentialsManager),
+    ),
+    scope = scope,
+)
+
 /** A real [ChatMessageStream] without DI; its network calls fail unless [httpClient] answers them. */
 internal fun testChatMessageStream(
     dbm: DatabaseManager,
@@ -215,25 +242,7 @@ internal fun testChatMessageStream(
     val drives = DriveFileProvider(httpClient, credentialsManager, driveCache)
     return ChatMessageStream(
         credentialsManager = credentialsManager,
-        contactService = ContactService(
-            contactRepository = ContactRepository(
-                contactsProvider = ContactsProvider(httpClient, credentialsManager) { _, _ -> null },
-                contactPayloadReader = { _, _, _ -> null },
-                databaseManager = dbm,
-                credentialsManager = credentialsManager,
-                eventBus = eventBus,
-                scope = scope,
-            ),
-            connections = ConnectionService(
-                provider = ConnectionNetworkProvider(httpClient, credentialsManager),
-                appOf = { null },
-                isOnline = { true },
-                eventBus = eventBus,
-                scope = scope,
-                cache = ConnectionCacheRepository(dbm, credentialsManager),
-            ),
-            scope = scope,
-        ),
+        contactService = testContactService(dbm, credentialsManager, eventBus, scope, httpClient),
         ownerDisplayName = { null },
         dbm = dbm,
         eventBus = eventBus,

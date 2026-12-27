@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.v2.runComposeUiTest
 import coil3.ImageLoader
 import coil3.PlatformContext
+import id.homebase.chat.unwired
 import id.homebase.core.image.HomebaseImageLoader
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.ui.ViewerPresence
@@ -24,7 +25,6 @@ import id.homebase.core.ui.theme.HomebaseTheme
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
-import sun.misc.Unsafe
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -43,10 +43,7 @@ class AvatarViewerHostTest {
                 module {
                     single { ImageLoader.Builder(PlatformContext.INSTANCE).build() }
                     // Only held by the zoom image, which has no file to load here.
-                    single {
-                        val unsafe = Unsafe::class.java.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null) as Unsafe
-                        unsafe.allocateInstance(HomebaseImageLoader::class.java) as HomebaseImageLoader
-                    }
+                    single { unwired<HomebaseImageLoader>() }
                 },
             )
         }

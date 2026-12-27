@@ -75,7 +75,6 @@ class ChatNotificationMessageResolverTest {
     private fun conversation(isGroup: Boolean, name: String) = ConversationUiModel(
         id = Uuid.random(),
         name = name,
-        lastMessage = "",
         latestMessageTimestamp = Instant.fromEpochMilliseconds(0),
         avatarInitials = "",
         avatarTiny = null,
