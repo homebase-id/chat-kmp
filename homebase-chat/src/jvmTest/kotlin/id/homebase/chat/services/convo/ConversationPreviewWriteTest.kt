@@ -311,7 +311,19 @@ class ConversationPreviewWriteTest {
         await { it.lastMessage?.text == "oops" }
         fixture.optimisticWriter.removeOptimisticFile(fixture.chatDriveId, unsent.fileMetadata.appData.uniqueId!!)
         await { it.isKnownEmpty }
-        assertEquals(row.fileCreated, row.latestMessageTimestamp)
+    }
+
+    @Test
+    fun removingAnUnsentMessageLeavesARowThatShowsAnother() = app {
+        val unsent = message("oops", base, from = me, pending = true)
+        arrives(unsent)
+        arrives(message("a reply", base + 5))
+        await { it.lastMessage?.text == "a reply" }
+        val shown = row
+        fixture.optimisticWriter.removeOptimisticFile(fixture.chatDriveId, unsent.fileMetadata.appData.uniqueId!!)
+        arrives(message("one more", base + 9))
+        await { it.lastMessage?.text == "one more" }
+        assertEquals(shown.unreadCount + 1, row.unreadCount)
     }
 
     @Test

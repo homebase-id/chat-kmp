@@ -405,7 +405,7 @@ class ConversationStream(
                     }
 
                     is BackendEvent.OutboxEvent.OptimisticRollback ->
-                        if (event.driveId == chatDrive) event.groupId?.let { showLastMessageAgain(it) }
+                        if (event.driveId == chatDrive) event.groupId?.let { refreshRow(it, ::showLastMessageAgain) }
 
                     is BackendEvent.DataEvent.BatchReceived -> {
                         if (event.driveId != chatDrive) return@collect
@@ -735,14 +735,20 @@ class ConversationStream(
         writeDuePreviews(current.items, updated)
     }
 
-    /** An own message was removed before it was sent: the row goes back to the one before it, and to its time. */
+    /**
+     * An own message was removed before it was sent: the row goes back to the one before it. One that arrived meanwhile is
+     * left to its own event, which counts it.
+     */
     private suspend fun showLastMessageAgain(conversationId: Uuid) {
         val newest = mapper.lastMessageHere(conversationId)
-        updateConversation(conversationId) {
-            it.withNewestMessage(newest).copy(
-                latestMessageTimestamp = UnixTimeUtc.later(newest?.at, it.storedPreview?.at)?.toInstant() ?: it.fileCreated,
-            )
+        val before = _conversations.value.items
+        updateConversation(conversationId) { row ->
+            val shown = row.newestMessage ?: return@updateConversation row
+            if (newest != null && newest.at >= shown.at) return@updateConversation row
+            val lastAt = UnixTimeUtc.later(newest?.at, row.storedPreview?.at)?.toInstant()
+            row.withNewestMessage(newest).copy(latestMessageTimestamp = lastAt ?: row.latestMessageTimestamp)
         }
+        writeDuePreviews(before, _conversations.value.items)
     }
 
     private suspend fun showLastActiveMessage(conversationId: Uuid, removedAtMs: Long) {
@@ -797,10 +803,12 @@ class ConversationStream(
         }
     }
 
+    private suspend fun reload(conversationIds: Set<Uuid>) = conversationIds.forEach { refreshRow(it, ::loadConversation) }
+
     /** One that fails must not end the event collector. */
-    private suspend fun reload(conversationIds: Set<Uuid>) = conversationIds.forEach { conversationId ->
+    private suspend fun refreshRow(conversationId: Uuid, refresh: suspend (Uuid) -> Unit) {
         try {
-            loadConversation(conversationId)
+            refresh(conversationId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
