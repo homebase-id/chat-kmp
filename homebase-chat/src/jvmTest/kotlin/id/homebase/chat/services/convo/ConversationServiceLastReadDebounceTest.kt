@@ -2,6 +2,8 @@ package id.homebase.chat.services.convo
 
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
+import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.chat.services.ChatProtocol
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -93,6 +95,53 @@ class ConversationServiceLastReadDebounceTest {
                         .fileMetadata.localAppData?.content?.contains("\"latestMessageTimestamp\":10000") == true,
                     "stamped conv-file must carry the model's latestMessageTimestamp (10000) — the list sort key ride-along",
                 )
+            }
+        } finally { serviceScope.cancel() }
+    }
+
+    private suspend fun ConversationServiceTestFixture.lastReadArrivedAt(conversationId: Uuid) = getConversationFile(conversationId)!!
+        .fileMetadata.localAppData?.content?.let { OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(it) }?.lastReadArrivedAt?.milliseconds
+
+    @Test
+    fun theReadTimeTakesAlongWhenTheLastReadMessageArrived() = runBlocking {
+        val serviceScope = newServiceScope()
+        try {
+            ConversationServiceTestFixture().use { fixture ->
+                val service = fixture.build(scope = serviceScope)
+                val convoId = fixture.seedOneOnOne(other = "alice.test")
+                suspend fun readUpTo(ms: Long) {
+                    fixture.participantLookup.setLastRead(convoId, Instant.fromEpochMilliseconds(ms), dirty = true)
+                    service.flushLastReadNow()
+                }
+                suspend fun message(sentAt: Long, created: Long, updated: Long = created, confirmed: Boolean = true) = fixture.insertHomebaseFile(
+                    file(
+                        Uuid.random(), ChatProtocol.MessageFileType, content = null, sender = OdinId("alice.test"), updated = updated,
+                        created = created, groupId = convoId, userDate = sentAt, versionTag = Uuid.random().takeIf { confirmed },
+                    ),
+                )
+
+                readUpTo(1_000)
+                assertNull(fixture.lastReadArrivedAt(convoId), "no message here")
+
+                message(sentAt = 4_000, created = 4_100)
+                // The sender's clock is behind; a reaction changed it long after the next one came.
+                message(sentAt = 5_000, created = 95_000, updated = 200_000)
+                message(sentAt = 6_000, created = 96_000)
+                readUpTo(5_000)
+                assertEquals(95_000, fixture.lastReadArrivedAt(convoId), "when the last one read arrived, not the unread one, nor when it was sent or changed")
+
+                message(sentAt = 7_000, created = 900_000, confirmed = false)
+                readUpTo(7_000)
+                assertEquals(96_000, fixture.lastReadArrivedAt(convoId), "one our server hasn't confirmed has this device's time")
+
+                message(sentAt = 8_000, created = 50_000)
+                readUpTo(8_000)
+                assertEquals(96_000, fixture.lastReadArrivedAt(convoId), "never back")
+
+                fixture.corruptMessages()
+                readUpTo(9_000)
+                assertTrue(fixture.participantLookup.getDirtyConversationIds().isEmpty(), "the read time goes out all the same")
+                assertEquals(96_000, fixture.lastReadArrivedAt(convoId))
             }
         } finally { serviceScope.cancel() }
     }

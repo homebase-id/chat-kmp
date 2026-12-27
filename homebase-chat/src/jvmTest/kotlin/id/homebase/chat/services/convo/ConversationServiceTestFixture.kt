@@ -438,6 +438,11 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
         )
     }
 
+    /** Every message stored here so far can no longer be read. */
+    fun corruptMessages() {
+        rawDriver!!.execute(null, "UPDATE DriveMainIndex SET jsonHeader = '{' WHERE fileType = ${ChatProtocol.MessageFileType};", 0)
+    }
+
     fun allowOutboxInserts() {
         rawDriver!!.execute(null, "DROP TRIGGER IF EXISTS fail_outbox_insert;", 0)
     }
