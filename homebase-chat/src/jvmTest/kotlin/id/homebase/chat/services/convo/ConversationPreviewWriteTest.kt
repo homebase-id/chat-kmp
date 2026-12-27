@@ -513,6 +513,25 @@ class ConversationPreviewWriteTest {
     }
 
     @Test
+    fun openingAChatReadBeforePreviewsWereKeptWritesItOnce() = app {
+        fixture.optimisticWriter.stampConversationLastReadTime(fixture.chatDriveId, convoId, UnixTimeUtc(base), latestMessageTimestamp = UnixTimeUtc(base))
+        await { it.hasHadMessages }
+        fixture.insertHomebaseFile(message("read long ago", base))
+        val before = fileUpdated()
+
+        stream.onConversationFilled(convoId)
+        assertEquals("read long ago", row.lastMessage?.text)
+        write()
+        assertEquals("read long ago", saved()?.lastMessagePreview?.text)
+        assertEquals(before + 1, fileUpdated())
+        await { it.storedPreview != null && !it.isMarked }
+
+        stream.onConversationFilled(convoId)
+        write()
+        assertEquals(before + 1, fileUpdated(), "not at each opening")
+    }
+
+    @Test
     fun aFileReadAgainShowsItsPreviewWithNoMessageHere() = app {
         arrives(message("hello", base))
         await { it.unreadCount == 1 }

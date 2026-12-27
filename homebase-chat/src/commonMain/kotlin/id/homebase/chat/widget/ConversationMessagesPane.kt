@@ -187,7 +187,7 @@ internal fun ConversationMessagesPane(
     }
 
     LoadOlderFromServerNearTop(listState, conversation.conversation.id, uiState) {
-        onUiAction(ConversationListUiAction.LoadOlderMessagesFromServer(conversation.conversation.id))
+        onUiAction(ConversationListUiAction.LoadOlderMessagesFromServer(conversation.conversation.id, isAskedByUser = false))
     }
 
     val seen = remember(conversation.conversation.id) { mutableSetOf<Uuid>() }

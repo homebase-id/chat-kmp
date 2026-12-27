@@ -1307,7 +1307,7 @@ fun ConversationContent(
                                         isLoading = uiState.isLoadingOlderFromServer,
                                         failed = uiState.olderFromServerFailed,
                                         onTryAgain = {
-                                            onUiAction(ConversationListUiAction.LoadOlderMessagesFromServer(conversation.conversation.id))
+                                            onUiAction(ConversationListUiAction.LoadOlderMessagesFromServer(conversation.conversation.id, isAskedByUser = true))
                                         },
                                         modifier = if (animationsEnabled) Modifier.animateItem() else Modifier,
                                     )

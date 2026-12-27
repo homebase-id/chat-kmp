@@ -1551,7 +1551,7 @@ class ConversationListViewModel(
 
             is ConversationListUiAction.LoadOlderMessagesFromServer -> {
                 viewModelScope.launch {
-                    reportingOlderMessagesFailure(action.conversationId) { chatMessageStream.loadOlderMessagesFromServer(action.conversationId) }
+                    loadingOlderMessages(action.conversationId, saysWhyItFailed = action.isAskedByUser) { chatMessageStream.loadOlderMessagesFromServer(action.conversationId) }
                 }
             }
 
@@ -2163,7 +2163,12 @@ class ConversationListViewModel(
                     }
                 }
 
-                launch { reportingOlderMessagesFailure(conversationId) { chatMessageStream.fillWindow(conversationId) } }
+                launch {
+                    loadingOlderMessages(conversationId, saysWhyItFailed = false) {
+                        chatMessageStream.fillWindow(conversationId)
+                        conversationStream.onConversationFilled(conversationId)
+                    }
+                }
 
                 chatMessageStream.observeMessages(conversationId).withExit(exitOf(conversationId)).collect { (messageState, exitedAt) ->
                     when (messageState) {
@@ -2390,13 +2395,14 @@ class ConversationListViewModel(
         }
     }
 
-    private suspend fun reportingOlderMessagesFailure(conversationId: Uuid, load: suspend () -> Unit) {
+    /** The list's top row shows a failure too, so one the user didn't ask for says no more than that. */
+    private suspend fun loadingOlderMessages(conversationId: Uuid, saysWhyItFailed: Boolean, load: suspend () -> Unit) {
         try {
             load()
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             Logger.w(throwable = e, tag = TAG) { "load older from server failed id=$conversationId: ${e.message}" }
-            sendEvent(ShowErrorMessage(MR.string.chat_error_load_older_messages, e))
+            if (saysWhyItFailed) sendEvent(ShowErrorMessage(MR.string.chat_error_load_older_messages, e))
         }
     }
 

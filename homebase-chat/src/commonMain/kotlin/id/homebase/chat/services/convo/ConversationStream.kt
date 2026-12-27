@@ -752,6 +752,15 @@ class ConversationStream(
         writeDuePreviews(before, after.items)
     }
 
+    /** An opened chat, its newest messages here now, gets a preview if its file has none: one last read before apps kept them. */
+    suspend fun onConversationFilled(conversationId: Uuid) {
+        if (getConversationById(conversationId)?.storedPreview != null) return
+        val newest = mapper.lastMessageHere(conversationId) ?: return
+        val before = _conversations.value.items
+        updateConversation(conversationId) { if (it.storedPreview == null) it.withNewestMessage(newest).copy(previewDue = true) else it }
+        writeDuePreviews(before, _conversations.value.items)
+    }
+
     /** One sync can bring an edit or deletion of the message a conversation file has, and a newer one. */
     private suspend fun correctStoredPreviews(domain: OdinId) {
         val before = _conversations.value.items

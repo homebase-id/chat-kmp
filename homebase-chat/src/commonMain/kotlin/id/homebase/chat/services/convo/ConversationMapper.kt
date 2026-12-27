@@ -12,6 +12,7 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.data.ConversationUiModel.Companion.updateWithLatestMessage
+import id.homebase.chat.data.LastMessageHere
 import id.homebase.chat.data.LastMessagePreview
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.data.asLastMessage
@@ -358,11 +359,15 @@ class ConversationMapper(
             val message = messageSentAt(conversationId, it.at) ?: return@let it
             if (message.leavesNoTrace) null else it.correctedBy(message.asLastMessage(it.at, domain))
         }
+        return previewToStore(stored, lastMessageHere(conversationId), lastRead)
+    }
+
+    suspend fun lastMessageHere(conversationId: Uuid): LastMessageHere? {
         val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
         val newest = if (conversationId == ChatProtocol.ConversationWithYourselfId) dbm.chatReadCount.selectLastActiveMessage(identityId, conversationId)
         else dbm.chatReadCount.selectLastMessage(identityId, conversationId)
-        val here = newest?.first?.let { mapToMessageData(it, credentialsManager) }?.asLastMessage(UnixTimeUtc(newest.second), domain)
-        return previewToStore(stored, here, lastRead)
+        return newest?.first?.let { mapToMessageData(it, credentialsManager) }
+            ?.asLastMessage(UnixTimeUtc(newest.second), credentialsManager.requireActiveDomain())
     }
 
     suspend fun messageSentAt(conversationId: Uuid, at: UnixTimeUtc): MessageUiModel? =
