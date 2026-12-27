@@ -2774,9 +2774,7 @@ class ConversationService(
 
     private suspend fun readLocalAppData(conversationId: Uuid): ConversationLocalAppDataJson? {
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null
-        val file = dbm.driveMainIndex.selectHomebaseFileByUnique(identityId, chatDrive, conversationId)
-            ?: return null
-        return file.conversationLocalAppData()
+        return dbm.driveMainIndex.selectHomebaseFileByUnique(identityId, chatDrive, conversationId)?.conversationLocalAppData()
     }
 
     /** Moves [conversationId]'s moments seen-up-to forward to [upTo], synced to my own devices; never back. */

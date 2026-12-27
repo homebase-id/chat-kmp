@@ -392,6 +392,7 @@ class ConversationListViewModel(
         scope = viewModelScope,
         uiState = _uiState,
         messagesUiState = _messagesUiState,
+        messageInputTextState = messageInputTextState,
         conversationService = conversationService,
         conversationStream = conversationStream,
         credentialsManager = credentialsManager,

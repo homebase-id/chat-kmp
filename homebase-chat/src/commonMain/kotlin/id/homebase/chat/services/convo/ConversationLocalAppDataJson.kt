@@ -60,9 +60,18 @@ data class ConversationLocalAppDataJson(
     val momentsSeenUpTo: UnixTimeUtc? = null,
 )
 
-/** What a conversation file keeps for its owner only; null when there is nothing, or it can't be read. */
-internal fun HomebaseFile.conversationLocalAppData(): ConversationLocalAppDataJson? =
-    fileMetadata.localAppData?.content?.let { runCatching { OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(it) }.getOrNull() }
+/** What a conversation's file has of our own; null when it has nothing, or nothing readable. */
+internal fun HomebaseFile.conversationLocalAppData(): ConversationLocalAppDataJson? = fileMetadata.localAppData?.content?.let {
+    try {
+        OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(it)
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+/** A deleted conversation's file stays: true while it still has a draft or the last message's preview. */
+internal fun HomebaseFile.isDeletedWithTexts(): Boolean =
+    isSoftDeleted() && conversationLocalAppData().let { it?.draft != null || it?.lastMessagePreview != null }
 
 /**
  * Apply a draft edit with last-write-wins semantics: a stamp whose [updatedAt]
