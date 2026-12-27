@@ -685,7 +685,6 @@ class FakeConversationParticipantLookup :
         conversations[conversationId] = id.homebase.chat.data.ConversationUiModel(
             id = conversationId,
             name = "",
-            lastMessage = "",
             latestMessageTimestamp = latestMessageTimestamp,
             avatarInitials = "",
             avatarTiny = null,
@@ -697,6 +696,10 @@ class FakeConversationParticipantLookup :
             ),
             admins = emptySet(),
         )
+    }
+
+    fun change(conversationId: Uuid, transform: (id.homebase.chat.data.ConversationUiModel) -> id.homebase.chat.data.ConversationUiModel) {
+        conversations[conversationId] = transform(conversations.getValue(conversationId))
     }
 
     /**
@@ -737,9 +740,10 @@ class FakeConversationParticipantLookup :
     override suspend fun clearLastReadDirtyIfUnchanged(
         conversationId: Uuid,
         pushed: id.homebase.api.common.time.UnixTimeUtc,
+        pushedPreview: id.homebase.chat.data.LastMessagePreview?,
     ) {
         val convo = conversations[conversationId] ?: return
-        conversations[conversationId] = convo.clearedDirtyIfUnchanged(pushed.milliseconds)
+        conversations[conversationId] = convo.clearedDirtyIfUnchanged(pushed.milliseconds, pushedPreview)
     }
 }
 

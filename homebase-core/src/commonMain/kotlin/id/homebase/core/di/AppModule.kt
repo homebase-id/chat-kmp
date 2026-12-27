@@ -1010,6 +1010,8 @@ val appModule = module {
                 }
                 // endregion
 
+                conversationStream.onPreviewDirty = { conversationService.writeDirtySoon() }
+
                 get<VaultPreferences>().reset()
                 get<EmailPreferences>().reset()
             get<EmailStream>().apply { reset(); start() }

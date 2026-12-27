@@ -1,6 +1,8 @@
 package id.homebase.chat.services.convo
 
 import id.homebase.api.common.time.UnixTimeUtc
+import id.homebase.chat.data.ConversationUiModel
+import id.homebase.chat.data.LastMessagePreview
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlin.uuid.Uuid
@@ -41,6 +43,8 @@ data class ConversationLocalAppDataJson(
      * but one with an older copy, or an app that doesn't know it, can put back an older one or none.
      */
     val lastReadArrivedAt: UnixTimeUtc? = null,
+    /** The last message, for a device that hasn't loaded any; see [ConversationUiModel.previewToStore]. */
+    val lastMessagePreview: LastMessagePreview? = null,
     /**
      * Unsent composer text for this conversation (markdown), persisted so it
      * survives leaving the thread / an app kill and syncs across the owner's own

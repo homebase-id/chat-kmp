@@ -289,16 +289,17 @@ next to the poll question, etc.). Add a branch for your kind in
 the same Material icon your bubble uses:
 
 ```kotlin
-is MessageContent.Poll -> ContentLabel(messageContent.displayLabel, Icons.Default.HowToVote)
+is MessageContent.Poll -> ContentLabel(messageContent.displayLabel, LastMessageKind.Poll.icon)
 ```
 
 The text is `MessageContent.displayLabel` — the same value that already feeds notifications and
-search (Step 3) — so no new string resource is needed. The last message's parsed
-`MessageContent` reaches the list via `ConversationUiModel.lastMessageContent`, which is
-populated generically (from `msg.messageContent`) in
-`ConversationUiModel.updateWithLatestMessage`, `ConversationMessageBump`, and
-`ConversationStream` — you do NOT need to touch those for a new kind. Cover the new branch in
+search (Step 3) — so no new string resource is needed. Cover the new branch in
 `TypedMessageContentLabelTest`.
+
+The row itself is drawn from a `LastMessagePreview` (`homebase-chat/…/data/LastMessagePreview.kt`), the same for a
+message on the device and for the one kept in the conversation file. Add your kind to `LastMessageKind` with its word,
+which is stored and never changes, its branch in `previewAt` (the kind and its title, nothing else), and its label and
+icon in `MessageContentLabel.kt`. An app that doesn't know the word shows the row with its time and no text.
 
 ---
 

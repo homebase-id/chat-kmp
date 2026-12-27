@@ -72,7 +72,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.util.markdownToPlainPreview
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
-import id.homebase.chat.services.content.MessageContent
+import id.homebase.chat.data.LastMessageKind
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
 import id.homebase.chat.services.convo.OneOnOneConnectionStatus
 import id.homebase.core.avatars.AvatarOptions
@@ -272,26 +272,14 @@ fun ConversationItem(
                     horizontalArrangement = Arrangement.Start,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Strip richeditor's `<br>` empty-paragraph artifacts so a legacy `<br>` message
-                    // shows its real text in the list preview, not a stray break / blank line (#1104).
-                    val lastMessagePreview = remember(enrichedData.conversation.lastMessage) {
-                        enrichedData.conversation.lastMessage.stripComposerLineBreakArtifacts()
-                    }
-                    val contentLabel = messageContentLabel(
-                        textContent = lastMessagePreview,
-                        isDeleted = enrichedData.conversation.lastMessageIsDeleted,
-                        firstPayload = enrichedData.conversation.lastMessageFirstPayload,
-                        hasMultiplePayloads = enrichedData.conversation.lastMessageHasMultiplePayloads,
-                        messageContent = enrichedData.conversation.lastMessageContent,
-                    )
+                    val lastMessage = enrichedData.conversation.lastMessage
+                    val lastMessageHere = enrichedData.conversation.lastMessageHere
+                    val contentLabel = enrichedData.conversation.rowLabel()
 
                     // When there's no history for a 1:1 conversation with a pending connection
                     // request, swap the default "No messages yet" fallback for a line that
                     // actually tells the user what's happening.
-                    val pendingSubtitle: String? = if (
-                        contentLabel == null &&
-                        lastMessagePreview.isBlank()
-                    ) {
+                    val pendingSubtitle: String? = if (enrichedData.conversation.isKnownEmpty) {
                         when (enrichedData.oneOnOneConnectionStatus) {
                             is OneOnOneConnectionStatus.OutgoingRequestPending ->
                                 stringResource(MR.string.chat_connection_invitation_sent)
@@ -304,23 +292,22 @@ fun ConversationItem(
                     } else null
 
                     val rawPreview = pendingSubtitle
-                        ?: contentLabel?.text
-                        ?: lastMessagePreview
+                        ?: contentLabel?.text.orEmpty()
                     val groupSenderName: String? = remember(
                         enrichedData.conversation.isGroupConversation,
-                        enrichedData.conversation.lastMessageSender,
+                        enrichedData.conversation.lastMessageFrom,
                         enrichedData.participants,
                     ) {
                         if (!enrichedData.conversation.isGroupConversation) null
                         else enrichedData.participants
-                            .firstOrNull { it.odinId == enrichedData.conversation.lastMessageSender }
+                            .firstOrNull { it.odinId == enrichedData.conversation.lastMessageFrom }
                             ?.name?.takeIf { it.isNotBlank() }
                             ?.substringBefore(' ')
                     }
                     val senderLabel: String? = when {
                         pendingSubtitle != null -> null
                         enrichedData.conversation.isWithSelf -> null
-                        enrichedData.conversation.lastMessageIsFromActiveUser -> stringResource(MR.string.you)
+                        enrichedData.lastMessageIsMine -> stringResource(MR.string.you)
                         else -> groupSenderName
                     }
                     // Render the sender prefix ("You:" / a group member's name) BEFORE the
@@ -336,7 +323,8 @@ fun ConversationItem(
                     // so the row advertises unsent text the way every messenger does.
                     val draftRaw = enrichedData.conversation.draft
                     val draftPreview = remember(draftRaw) {
-                        draftRaw?.stripComposerLineBreakArtifacts()?.takeIf { it.isNotBlank() }
+                        draftRaw?.stripComposerLineBreakArtifacts()
+                            ?.let { markdownToPlainPreview(it, maxCodePoints = 200) }?.takeIf { it.isNotBlank() }
                     }
                     val draftLabel = stringResource(
                         MR.string.chat_preview_sender_label,
@@ -349,8 +337,8 @@ fun ConversationItem(
                         prefixColor = if (draftPreview != null) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                         iconRes = if (draftPreview != null) null else iconRes,
-                        isDeleted = draftPreview == null && enrichedData.conversation.lastMessageIsDeleted &&
-                            enrichedData.conversation.lastMessageContent !is MessageContent.ViewOnce,
+                        isDeleted = draftPreview == null && lastMessage?.knownKind == LastMessageKind.Deleted,
+                        isEmptyChat = enrichedData.conversation.isKnownEmpty,
                         modifier = Modifier.weight(1f)
                     )
 
@@ -358,11 +346,11 @@ fun ConversationItem(
                         count = enrichedData.conversation.unreadCount,
                         mentioned = enrichedData.conversation.unreadMentionCount > 0,
                     )
-                    if (enrichedData.conversation.unreadCount == 0 && draftPreview == null && enrichedData.conversation.lastMessageIsFromActiveUser && enrichedData.conversation.lastMessageDeliveryStatus != null) {
+                    if (enrichedData.conversation.unreadCount == 0 && draftPreview == null && lastMessageHere?.isMine == true && lastMessageHere.deliveryStatus != null) {
                         Spacer(modifier = Modifier.width(Dimens.Spacing.label))
                         DeliveryStatus(
-                            isPendingSend = enrichedData.conversation.lastMessageIsPendingSend,
-                            deliveryStatus = enrichedData.conversation.lastMessageDeliveryStatus,
+                            isPendingSend = lastMessageHere.isPendingSend,
+                            deliveryStatus = lastMessageHere.deliveryStatus,
                             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -604,6 +592,8 @@ fun ConversationMessagePreview(
     iconRes: ImageVector?,
     isDeleted: Boolean,
     modifier: Modifier = Modifier,
+    /** No [text] then means there are no messages; else it's only not known here, and the line stays blank. */
+    isEmptyChat: Boolean = false,
     prefix: String? = null,
     prefixColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
@@ -637,16 +627,8 @@ fun ConversationMessagePreview(
             )
         }
 
-        if (text.isNotEmpty()) {
-            // A conversation-list row is a single line, so render the stripped
-            // plain-text preview rather than the block markdown renderer — a
-            // heading/list/quote would otherwise blow up the one-liner. The
-            // strip is the same AST walk the renderer and previews share, and it
-            // sidesteps the old RichTextState infinite-recomposition footgun
-            // entirely (no Compose MutableState is mutated during composition).
-            val previewText = remember(text, emojiFamily) {
-                markdownToPlainPreview(text, maxCodePoints = 200).withEmojiFont(emojiFamily)
-            }
+        if (text.isNotEmpty() || (iconRes == null && !isEmptyChat)) {
+            val previewText = remember(text, emojiFamily) { text.withEmojiFont(emojiFamily) }
 
             Text(
                 text = previewText,

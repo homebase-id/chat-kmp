@@ -32,27 +32,15 @@ internal data class ConversationFileMergeResult(
  *
  * ## Message-preview ownership
  *
- * The message-preview fields (`lastMessage`, `lastMessageDeliveryStatus`,
- * `lastMessageIsDeleted`, `lastMessageFirstPayload`,
- * `lastMessageHasMultiplePayloads`, `lastMessageIsFromActiveUser`) and the
- * `latestMessageTimestamp` sort key are **owned exclusively by the message
- * pipeline** — [applyIncomingMessageBump] (live arrivals) and
- * [ConversationMapper.applyLastMessage] (cold-load / WS-batch enrichment). A
- * conversation FILE never carries real preview data: it is mapped via
- * `mapToConversationUi(file, lastMsg = null)`, so `ConversationMapper.mapToBasic`
- * hardcodes `lastMessage = " "`. This merge therefore leaves all of those fields
- * on their `existing` values and only reconciles structural state (name,
- * participants, membership, pinned, lastRead/dirty).
+ * The newest message on this device (`newestMessage`) and the `latestMessageTimestamp` sort key are **owned exclusively
+ * by the message pipeline** — [applyIncomingMessageBump] (live arrivals) and [ConversationMapper.applyLastMessage]
+ * (cold-load / WS-batch enrichment): a conversation FILE is mapped with neither, so this merge leaves both on their
+ * `existing` values. What the file says of its last message (`storedPreview`) is the file's own, and comes from
+ * `incoming`; which of the two shows is [ConversationUiModel.lastMessage]'s to say, never by the row's time.
  *
- * Why this matters: before the persisted-sort-key change (commit 2e0d4e76) this
- * merge copied the preview fields under an
- * `incoming.latestMessageTimestamp >= existing.latestMessageTimestamp` guard.
- * That guard was accidentally safe only because `incoming` carried
- * `metadata.created` (older than the message-driven `existing`). Once
- * `mapToBasic` began seeding `latestMessageTimestamp` from the persisted
- * `localAppData` value — stamped on every send/read — a post-send conv-file echo
- * arrives with a timestamp *equal to* `existing`, the guard flips true, and the
- * `" "` placeholder wipes the real preview. See ConversationFileMergeTest.
+ * Why this matters: an earlier merge copied the preview under an
+ * `incoming.latestMessageTimestamp >= existing.latestMessageTimestamp` guard, and a post-send conv-file echo, whose
+ * persisted time is *equal to* `existing`'s, wiped the real preview. See ConversationFileMergeTest.
  *
  * @param now used only for the newly-Removed `exitedAt` stamp; passed in so the
  *            function stays pure (no clock read).
@@ -94,9 +82,9 @@ internal fun mergeConversationFileUpdate(
     // device's mark-as-read (or our own pushed advance echoing back) advances it
     // and syncs it. lastRead = max keeps it monotonic against a stale echo; dirty
     // (we still owe a server push) is retired once the remote read reaches our
-    // local value — see reconciledWithRemoteLastRead. Must override dirty
+    // local value — see reconciledWithRemote. Must override dirty
     // explicitly: the existing.copy base would otherwise preserve a now-stale flag.
-    val reconciled = existing.reconciledWithRemoteLastRead(incoming.lastRead)
+    val reconciled = existing.reconciledWithRemote(incoming.lastRead, incoming.storedPreview)
 
     // Structural fields (membership, identity) always come from the conversation
     // file, regardless of timestamp. The in-memory timestamp is driven by message
@@ -104,9 +92,8 @@ internal fun mergeConversationFileUpdate(
     // guard would silently drop participant/admin/name changes distributed by
     // peers (e.g. leave, add member).
     //
-    // Message-preview fields and latestMessageTimestamp are NOT merged here: a
-    // conversation file never carries real preview data (mapToBasic seeds
-    // lastMessage = " "). They stay on `existing`, owned by the message pipeline.
+    // newestMessage and latestMessageTimestamp are NOT merged here: they stay on
+    // `existing`, owned by the message pipeline.
     val merged = existing.copy(
         name = incoming.name,
         isGroup = incoming.isGroup,
@@ -127,6 +114,9 @@ internal fun mergeConversationFileUpdate(
         exitedAt = resolvedExitedAt,
         fileUpdated = incoming.fileUpdated,
         lastRead = reconciled.lastRead,
+        storedPreview = reconciled.storedPreview,
+        storedPreviewFix = reconciled.storedPreviewFix,
+        hasHadMessages = existing.hasHadMessages || incoming.hasHadMessages,
         dirty = reconciled.dirty,
     )
 
@@ -153,9 +143,8 @@ internal data class ConversationReloadMergeResult(
  * full reload ([ConversationStream.loadBasicConversations]).
  *
  * Enforces the same ownership rule as [mergeConversationFileUpdate], on the other path that
- * produces basic rows: `mapToBasic` seeds `lastMessage = " "` and no payload/typed content,
- * so a wholesale replace blanks every resolved snippet — the rows render the
- * "No messages yet" fallback until `enrichWithLastMessages` re-runs its JOIN (115-343ms on
+ * produces basic rows: `mapToBasic` has no message, only what the file kept of the last one,
+ * so a wholesale replace blanks or ages every resolved snippet until `enrichWithLastMessages` re-runs its JOIN (115-343ms on
  * a Redmi Note 5 Pro), which is the list-wide snippet flash on app open. Derived state that
  * only lives in memory (`unreadCount`, an un-flushed lastRead advance and its owe-push
  * `dirty`) is carried across for the same reason.
@@ -169,7 +158,7 @@ internal fun mergeReloadedConversationRow(
 ): ConversationReloadMergeResult {
     if (prior == null) return ConversationReloadMergeResult(disk, remoteLastReadAdvanced = false)
 
-    val reconciled = prior.reconciledWithRemoteLastRead(disk.lastRead)
+    val reconciled = prior.reconciledWithRemote(disk.lastRead, disk.storedPreview)
     val withLocalState = disk.copy(
         lastRead = reconciled.lastRead,
         dirty = reconciled.dirty,
@@ -185,15 +174,9 @@ internal fun mergeReloadedConversationRow(
         withLocalState
     } else {
         withLocalState.copy(
-            lastMessage = prior.lastMessage,
-            lastMessageDeliveryStatus = prior.lastMessageDeliveryStatus,
-            lastMessageIsPendingSend = prior.lastMessageIsPendingSend,
-            lastMessageIsDeleted = prior.lastMessageIsDeleted,
-            lastMessageFirstPayload = prior.lastMessageFirstPayload,
-            lastMessageHasMultiplePayloads = prior.lastMessageHasMultiplePayloads,
-            lastMessageContent = prior.lastMessageContent,
-            lastMessageIsFromActiveUser = prior.lastMessageIsFromActiveUser,
-            lastMessageSender = prior.lastMessageSender,
+            newestMessage = prior.newestMessage,
+            storedPreviewFix = reconciled.storedPreviewFix,
+            hasHadMessages = prior.hasHadMessages || disk.hasHadMessages,
             latestMessageTimestamp = maxOf(
                 disk.latestMessageTimestamp,
                 prior.latestMessageTimestamp,

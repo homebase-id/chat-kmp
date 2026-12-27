@@ -3,6 +3,7 @@ package id.homebase.chat.services.convo
 import id.homebase.api.common.OdinId
 import id.homebase.api.sync.DriveState
 import id.homebase.chat.data.ConversationUiModel
+import id.homebase.chat.data.textMessageHere
 import id.homebase.core.avatars.ConversationAvatarModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
@@ -19,7 +20,7 @@ class ConversationInitialLoadGateTest {
     private val row = ConversationUiModel(
         id = Uuid.parse("11111111-1111-1111-1111-111111111111"),
         name = "alice",
-        lastMessage = "hi",
+        newestMessage = textMessageHere("hi"),
         latestMessageTimestamp = Instant.fromEpochMilliseconds(1_000L),
         unreadCount = 0,
         avatarInitials = "",

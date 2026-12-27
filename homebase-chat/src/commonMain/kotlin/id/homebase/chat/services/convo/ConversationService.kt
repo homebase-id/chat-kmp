@@ -44,6 +44,7 @@ import id.homebase.api.toBase64
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.api.util.truncateToCodePoints
+import id.homebase.chat.data.LastMessagePreview
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.upload.MediaUploadSpec
 import id.homebase.upload.PayloadBundle
@@ -2734,6 +2735,11 @@ class ConversationService(
         // local advance rather than the caller stitching a second call on.
         participantLookup.advancedLastRead(conversationId, candidate)
 
+        writeDirtySoon()
+    }
+
+    /** After a moment, so what else happens to a conversation meanwhile goes out in the same write. */
+    suspend fun writeDirtySoon() {
         lastReadMutex.withLock {
             lastReadFlushJob?.cancel()
             lastReadFlushJob = scope.launch {
@@ -2897,6 +2903,7 @@ class ConversationService(
             // no value-less re-flagging required.
             val convo = participantLookup.getConversationById(id) ?: continue
             val target = UnixTimeUtc(convo.lastRead.toEpochMilliseconds())
+            var preview: LastMessagePreview? = null
             try {
                 val write = optimisticWriter.stampConversationLastReadTime(
                     driveId = chatDrive,
@@ -2907,10 +2914,11 @@ class ConversationService(
                     // reads it back from localAppData.
                     latestMessageTimestamp = UnixTimeUtc(convo.latestMessageTimestamp.toEpochMilliseconds()),
                     lastReadArrivedAt = arrivalOfLastRead(id, target),
+                    lastMessagePreview = { inFile -> convo.previewToStore(inFile).also { preview = it } },
                 )
                 if (write == null) {
                     if (optimisticWriter.isLocalOnlyConversation(chatDrive, id)) {
-                        participantLookup.clearLastReadDirtyIfUnchanged(id, target)
+                        participantLookup.clearLastReadDirtyIfUnchanged(id, target, preview)
                         continue
                     }
                     Logger.w(tag = "MarkAsRead") {
@@ -2931,7 +2939,7 @@ class ConversationService(
                 // Clear dirty only if nothing advanced lastRead while we were
                 // pushing — a concurrent advance leaves it dirty so the newer
                 // value goes out next round.
-                participantLookup.clearLastReadDirtyIfUnchanged(id, target)
+                participantLookup.clearLastReadDirtyIfUnchanged(id, target, preview)
             } catch (t: Throwable) {
                 Logger.w(throwable = t, tag = "MarkAsRead") {
                     "ConversationService.flushDirtyLastRead: stamp/enqueue threw for convo=$id — " +

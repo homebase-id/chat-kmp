@@ -38,7 +38,6 @@ class DetailPaneDeadEndTest {
         conversation = ConversationUiModel(
             id = id,
             name = "convo",
-            lastMessage = "",
             latestMessageTimestamp = Instant.fromEpochMilliseconds(0),
             avatarInitials = "",
             avatarTiny = null,

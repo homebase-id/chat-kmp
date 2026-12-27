@@ -25,6 +25,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.vector.ImageVector
 import id.homebase.api.client.drives.files.DescriptorContent
 import id.homebase.api.client.drives.files.PayloadDescriptor
+import id.homebase.chat.data.ConversationUiModel
+import id.homebase.chat.data.LastMessageKind
+import id.homebase.chat.data.LastMessagePreview
+import id.homebase.chat.profilecard.ProfileCardDescriptor
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.viewonce.kindLabel
@@ -44,6 +48,8 @@ import id.homebase.resources.chat_message_multiple_media
 import id.homebase.resources.chat_message_video
 import id.homebase.resources.chat_message_voice_duration
 import id.homebase.resources.chat_preview_sticker
+import id.homebase.resources.chat_view_once_photo
+import id.homebase.resources.chat_view_once_video
 import id.homebase.core.widget.formatAudioTime
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -56,8 +62,7 @@ data class ContentLabel(val text: String, val icon: ImageVector?)
 /**
  * Content label for a typed message kind (poll, event, dice roll, groodle, or an
  * unrecognized newer kind) — the kind's icon plus its [MessageContent.displayLabel]
- * (poll question, event title, dice summary, …). Lets the conversation-list preview show
- * "<icon> <title>" instead of plain text for these messages.
+ * (poll question, event title, dice summary, …).
  *
  * Pure (no composition) so it is unit-testable; the labels are message content, not UI
  * chrome, so they need no localization — matching the existing notification/search path
@@ -66,17 +71,17 @@ data class ContentLabel(val text: String, val icon: ImageVector?)
  * When you add a new typed message kind, add its branch here so it gets a preview icon.
  */
 fun typedMessageContentLabel(messageContent: MessageContent?): ContentLabel? = when (messageContent) {
-    is MessageContent.Poll -> ContentLabel(messageContent.displayLabel, Icons.Default.BarChart)
-    is MessageContent.Event -> ContentLabel(messageContent.displayLabel, Icons.Default.Event)
-    is MessageContent.DiceRoll -> ContentLabel(messageContent.displayLabel, Icons.Default.Casino)
-    is MessageContent.Groodle -> ContentLabel(messageContent.displayLabel, Icons.Default.CalendarMonth)
-    is MessageContent.CallEvent -> ContentLabel(messageContent.displayLabel, Icons.Default.Call)
-    is MessageContent.ContactCard -> ContentLabel(messageContent.displayLabel, Icons.Outlined.ContactPage)
-    is MessageContent.ProfileCard -> ContentLabel(messageContent.displayLabel, Icons.Outlined.Badge)
-    is MessageContent.Location -> ContentLabel(messageContent.displayLabel, Icons.Default.LocationOn)
+    is MessageContent.Poll -> ContentLabel(messageContent.displayLabel, LastMessageKind.Poll.icon)
+    is MessageContent.Event -> ContentLabel(messageContent.displayLabel, LastMessageKind.Event.icon)
+    is MessageContent.DiceRoll -> ContentLabel(messageContent.displayLabel, LastMessageKind.Dice.icon)
+    is MessageContent.Groodle -> ContentLabel(messageContent.displayLabel, LastMessageKind.Groodle.icon)
+    is MessageContent.CallEvent -> ContentLabel(messageContent.displayLabel, LastMessageKind.Call.icon)
+    is MessageContent.ContactCard -> ContentLabel(messageContent.displayLabel, LastMessageKind.Contact.icon)
+    is MessageContent.ProfileCard -> ContentLabel(messageContent.displayLabel, LastMessageKind.Profile.icon)
+    is MessageContent.Location -> ContentLabel(messageContent.displayLabel, LastMessageKind.Location.icon)
     is MessageContent.ViewOnce -> null
-    is MessageContent.FileShare -> ContentLabel(messageContent.displayLabel, HomebaseIcons.Filesync)
-    is MessageContent.AgentUi -> ContentLabel(messageContent.displayLabel, Icons.Default.SmartToy)
+    is MessageContent.FileShare -> ContentLabel(messageContent.displayLabel, LastMessageKind.FileShare.icon)
+    is MessageContent.AgentUi -> ContentLabel(messageContent.displayLabel, LastMessageKind.Agent.icon)
     is MessageContent.AgentUiAction -> ContentLabel(messageContent.displayLabel, Icons.Default.TouchApp)
     is MessageContent.Moment -> ContentLabel(messageContent.displayLabel, Icons.Default.AutoAwesome)
     is MessageContent.Unknown -> ContentLabel(messageContent.displayLabel, Icons.AutoMirrored.Outlined.HelpOutline)
@@ -86,8 +91,8 @@ fun typedMessageContentLabel(messageContent: MessageContent?): ContentLabel? = w
 /**
  * Determines the content-type label for a message based on its payload descriptors.
  *
- * Used by both ConversationItem (conversation list preview) and ReplyPreviewBar
- * (reply input preview) to avoid duplicating content-type detection logic.
+ * For a message at hand, as in ReplyPreviewBar (reply input preview); a conversation's row has a
+ * [LastMessagePreview] and uses [rowLabel].
  *
  * @return ContentLabel with text and icon, or null if the message has text content to display directly
  */
@@ -109,7 +114,7 @@ fun messageContentLabel(
     if (isDeleted) {
         return ContentLabel(
             text = stringResource(MR.string.chat_message_deleted),
-            icon = Icons.Default.Block
+            icon = LastMessageKind.Deleted.icon
         )
     }
 
@@ -122,35 +127,88 @@ fun messageContentLabel(
     }
 
     val kind = payloadPreviewKind(firstPayload, hasMultiplePayloads) ?: return null
+    return payloadLabel(
+        kind = kind,
+        fileName = (firstPayload?.filename() ?: firstPayload?.appContent())?.takeIf { it.isNotBlank() },
+        // Only the in-app recorder measures a length; picked audio files carry 0.
+        voiceNoteSeconds = remember(firstPayload) { firstPayload?.audioLengthSeconds() },
+    )
+}
+
+/** What a conversation's row says of its last message, or null when that isn't known. */
+@Composable
+internal fun ConversationUiModel.rowLabel(): ContentLabel? {
+    val here = lastMessageHere
+    lastMessage?.let { return lastMessageLabel(it, isViewOnceOpened = here?.isViewOnceOpened == true) }
+    val unstored = here?.unstoredContent ?: return null
+    return messageContentLabel(
+        textContent = "", isDeleted = false, firstPayload = null, hasMultiplePayloads = false,
+        messageContent = unstored, viewOnceOpened = here.isViewOnceOpened,
+    )
+}
+
+@Composable
+private fun lastMessageLabel(message: LastMessagePreview, isViewOnceOpened: Boolean): ContentLabel? {
+    val kind = message.knownKind ?: return null
+    fun titled(whenUntitled: String) = ContentLabel(message.text ?: whenUntitled, kind.icon)
     return when (kind) {
-        PayloadPreviewKind.MultipleMedia -> ContentLabel(stringResource(kind.labelRes()), Icons.Default.PhotoLibrary)
-        PayloadPreviewKind.Link -> ContentLabel(stringResource(kind.labelRes()), Icons.Default.Description)
-        PayloadPreviewKind.Location -> ContentLabel(stringResource(kind.labelRes()), Icons.Default.LocationOn)
-        PayloadPreviewKind.Sticker -> ContentLabel(stringResource(kind.labelRes()), Icons.AutoMirrored.Filled.StickyNote2)
-        // GIF indicator is the 👾 emoji baked into the string (like the deleted-message
-        // 🚫), so no Material icon — keeps the playful marker without an extra glyph.
-        PayloadPreviewKind.Gif -> ContentLabel(stringResource(kind.labelRes()), icon = null)
-        PayloadPreviewKind.Image -> ContentLabel(stringResource(kind.labelRes()), Icons.Default.Image)
-        PayloadPreviewKind.Video -> ContentLabel(stringResource(kind.labelRes()), Icons.Default.PlayArrow)
-        PayloadPreviewKind.Audio -> {
-            // Only the in-app recorder measures a length; picked audio files carry 0.
-            val voiceNoteSeconds = remember(firstPayload) { firstPayload?.audioLengthSeconds() }
-            if (voiceNoteSeconds != null) {
-                ContentLabel(
-                    text = stringResource(MR.string.chat_message_voice_duration, formatAudioTime(voiceNoteSeconds)),
-                    icon = Icons.Default.Mic
-                )
-            } else {
-                ContentLabel(stringResource(kind.labelRes()), Icons.Default.PlayArrow)
-            }
+        LastMessageKind.Text -> ContentLabel(message.text.orEmpty(), icon = null)
+        LastMessageKind.Deleted -> ContentLabel(stringResource(MR.string.chat_message_deleted), kind.icon)
+        LastMessageKind.ViewOncePhoto ->
+            ContentLabel(stringResource(MR.string.chat_view_once_photo), if (isViewOnceOpened) ViewOnceOpenedIcon else kind.icon)
+        LastMessageKind.ViewOnceVideo ->
+            ContentLabel(stringResource(MR.string.chat_view_once_video), if (isViewOnceOpened) ViewOnceOpenedIcon else kind.icon)
+        LastMessageKind.Poll -> titled(MessageContent.UNPARSEABLE_POLL_LABEL)
+        LastMessageKind.Event -> titled(MessageContent.UNPARSEABLE_EVENT_LABEL)
+        LastMessageKind.Dice -> titled(MessageContent.UNPARSEABLE_DICE_LABEL)
+        LastMessageKind.Groodle -> titled(MessageContent.UNPARSEABLE_GROODLE_LABEL)
+        LastMessageKind.Call -> titled(MessageContent.UNPARSEABLE_CALL_LABEL)
+        LastMessageKind.Contact -> titled(MessageContent.UNPARSEABLE_CONTACT_LABEL)
+        LastMessageKind.Profile -> titled(ProfileCardDescriptor.LABEL)
+        LastMessageKind.FileShare -> titled(MessageContent.UNPARSEABLE_FILE_SHARE_LABEL)
+        LastMessageKind.Agent -> titled(MessageContent.UNPARSEABLE_AGENT_UI_LABEL)
+        LastMessageKind.Location -> titled(stringResource(PayloadPreviewKind.Location.labelRes()))
+        LastMessageKind.MultipleMedia, LastMessageKind.Link, LastMessageKind.Sticker, LastMessageKind.Gif,
+        LastMessageKind.Image, LastMessageKind.Video, LastMessageKind.Audio, LastMessageKind.File -> {
+            val payload = kind.payload ?: return null
+            if (message.text != null && kind != LastMessageKind.File) ContentLabel(message.text, icon = null)
+            else payloadLabel(payload, fileName = message.text, voiceNoteSeconds = message.seconds)
         }
-        PayloadPreviewKind.File -> ContentLabel(
-            text = (firstPayload?.filename() ?: firstPayload?.appContent())?.takeIf { it.isNotBlank() }
-                ?: stringResource(kind.labelRes()),
-            icon = Icons.Default.Description
-        )
     }
 }
+
+@Composable
+private fun payloadLabel(kind: PayloadPreviewKind, fileName: String?, voiceNoteSeconds: Int?): ContentLabel = when {
+    kind == PayloadPreviewKind.Audio && voiceNoteSeconds != null ->
+        ContentLabel(stringResource(MR.string.chat_message_voice_duration, formatAudioTime(voiceNoteSeconds)), Icons.Default.Mic)
+    kind == PayloadPreviewKind.File && fileName != null -> ContentLabel(fileName, LastMessageKind.File.icon)
+    else -> ContentLabel(stringResource(kind.labelRes()), LastMessageKind.entries.firstOrNull { it.payload == kind }?.icon)
+}
+
+private val LastMessageKind.icon: ImageVector?
+    get() = when (this) {
+        LastMessageKind.Text -> null
+        LastMessageKind.MultipleMedia -> Icons.Default.PhotoLibrary
+        LastMessageKind.Link, LastMessageKind.File -> Icons.Default.Description
+        LastMessageKind.Location -> Icons.Default.LocationOn
+        LastMessageKind.Sticker -> Icons.AutoMirrored.Filled.StickyNote2
+        // GIF indicator is the 👾 emoji baked into the string (like the deleted-message
+        // 🚫), so no Material icon — keeps the playful marker without an extra glyph.
+        LastMessageKind.Gif -> null
+        LastMessageKind.Image -> Icons.Default.Image
+        LastMessageKind.Video, LastMessageKind.Audio -> Icons.Default.PlayArrow
+        LastMessageKind.Poll -> Icons.Default.BarChart
+        LastMessageKind.Event -> Icons.Default.Event
+        LastMessageKind.Dice -> Icons.Default.Casino
+        LastMessageKind.Groodle -> Icons.Default.CalendarMonth
+        LastMessageKind.Call -> Icons.Default.Call
+        LastMessageKind.Contact -> Icons.Outlined.ContactPage
+        LastMessageKind.Profile -> Icons.Outlined.Badge
+        LastMessageKind.FileShare -> HomebaseIcons.Filesync
+        LastMessageKind.Agent -> Icons.Default.SmartToy
+        LastMessageKind.ViewOncePhoto, LastMessageKind.ViewOnceVideo -> ViewOnceIcon
+        LastMessageKind.Deleted -> Icons.Default.Block
+    }
 
 enum class PayloadPreviewKind { MultipleMedia, Link, Location, Sticker, Gif, Image, Video, Audio, File }
 

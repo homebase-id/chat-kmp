@@ -55,7 +55,6 @@ class ChatMessageSenderServiceRecipientRuleTest {
             ConversationUiModel(
                 id = conversationId,
                 name = "broken",
-                lastMessage = "",
                 latestMessageTimestamp = Instant.fromEpochMilliseconds(0),
                 admins = setOf(OdinId(testDomain)),
                 unreadCount = 0,

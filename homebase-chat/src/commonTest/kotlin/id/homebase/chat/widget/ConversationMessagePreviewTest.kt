@@ -34,10 +34,25 @@ class ConversationMessagePreviewTest {
                     text = "",
                     iconRes = null,
                     isDeleted = false,
+                    isEmptyChat = true,
                 )
             }
         }
         onNodeWithTag("no_messages_text").assertExists()
+    }
+
+    @Test
+    fun staysBlank_whenTheLastMessageIsNotKnown() = runComposeUiTest {
+        setContent {
+            MaterialTheme {
+                ConversationMessagePreview(
+                    text = "",
+                    iconRes = null,
+                    isDeleted = false,
+                )
+            }
+        }
+        onNodeWithTag("no_messages_text").assertDoesNotExist()
     }
 
     @Test

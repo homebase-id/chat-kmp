@@ -24,7 +24,6 @@ class ReadNotificationClearerTest {
     private fun convo(id: Uuid, unread: Int) = ConversationUiModel(
         id = id,
         name = "",
-        lastMessage = "",
         latestMessageTimestamp = Instant.fromEpochMilliseconds(0),
         avatarInitials = "",
         avatarTiny = null,

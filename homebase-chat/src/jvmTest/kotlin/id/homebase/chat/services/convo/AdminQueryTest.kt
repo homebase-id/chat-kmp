@@ -672,13 +672,9 @@ class AdminQueryTest {
             // 1:1 — no admins at all
             assertEquals(emptySet(), result.admins)
             // Enrichment-only defaults preserved
-            assertEquals(" ", result.lastMessage)
+            assertEquals(null, result.lastMessage)
+            assertEquals(null, result.newestMessage)
             assertEquals(0, result.unreadCount)
-            assertEquals(null, result.lastMessageDeliveryStatus)
-            assertEquals(false, result.lastMessageIsDeleted)
-            assertEquals(null, result.lastMessageFirstPayload)
-            assertEquals(false, result.lastMessageHasMultiplePayloads)
-            assertEquals(false, result.lastMessageIsFromActiveUser)
             // Mandatory fields populated
             assertEquals(conversationId, result.id)
             assertEquals(listOf(OdinId(testDomain), OdinId(alice)), result.participants)

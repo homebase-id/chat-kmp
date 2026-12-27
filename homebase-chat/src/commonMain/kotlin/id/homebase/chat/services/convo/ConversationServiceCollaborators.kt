@@ -5,6 +5,7 @@ import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.chat.data.ConversationUiModel
+import id.homebase.chat.data.LastMessagePreview
 import id.homebase.upload.PayloadBundle
 import id.homebase.chat.services.GroupHealInfo
 import id.homebase.chat.services.SendMessageResult
@@ -153,16 +154,17 @@ interface ConversationParticipantLookup {
     /** Re-derive [conversationId]'s in-memory unread counts from ChatReadCount, leaving lastRead as it is. */
     suspend fun refreshUnreadCount(conversationId: Uuid)
 
-    /** Ids of conversations whose lastRead is dirty (owes a server push). */
+    /** Ids of conversations whose lastRead or preview is dirty (owes a server push). */
     fun getDirtyConversationIds(): List<Uuid>
 
     /** Clear [conversationId]'s dirty flag, but only if its current lastRead
-     *  still equals [pushed] — i.e. nothing advanced it while the writeback was
+     *  still equals [pushed] and [pushedPreview] is still what the file should
+     *  have — i.e. nothing advanced it while the writeback was
      *  in flight. If a newer advance landed, the flag stays set so the newer
      *  value gets pushed next round. Called by the flush after a successful
      *  push; on push failure the caller simply doesn't call this, leaving the
      *  conversation dirty for retry. Compare-and-clear, so no value-less
      *  re-flagging is ever needed. */
-    suspend fun clearLastReadDirtyIfUnchanged(conversationId: Uuid, pushed: UnixTimeUtc)
+    suspend fun clearLastReadDirtyIfUnchanged(conversationId: Uuid, pushed: UnixTimeUtc, pushedPreview: LastMessagePreview?)
     // endregion
 }

@@ -210,9 +210,18 @@ class ChatReadCountWrapper(
         }
     }
 
-    suspend fun selectLatestMessageUserDateMs(identityId: Uuid, groupId: Uuid): Long? =
-        databaseManager.readValue("chatReadCount.selectLatestMessageUserDate") {
-            delegate.selectLatestMessageUserDate(identityId, groupId).executeAsOneOrNull()?.latestUserDate
+    /** The conversation's last message, soft-deleted ones too, with its `DriveMainIndex.userDate`; null in place of a header that can't be read. */
+    suspend fun selectLastMessage(identityId: Uuid, groupId: Uuid): Pair<HomebaseFile?, Long>? =
+        databaseManager.readValue("chatReadCount.selectLastMessage") {
+            delegate.selectLastMessage(identityId, groupId).executeAsOneOrNull()
+        }?.let { row ->
+            val message = try {
+                OdinSystemSerializer.deserialize<HomebaseFile>(row.jsonHeader)
+            } catch (e: Exception) {
+                logger.e(e) { "Last message of $groupId can't be read" }
+                null
+            }
+            message to row.userDate
         }
 
     /** The conversation's newest message that is not soft-deleted, with its `DriveMainIndex.userDate`. */

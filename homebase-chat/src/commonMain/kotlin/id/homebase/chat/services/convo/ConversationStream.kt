@@ -15,7 +15,9 @@ import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
+import id.homebase.chat.data.LastMessagePreview
 import id.homebase.chat.data.MessageUiModel
+import id.homebase.chat.data.asLastMessage
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.mapToMessageData
 import id.homebase.chat.services.StatusMessage
@@ -208,6 +210,19 @@ class ConversationStream(
 
     private val autoUnarchiveGate = AutoUnarchiveGate()
     // endregion
+
+    /** The preview some conversation's file is to have changed. Wired in AppModule to [ConversationService.writeDirtySoon]. */
+    var onPreviewDirty: (suspend () -> Unit)? = null
+
+    // One already dirty counts too: the write that took its old preview may be under way.
+    private suspend fun writeChangedPreviews(before: List<ConversationUiModel>, after: List<ConversationUiModel>) {
+        val previous = before.associateBy { it.id }
+        val isAnyOwed = after.any { row ->
+            val was = previous[row.id]
+            row !== was && row.dirty && (was?.dirty != true || row.previewToStore(row.storedPreview) != was.previewToStore(was.storedPreview))
+        }
+        if (isAnyOwed) onPreviewDirty?.invoke()
+    }
 
     // region Unread-count dirty bits
     // Conversation IDs whose unread count is suspected stale relative to the
@@ -562,7 +577,6 @@ class ConversationStream(
                     ConversationUiModel(
                         id = m.conversationId,
                         name = "Conversation missing...",
-                        lastMessage = m.content,
                         latestMessageTimestamp = Instant.fromEpochMilliseconds(file.sqlUserDateMs()),
                         admins = (if (m.originalAuthor == null) emptySet() else setOf(m.originalAuthor)),
                         unreadCount = 0,
@@ -571,17 +585,8 @@ class ConversationStream(
                         participants = placeholderParticipants,
                         lastRead = UnixTimeUtc(0).toInstant(),
                         avatarModel = placeholderAvatar,
-                        lastMessageDeliveryStatus = m.messageAppData.deliveryStatus,
-                        lastMessageIsPendingSend = m.isPendingSend,
-                        lastMessageIsDeleted = m.isDeleted,
-                        lastMessageFirstPayload = m.payloads?.firstOrNull(),
-                        lastMessageHasMultiplePayloads = (m.payloads?.size ?: 0) > 1,
-                        lastMessageContent = m.messageContent,
-                        lastMessageIsFromActiveUser =
-                            m.isFromActiveUser(credentialsManager.getActiveDomain()),
-                        lastMessageSender = m.originalAuthor,
                         isGroup = !isOneToOne
-                    )
+                    ).withNewestMessage(m.asLastMessage(UnixTimeUtc(file.sqlUserDateMs()), activeDomain))
 
                 // region Placeholder: conversation file not yet synced
                 // Insert a UI placeholder so the message is visible now.
@@ -707,7 +712,7 @@ class ConversationStream(
         m: MessageUiModel,
         sqlUserDateMs: Long,
     ) {
-        if (m.leavesNoTrace) return showLastActiveMessage(c.id)
+        if (m.leavesNoTrace) return showLastActiveMessage(c.id, removedAtMs = sqlUserDateMs)
         val sqlUserDate = Instant.fromEpochMilliseconds(sqlUserDateMs)
         val domain = credentialsManager.getActiveDomain()
 
@@ -730,14 +735,21 @@ class ConversationStream(
         }
 
         _conversations.value = current.copy(items = updated)
+        writeChangedPreviews(current.items, updated)
     }
 
-    private suspend fun showLastActiveMessage(conversationId: Uuid) {
+    private suspend fun showLastActiveMessage(conversationId: Uuid, removedAtMs: Long) {
         val (msg, userDateMs) = lastActiveMessage(conversationId)
         val domain = credentialsManager.getActiveDomain()
-        _conversations.update { current ->
-            current.copy(items = current.items.map { if (it.id == conversationId) it.withLastActiveMessage(msg, userDateMs, domain) else it })
+        val before = _conversations.value.items
+        val after = _conversations.updateAndGet { current ->
+            current.copy(
+                items = current.items.map {
+                    if (it.id == conversationId) it.withLastActiveMessage(msg, userDateMs, domain, removedAtMs) else it
+                },
+            )
         }
+        writeChangedPreviews(before, after.items)
     }
 
     private suspend fun lastActiveMessage(conversationId: Uuid): Pair<MessageUiModel?, Long?> {
@@ -757,6 +769,7 @@ class ConversationStream(
         val existing = _conversations.value.items.find { it.id == conversationId }
         if (existing == null) {
             insertNewConversation(incoming)
+            writeChangedPreviews(before = emptyList(), after = listOf(incoming))
         } else {
             updateConversation(existing, incoming)
         }
@@ -1104,7 +1117,7 @@ class ConversationStream(
     )
 
     /**
-     * ENRICHMENT — patches `lastMessage*` fields on the already-loaded
+     * ENRICHMENT — patches `newestMessage` on the already-loaded
      * rows by running `selectAllConversationPlusLastMessage` (JOIN against
      * the message index) and applying each last message via
      * [ConversationMapper.applyLastMessage].
@@ -1135,7 +1148,8 @@ class ConversationStream(
             msgByConversation[convoId] = msg to row.msgUserDateMs
         }
         val selfId = ChatProtocol.ConversationWithYourselfId
-        val selfFallback = if (msgByConversation[selfId]?.first?.isSoftDeleted() == true) {
+        val selfRemoved = msgByConversation[selfId]?.first?.takeIf { it.isSoftDeleted() }
+        val selfFallback = if (selfRemoved != null) {
             msgByConversation.remove(selfId)
             lastActiveMessage(selfId)
         } else null
@@ -1143,8 +1157,8 @@ class ConversationStream(
         val current = _conversations.value
         val toUnarchive = ArrayList<Pair<Uuid, Instant>>()
         val updated = current.items.map { ui ->
-            if (ui.id == selfId && selfFallback != null) {
-                return@map ui.withLastActiveMessage(selfFallback.first, selfFallback.second, domain)
+            if (ui.id == selfId && selfRemoved != null && selfFallback != null) {
+                return@map ui.withLastActiveMessage(selfFallback.first, selfFallback.second, domain, selfRemoved.sqlUserDateMs())
             }
             val pair = msgByConversation[ui.id] ?: return@map ui
             val patched = mapper.applyLastMessage(ui, pair.first, domain, sqlUserDateMs = pair.second)
@@ -1155,7 +1169,7 @@ class ConversationStream(
                     lastMessageUserDate = pair.second
                         ?.let { Instant.fromEpochMilliseconds(it) }
                         ?: patched.latestMessageTimestamp,
-                    lastMessageIsFromActiveUser = patched.lastMessageIsFromActiveUser,
+                    lastMessageIsFromActiveUser = patched.newestMessage?.isMine == true,
                 )
             ) return@map patched
             toUnarchive += ui.id to archivedAt
@@ -1166,6 +1180,7 @@ class ConversationStream(
             items = updated,
             enrichment = current.enrichment.copy(hasLastMessages = true),
         )
+        writeChangedPreviews(current.items, updated)
 
         for ((id, baseline) in toUnarchive) {
             if (!autoUnarchiveGate.markFired(id, baseline)) continue
@@ -1432,8 +1447,8 @@ class ConversationStream(
     override fun getDirtyConversationIds(): List<Uuid> =
         _conversations.value.items.filter { it.dirty }.map { it.id }
 
-    override suspend fun clearLastReadDirtyIfUnchanged(conversationId: Uuid, pushed: UnixTimeUtc) {
-        updateConversation(conversationId) { it.clearedDirtyIfUnchanged(pushed.milliseconds) }
+    override suspend fun clearLastReadDirtyIfUnchanged(conversationId: Uuid, pushed: UnixTimeUtc, pushedPreview: LastMessagePreview?) {
+        updateConversation(conversationId) { it.clearedDirtyIfUnchanged(pushed.milliseconds, pushedPreview) }
     }
 
     /** Replace one conversation in the list via [transform] and emit. No-op if
@@ -1602,7 +1617,7 @@ data class ConversationsData(
  */
 data class EnrichmentState(
     /** `true` once [ConversationStream.enrichWithLastMessages] has patched
-     *  `lastMessage*` fields + reordered by latest timestamp. */
+     *  `newestMessage` + reordered by latest timestamp. */
     val hasLastMessages: Boolean = false,
     /** `true` once [ConversationStream.enrichAllConversationsWithUnreadCounts] has applied
      *  the unread counts from ChatReadCount. */

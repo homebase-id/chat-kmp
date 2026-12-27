@@ -12,6 +12,8 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.data.ConversationUiModel.Companion.updateWithLatestMessage
+import id.homebase.chat.data.LastMessageKind
+import id.homebase.chat.data.LastMessagePreview
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.mapToMessageData
 import id.homebase.core.avatars.ConversationAvatarModel
@@ -57,7 +59,7 @@ class ConversationMapper(
      * so freshly-created or never-stamped threads still sort by recency.
      *
      * Explicitly does NOT populate:
-     *   - `lastMessage*` fields (defaults: " ", null, false)
+     *   - `newestMessage` (only `storedPreview`, what the file kept of the last one)
      *   - `unreadCount` (default 0)
      *
      * Do not add DB calls, network calls, or per-row fan-out to this
@@ -195,7 +197,8 @@ class ConversationMapper(
                 ConversationUiModel(
                     id = conversationId,
                     name = title,
-                    lastMessage = " ",
+                    storedPreview = localAppData?.lastMessagePreview,
+                    hasHadMessages = localAppData?.latestMessageTimestamp != null,
                     // Sort key for the list. Prefer the persisted last-message time
                     // (rides along with the lastRead writeback in localAppData) so the
                     // basic / post-sync list lands in last-message order without waiting
@@ -254,7 +257,7 @@ class ConversationMapper(
                 ConversationUiModel(
                     id = conversationFile.fileMetadata.appData.uniqueId ?: Uuid.random(),
                     name = "",
-                    lastMessage = "Failure loading conversation",
+                    storedPreview = LastMessagePreview(UnixTimeUtc.ZeroTime, kind = LastMessageKind.Text.word, text = "Failure loading conversation"),
                     latestMessageTimestamp = UnixTimeUtc(0).toInstant(),
                     unreadCount = 0,
                     avatarInitials = "",
@@ -280,7 +283,7 @@ class ConversationMapper(
     }
 
     /**
-     * ENRICHMENT — patches `lastMessage*` fields and `latestMessageTimestamp`
+     * ENRICHMENT — patches `newestMessage` and `latestMessageTimestamp`
      * on an already-basic row.
      *
      * Returns the input unchanged if the last-message file fails to map
@@ -326,20 +329,27 @@ class ConversationMapper(
         val group = conversationFile.fileMetadata.appData.uniqueId?.takeIf { conversationFile.isTaggedGroup() }
             ?.let { groupChanges.load(it, conversationFile).state }
         val basic = mapToBasic(conversationFile, group)
-        if (basic.conversationState == ConversationState.Deleted || basic.conversationState == ConversationState.Invalid || lastMsg == null) return basic
+        if (basic.isPlaceholder || lastMsg == null) return basic
 
         return applyLastMessage(basic, lastMsg, credentialsManager.requireActiveDomain(), sqlUserDateMs = lastMsg.sqlUserDateMs())
     }
 
-    /** One conversation loaded on its own, outside the list pipeline: the localAppData sort key can lag the newest message, so the message index corrects it. */
+    /** One conversation loaded on its own, outside the list pipeline, with its last message: what the file has of it can lag. */
     suspend fun mapLoadedConversation(conversationFile: HomebaseFile): ConversationUiModel {
         val ui = mapToConversationUi(conversationFile, null)
         val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
-        val newestMs = dbm.chatReadCount.selectLatestMessageUserDateMs(identityId, ui.id) ?: return ui
-        return if (newestMs > ui.latestMessageTimestamp.toEpochMilliseconds()) {
-            ui.copy(latestMessageTimestamp = Instant.fromEpochMilliseconds(newestMs))
-        } else ui
+        val (message, sentMs) = dbm.chatReadCount.selectLastMessage(identityId, ui.id) ?: return ui
+        val timed = ui.copy(
+            latestMessageTimestamp = maxOf(ui.latestMessageTimestamp, Instant.fromEpochMilliseconds(sentMs)),
+            hasHadMessages = true,
+        )
+        // A deleted note to self is no last message; the list pipeline finds the one before it.
+        if (ui.isPlaceholder || message == null || (ui.isWithSelf && message.isSoftDeleted())) return timed
+        return applyLastMessage(timed, message, credentialsManager.requireActiveDomain(), sqlUserDateMs = sentMs)
     }
+
+    private val ConversationUiModel.isPlaceholder: Boolean
+        get() = conversationState == ConversationState.Deleted || conversationState == ConversationState.Invalid
 
     private fun mapDeletedConversation(
         conversationFile: HomebaseFile,
@@ -351,7 +361,6 @@ class ConversationMapper(
         return ConversationUiModel(
             id = appData.uniqueId ?: error("Missing uniqueId"),
             name = "Deleted conversation",
-            lastMessage = " ",
             latestMessageTimestamp = metadata.created.toInstant(),
             unreadCount = 0,
             avatarTiny = appData.previewThumbnail,

@@ -263,9 +263,10 @@ class SeedableConversationLookup(private val testDomain: String) : ConversationP
     override suspend fun clearLastReadDirtyIfUnchanged(
         conversationId: Uuid,
         pushed: id.homebase.api.common.time.UnixTimeUtc,
+        pushedPreview: id.homebase.chat.data.LastMessagePreview?,
     ) {
         val convo = conversations[conversationId] ?: return
-        conversations[conversationId] = convo.clearedDirtyIfUnchanged(pushed.milliseconds)
+        conversations[conversationId] = convo.clearedDirtyIfUnchanged(pushed.milliseconds, pushedPreview)
     }
 }
 
@@ -279,7 +280,6 @@ internal fun testConversation(
 ): ConversationUiModel = ConversationUiModel(
     id = conversationId,
     name = "test",
-    lastMessage = "",
     latestMessageTimestamp = Instant.fromEpochMilliseconds(0),
     admins = setOf(OdinId(owner)),
     unreadCount = 0,

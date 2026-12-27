@@ -36,6 +36,7 @@ import id.homebase.api.client.drives.upload.UpdateLocalAppdataContentOutboxReque
 import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.common.OdinId
+import id.homebase.chat.data.LastMessagePreview
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.api.sync.database.TombstoneRetention
 import kotlin.io.encoding.Base64
@@ -886,15 +887,18 @@ class OptimisticWriter(
         newLastReadTime: UnixTimeUtc,
         latestMessageTimestamp: UnixTimeUtc? = null,
         lastReadArrivedAt: UnixTimeUtc? = null,
+        lastMessagePreview: (inFile: LastMessagePreview?) -> LastMessagePreview? = { it },
     ): LocalAppDataWrite? =
         stampConversationLocalAppData(driveId, conversationId, "stampConversationLastReadTime") {
             it.copy(
-                lastReadTime = newLastReadTime,
+                // Never back: a write for the preview alone carries the read time this device knows.
+                lastReadTime = UnixTimeUtc.later(it.lastReadTime, newLastReadTime),
                 // Ride the list sort key along with the lastRead push — no separate
                 // write. Monotonic so a device behind on sync can't stamp an older
                 // last-message time over a newer one another device already pushed.
                 latestMessageTimestamp = UnixTimeUtc.later(it.latestMessageTimestamp, latestMessageTimestamp),
                 lastReadArrivedAt = UnixTimeUtc.later(it.lastReadArrivedAt, lastReadArrivedAt),
+                lastMessagePreview = lastMessagePreview(it.lastMessagePreview),
             )
         }
 

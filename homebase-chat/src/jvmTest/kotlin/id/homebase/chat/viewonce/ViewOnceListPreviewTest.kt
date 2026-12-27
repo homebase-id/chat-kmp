@@ -10,6 +10,7 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import id.homebase.api.common.OdinId
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.data.ConversationUiModel.Companion.updateWithLatestMessage
+import id.homebase.chat.data.LastMessageKind
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ReplyPreview
 import id.homebase.chat.services.content.MessageContent
@@ -18,7 +19,7 @@ import id.homebase.chat.services.mapToMessageData
 import id.homebase.chat.widget.ChatBubbleTestTags
 import id.homebase.chat.widget.ContentLabel
 import id.homebase.chat.widget.InlineReplyPreview
-import id.homebase.chat.widget.messageContentLabel
+import id.homebase.chat.widget.rowLabel
 import id.homebase.core.avatars.ConversationAvatarModel
 import kotlinx.coroutines.test.runTest
 import id.homebase.resources.MR
@@ -50,7 +51,6 @@ class ViewOnceListPreviewTest {
     private fun conversation() = ConversationUiModel(
         id = Uuid.random(),
         name = "convo",
-        lastMessage = "",
         latestMessageTimestamp = Instant.fromEpochMilliseconds(0),
         avatarInitials = "",
         avatarTiny = null,
@@ -67,13 +67,7 @@ class ViewOnceListPreviewTest {
         var label: ContentLabel? = null
         runComposeUiTest {
             setContent {
-                label = messageContentLabel(
-                    textContent = conversation.lastMessage,
-                    isDeleted = conversation.lastMessageIsDeleted,
-                    firstPayload = conversation.lastMessageFirstPayload,
-                    hasMultiplePayloads = conversation.lastMessageHasMultiplePayloads,
-                    messageContent = conversation.lastMessageContent,
-                )
+                label = conversation.rowLabel()
             }
             waitForIdle()
         }
@@ -117,7 +111,7 @@ class ViewOnceListPreviewTest {
         val photo = lastMessageOf(spentLocally("image"))
         val video = lastMessageOf(spentLocally("video"))
 
-        assertFalse(photo.lastMessageIsDeleted)
+        assertEquals(LastMessageKind.ViewOncePhoto, photo.lastMessage?.knownKind)
         assertEquals(viewOnceWord(MR.string.chat_view_once_photo), labelOf(photo)?.text)
         assertEquals(viewOnceWord(MR.string.chat_view_once_video), labelOf(video)?.text)
         assertEquals(ViewOnceOpenedIcon, labelOf(photo)?.icon)
@@ -191,7 +185,7 @@ class ViewOnceListPreviewTest {
         val afterOpen = assertNotNull(
             applyIncomingMessageBump(first, convo.id, spent, Instant.fromEpochMilliseconds(5), me),
         ).single()
-        assertFalse(afterOpen.lastMessageIsDeleted)
+        assertEquals(LastMessageKind.ViewOncePhoto, afterOpen.lastMessage?.knownKind)
         assertEquals(viewOnceWord(MR.string.chat_view_once_photo), labelOf(afterOpen)?.text)
         assertEquals(ViewOnceOpenedIcon, labelOf(afterOpen)?.icon)
 

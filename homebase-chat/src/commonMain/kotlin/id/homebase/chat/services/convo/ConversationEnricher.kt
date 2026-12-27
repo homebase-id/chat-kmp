@@ -33,12 +33,14 @@ class ConversationEnricher {
     ): EnrichedConversationUiModel {
 
         val currentUser = ownerSession.odinId
+        val lastMessageIsMine = convo.lastMessageFrom == currentUser
 
         if (convo.isWithSelf) {
             return EnrichedConversationUiModel(
                 conversation = convo.withOwnerProfileAvatar(ownerSession),
                 participants = emptyList(),
-                missingConnections = emptyList()
+                missingConnections = emptyList(),
+                lastMessageIsMine = lastMessageIsMine,
             )
         }
 
@@ -98,6 +100,7 @@ class ConversationEnricher {
             participants = participants,
             missingConnections = missingConnections,
             oneOnOneConnectionStatus = oneOnOneConnectionStatus,
+            lastMessageIsMine = lastMessageIsMine,
         )
     }
 }

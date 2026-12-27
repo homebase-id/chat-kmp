@@ -285,7 +285,7 @@ class ChatReadCountWrapperTest {
 
             val row = dbm.chatReadCount.selectAllConversationPlusLastMessage(identityId).single()
             assertEquals(card.fileMetadata.appData.uniqueId, row.message?.fileMetadata?.appData?.uniqueId)
-            assertEquals(t.addMilliseconds(1000).milliseconds, dbm.chatReadCount.selectLatestMessageUserDateMs(identityId, convId))
+            assertEquals(t.addMilliseconds(1000).milliseconds, dbm.chatReadCount.selectLastMessage(identityId, convId)?.second)
         }
     }
 

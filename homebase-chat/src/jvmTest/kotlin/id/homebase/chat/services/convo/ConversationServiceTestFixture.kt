@@ -119,6 +119,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
         fileOperationsProvider: id.homebase.api.file.FileOperationsProvider? = null,
         serverConversationHeader: (suspend (Uuid) -> HomebaseFile?)? = null,
         realMessageSender: Boolean = false,
+        participantLookup: () -> ConversationParticipantLookup = { this.participantLookup },
     ): ConversationService {
         dbm = createInMemoryDbm()
         credentialsManager = createCredentialsManager(testDomain)
@@ -165,7 +166,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
             optimisticWriter = optimisticWriter,
             conversationStream = conversationLoader,
             groupChanges = groupChanges,
-            participantLookup = participantLookup,
+            participantLookup = participantLookup(),
             // Heal-payload-reuse helpers — null by default, but tests exercising
             // the heal redistribute path (image preservation) pass fakes. A null
             // here short-circuits reuseExistingPayloadsForResend to an empty

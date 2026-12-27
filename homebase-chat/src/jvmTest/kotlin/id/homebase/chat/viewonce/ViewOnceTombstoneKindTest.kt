@@ -12,7 +12,7 @@ import id.homebase.chat.services.ChatMessageActionServiceTestFixture
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.services.mapToMessageData
 import id.homebase.chat.widget.ContentLabel
-import id.homebase.chat.widget.messageContentLabel
+import id.homebase.chat.widget.rowLabel
 import id.homebase.core.avatars.ConversationAvatarModel
 import id.homebase.api.common.OdinId
 import kotlinx.coroutines.test.runTest
@@ -81,7 +81,6 @@ class ViewOnceTombstoneKindTest {
         val convo = ConversationUiModel(
             id = Uuid.random(),
             name = "convo",
-            lastMessage = "",
             latestMessageTimestamp = Instant.fromEpochMilliseconds(0),
             avatarInitials = "",
             avatarTiny = null,
@@ -95,13 +94,7 @@ class ViewOnceTombstoneKindTest {
             kotlinx.coroutines.runBlocking {
                 val updated = convo.updateWithLatestMessage(message, activeUserDomain = OdinId(VO_OWNER))
                 setContent {
-                    label = messageContentLabel(
-                        textContent = updated.lastMessage,
-                        isDeleted = updated.lastMessageIsDeleted,
-                        firstPayload = updated.lastMessageFirstPayload,
-                        hasMultiplePayloads = updated.lastMessageHasMultiplePayloads,
-                        messageContent = updated.lastMessageContent,
-                    )
+                    label = updated.rowLabel()
                 }
             }
             waitForIdle()

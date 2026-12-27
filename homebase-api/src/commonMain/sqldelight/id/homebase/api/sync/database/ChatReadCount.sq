@@ -62,14 +62,16 @@ WHERE d.identityId = ?
   AND d.fileType = 8888
 ORDER BY msgUserDate DESC;
 
--- Newest non-status, non-action-reply, non-moment message's userDate for one conversation; same row selectAllConversationPlusLastMessage picks.
-selectLatestMessageUserDate:
-SELECT MAX(userDate) AS latestUserDate
+-- selectAllConversationPlusLastMessage's pick for one conversation.
+selectLastMessage:
+SELECT jsonHeader, userDate
 FROM DriveMainIndex
 WHERE identityId = ?
   AND groupId = ?
   AND fileType = 7878
-  AND dataType NOT IN (202, 220, 221);
+  AND dataType NOT IN (202, 220, 221)
+ORDER BY userDate DESC
+LIMIT 1;
 
 -- selectAllConversationPlusLastMessage's pick for one conversation, leaving out soft-deleted messages.
 selectLastActiveMessage:
