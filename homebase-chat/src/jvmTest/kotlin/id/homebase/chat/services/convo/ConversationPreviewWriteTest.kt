@@ -291,6 +291,30 @@ class ConversationPreviewWriteTest {
     }
 
     @Test
+    fun aMessageRemovedBeforeItWasSentLeavesTheRow() = app {
+        arrives(message("before", base))
+        await { it.lastMessage?.text == "before" }
+        val unsent = message("oops", base + 5, from = me, pending = true)
+        arrives(unsent)
+        await { it.lastMessage?.text == "oops" }
+
+        assertTrue(fixture.optimisticWriter.removeOptimisticFile(fixture.chatDriveId, unsent.fileMetadata.appData.uniqueId!!))
+        await { it.lastMessage?.text == "before" }
+        assertEquals(base, row.latestMessageTimestamp.toEpochMilliseconds())
+        assertEquals(1, row.unreadCount)
+    }
+
+    @Test
+    fun theOnlyMessageRemovedBeforeItWasSentLeavesAnEmptyChat() = app {
+        val unsent = message("oops", base, from = me, pending = true)
+        arrives(unsent)
+        await { it.lastMessage?.text == "oops" }
+        fixture.optimisticWriter.removeOptimisticFile(fixture.chatDriveId, unsent.fileMetadata.appData.uniqueId!!)
+        await { it.isKnownEmpty }
+        assertEquals(row.fileCreated, row.latestMessageTimestamp)
+    }
+
+    @Test
     fun twoNotesRemovedBeforeTheWriteLeaveNeitherInTheFile() = app(conversationId = ChatProtocol.ConversationWithYourselfId) {
         val notes = listOf("first", "second", "third").mapIndexed { i, text -> message("$text note", base + i, from = me) }
         notes.forEach { arrives(it) }

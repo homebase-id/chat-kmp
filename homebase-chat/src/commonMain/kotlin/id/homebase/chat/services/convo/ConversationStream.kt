@@ -404,6 +404,9 @@ class ConversationStream(
                         }
                     }
 
+                    is BackendEvent.OutboxEvent.OptimisticRollback ->
+                        if (event.driveId == chatDrive) event.groupId?.let { showLastMessageAgain(it) }
+
                     is BackendEvent.DataEvent.BatchReceived -> {
                         if (event.driveId != chatDrive) return@collect
                         // Every BatchReceived is a live event from the WS push path
@@ -730,6 +733,16 @@ class ConversationStream(
 
         _conversations.value = current.copy(items = updated)
         writeDuePreviews(current.items, updated)
+    }
+
+    /** An own message was removed before it was sent: the row goes back to the one before it, and to its time. */
+    private suspend fun showLastMessageAgain(conversationId: Uuid) {
+        val newest = mapper.lastMessageHere(conversationId)
+        updateConversation(conversationId) {
+            it.withNewestMessage(newest).copy(
+                latestMessageTimestamp = listOfNotNull(newest?.at, it.storedPreview?.at).maxOrNull()?.toInstant() ?: it.fileCreated,
+            )
+        }
     }
 
     private suspend fun showLastActiveMessage(conversationId: Uuid, removedAtMs: Long) {

@@ -506,6 +506,7 @@ class OptimisticWriter(
                 BackendEvent.OutboxEvent.OptimisticRollback(
                     driveId = driveId,
                     uniqueId = uniqueId,
+                    groupId = file.fileMetadata.appData.groupId,
                 )
             )
             return true
