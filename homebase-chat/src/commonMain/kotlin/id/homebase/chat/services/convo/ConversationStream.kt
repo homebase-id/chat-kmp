@@ -221,10 +221,12 @@ class ConversationStream(
 
     private val askedToClear = MutableStateFlow(emptySet<Uuid>())
 
-    /** Once per conversation and session: one that fails waits for the next start. */
+    /** Once per conversation and session, until it's started again. */
     private fun clearTextsOfDeleted(conversationFiles: List<HomebaseFile>) {
-        val found = conversationFiles.filter { it.isDeletedWithTexts() }.mapNotNullTo(mutableSetOf()) { it.fileMetadata.appData.uniqueId }
-        val new = found - askedToClear.getAndUpdate { it + found }
+        val (deleted, others) = conversationFiles.partition { it.isSoftDeleted() }
+        val found = deleted.filter { it.isDeletedWithTexts() }.mapNotNull { it.fileMetadata.appData.uniqueId }
+        val startedAgain = others.mapNotNullTo(mutableSetOf()) { it.fileMetadata.appData.uniqueId }
+        val new = found - askedToClear.getAndUpdate { it - startedAgain + found }
         if (new.isNotEmpty()) scope.launch {
             for (id in new) try {
                 optimisticWriter.clearDeletedConversationTexts(chatDrive, id)

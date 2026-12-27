@@ -548,6 +548,18 @@ class ConversationPreviewWriteTest {
     }
 
     @Test
+    fun aChatDeletedASecondTimeIsClearedAgain() = app {
+        readWithADraft()
+        arrives(fileWith(ArchivalStatus.Removed))
+        awaitCleared()
+        arrives(fileWith(ArchivalStatus.None))
+        service.updateLocalDraft(convoId, "a second secret")
+        arrives(fileWith(ArchivalStatus.Removed))
+        awaitCleared()
+        assertNoTexts()
+    }
+
+    @Test
     fun theSameDraftIsSavedAgainInAChatStartedAgain() = app {
         readWithADraft()
         arrives(fileWith(ArchivalStatus.Removed))
