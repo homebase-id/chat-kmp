@@ -100,10 +100,12 @@ class ChatMessageSenderServiceSendAgainTest {
             to.associateWith { if (it.domainName == "bob.test") PeerKey.Ready(PublicKey("P-384", bobs, ""), true, "private") else PeerKey.NoDrive }
         }
         withSender(seals = seals) { service, sent ->
-            val msg = message()
+            val shown = message()
+            val edited = shown.copy(keyHeader = KeyHeader.newRandom16())
+            messages.records += edited
 
             service.sendAgain(
-                msg,
+                shown,
                 listOf(
                     entry("bob.test", TransferStatus.RecipientIdentityReturnedSealedToUnknownKey),
                     entry("carol.test", TransferStatus.RecipientKeysUnavailable),
@@ -116,11 +118,12 @@ class ChatMessageSenderServiceSendAgainTest {
             assertEquals(listOf("bob.test", "carol.test", "dave.test"), request.recipients.map { it.domainName })
             val sealed = request.recipientKeyHeaders!!.entries.single()
             assertEquals(OdinId("bob.test"), sealed.key)
-            assertContentEquals(msg.keyHeader.iv, sealed.value.iv)
+            assertContentEquals(edited.keyHeader.iv, sealed.value.iv, "under the key header the message has now")
         }
     }
 
     private lateinit var lookup: SeedableConversationLookup
+    private val messages = FakeMessageLookup()
 
     private fun withSender(
         status: String = "enqueued",
@@ -129,7 +132,7 @@ class ChatMessageSenderServiceSendAgainTest {
     ) = runTest {
         ChatMessageSenderServiceTestFixture().use { fixture ->
             val sent = mutableListOf<Pair<String, SendFileRequest>>()
-            val service = fixture.build(seals = seals, engineHandler = { call ->
+            val service = fixture.build(seals = seals, messageLookup = { messages }, engineHandler = { call ->
                 val json = CryptoHelper.decryptContentAsString((call.body as TextContent).text, ByteArray(16))
                 val request = OdinSystemSerializer.deserialize<SendFileRequest>(json)
                 sent += call.url.encodedPath to request

@@ -192,13 +192,16 @@ class ContactKeysTest {
     }
 
     @Test
-    fun aChatSendAsksAtMostOnceInAWhile() = runBlocking {
+    fun aChatSendAsksAtMostOnceInAWhile_untilTheKeyIsDropped() = runBlocking {
         val setup = setup(emptyMap())
         val seals = RecipientSeals(setup.keys)
 
         repeat(2) { assertEquals(emptyMap(), seals.seal(SystemDriveConstants.chatDrive.alias, listOf(sam), KeyHeader.newRandom16())) }
 
         assertEquals(1, setup.asked.size)
+        seals.dropKeys(listOf(sam))
+        seals.seal(SystemDriveConstants.chatDrive.alias, listOf(sam), KeyHeader.newRandom16())
+        assertEquals(2, setup.asked.size)
     }
 
     private suspend fun <T> lookupAt(at: Long, lookup: suspend () -> T): T {

@@ -3,6 +3,7 @@ package id.homebase.api.client.drives.files
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.SystemDriveConstants
+import id.homebase.api.client.isTransientNetworkFailure
 import id.homebase.api.client.drives.sealKeyHeader
 import id.homebase.api.client.contacts.ContactKeys
 import id.homebase.api.client.contacts.PeerDrive
@@ -31,6 +32,8 @@ class RecipientSeals(
     suspend fun seal(driveId: Uuid, recipients: List<OdinId>, keyHeader: KeyHeader): Map<OdinId, EncryptedKeyHeader>? {
         if (driveId != SystemDriveConstants.chatDrive.alias || recipients.isEmpty()) return null
         val keys = keysOf(recipients)
+        // Our own dropped connection: the send tries again, rather than leave them out for it.
+        keys.values.firstNotNullOfOrNull { (it as? PeerKey.Unknown)?.cause?.takeIf(Throwable::isTransientNetworkFailure) }?.let { throw it }
         val without = keys.filterValues { it !is PeerKey.Ready }
         if (without.isNotEmpty()) Logger.w(tag = TAG) { "Not sealed, no Chat drive key: $without" }
         return buildMap {

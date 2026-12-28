@@ -757,6 +757,8 @@ class ChatMessageSenderService(
             val text = conversationStream.getConversationById(msg.conversationId)
                 ?.let { pushText(label, it, conversationStream.getRecipients(msg.conversationId)) } ?: label
             seals.dropKeys(failed.filter { it.latestTransferStatus in KEY_FAILURES }.map { OdinId(it.recipient) })
+            // An edit since [msg] was read has another IV, and a seal under the old one is refused.
+            val keyHeader = chatMessageStream.getMessage(msg.id)?.keyHeader ?: msg.keyHeader
             val pushes = msg.messageContent?.pushesToRecipient != false
             // Someone who has an earlier version of the message was notified then; an edit never notifies.
             failed.groupBy({ pushes && it.latestSuccessfullyDeliveredVersionTag == null }, { OdinId(it.recipient) }).forEach { (push, to) ->
@@ -765,7 +767,7 @@ class ChatMessageSenderService(
                     msg.fileId,
                     SendFileRequest(
                         recipients = to,
-                        recipientKeyHeaders = seals.seal(chatDrive, to, msg.keyHeader),
+                        recipientKeyHeaders = seals.seal(chatDrive, to, keyHeader),
                         useAppNotification = push,
                         appNotificationOptions = if (push) newMessagePush(msg.conversationId, msg.id, text) else null,
                     ),

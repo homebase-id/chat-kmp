@@ -4,6 +4,7 @@ import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.EC
 import dev.whyoleg.cryptography.algorithms.ECDH
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.NetworkException
 import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.client.drives.upload.FileUpdateInstructionSet
 import id.homebase.api.client.drives.upload.TransitOptions
@@ -23,7 +24,9 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.uuid.Uuid
 
 class RecipientSealsTest {
@@ -78,6 +81,14 @@ class RecipientSealsTest {
         val nobodys = message(listOf(pippin)).sealedForRecipients(RecipientSeals { mapOf(pippin to PeerKey.NoDrive) }).transitOptions!!
         assertEquals(listOf(pippin), nobodys.recipients)
         assertEquals(emptyMap(), nobodys.recipientKeyHeaders)
+    }
+
+    @Test
+    fun ourOwnDroppedConnectionFailsTheSend_soItIsTriedAgain() = runTest {
+        val dropped = NetworkException(IllegalStateException("no network"))
+        val seals = RecipientSeals { mapOf(sam to ready(point()), pippin to PeerKey.Unknown(dropped)) }
+
+        assertSame(dropped, assertFailsWith<NetworkException> { message(listOf(sam, pippin)).sealedForRecipients(seals) })
     }
 
     @Test
