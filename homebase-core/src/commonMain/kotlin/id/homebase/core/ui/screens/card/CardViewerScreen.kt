@@ -293,11 +293,11 @@ private fun TopChrome(owner: OdinId, name: String, showsNote: Boolean, isShown: 
         if (showsNote) {
             val density = LocalDensity.current
             // Keeps its height when it goes, or the page would jump under the finger that scrolled it.
-            Box(Modifier.onSizeChanged { onNoteHeight(with(density) { it.height.toDp() }) }) {
+            Box(Modifier.onSizeChanged { if (it.height > 0) onNoteHeight(with(density) { it.height.toDp() }) }) {
                 val noteAlpha = animateFloatAsState(if (isShown && !scrolledAway) 1f else 0f, MaterialTheme.motionScheme.fastEffectsSpec())
                 val fadedOut by remember { derivedStateOf { noteAlpha.value == 0f } }
                 if (!scrolledAway || !fadedOut) {
-                    AboveCard(Modifier.graphicsLayer { alpha = noteAlpha.value }) { AnotherCardNote() }
+                    AboveCard(Modifier) { Box(Modifier.graphicsLayer { alpha = noteAlpha.value }) { AnotherCardNote() } }
                 }
             }
         }
