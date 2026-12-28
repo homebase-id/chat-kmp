@@ -1,7 +1,9 @@
 package id.homebase.core.pdf
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 
 @Composable
 actual fun PdfPageViewer(
@@ -9,4 +11,6 @@ actual fun PdfPageViewer(
     onTap: (() -> Unit)?,
     onFailed: () -> Unit,
     modifier: Modifier,
-) = RenderedPdfPageViewer(filePath, onTap, onFailed, modifier)
+    contentPadding: PaddingValues,
+    backdrop: Color,
+) = RenderedPdfPageViewer(filePath, onTap, onFailed, modifier, contentPadding, backdrop)

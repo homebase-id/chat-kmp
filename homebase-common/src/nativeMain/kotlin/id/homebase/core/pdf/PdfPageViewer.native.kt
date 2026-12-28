@@ -3,16 +3,24 @@
 package id.homebase.core.pdf
 
 import id.homebase.api.file.nsFileUrl
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.UIKitView
+import id.homebase.core.util.toUIColor
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.PDFKit.PDFDocument
 import platform.PDFKit.PDFView
+import platform.UIKit.UIEdgeInsetsMake
+import platform.UIKit.UIScrollView
+import platform.UIKit.UIScrollViewContentInsetAdjustmentBehavior
 import platform.UIKit.UITapGestureRecognizer
 import platform.UIKit.UIView
 import platform.darwin.NSObject
@@ -26,12 +34,20 @@ private class TapHandler(private val onTap: () -> Unit) : NSObject() {
     }
 }
 
+private fun PDFView.setScrollInset(top: Double, bottom: Double) {
+    val scroll = subviews.firstNotNullOfOrNull { it as? UIScrollView } ?: return
+    scroll.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentBehavior.UIScrollViewContentInsetAdjustmentNever
+    scroll.contentInset = UIEdgeInsetsMake(top, 0.0, bottom, 0.0)
+}
+
 @Composable
 actual fun PdfPageViewer(
     filePath: String,
     onTap: (() -> Unit)?,
     onFailed: () -> Unit,
     modifier: Modifier,
+    contentPadding: PaddingValues,
+    backdrop: Color,
 ) {
     val document = remember(filePath) {
         runCatching { PDFDocument(nsFileUrl(filePath)) }.getOrNull()?.takeIf { !it.isLocked() && it.pageCount() > 0uL }
@@ -65,6 +81,13 @@ actual fun PdfPageViewer(
             if (pdfView.document() != document) {
                 pdfView.setDocument(document)
             }
+            if (backdrop.isSpecified) {
+                pdfView.backgroundColor = backdrop.toArgb().toUIColor()
+            }
+            pdfView.setScrollInset(
+                top = contentPadding.calculateTopPadding().value.toDouble(),
+                bottom = contentPadding.calculateBottomPadding().value.toDouble(),
+            )
         },
         modifier = modifier,
     )

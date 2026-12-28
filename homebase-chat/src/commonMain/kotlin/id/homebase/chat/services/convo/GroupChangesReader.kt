@@ -16,6 +16,7 @@ import id.homebase.api.chat.toFileContent
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.common.OdinId
+import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.chat.services.ChatProtocol
@@ -56,6 +57,13 @@ class LoadedGroup(
         conversationFile?.isTaggedGroup() == false -> files?.group
         files == null && changes.whole == null -> null
         else -> changes.on(files)
+    }
+
+    /** Since when [me] is out of the group; null when no change says so. */
+    fun outSince(me: OdinId): UnixTimeUtc? {
+        val ours = changes.people[me]?.member
+        val at = if (ours != null) ours.at.takeIf { !ours.value } else changes.whole?.takeIf { me !in it.value.members }?.at
+        return at?.let(::UnixTimeUtc)
     }
 }
 
