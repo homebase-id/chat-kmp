@@ -130,7 +130,9 @@ data class ConversationUiModel(
 
     /** The later of what this device has and what the file has; at the same time it is the same message, and this device's says more. */
     val lastMessageHere: LastMessageHere?
-        get() = newestMessage?.takeIf { newest -> fileLastMessage.let { it == null || newest.at >= it.at } }
+        get() = newestMessage?.takeIf { newest ->
+            shows(newest.at) && fileLastMessage.let { it == null || newest.at >= it.at }
+        }
 
     /** What the row says, or null when that isn't known: no message here nor in the file, or of a kind this app doesn't know. */
     val lastMessage: LastMessagePreview?
@@ -139,7 +141,12 @@ data class ConversationUiModel(
     val lastMessageFrom: OdinId? get() = lastMessageHere.let { if (it != null) it.from else fileLastMessage?.from }
 
     private val fileLastMessage: LastMessagePreview?
-        get() = storedPreview?.takeIf { it.knownKind != null }
+        get() = storedPreview?.takeIf { it.knownKind != null && shows(it.at) }
+
+    /** What was sent after we left or were removed shows neither in the chat nor in its row. */
+    val shownUntilMs: Long get() = exitedAt?.toEpochMilliseconds() ?: Long.MAX_VALUE
+
+    fun shows(sentAt: UnixTimeUtc): Boolean = sentAt.milliseconds <= shownUntilMs
 
     val isKnownEmpty: Boolean get() = !hasHadMessages && newestMessage == null && storedPreview == null && conversationState != ConversationState.Invalid
 

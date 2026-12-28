@@ -203,10 +203,33 @@ class ConversationReloadMergeTest {
     fun reloadKeepsLeftSticky() {
         val row = reloadedRows(
             current = listOf(enrichedInMemory(state = ConversationState.Left)),
-            disk = listOf(diskBasic(state = ConversationState.Active)),
+            disk = listOf(diskBasic(state = ConversationState.Removed)),
         ).items.single()
 
         assertEquals(ConversationState.Left, row.conversationState)
+    }
+
+    @Test
+    fun reloadTakesWhenWeLeftFromTheFile() {
+        val left = enrichedInMemory(state = ConversationState.Left).copy(exitedAt = Instant.fromEpochMilliseconds(1_000))
+        val disk = diskBasic(state = ConversationState.Left).copy(exitedAt = Instant.fromEpochMilliseconds(2_000))
+        assertEquals(disk.exitedAt, reloadedRows(listOf(left), listOf(disk)).items.single().exitedAt)
+    }
+
+    @Test
+    fun reloadShowsThatWeWereAddedAgain() {
+        val left = enrichedInMemory(state = ConversationState.Left).copy(exitedAt = Instant.fromEpochMilliseconds(1_000))
+        val row = reloadedRows(listOf(left), listOf(diskBasic(state = ConversationState.RejoinPending))).items.single()
+        assertEquals(ConversationState.RejoinPending, row.conversationState)
+        assertNull(row.exitedAt)
+    }
+
+    @Test
+    fun aLastMessageLoadedBeforeWeLeftDoesNotReplaceTheOneShownSince() {
+        val before = listOf(enrichedInMemory(lastMessage = "earlier", latestMs = 5_000))
+        val loaded = listOf(enrichedInMemory(lastMessage = "after", latestMs = 20_000))
+        val now = before.map { it.copy(exitedAt = Instant.fromEpochMilliseconds(10_000)) }
+        assertEquals("earlier", withLoadedLastMessages(now, before, loaded).single().lastMessage?.text)
     }
 
     @Test
