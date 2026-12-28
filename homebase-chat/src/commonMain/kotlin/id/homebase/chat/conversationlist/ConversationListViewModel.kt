@@ -158,7 +158,7 @@ enum class ConversationLoadTrigger {
     Unknown,
     ;
 
-    /** The message it opens at is new, and a sync is still to bring it. */
+    /** The message it opens at is most likely new, so a sync is still to bring it. */
     val isAnnounced: Boolean get() = this == NotificationResolved
 }
 
@@ -1021,11 +1021,12 @@ class ConversationListViewModel(
                 conversationStream.conversations,
             ) { tap, convos -> tap to convos }
                 .collect { (tap, convosState) ->
-                    if (tap != null && notifTapMark == null) {
-                        notifTapMark = TimeSource.Monotonic.markNow()
-                    }
+                    if (tap == null) return@collect
+                    if (notifTapMark == null) notifTapMark = TimeSource.Monotonic.markNow()
+                    val self = credentialsManager.getActiveDomain()
                     val resolved = resolveNotificationTap(
-                        tap = tap,
+                        // Not the one from before that call: picking another chat clears it.
+                        tap = pendingNotificationTap.state.value,
                         conversationIds = convosState.items.map { it.id }.toSet(),
                     ) ?: return@collect
                     Logger.i(tag = "NotifTap") {
@@ -1037,7 +1038,7 @@ class ConversationListViewModel(
                         conversationId = resolved.conversationId,
                         messageId = resolved.messageId,
                         scrollToBottom = true,
-                        trigger = notificationTrigger(resolved.senderId, self = credentialsManager.getActiveDomain()),
+                        trigger = notificationTrigger(resolved.senderId, self),
                     )
                     pendingNotificationTap.clearIfMatches(resolved.conversationId)
                 }
@@ -2060,8 +2061,8 @@ class ConversationListViewModel(
                         "open conversationId=$conversationId hasCached=$hasCachedMessages at message=$messageIdForScroll announced=${trigger.isAnnounced}"
                     }
                     jumpCoordinator.openAt(conversationId, messageIdForScroll, trigger.isAnnounced) {
-                        // What a notification announces comes after the newest.
-                        if (!hasCachedMessages || trigger.isAnnounced) chatMessageStream.loadConversation(conversationId)
+                        // For a notification the chat is at its newest, also when it was left further up.
+                        if (!hasCachedMessages || scrollToBottom) chatMessageStream.loadConversation(conversationId)
                     }
                 } else if (!hasCachedMessages) {
                     val savedAnchor = if (!scrollToBottom) {

@@ -1,9 +1,11 @@
 package id.homebase.chat.conversationlist
 
+import co.touchlab.kermit.Logger
 import id.homebase.chat.services.AroundMessage
 import id.homebase.core.util.ScrollPosition
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -173,6 +175,15 @@ internal class MessageJumpCoordinator(
         }
     }
 
+    /** For a notification's message no sync brought. Without it the answer stays that it hasn't arrived: it is most likely new. */
+    private suspend fun fetchesOlder(conversationId: Uuid, messageId: Uuid): Boolean = try {
+        fetch(conversationId, messageId) == AroundMessage.Shown
+    } catch (e: Exception) {
+        currentCoroutineContext().ensureActive()
+        Logger.w(throwable = e, tag = JumpTargetWaiter.TAG) { "looking up $messageId in $conversationId failed" }
+        false
+    }
+
     private suspend fun fetchAndShow(conversationId: Uuid, messageId: Uuid, isAnnounced: Boolean): AroundMessage {
         messagesUiState.update { it.copy(awaitingJumpMessageId = messageId) }
         if (!isAnnounced) {
@@ -180,9 +191,7 @@ internal class MessageJumpCoordinator(
             if (outcome != AroundMessage.NotSynced) return outcome
         }
         if (!awaitArrival(conversationId, messageId)) {
-            // No sync brings an older one. A new one our server may not have taken in yet, so NotHere isn't the last word.
-            val isOlder = isAnnounced && fetch(conversationId, messageId) == AroundMessage.Shown
-            return if (isOlder) AroundMessage.Shown else AroundMessage.NotSynced
+            return if (isAnnounced && fetchesOlder(conversationId, messageId)) AroundMessage.Shown else AroundMessage.NotSynced
         }
         // It may have come into the window by itself, or be left out of it for what is missing after it.
         return if (hasInWindow(conversationId, messageId)) AroundMessage.Shown else fetch(conversationId, messageId)

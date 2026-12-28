@@ -466,14 +466,18 @@ internal class MessageJumpTest : ChatOnDeviceTest() {
     }
 
     @Test
-    fun aNotificationsMessageOurServerDoesntHaveYetHasntArrived() = onDevice(Server(400)) { device ->
-        device.has(*device.server.messages.takeLast(10).toTypedArray(), completeSince = after(390))
-        val chat = Chat(device, this)
+    fun aNotificationsMessageWeCantGetHasntArrivedYet() = listOf(true, false).forEach { isOffline ->
+        onDevice(Server(400)) { device ->
+            device.has(*device.server.messages.takeLast(10).toTypedArray(), completeSince = after(390))
+            device.server.offline = isOffline
+            val chat = Chat(device, this)
 
-        chat.openAt(Uuid.random(), isAnnounced = true)
-        chat.until("it waits") { chat.syncsAskedFor == 1 }
-        advanceTimeBy(16.seconds)
-        chat.until("it gave up") { chat.reported == listOf<Any>(AroundMessage.NotSynced) }
-        chat.assertNothingLeftOfTheJump()
+            chat.openAt(Uuid.random(), isAnnounced = true)
+            chat.until("it waits") { chat.syncsAskedFor == 1 }
+            advanceTimeBy(16.seconds)
+            chat.until("it gave up") { chat.reported == listOf<Any>(AroundMessage.NotSynced) }
+            chat.assertNothingLeftOfTheJump()
+            assertEquals(1, device.server.lookups.size)
+        }
     }
 }
