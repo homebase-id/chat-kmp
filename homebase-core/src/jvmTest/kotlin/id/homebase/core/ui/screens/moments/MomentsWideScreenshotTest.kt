@@ -553,7 +553,7 @@ class MomentsWideScreenshotTest {
     @Test
     fun aNewerMomentShowsWhenTheFeedIsAtItsTop() = runDesktopComposeUiTest(390, 844) {
         val source = mutableStateOf(talkFirst.drop(1))
-        showLive(source, MomentsViewMode.Timeline, dark = false)
+        showLive(source, dark = false)
         waitForIdle()
         source.value = talkFirst
         waitForIdle()
@@ -564,7 +564,7 @@ class MomentsWideScreenshotTest {
     fun aMomentOpenedFromAChatStaysInViewWhenANewerOneArrives() = runDesktopComposeUiTest(390, 844) {
         val opened = talkFirst[1]
         val state = mutableStateOf(MomentsFeedUiState(moments = talkFirst.drop(1)))
-        showUi({ state.value }, MomentsViewMode.Timeline, dark = false, initialMomentIds = listOf(opened.id))
+        showUi({ state.value }, dark = false, initialMomentIds = listOf(opened.id))
         waitForIdle()
         state.value = MomentsFeedUiState(moments = talkFirst)
         waitForIdle()
