@@ -60,9 +60,9 @@ fun HideSystemBars(hidden: Boolean, registry: SystemBarsRegistry = SystemBars, o
 }
 
 /**
- * The room the system bars take at each edge, the same whether they are showing or hidden, so content inset by it
- * stays where it is when they go. On iOS that is the safe area, notch included; zero on desktop and web. If the
- * window is resized while they are hidden, iOS learns the new room only once they are back.
+ * The room the system bars and the camera cutout take at each edge, the same whether the bars are showing or hidden,
+ * so content inset by it stays where it is when they go. On iOS that is the safe area; zero on desktop and web. If
+ * the window is resized while they are hidden, iOS learns the new room only once they are back.
  */
 @Composable
 expect fun stableSystemBarsPadding(): PaddingValues

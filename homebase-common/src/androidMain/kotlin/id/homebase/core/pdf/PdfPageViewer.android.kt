@@ -1,7 +1,9 @@
 package id.homebase.core.pdf
 
 import android.content.Context
+import android.graphics.RectF
 import android.net.Uri
+import android.util.SparseArray
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
@@ -23,6 +25,7 @@ import androidx.pdf.view.PdfView
 import androidx.pdf.viewer.fragment.PdfViewerFragment
 import androidx.pdf.viewer.fragment.R
 import java.io.File
+import kotlin.math.roundToInt
 
 private class TapDetectingFrameLayout(
     ctx: Context,
@@ -131,6 +134,7 @@ class ReportingPdfViewerFragment : PdfViewerFragment() {
         insetView = pdfView
         pdfView.clipToPadding = false
         pdfView.applyScrollInset()
+        pdfView.addOnViewportChangedListener(ZoomPivotFix(pdfView))
     }
 
     override fun onDestroyView() {
@@ -147,6 +151,18 @@ class ReportingPdfViewerFragment : PdfViewerFragment() {
     override fun onLoadDocumentError(error: Throwable) {
         super.onLoadDocumentError(error)
         onFailed?.invoke()
+    }
+}
+
+// The library's zoom keeps the pinched or double-tapped spot in place as if it had no top padding.
+private class ZoomPivotFix(private val pdfView: PdfView) : PdfView.OnViewportChangedListener {
+    private var zoom = pdfView.zoom
+
+    override fun onViewportChanged(firstVisiblePage: Int, visiblePagesCount: Int, pageLocations: SparseArray<RectF>, zoomLevel: Float) {
+        val drift = pdfView.paddingTop * (zoomLevel / zoom - 1)
+        zoom = zoomLevel
+        // At the very top the library has already stopped short.
+        if (pdfView.scrollY > 0) pdfView.scrollBy(0, -drift.roundToInt())
     }
 }
 

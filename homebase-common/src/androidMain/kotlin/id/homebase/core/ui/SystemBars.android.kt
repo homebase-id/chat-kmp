@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.areNavigationBarsVisible
 import androidx.compose.foundation.layout.areStatusBarsVisible
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,4 +62,4 @@ private fun BarReturn(visible: Boolean, onReturn: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-actual fun stableSystemBarsPadding(): PaddingValues = WindowInsets.systemBarsIgnoringVisibility.asPaddingValues()
+actual fun stableSystemBarsPadding(): PaddingValues = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout).asPaddingValues()
