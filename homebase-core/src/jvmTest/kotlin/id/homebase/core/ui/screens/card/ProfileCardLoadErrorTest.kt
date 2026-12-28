@@ -12,6 +12,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -33,12 +34,13 @@ class ProfileCardLoadErrorTest {
 
     private var read = CompletableDeferred<List<ProfileAttribute>>()
     private var surface = Color.Unspecified
+    private val host = ProfileCardViewModelTest.FakeHost().apply { isLoaded.value = false }
 
-    private fun ComposeUiTest.screen(darkTheme: Boolean, design: String, sentCard: SentCard? = null): ProfileCardViewModel {
+    private fun ComposeUiTest.screen(darkTheme: Boolean, design: String, sentCard: SentCard? = null, sheeted: Boolean = false): ProfileCardViewModel {
         val source = ProfileCardViewModelTest.FakeSource(
             ProfileCardViewModelTest().profile.filterNot { it.type == ProfileAttributeTypes.PHOTO },
         ).apply { liveCards = { read.await() } }
-        val viewModel = ProfileCardViewModel(source) { error("the JVM WebView slot is not part of this flow") }
+        val viewModel = ProfileCardViewModel(source) { host }
         viewModel.onDesignSelected(design)
         setContent {
             HomebaseTheme(darkTheme = darkTheme, updatesSystemChrome = false) {
@@ -53,7 +55,7 @@ class ProfileCardLoadErrorTest {
                             onNewCard = {},
                             fullWindow = false,
                             onToggleFullWindow = null,
-                            sheeted = false,
+                            sheeted = sheeted,
                             sentCard = sentCard,
                         )
                     }
@@ -123,6 +125,34 @@ class ProfileCardLoadErrorTest {
         val cardArgb = state.cardBottomArgb ?: CardDesign.baseArgb(state.design)
         assertNotEquals(surface.toArgb(), cardArgb)
         assertEquals(cardArgb, groundArgb())
+    }
+
+    @Test
+    fun onAPhoneAFailedLoadShowsTheErrorInTheOverviewAndARetryBringsTheCards() = runDesktopComposeUiTest(width = 824, height = 1200) {
+        screen(darkTheme = false, CardDesign.LINKS, sheeted = true)
+        failTheLoad()
+
+        read = CompletableDeferred(emptyList())
+        onNodeWithText(RETRY).performClick()
+        waitUntil(timeoutMillis = 10_000) { onAllNodesWithContentDescription("Open Friends card").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(0, onAllNodesWithText(ERROR).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun aCardPageThatFailedBehindTheOverviewIsNotReportedOnceACardOpens() = runDesktopComposeUiTest(width = 824, height = 1200) {
+        read.complete(emptyList())
+        val viewModel = screen(darkTheme = false, CardDesign.LINKS, sheeted = true)
+        viewModel.startHost()
+        waitUntil(timeoutMillis = 10_000) { host.emitted.subscriptionCount.value > 0 }
+        host.send(CardEvent.Error("offline"))
+        // An unsupported page keeps the screen from composing the JVM's real webview.
+        host.send(CardEvent.Error("no card page", unsupported = true))
+        waitUntil(timeoutMillis = 10_000) { viewModel.uiState.value.cardUnsupported }
+
+        onNodeWithContentDescription("Open Friends card").performClick()
+        waitUntil(timeoutMillis = 10_000) { onAllNodesWithContentDescription("Edit").fetchSemanticsNodes().isNotEmpty() }
+        waitForIdle()
+        assertEquals(0, onAllNodesWithText("Couldn't show your card.").fetchSemanticsNodes().size)
     }
 
     private companion object {

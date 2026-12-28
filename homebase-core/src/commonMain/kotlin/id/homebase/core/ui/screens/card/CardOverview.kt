@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +64,7 @@ internal fun CardOverview(
     onOpen: (CardAudience) -> Unit,
     onCapture: suspend () -> Unit,
     onNewCard: (() -> Unit)?,
+    onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     topRoom: Dp = OVERVIEW_TOP_ROOM,
 ) {
@@ -83,7 +83,7 @@ internal fun CardOverview(
         }
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
             if (cards.isEmpty()) {
-                ContainedLoadingIndicator(modifier = Modifier.align(Alignment.Center))
+                NoCards(loadFailed = uiState.loadFailed, onRetry = onRetry, modifier = Modifier.align(Alignment.Center))
             } else {
                 LazyVerticalGrid(
                     columns = OverviewCells(
