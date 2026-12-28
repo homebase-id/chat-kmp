@@ -239,6 +239,8 @@ class MessageInfoViewModel(
                 serverPresence = state.serverPresence,
                 canSendAgain = state.canSendAgain,
                 isRetrying = state.isRetrying,
+                // Our own copy has no server version until the create lands.
+                isEdit = message.versionTag != Uuid.NIL,
             )
             // The outbox row (when present) overrides the tag/server view —
             // a queued item is "still sending", whatever the tags claim — but a

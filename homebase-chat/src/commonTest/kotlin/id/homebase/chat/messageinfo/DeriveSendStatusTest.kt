@@ -226,4 +226,18 @@ class DeriveSendStatusTest {
         assertEquals(OutgoingSendState.Failed, r.sendState)
         assertTrue(r.canRetry)
     }
+
+    @Test
+    fun aPendingEditIsStillSendingAlthoughTheServerHasTheMessage() {
+        val result = deriveSendStatus(
+            isOwnMessage = true,
+            isPendingSend = true,
+            isFailedSend = false,
+            deliveryFailed = false,
+            serverPresence = ServerPresence.Present,
+            isEdit = true,
+        )
+        assertEquals(OutgoingSendState.Sending, result.sendState)
+        assertFalse(result.canRetry)
+    }
 }
