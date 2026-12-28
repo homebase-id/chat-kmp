@@ -101,10 +101,13 @@ import id.homebase.chat.viewonce.ViewOnceRules
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.ui.theme.Dimens
 import id.homebase.core.ui.theme.HomebaseTheme
+import id.homebase.resources.photobase_moment_action
 import id.homebase.resources.chat_moment_sharing
 import id.homebase.resources.chat_moment_sharing_failed
+import id.homebase.resources.chat_moment_marked
 import id.homebase.resources.chat_moment_marking
 import id.homebase.resources.chat_moment_mark_failed
+import id.homebase.resources.chat_moment_removed
 import id.homebase.resources.chat_moment_removing
 import id.homebase.resources.chat_moment_remove_failed
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -445,11 +448,14 @@ fun MessageBubbleRaw(
             return
         }
         is MessageContent.Moment -> {
-            // My moment keeps a bubble until it's on the server, for its failed icon and retry; then it's a status line.
+            // My moment keeps a bubble until it's on the server, for its failed icon and retry; then it's a status line,
+            // except on a Message info that was open meanwhile.
             val descriptor = content.descriptor
-            if (sentByYou && !message.isOnServer && descriptor != null) {
+            if (sentByYou && descriptor != null && (displayOnly || !message.isOnServer)) {
                 val failed = message.isFailedSend
                 val title = when {
+                    message.isOnServer && descriptor.isRetraction -> MR.string.chat_moment_removed
+                    message.isOnServer -> if (descriptor.isShared) MR.string.photobase_moment_action else MR.string.chat_moment_marked
                     descriptor.isRetraction -> if (failed) MR.string.chat_moment_remove_failed else MR.string.chat_moment_removing
                     descriptor.isShared -> if (failed) MR.string.chat_moment_sharing_failed else MR.string.chat_moment_sharing
                     else -> if (failed) MR.string.chat_moment_mark_failed else MR.string.chat_moment_marking

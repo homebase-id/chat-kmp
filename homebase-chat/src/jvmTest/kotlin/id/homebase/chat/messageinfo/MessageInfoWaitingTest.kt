@@ -29,7 +29,9 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.chat.data.MessageUiModel
+import id.homebase.chat.moments.MomentDescriptor
 import id.homebase.chat.services.MessageAppData
+import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.widget.OfflineAvatarKoin
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.util.FailureReason
@@ -112,6 +114,20 @@ class MessageInfoWaitingTest {
         actions.clear()
         onNodeWithText("Try now").performClick()
         assertEquals<List<MessageInfoUiAction>>(listOf(MessageInfoUiAction.TryNowClicked), actions)
+    }
+
+    @Test
+    fun aMomentSentWhileTheScreenIsOpenKeepsItsBubble() {
+        val sentMoment = message.copy(isPendingSend = false, versionTag = Uuid.random())
+        for ((descriptor, title) in listOf(
+            MomentDescriptor.shared("", emptyMap()) to "Moment",
+            MomentDescriptor(target = Uuid.random()) to "Marked as a moment",
+            MomentDescriptor.retracting(Uuid.random(), null) to "Removed from moments",
+        )) {
+            show(sent().copy(message = sentMoment.copy(messageContent = MessageContent.Moment(descriptor)))) {
+                onNodeWithText(title).assertIsDisplayed()
+            }
+        }
     }
 
     @Test
