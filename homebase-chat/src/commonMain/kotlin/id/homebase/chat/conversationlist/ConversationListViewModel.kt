@@ -143,6 +143,9 @@ enum class ConversationLoadTrigger {
     /** A notification tap resolved to a now-loaded conversation. */
     NotificationResolved,
 
+    /** A tap on this person's own reminder of an event: its message can be any age, so no sync is due to bring it. */
+    ReminderResolved,
+
     /**
      * Navigation caused by an incoming OS share (homebase-share:// on iOS,
      * ShareReceiverActivity → MainActivity on Android). This is the ONLY trigger
@@ -153,6 +156,10 @@ enum class ConversationLoadTrigger {
 
     /** Caller did not specify — investigate if these show up in a burst. */
     Unknown,
+    ;
+
+    /** The message it opens at is most likely new, so a sync is still to bring it. */
+    val isAnnounced: Boolean get() = this == NotificationResolved
 }
 
 @OptIn(FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -1014,11 +1021,12 @@ class ConversationListViewModel(
                 conversationStream.conversations,
             ) { tap, convos -> tap to convos }
                 .collect { (tap, convosState) ->
-                    if (tap != null && notifTapMark == null) {
-                        notifTapMark = TimeSource.Monotonic.markNow()
-                    }
+                    if (tap == null) return@collect
+                    if (notifTapMark == null) notifTapMark = TimeSource.Monotonic.markNow()
+                    val self = credentialsManager.getActiveDomain()
                     val resolved = resolveNotificationTap(
-                        tap = tap,
+                        // Not the one from before that call: picking another chat clears it.
+                        tap = pendingNotificationTap.state.value,
                         conversationIds = convosState.items.map { it.id }.toSet(),
                     ) ?: return@collect
                     Logger.i(tag = "NotifTap") {
@@ -1030,7 +1038,7 @@ class ConversationListViewModel(
                         conversationId = resolved.conversationId,
                         messageId = resolved.messageId,
                         scrollToBottom = true,
-                        trigger = ConversationLoadTrigger.NotificationResolved,
+                        trigger = notificationTrigger(resolved.senderId, self),
                     )
                     pendingNotificationTap.clearIfMatches(resolved.conversationId)
                 }
@@ -2049,13 +2057,12 @@ class ConversationListViewModel(
                 var setInitialScroll = true
 
                 if (messageIdForScroll != null) {
-                    val isAnnounced = trigger == ConversationLoadTrigger.NotificationResolved
                     Logger.d(tag = "ChatPaging") {
-                        "open conversationId=$conversationId hasCached=$hasCachedMessages at message=$messageIdForScroll announced=$isAnnounced"
+                        "open conversationId=$conversationId hasCached=$hasCachedMessages at message=$messageIdForScroll announced=${trigger.isAnnounced}"
                     }
-                    jumpCoordinator.openAt(conversationId, messageIdForScroll, isAnnounced) {
-                        // What a notification announces comes after the newest.
-                        if (!hasCachedMessages || isAnnounced) chatMessageStream.loadConversation(conversationId)
+                    jumpCoordinator.openAt(conversationId, messageIdForScroll, trigger.isAnnounced) {
+                        // For a notification the chat is at its newest, also when it was left further up.
+                        if (!hasCachedMessages || scrollToBottom) chatMessageStream.loadConversation(conversationId)
                     }
                 } else if (!hasCachedMessages) {
                     val savedAnchor = if (!scrollToBottom) {
@@ -2466,6 +2473,9 @@ internal fun resolveNotificationTap(
     if (tap == null) return null
     return tap.takeIf { conversationIds.contains(it.conversationId) }
 }
+
+internal fun notificationTrigger(senderId: String, self: OdinId?): ConversationLoadTrigger =
+    if (senderId == self?.domainName) ConversationLoadTrigger.ReminderResolved else ConversationLoadTrigger.NotificationResolved
 
 internal fun shouldRefreshLiveMention(
     pending: NextMention?,

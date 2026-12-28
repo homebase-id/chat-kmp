@@ -1,9 +1,11 @@
 package id.homebase.chat.conversationlist
 
+import co.touchlab.kermit.Logger
 import id.homebase.chat.services.AroundMessage
 import id.homebase.core.util.ScrollPosition
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -131,7 +133,8 @@ internal class MessageJumpCoordinator(
 
     /**
      * Opens a chat at [messageId] when this device can show that. When not it opens with what is here, through [loadWhatIsHere],
-     * and the jump goes on beside it. For one a notification [isAnnounced] it waits first: a sync is still to bring that.
+     * and the jump goes on beside it. For one a notification [isAnnounced] it waits first, as a sync is to bring that, and
+     * asks our server only when none did.
      */
     suspend fun openAt(conversationId: Uuid, messageId: Uuid, isAnnounced: Boolean, loadWhatIsHere: suspend () -> Unit) {
         cancel()
@@ -172,13 +175,24 @@ internal class MessageJumpCoordinator(
         }
     }
 
+    /** For a notification's message no sync brought. Without it the answer stays that it hasn't arrived: it is most likely new. */
+    private suspend fun fetchesOlder(conversationId: Uuid, messageId: Uuid): Boolean = try {
+        fetch(conversationId, messageId) == AroundMessage.Shown
+    } catch (e: Exception) {
+        currentCoroutineContext().ensureActive()
+        Logger.w(throwable = e, tag = JumpTargetWaiter.TAG) { "looking up $messageId in $conversationId failed" }
+        false
+    }
+
     private suspend fun fetchAndShow(conversationId: Uuid, messageId: Uuid, isAnnounced: Boolean): AroundMessage {
         messagesUiState.update { it.copy(awaitingJumpMessageId = messageId) }
         if (!isAnnounced) {
             val outcome = fetch(conversationId, messageId)
             if (outcome != AroundMessage.NotSynced) return outcome
         }
-        if (!awaitArrival(conversationId, messageId)) return AroundMessage.NotSynced
+        if (!awaitArrival(conversationId, messageId)) {
+            return if (isAnnounced && fetchesOlder(conversationId, messageId)) AroundMessage.Shown else AroundMessage.NotSynced
+        }
         // It may have come into the window by itself, or be left out of it for what is missing after it.
         return if (hasInWindow(conversationId, messageId)) AroundMessage.Shown else fetch(conversationId, messageId)
     }

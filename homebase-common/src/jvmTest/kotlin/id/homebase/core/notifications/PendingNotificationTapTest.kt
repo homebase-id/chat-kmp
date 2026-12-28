@@ -33,6 +33,8 @@ class PendingNotificationTapTest {
     private val msgA = Uuid.random()
     private val msgB = Uuid.random()
 
+    private fun PendingNotificationTap.set(conversationId: Uuid, messageId: Uuid) = set(conversationId, messageId, senderId = "sam.test")
+
     // ---------- API contract (basic set/clear/clearIfMatches semantics) ----------
 
     @Test
