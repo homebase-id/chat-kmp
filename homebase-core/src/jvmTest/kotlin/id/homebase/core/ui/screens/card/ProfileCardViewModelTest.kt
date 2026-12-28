@@ -1431,6 +1431,23 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aCircleThatBorrowsThePublicCardIsSentAsItRightAfterThePublicCardsFieldsChanged() = runTest(dispatcher) {
+        val host = FakeHost().apply { onExport = { send(CardEvent.Png(pngBase64(), 4, 6)) } }
+        val sender = FakeCardSending(backgroundScope)
+        val store = FakeCardStore(keepWrites = true)
+        val source = FakeSource(profile, cardRepository = CardRepository(store)).apply { circleList = listOf(CardCircle("office", "Office")) }
+        val vm = sendingViewModel(host, sender, ViewModelStore(), source)
+        vm.onSectionShown("moments", false)
+        vm.onSentCardOpened("office")
+
+        vm.onSendInChat(emptyList())
+        inRealTime { sender.started.await() }
+
+        assertEquals("office", sender.card?.circleId)
+        assertEquals(vm.uiState.value.cards.publicCard()?.id.toString(), sender.card?.cardId)
+    }
+
+    @Test
     fun aCircleCardWhoseEditCouldNotBeStoredIsNotSentAsThePublicCard() = runTest(dispatcher) {
         val host = FakeHost().apply { onExport = { send(CardEvent.Png(pngBase64(), 4, 6)) } }
         val sender = FakeCardSending(backgroundScope)

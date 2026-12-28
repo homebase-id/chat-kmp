@@ -121,9 +121,9 @@ class CardPickTest {
     }
 
     @Test
-    fun anOlderCircleMessageOpensTheReadersCircleCardOrSaysItIsAnother() {
+    fun anOlderCircleMessageOpensTheReadersCircleCardOrThePublicOne() {
         assertEquals("dossier" to false, pickSentCard(listOf(public, work), SentCard("work")).let { it.card?.design to it.isAnother })
-        assertEquals("poster" to true, pickSentCard(listOf(public), SentCard("work")).let { it.card?.design to it.isAnother })
+        assertEquals("poster" to false, pickSentCard(listOf(public), SentCard("work")).let { it.card?.design to it.isAnother })
     }
 
     @Test

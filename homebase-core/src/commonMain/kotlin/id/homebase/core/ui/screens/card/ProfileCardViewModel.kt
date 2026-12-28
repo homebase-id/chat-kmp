@@ -1058,7 +1058,8 @@ class ProfileCardViewModel(
         val audience = card.audience
         _uiState.update {
             it.copy(
-                cards = it.cards.map { c -> if (c.audience == audience) c.copy(overrides = c.overrides.copy(fields = fields)) else c },
+                cards = if (audience == CardAudience.Public) it.cards.withPublicSaved(card.design, card.overrides.copy(fields = fields))
+                else it.cards.map { c -> if (c.audience == audience) c.copy(overrides = c.overrides.copy(fields = fields)) else c },
                 previewOverrides = it.previewOverrides?.copy(fields = fields),
             )
         }

@@ -50,6 +50,7 @@ internal fun pickSentCard(attributes: List<ProfileAttribute>, sent: SentCard): S
         // Never stored, so it was the public card's look, also for a circle that borrows it.
         return SentCardPick(pickCard(attributes.filterNot { it.isCircleCard() }), asCircle, isAnother = false)
     }
+    // An older message doesn't say which card it was, so nothing is claimed about it.
     val picked = pickCard(attributes)
-    return SentCardPick(picked, isCircle = picked?.isCircle ?: asCircle, isAnother = sent.cardId != null || picked?.isCircle == false)
+    return SentCardPick(picked, isCircle = picked?.isCircle ?: asCircle, isAnother = sent.cardId != null)
 }
