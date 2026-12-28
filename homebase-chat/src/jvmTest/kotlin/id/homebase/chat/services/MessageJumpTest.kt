@@ -3,11 +3,13 @@
 package id.homebase.chat.services
 
 import id.homebase.api.client.drives.query.QueryBatchCursor
+import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.JumpTargetResolution
 import id.homebase.chat.conversationlist.JumpTargetWaiter
 import id.homebase.chat.conversationlist.MessageJumpCoordinator
 import id.homebase.chat.conversationlist.MessageListContentModel
 import id.homebase.chat.conversationlist.MessageListUiState
+import id.homebase.chat.conversationlist.notificationTrigger
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -411,6 +413,20 @@ internal class MessageJumpTest : ChatOnDeviceTest() {
     }
 
     @Test
+    fun theReminderOfAnOldEventFindsItsMessage() = onDevice(Server(400)) { device ->
+        val messages = device.server.messages
+        device.has(*messages.takeLast(10).toTypedArray(), completeSince = after(390))
+        val chat = Chat(device, this)
+
+        chat.openAt(messages[100].id, notificationTrigger("frodo.test", self = OdinId("frodo.test")).isAnnounced)
+        chat.until("the jump landed") { chat.landed == listOf(messages[100].id) }
+
+        assertEquals(listOf(messages[100].id), device.server.lookups)
+        assertEquals(0, chat.syncsAskedFor)
+        assertEquals(emptyList(), chat.reported)
+    }
+
+    @Test
     fun aNotificationsMessageIsWaitedForWithNoLookup() = listOf(true, false).forEach { itComes ->
         onDevice(Server(400)) { device ->
             val messages = device.server.messages
@@ -418,7 +434,7 @@ internal class MessageJumpTest : ChatOnDeviceTest() {
             val announced = device.server.add(at = 401 * STEP)
             val chat = Chat(device, this)
 
-            chat.openAt(announced.id, isAnnounced = true)
+            chat.openAt(announced.id, notificationTrigger("sam.test", self = OdinId("frodo.test")).isAnnounced)
             chat.until("it waits, with the newest shown") { chat.syncsAskedFor == 1 && chat.state.value.messages.size == 10 }
             assertEquals(announced.id, chat.state.value.awaitingJumpMessageId)
             if (itComes) {

@@ -156,6 +156,10 @@ enum class ConversationLoadTrigger {
 
     /** Caller did not specify — investigate if these show up in a burst. */
     Unknown,
+    ;
+
+    /** The message it opens at is new, and a sync is still to bring it. */
+    val isAnnounced: Boolean get() = this == NotificationResolved
 }
 
 @OptIn(FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -2052,13 +2056,12 @@ class ConversationListViewModel(
                 var setInitialScroll = true
 
                 if (messageIdForScroll != null) {
-                    val isAnnounced = trigger == ConversationLoadTrigger.NotificationResolved
                     Logger.d(tag = "ChatPaging") {
-                        "open conversationId=$conversationId hasCached=$hasCachedMessages at message=$messageIdForScroll announced=$isAnnounced"
+                        "open conversationId=$conversationId hasCached=$hasCachedMessages at message=$messageIdForScroll announced=${trigger.isAnnounced}"
                     }
-                    jumpCoordinator.openAt(conversationId, messageIdForScroll, isAnnounced) {
+                    jumpCoordinator.openAt(conversationId, messageIdForScroll, trigger.isAnnounced) {
                         // What a notification announces comes after the newest.
-                        if (!hasCachedMessages || isAnnounced) chatMessageStream.loadConversation(conversationId)
+                        if (!hasCachedMessages || trigger.isAnnounced) chatMessageStream.loadConversation(conversationId)
                     }
                 } else if (!hasCachedMessages) {
                     val savedAnchor = if (!scrollToBottom) {
