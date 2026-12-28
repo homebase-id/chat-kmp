@@ -21,6 +21,7 @@ import androidx.fragment.app.FragmentContainerView
 import androidx.pdf.ExperimentalPdfApi
 import androidx.pdf.view.PdfView
 import androidx.pdf.viewer.fragment.PdfViewerFragment
+import androidx.pdf.viewer.fragment.R
 import java.io.File
 
 private class TapDetectingFrameLayout(
@@ -137,7 +138,11 @@ class ReportingPdfViewerFragment : PdfViewerFragment() {
         insetView = null
     }
 
-    private fun PdfView.applyScrollInset() = setPadding(0, scrollInset.top, 0, scrollInset.bottom)
+    private fun PdfView.applyScrollInset() {
+        setPadding(0, scrollInset.top, 0, scrollInset.bottom)
+        // The library's Edit button sits at the fragment's bottom edge, not the PdfView's.
+        view?.findViewById<View>(R.id.toolBoxView)?.translationY = -scrollInset.bottom.toFloat()
+    }
 
     override fun onLoadDocumentError(error: Throwable) {
         super.onLoadDocumentError(error)

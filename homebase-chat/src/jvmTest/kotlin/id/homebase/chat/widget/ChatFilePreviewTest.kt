@@ -1,5 +1,8 @@
 package id.homebase.chat.widget
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,7 +66,9 @@ class ChatFilePreviewTest {
         var open by mutableStateOf(true)
         setContent {
             HomebaseTheme(darkTheme = false) {
-                if (open) ChatFilePreview("a.pdf", FilePreviewKind.Pdf, Instant.fromEpochSeconds(0), file.path, false, {}, {})
+                AnimatedVisibility(open, exit = fadeOut(tween(1_000))) {
+                    ChatFilePreview("a.pdf", FilePreviewKind.Pdf, Instant.fromEpochSeconds(0), file.path, false, {}, {}, this)
+                }
             }
         }
         waitUntil(timeoutMillis = 10_000) { onAllNodesWithContentDescription("PDF page 1 of 3").fetchSemanticsNodes().isNotEmpty() }
@@ -87,9 +92,11 @@ class ChatFilePreviewTest {
 
         tapToggle()
         assertTrue(SystemBars.hidden.value)
+        mainClock.autoAdvance = false
         open = false
-        waitForIdle()
-        assertFalse(SystemBars.hidden.value)
+        mainClock.advanceTimeBy(100)
+        assertFalse(SystemBars.hidden.value, "the bars wait for the viewer to finish fading")
+        onNodeWithContentDescription("PDF page 1 of 3").assertExists()
     }
 
     @Test
@@ -99,7 +106,7 @@ class ChatFilePreviewTest {
         setContent {
             HomebaseTheme(darkTheme = false) {
                 surface = MaterialTheme.colorScheme.surface
-                ChatFilePreview("a.txt", FilePreviewKind.Text, Instant.fromEpochSeconds(0), file.path, false, {}, {})
+                ChatFilePreview("a.txt", FilePreviewKind.Text, Instant.fromEpochSeconds(0), file.path, false, {}, {}, null)
             }
         }
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("readable").fetchSemanticsNodes().isNotEmpty() }
