@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class MessageDeliveryTest {
@@ -55,6 +56,18 @@ class MessageDeliveryTest {
         assertEquals(emptyList(), toRetry)
         assertTrue(state.history.single().isInOutbox)
         assertTrue(state.loadFailed)
+    }
+
+    @Test
+    fun aFailedReReadKeepsTheHistoryWithoutAnError() = runTest {
+        serverSays(failed("bob.test"))
+        delivery.load()
+        server = { error("offline") }
+
+        delivery.load(keepShown = true)
+
+        assertEquals("bob.test", state.history.single().recipient)
+        assertFalse(state.loadFailed)
     }
 
     @Test

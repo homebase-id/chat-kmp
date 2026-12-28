@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -96,30 +97,7 @@ class MessageInfoViewModel(
                 message?.let {
                     follow(it.id)
                     startDelivery(it)
-                }
-
-                // Load reactions
-                viewModelScope.launch {
-                    try {
-                        val messageId = message?.id ?: return@launch
-                        val rawReactions = chatMessageActionService.getReactions(messageId)
-                        val reactions = rawReactions.map { reaction ->
-                            val displayName = contactService.resolveByOdinId(reaction.odinId).name
-                            ReactionUiModel(
-                                odinId = reaction.odinId.domainName,
-                                displayName = displayName,
-                                emoji = reaction.emoji,
-                            )
-                        }
-                        _uiState.update {
-                            it.copy(
-                                reactions = reactions,
-                                isReactionsLoading = false,
-                            )
-                        }
-                    } catch (e: Exception) {
-                        _uiState.update { it.copy(isReactionsLoading = false) }
-                    }
+                    followReactions(it.id)
                 }
             } catch (_: Exception) {
                 _uiState.update {
@@ -160,6 +138,28 @@ class MessageInfoViewModel(
         }
     }
 
+    private fun followReactions(messageId: Uuid) {
+        viewModelScope.launch {
+            chatMessageStream.messageChanges(messageId).onStart { emit(Unit) }.conflate().collect {
+                try {
+                    val reactions = chatMessageActionService.getReactions(messageId).map { reaction ->
+                        ReactionUiModel(
+                            odinId = reaction.odinId.domainName,
+                            displayName = contactService.resolveByOdinId(reaction.odinId).name,
+                            emoji = reaction.emoji,
+                        )
+                    }
+                    _uiState.update { it.copy(reactions = reactions) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(e) { "MessageInfo: reactions not read uniqueId=$messageId" }
+                }
+                _uiState.update { it.copy(isReactionsLoading = false) }
+            }
+        }
+    }
+
     private fun startDelivery(message: MessageUiModel) {
         val delivery = MessageDelivery(
             readHistory = {
@@ -176,7 +176,7 @@ class MessageInfoViewModel(
             delivery.state.collect(::showDelivery)
         }
         viewModelScope.launch { delivery.load() }
-        viewModelScope.launch { chatMessageStream.messageChanges(message.id).conflate().collect { delivery.load() } }
+        viewModelScope.launch { chatMessageStream.messageChanges(message.id).conflate().collect { delivery.load(keepShown = true) } }
     }
 
     private fun showDelivery(state: MessageDelivery.State) {

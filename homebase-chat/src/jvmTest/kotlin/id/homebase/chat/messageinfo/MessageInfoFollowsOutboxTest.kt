@@ -6,21 +6,31 @@ import id.homebase.api.client.auth.OwnerSession
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.files.DriveOutboxUploader
+import id.homebase.api.client.drives.files.reactions.DriveFileGroupReactionProvider
+import id.homebase.api.client.drives.files.reactions.GetGroupReactionsResponse
+import id.homebase.api.client.drives.files.reactions.GroupReactionItem
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.client.websockets.InternalDriveFileId
 import id.homebase.api.common.OdinId
+import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.Outbox
 import id.homebase.api.sync.database.OutboxUploader
+import id.homebase.chat.services.ChatMessageActionService
 import id.homebase.chat.services.ChatMessageStreamTestFixture
 import id.homebase.chat.services.ChatMessageStreamTestFixture.Companion.chatDriveId
 import id.homebase.chat.services.ChatMessageStreamTestFixture.Companion.testDomain
 import id.homebase.chat.services.ChatProtocol
+import id.homebase.chat.services.FakeConversationParticipantLookup
+import id.homebase.chat.services.FakeLocalLastReadUpdater
 import id.homebase.chat.services.NoopFileOperationsProvider
+import id.homebase.chat.services.convo.FakeConversationLoader
 import id.homebase.chat.services.testContactService
 import id.homebase.chat.services.testOwnerSessionRepository
 import id.homebase.chat.unwired
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
@@ -53,7 +63,7 @@ class MessageInfoFollowsOutboxTest {
 
     private class Open(
         val test: TestScope, val app: ChatMessageStreamTestFixture, val uploader: ScriptedUploader, val historyReads: List<String>,
-        val messageId: Uuid, val screen: ViewModelStore, val viewModel: MessageInfoViewModel,
+        val reactions: MutableList<GroupReactionItem>, val messageId: Uuid, val screen: ViewModelStore, val viewModel: MessageInfoViewModel,
     ) {
         val state get() = viewModel.uiState.value
 
@@ -80,9 +90,14 @@ class MessageInfoFollowsOutboxTest {
         Dispatchers.setMain(dispatcher)
         val uploader = ScriptedUploader()
         val historyReads = mutableListOf<String>()
+        val reactions = mutableListOf<GroupReactionItem>()
         val http = HttpClient(MockEngine {
             if (it.url.encodedPath.endsWith("transfer-history")) historyReads += it.url.encodedPath
-            respondError(HttpStatusCode.InternalServerError)
+            if (it.url.encodedPath.endsWith("group-reactions")) {
+                respond(OdinSystemSerializer.serialize(GetGroupReactionsResponse(reactions.toList())))
+            } else {
+                respondError(HttpStatusCode.InternalServerError)
+            }
         })
         val app = ChatMessageStreamTestFixture.build(this, dispatcher, uploader = uploader)
         val screen = ViewModelStore()
@@ -100,13 +115,17 @@ class MessageInfoFollowsOutboxTest {
                 ownerSessionRepository = testOwnerSessionRepository(OwnerSession(OdinId(testDomain), null, null, null, null, null, null, null)),
                 driveFileProvider = DriveFileProvider(http, credentials, DriveFileProviderCached(http, credentials, NoopFileOperationsProvider())),
                 contactService = testContactService(app.dbm, credentials, app.eventBus, backgroundScope),
-                chatMessageActionService = unwired(),
+                chatMessageActionService = ChatMessageActionService(
+                    unwired(), FakeConversationParticipantLookup(), FakeConversationLoader(), FakeLocalLastReadUpdater(), app.stream,
+                    DriveFileGroupReactionProvider(http, credentials), credentials, unwired(), unwired(),
+                    app.dbm, app.outboxSync, app.optimisticWriter,
+                ),
                 chatMessageSenderService = unwired(),
                 outboxSync = app.outboxSync,
             )
             screen.put("info", viewModel)
             runCurrent()
-            Open(this, app, uploader, historyReads, messageId, screen, viewModel).check()
+            Open(this, app, uploader, historyReads, reactions, messageId, screen, viewModel).check()
         } finally {
             screen.clear()
             app.close()
@@ -204,6 +223,18 @@ class MessageInfoFollowsOutboxTest {
         assertFalse(state.hasLingeringOutboxRow)
         assertEquals(sent.fileId, state.message!!.fileId)
         assertTrue(sent.fileId.toString() in historyReads.last(), "the recipients are read for the file the server has")
+    }
+
+    @Test
+    fun aReactionThatArrivesMeanwhileIsListed() = waiting {
+        assertTrue(state.reactions.isEmpty())
+        val reacted = app.buildMessageFile(userDateMs = 9_000, uniqueId = messageId)
+        app.commit(reacted)
+        reactions += GroupReactionItem("""{"emoji":"X"}""", OdinId("bob.test"), InternalDriveFileId(chatDriveId, reacted.fileId), 0)
+        app.eventBus.emit(BackendEvent.DataEvent.BatchReceived(chatDriveId, listOf(reacted)))
+        test.runCurrent()
+
+        assertEquals("bob.test" to "X", state.reactions.single().let { it.odinId to it.emoji })
     }
 
     @Test
