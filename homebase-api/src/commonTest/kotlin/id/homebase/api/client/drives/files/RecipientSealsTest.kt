@@ -23,6 +23,9 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 import kotlin.uuid.Uuid
 
 class RecipientSealsTest {
@@ -77,6 +80,28 @@ class RecipientSealsTest {
         listOf(PeerKey.NoDrive, PeerKey.Unsupported, PeerKey.Unknown(null)).forEach { pippins ->
             assertEquals(request, request.sealedForRecipients(seals { mapOf(sam to ready(samPoint), pippin to pippins) }), "$pippins")
         }
+    }
+
+    @Test
+    fun aRecipientWithoutAKeyIsAskedForAgainOnlyAfterFiveMinutes() = runTest {
+        val time = TestTimeSource()
+        var asked = 0
+        var pippins: PeerKey = PeerKey.Unknown(null)
+        val both = listOf(sam, pippin)
+        val seals = RecipientSeals(time) { recipients ->
+            asked++
+            recipients.associateWith { if (it == pippin) pippins else ready(point()) }
+        }
+
+        assertNull(seals.seal(chat, both, KeyHeader.newRandom16()))
+        pippins = ready(point())
+        time += 5.minutes - 1.seconds
+        assertNull(seals.seal(chat, both, KeyHeader.newRandom16()))
+        assertEquals(1, asked, "pippin was asked for a moment ago")
+        assertEquals(setOf(sam), seals.seal(chat, listOf(sam), KeyHeader.newRandom16())!!.keys, "a chat without pippin is sealed as before")
+
+        time += 1.seconds
+        assertEquals(setOf(sam, pippin), seals.seal(chat, both, KeyHeader.newRandom16())!!.keys)
     }
 
     @Test
