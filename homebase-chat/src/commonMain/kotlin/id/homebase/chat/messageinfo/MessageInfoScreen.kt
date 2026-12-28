@@ -248,14 +248,16 @@ fun MessageInfoUi(
             } else {
                 Spacer(modifier = Modifier.height(16.dp))
                 uiState.message?.let { message ->
-                    val isSentByYou = message.isAuthoredBy(uiState.ownerSession?.odinId)
+                    val isSentByYou = message.isFromActiveUser(uiState.ownerSession?.odinId)
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                         horizontalArrangement = if (isSentByYou) Arrangement.End else Arrangement.Start
                     ) {
                         if (isSentByYou) {
+                            // The status below can know more than the message's own tag, such as that the server already has it.
                             SentMessageBubbleDisplayOnly(
                                 message = message,
+                                isPendingSend = uiState.isOnItsWay,
                             )
                         } else {
                             ReceivedMessageBubbleDisplayOnly(

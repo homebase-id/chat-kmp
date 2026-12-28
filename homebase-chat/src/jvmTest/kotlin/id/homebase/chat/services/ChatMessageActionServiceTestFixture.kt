@@ -210,6 +210,7 @@ class ChatMessageActionServiceTestFixture(
                 credentialsManager = credentialsManager,
                 peerUploadProvider = PeerDriveUploadProvider(httpClient, credentialsManager, NoopFileOperationsProvider()),
                 fileHttpProvider = DriveFileHttpProvider(httpClient, credentialsManager),
+                seals = noSeals,
             )
         } else {
             ThrowingOutboxUploader

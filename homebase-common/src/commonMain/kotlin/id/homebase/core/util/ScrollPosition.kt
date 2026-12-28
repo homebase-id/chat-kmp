@@ -29,3 +29,5 @@ fun LazyListState.boundedFirstVisibleItemIndex(itemsSize: Int): Int? {
     if (itemsSize <= 0) return null
     return firstVisibleItemIndex.coerceIn(0, itemsSize - 1)
 }
+
+val LazyListState.isAtTop: Boolean get() = firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0

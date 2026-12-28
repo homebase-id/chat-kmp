@@ -62,10 +62,13 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.*
@@ -197,16 +200,19 @@ class OutboxSync(
 ) {
     // The threads use the DB & Network, so we use the IO dispatcher
     private val scope = scope ?: supervisedScope("outbox-sync", ioDispatcher)
-    @kotlin.concurrent.Volatile
-    private var isOnline = false
-
-    fun setOnline(online: Boolean) {
-        isOnline = online
-    }
+    private val _online = MutableStateFlow(false)
 
     /** Whether the outbox is currently allowed to send (the connection is up).
      *  When false, queued items can't even attempt — Message Info shows
      *  "waiting for connection" rather than a meaningless backoff countdown. */
+    val online: StateFlow<Boolean> = _online.asStateFlow()
+
+    private val isOnline get() = _online.value
+
+    fun setOnline(online: Boolean) {
+        _online.value = online
+    }
+
     fun isCurrentlyOnline(): Boolean = isOnline
 
     private val MAX_SENDING_THREADS = OUTBOX_BULK_SENDING + 1
@@ -771,18 +777,9 @@ class OutboxSync(
                 var queued = false
                 var started = false
                 eventBus.events.drop(eventBus.events.replayCache.size).first {
-                    val row = when (it) {
-                        is BackendEvent.OutboxEvent.Completed -> return@first queued && !started && !isDueNow(driveId, uniqueId)
-                        is BackendEvent.OutboxEvent.ItemEnqueued -> it.driveId to it.uniqueId
-                        is BackendEvent.OutboxEvent.ItemStarted -> it.driveId to it.fileId
-                        is BackendEvent.OutboxEvent.ItemCompleted -> it.driveId to it.uniqueId
-                        is BackendEvent.OutboxEvent.ItemFailed -> it.driveId to it.uniqueId
-                        is BackendEvent.OutboxEvent.OutboxItemDropped -> it.driveId to it.uniqueId
-                        is BackendEvent.OutboxEvent.ItemStopped -> it.driveId to it.uniqueId
-                        else -> null
-                    }
+                    if (it is BackendEvent.OutboxEvent.Completed) return@first queued && !started && !isDueNow(driveId, uniqueId)
                     when {
-                        row != (driveId to uniqueId) -> false
+                        it !is BackendEvent.OutboxEvent.RowEvent || it.driveId != driveId || it.uniqueId != uniqueId -> false
                         it is BackendEvent.OutboxEvent.ItemEnqueued -> { queued = true; false }
                         it is BackendEvent.OutboxEvent.ItemStarted -> { started = true; false }
                         else -> started
@@ -793,6 +790,10 @@ class OutboxSync(
                 onEnd()
             }
         }
+
+    /** A row on [driveId] was queued, started or ended an attempt: a [pendingRowSnapshot] read before may be out of date. */
+    public fun rowChanges(driveId: Uuid): Flow<BackendEvent.OutboxEvent.RowEvent> =
+        eventBus.events.filterIsInstance<BackendEvent.OutboxEvent.RowEvent>().filter { it.driveId == driveId }
 
     /** Upload type of the pending row for (driveId, uniqueId), or null if none
      *  is queued. Lets a caller branch on create-vs-update before enqueuing. */

@@ -3,10 +3,10 @@ package id.homebase.chat.services
 import id.homebase.api.client.drives.files.RecipientTransferHistoryEntry
 import id.homebase.api.client.drives.files.TransferStatus
 import id.homebase.resources.MR
+import id.homebase.resources.error_recipient_key_unavailable
 import id.homebase.resources.error_access_denied
 import id.homebase.resources.error_delivery_failed
 import id.homebase.resources.error_recipient_storage_full
-import id.homebase.resources.error_server_not_responding
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -51,10 +51,10 @@ class RecipientDeliveryStatusTest {
     }
 
     @Test
-    fun theirServerGaveNoKeys_isFailedAndSaysTheyDidNotAnswer() {
+    fun theirKeyCouldNotBeHad_isFailedAndSaysSo() {
         val entry = entry(TransferStatus.RecipientKeysUnavailable, isInOutbox = false)
         assertEquals(ChatDeliveryStatus.Failed, entry.toChatDeliveryStatus())
-        assertEquals(MR.string.error_server_not_responding, entry.latestTransferStatus.toErrorDetailRes())
+        assertEquals(MR.string.error_recipient_key_unavailable, entry.latestTransferStatus.toErrorDetailRes())
     }
 
     @Test

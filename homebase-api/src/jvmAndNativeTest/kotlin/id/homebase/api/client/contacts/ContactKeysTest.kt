@@ -26,7 +26,6 @@ import id.homebase.api.sync.database.createRawInMemoryDriver
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.io.encoding.Base64
-import kotlin.test.assertNull
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -128,6 +127,7 @@ class ContactKeysTest {
         assertContentEquals(samPoint, assertIs<PeerKey.Ready>(found.getValue(sam)).key.bytes, "a drive their keys don't list")
         assertEquals(PeerKey.NoDrive, found.getValue(merry), "not connected")
         assertIs<PeerKey.Unknown>(found.getValue(pippin), "our server failed and so did theirs: nothing held")
+        assertEquals(3, setup.asked.size, "each is asked for once")
         assertEquals(setOf(sam, pippin), setup.askedDrive.toSet(), "the keys route failing falls back to their drive")
         assertContentEquals(filesyncPoint, assertIs<PeerKey.Ready>(setup.keys.driveKey(sam, PeerDrive("filesync", "files"))).key.bytes)
     }
@@ -192,13 +192,16 @@ class ContactKeysTest {
     }
 
     @Test
-    fun aChatSendAsksAtMostOnceInAWhile() = runBlocking {
+    fun aChatSendAsksAtMostOnceInAWhile_untilTheKeyIsDropped() = runBlocking {
         val setup = setup(emptyMap())
         val seals = RecipientSeals(setup.keys)
 
-        repeat(2) { assertNull(seals.seal(SystemDriveConstants.chatDrive.alias, listOf(sam), KeyHeader.newRandom16())) }
+        repeat(2) { assertEquals(emptyMap(), seals.seal(SystemDriveConstants.chatDrive.alias, listOf(sam), KeyHeader.newRandom16())) }
 
         assertEquals(1, setup.asked.size)
+        seals.dropKeys(listOf(sam))
+        seals.seal(SystemDriveConstants.chatDrive.alias, listOf(sam), KeyHeader.newRandom16())
+        assertEquals(2, setup.asked.size)
     }
 
     private suspend fun <T> lookupAt(at: Long, lookup: suspend () -> T): T {
