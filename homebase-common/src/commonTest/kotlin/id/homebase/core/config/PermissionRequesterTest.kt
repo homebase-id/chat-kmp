@@ -28,6 +28,14 @@ class PermissionRequesterTest {
         assertEquals(emptySet(), drivesChatAsksFor().filter { it in miniAppDrives }.toSet(), "Chat's sign-in asks for these mini apps' drives")
     }
 
+    // The owner console makes a missing drive that a request names, as a Server Share unless the request says otherwise.
+    @Test
+    fun chatAsksForItsDriveWithoutBeingAbleToMakeIt() {
+        for (request in targetDriveAccessRequest + circleDriveTargetRequest) {
+            assertEquals(setOf("a", "t", "p", "ts"), request.toJsonObject().keys)
+        }
+    }
+
     @Test
     fun everyOtherRequestIsAMiniAppsOwn() {
         val miniAppIds = MINI_APPS.associateBy { it.registration.appId }
