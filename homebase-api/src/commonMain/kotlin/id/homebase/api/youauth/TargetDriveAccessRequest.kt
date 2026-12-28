@@ -15,7 +15,7 @@ import kotlinx.serialization.serializer
  * @param name Human-readable name for the drive
  * @param description Description of the drive purpose
  * @param permissions List of permission types requested
- * @param driveSlug Stable, human-readable identifier for this drive (e.g. "chat"). The server
+ * @param driveSlug Stable, human-readable identifier for this drive (e.g. "vault"). The server
  *   requires one on every drive the request may create; it matches `BuiltinDrives.DriveSlug` in odin-core.
  * @param driveTypeSlug Stable, human-readable identifier for the drive's type (e.g. "chat").
  *   Matches `BuiltinDrives.DriveTypeSlug` in odin-core.
@@ -23,7 +23,7 @@ import kotlinx.serialization.serializer
  * @param allowAnonymousRead Whether anonymous read access is allowed
  * @param allowSubscriptions Whether subscriptions are allowed
  * @param requireStorageKey Read counts as granted only with the drive's storage key; client-side, never sent
- * @param grantOnly Another app owns the drive: send only its address, which the owner console grants but never creates, adopts or changes
+ * @param grantOnly Ask for access only: without the drive's definition the owner console grants it but never creates, adopts or changes it
  * @param sharingModel How the drive is created when it doesn't exist yet; an existing drive keeps its own. Null means collaborative
  * @param blockEnumeration Only the owner and its apps list the drive's files; sent also with [grantOnly], as asking for it
  *   is how an existing drive gets it
