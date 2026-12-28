@@ -19,6 +19,12 @@ data class TimeRowCursor(
     }
 
     companion object {
+        /** Before every row of [time], as none is row 0. Without a row, the sort order says which end of it is meant. */
+        fun startOf(time: UnixTimeUtc) = TimeRowCursor(time, 0L)
+
+        /** After every row of [time]. */
+        fun endOf(time: UnixTimeUtc) = TimeRowCursor(time, Long.MAX_VALUE)
+
         fun fromJson(jsonString: String): TimeRowCursor {
             try {
                 return Json.decodeFromString(jsonString)

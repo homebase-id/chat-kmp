@@ -168,14 +168,9 @@ internal fun ConversationMessagesPane(
         val threshold = PaginatedConversationState.LOAD_MORE_THRESHOLD
         snapshotFlow {
             val info = listState.layoutInfo
-            val total = info.totalItemsCount
-            if (total == 0) return@snapshotFlow false to false
-            val firstIdx = listState.boundedFirstVisibleItemIndex(total)
-                ?: return@snapshotFlow false to false
-            val lastIdx = info.visibleItemsInfo.lastOrNull()?.index ?: firstIdx
-            val nearTop = firstIdx < threshold
-            val nearBottom = lastIdx > total - 1 - threshold
-            nearTop to nearBottom
+            val lastIdx = info.visibleItemsInfo.lastOrNull()?.index
+            val nearBottom = lastIdx != null && lastIdx > info.totalItemsCount - 1 - threshold
+            listState.isNearTop() to nearBottom
         }.collect { (nearTop, nearBottom) ->
             if (nearTop && hasOlderState.value && !isLoadingOlderState.value) {
                 onUiAction(ConversationListUiAction.LoadOlderMessages(conversationId))
@@ -184,6 +179,10 @@ internal fun ConversationMessagesPane(
                 onUiAction(ConversationListUiAction.LoadNewerMessages(conversationId))
             }
         }
+    }
+
+    LoadOlderFromServerNearTop(listState, conversation.conversation.id, uiState) {
+        onUiAction(ConversationListUiAction.LoadOlderMessagesFromServer(conversation.conversation.id, isAskedByUser = false))
     }
 
     val seen = remember(conversation.conversation.id) { mutableSetOf<Uuid>() }

@@ -292,7 +292,8 @@ member who has Photos set up, so it stays theirs whatever happens to the chat.
   an earlier moment, or hidden from me by my leaving the chat (`exitedAt`), as the chat hides it.
   It copies only while Photos is set up and unlocked on this device.
 - **Older moments too.** A moment from before Photos was set up on this device is copied once it is, as is
-  every moment already synced to a device that signs in again (its last 14 days, plus what "Load more" brought).
+  every moment already synced to a device that signs in again (its newest 1,000
+  chat files, plus what its chats loaded since).
 - **Per chat, on by default.** The chat's settings screen has "Copy moments to Photos". Off is a local tag
   on the conversation file (`ConversationMomentsNotCopiedTag`), so it follows the user to their other
   devices. A moment that arrives while it's off is handled without a copy and isn't copied when it's

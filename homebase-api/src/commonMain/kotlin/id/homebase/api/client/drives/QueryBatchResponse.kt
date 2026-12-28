@@ -1,5 +1,6 @@
 package id.homebase.api.client.drives
 
+import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.common.time.UnixTimeUtc
 import kotlinx.serialization.Serializable
 
@@ -33,6 +34,7 @@ data class QueryBatchResponse(
 
     val hasMoreRows: Boolean
 ) {
+    fun cursor(): QueryBatchCursor? = cursorState?.let(QueryBatchCursor::fromJson)
 
     companion object {
         fun fromInvalidDrive(name: String): QueryBatchResponse {

@@ -277,6 +277,23 @@ class ConversationPreviewWriteTest {
     }
 
     @Test
+    fun theListShowsWhileItsFirstSyncStillAsksForTheMessages() = app {
+        arrives(message("hello there", base))
+        await { it.unreadCount == 1 }
+        readUpTo(base)
+        write()
+        stream.reset()
+
+        fixture.eventBus.emit(BackendEvent.DriveEvent.Progress(fixture.chatDriveId, 1))
+
+        // Not just the row: the write's own event can bring that by itself.
+        withTimeout(5_000) { stream.conversations.first { it.dataReady } }
+        assertEquals("hello there", row.lastMessage?.text)
+        assertFalse(stream.conversations.value.enrichment.hasLastMessages)
+        assertEquals(base, row.latestMessageTimestamp.toEpochMilliseconds())
+    }
+
+    @Test
     fun markedAsReadFromANotificationTheFileGetsThePreviewToo() = app {
         fixture.insertHomebaseFile(message("while the app was closed", base))
         stream.removeConversation(convoId)
@@ -882,6 +899,37 @@ class ConversationPreviewWriteTest {
         fixture.optimisticWriter.stampConversationDraft(fixture.chatDriveId, convoId, "a draft", UnixTimeUtc(base))
         assertEquals("hologram", saved()?.lastMessagePreview?.kind)
         assertEquals(7, saved()?.lastReadTime?.milliseconds)
+    }
+
+    @Test
+    fun openingAChatReadBeforePreviewsWereKeptWritesItOnce() = app {
+        fixture.optimisticWriter.stampConversationLastReadTime(fixture.chatDriveId, convoId, UnixTimeUtc(base), latestMessageTimestamp = UnixTimeUtc(base))
+        await { it.hasHadMessages }
+        fixture.insertHomebaseFile(message("read long ago", base))
+        val before = fileUpdated()
+
+        stream.onConversationFilled(convoId)
+        assertEquals("read long ago", row.lastMessage?.text)
+        write()
+        assertEquals("read long ago", saved()?.lastMessagePreview?.text)
+        assertEquals(before + 1, fileUpdated())
+        await { it.storedPreview != null && !it.isMarked }
+
+        stream.onConversationFilled(convoId)
+        write()
+        assertEquals(before + 1, fileUpdated(), "not at each opening")
+    }
+
+    @Test
+    fun openingAChatDoesntPutAnOlderMessageOverOneThatJustArrived() = app {
+        fixture.insertHomebaseFile(message("older", base))
+        // Not in the database: as if it came after that was read.
+        fixture.eventBus.emit(BackendEvent.DataEvent.BatchReceived(fixture.chatDriveId, listOf(message("newer", base + 1))))
+        await { it.lastMessage?.text == "newer" }
+
+        stream.onConversationFilled(convoId)
+
+        assertEquals("newer", row.lastMessage?.text)
     }
 
     @Test

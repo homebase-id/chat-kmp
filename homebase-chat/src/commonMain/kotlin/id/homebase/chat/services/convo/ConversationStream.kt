@@ -422,6 +422,12 @@ class ConversationStream(
                         }
                     }
 
+                    // A first sync writes the conversations before it asks for any message.
+                    is BackendEvent.DriveEvent.Progress ->
+                        if (event.driveId == chatDrive && !_conversations.value.dataReady) {
+                            runGuardedInitialLoad(onFailure = {}) { loadBasicConversations() }
+                        }
+
                     is BackendEvent.OutboxEvent.OptimisticRollback ->
                         if (event.driveId == chatDrive) event.groupId?.let { refreshRow(it, ::showLastMessageAgain) }
 
@@ -459,7 +465,7 @@ class ConversationStream(
                             processMessageBatchIncrementally(messageFiles)
                     }
 
-                    // Started / Progress are state-machine signals we don't act on.
+                    // Started is a state-machine signal we don't act on.
                     else -> {}
                 }
             }
@@ -781,6 +787,23 @@ class ConversationStream(
             )
         }
         writeDuePreviews(before, after.items)
+    }
+
+    /** An opened chat, its newest messages here now, gets a preview if its file has none: one last read before apps kept them. */
+    suspend fun onConversationFilled(conversationId: Uuid) {
+        if (getConversationById(conversationId)?.storedPreview != null) return
+        val newest = mapper.lastMessageHere(conversationId) ?: return
+        val before = _conversations.value.items
+        updateConversation(conversationId) {
+            val known = it.newestMessage
+            when {
+                it.storedPreview != null -> it
+                // One that arrived since is newer than what was read above.
+                known != null && known.at >= newest.at -> it.copy(previewDue = true)
+                else -> it.withNewestMessage(newest).copy(previewDue = true)
+            }
+        }
+        writeDuePreviews(before, _conversations.value.items)
     }
 
     /** One sync can bring an edit or deletion of the message a conversation file has, and a newer one. */
