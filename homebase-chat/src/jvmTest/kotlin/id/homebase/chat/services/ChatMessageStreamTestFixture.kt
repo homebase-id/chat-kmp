@@ -12,6 +12,7 @@ import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.query.DriveQueryProvider
+import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.DatabaseManager
@@ -69,6 +70,13 @@ internal class ChatMessageStreamTestFixture private constructor(
         CompletableDeferred<Unit>().also { done ->
             stream.onPostSyncRefreshComplete = { done.complete(Unit) }
         }
+
+    /** A sync that wrote [brought] files ends, and the loaded chats have caught up. */
+    suspend fun syncEnds(brought: Int = 1) {
+        val refreshed = awaitPostSyncRefresh()
+        eventBus.emit(BackendEvent.DriveEvent.Stopped(chatDriveId, brought, BackendEvent.DriveResult.Completed))
+        refreshed.await()
+    }
 
     /** Build a chat-message header without writing it to `DriveMainIndex`. */
     fun buildMessageFile(

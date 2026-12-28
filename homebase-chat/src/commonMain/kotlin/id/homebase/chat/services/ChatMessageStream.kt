@@ -675,15 +675,12 @@ class ChatMessageStream(
      * would otherwise stay stale across a sync round.
      *
      * Skips windows where the user has scrolled deep into history
-     * (`hasNewerMessages == true`): merging the latest page into such a
-     * window would leave a gap. Those windows refresh naturally when the
-     * user scrolls back to the latest page (`loadNewerMessages` pulls the
-     * intervening pages).
+     * (`hasNewerMessages == true`): those refresh when the user scrolls back
+     * to the latest page (`loadNewerMessages` pulls the intervening pages).
      *
-     * Uses [PaginatedConversationState.upsert] (idempotent by message id)
-     * rather than [PaginatedConversationState.setInitialWindow] so the
-     * caller's scroll position, isLoading flags, and cursors are
-     * preserved.
+     * Uses [PaginatedConversationState.upsert], so the scroll position,
+     * isLoading flags and cursors are preserved, unless more came than that
+     * can take.
      */
     private suspend fun refreshCachedWindows() {
         try {
@@ -725,7 +722,7 @@ class ChatMessageStream(
         }
     }
 
-    /** All there is now from the oldest message of [window] on, or its hasMoreRows says that more came than it can take. */
+    /** What there is now from the oldest message of [window] on. hasMoreRows: more came than can be added to it. */
     private suspend fun fetchFromOldestOf(window: MessageWindow, conversationId: Uuid, filledFrom: TimeRowCursor?): BatchResult<MessageUiModel> {
         val oldest = window.messages.minOfOrNull { it.sqlUserDate }
         if (oldest == null || window.hasReadNothing) return fetchWindowPage(conversationId, filledFrom)
@@ -764,11 +761,7 @@ class ChatMessageStream(
             // the loader's pre-write snapshot.
             paginatedState.markInitialLoadDirty(conversationId)
             val window = paginatedState.getWindow(conversationId) ?: return@forEach
-            // Gate: when the user has paged backwards (hasNewerMessages == true), the
-            // window doesn't include the latest messages. Stream events that arrive while
-            // the user is deep in history would land out of order; defer them until the
-            // user explicitly returns to the latest page (FAB → ScrollToLatest in PR-B).
-            // In PR-A hasNewerMessages is always false, so this gate is a no-op.
+            // Scrolling down, or going to the newest, reads them.
             if (window.hasNewerMessages) return@forEach
             // Evict stale entries where the server returned a file whose id (uniqueId)
             // changed (e.g. cleared on delete, so id falls back to fileId). Without this,

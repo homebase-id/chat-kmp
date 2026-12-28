@@ -133,6 +133,10 @@ internal abstract class ChatOnDeviceTest {
 
         suspend fun scrollUp() = if (window.hasOlderMessages) stream.loadOlderMessages(conversationId) else stream.loadOlderMessagesFromServer(conversationId)
 
+        suspend fun scrollUpToTheOldestHere() {
+            while (window.hasOlderMessages) stream.loadOlderMessages(conversationId)
+        }
+
         suspend fun restarted() = Device(server, ChatMessageStreamTestFixture.build(scope, httpClient = server.client, inner = database), database, scope)
 
         fun assertShows(vararg messages: List<Sent>) = assertEquals(describe(messages.flatMap { it }.map { it.at }), describe(window.messages.map { it.sqlUserDate.toEpochMilliseconds() }))

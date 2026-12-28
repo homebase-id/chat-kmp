@@ -67,15 +67,7 @@ class ChatMessageStreamLoadRaceTest {
         // Reader is now parked holding the pre-write snapshot.
         fetchA.reached.await()
         fixture.commit(racingMessage)
-        val refreshDone = fixture.awaitPostSyncRefresh()
-        fixture.eventBus.emit(
-            BackendEvent.DriveEvent.Stopped(
-                driveId = chatDriveId,
-                totalCount = 1,
-                result = BackendEvent.DriveResult.Completed,
-            )
-        )
-        refreshDone.await()
+        fixture.syncEnds()
 
         fetchA.release()
         load.join()
@@ -158,15 +150,7 @@ class ChatMessageStreamLoadRaceTest {
         // Commit during the initial fetch — this is what triggers the re-read.
         fetchA.reached.await()
         fixture.commit(duringFetchA)
-        val refreshDone = fixture.awaitPostSyncRefresh()
-        fixture.eventBus.emit(
-            BackendEvent.DriveEvent.Stopped(
-                driveId = chatDriveId,
-                totalCount = 1,
-                result = BackendEvent.DriveResult.Completed,
-            )
-        )
-        refreshDone.await()
+        fixture.syncEnds()
 
         // Arm the re-read's query before letting the initial fetch finish.
         val reRead = gate.armNextRead(messagePageRead)
@@ -221,15 +205,7 @@ class ChatMessageStreamLoadRaceTest {
 
         fetchA.reached.await()
         fixture.commit(racingMessage)
-        val refreshDone = fixture.awaitPostSyncRefresh()
-        fixture.eventBus.emit(
-            BackendEvent.DriveEvent.Stopped(
-                driveId = chatDriveId,
-                totalCount = 1,
-                result = BackendEvent.DriveResult.Completed,
-            )
-        )
-        refreshDone.await()
+        fixture.syncEnds()
 
         fetchA.release()
         load.join()
