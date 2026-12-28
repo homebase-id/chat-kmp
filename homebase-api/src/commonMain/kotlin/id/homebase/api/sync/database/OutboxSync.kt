@@ -961,6 +961,7 @@ class OutboxSync(
      *  attempt in mm:ss / waiting on an earlier message / why it last failed"
      *  without deserializing the request json. */
     public data class PendingRowSnapshot(
+        val uniqueId: Uuid,
         /** Milliseconds epoch of the next attempt (0 / sentinel = "shortly").
          *  Rows written before the checkInFailed unit fix may carry a
          *  seconds-epoch value — display code must normalize. */
@@ -985,7 +986,10 @@ class OutboxSync(
         /** Why the last upload attempt failed, or null when no attempt has
          *  failed yet this session. */
         val lastError: UploadFailure? = null,
-    )
+    ) {
+        /** [lastError] under the id the log has it by. */
+        val errorReport: String? get() = lastError?.let { "$uniqueId\n${it.details}" }
+    }
 
     /** Whether the row is queued and free to upload now: in flight, or due and not waiting on an earlier row. */
     public suspend fun isDueNow(driveId: Uuid, uniqueId: Uuid): Boolean {
@@ -1003,6 +1007,7 @@ class OutboxSync(
     private suspend fun Outbox.toSnapshot(): PendingRowSnapshot {
         val dependencyPending = dependencyUniqueId?.let { databaseManager.outbox.existsByUniqueId(it) } ?: false
         return PendingRowSnapshot(
+            uniqueId = uniqueId,
             nextRunTime = nextRunTime,
             checkOutCount = checkOutCount,
             isCheckedOut = checkOutStamp != null,

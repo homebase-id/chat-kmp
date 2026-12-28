@@ -264,7 +264,7 @@ class MessageInfoViewModel(
                 nextAttemptAtMs = effective?.let { nextAttemptDeadlineMs(it.isCheckedOut, it.nextRunTime) },
                 waitingOnEarlierMessage = waiting,
                 waitingReason = effective?.lastError?.waitingToSendReason(),
-                failureDetails = effective?.lastError?.details,
+                failureDetails = effective?.errorReport,
                 isCheckedOut = effective?.isCheckedOut == true,
                 isActivelyUploading = effective?.isActivelyUploading == true,
                 // Offline only matters while something is actually queued.

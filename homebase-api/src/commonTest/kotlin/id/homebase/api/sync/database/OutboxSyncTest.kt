@@ -1589,7 +1589,9 @@ class OutboxSyncTest {
         assertNotNull(row, "a storage-full message must not be dropped")
         assertEquals(0L, row.checkOutCount, "storage full must not use up the retry budget")
         assertTrue(row.nextRunTime >= before + 3_590_000, "it waits out Retry-After, not the 30s backoff")
-        assertEquals(id.homebase.api.client.FailureKind.StorageFull, sync.pendingRowSnapshot(drive, uid)!!.lastError?.kind)
+        val snapshot = sync.pendingRowSnapshot(drive, uid)!!
+        assertEquals(id.homebase.api.client.FailureKind.StorageFull, snapshot.lastError?.kind)
+        assertEquals("$uid\n${uploader.failureException}", snapshot.errorReport)
         assertEquals(0, uploader.uploaded.size)
     }
 

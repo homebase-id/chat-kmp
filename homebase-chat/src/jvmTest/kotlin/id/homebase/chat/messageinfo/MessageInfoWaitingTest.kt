@@ -1,7 +1,10 @@
 package id.homebase.chat.messageinfo
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -14,7 +17,10 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import id.homebase.api.client.KeyHeader
@@ -67,14 +73,16 @@ class MessageInfoWaitingTest {
         waitingReason = null, failureDetails = null, attemptNumber = null, canTryNow = false, nextAttemptAtMs = null,
     )
 
-    private fun show(state: MessageInfoUiState, name: String? = null, check: ComposeUiTest.() -> Unit = {}) {
+    private fun show(state: MessageInfoUiState, name: String? = null, fontScale: Float = 1f, check: ComposeUiTest.() -> Unit = {}) {
         for (dark in listOf(false, true)) runDesktopComposeUiTest(411, 860) {
             // The spinner never lets the screen go idle.
             mainClock.autoAdvance = false
             setContent {
                 KoinIsolatedContext(OfflineAvatarKoin) {
                     HomebaseTheme(darkTheme = dark, followsSystemTheme = false) {
-                        MessageInfoUi(uiState = state, onUiAction = { actions += it })
+                        CompositionLocalProvider(LocalDensity provides Density(1f, fontScale)) {
+                            MessageInfoUi(uiState = state, onUiAction = { actions += it })
+                        }
                     }
                 }
             }
@@ -119,6 +127,23 @@ class MessageInfoWaitingTest {
     fun aFullStorageKeepsItsMessage() = show(queued().copy(waitingReason = FailureReason.Known(MR.string.msg_storage_full)), "storage-full") {
         onNodeWithText("Not sent: your Homebase storage is full. It sends once you free up space.").assertIsDisplayed()
         assertSpinners(1)
+    }
+
+    @Test
+    fun largeTextNeverCutsTheAppsOwnReason() =
+        show(queued().copy(waitingReason = FailureReason.Known(MR.string.msg_storage_full)), "large-text", fontScale = 2f) {
+            val lines = mutableListOf<TextLayoutResult>()
+            onNodeWithText("Not sent: your Homebase storage", substring = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(lines) }
+            assertTrue(lines.single().lineCount > 2 && !lines.single().hasVisualOverflow)
+        }
+
+    @Test
+    fun aFailedRowDueRightNowSaysItTriesAgainShortly() {
+        show(queued().copy(nextAttemptAtMs = null)) { onNodeWithText("Trying again shortly.").assertIsDisplayed() }
+        show(queued().copy(nextAttemptAtMs = null, waitingReason = null)) {
+            onNodeWithText("Trying again", substring = true).assertDoesNotExist()
+        }
     }
 
     @Test

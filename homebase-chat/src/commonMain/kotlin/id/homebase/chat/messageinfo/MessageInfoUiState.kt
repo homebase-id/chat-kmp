@@ -110,7 +110,7 @@ data class MessageInfoUiState(
     val waitingOnEarlierMessage: Boolean = false,
     /** Why the last send attempt failed. */
     val waitingReason: FailureReason? = null,
-    /** The last attempt's whole technical error: copied for a bug report, never shown. */
+    /** The last attempt's whole technical error, under the id of the message it was for: copied for a bug report, never shown. */
     val failureDetails: String? = null,
     /** Snapshot of the earlier message this one is blocked on (when
      *  [waitingOnEarlierMessage]) — its progress is what's shown, since it's the

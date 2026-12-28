@@ -150,16 +150,16 @@ private fun OutboxRowDetails(uiState: MessageInfoUiState, onTryNow: () -> Unit, 
         }
         if (!uiState.isActivelyUploading) {
             uiState.waitingReason?.let { reason ->
-                StatusDetail(
-                    text = when (reason) {
-                        is FailureReason.Known -> stringResource(reason.res)
-                        is FailureReason.Quoted -> stringResource(MR.string.msg_stuck_reason, reason.text)
-                    },
-                    maxLines = 2,
-                )
+                when (reason) {
+                    is FailureReason.Known -> StatusDetail(stringResource(reason.res))
+                    is FailureReason.Quoted -> StatusDetail(stringResource(MR.string.msg_stuck_reason, reason.text), maxLines = 2)
+                }
             }
         }
-        if (!uiState.outboxIsOffline) uiState.nextAttemptAtMs?.let { NextAttemptCountdown(it) }
+        val dueNow = uiState.waitingReason != null && !uiState.isCheckedOut
+        if (!uiState.outboxIsOffline && (uiState.nextAttemptAtMs != null || dueNow)) {
+            NextAttemptCountdown(uiState.nextAttemptAtMs ?: 0L)
+        }
         uiState.attemptNumber?.takeIf { it > ATTEMPTS_BEFORE_COUNT_SHOWS }?.let { attempt ->
             StatusDetail(stringResource(MR.string.msg_send_attempt, attempt, uiState.maxAttempts))
         }
@@ -465,7 +465,7 @@ fun MessageInfoUi(
                     }
                     uiState.failureDetails?.let { details ->
                         TextButton(
-                            onClick = { copyToClipboard("$idText\n$details") },
+                            onClick = { copyToClipboard(details) },
                             // The button's own 12dp, so its label lines up with the text above.
                             modifier = Modifier.padding(start = 4.dp),
                         ) {
