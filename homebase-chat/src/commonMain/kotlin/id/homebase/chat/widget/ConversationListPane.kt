@@ -63,6 +63,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -198,6 +199,8 @@ fun ConversationListPane(
             ?.let { resolveTopConversationId(it.list) }
     }
 
+    StayAtTop(listState, firstRow = (uiState.conversationsContent as? ConversationListContentState.Items)?.list?.firstOrNull()?.listKey)
+
     // The saved scroll position is an index, so a list that reordered while the user was away
     // restores them onto a different conversation. Land at the top instead, once per return,
     // whenever the #1 conversation is no longer the one they last saw.
@@ -209,9 +212,7 @@ fun ConversationListPane(
             return@LaunchedEffect
         }
         checkTopOnReturn = false
-        val isAtTop = listState.firstVisibleItemIndex == 0 &&
-                listState.firstVisibleItemScrollOffset == 0
-        if (shouldScrollToTop(uiState.listTopSnapshotId, topConversationId, isAtTop)) {
+        if (shouldScrollToTop(uiState.listTopSnapshotId, topConversationId, listState.isAtTop)) {
             listState.requestScrollToItem(0)
         }
         onUiAction(ConversationListUiAction.SnapshotListTop)
@@ -626,18 +627,7 @@ fun ConversationListPane(
                             is ConversationListContentState.Items -> {
                                 items(
                                     content.list,
-                                    key = { listItem ->
-                                        when (listItem) {
-                                            is ConversationListContentModel.Conversation ->
-                                                listItem.conversation.conversation.id
-
-                                            is ConversationListContentModel.Message ->
-                                                listItem.message.id
-
-                                            is ConversationListContentModel.Header ->
-                                                listItem.resource.key
-                                        }
-                                    },
+                                    key = { it.listKey },
                                     // Conversation rows, message-search hits and headers are three
                                     // different shapes; without a contentType the list tries to reuse
                                     // one as another and rebuilds the composition instead. See the
@@ -924,4 +914,25 @@ private fun ActionButton(
         modifier = modifier.size(ActionButtonSize).shadow(elevation, ActionButtonShapes.shape),
         content = content,
     )
+}
+
+private val ConversationListContentModel.listKey: Any
+    get() = when (this) {
+        is ConversationListContentModel.Conversation -> conversation.conversation.id
+        is ConversationListContentModel.Message -> message.id
+        is ConversationListContentModel.Header -> resource.key
+    }
+
+private val LazyListState.isAtTop get() = firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0
+
+/** A LazyColumn holds on to its first row, so one that lands above it would stay out of sight. */
+@Composable
+private fun StayAtTop(listState: LazyListState, firstRow: Any?) {
+    val shown = remember { mutableListOf(firstRow) }
+    // Between composition and layout: once laid out, the list no longer counts as at its top.
+    SideEffect {
+        if (shown[0] == firstRow) return@SideEffect
+        shown[0] = firstRow
+        if (listState.isAtTop) listState.requestScrollToItem(0)
+    }
 }
