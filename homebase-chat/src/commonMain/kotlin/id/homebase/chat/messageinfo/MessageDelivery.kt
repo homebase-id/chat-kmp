@@ -43,7 +43,8 @@ internal class MessageDelivery(
     private var isSending = false
     private var timesQueued = 0
 
-    suspend fun load() = loading.withLock {
+    /** With [keepShown] a failed read isn't reported while there is a history to show. */
+    suspend fun load(keepShown: Boolean = false) = loading.withLock {
         val queuedBefore = timesQueued
         try {
             val history = readHistory()
@@ -59,7 +60,7 @@ internal class MessageDelivery(
             throw e
         } catch (e: Exception) {
             Logger.w(e, tag = TAG) { "transfer history not read" }
-            _state.update { it.copy(isLoading = false, loadFailed = true) }
+            _state.update { it.copy(isLoading = false, loadFailed = it.loadFailed || !keepShown || it.history.isEmpty()) }
         }
     }
 

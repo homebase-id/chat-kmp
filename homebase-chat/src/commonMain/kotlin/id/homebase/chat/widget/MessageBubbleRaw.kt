@@ -101,10 +101,13 @@ import id.homebase.chat.viewonce.ViewOnceRules
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.ui.theme.Dimens
 import id.homebase.core.ui.theme.HomebaseTheme
+import id.homebase.resources.chat_moment_shared_you
 import id.homebase.resources.chat_moment_sharing
 import id.homebase.resources.chat_moment_sharing_failed
+import id.homebase.resources.chat_moment_marked
 import id.homebase.resources.chat_moment_marking
 import id.homebase.resources.chat_moment_mark_failed
+import id.homebase.resources.chat_moment_removed
 import id.homebase.resources.chat_moment_removing
 import id.homebase.resources.chat_moment_remove_failed
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -126,6 +129,7 @@ import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -445,17 +449,19 @@ fun MessageBubbleRaw(
             return
         }
         is MessageContent.Moment -> {
-            // My moment keeps a bubble until it's on the server, for its failed icon and retry; then it's a status line.
+            // My moment keeps a bubble until it's on the server, for its failed icon and retry; then the chat shows a status line.
             val descriptor = content.descriptor
-            if (sentByYou && !message.isOnServer && descriptor != null) {
+            if (sentByYou && descriptor != null) {
                 val failed = message.isFailedSend
                 val title = when {
+                    message.isOnServer && descriptor.isShared -> null
+                    message.isOnServer -> if (descriptor.isRetraction) MR.string.chat_moment_removed else MR.string.chat_moment_marked
                     descriptor.isRetraction -> if (failed) MR.string.chat_moment_remove_failed else MR.string.chat_moment_removing
                     descriptor.isShared -> if (failed) MR.string.chat_moment_sharing_failed else MR.string.chat_moment_sharing
                     else -> if (failed) MR.string.chat_moment_mark_failed else MR.string.chat_moment_marking
                 }
                 MomentSendingBubble(
-                    title = stringResource(title),
+                    title = title?.let { stringResource(it) } ?: pluralStringResource(MR.plurals.chat_moment_shared_you, 1, 1),
                     clusterPosition = clusterPosition,
                     sentAt = message.userDate,
                     isPendingSend = isPendingSend,

@@ -248,7 +248,7 @@ fun MessageInfoUi(
             } else {
                 Spacer(modifier = Modifier.height(16.dp))
                 uiState.message?.let { message ->
-                    val isSentByYou = message.isAuthoredBy(uiState.ownerSession?.odinId)
+                    val isSentByYou = message.isFromActiveUser(uiState.ownerSession?.odinId)
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                         horizontalArrangement = if (isSentByYou) Arrangement.End else Arrangement.Start

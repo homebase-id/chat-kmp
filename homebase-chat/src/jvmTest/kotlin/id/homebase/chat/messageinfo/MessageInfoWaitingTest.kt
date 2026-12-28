@@ -119,6 +119,22 @@ class MessageInfoWaitingTest {
     }
 
     @Test
+    fun aMomentSentWhileTheScreenIsOpenKeepsItsBubble() {
+        val sentMoment = message.copy(
+            isPendingSend = false, versionTag = Uuid.random(), messageAppData = MessageAppData(deliveryStatus = ChatDeliveryStatus.Sent.value),
+        )
+        for ((descriptor, title) in listOf(
+            MomentDescriptor.shared("", emptyMap()) to "You shared a moment",
+            MomentDescriptor(target = Uuid.random()) to "Marked as a moment",
+            MomentDescriptor.retracting(Uuid.random(), null) to "Removed from moments",
+        )) {
+            show(sent().copy(message = sentMoment.copy(messageContent = MessageContent.Moment(descriptor)))) {
+                onNodeWithText(title).assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
     fun aServerRefusalIsQuotedAndSeveralAttemptsAreCounted() = show(
         queued().copy(waitingReason = FailureReason.Quoted("The folder is full. ".repeat(20).trim()), attemptNumber = 4), "refused",
     ) {

@@ -84,7 +84,7 @@ data class MessageInfoUiState(
     val isOwnMessage: Boolean = false,
     /** Server-side existence of the message file, keyed by uniqueId. */
     val serverPresence: ServerPresence = ServerPresence.Unknown,
-    /** Pending outbox row for the message (own pending/failed messages only);
+    /** The message's outbox row, if it has one;
      *  non-null means the send is still queued → Queued state + Try-now. */
     val outboxRow: OutboxSync.PendingRowSnapshot? = null,
     /** True while the by-uniqueId server existence check is in flight. */
@@ -98,6 +98,8 @@ data class MessageInfoUiState(
     val retryMode: RetryMode? = null,
     /** Whether to surface the Try-now affordance (Queued message, not in flight). */
     val canTryNow: Boolean = false,
+    /** A Try now is being handled; the button and the countdown stay away until it is. */
+    val isTryingNow: Boolean = false,
     /** Attempt about to run (= failed attempts + 1); shown only after several. */
     val attemptNumber: Int? = null,
     /** Cap shown next to [attemptNumber] before the row is dropped. */

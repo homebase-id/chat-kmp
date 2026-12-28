@@ -1,7 +1,5 @@
 package id.homebase.chat.services.convo
 
-import id.homebase.api.client.auth.OwnerSession
-import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.ArchivalStatus
@@ -23,6 +21,7 @@ import id.homebase.chat.data.textPreview
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.mapToMessageData
 import id.homebase.chat.services.testContactService
+import id.homebase.chat.services.testOwnerSessionRepository
 import id.homebase.chat.services.outbox.MAX_LOCAL_APP_DATA_BYTES
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -192,7 +191,7 @@ class ConversationPreviewWriteTest {
             stream = ConversationStream(
                 credentialsManager = fixture.credentialsManager,
                 contactService = testContactService(fixture.dbm, fixture.credentialsManager, fixture.eventBus, scope),
-                ownerSessionRepository = signedOutOwner(),
+                ownerSessionRepository = testOwnerSessionRepository(session = null),
                 dbm = fixture.dbm,
                 eventBus = fixture.eventBus,
                 scope = scope,
@@ -943,12 +942,5 @@ class ConversationPreviewWriteTest {
         assertEquals("hello", row.lastMessage?.text)
         assertEquals(alice, row.lastMessageFrom)
         assertTrue(!row.isKnownEmpty)
-    }
-
-    private companion object {
-        /** Its constructor isn't visible here; all the list asks is who is signed in. */
-        fun signedOutOwner(): OwnerSessionRepository = unwired<OwnerSessionRepository>().also { repository ->
-            OwnerSessionRepository::class.java.getDeclaredField("user").apply { isAccessible = true }.set(repository, MutableStateFlow<OwnerSession?>(null))
-        }
     }
 }
