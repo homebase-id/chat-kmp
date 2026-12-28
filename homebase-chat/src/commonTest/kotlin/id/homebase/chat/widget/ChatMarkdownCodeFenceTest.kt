@@ -44,4 +44,16 @@ class ChatMarkdownCodeFenceTest {
     fun unclosedTildeBlockShowsEveryLine() = runComposeUiTest {
         assertShows("~~~\none\ntwo\n```", "one\ntwo\n```")
     }
+
+    @Test
+    fun unclosedBlockInAQuoteShowsEveryLine() = runComposeUiTest {
+        assertShows("> ```\n> one\n> two", "one\ntwo")
+    }
+
+    @Test
+    fun blockWithoutCodeShowsItsSource() {
+        for (content in listOf("```", "```kotlin", "```\n```", "~~~")) {
+            runComposeUiTest { assertShows(content, content) }
+        }
+    }
 }
