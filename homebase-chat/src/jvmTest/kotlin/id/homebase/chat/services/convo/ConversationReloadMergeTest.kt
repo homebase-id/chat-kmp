@@ -1,9 +1,9 @@
 package id.homebase.chat.services.convo
 
-import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.common.OdinId
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
+import id.homebase.chat.data.textMessageHere
 import id.homebase.core.avatars.ConversationAvatarModel
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -19,7 +19,7 @@ import kotlin.uuid.Uuid
  * with freshly mapped disk rows on every chat-drive `DriveEvent.Stopped(totalCount > 0)`.
  *
  * The regression this exists to guard against: on app open the reload wiped every resolved
- * snippet back to the `mapToBasic` `" "` placeholder, so populated rows rendered the
+ * snippet, so populated rows rendered the
  * "No messages yet" fallback until `enrichWithLastMessages` re-ran its JOIN — measured at
  * 115-452ms on a Redmi Note 5 Pro.
  *
@@ -31,8 +31,6 @@ class ConversationReloadMergeTest {
     private val alice = OdinId("alice.test")
     private val convoId = Uuid.parse("11111111-1111-1111-1111-111111111111")
 
-    private val videoPayload = PayloadDescriptor(key = "chat_web0", contentType = "video/mp4")
-
     /** A row as it lives in memory once the message pipeline has enriched it. */
     private fun enrichedInMemory(
         lastMessage: String = "hello there",
@@ -40,12 +38,11 @@ class ConversationReloadMergeTest {
         lastRead: Long = 0L,
         dirty: Boolean = false,
         unreadCount: Int = 3,
-        firstPayload: PayloadDescriptor? = null,
         state: ConversationState = ConversationState.Active,
     ) = ConversationUiModel(
         id = convoId,
         name = "alice",
-        lastMessage = lastMessage,
+        newestMessage = textMessageHere(lastMessage, latestMs, from = alice, deliveryStatus = 40),
         latestMessageTimestamp = Instant.fromEpochMilliseconds(latestMs),
         unreadCount = unreadCount,
         avatarInitials = "",
@@ -57,22 +54,14 @@ class ConversationReloadMergeTest {
             type = ConversationAvatarModel.Type.Connection,
             odinId = alice,
         ),
-        lastMessageDeliveryStatus = 40,
-        lastMessageIsPendingSend = false,
-        lastMessageIsDeleted = false,
-        lastMessageFirstPayload = firstPayload,
-        lastMessageHasMultiplePayloads = false,
-        lastMessageIsFromActiveUser = true,
-        lastMessageSender = alice,
         admins = emptySet(),
         conversationState = state,
     )
 
     /**
      * A row straight out of `ConversationMapper.mapToBasic` — the shape
-     * `loadBasicConversations` produces. No preview data of any kind: the mapper does one
-     * plain SELECT and hardcodes `lastMessage = " "`, leaving every other `lastMessage*`
-     * field on its default. `unreadCount` is always 0 (the disk row cannot know it).
+     * `loadBasicConversations` produces. No message: the mapper does one
+     * plain SELECT. `unreadCount` is always 0 (the disk row cannot know it).
      */
     private fun diskBasic(
         latestMs: Long = 10_000L,
@@ -81,7 +70,6 @@ class ConversationReloadMergeTest {
     ) = ConversationUiModel(
         id = convoId,
         name = "alice",
-        lastMessage = " ",
         latestMessageTimestamp = Instant.fromEpochMilliseconds(latestMs),
         unreadCount = 0,
         avatarInitials = "",
@@ -99,7 +87,7 @@ class ConversationReloadMergeTest {
 
     /**
      * THE regression guard. A post-sync reload maps the conversation file again and gets
-     * the `" "` placeholder back. The reconcile must keep the preview the message pipeline
+     * no message with it. The reconcile must keep the preview the message pipeline
      * resolved, or the row renders "No messages yet" for the width of the enrich JOIN.
      */
     @Test
@@ -109,29 +97,10 @@ class ConversationReloadMergeTest {
             prior = enrichedInMemory(lastMessage = "hello there"),
         )
 
-        assertEquals("hello there", result.merged.lastMessage)
-        assertTrue(
-            result.merged.lastMessage.isNotBlank(),
-            "a reloaded row must never fall back to the mapToBasic placeholder — " +
-                "that is the 'No messages yet' flash",
-        )
-        assertEquals(40, result.merged.lastMessageDeliveryStatus)
-        assertEquals(alice, result.merged.lastMessageSender)
-        assertTrue(result.merged.lastMessageIsFromActiveUser)
-    }
-
-    /**
-     * A media-only message has a blank `lastMessage` and renders from its payload icon
-     * instead. Dropping the payload blanks the row just as visibly, so it is carried too.
-     */
-    @Test
-    fun reloadKeepsPayloadOnlyPreview() {
-        val result = mergeReloadedConversationRow(
-            disk = diskBasic(),
-            prior = enrichedInMemory(lastMessage = "", firstPayload = videoPayload),
-        )
-
-        assertEquals(videoPayload, result.merged.lastMessageFirstPayload)
+        assertEquals("hello there", result.merged.lastMessage?.text)
+        assertFalse(result.merged.isKnownEmpty, "that is the 'No messages yet' flash")
+        assertEquals(40, result.merged.lastMessageHere?.deliveryStatus)
+        assertEquals(alice, result.merged.lastMessageFrom)
     }
 
     @Test
@@ -199,11 +168,10 @@ class ConversationReloadMergeTest {
     fun deletedPlaceholderCarriesNoPreview() {
         val result = mergeReloadedConversationRow(
             disk = diskBasic(state = ConversationState.Deleted),
-            prior = enrichedInMemory(lastMessage = "hello there", firstPayload = videoPayload),
+            prior = enrichedInMemory(lastMessage = "hello there"),
         )
 
-        assertEquals(" ", result.merged.lastMessage)
-        assertNull(result.merged.lastMessageFirstPayload)
+        assertNull(result.merged.lastMessage)
     }
 
     @Test
@@ -213,7 +181,7 @@ class ConversationReloadMergeTest {
             prior = enrichedInMemory(lastMessage = "hello there"),
         )
 
-        assertEquals(" ", result.merged.lastMessage)
+        assertNull(result.merged.lastMessage)
     }
 
     // The reload reads the list when it writes, so a notification's cold Mark as read that
@@ -235,10 +203,33 @@ class ConversationReloadMergeTest {
     fun reloadKeepsLeftSticky() {
         val row = reloadedRows(
             current = listOf(enrichedInMemory(state = ConversationState.Left)),
-            disk = listOf(diskBasic(state = ConversationState.Active)),
+            disk = listOf(diskBasic(state = ConversationState.Removed)),
         ).items.single()
 
         assertEquals(ConversationState.Left, row.conversationState)
+    }
+
+    @Test
+    fun reloadTakesWhenWeLeftFromTheFile() {
+        val left = enrichedInMemory(state = ConversationState.Left).copy(exitedAt = Instant.fromEpochMilliseconds(1_000))
+        val disk = diskBasic(state = ConversationState.Left).copy(exitedAt = Instant.fromEpochMilliseconds(2_000))
+        assertEquals(disk.exitedAt, reloadedRows(listOf(left), listOf(disk)).items.single().exitedAt)
+    }
+
+    @Test
+    fun reloadShowsThatWeWereAddedAgain() {
+        val left = enrichedInMemory(state = ConversationState.Left).copy(exitedAt = Instant.fromEpochMilliseconds(1_000))
+        val row = reloadedRows(listOf(left), listOf(diskBasic(state = ConversationState.RejoinPending))).items.single()
+        assertEquals(ConversationState.RejoinPending, row.conversationState)
+        assertNull(row.exitedAt)
+    }
+
+    @Test
+    fun aLastMessageLoadedBeforeWeLeftDoesNotReplaceTheOneShownSince() {
+        val before = listOf(enrichedInMemory(lastMessage = "earlier", latestMs = 5_000))
+        val loaded = listOf(enrichedInMemory(lastMessage = "after", latestMs = 20_000))
+        val now = before.map { it.copy(exitedAt = Instant.fromEpochMilliseconds(10_000)) }
+        assertEquals("earlier", withLoadedLastMessages(now, before, loaded).single().lastMessage?.text)
     }
 
     @Test

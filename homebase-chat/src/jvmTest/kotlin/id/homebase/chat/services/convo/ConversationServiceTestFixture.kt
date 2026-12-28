@@ -115,10 +115,12 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
     suspend fun build(
         scope: CoroutineScope = TestScope(),
         lastReadDebounceMs: Long = Long.MAX_VALUE / 2,
+        previewDebounceMs: Long = lastReadDebounceMs,
         resendBytes: id.homebase.api.client.drives.files.ResendPayloadByteSource? = null,
         fileOperationsProvider: id.homebase.api.file.FileOperationsProvider? = null,
         serverConversationHeader: (suspend (Uuid) -> HomebaseFile?)? = null,
         realMessageSender: Boolean = false,
+        participantLookup: () -> ConversationParticipantLookup = { this.participantLookup },
     ): ConversationService {
         dbm = createInMemoryDbm()
         credentialsManager = createCredentialsManager(testDomain)
@@ -165,7 +167,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
             optimisticWriter = optimisticWriter,
             conversationStream = conversationLoader,
             groupChanges = groupChanges,
-            participantLookup = participantLookup,
+            participantLookup = participantLookup(),
             // Heal-payload-reuse helpers — null by default, but tests exercising
             // the heal redistribute path (image preservation) pass fakes. A null
             // here short-circuits reuseExistingPayloadsForResend to an empty
@@ -173,6 +175,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
             resendBytes = resendBytes,
             fileOperationsProvider = fileOperationsProvider,
             lastReadDebounceMs = lastReadDebounceMs,
+            previewDebounceMs = previewDebounceMs,
             serverConversationHeader = serverConversationHeader,
         )
     }
@@ -436,6 +439,11 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
             "CREATE TRIGGER fail_outbox_insert BEFORE INSERT ON Outbox BEGIN SELECT RAISE(ABORT, 'forced'); END;",
             0,
         )
+    }
+
+    /** Every message stored here so far can no longer be read. */
+    fun corruptMessages() {
+        rawDriver!!.execute(null, "UPDATE DriveMainIndex SET jsonHeader = '{' WHERE fileType = ${ChatProtocol.MessageFileType};", 0)
     }
 
     fun allowOutboxInserts() {

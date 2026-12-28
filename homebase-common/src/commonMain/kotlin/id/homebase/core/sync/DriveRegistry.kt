@@ -118,7 +118,7 @@ class DriveRegistry(
     private fun List<LabeledDrive>.inUse() = filter { it.drive.alias !in retiredDrives }
 
     // Null = no registry row locally, which is "not synced yet", never "no drives": the file is
-    // never deleted, and the windowed chat sync can skip a registry file older than its window.
+    // never deleted.
     private suspend fun loadLocalRegistry(): List<LabeledDrive>? {
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null
         val file = databaseManager.driveMainIndex.selectHomebaseFileByUnique(
@@ -127,9 +127,8 @@ class DriveRegistry(
         return parseRegistryContent(file)
     }
 
-    /** Whether the registry on this device lists [driveId], a retired drive too. */
     suspend fun hasDrive(driveId: Uuid): Boolean =
-        loadLocalRegistry().orEmpty().any { it.drive.alias == driveId }
+        loadDrives().any { it.drive.alias == driveId }
 
     /**
      * Resolve the registry on login by reconciling the local index with the server.

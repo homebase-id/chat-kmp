@@ -20,7 +20,6 @@ class RecipientGroupsTest {
         conversation = ConversationUiModel(
             id = id,
             name = name,
-            lastMessage = " ",
             latestMessageTimestamp = Instant.fromEpochMilliseconds(0),
             avatarInitials = "",
             avatarTiny = null,

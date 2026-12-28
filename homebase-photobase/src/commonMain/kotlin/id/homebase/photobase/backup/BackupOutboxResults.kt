@@ -112,7 +112,7 @@ class BackupOutboxResults(
     private suspend fun onEvent(event: BackendEvent) {
         when (event) {
             is BackendEvent.OutboxEvent.ItemStarted -> if (event.driveId == photosDriveId) {
-                ledger.onOutboxStarted(event.fileId)
+                ledger.onOutboxStarted(event.uniqueId)
             }
             is BackendEvent.OutboxEvent.ItemCompleted -> if (event.driveId == photosDriveId) {
                 ledger.onOutboxCompleted(event.uniqueId)

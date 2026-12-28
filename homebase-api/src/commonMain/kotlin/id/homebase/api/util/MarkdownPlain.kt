@@ -166,7 +166,7 @@ private fun appendLinkLabel(label: ASTNode, source: String, out: StringBuilder) 
 
 private val whitespaceRunForPlain = Regex("\\s+")
 
-private fun String.collapseWhitespace(): String =
+fun String.collapseWhitespace(): String =
     replace(whitespaceRunForPlain, " ").trim()
 
 /**

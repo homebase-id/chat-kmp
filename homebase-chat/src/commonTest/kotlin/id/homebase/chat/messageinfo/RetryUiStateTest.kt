@@ -13,8 +13,6 @@ import kotlin.test.assertTrue
  */
 class RetryUiStateTest {
 
-    private val nowMs = 1_780_000_000_000L // a current-era ms epoch
-
     private val failedBase = SendStatusResult(OutgoingSendState.Failed, RetryMode.Create)
     private val sendingBase = SendStatusResult(OutgoingSendState.Sending, null)
     private val sentBase = SendStatusResult(OutgoingSendState.Sent, null)
@@ -24,12 +22,11 @@ class RetryUiStateTest {
     @Test
     fun noRowPassesTheBaseThroughUntouched() {
         for (base in listOf(failedBase, sendingBase, sentBase)) {
-            val result = retryUiState(base, inOutbox = false, isCheckedOut = false, isActivelyUploading = false, nextRunTimeRaw = null, nowMs = nowMs)
+            val result = retryUiState(base, inOutbox = false, isActivelyUploading = false)
             assertEquals(base.sendState, result.sendState)
             assertEquals(base.retryMode, result.retryMode)
             assertEquals(base.canRetry, result.canRetry)
             assertFalse(result.canTryNow)
-            assertNull(result.nextAttemptInMinutes)
         }
     }
 
@@ -38,20 +35,17 @@ class RetryUiStateTest {
     @Test
     fun queuedRowOverridesSendingWithTryNow() {
         val result = retryUiState(
-            sendingBase, inOutbox = true, isCheckedOut = false, isActivelyUploading = false,
-            nextRunTimeRaw = nowMs + 10 * 60_000L, nowMs = nowMs,
+            sendingBase, inOutbox = true, isActivelyUploading = false,
         )
         assertEquals(OutgoingSendState.Queued, result.sendState)
         assertFalse(result.canRetry)
         assertTrue(result.canTryNow)
-        assertEquals(10L, result.nextAttemptInMinutes)
     }
 
     @Test
     fun queuedRowSuppressesRetryEvenForAFailedBase() {
         val result = retryUiState(
-            failedBase, inOutbox = true, isCheckedOut = false, isActivelyUploading = false,
-            nextRunTimeRaw = nowMs + 60_000L, nowMs = nowMs,
+            failedBase, inOutbox = true, isActivelyUploading = false,
         )
         assertEquals(OutgoingSendState.Queued, result.sendState)
         assertFalse(result.canRetry, "a queued message must never offer Retry")
@@ -60,15 +54,13 @@ class RetryUiStateTest {
     }
 
     @Test
-    fun activelyUploadingRowShowsNoTryNowAndNoDeadline() {
+    fun activelyUploadingRowShowsNoTryNow() {
         // A live worker is genuinely uploading it → resetting is meaningless.
         val result = retryUiState(
-            sendingBase, inOutbox = true, isCheckedOut = true, isActivelyUploading = true,
-            nextRunTimeRaw = nowMs + 60_000L, nowMs = nowMs,
+            sendingBase, inOutbox = true, isActivelyUploading = true,
         )
         assertEquals(OutgoingSendState.Queued, result.sendState)
         assertFalse(result.canTryNow, "resetting an actively-uploading row is meaningless")
-        assertNull(result.nextAttemptInMinutes)
     }
 
     @Test
@@ -77,8 +69,7 @@ class RetryUiStateTest {
         // Try-now is offered so it can be revived. No time guess: the signal is
         // simply "not actively uploading".
         val result = retryUiState(
-            sendingBase, inOutbox = true, isCheckedOut = true, isActivelyUploading = false,
-            nextRunTimeRaw = nowMs + 60_000L, nowMs = nowMs,
+            sendingBase, inOutbox = true, isActivelyUploading = false,
         )
         assertEquals(OutgoingSendState.Queued, result.sendState)
         assertTrue(result.canTryNow, "a zombie checkout must be revivable via Try now")
@@ -89,8 +80,7 @@ class RetryUiStateTest {
         // A delivered message can still carry a dead/lingering row — don't
         // relabel it "Queued"; keep Sent and just offer Try-now to clear it.
         val result = retryUiState(
-            sentBase, inOutbox = true, isCheckedOut = false, isActivelyUploading = false,
-            nextRunTimeRaw = nowMs + 60_000L, nowMs = nowMs,
+            sentBase, inOutbox = true, isActivelyUploading = false,
         )
         assertEquals(OutgoingSendState.Sent, result.sendState, "a delivered message must not be relabelled Queued")
         assertTrue(result.canTryNow, "the lingering row is clearable via Try now")
@@ -100,48 +90,10 @@ class RetryUiStateTest {
     fun aRowLeftBehindGoesBeforeSendingAgain() {
         val base = SendStatusResult(OutgoingSendState.DeliveryFailed, RetryMode.SendAgain)
         val result = retryUiState(
-            base, inOutbox = true, isCheckedOut = false, isActivelyUploading = false,
-            nextRunTimeRaw = nowMs + 60_000L, nowMs = nowMs,
+            base, inOutbox = true, isActivelyUploading = false,
         )
         assertEquals(OutgoingSendState.DeliveryFailed, result.sendState)
         assertTrue(result.canTryNow)
         assertFalse(result.canRetry)
-    }
-
-    // ---- deadline normalization ----
-
-    @Test
-    fun pastDeadlineFloorsToZeroMinutes() {
-        val result = retryUiState(
-            sendingBase, inOutbox = true, isCheckedOut = false, isActivelyUploading = false,
-            nextRunTimeRaw = nowMs - 5_000L, nowMs = nowMs,
-        )
-        assertEquals(0L, result.nextAttemptInMinutes)
-    }
-
-    @Test
-    fun insertSentinelsAndLegacySecondsEpochsReadAsShortly() {
-        // 0 and 42 are fresh-insert/clearCheckedOut sentinels; ~1.7e9 is a
-        // legacy seconds-epoch row written before the checkInFailed unit fix.
-        for (raw in listOf(0L, 42L, 1_780_000_000L)) {
-            val result = retryUiState(
-                sendingBase, inOutbox = true, isCheckedOut = false, isActivelyUploading = false,
-                nextRunTimeRaw = raw, nowMs = nowMs,
-            )
-            assertEquals(
-                0L, result.nextAttemptInMinutes,
-                "raw=$raw must normalize to 'shortly', not a year-count of minutes",
-            )
-            assertTrue(result.canTryNow)
-        }
-    }
-
-    @Test
-    fun subMinuteWaitRoundsDownToShortly() {
-        val result = retryUiState(
-            sendingBase, inOutbox = true, isCheckedOut = false, isActivelyUploading = false,
-            nextRunTimeRaw = nowMs + 45_000L, nowMs = nowMs,
-        )
-        assertEquals(0L, result.nextAttemptInMinutes)
     }
 }

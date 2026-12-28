@@ -184,8 +184,10 @@ class PeerFileByGlobalTransitProviderTest {
     fun byFileId_newVersion_isReadAgain() = runTest {
         val fileId = Uuid.random()
         var networkCalls = 0
-        val engine = MockEngine {
+        val versions = mutableListOf<String?>()
+        val engine = MockEngine { request ->
             networkCalls++
+            versions += request.url.parameters["lastModified"]
             respond(byteArrayOf(networkCalls.toByte()), HttpStatusCode.OK)
         }
         val p = provider(engine)
@@ -198,6 +200,7 @@ class PeerFileByGlobalTransitProviderTest {
         assertEquals(4, networkCalls)
         assertTrue(byteArrayOf(3).contentEquals(thumb))
         assertTrue(byteArrayOf(4).contentEquals(payload))
+        assertEquals(listOf<String?>("1", "1", "2", "2"), versions, "a cache by address must not answer with the old one")
     }
 
     @Test

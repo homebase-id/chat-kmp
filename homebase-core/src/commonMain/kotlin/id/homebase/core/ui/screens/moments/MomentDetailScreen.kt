@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -40,7 +39,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -54,16 +52,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddReaction
-import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -101,7 +92,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
 import id.homebase.core.ui.navigation.LocalNavAnimatedVisibilityScope
 import id.homebase.core.ui.navigation.navSharedCover
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -114,7 +104,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -123,11 +112,9 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.touchlab.kermit.Logger
-import coil3.compose.AsyncImage
 import id.homebase.api.client.drives.files.DescriptorContent
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.FullScreenOverlay
-import id.homebase.chat.services.ChatDeliveryStatus
 import id.homebase.chat.widget.FullScreenMediaViewer
 import id.homebase.chat.widget.FullScreenVideoPlayer
 import id.homebase.core.media.MediaPager
@@ -147,14 +134,12 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.Stable
 import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.avatars.AvatarOptions
-import id.homebase.core.moments.MomentsPreferences
-import id.homebase.core.moments.MomentsViewMode
 import id.homebase.core.moments.services.MomentCommentItem
 import id.homebase.core.moments.services.MomentFeedItem
+import id.homebase.core.feed.services.decodeReactionEmoji
 import id.homebase.core.moments.services.MomentsSource
+import id.homebase.core.moments.services.newestFirst
 import id.homebase.core.moments.services.MomentsVideoSession
-import id.homebase.core.moments.services.viewMode
-import id.homebase.core.settings.rememberEnterSendsMessage
 import id.homebase.common.widget.ImageInfoOverlay
 import id.homebase.common.widget.VideoInfoOverlay
 import id.homebase.core.ui.screens.moments.widget.MomentDatePill
@@ -176,34 +161,18 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.only
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.rememberImeOffsetState
-import id.homebase.core.widget.composerKeyHandler
-import id.homebase.core.widget.DialogButtons
-import id.homebase.core.widget.DialogCard
-import id.homebase.core.widget.DialogTitle
 import kotlinx.io.files.Path
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
-import id.homebase.resources.chat_message_delete_for_everyone
 import id.homebase.resources.error_unknown
 import id.homebase.resources.moments_chat_sent_by
 import id.homebase.resources.moments_chat_sent_by_you
 import id.homebase.resources.moments_chat_shared_by
 import id.homebase.resources.moments_chat_shared_by_you
 import id.homebase.resources.moments_chat_show_in_chat
-import id.homebase.resources.chat_message_delete_for_me
-import id.homebase.resources.delivered_to
-import id.homebase.resources.failed
 import id.homebase.resources.menu_back
-import id.homebase.resources.moments_detail_add_comment_hint
-import id.homebase.resources.moments_detail_comment_cancel
-import id.homebase.resources.moments_detail_comment_delete
-import id.homebase.resources.moments_detail_comment_edit
-import id.homebase.resources.moments_detail_comment_save
 import id.homebase.resources.moments_detail_comment_you
 import id.homebase.resources.moments_detail_comments_section
-import id.homebase.resources.moments_detail_delete_comment_dialog_title
-import id.homebase.resources.moments_detail_delete_dialog_title
-import id.homebase.resources.moments_detail_menu_delete
 import id.homebase.resources.moments_detail_menu_info
 import id.homebase.resources.moments_detail_menu_more
 import id.homebase.resources.moments_detail_menu_save_current
@@ -211,10 +180,8 @@ import id.homebase.resources.moments_detail_menu_share
 import id.homebase.resources.moments_detail_description_hint
 import id.homebase.resources.moments_detail_description_save
 import id.homebase.resources.moments_detail_edit_description
-import id.homebase.resources.moments_detail_menu_add_people
 import id.homebase.resources.moments_detail_metadata_captured
 import id.homebase.resources.moments_detail_no_comments
-import id.homebase.resources.moments_detail_first_comment
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -223,29 +190,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.material3.toShape
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TextField
 import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.FilledTonalIconButton
 import id.homebase.resources.moments_detail_no_description
-import id.homebase.resources.moments_detail_send_comment
-import id.homebase.resources.moments_detail_shared_with
-import id.homebase.resources.moments_detail_shared_with_conversation_fallback
-import id.homebase.resources.moments_detail_shared_with_group_members
-import id.homebase.resources.moments_detail_shared_with_hide
-import id.homebase.resources.moments_detail_shared_with_more
-import id.homebase.resources.moments_detail_shared_with_just_you
-import id.homebase.resources.moments_detail_shared_with_private
-import id.homebase.resources.moments_detail_shared_with_show
 import id.homebase.resources.moments_detail_reactions_filter_all
-import id.homebase.resources.moments_detail_reactions_see_who
 import id.homebase.resources.moments_detail_reactions_sheet_empty
-import id.homebase.resources.moments_label
 import id.homebase.resources.moments_reaction_like
 import id.homebase.resources.reactions
-import id.homebase.resources.read_by
-import id.homebase.resources.sending_to
-import id.homebase.resources.uploaded
 import id.homebase.core.ui.theme.withEmojiFont
 import id.homebase.core.ui.ViewerHost
 import kotlin.time.Instant
@@ -257,29 +207,11 @@ import kotlinx.datetime.format.char
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
-import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
-/**
- * How long [MomentDetailPager] waits for a notification-tapped / deep-linked
- * moment to sync into the feed before falling back to whatever's loaded. Long
- * enough to cover a cold-start drive sync, short enough not to strand the user
- * on a spinner if the moment was deleted or never arrives.
- */
-private const val MOMENT_DEEPLINK_SYNC_TIMEOUT_MS = 8_000L
+/** How long [MomentDetailPager] waits for the moment asked for before opening whatever the feed holds. */
+private const val MOMENT_WAIT_TIMEOUT_MS = 8_000L
 
-/**
- * Page 2 — Post Detail View.
- *
- * Subscribes to [MomentDetailViewModel] which sources from the live moments
- * feed. Layout mirrors the spec: media → reactions → description → metadata
- * → comments (hidden when the author disabled commenting at post time).
- *
- * Named `Pane` because it's also embedded as the right pane of the desktop
- * wide-screen feed (see `MomentsScreen`) — the route-based full-screen
- * presentation and the embedded pane share this composable. The caller picks
- * the VM (parameterized by `momentId`) and supplies `onNavigateBack`.
- */
 /**
  * Instagram-Reels-style vertical pager over the in-memory moments feed. The
  * user lands on the moment they tapped and can swipe up/down to walk through
@@ -302,24 +234,22 @@ private const val MOMENT_DEEPLINK_SYNC_TIMEOUT_MS = 8_000L
  * VMs when the page leaves composition.
  *
  * @param initialMomentId the moment the user tapped to enter detail.
- * @param initialPayloadKey forwarded only to the initial page so a deep-link
- *   into a specific carousel item lands on that item. Adjacent moments
+ * @param initialPayloadKey forwarded only to the initial page so it opens at the
+ *   carousel item that was tapped. Adjacent moments
  *   reached by vertical swipe always start on their first payload.
  */
 @Composable
 fun MomentDetailPager(
     initialMomentId: Uuid,
     initialPayloadKey: String?,
-    openCommentsInitially: Boolean = false,
     momentsSource: MomentsSource,
     onNavigateBack: () -> Unit,
-    onMomentDeleted: () -> Unit = onNavigateBack,
 ) {
     var shownMomentId by remember(initialMomentId) { mutableStateOf(initialMomentId) }
     // Grows out of, and shrinks back into, the Timeline card of the moment on screen.
     Box(Modifier.fillMaxSize().navSharedCover(momentCardKey(shownMomentId), onTop = true)) {
         MomentDetailPagerContent(
-            initialMomentId, initialPayloadKey, openCommentsInitially, momentsSource, onNavigateBack, onMomentDeleted,
+            initialMomentId, initialPayloadKey, momentsSource, onNavigateBack,
             onShownMoment = { shownMomentId = it },
         )
     }
@@ -329,46 +259,24 @@ fun MomentDetailPager(
 private fun MomentDetailPagerContent(
     initialMomentId: Uuid,
     initialPayloadKey: String?,
-    openCommentsInitially: Boolean,
     momentsSource: MomentsSource,
     onNavigateBack: () -> Unit,
-    onMomentDeleted: () -> Unit,
     onShownMoment: (Uuid) -> Unit,
 ) {
-    val momentsPreferences = koinInject<MomentsPreferences>()
     val feed by momentsSource.feed.collectAsStateWithLifecycle()
-    val viewMode by momentsSource.viewMode(momentsPreferences).collectAsStateWithLifecycle()
 
-    // The service emits its own canonical (userDate) order, but the feed
-    // screens re-sort by view mode in [MomentsFeedViewModel] — Timeline by
-    // createdMs, Album by userDateMs. We mirror that here so the pager's
-    // order matches whatever ordering the user just left, and so the
-    // initial-page index lookup against `initialMomentId` lands in the
-    // right slot. (Without this, posts where createdMs differs from
-    // userDateMs land in different positions across the two surfaces,
-    // which reads as "doubles" / "wrong next moment" on vertical swipe.)
-    val orderedFeed = remember(feed, viewMode) {
-        when (viewMode) {
-            // Reels mirrors Timeline ordering — newest posted first.
-            MomentsViewMode.Timeline,
-            MomentsViewMode.Reels -> feed.sortedByDescending { it.createdMs }
-            MomentsViewMode.Album -> feed.sortedByDescending { it.userDateMs }
-        }
-    }
+    // In the Timeline's order, so a swipe leads to the moment next to it there.
+    val orderedFeed = remember(feed) { feed.newestFirst() }
 
-    // The moment we were asked to open (notification tap / deep link) may not have
-    // synced into the feed yet on a cold start. MomentsFeedService is already
-    // syncing post-auth; wait for the moment to land so we open the *right* one
-    // instead of locking the pager onto page 0 (its initial-index lookup falls back
-    // to 0 when the id isn't found). Bounded so a deleted / never-arriving moment
-    // can't spin forever — after the timeout we open whatever the feed holds.
+    // A restored screen can come before the feed's first read: wait for the moment rather than open page 0. Bounded,
+    // so one that is gone can't spin forever.
     val targetPresent = remember(orderedFeed, initialMomentId) {
         orderedFeed.any { it.id == initialMomentId }
     }
     var syncWaitElapsed by remember(initialMomentId) { mutableStateOf(false) }
     LaunchedEffect(initialMomentId) {
         syncWaitElapsed = false
-        delay(MOMENT_DEEPLINK_SYNC_TIMEOUT_MS)
+        delay(MOMENT_WAIT_TIMEOUT_MS)
         syncWaitElapsed = true
     }
 
@@ -382,10 +290,8 @@ private fun MomentDetailPagerContent(
         feed = orderedFeed,
         initialMomentId = initialMomentId,
         initialPayloadKey = initialPayloadKey,
-        openCommentsInitially = openCommentsInitially,
         momentsSource = momentsSource,
         onNavigateBack = onNavigateBack,
-        onMomentDeleted = onMomentDeleted,
         onShownMoment = onShownMoment,
     )
 }
@@ -427,16 +333,9 @@ private fun MomentDetailLoadedPager(
     feed: List<MomentFeedItem>,
     initialMomentId: Uuid,
     initialPayloadKey: String?,
-    // Only the initial page honours this — see [openCommentsInitially] on
-    // [MomentDetailPane]. Defaults false so Reels never auto-opens comments.
-    openCommentsInitially: Boolean = false,
     momentsSource: MomentsSource,
-    // Nullable so the embedded Reels view mode ([MomentsReelsView]) can run the
-    // same pager with no back target — the per-page pane suppresses its back
-    // arrow when this is null.
-    onNavigateBack: (() -> Unit)?,
-    onMomentDeleted: (() -> Unit)? = onNavigateBack,
-    onShownMoment: (Uuid) -> Unit = {},
+    onNavigateBack: () -> Unit,
+    onShownMoment: (Uuid) -> Unit,
 ) {
     // Resolve once. Subsequent feed updates (new posts arriving, optimistic
     // deletes) shift indices around but the pager's current page anchors to
@@ -520,9 +419,7 @@ private fun MomentDetailLoadedPager(
                     momentsSource,
                 )
             }
-            // Only the deep-linked initial page opens straight into comments;
-            // swiped-into neighbours start collapsed.
-            val pageState = rememberMomentPageState(isInitialPage && openCommentsInitially)
+            val pageState = rememberMomentPageState()
             val pageUiState = pageVm.uiState.collectAsStateWithLifecycle()
             DisposableEffect(pageMomentId, pageVm, pageState) {
                 val composed = ComposedMomentPage(pageVm, pageUiState, pageState)
@@ -541,7 +438,6 @@ private fun MomentDetailLoadedPager(
                 floatingController = floatingController,
                 snackbarHostState = snackbarHostState,
                 onNavigateBack = onNavigateBack,
-                onMomentDeleted = onMomentDeleted,
                 isActivePage = isActivePage,
                 isShownPage = isActivePage,
                 drawsChrome = false,
@@ -572,66 +468,29 @@ private class ComposedMomentPage(
     val state: MomentPageState,
 )
 
-/**
- * Reels view mode — the same immersive vertical-pager browse as the
- * tap-into-detail experience ([MomentDetailLoadedPager]), surfaced as a
- * standing view mode in `MomentsScreen` rather than a navigation push. Starts
- * on the newest moment and has no back target: the user leaves Reels via the
- * view-mode switcher in the Moments top bar.
- *
- * @param moments the feed already ordered by the caller — `MomentsFeedViewModel`
- *   sorts Reels like Timeline (newest posted first), so index 0 is the newest.
- */
-@Composable
-fun MomentsReelsView(
-    moments: List<MomentFeedItem>,
-    momentsSource: MomentsSource,
-    modifier: Modifier = Modifier,
-) {
-    val newest = moments.firstOrNull() ?: return
-    Box(modifier = modifier.fillMaxSize()) {
-        MomentDetailLoadedPager(
-            feed = moments,
-            initialMomentId = newest.id,
-            initialPayloadKey = null,
-            momentsSource = momentsSource,
-            onNavigateBack = null,
-        )
-    }
-}
-
+/** The moment beside the Timeline on a wide screen, its comments in a rail next to the width-capped media. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun MomentDetailPane(
     viewModel: MomentDetailViewModel,
-    onNavigateBack: (() -> Unit)?,
-    onMomentDeleted: (() -> Unit)? = onNavigateBack,
     /**
      * Reels-style autoplay gate: `true` lets [DetailContent] autoplay the
      * current carousel video.
      */
-    isActivePage: Boolean = true,
-    /**
-     * Desktop wide-split only. When true the comments thread renders as a
-     * persistent right-hand rail next to the (width-capped) media instead of a
-     * pop-up [ModalBottomSheet], and tapping the media opens the full-screen
-     * lightbox rather than the sheet.
-     */
-    commentsDocked: Boolean = false,
+    isActivePage: Boolean,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     MomentPage(
         viewModel = viewModel,
         uiState = uiState,
-        page = rememberMomentPageState(openComments = false),
+        page = rememberMomentPageState(),
         floatingController = rememberFloatingReactionController(),
         snackbarHostState = remember { SnackbarHostState() },
-        onNavigateBack = onNavigateBack,
-        onMomentDeleted = onMomentDeleted,
+        onNavigateBack = null,
         isActivePage = isActivePage,
         isShownPage = true,
         drawsChrome = true,
-        commentsDocked = commentsDocked,
+        commentsDocked = true,
     )
 }
 
@@ -647,7 +506,6 @@ private fun MomentPage(
     floatingController: FloatingReactionController,
     snackbarHostState: SnackbarHostState,
     onNavigateBack: (() -> Unit)?,
-    onMomentDeleted: (() -> Unit)?,
     isActivePage: Boolean,
     /** False for a pager's neighbour page, which a swipe shows before it is the page: nothing starts there. */
     isShownPage: Boolean,
@@ -672,7 +530,7 @@ private fun MomentPage(
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is MomentDetailUiEvent.MomentDeleted -> onMomentDeleted?.invoke()
+                is MomentDetailUiEvent.MomentDeleted -> onNavigateBack?.invoke()
                 is MomentDetailUiEvent.ShareFileReady ->
                     fileSystemHandler.shareFile(Path(event.filePath), event.caption)
                 is MomentDetailUiEvent.MediaSaveRefused -> fileSystemHandler.offerRefused(
@@ -735,7 +593,7 @@ internal fun MomentViewer(
     val save = { key: String -> onAction(MomentDetailUiAction.SaveMedia(key)) }.takeIf { !isSaving }
     Box(Modifier.fillMaxSize()) {
         when (overlay) {
-            // No delete here: its confirmation lives on the detail screen, which the viewer has replaced.
+            // No delete here: it is the detail screen's, which the viewer has replaced.
             is FullScreenOverlay.ViewMessageData -> FullScreenMediaViewer(
                 data = overlay,
                 isDownloading = { isSaving },
@@ -796,8 +654,8 @@ internal fun commentsSheetHeightFraction(base: Float, imeVisible: Boolean): Floa
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Stable
-internal class MomentPageState(openComments: Boolean, val commentsSheetState: SheetState) {
-    var showComments by mutableStateOf(openComments)
+internal class MomentPageState(val commentsSheetState: SheetState) {
+    var showComments by mutableStateOf(false)
 
     // The sheet's target, not its dismiss callback, so the media grows back while the sheet slides away.
     val commentsOpen by derivedStateOf { showComments && commentsSheetState.targetValue != SheetValue.Hidden }
@@ -808,9 +666,9 @@ internal class MomentPageState(openComments: Boolean, val commentsSheetState: Sh
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun rememberMomentPageState(openComments: Boolean): MomentPageState {
+internal fun rememberMomentPageState(): MomentPageState {
     val sheetState = rememberExpandedSheetState()
-    return remember(sheetState) { MomentPageState(openComments, sheetState) }
+    return remember(sheetState) { MomentPageState(sheetState) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -875,7 +733,6 @@ internal fun DetailContent(
                     if (moment != null) {
                         CommentsPanelContent(
                             uiState = uiState,
-                            commentsEnabled = moment.commentsEnabled,
                             onAction = onAction,
                             fillHeight = true,
                             docked = true,
@@ -906,47 +763,10 @@ internal fun DetailContent(
     if (!commentsDocked && page.showComments && moment != null) {
         CommentsSheet(
             uiState = uiState,
-            commentsEnabled = moment.commentsEnabled,
             onAction = onAction,
             onDismiss = { page.showComments = false },
             snackbarHostState = snackbarHostState,
             sheetState = page.commentsSheetState,
-        )
-    }
-
-    if (uiState.showDeleteDialog) {
-        DeleteMomentDialog(
-            allowDeleteForEveryone = uiState.isMine,
-            onDeleteForMe = {
-                onAction(MomentDetailUiAction.ConfirmDeleteMoment(forEveryone = false))
-            },
-            onDeleteForEveryone = {
-                onAction(MomentDetailUiAction.ConfirmDeleteMoment(forEveryone = true))
-            },
-            onDismiss = { onAction(MomentDetailUiAction.DismissDeleteDialog) },
-        )
-    }
-
-    val deleteCommentTarget = uiState.deleteCommentDialogTarget
-    if (deleteCommentTarget != null) {
-        DeleteCommentDialog(
-            onDeleteForMe = {
-                onAction(
-                    MomentDetailUiAction.ConfirmDeleteComment(
-                        commentId = deleteCommentTarget,
-                        forEveryone = false,
-                    ),
-                )
-            },
-            onDeleteForEveryone = {
-                onAction(
-                    MomentDetailUiAction.ConfirmDeleteComment(
-                        commentId = deleteCommentTarget,
-                        forEveryone = true,
-                    ),
-                )
-            },
-            onDismiss = { onAction(MomentDetailUiAction.DismissDeleteCommentDialog) },
         )
     }
 
@@ -955,22 +775,6 @@ internal fun DetailContent(
             isLoading = uiState.isReactionsLoading,
             reactions = uiState.reactions,
             onDismiss = { onAction(MomentDetailUiAction.DismissReactionsSheet) },
-        )
-    }
-
-    if (uiState.showAddRecipientsSheet && moment != null) {
-        MomentAddRecipientsSheet(
-            snapshot = uiState.addRecipientsSnapshot,
-            query = uiState.addRecipientsQuery,
-            selected = uiState.addRecipientsSelected,
-            // Recipients already on the moment render locked (already-shared)
-            // so the author can only widen, never remove.
-            existingRecipients = moment.recipients.toSet(),
-            isAdding = uiState.isAddingRecipients,
-            onQueryChange = { onAction(MomentDetailUiAction.AddRecipientsQueryChanged(it)) },
-            onToggle = { onAction(MomentDetailUiAction.ToggleAddRecipient(it)) },
-            onConfirm = { onAction(MomentDetailUiAction.ConfirmAddRecipients) },
-            onDismiss = { onAction(MomentDetailUiAction.DismissAddRecipientsSheet) },
         )
     }
 }
@@ -986,8 +790,6 @@ private fun MomentOverflowMenu(
     onSaveClick: () -> Unit,
     showInfo: Boolean,
     onInfoClick: () -> Unit,
-    showAddPeople: Boolean,
-    onAddPeopleClick: () -> Unit,
     deleteLabel: StringResource,
     onDeleteClick: () -> Unit,
     iconTint: Color = Color.Unspecified,
@@ -1047,15 +849,6 @@ private fun MomentOverflowMenu(
                     },
                 )
             }
-            if (showAddPeople) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(MR.string.moments_detail_menu_add_people)) },
-                    onClick = {
-                        expanded = false
-                        onAddPeopleClick()
-                    },
-                )
-            }
             DropdownMenuItem(
                 text = { Text(stringResource(deleteLabel)) },
                 onClick = {
@@ -1067,68 +860,8 @@ private fun MomentOverflowMenu(
     }
 }
 
-@Composable
-private fun DeleteMomentDialog(
-    allowDeleteForEveryone: Boolean,
-    onDeleteForMe: () -> Unit,
-    onDeleteForEveryone: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        DialogCard(
-            buttons = {
-                DialogButtons(
-                    primaryText = stringResource(MR.string.chat_message_delete_for_me),
-                    onPrimaryClick = onDeleteForMe,
-                    secondaryText = if (allowDeleteForEveryone) {
-                        stringResource(MR.string.chat_message_delete_for_everyone)
-                    } else null,
-                    onSecondaryClick = {
-                        if (allowDeleteForEveryone) onDeleteForEveryone()
-                    },
-                    tertiaryText = stringResource(MR.string.cancel),
-                    onTertiaryClick = onDismiss,
-                    showButtonsVertically = true,
-                )
-            },
-        ) {
-            DialogTitle(text = stringResource(MR.string.moments_detail_delete_dialog_title))
-        }
-    }
-}
-
 /**
- * Comment delete is currently only offered for own comments (placed next to
- * Edit), so the "Delete for everyone" affordance is always available — same
- * "for me / for everyone / cancel" shape as [DeleteMomentDialog].
- */
-@Composable
-private fun DeleteCommentDialog(
-    onDeleteForMe: () -> Unit,
-    onDeleteForEveryone: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        DialogCard(
-            buttons = {
-                DialogButtons(
-                    primaryText = stringResource(MR.string.chat_message_delete_for_me),
-                    onPrimaryClick = onDeleteForMe,
-                    secondaryText = stringResource(MR.string.chat_message_delete_for_everyone),
-                    onSecondaryClick = onDeleteForEveryone,
-                    tertiaryText = stringResource(MR.string.cancel),
-                    onTertiaryClick = onDismiss,
-                    showButtonsVertically = true,
-                )
-            },
-        ) {
-            DialogTitle(text = stringResource(MR.string.moments_detail_delete_comment_dialog_title))
-        }
-    }
-}
-
-/**
- * "Who reacted" bottom sheet — opened from the [ReactionsRow] chip on the
+ * "Who reacted" bottom sheet — opened by holding a reaction button on the
  * moment detail screen. Mirrors chat's MessageInfo "Reactions" section
  * (one row per (odinId, emoji) pair) so the two surfaces stay consistent.
  * The reactor list is fetched on each open via the VM — the chip preview
@@ -1336,9 +1069,7 @@ private fun MomentMediaScaffold(
     val commentsOpen = !commentsDocked && page.commentsOpen
 
     // In the docked pane a text moment has nothing to letterbox, and black would read as a failed load.
-    val textStage = commentsDocked &&
-        uiState.moment?.payloads?.isEmpty() == true &&
-        uiState.pendingLocalPreviewModel == null
+    val textStage = commentsDocked && uiState.moment?.payloads?.isEmpty() == true
     val stageColor = if (textStage) MaterialTheme.colorScheme.secondaryContainer else Color.Black
     val onStageColor = if (textStage) MaterialTheme.colorScheme.onSecondaryContainer else Color.White
 
@@ -1391,7 +1122,7 @@ private fun MomentMediaScaffold(
                     .padding(contentPadding),
                 contentAlignment = Alignment.Center,
             ) {
-                if (uiState.isLoading) CircularProgressIndicator(color = Color.White)
+                CircularProgressIndicator(color = Color.White)
             }
         } else {
             // Shared by both the full-bleed (mobile) and width-capped (docked desktop) hosts below.
@@ -1481,7 +1212,7 @@ private fun MomentPagerChrome(
     val page = shown.state
     // The insets the page's Scaffold gives its media.
     val insets = ScaffoldDefaults.contentWindowInsets
-    // asPaddingValues ignores what an ancestor applied already (the Moments screen in Reels mode); windowInsetsPadding doesn't.
+    // asPaddingValues ignores what an ancestor applied already; windowInsetsPadding doesn't.
     var consumed by remember { mutableStateOf(WindowInsets(0, 0, 0, 0)) }
     Box(
         modifier = Modifier
@@ -1560,7 +1291,7 @@ private fun MomentTopBar(
             }
         },
         actions = {
-            if (uiState.moment != null) {
+            uiState.removal?.let { removal ->
                 MomentOverflowMenu(
                     isDeleting = uiState.isDeleting,
                     isSaving = uiState.isSavingMedia,
@@ -1579,13 +1310,9 @@ private fun MomentTopBar(
                     },
                     showInfo = visiblePayloadKey != null,
                     onInfoClick = { page.showInfo = true },
-                    showAddPeople = uiState.isMine && uiState.offers.audienceTools,
-                    onAddPeopleClick = {
-                        onAction(MomentDetailUiAction.RequestAddRecipients)
-                    },
-                    deleteLabel = uiState.removal?.label ?: MR.string.moments_detail_menu_delete,
+                    deleteLabel = removal.label,
                     onDeleteClick = {
-                        onAction(MomentDetailUiAction.RequestDeleteMoment)
+                        onAction(MomentDetailUiAction.DeleteMoment)
                     },
                     iconTint = iconTint,
                 )
@@ -1624,7 +1351,6 @@ private fun BoxScope.MomentMediaOverlays(
             commentCount = uiState.comments.size,
             heartActive = HeartEmoji in moment.ownReactions,
             flameActive = FlameEmoji in moment.ownReactions,
-            commentsEnabled = moment.commentsEnabled,
             onToggleHeart = {
                 // Read before dispatching: the toggle reaches uiState later.
                 val isRemoving = HeartEmoji in moment.ownReactions
@@ -1756,8 +1482,8 @@ private fun MomentDetailContent(
     // Read once per (moment.id, initialPayloadKey) — `rememberPagerState`'s
     // `initialPage` only fires on first composition, so subsequent re-emissions
     // of the same moment (e.g. a description-edit replay) won't snap the user
-    // back to the seeded page. Explicit `initialPayloadKey` (e.g. from a
-    // share/deeplink) wins over a handoff; otherwise the handoff page is
+    // back to the seeded page. Explicit `initialPayloadKey` (the tapped
+    // item) wins over a handoff; otherwise the handoff page is
     // preferred over page 0.
     val initialPage = remember(moment.id, initialPayloadKey, handoffPayloadKey) {
         val seedKey = initialPayloadKey ?: handoffPayloadKey
@@ -1842,10 +1568,8 @@ private fun MomentDetailContent(
         // pointer detector so taps fall through (the surrounding sheets are
         // opened by the right-edge IconButtons below).
         if (moment.payloads.isEmpty()) {
-            // Either a just-posted moment whose payloads haven't landed yet, or
-            // a genuine description-only moment. A tap anywhere opens the detail
+            // A description-only moment. A tap anywhere opens the detail
             // panel (comments + description + edit).
-            val pendingPreview = uiState.pendingLocalPreviewModel
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1858,19 +1582,7 @@ private fun MomentDetailContent(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                if (pendingPreview != null) {
-                    // Placeholder window after posting: show the picked media
-                    // (a video's poster bytes / a photo's path) with a spinner,
-                    // mirroring the timeline card — otherwise this branch is a
-                    // bare black backdrop until real payloads arrive.
-                    AsyncImage(
-                        model = pendingPreview,
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Fit,
-                    )
-                    CircularProgressIndicator(color = Color.White)
-                } else if (moment.description.isNotBlank()) {
+                if (moment.description.isNotBlank()) {
                     Text(
                         text = moment.description,
                         color = onStageColor,
@@ -1949,7 +1661,6 @@ private fun MomentDetailContent(
                             isEncrypted = moment.isEncrypted,
                             previewThumbnail = payload.previewThumbnail?.toEmbeddedThumb()
                                 ?: moment.previewThumbnail,
-                            isUploading = false,
                             isPlaying = playingPayloadKey == payload.key,
                             onPlayTap = {
                                 playingPayloadKey = when {
@@ -2031,7 +1742,6 @@ private fun DetailActionColumn(
     commentCount: Int,
     heartActive: Boolean,
     flameActive: Boolean,
-    commentsEnabled: Boolean,
     onToggleHeart: () -> Unit,
     onToggleFlame: () -> Unit,
     onShowReactors: () -> Unit,
@@ -2057,14 +1767,12 @@ private fun DetailActionColumn(
             onClick = onToggleFlame,
             onLongPress = onShowReactors,
         )
-        if (commentsEnabled) {
-            OverlayActionButton(
-                icon = Icons.AutoMirrored.Filled.Chat,
-                contentDescription = stringResource(MR.string.moments_detail_comments_section),
-                count = commentCount,
-                onClick = onOpenComments,
-            )
-        }
+        OverlayActionButton(
+            icon = Icons.AutoMirrored.Filled.Chat,
+            contentDescription = stringResource(MR.string.moments_detail_comments_section),
+            count = commentCount,
+            onClick = onOpenComments,
+        )
     }
 }
 
@@ -2170,11 +1878,7 @@ internal fun countReactionsByEmoji(
 ): Int {
     if (summary == null) return 0
     return summary.reactions.values.firstOrNull { entry ->
-        runCatching {
-            id.homebase.api.serialization.OdinSystemSerializer
-                .deserialize<id.homebase.api.client.drives.files.reactions.ReactionContent>(entry.reactionContent)
-                .emoji
-        }.getOrNull() == emoji
+        decodeReactionEmoji(entry.reactionContent) == emoji
     }?.count ?: 0
 }
 
@@ -2239,14 +1943,11 @@ private fun DetailBottomOverlay(
     }
 }
 
-/** Comments list + composer in a ModalBottomSheet. Replaces the
- *  always-visible LazyColumn section + sticky bottomBar of the original
- *  layout. */
+/** The comments in a ModalBottomSheet. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CommentsSheet(
     uiState: MomentDetailUiState,
-    commentsEnabled: Boolean,
     onAction: (MomentDetailUiAction) -> Unit,
     onDismiss: () -> Unit,
     // Lifted so the media grows back in parallel with the slide-down.
@@ -2286,12 +1987,12 @@ private fun CommentsSheet(
         sheetState = sheetState,
         // Transparent so the shrunk media above the sheet stays bright.
         scrimColor = Color.Transparent,
-        // Bottom insets are zeroed so they don't pad the draggable surface; the composer owns them. The sheet does not lift itself above the keyboard on Android.
+        // Bottom insets are zeroed so they don't pad the draggable surface. The sheet does not lift itself
+        // above the keyboard on Android.
         contentWindowInsets = { topInsets },
     ) {
         CommentsPanelContent(
             uiState = uiState,
-            commentsEnabled = commentsEnabled,
             onAction = onAction,
             fillHeight = true,
             modifier = Modifier
@@ -2308,7 +2009,7 @@ private suspend fun SnackbarHostState.showRemovalFailed(failure: StringResource,
 }
 
 /**
- * The description + metadata + comments thread + composer, factored out of
+ * The description + metadata + comments thread, factored out of
  * [CommentsSheet] so both the mobile bottom sheet and the desktop docked rail
  * (see [DetailContent]'s `commentsDocked` branch) render an identical thread
  * from one place. The caller supplies the surface (a [ModalBottomSheet] body or
@@ -2317,21 +2018,18 @@ private suspend fun SnackbarHostState.showRemovalFailed(failure: StringResource,
 @Composable
 private fun CommentsPanelContent(
     uiState: MomentDetailUiState,
-    commentsEnabled: Boolean,
     onAction: (MomentDetailUiAction) -> Unit,
     // True when the host gives this panel a bounded height (a fixed-height sheet
-    // or the full-height rail) so the thread fills the middle and the composer
-    // pins to the bottom; false lets a content-sized sheet wrap to its content.
+    // or the full-height rail) so the thread fills it; false lets a content-sized
+    // sheet wrap to its content.
     fillHeight: Boolean,
     docked: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
     // Land on the newest comment (bottom of the thread) when the panel opens and
-    // whenever the count grows — comments read oldest→newest with the latest just
-    // above the composer, so a notification/deep-link into comments should show
-    // the message that prompted it. Int.MAX_VALUE is the scroll-to-end idiom;
-    // LazyColumn clamps it to the last item, so this stays correct regardless of
+    // whenever the count grows — comments read oldest→newest with the latest at
+    // the bottom. Int.MAX_VALUE is the scroll-to-end idiom; LazyColumn clamps it to the last item, so this stays correct regardless of
     // how many header items precede the comments.
     val commentCount = uiState.comments.size
     var lastCommentCount by remember { mutableIntStateOf(0) }
@@ -2341,13 +2039,6 @@ private fun CommentsPanelContent(
         lastCommentCount = commentCount
     }
     Column(modifier = modifier) {
-        // Single scroll container for the whole panel body: the description,
-        // the (expandable) "Shared with" metadata, and the comments thread all
-        // live inside one LazyColumn. Expanding the recipient list then grows
-        // the scroll content instead of overflowing a static header — the
-        // earlier layout pinned those sections above the comments LazyColumn,
-        // so expansion pushed content off-screen with no way to scroll it back.
-        // Only the composer below stays pinned.
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f, fill = fillHeight),
@@ -2375,7 +2066,7 @@ private fun CommentsPanelContent(
                         MaterialTheme.typography.bodyMedium
                     },
                     isMine = uiState.isMine,
-                    deleteLabel = uiState.removal?.label ?: MR.string.moments_detail_menu_delete,
+                    deleteLabel = uiState.removal?.label,
                     isEditing = uiState.isEditingDescription,
                     draft = uiState.descriptionDraft,
                     isSaving = uiState.isSavingDescription,
@@ -2383,29 +2074,18 @@ private fun CommentsPanelContent(
                     onDraftChanged = { onAction(MomentDetailUiAction.DescriptionDraftChanged(it)) },
                     onSave = { onAction(MomentDetailUiAction.SaveDescriptionEdit) },
                     onCancel = { onAction(MomentDetailUiAction.CancelDescriptionEdit) },
-                    onDelete = { onAction(MomentDetailUiAction.RequestDeleteMoment) },
+                    onDelete = { onAction(MomentDetailUiAction.DeleteMoment) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 )
             }
-            // Capture time + "Shared with" recipients. Lives here (the info/
-            // comments panel) because the immersive media view has no room for
-            // an expandable, network-backed recipient list. Expanding the
-            // "Shared with" row lazily fetches transfer history via the VM.
+            // Lives here because the immersive media view has no room for it.
             item(key = "metadata") {
                 MetadataSection(
                     capturedAtMs = uiState.moment?.userDateMs ?: 0L,
-                    sharedWith = uiState.sharedWith,
-                    sharedWithExpanded = uiState.sharedWithExpanded,
-                    onToggleSharedWith = {
-                        onAction(MomentDetailUiAction.ToggleSharedWithExpansion(it))
-                    },
+                    sharedInChat = uiState.sharedInChat,
                     onShowInChat = { onAction(MomentDetailUiAction.ShowInChat) },
-                    isMine = uiState.isMine,
-                    isTransferHistoryLoading = uiState.isTransferHistoryLoading,
-                    recipientDeliveries = uiState.recipientDeliveries,
-                    recipientAvatars = uiState.recipientAvatars,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -2439,7 +2119,6 @@ private fun CommentsPanelContent(
             if (uiState.comments.isEmpty()) {
                 item(key = "comments-empty") {
                     CommentsEmpty(
-                        invite = commentsEnabled && uiState.offers.newComments,
                         docked = docked,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2449,8 +2128,7 @@ private fun CommentsPanelContent(
                 }
             } else {
                 // Service emits newest-first; reverse for chat-style
-                // chronological ordering (oldest at top, newest just
-                // above the composer).
+                // chronological ordering (oldest at top).
                 items(uiState.comments.asReversed(), key = { it.id.toString() }) { comment ->
                     CommentRowFromState(
                         uiState = uiState,
@@ -2462,22 +2140,6 @@ private fun CommentsPanelContent(
                     )
                 }
             }
-        }
-        if (commentsEnabled && uiState.offers.newComments) {
-            val composer: @Composable () -> Unit = {
-                AddCommentRow(
-                    draft = uiState.commentDraft,
-                    isPosting = uiState.isPostingComment,
-                    docked = docked,
-                    onDraftChanged = { onAction(MomentDetailUiAction.CommentDraftChanged(it)) },
-                    onSend = { onAction(MomentDetailUiAction.PostComment) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                )
-            }
-            if (docked) composer() else Surface(tonalElevation = 3.dp) { composer() }
         }
     }
 }
@@ -2566,8 +2228,7 @@ private fun RailReactionPill(
 }
 
 /**
- * A single [CommentRow] wired from [MomentDetailUiState] — derives the
- * "is mine" / editing / deleting flags and forwards the per-comment actions.
+ * A single [CommentRow] wired from [MomentDetailUiState].
  */
 @Composable
 private fun CommentRowFromState(
@@ -2581,16 +2242,7 @@ private fun CommentRowFromState(
     CommentRow(
         comment = comment,
         isMine = isMine,
-        isEditing = uiState.editingCommentId == comment.id,
-        editDraft = if (uiState.editingCommentId == comment.id) uiState.editingCommentDraft else "",
-        isSaving = uiState.isSavingCommentEdit,
-        isDeleting = uiState.deletingCommentIds.contains(comment.id),
         quickReactions = uiState.userDefaultReactions,
-        onEditClick = { onAction(MomentDetailUiAction.StartEditComment(comment.id)) },
-        onEditDraftChanged = { onAction(MomentDetailUiAction.EditCommentDraftChanged(it)) },
-        onSaveEdit = { onAction(MomentDetailUiAction.SaveCommentEdit) },
-        onCancelEdit = { onAction(MomentDetailUiAction.CancelCommentEdit) },
-        onDeleteClick = { onAction(MomentDetailUiAction.RequestDeleteComment(comment.id)) },
         onToggleReaction = { emoji ->
             onAction(MomentDetailUiAction.ToggleReactionOnComment(comment.id, emoji))
         },
@@ -2634,148 +2286,10 @@ private fun PagerDots(
 }
 
 @Composable
-private fun ReactionsRow(
-    summary: id.homebase.api.client.drives.files.ReactionSummary?,
-    quickReactions: List<String>,
-    onToggle: (emoji: String) -> Unit,
-    onShowReactors: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val entries = summary?.reactions?.values
-        ?.mapNotNull { entry ->
-            val emoji = decodeReactionEmoji(entry.reactionContent) ?: return@mapNotNull null
-            emoji to entry.count
-        }
-        ?.filter { it.second > 0 }
-        ?: emptyList()
-
-    var showPicker by remember { mutableStateOf(false) }
-
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // Existing reactions: one chip per emoji with its count. Tapping
-        // re-toggles the same emoji (adds the user's reaction if they don't
-        // already have one, removes it otherwise — server reconciles).
-        entries.forEach { (emoji, count) ->
-            AssistChip(
-                onClick = { onToggle(emoji) },
-                label = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(emoji)
-                        if (count > 1) {
-                            Text(
-                                text = count.toString(),
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        }
-                    }
-                },
-            )
-        }
-
-        // "See who reacted" affordance — only present when there's something
-        // to show. Chip-tap on the emoji chips already toggles the user's
-        // own reaction, so we deliberately keep this as a separate icon
-        // chip to avoid colliding with that gesture. Mirrors chat's
-        // MessageInfo "Reactions" section, just opened on demand.
-        if (entries.isNotEmpty()) {
-            AssistChip(
-                onClick = onShowReactors,
-                label = {
-                    Icon(
-                        imageVector = Icons.Default.Group,
-                        contentDescription = stringResource(MR.string.moments_detail_reactions_see_who),
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                colors = AssistChipDefaults.assistChipColors(),
-            )
-        }
-
-        // "+" affordance opens a small popup of quick-react emojis sourced
-        // from the user's preferred set (same store the chat composer uses).
-        Box {
-            AssistChip(
-                onClick = { showPicker = true },
-                label = {
-                    Icon(
-                        imageVector = Icons.Default.AddReaction,
-                        contentDescription = stringResource(MR.string.moments_reaction_like),
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                colors = AssistChipDefaults.assistChipColors(),
-            )
-            DropdownMenu(
-                expanded = showPicker,
-                onDismissRequest = { showPicker = false },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    quickReactions.forEach { emoji ->
-                        TextButton(
-                            onClick = {
-                                showPicker = false
-                                onToggle(emoji)
-                            },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        ) {
-                            Text(emoji, style = MaterialTheme.typography.titleLarge)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
-private fun decodeReactionEmoji(reactionContent: String): String? = runCatching {
-    id.homebase.api.serialization.OdinSystemSerializer
-        .deserialize<id.homebase.api.client.drives.files.reactions.ReactionContent>(reactionContent)
-        .emoji
-}.getOrNull()
-
-@Composable
-private fun DescriptionSection(
-    description: String,
-    modifier: Modifier = Modifier,
-) {
-    if (description.isBlank()) {
-        Text(
-            text = stringResource(MR.string.moments_detail_no_description),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = modifier,
-        )
-    } else {
-        Text(
-            text = description,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = modifier,
-        )
-    }
-}
-
-@Composable
 private fun MetadataSection(
     capturedAtMs: Long,
-    sharedWith: SharedWithDisplay?,
-    sharedWithExpanded: Boolean,
-    onToggleSharedWith: (expanded: Boolean) -> Unit,
+    sharedInChat: SharedInChat?,
     onShowInChat: () -> Unit,
-    isMine: Boolean,
-    isTransferHistoryLoading: Boolean,
-    recipientDeliveries: List<RecipientDeliveryUiModel>,
-    recipientAvatars: List<RecipientBaseUiModel>,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -2786,67 +2300,12 @@ private fun MetadataSection(
             label = stringResource(MR.string.moments_detail_metadata_captured),
             value = formatCapturedAt(capturedAtMs),
         )
-        // Device row intentionally omitted — the post sender doesn't capture
-        // device info today. Add when the schema does.
-        if (sharedWith != null) {
-            SharedWithRow(
-                sharedWith = sharedWith,
-                expanded = sharedWithExpanded,
-                onToggleExpansion = onToggleSharedWith,
-                onShowInChat = onShowInChat,
-                isMine = isMine,
-                isTransferHistoryLoading = isTransferHistoryLoading,
-                recipientDeliveries = recipientDeliveries,
-                recipientAvatars = recipientAvatars,
-            )
-        }
-    }
-}
-
-/**
- * Top-level "Shared with" surface. Routes Private to a lock-icon row;
- * everything else renders an avatar stack with an expand affordance and a
- * details list keyed off [isMine]:
- *  - authored moments expose per-recipient delivery status, grouped by state,
- *    via [DeliveryStatusSection];
- *  - received moments fall back to a plain avatar + name list, since
- *    transfer history is only returned to the file's author.
- *
- * Audience-level context (Group, Conversation) shows above the per-recipient
- * rows so the user can still tell the post was framed around a group/chat
- * even though the recipients are listed individually. Individual entries are
- * intentionally dropped from the context section — they would just duplicate
- * the per-recipient rows below.
- */
-@Composable
-private fun SharedWithRow(
-    sharedWith: SharedWithDisplay,
-    expanded: Boolean,
-    onToggleExpansion: (Boolean) -> Unit,
-    onShowInChat: () -> Unit,
-    isMine: Boolean,
-    isTransferHistoryLoading: Boolean,
-    recipientDeliveries: List<RecipientDeliveryUiModel>,
-    recipientAvatars: List<RecipientBaseUiModel>,
-) {
-    when (sharedWith) {
-        SharedWithDisplay.Private -> PrivateRow()
-        SharedWithDisplay.JustYou -> JustYouRow()
-        is SharedWithDisplay.InChat -> InChatRow(sharedWith, onShowInChat)
-        is SharedWithDisplay.Recipients -> RecipientsRow(
-            entries = sharedWith.entries,
-            recipientAvatars = recipientAvatars,
-            expanded = expanded,
-            onToggleExpansion = onToggleExpansion,
-            isMine = isMine,
-            isTransferHistoryLoading = isTransferHistoryLoading,
-            recipientDeliveries = recipientDeliveries,
-        )
+        if (sharedInChat != null) InChatRow(sharedInChat, onShowInChat)
     }
 }
 
 @Composable
-private fun InChatRow(inChat: SharedWithDisplay.InChat, onShowInChat: () -> Unit) {
+private fun InChatRow(inChat: SharedInChat, onShowInChat: () -> Unit) {
     val sharedBy = inChat.sharedBy?.let { stringResource(MR.string.moments_chat_shared_by, it) }
         ?: stringResource(MR.string.moments_chat_shared_by_you)
     val sentBy = if (!inChat.isMarked) null else {
@@ -2886,340 +2345,6 @@ private fun InChatRow(inChat: SharedWithDisplay.InChat, onShowInChat: () -> Unit
 }
 
 @Composable
-private fun PrivateRow() {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(
-            imageVector = Icons.Default.Lock,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
-        )
-        Text(
-            text = stringResource(MR.string.moments_detail_shared_with_private),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun JustYouRow() {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(
-            imageVector = Icons.Default.Person,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
-        )
-        Text(
-            text = stringResource(MR.string.moments_detail_shared_with_just_you),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun RecipientsRow(
-    entries: List<SharedWithEntry>,
-    recipientAvatars: List<RecipientBaseUiModel>,
-    expanded: Boolean,
-    onToggleExpansion: (Boolean) -> Unit,
-    isMine: Boolean,
-    isTransferHistoryLoading: Boolean,
-    recipientDeliveries: List<RecipientDeliveryUiModel>,
-) {
-    // Group/Conversation entries survive into the expanded view as context
-    // lines; Individual entries don't — the avatar stack (collapsed) and the
-    // per-recipient rows (expanded) already cover them, and rendering both
-    // was the source of the duplicate-names complaint.
-    val contextEntries = remember(entries) {
-        entries.filter { it is SharedWithEntry.Group || it is SharedWithEntry.Conversation }
-    }
-
-    Column {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onToggleExpansion(!expanded) },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = stringResource(MR.string.moments_detail_shared_with),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            AvatarStack(
-                recipients = recipientAvatars,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(
-                imageVector = if (expanded) Icons.Default.KeyboardArrowUp
-                else Icons.Default.KeyboardArrowDown,
-                contentDescription = stringResource(
-                    if (expanded) MR.string.moments_detail_shared_with_hide
-                    else MR.string.moments_detail_shared_with_show,
-                ),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        if (expanded) {
-            if (contextEntries.isNotEmpty()) {
-                Column(
-                    modifier = Modifier.padding(top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    contextEntries.forEach { entry -> SharedWithEntryRow(entry) }
-                }
-            }
-            if (isMine) {
-                DeliveryStatusSection(
-                    isLoading = isTransferHistoryLoading,
-                    deliveries = recipientDeliveries,
-                    modifier = Modifier.padding(top = 12.dp),
-                )
-            } else if (recipientAvatars.isNotEmpty()) {
-                Column(
-                    modifier = Modifier.padding(top = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    recipientAvatars.forEach { recipient ->
-                        RecipientPlainRow(recipient)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * Overlapping circle row of recipient avatars, capped at [maxVisible] with a
- * `+N` chip after the cap. Negative horizontal spacing on the parent Row is
- * what creates the layered look — each avatar sits on a small surface-colored
- * disc one pixel wider than the avatar so adjacent edges read as separations
- * rather than overlapping pixels.
- */
-@Composable
-private fun AvatarStack(
-    recipients: List<RecipientBaseUiModel>,
-    modifier: Modifier = Modifier,
-    avatarSize: Dp = 24.dp,
-    maxVisible: Int = 5,
-) {
-    if (recipients.isEmpty()) return
-    val visible = recipients.take(maxVisible)
-    val overflow = recipients.size - visible.size
-    val ringColor = MaterialTheme.colorScheme.surface
-    val ringSize = avatarSize + 2.dp
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(-(avatarSize / 3)),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        visible.forEach { r ->
-            Box(
-                modifier = Modifier
-                    .size(ringSize)
-                    .clip(CircleShape)
-                    .background(ringColor),
-                contentAlignment = Alignment.Center,
-            ) {
-                IdentityAvatar(
-                    odinId = r.odinId,
-                    displayName = r.displayName,
-                    options = AvatarOptions(size = avatarSize),
-                )
-            }
-        }
-        if (overflow > 0) {
-            Box(
-                modifier = Modifier
-                    .size(ringSize)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = stringResource(MR.string.moments_detail_shared_with_more, overflow),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun RecipientPlainRow(recipient: RecipientBaseUiModel) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        IdentityAvatar(
-            odinId = recipient.odinId,
-            displayName = recipient.displayName,
-            options = AvatarOptions(size = 32.dp),
-        )
-        Text(
-            text = recipient.displayName,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-/**
- * Per-recipient delivery breakdown, grouped by [ChatDeliveryStatus]. The chat
- * MessageInfo screen renders the same shape — same status labels, same error
- * detail strings, same chat mappings — so the moments surface and the chat
- * surface stay consistent without duplicating the rendering helpers.
- *
- * Empty state intentionally renders nothing rather than a "no delivery
- * history yet" stub: an authored moment with recipients always has a history
- * row per recipient once the server has acknowledged the upload, so an empty
- * map either means the fetch hasn't completed (the loading spinner above
- * handles that case) or the post is brand-new (will populate on close+reopen).
- */
-@Composable
-private fun DeliveryStatusSection(
-    isLoading: Boolean,
-    deliveries: List<RecipientDeliveryUiModel>,
-    modifier: Modifier = Modifier,
-) {
-    if (isLoading) {
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(vertical = 16.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(20.dp),
-                strokeWidth = 2.dp,
-            )
-        }
-        return
-    }
-    if (deliveries.isEmpty()) return
-
-    val grouped = deliveries.groupBy { it.deliveryStatus }
-    val statusOrder = listOf(
-        ChatDeliveryStatus.Sending,
-        ChatDeliveryStatus.Sent,
-        ChatDeliveryStatus.Delivered,
-        ChatDeliveryStatus.Read,
-        ChatDeliveryStatus.Failed,
-    )
-    val allStatuses = statusOrder + (grouped.keys - statusOrder.toSet())
-
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        allStatuses.forEach { status ->
-            val rows = grouped[status] ?: return@forEach
-            val label = when (status) {
-                ChatDeliveryStatus.Read -> stringResource(MR.string.read_by)
-                ChatDeliveryStatus.Delivered -> stringResource(MR.string.delivered_to)
-                ChatDeliveryStatus.Sent -> stringResource(MR.string.uploaded)
-                ChatDeliveryStatus.Sending -> stringResource(MR.string.sending_to)
-                ChatDeliveryStatus.Failed -> stringResource(MR.string.failed)
-            }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            rows.forEach { row -> DeliveryRow(row) }
-        }
-    }
-}
-
-@Composable
-private fun DeliveryRow(row: RecipientDeliveryUiModel) {
-    val odinId = remember(row.odinId) { OdinId(row.odinId) }
-    val errorText = row.errorDetailRes?.let { stringResource(it) }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        IdentityAvatar(
-            odinId = odinId,
-            displayName = row.displayName,
-            options = AvatarOptions(size = 32.dp),
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = row.displayName,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            if (errorText != null) {
-                Text(
-                    text = errorText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SharedWithEntryRow(entry: SharedWithEntry) {
-    val icon: ImageVector = when (entry) {
-        is SharedWithEntry.Group -> Icons.Default.Group
-        is SharedWithEntry.Individual -> Icons.Default.Person
-        is SharedWithEntry.Conversation -> Icons.AutoMirrored.Filled.Chat
-    }
-    val label: String = when (entry) {
-        is SharedWithEntry.Group -> entry.name
-        is SharedWithEntry.Individual -> entry.name
-        is SharedWithEntry.Conversation ->
-            entry.name ?: stringResource(MR.string.moments_detail_shared_with_conversation_fallback)
-    }
-    val subLabel: String? = when (entry) {
-        is SharedWithEntry.Group -> pluralStringResource(
-            MR.plurals.moments_detail_shared_with_group_members,
-            entry.memberCount,
-            entry.memberCount,
-        )
-        else -> null
-    }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        if (subLabel != null) {
-            Text(
-                text = subLabel,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
 private fun MetadataRow(label: String, value: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
@@ -3238,14 +2363,14 @@ private fun MetadataRow(label: String, value: String) {
  * Description block at the top of the detail panel. Read-only for receivers;
  * the author ([isMine]) gets a pencil affordance that swaps the text for an
  * inline editor wired to the moment-description update path
- * ([MomentsPostSenderService.updateMoment] via the VM). Save/Cancel commit or
+ * ([MomentsSource.editDescription] via the VM). Save/Cancel commit or
  * discard the [draft].
  */
 @Composable
 private fun MomentDescriptionSection(
     description: String,
     isMine: Boolean,
-    deleteLabel: StringResource,
+    deleteLabel: StringResource?,
     isEditing: Boolean,
     draft: String,
     isSaving: Boolean,
@@ -3315,7 +2440,7 @@ private fun MomentDescriptionSection(
                         .weight(1f)
                         .padding(top = 8.dp),
                 )
-                if (isMine) {
+                if (isMine && deleteLabel != null) {
                     MomentDescriptionMenu(
                         onEdit = onStartEdit,
                         deleteLabel = deleteLabel,
@@ -3379,7 +2504,6 @@ private fun CommentsHeader(modifier: Modifier = Modifier) {
 
 @Composable
 private fun CommentsEmpty(
-    invite: Boolean,
     docked: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -3414,90 +2538,6 @@ private fun CommentsEmpty(
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(top = 8.dp),
         )
-        if (invite) {
-            Text(
-                text = stringResource(MR.string.moments_detail_first_comment),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun AddCommentRow(
-    draft: String,
-    isPosting: Boolean,
-    docked: Boolean,
-    onDraftChanged: (String) -> Unit,
-    onSend: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val canSend = draft.isNotBlank() && !isPosting
-    val enterSendsMessage = rememberEnterSendsMessage()
-    val hint: @Composable () -> Unit = {
-        Text(
-            text = stringResource(MR.string.moments_detail_add_comment_hint),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val fieldModifier = Modifier
-            .weight(1f)
-            .composerKeyHandler(
-                enterSendsMessage = enterSendsMessage,
-                onSend = { if (canSend) onSend() },
-            )
-        if (docked) {
-            TextField(
-                value = draft,
-                onValueChange = onDraftChanged,
-                placeholder = hint,
-                shape = CircleShape,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                ),
-                modifier = fieldModifier,
-                singleLine = true,
-                // Disabling would drop focus and take the keyboard down after every send.
-                readOnly = isPosting,
-            )
-        } else {
-            OutlinedTextField(
-                value = draft,
-                onValueChange = onDraftChanged,
-                placeholder = hint,
-                modifier = fieldModifier,
-                singleLine = true,
-                readOnly = isPosting,
-            )
-        }
-        val sendContent: @Composable () -> Unit = {
-            if (isPosting) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp,
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.Send,
-                    contentDescription = stringResource(MR.string.moments_detail_send_comment),
-                )
-            }
-        }
-        if (docked) {
-            FilledTonalIconButton(onClick = onSend, enabled = canSend, content = { sendContent() })
-        } else {
-            IconButton(onClick = onSend, enabled = canSend, content = { sendContent() })
-        }
     }
 }
 
@@ -3505,16 +2545,7 @@ private fun AddCommentRow(
 private fun CommentRow(
     comment: id.homebase.core.moments.services.MomentCommentItem,
     isMine: Boolean,
-    isEditing: Boolean,
-    editDraft: String,
-    isSaving: Boolean,
-    isDeleting: Boolean,
     quickReactions: List<String>,
-    onEditClick: () -> Unit,
-    onEditDraftChanged: (String) -> Unit,
-    onSaveEdit: () -> Unit,
-    onCancelEdit: () -> Unit,
-    onDeleteClick: () -> Unit,
     onToggleReaction: (emoji: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -3549,113 +2580,19 @@ private fun CommentRow(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            // Own-comment overflow menu — Edit + Delete live here so the
-            // actions cluster on the header row next to the timestamp,
-            // matching MomentOverflowMenu's placement on the moment card.
-            // Hidden during inline edit (the Save/Cancel row covers exit)
-            // and until versionTag is confirmed (optimistic write before
-            // server ack has no tag to update against).
-            if (isMine && comment.versionTag != null && !isEditing) {
-                CommentOverflowMenu(
-                    isDeleting = isDeleting,
-                    onEditClick = onEditClick,
-                    onDeleteClick = onDeleteClick,
-                )
-            }
         }
 
-        if (isEditing) {
-            // Inline edit field — replaces the body until Save or Cancel.
-            // Disabled while a save is in flight so the user can't double-tap.
-            OutlinedTextField(
-                value = editDraft,
-                onValueChange = onEditDraftChanged,
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !isSaving,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                TextButton(
-                    onClick = onCancelEdit,
-                    enabled = !isSaving,
-                ) {
-                    Text(stringResource(MR.string.moments_detail_comment_cancel))
-                }
-                TextButton(
-                    onClick = onSaveEdit,
-                    enabled = !isSaving && editDraft.isNotBlank(),
-                ) {
-                    if (isSaving) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        Text(stringResource(MR.string.moments_detail_comment_save))
-                    }
-                }
-            }
-        } else {
-            Text(
-                text = comment.body.withEmojiFont(),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.fillMaxWidth(),
-            )
+        Text(
+            text = comment.body.withEmojiFont(),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.fillMaxWidth(),
+        )
 
-            // Reaction pills + react affordance. Same toggle-on-tap shape as
-            // the moment-level row, just denser (smaller chips, smaller
-            // picker target).
-            CommentReactionsRow(
-                summary = comment.reactionPreview,
-                quickReactions = quickReactions,
-                onToggle = onToggleReaction,
-            )
-        }
-    }
-}
-
-@Composable
-private fun CommentOverflowMenu(
-    isDeleting: Boolean,
-    onEditClick: () -> Unit,
-    onDeleteClick: () -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { expanded = true }, enabled = !isDeleting) {
-            if (isDeleting) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Default.MoreVert,
-                    contentDescription = stringResource(MR.string.moments_detail_menu_more),
-                )
-            }
-        }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-        ) {
-            DropdownMenuItem(
-                text = { Text(stringResource(MR.string.moments_detail_comment_edit)) },
-                onClick = {
-                    expanded = false
-                    onEditClick()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(MR.string.moments_detail_comment_delete)) },
-                onClick = {
-                    expanded = false
-                    onDeleteClick()
-                },
-            )
-        }
+        CommentReactionsRow(
+            summary = comment.reactionPreview,
+            quickReactions = quickReactions,
+            onToggle = onToggleReaction,
+        )
     }
 }
 

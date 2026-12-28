@@ -62,7 +62,6 @@ class ClipboardGifPasteTest {
         conversation = ConversationUiModel(
             id = conversationId,
             name = "convo",
-            lastMessage = "",
             latestMessageTimestamp = Instant.fromEpochMilliseconds(0),
             avatarInitials = "",
             avatarTiny = null,

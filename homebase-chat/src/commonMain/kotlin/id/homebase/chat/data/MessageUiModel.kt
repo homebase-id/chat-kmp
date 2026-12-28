@@ -89,6 +89,9 @@ data class MessageUiModel(
      */
     val isFailedSend: Boolean = false,
 
+    /** This app couldn't read it: [content] says so, and says nothing of the message itself. */
+    val isUnreadable: Boolean = false,
+
     /** Indicates if this was created by the app/system and should be rendered differently **/
     val isStatusMessage: Boolean = false,
 

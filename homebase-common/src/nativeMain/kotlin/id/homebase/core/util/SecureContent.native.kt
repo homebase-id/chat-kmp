@@ -49,7 +49,7 @@ actual fun SecureWindowEffect(active: Boolean) {
 // this::class would resolve a private UIKit class to its nearest Kotlin-known superclass, hiding "CanvasView".
 private fun NSObject.className(): String = `class`()?.let { NSStringFromClass(it) }.orEmpty()
 
-private fun Int.toUIColor(): UIColor = UIColor(
+internal fun Int.toUIColor(): UIColor = UIColor(
     red = ((this shr 16) and 0xFF) / 255.0,
     green = ((this shr 8) and 0xFF) / 255.0,
     blue = (this and 0xFF) / 255.0,

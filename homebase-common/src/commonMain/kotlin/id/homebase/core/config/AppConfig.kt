@@ -135,11 +135,8 @@ const val FAMILY_CIRCLE_ID = "cefc4f7cbc8c34762e0f76703e7e174e"
 const val FRIENDS_CIRCLE_ID = "3d594614f445f6b00014e9b77730b833"
 const val WORK_CIRCLE_ID = "0f9263536b9fc61ada745644735bfd8f"
 
-// Drive slugs and drive type slugs. Every drive named in a permission request must carry both: the
-// server requires them rather than deriving them. These are the names odin-core already holds for
-// the built-in drives this app asks for — see `BuiltinDrives` (`DriveSlug` / `DriveTypeSlug`) in
-// odin-core — so they must match exactly, and the type slug is shared by every drive of that type.
-private const val CHAT_DRIVE_SLUG = "chat"
+// Each must match the drive's app definition in odin-core (`Apps/Platform`) exactly. Every request needs the type slug;
+// only one that may create its drive needs the drive slug.
 private const val CHAT_DRIVE_TYPE_SLUG = "chat"
 private const val STICKER_DRIVE_SLUG = "stickers"
 private const val STICKER_DRIVE_TYPE_SLUG = "sticker"
@@ -155,10 +152,6 @@ private const val EMAIL_DRIVE_SLUG = "email"
 private const val EMAIL_DRIVE_TYPE_SLUG = "email"
 const val LOCATION_DRIVE_SLUG = "location"
 private const val LOCATION_DRIVE_TYPE_SLUG = "location"
-private const val MOMENTS_DRIVE_SLUG = "moments"
-
-/** Moments shares the Lists drive type, so its type slug is "list", not "moments". */
-private const val LIST_DRIVE_TYPE_SLUG = "list"
 private const val VAULT_DRIVE_SLUG = "vault"
 private const val VAULT_DRIVE_TYPE_SLUG = "vault"
 private const val WEBDROP_DRIVE_SLUG = "webdrop"
@@ -172,6 +165,7 @@ val profileLabeledDrive = LabeledDrive(drive = SystemDriveConstants.profileDrive
 val feedLabeledDrive = LabeledDrive(drive = SystemDriveConstants.feedDrive, label = "Feed")
 val publicChannelLabeledDrive =
     LabeledDrive(drive = SystemDriveConstants.publicPostChannelDrive, label = "Public Channel")
+// The old Moments app's. Its file types, 7050 to 7054, are still on people's drives: don't reuse them.
 val momentsLabeledDrive = LabeledDrive(
     drive = TargetDrive(
         alias = Uuid.parse("a85f8562-6c74-4947-896b-619812cafccc"),
@@ -211,7 +205,7 @@ val emailLabeledDrive = LabeledDrive(
 // Stickers drive — modeled exactly on [vaultLabeledDrive] (alias + distinct type
 // GUID). The user's saved "My Stickers" tray is one HomebaseFile per sticker on this
 // dedicated, synced drive, so the library follows the user across devices via the
-// existing sync engine. Like Vault/Moments this is an optional drive (not in
+// existing sync engine. Like Vault this is an optional drive (not in
 // [mandatorySyncDrives]); it is requested via the extend-permissions flow and mounted
 // on demand the first time the user opens the sticker tray or saves a sticker.
 //
@@ -317,24 +311,19 @@ private val profileDriveRequest = TargetDriveAccessRequest(
     driveTypeSlug = PROFILE_DRIVE_TYPE_SLUG,
 )
 
-// Target drive access requests (general — excludes feed drive)
+// odin-core makes Chat's drive, so this must not be able to.
+private val chatDriveRequest = TargetDriveAccessRequest(
+    alias = chatTargetDrive.alias.toString(),
+    type = chatTargetDrive.type.toString(),
+    name = "",
+    description = "",
+    permissions = emptyList(),
+    driveTypeSlug = CHAT_DRIVE_TYPE_SLUG,
+    grantOnly = true,
+)
+
 val targetDriveAccessRequest: List<TargetDriveAccessRequest> =
-    listOf(
-        TargetDriveAccessRequest(
-            alias = chatTargetDrive.alias.toString(),
-            type = chatTargetDrive.type.toString(),
-            name = "Chat Drive",
-            description = "Drive which contains all the chat messages",
-            permissions =
-                listOf(
-                    DrivePermission.Read,
-                    DrivePermission.Write,
-                    DrivePermission.React
-                ),
-            driveSlug = CHAT_DRIVE_SLUG,
-            driveTypeSlug = CHAT_DRIVE_TYPE_SLUG,
-        ),
-    )
+    listOf(chatDriveRequest.copy(permissions = listOf(DrivePermission.Read, DrivePermission.Write, DrivePermission.React)))
 
 val vaultTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
     TargetDriveAccessRequest(
@@ -408,49 +397,8 @@ private val feedTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listO
     ),
 )
 
-// Moments-specific permission config — drive-only, no extra app permissions.
-// React is required for the moment + comment reaction toggle endpoint
-// (`/group-reactions/toggle`), which the server gates on DrivePermission.React.
-val momentsTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
-    TargetDriveAccessRequest(
-        alias = momentsLabeledDrive.drive.alias.toString(),
-        type = momentsLabeledDrive.drive.type.toString(),
-        name = "Moments Drive",
-        description = "Drive which contains your saved moments",
-        permissions = listOf(
-            DrivePermission.Read,
-            DrivePermission.Write,
-            DrivePermission.React,
-        ),
-        driveSlug = MOMENTS_DRIVE_SLUG,
-        driveTypeSlug = LIST_DRIVE_TYPE_SLUG,
-    ),
-)
-
-fun getMomentsPermissionExtensionConfig(): PermissionExtensionConfig {
-    return PermissionExtensionConfig(
-        appId = AppConfig.APP_ID,
-        appName = AppConfig.APP_NAME,
-        drives = momentsTargetDriveAccessRequest,
-        permissions = emptyList(),
-        returnUrl = ::returnUrl,
-        requester = "moments",
-    )
-}
-
-// Circle drive requests
 val circleDriveTargetRequest: List<TargetDriveAccessRequest> =
-    listOf(
-        TargetDriveAccessRequest(
-            alias = chatTargetDrive.alias.toString(),
-            type = chatTargetDrive.type.toString(),
-            name = "Chat Drive",
-            description = "Drive which contains all the chat messages",
-            permissions = listOf(DrivePermission.Write, DrivePermission.React),
-            driveSlug = CHAT_DRIVE_SLUG,
-            driveTypeSlug = CHAT_DRIVE_TYPE_SLUG,
-        )
-    )
+    listOf(chatDriveRequest.copy(permissions = listOf(DrivePermission.Write, DrivePermission.React)))
 
 /**
  * Get the permission extension config for checking missing permissions. Uses the same drives and
@@ -475,7 +423,7 @@ fun getEmailPermissionExtensionConfig(): PermissionExtensionConfig =
     EMAIL_MINI_APP.permissionExtensionConfig(requester = "email")
 
 // Stickers-specific permission config — drive-only, no extra app permissions.
-// Mirrors the Vault/Moments optional-drive permission shape; the Stickers drive is
+// Mirrors the Vault optional-drive permission shape; the Stickers drive is
 // mounted on demand (not in [mandatorySyncDrives]) the first time the user opens the
 // sticker tray or saves a sticker.
 val stickerTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
@@ -510,7 +458,7 @@ val FEED_APP = HomebaseApp("feed", Uuid.parse(FEED_APP_ID), listOf(feedLabeledDr
 val CONTACTS_APP = HomebaseApp("contacts", Uuid.parse(CONTACTS_APP_ID), listOf(contactLabeledDrive.drive, profileLabeledDrive.drive))
 
 // Location-specific permission config — drive-only, no extra app permissions.
-// Mirrors the Vault/Moments optional-drive permission shape.
+// Mirrors the Vault optional-drive permission shape.
 val locationTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
     TargetDriveAccessRequest(
         alias = locationLabeledDrive.drive.alias.toString(),
@@ -815,7 +763,6 @@ fun miniAppOf(app: HomebaseApp): MiniApp? = MINI_APPS.firstOrNull { it.app == ap
 
 fun chatPermissionRequests(): List<PermissionExtensionConfig> = listOf(
     getPermissionExtensionConfig(),
-    getMomentsPermissionExtensionConfig(),
     getStickerPermissionExtensionConfig(),
 )
 

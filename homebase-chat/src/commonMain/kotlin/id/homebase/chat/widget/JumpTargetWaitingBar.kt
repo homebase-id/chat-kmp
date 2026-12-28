@@ -16,8 +16,15 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import id.homebase.resources.MR
 import id.homebase.resources.conversation_jump_waiting_for_message
@@ -55,4 +62,20 @@ fun JumpTargetWaitingBar(
             )
         }
     }
+}
+
+/** By a finger or the mouse wheel; not when the list moves by itself. */
+@Composable
+internal fun Modifier.onScrollTowardsNewestByHand(onScroll: () -> Unit): Modifier {
+    val current by rememberUpdatedState(onScroll)
+    return nestedScroll(
+        remember {
+            object : NestedScrollConnection {
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                    if (source == NestedScrollSource.UserInput && consumed.y < 0) current()
+                    return Offset.Zero
+                }
+            }
+        },
+    )
 }

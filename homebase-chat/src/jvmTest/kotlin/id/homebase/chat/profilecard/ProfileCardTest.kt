@@ -28,11 +28,12 @@ class ProfileCardTest {
 
     @Test
     fun aCircleCardNamesItsCircleAndACardSentBeforeThatIsThePublicCard() {
-        val circle = MessageContent.ProfileCard(ProfileCardDescriptor(circleId = "bb2683fa402aff866e771a6495765a15"))
+        val circle = MessageContent.ProfileCard(ProfileCardDescriptor(circleId = "bb2683fa402aff866e771a6495765a15", cardId = "0d6f3c1e-6f0b-4c5b-9d7a-2f1f6f0a9b11"))
         assertEquals(circle, MessageContentParser.parse(ChatProtocol.ChatProfileCardMessageDataType, MessageContentParser.serialize(circle)))
 
         val older = assertIs<MessageContent.ProfileCard>(MessageContentParser.parse(ChatProtocol.ChatProfileCardMessageDataType, """{"schemaVersion":1}"""))
         assertNull(older.descriptor?.circleId)
+        assertNull(older.descriptor?.cardId)
         assertEquals(1, older.descriptor?.schemaVersion)
     }
 

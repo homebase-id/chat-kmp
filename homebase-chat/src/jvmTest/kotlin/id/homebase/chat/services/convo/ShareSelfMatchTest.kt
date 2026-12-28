@@ -37,7 +37,6 @@ class ShareSelfMatchTest {
     private fun convo(id: Uuid, name: String, participants: List<OdinId>) = ConversationUiModel(
         id = id,
         name = name,
-        lastMessage = " ",
         latestMessageTimestamp = Instant.fromEpochMilliseconds(0),
         avatarInitials = "",
         avatarTiny = null,

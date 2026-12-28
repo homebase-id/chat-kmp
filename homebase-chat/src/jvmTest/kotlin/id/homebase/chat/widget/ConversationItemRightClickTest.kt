@@ -8,39 +8,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.v2.runComposeUiTest
-import id.homebase.api.common.OdinId
-import id.homebase.chat.data.ConversationUiModel
-import id.homebase.chat.services.convo.EnrichedConversationUiModel
-import id.homebase.core.avatars.ConversationAvatarModel
 import id.homebase.core.ui.theme.HomebaseTheme
 import org.koin.compose.KoinIsolatedContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 @OptIn(ExperimentalTestApi::class)
 class ConversationItemRightClickTest {
-    private val row = EnrichedConversationUiModel(
-        conversation = ConversationUiModel(
-            id = Uuid.random(),
-            name = "Fellowship",
-            lastMessage = "Second breakfast?",
-            latestMessageTimestamp = Instant.fromEpochMilliseconds(1_700_000_000_000),
-            unreadCount = 0,
-            unreadMentionCount = 0,
-            avatarInitials = "Fe",
-            avatarTiny = null,
-            lastRead = Instant.fromEpochMilliseconds(0),
-            avatarModel = ConversationAvatarModel(type = ConversationAvatarModel.Type.GroupFallback, isGroup = true),
-            admins = emptySet(),
-            isGroup = true,
-            participants = listOf(OdinId("sam.demo.rocks")),
-        ),
-        participants = emptyList(),
-        missingConnections = emptyList(),
-    )
-
+    private val row = conversationRow("Fellowship")
     private val back = BackProbe()
 
     private fun ComposeUiTest.showRow() = setContent {

@@ -6,6 +6,10 @@ import id.homebase.api.client.drives.files.RecipientTransferHistoryEntry
 import id.homebase.api.client.drives.files.TransferStatus
 import id.homebase.api.client.drives.upload.SendFileRequest
 import id.homebase.api.common.OdinId
+import id.homebase.api.client.contacts.PeerKey
+import id.homebase.api.client.contacts.PublicKey
+import id.homebase.api.client.drives.files.RecipientSeals
+import id.homebase.api.crypto.ShareKeys
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.MessageUiModel
@@ -14,6 +18,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -84,15 +89,50 @@ class ChatMessageSenderServiceSendAgainTest {
         }
     }
 
+    @Test
+    fun `it is sealed to each key, one that failed is asked for anew, and someone without one is still named`() {
+        val calls = mutableListOf<String>()
+        val bobs = ShareKeys.pointOfJwk(
+            """{"kty":"EC","crv":"P-384","x":"yjx33dKI7M4I3IUdOl1Tdqf4mqLGyXnYEBg_Oo3B9_QjOxI1ol2usFU1t3FhnQ18","y":"FkGMeDRw4PJSFlCwESYb59Nltf3qE7Q5IXaUK2OiplW8aWP3oTWZQ5YZYdzJ7ReN"}"""
+        )
+        val seals = RecipientSeals(drop = { calls += "drop $it" }) { to ->
+            calls += "ask ${to.joinToString()}"
+            to.associateWith { if (it.domainName == "bob.test") PeerKey.Ready(PublicKey("P-384", bobs, ""), true, "private") else PeerKey.NoDrive }
+        }
+        withSender(seals = seals) { service, sent ->
+            val shown = message()
+            val edited = shown.copy(keyHeader = KeyHeader.newRandom16())
+            messages.records += edited
+
+            service.sendAgain(
+                shown,
+                listOf(
+                    entry("bob.test", TransferStatus.RecipientIdentityReturnedSealedToUnknownKey),
+                    entry("carol.test", TransferStatus.RecipientKeysUnavailable),
+                    entry("dave.test", TransferStatus.SendingServerTooManyAttempts),
+                ),
+            ) {}
+
+            assertEquals(listOf("drop bob.test", "drop carol.test", "ask bob.test, carol.test, dave.test"), calls)
+            val request = sent.single().second
+            assertEquals(listOf("bob.test", "carol.test", "dave.test"), request.recipients.map { it.domainName })
+            val sealed = request.recipientKeyHeaders!!.entries.single()
+            assertEquals(OdinId("bob.test"), sealed.key)
+            assertContentEquals(edited.keyHeader.iv, sealed.value.iv, "under the key header the message has now")
+        }
+    }
+
     private lateinit var lookup: SeedableConversationLookup
+    private val messages = FakeMessageLookup()
 
     private fun withSender(
         status: String = "enqueued",
+        seals: RecipientSeals = noSeals,
         block: suspend (ChatMessageSenderService, sent: List<Pair<String, SendFileRequest>>) -> Unit,
     ) = runTest {
         ChatMessageSenderServiceTestFixture().use { fixture ->
             val sent = mutableListOf<Pair<String, SendFileRequest>>()
-            val service = fixture.build(engineHandler = { call ->
+            val service = fixture.build(seals = seals, messageLookup = { messages }, engineHandler = { call ->
                 val json = CryptoHelper.decryptContentAsString((call.body as TextContent).text, ByteArray(16))
                 val request = OdinSystemSerializer.deserialize<SendFileRequest>(json)
                 sent += call.url.encodedPath to request
@@ -134,7 +174,7 @@ class ChatMessageSenderServiceSendAgainTest {
         reactionPreview = null,
         previewThumbnail = null,
         payloads = null,
-        keyHeader = KeyHeader.empty(),
+        keyHeader = KeyHeader.newRandom16(),
         hasMore = false,
     )
 }

@@ -21,9 +21,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
 import id.homebase.api.common.OdinId
-import id.homebase.chat.data.ConversationUiModel
-import id.homebase.chat.services.convo.EnrichedConversationUiModel
-import id.homebase.core.avatars.ConversationAvatarModel
+import id.homebase.chat.data.textMessageHere
 import id.homebase.core.ui.theme.HomebaseTheme
 import org.koin.compose.KoinIsolatedContext
 import java.io.File
@@ -31,33 +29,22 @@ import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 @OptIn(ExperimentalTestApi::class)
 class MentionBadgeScreenshotTest {
     private val outDir = File("../build/polish-shots").apply { mkdirs() }
     private val mentionBadge = hasContentDescription("You were mentioned")
 
-    private fun row(name: String, unread: Int, mentions: Int) = EnrichedConversationUiModel(
-        conversation = ConversationUiModel(
-            id = Uuid.random(),
-            name = name,
-            lastMessage = "@frodo.demo.rocks are you coming tonight?",
-            latestMessageTimestamp = Instant.fromEpochMilliseconds(1_700_000_000_000),
-            unreadCount = unread,
-            unreadMentionCount = mentions,
-            avatarInitials = name.take(2),
-            avatarTiny = null,
-            lastRead = Instant.fromEpochMilliseconds(0),
-            avatarModel = ConversationAvatarModel(type = ConversationAvatarModel.Type.GroupFallback, isGroup = true),
-            admins = emptySet(),
-            isGroup = true,
-            participants = listOf(OdinId("sam.demo.rocks"), OdinId("merry.demo.rocks")),
-        ),
-        participants = emptyList(),
-        missingConnections = emptyList(),
-    )
+    private fun row(name: String, unread: Int, mentions: Int) = conversationRow(name).run {
+        copy(
+            conversation = conversation.copy(
+                newestMessage = textMessageHere("@frodo.demo.rocks are you coming tonight?"),
+                unreadCount = unread,
+                unreadMentionCount = mentions,
+                participants = listOf(OdinId("sam.demo.rocks"), OdinId("merry.demo.rocks")),
+            ),
+        )
+    }
 
     private fun ComposeUiTest.show(dark: Boolean, wide: Boolean) = setContent {
         KoinIsolatedContext(OfflineAvatarKoin) {

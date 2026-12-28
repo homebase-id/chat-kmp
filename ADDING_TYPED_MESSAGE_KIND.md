@@ -283,22 +283,18 @@ is MessageContent.Poll -> {
 ## Step 6b — Conversation-list preview icon + title
 
 The conversation list shows a typed message as `<kind icon> <title>` (a poll bubble icon
-next to the poll question, etc.). Add a branch for your kind in
-`typedMessageContentLabel(messageContent)` in
-`homebase-chat/src/commonMain/kotlin/id/homebase/chat/widget/MessageContentLabel.kt`, reusing
-the same Material icon your bubble uses:
-
-```kotlin
-is MessageContent.Poll -> ContentLabel(messageContent.displayLabel, Icons.Default.HowToVote)
-```
+next to the poll question, etc.). In
+`homebase-chat/src/commonMain/kotlin/id/homebase/chat/data/LastMessagePreview.kt`, add your kind to `LastMessageKind`,
+with the word it is stored as, which never changes, and its name for one without a title; and to
+`MessageContent.lastMessageKind`. Give it the Material icon your bubble uses in `LastMessageKind.icon`
+(`widget/MessageContentLabel.kt`).
 
 The text is `MessageContent.displayLabel` — the same value that already feeds notifications and
-search (Step 3) — so no new string resource is needed. The last message's parsed
-`MessageContent` reaches the list via `ConversationUiModel.lastMessageContent`, which is
-populated generically (from `msg.messageContent`) in
-`ConversationUiModel.updateWithLatestMessage`, `ConversationMessageBump`, and
-`ConversationStream` — you do NOT need to touch those for a new kind. Cover the new branch in
+search (Step 3) — so no new string resource is needed. Cover the new kind in
 `TypedMessageContentLabelTest`.
+
+The row is drawn from a `LastMessagePreview`, the same for a message on the device and for the one kept in the
+conversation file: the kind and its title, nothing else. An app that doesn't know the word shows the row with its time and no text.
 
 ---
 
@@ -535,8 +531,10 @@ Five kinds do:
   under `chat_web0..n`, as a media message does; see "Moment" below.
 - **ProfileCard** (`dataType = 222`, `profilecard/`): the sender's profile card, its picture
   (the card export, the circle card for a circle share) under `chat_web0`; the descriptor holds
-  `schemaVersion` and `circleId` (the card sent; absent for the public card and on older
-  messages). "Open card" opens `profileCardUrl(sender)`. Not forwardable: a circle card
+  `schemaVersion`, `circleId` (the circle whose card was sent; absent for the public card) and `cardId`
+  (the stored card, its profile attribute's id; all zeros for a card never stored, absent on older
+  messages).
+  "Open card" opens that card in the app, or, when the reader can't read it, the one `pickCard` finds, and says so. Not forwardable: a circle card
   must not leave the circle it was sent to.
 
 A kind whose content is usually small but can outgrow the header (AgentUi) can carry it either
@@ -772,13 +770,13 @@ read from the database when the conversation opens, whenever the chat database c
 whenever a moment in its loaded window changes.
 
 
-**The viewer from a chat.** Tapping a moment status line (`OpenMoment`) opens the
-Moments app's viewer (Timeline, Album and Reels, the detail pager, reactions and comments) filtered
-to that chat, at the first moment of the tapped line's run still in the stream (none: the viewer
-opens at the top and says the moment is no longer available): `Route.ChatMoments`, whose detail is `Route.ChatMomentDetail`,
-both fed by one `ChatMomentsSource` (homebase-core, `moments/services/ChatMomentsSource.kt`) held
-by the feed's back-stack entry. Its header is a back arrow and the chat's name (as the chat's own
-header names it), with no app bottom bar; `offers.create` is false, so there is no create button.
+**The viewer from a chat.** Tapping a moment status line (`OpenMoment`) opens the moments viewer
+(the Timeline, the detail pager, reactions and comments) for that chat, at the first moment of the
+tapped line's run still in the stream (none: the viewer opens at the top and says the moment is no
+longer available): `Route.ChatMoments`, whose detail is `Route.ChatMomentDetail`, both fed by one
+`ChatMomentsSource` (homebase-core, `moments/services/ChatMomentsSource.kt`) held by the feed's
+back-stack entry. Its header is a back arrow and the chat's name (as the chat's own header names
+it), with no app bottom bar and no create button.
 
 - **What it shows.** `MomentStream.momentsFlow` (my stream as `momentsIn` reads it: sent moments
   only, with my retractions still sending already counted, resolved, deduplicated, retractions honoured, what I hid left out), re-read on the same
@@ -786,8 +784,7 @@ header names it), with no app bottom bar; `offers.create` is false, so there is 
   source gives the viewer one `MomentsLoad` (the moments and Loading, Loaded or Failed) so the list
   and the spinner can't disagree; a first read that fails ends the spinner and the next change reads
   again. Each moment's media are the payloads it resolved to: its own for a shared
-  moment, the marked message's chosen ones for a mark. Timeline sorts by when it became a moment,
-  Album by when its photos were sent.
+  moment, the marked message's chosen ones for a mark. The Timeline sorts by when it became a moment.
 - **Who and when.** The detail's audience line is "Shared by <who made it a moment>" (as in R1 of
   #2833: Anna's photo marked by Ben reads "Shared by Ben"), with "Sent by <the photo's poster>"
   under it for a mark, and when it was shared. "Show in chat" returns to the conversation and jumps
@@ -799,22 +796,21 @@ header names it), with no app bottom bar; `offers.create` is false, so there is 
   (`MomentStream.repliesTo`: one read of the conversation, newest first, back to the oldest
   moment's message, grouped by the message each reply quotes, not deleted; re-read only on a change
   in this conversation; see OPTIMIZE.md), read-only: posting one from the viewer would send a chat reply, a
-  bubble in the chat, so the viewer has no composer (`MomentsSource.offers.newComments` is false)
+  bubble in the chat, so the viewer has no composer
   and no "be the first" line. A reply can be reacted to; editing and deleting replies stays in the
-  chat. Counts show as in the Moments app; nothing prompts.
+  chat. Nothing prompts for a comment.
 - **Remove and Hide** in the detail menu, decided by `ChatMoment.viewerRemoval` and described to
-  the viewer by `MomentsSource.removal` (its label, no dialog, its failure text): on my shared
+  the viewer by `MomentsSource.removal` (its label and its failure text): on my shared
   moment, Remove edits it to `retracted`; on my mark, Remove deletes the mark; either one, on photos
   I posted, then retracts everyone else's marks of them, as Remove in the chat does; on someone
   else's mark of my photo, Remove sends a retraction of the whole mark; otherwise Hide for me (the
   local tag). No dialog: the moment leaves the stream and the detail closes; a failure keeps it and
   says why. Once my own moment is gone the removal counts as done: a retraction of others' marks
   that fails says so on its own (`MomentsSource.notices`), not as "couldn't remove".
-- **Editing the description** is the sharer's, as in the Moments app: it edits the moment message's
+- **Editing the description** is the sharer's: it edits the moment message's
   descriptor in place through the ordinary message update.
-- **What it doesn't offer.** Adding people and the delivery list (`offers.audienceTools` false),
-  posting comments and upload progress (`offers.uploads` false: a moment's
-  sending shows in the chat). Saving and sharing a photo or video work as in the Moments app, from the chat
+- **What it doesn't offer.** Adding people, the delivery list, posting comments and upload progress
+  (a moment's sending shows in the chat). Saving and sharing a photo or video read from the chat
   drive. Videos play inline with the Moments viewer's own player.
 
 **The Moments button and the other ways in.** A chat with moments in my stream
@@ -834,8 +830,7 @@ otherwise ⋮ → Moments is the way in.
   `localAppData.content` (`ConversationLocalAppDataJson`), the owner-private content that already
   carries `lastReadTime` and the draft. It syncs across my own devices that way and never reaches
   anyone else. A moment is seen once its detail page is shown (the settled pager page, the wide
-  pane, Reels): `MomentDetailViewModel.markShown` calls `MomentsSource.markShown`, which only
-  `ChatMomentsSource` keeps; for a moment someone else posted
+  pane): `MomentDetailViewModel.markShown` calls `MomentsSource.markShown`; for a moment someone else posted
   it hands its `created` to `ConversationService.markMomentsSeen`, which does nothing unless that is
   past the stored value (the conversation file's, not the merged model's, so a value another
   device's write dropped is written again, as the later of it and the merged value) or its last push
@@ -844,7 +839,7 @@ otherwise ⋮ → Moments is the way in.
   conversation, shared app-wide (`LocalAppDataLocks`), so no write drops another's field and the
   pushes queue in stamp order. It only
   moves forward, and the conversation merges keep the later of the two values. Being a watermark, opening a moment marks the older ones seen too, and
-  the wide pane and Reels, which start on the newest, mark everything. Like every field of that
+  the wide pane, which starts on the newest, marks everything. Like every field of that
   content, two devices writing it at once can lose one write: the last push wins the whole content.
   An older app on another of my devices doesn't know the field, so its next write of that content
   (a read, a draft) drops it, and moments read as unseen again until that device updates.

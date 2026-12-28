@@ -1,6 +1,7 @@
 package id.homebase.api.client.contacts
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.ClientException
 import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.OdinApiProviderBase
 import id.homebase.api.client.OdinClientErrorCode
@@ -26,7 +27,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -37,6 +40,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.io.encoding.Base64
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.uuid.Uuid
 
 /** A drive on another identity, by the slugs its app and the drive are registered under there. */
@@ -133,26 +137,44 @@ class ContactKeys internal constructor(
 
     suspend fun driveKey(odinId: OdinId, drive: PeerDrive): PeerKey = driveKeys(listOf(odinId), drive).getValue(odinId)
 
-    suspend fun driveKeys(odinIds: Collection<OdinId>, drive: PeerDrive): Map<OdinId, PeerKey> {
+    private class Answer(val at: Long, val key: PeerKey)
+
+    private val answers = MutableStateFlow<Map<Triple<Uuid, OdinId, PeerDrive>, Answer>>(emptyMap())
+
+    /** Someone whose key isn't on the device is asked for it at most once in [askAgainAfter]: their last answer counts until then. */
+    suspend fun driveKeys(odinIds: Collection<OdinId>, drive: PeerDrive, askAgainAfter: Duration = Duration.ZERO): Map<OdinId, PeerKey> {
         val wanted = odinIds.distinct()
         if (wanted.isEmpty()) return emptyMap()
         val me = identityId() ?: return wanted.associateWith { PeerKey.Unknown(null) }
-        val local = held(me, wanted, drive)
-        val rest = wanted.filter { it !in local }
+        val held = held(me, wanted, drive)
+        val known = held + (wanted - held.keys).mapNotNull { odinId ->
+            answers.value[Triple(me, odinId, drive)]
+                ?.takeIf { now() - it.at in 0 until askAgainAfter.inWholeMilliseconds }
+                ?.let { odinId to it.key }
+        }
+        val rest = wanted.filter { it !in known }
         val heldSets = if (rest.isEmpty()) emptySet() else store.held(me, rest.map { it.domainName })
         val asked = inChunks(rest) { odinId ->
             if (odinId.domainName in heldSets) peer.lookup(odinId, drive) else fetched(me, odinId, drive)
         }
-        return wanted.associateWith { local[it] ?: asked.getValue(it) }
+        // Our server answers 400 when theirs doesn't answer; its own trouble, or our connection's, says nothing about them.
+        val theirs = asked.filterValues { it !is PeerKey.Unknown || it.cause is ClientException }
+        if (theirs.isNotEmpty()) answers.update { it + theirs.map { (odinId, key) -> Triple(me, odinId, drive) to Answer(now(), key) } }
+        return wanted.associateWith { known[it] ?: asked.getValue(it) }
     }
 
     /** The key; throws what kept it from being read, or [PeerKeyUnavailable] when there's none. */
     suspend fun requireDriveKey(odinId: OdinId, drive: PeerDrive): PeerKey.Ready =
         driveKey(odinId, drive).let { it as? PeerKey.Ready ?: throw it.failure(odinId, drive) }
 
-    /** After a refusal for a key their drive no longer holds: our server renewed their keys file first, so it's read again. */
+    /** The next lookup asks anew. After a refusal for a key their drive no longer holds, our server has renewed their keys file first. */
     suspend fun forget(odinId: OdinId) {
-        identityId()?.let { store.delete(it, odinId.domainName) }
+        identityId()?.let { drop(it, odinId.domainName) }
+    }
+
+    private suspend fun drop(me: Uuid, odinId: String) {
+        store.delete(me, odinId)
+        answers.update { all -> all.filterKeys { (identity, friend, _) -> identity != me || friend.domainName != odinId } }
     }
 
     private suspend fun follow(eventBus: EventBus, scope: CoroutineScope) {
@@ -171,7 +193,7 @@ class ContactKeys internal constructor(
         val (deleted, live) = files.filter { it.fileMetadata.appData.fileType == KEYS_FILE_TYPE }.partition { it.fileState == FileState.Deleted }
         // A deleted file's content is gone: its group id, the contact's id, names whose keys these were.
         val gone = deleted.mapNotNull { it.fileMetadata.appData.groupId }.toSet()
-        if (gone.isNotEmpty()) store.allHeld(me).filter { Md5.toGuidId(it) in gone }.forEach { store.delete(me, it) }
+        if (gone.isNotEmpty()) store.allHeld(me).filter { Md5.toGuidId(it) in gone }.forEach { drop(me, it) }
         val byOwner = live.mapNotNull { file -> file.keysOwner()?.let { it to file } }.toMap()
         if (byOwner.isEmpty()) return
         val held = store.versionTags(me, byOwner.keys.map { it.domainName })
@@ -183,12 +205,12 @@ class ContactKeys internal constructor(
         if (versionTag != null && heldVersionTag == versionTag) return
         try {
             val answer = keysOf(odinId)?.takeIf { it.format == FORMAT }
-            if (answer == null) store.delete(me, odinId.domainName) else keep(me, odinId, answer, versionTag)
+            if (answer == null) drop(me, odinId.domainName) else keep(me, odinId, answer, versionTag)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // Dropped, not kept stale: the next lookup reads them again.
-            store.delete(me, odinId.domainName)
+            drop(me, odinId.domainName)
             Logger.w(e, TAG) { "$odinId's keys not read after their keys file changed" }
         }
     }

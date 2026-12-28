@@ -17,6 +17,7 @@ import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.query.QueryBatchCursor
+import id.homebase.api.client.drives.query.TimeRowCursor
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
@@ -32,9 +33,7 @@ import id.homebase.core.config.chatTargetDrive
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
-import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.plugins.api.createClientPlugin
-import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CoroutineScope
@@ -50,7 +49,6 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -59,8 +57,8 @@ import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
 /**
- * The windowed-sync server backfill (#1223): request shape, local upsert without touching
- * the drive sync cursor, and the per-session completeness flag.
+ * The server backfill: request shape, local upsert without touching the drive sync cursor, and what it
+ * says a chat is filled from.
  */
 class ChatServerHistoryTest {
 
@@ -102,75 +100,6 @@ class ChatServerHistoryTest {
         driveQueryProvider = DriveQueryProvider(HttpClient(engine), credentialsManager),
     )
 
-    private suspend fun parseRequest(request: HttpRequestData): QueryBatchRequest {
-        val envelope = request.body.toByteArray().decodeToString()
-        val json = CryptoHelper.decryptContentAsString(envelope, sharedSecret)
-        return OdinSystemSerializer.deserialize(json)
-    }
-
-    /** A ServerFile as the query-batch wire returns it (unencrypted content). */
-    private fun serverFileJson(
-        conversationId: Uuid,
-        userDateMs: Long,
-        uniqueId: Uuid = Uuid.random(),
-        dataType: Int = 0,
-    ): String {
-        val content = """{\"message\":\"msg\",\"deliveryStatus\":20,\"isEdited\":false,\"version\":1}"""
-        return """{
-            "fileId": "${Uuid.random()}",
-            "driveId": "$chatDriveId",
-            "fileState": "active",
-            "fileSystemType": "standard",
-            "sharedSecretEncryptedKeyHeader": {
-                "encryptionVersion": 1,
-                "iv": "AAAAAAAAAAAAAAAAAAAAAA==",
-                "encryptedAesKey": "AAAAAAAAAAAAAAAAAAAAAA=="
-            },
-            "fileMetadata": {
-                "globalTransitId": "${Uuid.random()}",
-                "created": $userDateMs,
-                "updated": $userDateMs,
-                "isEncrypted": false,
-                "senderOdinId": "owner.test",
-                "originalAuthor": "owner.test",
-                "appData": {
-                    "uniqueId": "$uniqueId",
-                    "fileType": ${ChatProtocol.MessageFileType},
-                    "dataType": $dataType,
-                    "groupId": "$conversationId",
-                    "userDate": $userDateMs,
-                    "content": "$content",
-                    "archivalStatus": 0
-                },
-                "versionTag": "${Uuid.random()}",
-                "payloads": []
-            },
-            "serverMetadata": {
-                "accessControlList": {"requiredSecurityGroup": "owner"},
-                "doNotIndex": false,
-                "allowDistribution": true,
-                "fileSystemType": "standard",
-                "fileByteCount": 100,
-                "originalRecipientCount": 0
-            },
-            "priority": 300,
-            "fileByteCount": 100
-        }"""
-    }
-
-    private fun responseBody(
-        results: List<String>,
-        hasMoreRows: Boolean,
-        cursorState: String? = null,
-    ): String {
-        val cursor = cursorState?.let {
-            "\"" + it.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-        } ?: "null"
-        return """{"name":null,"invalidDrive":false,"queryTime":0,"includeMetadataHeader":true,""" +
-            """"cursorState":$cursor,"searchResults":[${results.joinToString(",")}],""" +
-            """"hasMoreRows":$hasMoreRows}"""
-    }
-
     private suspend fun localMessageCount(conversationId: Uuid): Int =
         QueryBatch(testIdentityId).queryBatchAsync(
             dbm = dbm,
@@ -191,16 +120,17 @@ class ChatServerHistoryTest {
     fun fetchOlderPage_requestShape() = runTest {
         val conversationId = Uuid.random()
         val anchor = 1_700_000_000_000L
-        val engine = MockEngine { respond(responseBody(emptyList(), hasMoreRows = false), HttpStatusCode.OK) }
+        val engine = MockEngine { respond(queryBatchAnswer(emptyList()), HttpStatusCode.OK) }
+        CursorStorage(dbm, chatDriveId).saveCursor(QueryBatchCursor.fromStartPoint(UnixTimeUtc(anchor)))
 
         buildHistory(engine).fetchOlderPage(conversationId, anchor)
 
         val request = engine.requestHistory.single()
         assertEquals("/api/v2/drives/$chatDriveId/files/query-batch", request.url.encodedPath)
-        val parsed = parseRequest(request)
+        val parsed = request.queryBatchRequest()
         assertEquals(listOf(ChatProtocol.MessageFileType), parsed.queryParams.fileType)
         assertEquals(listOf(conversationId), parsed.queryParams.groupId)
-        assertEquals(ChatServerHistory.SERVER_HISTORY_PAGE_SIZE, parsed.resultOptionsRequest.maxRecords)
+        assertEquals(PaginatedConversationState.PAGE_SIZE, parsed.resultOptionsRequest.maxRecords)
         assertEquals(QueryBatchSortOrder.NewestFirst, parsed.resultOptionsRequest.ordering)
         assertEquals(QueryBatchSortField.UserDate, parsed.resultOptionsRequest.sorting)
         val cursor = QueryBatchCursor.fromJson(assertNotNull(parsed.resultOptionsRequest.cursorState))
@@ -210,11 +140,11 @@ class ChatServerHistoryTest {
 
     @Test
     fun fetchOlderPage_emptyLocalWindowSendsNullCursor() = runTest {
-        val engine = MockEngine { respond(responseBody(emptyList(), hasMoreRows = false), HttpStatusCode.OK) }
+        val engine = MockEngine { respond(queryBatchAnswer(emptyList()), HttpStatusCode.OK) }
 
-        buildHistory(engine).fetchOlderPage(Uuid.random(), oldestLocalSqlUserDateMs = null)
+        buildHistory(engine).fetchOlderPage(Uuid.random())
 
-        assertNull(parseRequest(engine.requestHistory.single()).resultOptionsRequest.cursorState)
+        assertNull(engine.requestHistory.single().queryBatchRequest().resultOptionsRequest.cursorState)
     }
 
     @Test
@@ -224,25 +154,24 @@ class ChatServerHistoryTest {
         CursorStorage(dbm, chatDriveId).saveCursor(driveCursor)
 
         val base = 1_600_000_000_000L
+        val oldest = TimeRowCursor(UnixTimeUtc(base + 1000), 7)
         val engine = MockEngine {
             respond(
-                responseBody(
+                queryBatchAnswer(
                     listOf(
-                        serverFileJson(conversationId, base + 1000),
-                        serverFileJson(conversationId, base + 2000),
+                        serverMessage(conversationId, base + 1000),
+                        serverMessage(conversationId, base + 2000),
                     ),
-                    hasMoreRows = true,
+                    hasMoreRows = true, cursor = QueryBatchCursor(paging = oldest),
                 ),
                 HttpStatusCode.OK
             )
         }
         val history = buildHistory(engine)
 
-        val page = history.fetchOlderPage(conversationId, base + 10_000)
+        history.fetchOlderPage(conversationId, base + 10_000)
 
-        assertEquals(2, page.upsertedCount)
-        assertTrue(page.serverHasMore)
-        assertTrue(history.mayHaveOlderHistory(conversationId))
+        assertEquals(oldest, history.filledFrom(conversationId))
         assertEquals(2, localMessageCount(conversationId), "Fetched headers must land in the local index")
         assertEquals(
             driveCursor.toJson(),
@@ -257,7 +186,7 @@ class ChatServerHistoryTest {
         val base = 1_600_000_000_000L
         for ((dataType, expected) in listOf(ChatProtocol.ChatStatusMessageDataType to listOf(conversationId), 0 to emptyList())) {
             val told = mutableListOf<Uuid>()
-            val stream = olderPagesStream(dbm, backgroundScope, serverFileJson(conversationId, base, dataType = dataType)) { id ->
+            val stream = olderPagesStream(dbm, backgroundScope, serverMessage(conversationId, base, dataType = dataType)) { id ->
                 assertTrue(localMessageCount(id) > 0, "they're here already")
                 told += id
             }
@@ -283,7 +212,7 @@ class ChatServerHistoryTest {
         }
         DatabaseManager({ driver }).use { db ->
             val told = mutableListOf<Uuid>()
-            val stream = olderPagesStream(db, backgroundScope, serverFileJson(conversationId, 1_600_000_000_000L, dataType = ChatProtocol.ChatStatusMessageDataType)) { told += it }
+            val stream = olderPagesStream(db, backgroundScope, serverMessage(conversationId, 1_600_000_000_000L, dataType = ChatProtocol.ChatStatusMessageDataType)) { told += it }
             stream.loadConversation(conversationId)
 
             loading = launch(start = CoroutineStart.LAZY) { stream.loadOlderMessagesFromServer(conversationId) }
@@ -299,7 +228,7 @@ class ChatServerHistoryTest {
         val outboxSync = OutboxSync(db, ThrowingOutboxUploader, eventBus, scope).also { it.setOnline(false) }
         return testChatMessageStream(
             db, credentialsManager, eventBus, OptimisticWriter(credentialsManager, db, eventBus, outboxSync), scope,
-            httpClient = HttpClient(MockEngine { respond(responseBody(listOf(file), hasMoreRows = true), HttpStatusCode.OK) }),
+            httpClient = HttpClient(MockEngine { respond(queryBatchAnswer(listOf(file)), HttpStatusCode.OK) }),
             onOlderStatusMessages = onOlderStatusMessages,
         )
     }
@@ -307,7 +236,7 @@ class ChatServerHistoryTest {
     @Test
     fun loadOlderMessages_worksWhenTellingFails() = runTest {
         val conversationId = Uuid.random()
-        val file = serverFileJson(conversationId, 1_600_000_000_000L, dataType = ChatProtocol.ChatStatusMessageDataType)
+        val file = serverMessage(conversationId, 1_600_000_000_000L, dataType = ChatProtocol.ChatStatusMessageDataType)
         val stream = olderPagesStream(dbm, backgroundScope, file) { error("the reload failed") }
         stream.loadConversation(conversationId)
 
@@ -321,15 +250,11 @@ class ChatServerHistoryTest {
         val conversationId = Uuid.random()
         val base = 1_600_000_000_000L
         val fixedUnique = Uuid.random()
-        val body = responseBody(
-            listOf(serverFileJson(conversationId, base + 1000, uniqueId = fixedUnique)),
-            hasMoreRows = false,
-        )
+        val body = queryBatchAnswer(listOf(serverMessage(conversationId, base + 1000, uniqueId = fixedUnique)))
         val engine = MockEngine { respond(body, HttpStatusCode.OK) }
         val history = buildHistory(engine)
 
         history.fetchOlderPage(conversationId, base + 10_000)
-        history.reset() // allow the second probe
         history.fetchOlderPage(conversationId, base + 10_000)
 
         assertEquals(1, localMessageCount(conversationId), "Tied-boundary overlap must not duplicate rows")
@@ -339,19 +264,17 @@ class ChatServerHistoryTest {
     fun fetchOlderPage_lastPageMarksConversationComplete() = runTest {
         val conversationId = Uuid.random()
         val other = Uuid.random()
-        val engine = MockEngine { respond(responseBody(emptyList(), hasMoreRows = false), HttpStatusCode.OK) }
+        val engine = MockEngine { respond(queryBatchAnswer(emptyList()), HttpStatusCode.OK) }
         val history = buildHistory(engine)
 
-        assertTrue(history.mayHaveOlderHistory(conversationId))
-        val page = history.fetchOlderPage(conversationId, 1_700_000_000_000L)
+        assertNull(history.filledFrom(conversationId))
+        history.fetchOlderPage(conversationId, 1_700_000_000_000L)
 
-        assertFalse(page.serverHasMore)
-        assertEquals(0, page.upsertedCount)
-        assertFalse(history.mayHaveOlderHistory(conversationId), "Empty page = server truly has no more")
-        assertTrue(history.mayHaveOlderHistory(other), "Completeness is per conversation")
+        assertNull(history.filledFrom(other), "Completeness is per conversation")
+        assertEquals(CHAT_START, buildHistory(engine).filledFrom(conversationId), "Kept on the device, for the next start of the app")
 
-        history.reset()
-        assertTrue(history.mayHaveOlderHistory(conversationId), "Logout reset clears the session flag")
+        dbm.wipeAndRecreate()
+        assertNull(history.filledFrom(conversationId), "Gone with the database at logout")
     }
 
     @Test
@@ -361,7 +284,7 @@ class ChatServerHistoryTest {
         val bodyReadProbe = createClientPlugin("BodyReadProbe") {
             transformResponseBody { _, _, _ -> bodyReadOn += Thread.currentThread().name; null }
         }
-        val body = responseBody(listOf(serverFileJson(conversationId, 1_600_000_000_000L)), hasMoreRows = true)
+        val body = queryBatchAnswer(listOf(serverMessage(conversationId, 1_600_000_000_000L)))
         val engine = MockEngine {
             respond(OdinSystemSerializer.serialize(CryptoHelper.encryptData(body, sharedSecret)), HttpStatusCode.OK, headersOf("X-SSE", "1"))
         }
@@ -371,7 +294,7 @@ class ChatServerHistoryTest {
         Executors.newSingleThreadExecutor { Thread(it, "fake-main") }.asCoroutineDispatcher().use { main ->
             withContext(main) {
                 provider.queryBatch(chatDriveId, QueryBatchRequest(FileQueryParams(), QueryBatchResultOptionsRequest()))
-                history.fetchOlderPage(conversationId, oldestLocalSqlUserDateMs = null)
+                history.fetchOlderPage(conversationId)
             }
         }
 

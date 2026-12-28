@@ -46,6 +46,9 @@ class CursorStorage(
         return cursor
     }
     
+    /** False until a fresh start has finished. A crawl saves its cursor with every page, so then it says only that one began. */
+    suspend fun hasCursor(): Boolean = databaseManager.keyValue.selectByKey(driveId) != null
+
     /**
      * Save QueryBatchCursor for the predefined cursor Guid
      */

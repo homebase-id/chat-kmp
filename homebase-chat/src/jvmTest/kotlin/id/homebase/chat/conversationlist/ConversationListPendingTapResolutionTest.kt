@@ -1,5 +1,6 @@
 package id.homebase.chat.conversationlist
 
+import id.homebase.api.common.OdinId
 import id.homebase.core.notifications.PendingNotificationTap
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -31,7 +32,7 @@ class ConversationListPendingTapResolutionTest {
     private val msgA = Uuid.random()
 
     private fun tap(conversationId: Uuid = convoA, messageId: Uuid = msgA) =
-        PendingNotificationTap.Tap(conversationId, messageId, Clock.System.now())
+        PendingNotificationTap.Tap(conversationId, messageId, "sam.test", Clock.System.now())
 
     @Test
     fun nullTap_returnsNull() {
@@ -86,5 +87,13 @@ class ConversationListPendingTapResolutionTest {
                 conversationIds = emptySet(),
             )
         )
+    }
+
+    @Test
+    fun onlyWhatSomeoneElseSentIsNews() {
+        val self = OdinId("frodo.test")
+        assertEquals(ConversationLoadTrigger.ReminderResolved, notificationTrigger("frodo.test", self))
+        assertEquals(ConversationLoadTrigger.NotificationResolved, notificationTrigger("sam.test", self))
+        assertEquals(ConversationLoadTrigger.NotificationResolved, notificationTrigger("sam.test", self = null))
     }
 }

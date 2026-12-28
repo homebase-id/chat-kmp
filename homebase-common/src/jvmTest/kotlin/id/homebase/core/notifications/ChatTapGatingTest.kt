@@ -1,5 +1,6 @@
 package id.homebase.core.notifications
 
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -57,5 +58,12 @@ class ChatTapGatingTest {
     @Test
     fun bothMalformed_returnsNull() {
         assertNull(extractChatTapIds(typeId = "", tagId = ""))
+    }
+
+    @Test
+    fun aTapKeepsWhoSentTheNotification() = runTest {
+        val pendingTap = PendingNotificationTap(scope = backgroundScope)
+        notificationService(backgroundScope, pendingTap = pendingTap).handleNotificationClicked(chatPush(convo, msg, senderId = "frodo.test"))
+        assertEquals("frodo.test", pendingTap.state.value?.senderId)
     }
 }

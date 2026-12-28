@@ -266,6 +266,25 @@ class VaultStreamTest {
         assertEquals("photo.png", entriesMap[sectionId]?.first()?.fileName)
     }
 
+    @Test
+    fun aSectionKeepsItsNewestEntryFirst() = runTest {
+        val stream = createStream()
+        advanceUntilIdle()
+        val sectionId = Uuid.random()
+        val other = Uuid.random()
+        fun entry(name: String, createdAt: Long) = buildEntry(groupId = sectionId, fileName = name).copy(createdAt = createdAt)
+        fun names() = stream.entriesBySection.value[sectionId]?.map { it.fileName }
+
+        stream.insertOptimisticEntry(entry("old", 1), sectionId)
+        stream.insertOptimisticEntry(entry("new", 3), sectionId)
+        assertEquals(listOf("new", "old"), names())
+
+        val moved = entry("moved in", 2)
+        stream.insertOptimisticEntry(moved, other)
+        stream.moveOptimisticEntry(moved.uniqueId, sectionId)
+        assertEquals(listOf("new", "moved in", "old"), names())
+    }
+
     // ---------------------------------------------------------------
     // updateOptimisticEntry
     // ---------------------------------------------------------------

@@ -210,6 +210,7 @@ class ChatMessageActionServiceTestFixture(
                 credentialsManager = credentialsManager,
                 peerUploadProvider = PeerDriveUploadProvider(httpClient, credentialsManager, NoopFileOperationsProvider()),
                 fileHttpProvider = DriveFileHttpProvider(httpClient, credentialsManager),
+                seals = noSeals,
             )
         } else {
             ThrowingOutboxUploader
@@ -685,8 +686,8 @@ class FakeConversationParticipantLookup :
         conversations[conversationId] = id.homebase.chat.data.ConversationUiModel(
             id = conversationId,
             name = "",
-            lastMessage = "",
             latestMessageTimestamp = latestMessageTimestamp,
+            hasHadMessages = true,
             avatarInitials = "",
             avatarTiny = null,
             lastRead = lastRead,
@@ -697,6 +698,10 @@ class FakeConversationParticipantLookup :
             ),
             admins = emptySet(),
         )
+    }
+
+    fun change(conversationId: Uuid, transform: (id.homebase.chat.data.ConversationUiModel) -> id.homebase.chat.data.ConversationUiModel) {
+        conversations[conversationId] = transform(conversations.getValue(conversationId))
     }
 
     /**
@@ -732,7 +737,11 @@ class FakeConversationParticipantLookup :
     // advancedLastRead (through the [advancedLastRead] override / [setLastRead]);
     // this fake only reads + clears it.
     override fun getDirtyConversationIds(): List<Uuid> =
-        conversations.values.filter { it.dirty }.map { it.id }
+        conversations.values.filter { it.dirty || it.previewDue }.map { it.id }
+
+    override fun setPreviewDue(conversationId: Uuid, isDue: Boolean) {
+        conversations[conversationId] = (conversations[conversationId] ?: return).copy(previewDue = isDue)
+    }
 
     override suspend fun clearLastReadDirtyIfUnchanged(
         conversationId: Uuid,

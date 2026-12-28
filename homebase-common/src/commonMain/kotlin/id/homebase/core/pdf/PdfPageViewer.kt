@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,7 +29,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -51,6 +54,9 @@ val pdfPageViewerAvailable: Boolean get() = !isWeb()
 /**
  * Shows the PDF at [filePath] page by page, scrolling vertically; [onTap] fires on a tap that is not a scroll.
  * Rendering runs off the main thread. A missing, corrupt or password-protected file calls [onFailed] once and draws nothing.
+ * The viewer fills its bounds. [contentPadding]'s top and bottom are room to scroll into: the first page starts and the last
+ * one ends clear of them, and pages in between scroll through them. [backdrop] is painted around the pages; unspecified
+ * leaves the platform's own.
  * Where [pdfPageViewerAvailable] is false (web) it draws a "not supported" message and never calls [onFailed] or [onTap].
  */
 @Composable
@@ -59,6 +65,8 @@ expect fun PdfPageViewer(
     onTap: (() -> Unit)? = null,
     onFailed: () -> Unit = {},
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(),
+    backdrop: Color = Color.Unspecified,
 )
 
 // Bitmap-based viewer used by Android, JVM, and Web actuals
@@ -69,6 +77,8 @@ internal fun BitmapPdfPageViewer(
     renderer: PdfRenderer,
     onTap: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(),
+    backdrop: Color = Color.Unspecified,
 ) {
     val listState = rememberLazyListState()
     val pageCount = renderer.pageCount
@@ -102,6 +112,7 @@ internal fun BitmapPdfPageViewer(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
+            contentPadding = contentPadding,
         ) {
             items(pageCount) { index ->
                 BitmapPdfPage(
@@ -111,6 +122,7 @@ internal fun BitmapPdfPageViewer(
                     pageCount = pageCount,
                     cachedBitmap = renderedPages[index],
                     onRendered = { renderedPages[index] = it },
+                    backdrop = backdrop,
                     modifier = Modifier.fillParentMaxHeight(),
                 )
             }
@@ -120,6 +132,7 @@ internal fun BitmapPdfPageViewer(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .padding(contentPadding)
                     .padding(bottom = 16.dp)
                     .background(
                         color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.8f),
@@ -145,12 +158,13 @@ private fun BitmapPdfPage(
     pageCount: Int,
     cachedBitmap: ImageBitmap?,
     onRendered: (ImageBitmap) -> Unit,
+    backdrop: Color,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+            .background(backdrop.takeOrElse { MaterialTheme.colorScheme.surfaceContainerLowest }),
         contentAlignment = Alignment.Center,
     ) {
         val density = LocalDensity.current
@@ -196,6 +210,8 @@ internal fun RenderedPdfPageViewer(
     onTap: (() -> Unit)?,
     onFailed: () -> Unit,
     modifier: Modifier,
+    contentPadding: PaddingValues,
+    backdrop: Color,
 ) {
     val currentOnFailed by rememberUpdatedState(onFailed)
     var renderer by remember { mutableStateOf<PdfRenderer?>(null) }
@@ -222,7 +238,7 @@ internal fun RenderedPdfPageViewer(
 
     val r = renderer
     if (r != null) {
-        BitmapPdfPageViewer(renderer = r, onTap = onTap, modifier = modifier)
+        BitmapPdfPageViewer(r, onTap, modifier, contentPadding, backdrop)
     } else {
         Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(

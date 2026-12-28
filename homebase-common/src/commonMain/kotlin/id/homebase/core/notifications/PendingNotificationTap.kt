@@ -58,6 +58,7 @@ class PendingNotificationTap(
     data class Tap(
         val conversationId: Uuid,
         val messageId: Uuid,
+        val senderId: String,
         /** Captured for diagnostic logging; not part of the equality contract. */
         val createdAt: Instant,
     )
@@ -89,7 +90,7 @@ class PendingNotificationTap(
      * non-suspend by design so action handlers (e.g. `onAction.ConversationClicked`)
      * can call it without a coroutine.
      */
-    fun set(conversationId: Uuid, messageId: Uuid) {
+    fun set(conversationId: Uuid, messageId: Uuid, senderId: String) {
         val recent = lastConsumed
         if (recent != null &&
             recent.conversationId == conversationId &&
@@ -104,7 +105,7 @@ class PendingNotificationTap(
         }
 
         expiryJob?.cancel()
-        val tap = Tap(conversationId, messageId, now())
+        val tap = Tap(conversationId, messageId, senderId, now())
         _state.value = tap
         expiryJob = scope.launch {
             delay(ttl)

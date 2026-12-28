@@ -1,7 +1,9 @@
 package id.homebase.chat.services
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import id.homebase.api.client.contacts.PeerKey
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
+import id.homebase.api.client.drives.files.RecipientSeals
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.upload.DriveUploadProvider
 import id.homebase.api.client.eventbus.EventBus
@@ -103,6 +105,7 @@ class ChatMessageSenderServiceTestFixture : AutoCloseable {
             respondError(HttpStatusCode.InternalServerError)
         },
         fileOps: FileOperationsProvider = NoopFileOperationsProvider(),
+        seals: RecipientSeals = noSeals,
     ): ChatMessageSenderService {
         dbm = createInMemoryDbm()
         credentialsManager = ownerCredentials()
@@ -135,6 +138,7 @@ class ChatMessageSenderServiceTestFixture : AutoCloseable {
             encryptor = encryptorOverride ?: payloadEncryptor,
             httpClient = HttpClient(MockEngine { request -> engineHandler(request) }),
             fileOps = fileOps,
+            seals = seals,
         )
     }
 
@@ -258,7 +262,11 @@ class SeedableConversationLookup(private val testDomain: String) : ConversationP
     override suspend fun refreshUnreadCount(conversationId: Uuid) {}
 
     override fun getDirtyConversationIds(): List<Uuid> =
-        conversations.values.filter { it.dirty }.map { it.id }
+        conversations.values.filter { it.dirty || it.previewDue }.map { it.id }
+
+    override fun setPreviewDue(conversationId: Uuid, isDue: Boolean) {
+        conversations[conversationId] = (conversations[conversationId] ?: return).copy(previewDue = isDue)
+    }
 
     override suspend fun clearLastReadDirtyIfUnchanged(
         conversationId: Uuid,
@@ -279,7 +287,6 @@ internal fun testConversation(
 ): ConversationUiModel = ConversationUiModel(
     id = conversationId,
     name = "test",
-    lastMessage = "",
     latestMessageTimestamp = Instant.fromEpochMilliseconds(0),
     admins = setOf(OdinId(owner)),
     unreadCount = 0,
@@ -291,6 +298,9 @@ internal fun testConversation(
     isGroup = isGroup,
     conversationState = ConversationState.Active,
 )
+
+/** Nobody has a key to seal to. */
+val noSeals = RecipientSeals { to -> to.associateWith { PeerKey.NoDrive } }
 
 /**
  * The app's send spine over a test's own outbox and optimistic writer: one [PayloadCacheSeeder]
@@ -307,6 +317,7 @@ internal fun testChatMessageSenderService(
     encryptor: PayloadBundleEncryptor = FakePayloadBundleEncryptor(),
     httpClient: HttpClient = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }),
     fileOps: FileOperationsProvider = NoopFileOperationsProvider(),
+    seals: RecipientSeals = noSeals,
 ): ChatMessageSenderService {
     val driveCache = DriveFileProviderCached(httpClient, credentialsManager, fileOps)
     val driveFileProvider = DriveFileProvider(httpClient, credentialsManager, driveCache)
@@ -331,6 +342,7 @@ internal fun testChatMessageSenderService(
             payloadCacheSeeder = cacheSeeder,
         ),
         payloadDownloadService = PayloadDownloadService(payloadReader, fileOps),
+        seals = seals,
         shareSuggestionDonor = ShareSuggestionDonor(),
     )
 }

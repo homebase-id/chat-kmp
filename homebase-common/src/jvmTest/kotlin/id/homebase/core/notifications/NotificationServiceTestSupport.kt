@@ -4,7 +4,9 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.contacts.ContactInfoGateway
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.notifications.PushNotificationApi
+import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.youauth.YouAuthState
+import id.homebase.core.config.AppConfig
 import id.homebase.core.settings.InMemorySettings
 import id.homebase.core.settings.UserPreferences
 import io.ktor.client.HttpClient
@@ -13,6 +15,7 @@ import io.ktor.client.engine.mock.respondOk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlin.uuid.Uuid
 
 // Its constructor is internal to homebase-api, and the tests never touch it.
 internal fun unusedContactInfo(): ContactInfoGateway {
@@ -29,6 +32,18 @@ internal open class NoopNotificationBackend : NotificationBackend {
     override suspend fun deletePushToken() = Unit
 }
 
+/** What a notification of [message] in [conversation] hands over. */
+internal fun chatPush(conversation: Uuid, message: Uuid? = null, senderId: String = "sam.test"): PayloadData = mapOf(
+    "data" to OdinSystemSerializer.serialize(
+        PushNotification(
+            senderId = senderId,
+            options = PushNotificationPayloadOptions(
+                appId = AppConfig.APP.id.toString(), typeId = conversation.toString(), tagId = message?.toString().orEmpty(),
+            ),
+        ),
+    ),
+)
+
 internal fun notificationService(
     scope: CoroutineScope,
     httpClient: HttpClient = HttpClient(MockEngine { respondOk() }),
@@ -36,18 +51,21 @@ internal fun notificationService(
     backend: NotificationBackend = NoopNotificationBackend(),
     prefs: UserPreferences = UserPreferences(InMemorySettings()),
     authState: YouAuthState = YouAuthState.Unauthenticated,
+    webPush: WebPushBridge? = null,
     hasPush: Boolean = false,
+    pendingTap: PendingNotificationTap = PendingNotificationTap(scope = scope),
 ) = NotificationService(
     api = PushNotificationApi(httpClient, credentials),
     scope = scope,
     contactInfo = unusedContactInfo(),
     userPreferences = prefs,
     credentialsManager = credentials,
-    pendingNotificationTap = PendingNotificationTap(scope = scope),
+    pendingNotificationTap = pendingTap,
     notificationBackend = backend,
     eventBus = EventBus(),
     authState = MutableStateFlow(authState),
     replacedSignIns = emptyFlow(),
     httpClient = httpClient,
     hasPush = hasPush,
+    webPush = webPush,
 )

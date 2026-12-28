@@ -27,8 +27,6 @@ Useful optional parameters:
 - `onClick` / `onLongPress` — gesture callbacks.
 - `messageId` — the moment id; required if you want to read pre-upload local
   attachment context (selected-but-not-yet-posted media).
-- `isUploading` — `true` while the post is uploading; hides the play icon and
-  preload spinner on videos.
 
 ## MomentMediaGallery — multiple payloads
 

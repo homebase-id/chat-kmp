@@ -1,7 +1,5 @@
 package id.homebase.core.notifications
 
-import id.homebase.api.serialization.OdinSystemSerializer
-import id.homebase.core.config.AppConfig
 import id.homebase.core.navigation.ActiveConversation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -31,15 +29,6 @@ class NotificationServiceMutingTest {
     private fun TestScope.service(): NotificationService =
         notificationService(CoroutineScope(UnconfinedTestDispatcher(testScheduler) + Job()).also { scopes += it })
 
-    private fun pushFor(conversation: Uuid): PayloadData = mapOf(
-        "data" to OdinSystemSerializer.serialize(
-            PushNotification(
-                senderId = "sam.test",
-                options = PushNotificationPayloadOptions(appId = AppConfig.APP.id.toString(), typeId = conversation.toString()),
-            ),
-        ),
-    )
-
     private fun inChats(open: Uuid?) {
         ActiveConversation.setChatsInFront(true)
         ActiveConversation.selectConversation(open)
@@ -48,25 +37,25 @@ class NotificationServiceMutingTest {
     @Test
     fun the_open_conversation_is_held_back() = runTest {
         inChats(open = a)
-        assertFalse(service().shouldPresentInForeground(pushFor(a)))
+        assertFalse(service().shouldPresentInForeground(chatPush(a)))
     }
 
     @Test
     fun another_conversation_alerts_while_one_is_open() = runTest {
         inChats(open = a)
-        assertTrue(service().shouldPresentInForeground(pushFor(b)))
+        assertTrue(service().shouldPresentInForeground(chatPush(b)))
     }
 
     @Test
     fun the_chat_list_alone_holds_nothing_back() = runTest {
         inChats(open = null)
-        assertTrue(service().shouldPresentInForeground(pushFor(a)))
+        assertTrue(service().shouldPresentInForeground(chatPush(a)))
     }
 
     @Test
     fun the_last_conversation_alerts_once_another_app_is_shown() = runTest {
         inChats(open = a)
         ActiveConversation.setChatsInFront(false)
-        assertTrue(service().shouldPresentInForeground(pushFor(a)))
+        assertTrue(service().shouldPresentInForeground(chatPush(a)))
     }
 }

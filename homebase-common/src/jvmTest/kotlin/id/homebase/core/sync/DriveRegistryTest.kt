@@ -124,7 +124,6 @@ class DriveRegistryTest {
         val mounted = mutableListOf<LabeledDrive>()
         registry.reconcileWithServer(known = emptySet()) { mounted += it }
         assertEquals(listOf(feedLabeledDrive), mounted)
-        assertTrue(registry.hasDrive(momentsLabeledDrive.drive.alias), "the notice about the app asks for it")
 
         val vaultDrive = makeLabeledDrive("Vault")
         registry.addDrive(vaultDrive)

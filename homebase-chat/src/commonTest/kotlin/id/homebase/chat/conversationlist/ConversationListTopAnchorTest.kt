@@ -22,7 +22,6 @@ class ConversationListTopAnchorTest {
             conversation = ConversationUiModel(
                 id = id,
                 name = "convo",
-                lastMessage = "",
                 latestMessageTimestamp = Instant.fromEpochMilliseconds(atMs),
                 avatarInitials = "",
                 avatarTiny = null,

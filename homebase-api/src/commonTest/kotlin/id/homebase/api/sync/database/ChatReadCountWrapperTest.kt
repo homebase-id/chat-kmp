@@ -285,7 +285,7 @@ class ChatReadCountWrapperTest {
 
             val row = dbm.chatReadCount.selectAllConversationPlusLastMessage(identityId).single()
             assertEquals(card.fileMetadata.appData.uniqueId, row.message?.fileMetadata?.appData?.uniqueId)
-            assertEquals(t.addMilliseconds(1000).milliseconds, dbm.chatReadCount.selectLatestMessageUserDateMs(identityId, convId))
+            assertEquals(t.addMilliseconds(1000).milliseconds, dbm.chatReadCount.selectLastMessage(identityId, convId)?.second)
         }
     }
 
@@ -306,6 +306,11 @@ class ChatReadCountWrapperTest {
             assertEquals(kept.fileMetadata.appData.uniqueId, file.fileMetadata.appData.uniqueId)
             assertEquals(t.addMilliseconds(1000).milliseconds, userDateMs)
             assertEquals(null, dbm.chatReadCount.selectLastActiveMessage(identityId, Uuid.random()))
+
+            suspend fun sentAt(ms: Long) = dbm.chatReadCount.selectMessageSentAt(identityId, convId, t.addMilliseconds(ms).milliseconds)
+            assertEquals(kept.fileMetadata.appData.uniqueId, sentAt(1000)?.fileMetadata?.appData?.uniqueId)
+            assertEquals(true, sentAt(2000)?.isSoftDeleted())
+            assertEquals(null, sentAt(1500))
         }
     }
 

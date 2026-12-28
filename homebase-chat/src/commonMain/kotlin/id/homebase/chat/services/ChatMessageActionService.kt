@@ -447,8 +447,8 @@ class ChatMessageActionService(
     }
 
     
-    suspend fun getReactions(messageId: Uuid): List<EmojiReaction> {
-        val fileId = requireFileId(messageId)
+    suspend fun getReactions(messageId: Uuid, knownFileId: Uuid? = null): List<EmojiReaction> {
+        val fileId = knownFileId ?: requireFileId(messageId)
         val response = reactionProvider.listReactions(chatDrive, fileId)
 
         // Decode per row, not all-or-nothing: one malformed reactionContent used

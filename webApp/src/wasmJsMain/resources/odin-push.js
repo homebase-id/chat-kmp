@@ -15,6 +15,7 @@
 
   var registrationPromise = null;
   var clickHandler = null;
+  var earlyClick = null;
 
   // capability() values that cannot show anything, as the code the Kotlin side maps to a message.
   var NOT_GRANTED_CODE = {
@@ -185,6 +186,11 @@
 
     onClick: function (handler) {
       clickHandler = handler;
+      if (earlyClick === null) return;
+      var data = earlyClick;
+      earlyClick = null;
+      // Later: the app is still putting itself together when it registers.
+      setTimeout(function () { handler(data); }, 0);
     },
   };
 
@@ -193,6 +199,7 @@
       var data = event.data;
       if (!data || data.type !== 'odin-push-click' || typeof data.data !== 'string') return;
       if (clickHandler) clickHandler(data.data);
+      else earlyClick = data.data;
     });
   }
 })();

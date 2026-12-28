@@ -61,6 +61,7 @@ class OutboxResolveDependenciesTest {
         // `tail` unblocks, so that's what Message Info reports.
         val blocker = s.blockingRowSnapshot(drive, tail)
         assertNotNull(blocker, "a blocked tail must report its chain head")
+        assertEquals(head, blocker.uniqueId)
         assertNull(blocker.dependencyUniqueId, "the head has no dependency of its own")
 
         val tailSnap = assertNotNull(s.pendingRowSnapshot(drive, tail))

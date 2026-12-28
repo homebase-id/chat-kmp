@@ -2,11 +2,11 @@ package id.homebase.chat.services.convo
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.common.OdinId
+import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.util.mentionsIdentity
-import id.homebase.api.util.truncateToCodePoints
 import id.homebase.chat.data.ConversationUiModel
-import id.homebase.chat.data.ConversationUiModel.Companion.updateWithLatestMessage
 import id.homebase.chat.data.MessageUiModel
+import id.homebase.chat.data.asLastMessage
 import id.homebase.chat.services.ChatProtocol
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
@@ -39,12 +39,14 @@ import kotlin.uuid.Uuid
  *    (soft-delete, delivery-status change, or reaction fan-out; a
  *    reaction re-emit carries the original `userDate` because reactions
  *    don't change authored time). Refresh the preview so a deletion
- *    flips `lastMessageIsDeleted` and clears the stale text (#1023), but
+ *    shows and clears the stale text, but
  *    **never** bump unread or advance the timestamp. A reaction echo
  *    doesn't touch any conversation-level field, so it stays a no-op and
  *    returns null.
- *  - **older (`<`)** — not the last message; leave the preview and
- *    unread untouched.
+ *  - **older (`<`)** — not the last message; leave unread and the
+ *    timestamp untouched. The preview changes only when nothing newer
+ *    is on this device, or this is the message whose preview the
+ *    conversation file has.
  *
  * The old code used a single strict `>` guard, which correctly rejected
  * reaction echoes but also swallowed the same-`userDate` soft-delete
@@ -88,27 +90,18 @@ internal val MessageUiModel.leavesConversationRow: Boolean
     get() = isStatusMessage ||
         dataType == ChatProtocol.ChatAgentUiActionMessageDataType || dataType == ChatProtocol.ChatMomentMessageDataType
 
-/** The row's preview and sort key from [msg] at [sqlUserDateMs], or no preview when there is no message left to show. */
+/** The row's preview and sort key from [msg] at [sqlUserDateMs], or no preview when there is no message left to show; the one at [removedAtMs] is gone. */
 internal fun ConversationUiModel.withLastActiveMessage(
     msg: MessageUiModel?,
     sqlUserDateMs: Long?,
     activeDomain: OdinId?,
-): ConversationUiModel =
-    if (msg == null || sqlUserDateMs == null) {
-        copy(
-            lastMessage = " ",
-            lastMessageDeliveryStatus = null,
-            lastMessageIsPendingSend = false,
-            lastMessageIsDeleted = false,
-            lastMessageFirstPayload = null,
-            lastMessageHasMultiplePayloads = false,
-            lastMessageContent = null,
-            lastMessageIsFromActiveUser = false,
-            lastMessageSender = null,
-        )
-    } else {
-        updateWithLatestMessage(msg, activeDomain).copy(latestMessageTimestamp = Instant.fromEpochMilliseconds(sqlUserDateMs))
-    }
+    removedAtMs: Long,
+): ConversationUiModel {
+    val removedAt = UnixTimeUtc(removedAtMs)
+    if (msg == null || sqlUserDateMs == null) return withNewestMessage(null, removedAt = removedAt)
+    return withNewestMessage(msg.asLastMessage(UnixTimeUtc(sqlUserDateMs), activeDomain), removedAt = removedAt)
+        .copy(latestMessageTimestamp = Instant.fromEpochMilliseconds(sqlUserDateMs))
+}
 
 internal fun applyIncomingMessageBump(
     items: List<ConversationUiModel>,
@@ -121,21 +114,11 @@ internal fun applyIncomingMessageBump(
 
     val increment = if (!m.isEdited && !m.isAuthoredBy(activeDomain)) 1 else 0
 
-    // Denormalised last-message preview fields, recomputed from `m`. Shared by
-    // the "new message" and "same-userDate re-emit" branches so the preview is
-    // identical whether a message first arrives or is later re-pushed
-    // (deletion / delivery-status / reaction).
-    fun ConversationUiModel.withPreviewOf() = copy(
-        lastMessage = m.content.truncateToCodePoints(40),
-        lastMessageDeliveryStatus = m.messageAppData.deliveryStatus,
-        lastMessageIsPendingSend = m.isPendingSend,
-        lastMessageIsDeleted = m.isDeleted,
-        lastMessageFirstPayload = m.payloads?.firstOrNull(),
-        lastMessageHasMultiplePayloads = (m.payloads?.size ?: 0) > 1,
-        lastMessageContent = m.messageContent,
-        lastMessageIsFromActiveUser = m.isFromActiveUser(activeDomain),
-        lastMessageSender = m.originalAuthor,
-    )
+    val heard = m.asLastMessage(UnixTimeUtc(sqlUserDate), activeDomain)
+
+    // Not by the row's time, which a status message or another device can have moved past the newest one here.
+    fun ConversationUiModel.withHeard() =
+        withNewestMessage(newest = newestMessage?.takeIf { it.at > heard.at } ?: heard, heard = heard)
 
     var didChange = false
     val updated = items.map { existing ->
@@ -156,7 +139,7 @@ internal fun applyIncomingMessageBump(
                             ) 1 else 0,
                         latestMessageTimestamp = sqlUserDate,
                     )
-                    .withPreviewOf()
+                    .withHeard()
                 // Diagnostic for the asymmetric-badge investigation (plan
                 // snazzy-frolicking-crown). Fires only on a real bump, so
                 // re-emits stay silent. Pairs with the UnreadDiag lines in
@@ -173,31 +156,14 @@ internal fun applyIncomingMessageBump(
                 next
             }
 
-            // Same userDate as the current last message → a re-emit of THAT
-            // message (soft-delete, delivery-status change, or reaction
-            // fan-out — reactions don't advance userDate). Refresh the preview
-            // so a deletion flips lastMessageIsDeleted and clears the stale
-            // text (#1023), but never bump unread or advance the timestamp:
-            // that's exactly what the old strict `>` guard protected against
-            // for reaction echoes. A reaction echo carries an unchanged
-            // preview (reactionPreview isn't a conversation field), so it
-            // stays a no-op here and still returns null.
-            //
-            // ponytail: keyed on userDate equality, not message id — the
-            // conversation model doesn't denormalise the last message's id.
-            // Two distinct messages sharing the same millisecond would let an
-            // older re-emit overwrite the preview; astronomically rare in one
-            // thread and self-heals on the next message / cold-load. Add a
-            // lastMessageId field if it ever bites.
-            sqlUserDate == existing.latestMessageTimestamp -> {
-                val next = existing.withPreviewOf()
+            // Not newer: a re-emit of the last message (a deletion, a tick, a reaction), or an older one, which may be
+            // the newest here or the one the file has. Never unread, and the row's time stays.
+            // ponytail: known by its time, not its id, so two sent in the same millisecond are one here.
+            else -> {
+                val next = existing.withHeard()
                 if (next != existing) didChange = true
                 next
             }
-
-            // Older than the last message → not the last message; leave the
-            // preview and unread untouched.
-            else -> existing
         }
     }
     return if (didChange) updated else null

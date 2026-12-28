@@ -59,18 +59,26 @@ fun precedingGraphemeStart(text: String, offset: Int): Int {
  * This drops standalone `<br>` lines and the leading/trailing blank lines they leave behind, while
  * preserving real text and intentional paragraph breaks (an intended blank line between paragraphs
  * serialises as plain `\n\n`, never `<br>`, so it survives untouched). Lines inside a fenced code
- * block are literal content and are never dropped.
+ * block are literal content and are never dropped; with [keepFencedBr] false, a `<br>` line there
+ * becomes the blank line it stands for.
  */
-fun String.stripComposerLineBreakArtifacts(): String =
+fun String.stripComposerLineBreakArtifacts(keepFencedBr: Boolean = true): String =
     lines()
-        .filterInFence { it.trim() != "<br>" }
+        .mapNotNullInFence { line, inFence ->
+            when {
+                line.trim() != "<br>" -> line
+                !inFence -> null
+                keepFencedBr -> line
+                else -> ""
+            }
+        }
         .dropWhile { it.isBlank() }
         .dropLastWhile { it.isBlank() }
         .joinToString("\n")
 
-private fun List<String>.filterInFence(keep: (String) -> Boolean): List<String> {
+private fun List<String>.mapNotNullInFence(transform: (line: String, inFence: Boolean) -> String?): List<String> {
     var fence: String? = null
-    return filter { line ->
+    return mapNotNull { line ->
         val marker = line.trimStart().let { t ->
             when {
                 t.startsWith("```") -> "```"
@@ -79,10 +87,9 @@ private fun List<String>.filterInFence(keep: (String) -> Boolean): List<String> 
             }
         }
         when {
-            fence == null && marker != null -> { fence = marker; true }
-            fence != null && marker == fence -> { fence = null; true }
-            fence != null -> true
-            else -> keep(line)
+            fence == null && marker != null -> { fence = marker; line }
+            fence != null && marker == fence -> { fence = null; line }
+            else -> transform(line, fence != null)
         }
     }
 }
@@ -93,7 +100,8 @@ private fun List<String>.filterInFence(keep: (String) -> Boolean): List<String> 
  * raw `toMarkdown()` — for every composer send and send-gate decision so a stray blank line can
  * never go out as a `<br>`/blank message (#1104).
  */
-fun RichTextState.toMessageMarkdown(): String = toMarkdown().stripComposerLineBreakArtifacts()
+fun RichTextState.toMessageMarkdown(): String =
+    toMarkdown().stripComposerLineBreakArtifacts(keepFencedBr = toText().lines().any { it.trim() == "<br>" })
 
 fun RichTextState.applyDefaultStyling(
     linkColor: Color = LightColors.Primary,

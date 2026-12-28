@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.filesync
 
+import id.homebase.core.util.StayAtTop
 import id.homebase.resources.filesync_kept_within
 import id.homebase.resources.filesync_special_folder_kept_in_trash
 import id.homebase.resources.filesync_top_folder_kept_in_trash
@@ -178,6 +179,7 @@ fun FilesyncTrashScreen(viewModel: FilesyncTrashViewModel, places: FilesyncPlace
                 modifier = Modifier.fillMaxSize(),
             ) {
                 val trashList = rememberLazyListState()
+                StayAtTop(trashList, firstRow = uiState.items.firstOrNull()?.node?.nodeId)
                 FilesyncListBody(
                     isEmpty = uiState.items.isEmpty(),
                     isLoading = uiState.isLoading,

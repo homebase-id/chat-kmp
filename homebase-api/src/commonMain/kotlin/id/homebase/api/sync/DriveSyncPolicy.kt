@@ -1,34 +1,45 @@
 package id.homebase.api.sync
 
+import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.query.FileQueryParams
-import kotlin.time.Duration
+import id.homebase.api.common.time.UnixTimeUtc
+import id.homebase.api.sync.database.OdinDatabase
 import kotlin.uuid.Uuid
 
 /**
- * Per-drive overrides for the FRESH-sync path (first login, or a discarded stale
- * cursor — i.e. `cursor == null` when [DriveSync.performSync] starts). [fullSyncWindow]
- * and [initialQueries] are inert on incremental syncs, where the saved cursor is resumed
- * unchanged.
+ * How one drive syncs otherwise than the rest.
  *
- * @param fullSyncWindow How far back to crawl on a fresh sync. `null` (default) =
- *   sync everything, the historical behavior. Applied by seeding the QueryBatch
- *   paging cursor to `now - fullSyncWindow` before the main crawl loop; with the
- *   crawl's `OldestFirst` / `AnyChangeDate` ordering the server then returns only
- *   rows changed after that floor.
- * @param initialQueries Custom queries run once, fully paginated, at the START of a
- *   fresh sync — BEFORE the windowed crawl. Their results are upserted with
- *   `cursor = null` so they NEVER advance the drive's persisted CursorStorage
- *   position. The chat drive uses one entry (`fileType = [ConversationFileType]`)
- *   to pull the complete conversation-file list even though messages are windowed
- *   to [fullSyncWindow]. Empty (default) = no initial query.
- * @param catchUp Of [initialQueries], the ones added after installs were out: an install whose
- *   cursor predates them runs them once, at its next sync.
+ * @param freshStart What to fetch with no cursor to go on from (a first sign-in, a database that doesn't outlive the
+ *   app); null fetches the whole drive.
+ * @param catchUp Files [FreshStart.first] got after installs were out: an install whose cursor predates them asks for
+ *   them once, at its next sync.
  */
 data class DriveSyncPolicy(
-    val fullSyncWindow: Duration? = null,
-    val initialQueries: List<FileQueryParams> = emptyList(),
+    val freshStart: FreshStart? = null,
     val catchUp: CatchUp? = null,
 ) {
     /** [doneKey] is the KeyValue row that says they have run; queries added later take a new one. */
     data class CatchUp(val doneKey: Uuid, val queries: List<FileQueryParams>)
+
+    /**
+     * [first] whole, then the newest changes of the drive, [maxFiles] at most, then what of [neverLeftOut] those didn't
+     * reach. Later syncs go on from the newest change received. Until the last answer is written nothing says it's done, so
+     * one cut off starts over.
+     *
+     * @param startingPoint From the files of [first]: up to when the drive's changes are known elsewhere, by our server's
+     *   clock; null when nothing says so.
+     * @param stopsAtStartingPoint Whether the newest changes end there, or only at [maxFiles].
+     * @param neverLeftOutSince How far back [neverLeftOut] goes without a starting point.
+     * @param onNewestWritten In the transaction that writes the newest changes: every file changed at or after `completeSince`
+     *   is here now, [UnixTimeUtc.ZeroTime] for all there are. `began` is when this attempt did, by this device's clock.
+     */
+    data class FreshStart(
+        val first: FileQueryParams,
+        val startingPoint: (List<HomebaseFile>) -> UnixTimeUtc?,
+        val stopsAtStartingPoint: Boolean,
+        val neverLeftOut: FileQueryParams,
+        val neverLeftOutSince: UnixTimeUtc,
+        val onNewestWritten: (db: OdinDatabase, completeSince: UnixTimeUtc, began: UnixTimeUtc) -> Unit,
+        val maxFiles: Int = 1000,
+    )
 }

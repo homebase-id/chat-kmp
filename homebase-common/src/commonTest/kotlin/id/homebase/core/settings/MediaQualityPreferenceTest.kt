@@ -51,10 +51,10 @@ class MediaQualityPreferenceTest {
     }
 
     @Test
-    fun turningMomentsSaveOnStampsWhenSoTheSaveWontBackfill() {
+    fun turningFeedSaveOnStampsWhenSoTheSaveWontBackfill() {
         val settings = InMemorySettings()
         val prefs = UserPreferences(settings)
-        prefs.momentsAutoSaveIncomingMedia = true
-        assertTrue(settings.getLong("moments_auto_save_since", 0L) > 0L)
+        prefs.feedAutoSaveIncomingMedia = true
+        assertTrue(settings.getLong("feed_auto_save_since", 0L) > 0L)
     }
 }
