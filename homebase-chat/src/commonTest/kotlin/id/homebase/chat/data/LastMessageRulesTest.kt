@@ -267,7 +267,7 @@ class LastMessageRulesTest {
         val sameFile = conversation(id = owing.id, stored = stored("secret", 5), lastReadMs = 5, latestMs = 5, hasHadMessages = true)
 
         listOf(
-            mergeConversationFileUpdate(owing, sameFile, Instant.fromEpochMilliseconds(0)).merged,
+            mergeConversationFileUpdate(owing, sameFile),
             mergeReloadedConversationRow(disk = sameFile, prior = owing).merged,
         ).forEach {
             assertTrue(it.isMarked)
@@ -319,7 +319,7 @@ class LastMessageRulesTest {
     fun aFilesPreviewReachesTheRowWithTheFile() {
         val row = conversation(latestMs = 3)
         val file = conversation(id = row.id, stored = stored("read on my phone", 5), latestMs = 5, hasHadMessages = true)
-        assertEquals("read on my phone", mergeConversationFileUpdate(row, file, Instant.fromEpochMilliseconds(0)).merged.lastMessage?.text)
+        assertEquals("read on my phone", mergeConversationFileUpdate(row, file).lastMessage?.text)
         assertEquals("read on my phone", mergeReloadedConversationRow(disk = file, prior = row).merged.lastMessage?.text)
     }
 

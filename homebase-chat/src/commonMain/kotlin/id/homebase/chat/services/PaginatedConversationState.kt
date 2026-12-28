@@ -1,16 +1,24 @@
 package id.homebase.chat.services
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.FailureKind
 import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.client.drives.query.TimeRowCursor
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.chat.data.MessageUiModel
+import id.homebase.core.util.FailureReason
+import id.homebase.core.util.failureReason
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlin.uuid.Uuid
+
+/** Why a load failed, and whether trying it again can help. */
+data class LoadFailure(val reason: FailureReason, val canTryAgain: Boolean)
+
+internal fun Throwable.loadFailure() = LoadFailure(failureReason(), canTryAgain = FailureKind.of(this).clearsUpByItself)
 
 /**
  * Snapshot of an open conversation's locally-loaded message slice.
@@ -28,10 +36,19 @@ data class MessageWindow(
     val hasNewerMessages: Boolean = false,
     val isLoadingOlder: Boolean = false,
     val isLoadingNewer: Boolean = false,
-    /** Windowed sync (#1223): the server may hold messages older than local EOS. */
-    val serverHasMoreOlder: Boolean = false,
+    /** From here on nothing is missing; older ones stay out, as others around them may be. Null when that's not known. */
+    val filledFrom: TimeRowCursor? = CHAT_START,
     val isLoadingOlderFromServer: Boolean = false,
-)
+    /** Why the last load from the server failed; nothing but the user, or opening the chat again, tries it again. */
+    val olderFromServerFailure: LoadFailure? = null,
+) {
+    /** The server may hold messages older than local EOS. */
+    val serverHasMoreOlder: Boolean get() = filledFrom != CHAT_START
+
+    val hasReadNothing: Boolean get() = olderCursor?.paging == null
+
+    val canLoadOlderFromServer: Boolean get() = serverHasMoreOlder && !hasOlderMessages && !isLoadingOlderFromServer
+}
 
 /**
  * Holds the [MessageWindow] for each open conversation. Replaces
@@ -148,7 +165,7 @@ class PaginatedConversationState(
         hasOlderMessages: Boolean = false,
         newerCursor: QueryBatchCursor? = null,
         hasNewerMessages: Boolean = false,
-        serverHasMoreOlder: Boolean = false,
+        filledFrom: TimeRowCursor? = CHAT_START,
         merge: Boolean = false,
     ) {
         _windows.update { current ->
@@ -167,7 +184,7 @@ class PaginatedConversationState(
                 newerCursor = newerCursor,
                 hasOlderMessages = hasOlderMessages,
                 hasNewerMessages = hasNewerMessages,
-                serverHasMoreOlder = serverHasMoreOlder,
+                filledFrom = filledFrom,
             ))
         }
     }
@@ -198,7 +215,6 @@ class PaginatedConversationState(
                 newerCursor = newerCursor,
                 hasNewerMessages = hasNewer,
                 isLoadingOlder = false,
-                isLoadingOlderFromServer = false,
             ))
         }
     }
@@ -259,40 +275,39 @@ class PaginatedConversationState(
         }
     }
 
-    fun removeByFileId(conversationId: Uuid, fileId: Uuid) {
-        _windows.update { current ->
-            val existing = current[conversationId] ?: return@update current
-            current + (conversationId to existing.copy(
-                messages = existing.messages.filter { it.fileId != fileId }
-            ))
-        }
+    fun removeByFileId(conversationId: Uuid, fileId: Uuid) = updateWindow(conversationId) { window ->
+        window.copy(messages = window.messages.filter { it.fileId != fileId })
     }
 
-    fun setLoadingOlder(conversationId: Uuid, loading: Boolean) {
-        _windows.update { current ->
-            val existing = current[conversationId] ?: return@update current
-            current + (conversationId to existing.copy(isLoadingOlder = loading))
-        }
+    fun setLoadingOlder(conversationId: Uuid, loading: Boolean) = updateWindow(conversationId) { it.copy(isLoadingOlder = loading) }
+
+    fun setLoadingNewer(conversationId: Uuid, loading: Boolean) = updateWindow(conversationId) { it.copy(isLoadingNewer = loading) }
+
+    fun startLoadingOlderFromServer(conversationId: Uuid) = updateWindow(conversationId) {
+        it.copy(isLoadingOlderFromServer = true, olderFromServerFailure = null)
     }
 
-    fun setLoadingNewer(conversationId: Uuid, loading: Boolean) {
-        _windows.update { current ->
-            val existing = current[conversationId] ?: return@update current
-            current + (conversationId to existing.copy(isLoadingNewer = loading))
-        }
+    fun endLoadingOlderFromServer(conversationId: Uuid, failure: LoadFailure?) = updateWindow(conversationId) {
+        it.copy(isLoadingOlderFromServer = false, olderFromServerFailure = failure)
     }
 
-    fun setLoadingOlderFromServer(conversationId: Uuid, loading: Boolean) {
-        _windows.update { current ->
-            val existing = current[conversationId] ?: return@update current
-            current + (conversationId to existing.copy(isLoadingOlderFromServer = loading))
-        }
+    fun forgetOlderFromServerFailure(conversationId: Uuid) = updateWindow(conversationId) { it.copy(olderFromServerFailure = null) }
+
+    fun setFilledFrom(conversationId: Uuid, filledFrom: TimeRowCursor?) = updateWindow(conversationId) { it.copy(filledFrom = filledFrom) }
+
+    fun setOlder(conversationId: Uuid, olderCursor: QueryBatchCursor?, hasOlderMessages: Boolean) = updateWindow(conversationId) {
+        it.copy(olderCursor = olderCursor, hasOlderMessages = hasOlderMessages)
     }
 
-    fun setServerHasMoreOlder(conversationId: Uuid, value: Boolean) {
+    /** A page from the server is in the window: the last step of loading one. */
+    fun olderPageFromServerLanded(conversationId: Uuid, filledFrom: TimeRowCursor?) = updateWindow(conversationId) {
+        it.copy(isLoadingOlderFromServer = false, filledFrom = filledFrom)
+    }
+
+    private fun updateWindow(conversationId: Uuid, change: (MessageWindow) -> MessageWindow) {
         _windows.update { current ->
             val existing = current[conversationId] ?: return@update current
-            current + (conversationId to existing.copy(serverHasMoreOlder = value))
+            current + (conversationId to change(existing))
         }
     }
 

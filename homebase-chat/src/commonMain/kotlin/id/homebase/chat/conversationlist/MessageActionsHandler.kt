@@ -1341,8 +1341,8 @@ internal class MessageActionsHandler(
      * the [ConversationListUiAction.ScrollToLatest] arm reloads the newest page
      * (which now contains the just-written optimistic message) and lands on it at
      * the bottom — matching Signal/WhatsApp, where typing while scrolled up moves
-     * you down to your message. A no-op when already at the latest (the normal
-     * auto-follow in ConversationContent handles that case).
+     * you down to your message. Already at the latest, the normal auto-follow in
+     * ConversationContent handles that; a jump still loading would pull the list away again.
      *
      * Call only after the send's suspend call returns, so the optimistic DB write
      * the reload re-reads has completed.
@@ -1350,6 +1350,8 @@ internal class MessageActionsHandler(
     private fun jumpToLatestAfterOwnSend(conversationId: Uuid) {
         if (messagesUiState.value.hasNewerMessages) {
             dispatch(ConversationListUiAction.ScrollToLatest(conversationId))
+        } else {
+            dispatch(ConversationListUiAction.CancelJump)
         }
     }
 

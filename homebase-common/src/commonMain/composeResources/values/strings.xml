@@ -752,7 +752,6 @@
     <string name="chat_clear">Clear</string>
     <string name="chat_options">Conversation options</string>
     <string name="chat_no_messages">No messages yet</string>
-    <string name="chat_load_older_messages">Load more</string>
     <string name="chat_new_messages">New messages</string>
     <string name="chat_connection_invited">Invited</string>
     <string name="chat_connection_wants_to_connect">Wants to connect</string>
@@ -1961,7 +1960,7 @@
     <string name="conversation_jump_message_unavailable">That message is no longer available</string>
     <string name="conversation_jump_message_after_exit">That message was sent after you left this conversation</string>
     <string name="conversation_jump_message_not_arrived">This message hasn't arrived yet</string>
-    <string name="conversation_jump_waiting_for_message">Waiting for the message to arrive</string>
+    <string name="conversation_jump_waiting_for_message">Loading the message</string>
 
     <!-- Error states -->
     <string name="error_no_group_loaded">No group could be loaded</string>
@@ -3125,7 +3124,6 @@
     <string name="chat_error_send_shared_content">Failed to send shared content: %1$s</string>
     <string name="chat_error_send_message">Failed to send message: %1$s</string>
     <string name="chat_error_send_reply">Failed to send reply: %1$s</string>
-    <string name="chat_error_scroll_to_message">Failed to scroll to message: %1$s</string>
     <string name="chat_error_load_older_messages">Failed to load older messages: %1$s</string>
     <string name="chat_initial_sync_failed">Couldn't load your conversations. Check your connection and try again.</string>
     <string name="chat_error_load_conversations">Failed to load conversations: %1$s</string>

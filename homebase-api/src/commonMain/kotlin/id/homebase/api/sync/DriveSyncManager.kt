@@ -50,9 +50,8 @@ class DriveSyncManager(
     // valid (before the WebSocket handshake), so these drives appear in [driveStatuses]
     // independently of WS state.
     private val mandatoryDrives: Map<Uuid, String>,
-    // Per-drive fresh-sync overrides (sync-back window + initial queries), keyed by
-    // drive alias — same key space as [mandatoryDrives]. An absent key means the
-    // default policy (sync everything, no initial query). Assembled in
+    // Per-drive fresh-sync overrides, keyed by drive alias — same key space as
+    // [mandatoryDrives]. An absent key means the default policy (sync everything). Assembled in
     // homebase-core's AppModule where chat-specific fileTypes are visible; this layer
     // stays drive-agnostic.
     private val driveSyncPolicies: Map<Uuid, DriveSyncPolicy> = emptyMap(),

@@ -1,30 +1,25 @@
 package id.homebase.api.sync
 
-import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.QueryBatchCollectionRequest
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResponse
+import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.drives.query.DriveQueryProvider
-import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
-import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.CursorStorage
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.createInMemoryDatabase
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
-import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.request.HttpRequestData
-import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -33,6 +28,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -43,7 +39,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
@@ -97,18 +93,6 @@ class DriveSyncCollectionTest {
         )
     }
 
-    private suspend fun parseCollectionRequest(request: HttpRequestData): QueryBatchCollectionRequest {
-        val envelope = request.body.toByteArray().decodeToString()
-        val json = CryptoHelper.decryptContentAsString(envelope, sharedSecret)
-        return OdinSystemSerializer.deserialize(json)
-    }
-
-    private suspend fun parseQueryBatchRequest(request: HttpRequestData): QueryBatchRequest {
-        val envelope = request.body.toByteArray().decodeToString()
-        val json = CryptoHelper.decryptContentAsString(envelope, sharedSecret)
-        return OdinSystemSerializer.deserialize(json)
-    }
-
     private fun isCollectionPath(request: HttpRequestData) =
         request.url.encodedPath == "/api/v2/drives/query-batch-collection"
 
@@ -151,7 +135,7 @@ class DriveSyncCollectionTest {
             lateinit var engine: MockEngine
             engine = MockEngine { request ->
                 if (isCollectionPath(request)) {
-                    val req = parseCollectionRequest(request)
+                    val req = request.sent<QueryBatchCollectionRequest>()
                     respond(
                         collectionBody(*req.queries.map { sectionJson(it.name) }.toTypedArray()),
                         HttpStatusCode.OK
@@ -175,7 +159,7 @@ class DriveSyncCollectionTest {
             assertEquals(1, engine.requestHistory.size, "3 own drives must produce exactly 1 request")
             val request = engine.requestHistory.single()
             assertTrue(isCollectionPath(request), "The single request must be the collection call")
-            val parsed = parseCollectionRequest(request)
+            val parsed = request.sent<QueryBatchCollectionRequest>()
             assertEquals(drives.map { it.toString() }.toSet(), parsed.queries.map { it.name }.toSet())
             drives.forEach { driveId ->
                 assertTrue(
@@ -205,7 +189,7 @@ class DriveSyncCollectionTest {
             lateinit var engine: MockEngine
             engine = MockEngine { request ->
                 if (isCollectionPath(request)) {
-                    val req = parseCollectionRequest(request)
+                    val req = request.sent<QueryBatchCollectionRequest>()
                     respond(
                         collectionBody(
                             *req.queries.map { section ->
@@ -243,7 +227,7 @@ class DriveSyncCollectionTest {
             )
             assertEquals(
                 seeded.toJson(),
-                parseQueryBatchRequest(perDrive.single()).resultOptionsRequest.cursorState,
+                perDrive.single().sent<QueryBatchRequest>().resultOptionsRequest.cursorState,
                 "The per-drive continuation must carry the echoed (submitted) cursor"
             )
         }
@@ -261,7 +245,7 @@ class DriveSyncCollectionTest {
             engine = MockEngine { request ->
                 when {
                     isCollectionPath(request) -> {
-                        val req = parseCollectionRequest(request)
+                        val req = request.sent<QueryBatchCollectionRequest>()
                         respond(
                             collectionBody(
                                 *req.queries.map { section ->
@@ -369,7 +353,7 @@ class DriveSyncCollectionTest {
             lateinit var engine: MockEngine
             engine = MockEngine { request ->
                 if (isCollectionPath(request)) {
-                    val req = parseCollectionRequest(request)
+                    val req = request.sent<QueryBatchCollectionRequest>()
                     respond(
                         collectionBody(
                             *req.queries.filter { it.name != dropped.toString() }
@@ -420,7 +404,7 @@ class DriveSyncCollectionTest {
             lateinit var engine: MockEngine
             engine = MockEngine { request ->
                 if (isCollectionPath(request)) {
-                    val req = parseCollectionRequest(request)
+                    val req = request.sent<QueryBatchCollectionRequest>()
                     respond(
                         collectionBody(*req.queries.map { sectionJson(it.name) }.toTypedArray()),
                         HttpStatusCode.OK
@@ -446,7 +430,7 @@ class DriveSyncCollectionTest {
             withContext(Dispatchers.Default) { withTimeout(10.seconds) { remoteStopped.await() } }
 
             val collection = engine.requestHistory.single { isCollectionPath(it) }
-            val parsed = parseCollectionRequest(collection)
+            val parsed = collection.sent<QueryBatchCollectionRequest>()
             assertFalse(
                 parsed.queries.any { it.name == remoteDrive.toString() },
                 "A peer-hosted drive must not be a section of the own-host collection"
@@ -467,7 +451,7 @@ class DriveSyncCollectionTest {
             val appDrive = Uuid.random()
             val engine = MockEngine { request ->
                 if (isCollectionPath(request)) {
-                    val req = parseCollectionRequest(request)
+                    val req = request.sent<QueryBatchCollectionRequest>()
                     respond(collectionBody(*req.queries.map { sectionJson(it.name) }.toTypedArray()), HttpStatusCode.OK)
                 } else {
                     respond(emptyOkBody(), HttpStatusCode.OK)
@@ -485,7 +469,7 @@ class DriveSyncCollectionTest {
             // syncAll waits for the app's drive, as for the collection.
             manager.syncAll()
 
-            val parsed = parseCollectionRequest(engine.requestHistory.single { isCollectionPath(it) })
+            val parsed = engine.requestHistory.single { isCollectionPath(it) }.sent<QueryBatchCollectionRequest>()
             assertFalse(parsed.queries.any { it.name == appDrive.toString() }, "the app's drive isn't a section of Chat's collection")
             assertTrue(engine.requestHistory.none { it.url.encodedPath.contains(appDrive.toString()) }, "nor queried on Chat's sign-in")
             assertTrue(appEngine.requestHistory.isNotEmpty(), "it syncs on its own app's sign-in")
@@ -502,7 +486,7 @@ class DriveSyncCollectionTest {
             val appDrive = Uuid.random()
             val engine = MockEngine { request ->
                 if (isCollectionPath(request)) {
-                    val req = parseCollectionRequest(request)
+                    val req = request.sent<QueryBatchCollectionRequest>()
                     respond(collectionBody(*req.queries.map { sectionJson(it.name) }.toTypedArray()), HttpStatusCode.OK)
                 } else {
                     respond(emptyOkBody(), HttpStatusCode.OK)
@@ -523,7 +507,7 @@ class DriveSyncCollectionTest {
 
             assertTrue(appEngine.requestHistory.isEmpty())
             assertTrue(engine.requestHistory.none { it.url.encodedPath.contains(appDrive.toString()) })
-            assertFalse(parseCollectionRequest(engine.requestHistory.single { isCollectionPath(it) }).queries.any { it.name == appDrive.toString() })
+            assertFalse(engine.requestHistory.single { isCollectionPath(it) }.sent<QueryBatchCollectionRequest>().queries.any { it.name == appDrive.toString() })
         }
         db.close()
     }
@@ -566,7 +550,7 @@ class DriveSyncCollectionTest {
             engine = MockEngine { request ->
                 when {
                     isCollectionPath(request) -> {
-                        val req = parseCollectionRequest(request)
+                        val req = request.sent<QueryBatchCollectionRequest>()
                         respond(
                             collectionBody(*req.queries.map { sectionJson(it.name) }.toTypedArray()),
                             HttpStatusCode.OK
@@ -590,7 +574,7 @@ class DriveSyncCollectionTest {
             runCurrent()
 
             val collection = engine.requestHistory.single { isCollectionPath(it) }
-            val parsed = parseCollectionRequest(collection)
+            val parsed = collection.sent<QueryBatchCollectionRequest>()
             assertEquals(2, parsed.queries.size, "The locked drive must not be a section")
             assertFalse(parsed.queries.any { it.name == busy.toString() })
         }
@@ -614,7 +598,7 @@ class DriveSyncCollectionTest {
             lateinit var engine: MockEngine
             engine = MockEngine { request ->
                 if (isCollectionPath(request)) {
-                    val req = parseCollectionRequest(request)
+                    val req = request.sent<QueryBatchCollectionRequest>()
                     respond(
                         collectionBody(*req.queries.map { sectionJson(it.name) }.toTypedArray()),
                         HttpStatusCode.OK
@@ -633,7 +617,7 @@ class DriveSyncCollectionTest {
             manager.syncAll()
             runCurrent()
 
-            val parsed = parseCollectionRequest(engine.requestHistory.single { isCollectionPath(it) })
+            val parsed = engine.requestHistory.single { isCollectionPath(it) }.sent<QueryBatchCollectionRequest>()
             val names = parsed.queries.map { it.name }
             assertEquals(
                 listOf(chatLike.toString(), small[0].toString(), small[1].toString(), feedLike.toString()),
@@ -645,7 +629,7 @@ class DriveSyncCollectionTest {
     }
 
     @Test
-    fun freshPolicyDriveExcludedFromCollectionAndRunsPolicyPreSteps() {
+    fun aDriveWithAFreshStartOfItsOwnIsLeftOutOfTheCollection() {
         val db = DatabaseManager({ createInMemoryDatabase() })
         runTest {
             val eventBus = EventBus()
@@ -654,7 +638,7 @@ class DriveSyncCollectionTest {
             lateinit var engine: MockEngine
             engine = MockEngine { request ->
                 if (isCollectionPath(request)) {
-                    val req = parseCollectionRequest(request)
+                    val req = request.sent<QueryBatchCollectionRequest>()
                     respond(
                         collectionBody(*req.queries.map { sectionJson(it.name) }.toTypedArray()),
                         HttpStatusCode.OK
@@ -667,44 +651,68 @@ class DriveSyncCollectionTest {
                 db, buildCredentials(), eventBus, backgroundScope, engine,
                 mandatoryDrives = (plain + windowed).associateWith { "Drive $it" },
                 driveSyncPolicies = mapOf(
-                    windowed to DriveSyncPolicy(
-                        fullSyncWindow = 30.days,
-                        initialQueries = listOf(FileQueryParams(fileType = listOf(8888))),
-                    )
+                    windowed to DriveSyncPolicy(freshStart(8888))
                 ),
             )
 
-            val before = UnixTimeUtc().milliseconds
             manager.start()
             runCurrent()
             manager.syncAll()
             runCurrent()
-            val after = UnixTimeUtc().milliseconds
 
             val collection = engine.requestHistory.single { isCollectionPath(it) }
             assertEquals(
                 plain.map { it.toString() }.toSet(),
-                parseCollectionRequest(collection).queries.map { it.name }.toSet(),
-                "A fresh drive with policy pre-steps must not be a collection section"
+                collection.sent<QueryBatchCollectionRequest>().queries.map { it.name }.toSet(),
+                "A drive with a fresh start of its own must not be a collection section"
             )
 
             val perDrive = engine.requestHistory.filterNot { isCollectionPath(it) }
-            assertEquals(2, perDrive.size, "Policy drive: initial query, then the windowed crawl")
+            assertEquals(2, perDrive.size, "Policy drive: its first files, then the newest")
             perDrive.forEach {
                 assertTrue(it.url.encodedPath.contains(windowed.toString()))
             }
-            val initialQuery = parseQueryBatchRequest(perDrive[0])
+            val initialQuery = perDrive[0].sent<QueryBatchRequest>()
             assertEquals(listOf(8888), initialQuery.queryParams.fileType)
             assertEquals(null, initialQuery.resultOptionsRequest.cursorState)
-            val crawl = parseQueryBatchRequest(perDrive[1])
-            assertEquals(null, crawl.queryParams.fileType, "The windowed crawl is the plain sync query")
-            val floor = QueryBatchCursor.fromJson(assertNotNull(crawl.resultOptionsRequest.cursorState))
-                .paging!!.time.milliseconds
-            val thirtyDaysMs = 30L * 24 * 60 * 60 * 1000
-            assertTrue(
-                floor in (before - thirtyDaysMs)..(after - thirtyDaysMs),
-                "The crawl cursor must be seeded at now - fullSyncWindow (floor=$floor)"
+            val newest = perDrive[1].sent<QueryBatchRequest>()
+            assertEquals(null, newest.queryParams.fileType)
+            assertEquals(QueryBatchSortOrder.NewestFirst, newest.resultOptionsRequest.ordering)
+        }
+        db.close()
+    }
+
+    /** A reconnect is what syncs a failed drive again: it starts over then, and nothing asks in between. */
+    @Test
+    fun aFreshStartThatFailedStartsOverAtTheNextSyncOfFailedDrives() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            val drive = Uuid.random()
+            val eventBus = EventBus()
+            var offline = true
+            val asked = mutableListOf<List<Int>?>()
+            val engine = MockEngine { request ->
+                asked += request.sent<QueryBatchRequest>().queryParams.fileType
+                if (offline) throw kotlinx.io.IOException("offline") else respond(emptyOkBody(), HttpStatusCode.OK)
+            }
+            val manager = buildManager(
+                db, buildCredentials(), eventBus, backgroundScope, engine,
+                mandatoryDrives = mapOf(drive to "Chat"), driveSyncPolicies = mapOf(drive to DriveSyncPolicy(freshStart(8888))),
             )
+            runCurrent()
+            manager.start()
+            manager.syncAll()
+            advanceTimeBy(1.hours)
+            runCurrent()
+            assertEquals<List<List<Int>?>>(listOf(listOf(8888)), asked)
+            assertTrue(manager.driveStatuses.value.getValue(drive).state is DriveState.Failed)
+
+            offline = false
+            manager.syncAllFailed()
+            runCurrent()
+
+            assertEquals(listOf(listOf(8888), listOf(8888), null), asked)
+            assertTrue(manager.driveStatuses.value.getValue(drive).state is DriveState.Completed)
         }
         db.close()
     }
@@ -722,10 +730,7 @@ class DriveSyncCollectionTest {
                 db, buildCredentials(), eventBus, backgroundScope, engine,
                 mandatoryDrives = mapOf(plain to "Plain", windowed to "Windowed"),
                 driveSyncPolicies = mapOf(
-                    windowed to DriveSyncPolicy(
-                        fullSyncWindow = 30.days,
-                        initialQueries = listOf(FileQueryParams(fileType = listOf(8888))),
-                    )
+                    windowed to DriveSyncPolicy(freshStart(8888))
                 ),
             )
             val events = mutableListOf<BackendEvent>()
@@ -767,7 +772,7 @@ class DriveSyncCollectionTest {
             lateinit var engine: MockEngine
             engine = MockEngine { request ->
                 if (isCollectionPath(request)) {
-                    val req = parseCollectionRequest(request)
+                    val req = request.sent<QueryBatchCollectionRequest>()
                     respond(
                         collectionBody(*req.queries.map { sectionJson(it.name) }.toTypedArray()),
                         HttpStatusCode.OK
@@ -780,10 +785,7 @@ class DriveSyncCollectionTest {
                 db, buildCredentials(), eventBus, backgroundScope, engine,
                 mandatoryDrives = (plain + windowed).associateWith { "Drive $it" },
                 driveSyncPolicies = mapOf(
-                    windowed to DriveSyncPolicy(
-                        fullSyncWindow = 30.days,
-                        initialQueries = listOf(FileQueryParams(fileType = listOf(8888))),
-                    )
+                    windowed to DriveSyncPolicy(freshStart(8888))
                 ),
             )
 
@@ -794,7 +796,7 @@ class DriveSyncCollectionTest {
 
             val request = engine.requestHistory.single()
             assertTrue(isCollectionPath(request), "An incremental policy drive is prefetchable — one collection call only")
-            val parsed = parseCollectionRequest(request)
+            val parsed = request.sent<QueryBatchCollectionRequest>()
             assertEquals(3, parsed.queries.size)
             assertEquals(
                 seeded.toJson(),
@@ -856,7 +858,7 @@ class DriveSyncCollectionTest {
             assertEquals(1, engine.requestHistory.size)
             assertEquals(
                 prefetchCursor,
-                parseQueryBatchRequest(engine.requestHistory.single()).resultOptionsRequest.cursorState,
+                engine.requestHistory.single().sent<QueryBatchRequest>().resultOptionsRequest.cursorState,
             )
         }
         db.close()
@@ -884,7 +886,7 @@ class DriveSyncCollectionTest {
             assertEquals(1, engine.requestHistory.size, "hasMoreRows must continue per-drive")
             assertEquals(
                 echoedCursor,
-                parseQueryBatchRequest(engine.requestHistory.single()).resultOptionsRequest.cursorState,
+                engine.requestHistory.single().sent<QueryBatchRequest>().resultOptionsRequest.cursorState,
                 "Page 2 must resume from the prefetched page's cursor"
             )
         }

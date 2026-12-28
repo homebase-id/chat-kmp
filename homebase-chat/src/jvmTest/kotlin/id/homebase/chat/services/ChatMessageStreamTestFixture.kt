@@ -160,10 +160,13 @@ internal class ChatMessageStreamTestFixture private constructor(
             scope: TestScope,
             // The DB lanes and the stream's mapping on one dispatcher keep a test in virtual time.
             dispatcher: CoroutineDispatcher? = null,
+            // Its network calls fail without one.
+            httpClient: HttpClient = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }),
+            pinMessage: suspend (messageId: Uuid) -> Unit = {},
+            // One that a stream before it used already, for a restart.
+            inner: JdbcSqliteDriver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { OdinDatabase.Schema.create(it) },
             wrapDriver: (SqlDriver) -> SqlDriver = { it },
         ): ChatMessageStreamTestFixture {
-            val inner = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-            OdinDatabase.Schema.create(inner)
             val driver = wrapDriver(inner)
             val dbm = if (dispatcher == null) {
                 DatabaseManager({ driver })
@@ -187,6 +190,8 @@ internal class ChatMessageStreamTestFixture private constructor(
             lateinit var fixture: ChatMessageStreamTestFixture
             val stream = testChatMessageStream(
                 dbm, credentialsManager, eventBus, optimisticWriter, scope.backgroundScope, dispatcher ?: Dispatchers.Default,
+                httpClient = httpClient,
+                pinMessage = pinMessage,
                 surfacedListeners = listOf(SurfacedListener { fixture.onSurfaced(it) }),
             )
             fixture = ChatMessageStreamTestFixture(
@@ -236,6 +241,7 @@ internal fun testChatMessageStream(
     mapDispatcher: CoroutineDispatcher = Dispatchers.Default,
     httpClient: HttpClient = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }),
     onOlderStatusMessages: suspend (Uuid) -> Unit = {},
+    pinMessage: suspend (messageId: Uuid) -> Unit = {},
     surfacedListeners: List<SurfacedListener> = emptyList(),
 ): ChatMessageStream {
     val driveCache = DriveFileProviderCached(httpClient, credentialsManager, NoopFileOperationsProvider())
@@ -257,6 +263,7 @@ internal fun testChatMessageStream(
             onStatusMessages = onOlderStatusMessages,
         ),
         mapDispatcher = mapDispatcher,
+        pinMessage = { messageId, _ -> pinMessage(messageId) },
         surfacedListeners = surfacedListeners,
     )
 }

@@ -1163,7 +1163,7 @@ class ConversationService(
                 withContext(NonCancellable) { groupChanges.takeIn(conversationId, listOf(left)) }
             }
             audit.step(1, "updateConversationTags(+LeftTag)")
-            runCatching {
+            val tagWrite = runCatching {
                 updateConversationTags(conversationId, dependencyUniqueId = conversationId) {
                     it + ChatProtocol.ConversationLeftTag
                 }
@@ -1173,6 +1173,12 @@ class ConversationService(
                     audit.finish("ABORTED at local-only path")
                     throw e
                 }
+                .getOrThrow()
+            // Behind the tag write, as in archive: the first write's server echo replaces the local row.
+            if (conversation.isLegacyGroup) {
+                audit.step(2, "stampConversationExitedAt + tryEnqueue(dep=$tagWrite)")
+                optimisticWriter.stampConversationExitedAt(chatDrive, conversationId, dependencyUniqueId = tagWrite)
+            }
             // Verify locally
             val postFile = getConversationHomebaseFile(conversationId)
             val hasLeftTag = postFile?.fileMetadata?.localAppData?.tags?.contains(ChatProtocol.ConversationLeftTag) == true
@@ -1298,12 +1304,6 @@ class ConversationService(
             "outbox grew by ${outboxAfter - outboxBefore}, expected ≥3 (status message + participant update + LeftTag update; +1 more if also updating admin file). One enqueue silently dropped.")
         audit.finish()
         // ---- end DEBUG ----
-
-//        optimisticWriter.stampConversationExitedAt(chatDrive, conversationId)
-//            ?.let {
-//                outboxSync.tryEnqueue(it)
-//            }
-
     }
 
     suspend fun acceptRejoin(conversationId: Uuid) {
@@ -1380,7 +1380,7 @@ class ConversationService(
 
         // 3. Keep the left tag locally — same ordering dependency as leaveGroup
         audit.step(3, "updateConversationTags(+LeftTag)")
-        val tagWrite = runCatching {
+        runCatching {
             updateConversationTags(conversationId, dependencyUniqueId = conversationId) {
                 it + ChatProtocol.ConversationLeftTag
             }
@@ -1390,11 +1390,6 @@ class ConversationService(
                 audit.finish("ABORTED at STEP 3")
                 throw e
             }
-            .getOrThrow()
-
-        // Behind the tag write, as in archive: the first write's server echo replaces the local row.
-        audit.step(4, "stampConversationExitedAt + tryEnqueue(dep=$tagWrite)")
-        optimisticWriter.stampConversationExitedAt(chatDrive, conversationId, dependencyUniqueId = tagWrite)
         audit.finish()
     }
 
@@ -2946,7 +2941,7 @@ class ConversationService(
     }
 
     private suspend fun previewToStore(convo: ConversationUiModel, inFile: LastMessagePreview?): LastMessagePreview? = try {
-        mapper.previewToStore(convo.id, inFile, convo.lastRead)
+        mapper.previewToStore(convo, inFile)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {

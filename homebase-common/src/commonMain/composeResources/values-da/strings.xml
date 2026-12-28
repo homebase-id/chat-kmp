@@ -707,7 +707,6 @@
     <string name="chat_clear">Ryd</string>
     <string name="chat_options">Samtale menu</string>
     <string name="chat_no_messages">Ingen beskeder endnu</string>
-    <string name="chat_load_older_messages">Indlæs flere</string>
     <string name="chat_new_messages">Nye beskeder</string>
     <string name="chat_connection_invited">Inviteret</string>
     <string name="chat_connection_wants_to_connect">Vil forbinde</string>
@@ -2913,7 +2912,7 @@
     <string name="dev_menu_force_logout_confirm_action">Gennemtving log ud</string>
     <string name="conversation_jump_message_after_exit">Den besked blev sendt, efter du forlod denne samtale</string>
     <string name="conversation_jump_message_not_arrived">Denne besked er ikke kommet endnu</string>
-    <string name="conversation_jump_waiting_for_message">Venter på, at beskeden kommer</string>
+    <string name="conversation_jump_waiting_for_message">Indlæser beskeden</string>
     <string name="location_emergency_add_title">Tilføj nødkontakter</string>
     <string name="location_emergency_add_none_eligible">Ingen kontakter kan tilføjes. Kontakter skal være forbundet først.</string>
     <string name="location_emergency_add_succeeded">Tilføjet</string>
@@ -3323,7 +3322,6 @@
     <string name="chat_error_send_shared_content">Kunne ikke sende det delte indhold: %1$s</string>
     <string name="chat_error_send_message">Kunne ikke sende beskeden: %1$s</string>
     <string name="chat_error_send_reply">Kunne ikke sende svaret: %1$s</string>
-    <string name="chat_error_scroll_to_message">Kunne ikke rulle til beskeden: %1$s</string>
     <string name="chat_error_load_older_messages">Kunne ikke indlæse ældre beskeder: %1$s</string>
     <string name="chat_initial_sync_failed">Kunne ikke indlæse dine samtaler. Tjek din forbindelse, og prøv igen.</string>
     <string name="chat_error_load_conversations">Kunne ikke indlæse samtaler: %1$s</string>
