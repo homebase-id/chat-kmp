@@ -32,7 +32,6 @@ import id.homebase.api.coroutines.supervisedScope
 import id.homebase.api.coroutines.ioDispatcher
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.client.drives.files.DriveFileProvider
-import id.homebase.api.client.drives.files.RecipientSeals
 import id.homebase.api.client.drives.upload.DriveUploadProvider
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.emitAll
@@ -563,7 +562,6 @@ val appModule = module {
     // region Location add-on
     single { LocationPreferences(get()) }
     single { DeveloperPreferences(get()) }
-    single { RecipientSeals(get<ContactKeys>()) }
     single { LocationDeviceId() }
     single<DeviceSensors> { createDeviceSensors() }
     single { LocationPointStore(databaseManager = get(), deviceSensors = get()) }
