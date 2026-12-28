@@ -47,6 +47,20 @@ class ConversationListStaysAtTopTest {
         onNodeWithText("Just arrived").assertDoesNotExist()
     }
 
+    @Test
+    fun turning_on_the_unread_filter_shows_its_chip_and_then_a_new_chat() = runComposeUiTest {
+        var state by mutableStateOf(state(chats))
+        setConversationListPane(TextFieldState()) { state }
+
+        runOnIdle { state = state(chats).copy(filterByUnread = true) }
+        waitForIdle()
+        onNodeWithText("Filtered by unread").assertIsDisplayed()
+
+        runOnIdle { state = state(listOf(conversationRow("Just arrived")) + chats).copy(filterByUnread = true) }
+        waitForIdle()
+        onNodeWithText("Just arrived").assertIsDisplayed()
+    }
+
     private fun ComposeUiTest.listThen(rows: List<EnrichedConversationUiModel>, scrolledTo: Int? = null) {
         var state by mutableStateOf(state(chats))
         setConversationListPane(TextFieldState()) { state }

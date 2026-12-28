@@ -191,12 +191,14 @@ fun ConversationListPane(
     var showMenu by remember { mutableStateOf(false) }
     val capture = rememberChatListCapture(onUiAction)
 
+    val rows = (uiState.conversationsContent as? ConversationListContentState.Items)?.list
+
     // Null while the LazyColumn is showing something other than the conversation list — the
     // archived thread list or search results, whose #1 row is not comparable to the list's.
-    val rows = (uiState.conversationsContent as? ConversationListContentState.Items)?.list
     val topConversationId = if (searchActive || uiState.showArchived) null else rows?.let(::resolveTopConversationId)
 
-    StayAtTop(listState, firstRow = rows?.firstOrNull()?.listKey)
+    // The unread filter's chip is above the rows.
+    StayAtTop(listState, firstRow = if (uiState.filterByUnread) UNREAD_FILTER else rows?.firstOrNull()?.listKey)
 
     // The saved scroll position is an index, so a list that reordered while the user was away
     // restores them onto a different conversation. Land at the top instead, once per return,
@@ -912,6 +914,8 @@ private fun ActionButton(
         content = content,
     )
 }
+
+private const val UNREAD_FILTER = "unread-filter"
 
 private val ConversationListContentModel.listKey: Any
     get() = when (this) {
