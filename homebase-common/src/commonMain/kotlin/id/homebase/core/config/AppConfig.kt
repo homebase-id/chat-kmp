@@ -135,8 +135,8 @@ const val FAMILY_CIRCLE_ID = "cefc4f7cbc8c34762e0f76703e7e174e"
 const val FRIENDS_CIRCLE_ID = "3d594614f445f6b00014e9b77730b833"
 const val WORK_CIRCLE_ID = "0f9263536b9fc61ada745644735bfd8f"
 
-// Each must match odin-core's `BuiltinDrives` exactly. Every request needs the type slug; only one that may create its
-// drive needs the drive slug.
+// Each must match the drive's app definition in odin-core (`Apps/Platform`) exactly. Every request needs the type slug;
+// only one that may create its drive needs the drive slug.
 private const val CHAT_DRIVE_TYPE_SLUG = "chat"
 private const val STICKER_DRIVE_SLUG = "stickers"
 private const val STICKER_DRIVE_TYPE_SLUG = "sticker"
