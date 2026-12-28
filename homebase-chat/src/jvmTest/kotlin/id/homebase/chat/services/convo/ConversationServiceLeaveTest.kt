@@ -117,6 +117,22 @@ class ConversationServiceLeaveTest {
         }
     }
 
+    @Test
+    fun leaveGroup_legacyGroup_exitedAtStampWaitsForLeftTagWrite() = runTest {
+        ConversationServiceTestFixture().use { fixture ->
+            val service = fixture.build(scope = this)
+            val groupId = fixture.seedLegacyGroup(others = listOf("alice.test", "bob.test"))
+
+            service.leaveGroup(groupId)
+
+            val rows = fixture.drainOutboxInDependencyOrder()
+            val tagWrite = rows.single { it.uploadType == DriveOutboxUploader.UpdateLocalMetadataTags }
+            val stamp = rows.single { it.uploadType == DriveOutboxUploader.UpdateLocalMetadataContent }
+            assertEquals(tagWrite.uniqueId, stamp.dependencyUniqueId)
+            assertTrue(rows.indexOf(tagWrite) < rows.indexOf(stamp))
+        }
+    }
+
     // ---------- acceptRejoin ----------
 
     @Test
@@ -192,26 +208,6 @@ class ConversationServiceLeaveTest {
                 service.declineRejoin(groupId)
             }
             assertTrue(ex.message!!.contains("RejoinPending"))
-        }
-    }
-
-    @Test
-    fun declineRejoin_exitedAtStampWaitsForLeftTagWrite() = runTest {
-        ConversationServiceTestFixture().use { fixture ->
-            val service = fixture.build(scope = this)
-            val groupId = fixture.seedGroup(
-                others = listOf("alice.test", "bob.test"),
-                adminDomains = listOf("alice.test"),
-                localTags = listOf(ChatProtocol.ConversationLeftTag),
-            )
-
-            service.declineRejoin(groupId)
-
-            val rows = fixture.drainOutboxInDependencyOrder()
-            val tagWrite = rows.single { it.uploadType == DriveOutboxUploader.UpdateLocalMetadataTags }
-            val stamp = rows.single { it.uploadType == DriveOutboxUploader.UpdateLocalMetadataContent }
-            assertEquals(tagWrite.uniqueId, stamp.dependencyUniqueId)
-            assertTrue(rows.indexOf(tagWrite) < rows.indexOf(stamp))
         }
     }
 

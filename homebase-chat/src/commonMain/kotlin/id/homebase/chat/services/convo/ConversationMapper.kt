@@ -1,7 +1,6 @@
 package id.homebase.chat.services.convo
 
 import co.touchlab.kermit.Logger
-import id.homebase.api.chat.GroupState
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.HomebaseFile
@@ -73,7 +72,7 @@ class ConversationMapper(
      *
      * @param loaded The group with its other files, which the caller reads; without them it's as this file says.
      */
-    suspend fun mapToBasic(conversationFile: HomebaseFile, loaded: GroupState? = null): ConversationUiModel {
+    suspend fun mapToBasic(conversationFile: HomebaseFile, loaded: LoadedGroup? = null): ConversationUiModel {
         val startedAt = Clock.System.now().toEpochMilliseconds()
         val rowId = conversationFile.fileMetadata.appData.uniqueId
         try {
@@ -107,7 +106,7 @@ class ConversationMapper(
                 val rawRecipients = conversationData.recipients
                 val isGroup = conversationFile.isTaggedGroup()
                 val recipients = rawRecipients.filterNotNull().distinct()
-                val group = if (isGroup || recipients.size > 2) loaded ?: groupIn(conversationFile, domain) else null
+                val group = if (isGroup || recipients.size > 2) loaded?.state ?: groupIn(conversationFile, domain) else null
                 val participants = group?.members?.toList() ?: recipients
                 // Everyone in the file may have left the group since; a file that names nobody is broken.
                 require(participants.isNotEmpty() || isGroup && recipients.isNotEmpty()) { "Conversation has no valid participants" }
@@ -195,7 +194,8 @@ class ConversationMapper(
                 val exitedAt = if (conversationState == ConversationState.Left
                     || conversationState == ConversationState.Removed
                 ) {
-                    localAppData?.lastExitedAt?.toInstant()
+                    // lastExitedAt: for an old-style group, or one left before its changes were kept.
+                    (loaded?.outSince(domain) ?: localAppData?.lastExitedAt)?.toInstant()
                 } else null
 
                 ConversationUiModel(
@@ -331,7 +331,7 @@ class ConversationMapper(
         lastMsg: HomebaseFile?,
     ): ConversationUiModel {
         val group = conversationFile.fileMetadata.appData.uniqueId?.takeIf { conversationFile.isTaggedGroup() }
-            ?.let { groupChanges.load(it, conversationFile).state }
+            ?.let { groupChanges.load(it, conversationFile) }
         val basic = mapToBasic(conversationFile, group)
         if (basic.conversationState.isPlaceholder || lastMsg == null) return basic
 
@@ -342,7 +342,7 @@ class ConversationMapper(
     suspend fun mapLoadedConversation(conversationFile: HomebaseFile): ConversationUiModel {
         val ui = mapToConversationUi(conversationFile, null)
         val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
-        val (message, sentMs) = dbm.chatReadCount.selectLastMessage(identityId, ui.id) ?: return ui
+        val (message, sentMs) = dbm.chatReadCount.selectLastMessage(identityId, ui.id, ui.shownUntilMs) ?: return ui
         val timed = ui.copy(
             latestMessageTimestamp = maxOf(ui.latestMessageTimestamp, Instant.fromEpochMilliseconds(sentMs)),
             hasHadMessages = true,
@@ -353,19 +353,19 @@ class ConversationMapper(
     }
 
     /** What the conversation file is to have in place of [inFile], by the messages on this device now. */
-    suspend fun previewToStore(conversationId: Uuid, inFile: LastMessagePreview?, lastRead: Instant): LastMessagePreview? {
+    suspend fun previewToStore(conversation: ConversationUiModel, inFile: LastMessagePreview?): LastMessagePreview? {
         val domain = credentialsManager.requireActiveDomain()
-        val stored = inFile?.let {
-            val message = messageSentAt(conversationId, it.at) ?: return@let it
+        val stored = inFile?.takeIf { conversation.shows(it.at) }?.let {
+            val message = messageSentAt(conversation.id, it.at) ?: return@let it
             if (message.leavesNoTrace) null else it.correctedBy(message.asLastMessage(it.at, domain))
         }
-        return previewToStore(stored, lastMessageHere(conversationId), lastRead)
+        return previewToStore(stored, lastMessageHere(conversation), conversation.lastRead)
     }
 
-    suspend fun lastMessageHere(conversationId: Uuid): LastMessageHere? {
+    suspend fun lastMessageHere(conversation: ConversationUiModel): LastMessageHere? {
         val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
-        val newest = if (conversationId == ChatProtocol.ConversationWithYourselfId) dbm.chatReadCount.selectLastActiveMessage(identityId, conversationId)
-        else dbm.chatReadCount.selectLastMessage(identityId, conversationId)
+        val newest = if (conversation.isWithSelf) dbm.chatReadCount.selectLastActiveMessage(identityId, conversation.id)
+        else dbm.chatReadCount.selectLastMessage(identityId, conversation.id, conversation.shownUntilMs)
         return newest?.first?.let { mapToMessageData(it, credentialsManager) }
             ?.asLastMessage(UnixTimeUtc(newest.second), credentialsManager.requireActiveDomain())
     }

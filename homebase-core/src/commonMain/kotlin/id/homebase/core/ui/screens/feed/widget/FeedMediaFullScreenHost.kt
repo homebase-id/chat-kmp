@@ -6,6 +6,7 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -51,6 +52,7 @@ import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import kotlin.time.Instant
 import id.homebase.core.ui.ViewerHost
+import id.homebase.core.ui.stableSystemBarsPadding
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
@@ -86,7 +88,7 @@ internal fun FeedMediaFullScreenHost(
                 )
 
                 is FullScreenOverlay.FilePreviewData ->
-                    filePost?.let { FeedFilePreview(target, it, snackbarHostState, hostScope, onDismiss) }
+                    filePost?.let { FeedFilePreview(target, it, snackbarHostState, hostScope, onDismiss, animatedVisibilityScope) }
 
                 // Chat-only; [feedMediaOverlay] never produces them.
                 is FullScreenOverlay.AttachmentData,
@@ -147,6 +149,7 @@ private fun FeedFilePreview(
     snackbarHostState: SnackbarHostState,
     hostScope: CoroutineScope,
     onDismiss: () -> Unit,
+    animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
     val payloadReader = koinInject<PayloadReader>()
     val fileOps = koinInject<FileOperationsProvider>()
@@ -215,7 +218,8 @@ private fun FeedFilePreview(
                 }
             },
             onDismiss = onDismiss,
+            animatedVisibilityScope = animatedVisibilityScope,
         )
-        SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
+        SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).padding(stableSystemBarsPadding()))
     }
 }

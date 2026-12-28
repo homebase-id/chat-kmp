@@ -179,12 +179,14 @@ class ChatReadCountWrapper(
         identityId: Uuid,
         groupId: Uuid,
         selfDomain: OdinId,
+        untilMs: Long = Long.MAX_VALUE,
     ): Long {
         val result = databaseManager.readValue("chatReadCount.selectUnreadCountForConversation") {
             delegate.selectUnreadCountForConversation(
-                identityId,
-                groupId,
-                selfDomain.domainName,
+                identityId = identityId,
+                groupId = groupId,
+                until = untilMs,
+                originalAuthor = selfDomain.domainName,
             ).executeAsOneOrNull()
         }
         return result ?: 0
@@ -211,9 +213,9 @@ class ChatReadCountWrapper(
     }
 
     /** The conversation's last message, soft-deleted ones too, with its `DriveMainIndex.userDate`; null in place of a header that can't be read. */
-    suspend fun selectLastMessage(identityId: Uuid, groupId: Uuid): Pair<HomebaseFile?, Long>? =
+    suspend fun selectLastMessage(identityId: Uuid, groupId: Uuid, untilMs: Long = Long.MAX_VALUE): Pair<HomebaseFile?, Long>? =
         databaseManager.readValue("chatReadCount.selectLastMessage") {
-            delegate.selectLastMessage(identityId, groupId).executeAsOneOrNull()
+            delegate.selectLastMessage(identityId, groupId, untilMs).executeAsOneOrNull()
         }?.let { headerOrNull(it.jsonHeader, groupId) to it.userDate }
 
     /** The conversation's message with this `DriveMainIndex.userDate`, a soft-deleted one too. */
