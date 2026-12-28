@@ -86,11 +86,10 @@ internal suspend fun peerCard(
     val profileDrive = SystemDriveConstants.profileDrive.alias
     fun HomebaseImageData.srcAsync(drive: Uuid) = async { imageSrc(drive, this@srcAsync) }
     val photo = attributes.photoFor(audience)?.photoImageData()?.srcAsync(profileDrive)
-    fun CardOwnPhoto.srcAsync() =
-        files.firstOrNull { compareStringUuId(it.fileId.toString(), fileId) }?.cardPhotoImage(key)?.srcAsync(profileDrive)
-    val own = overrides.ownPhoto?.srcAsync()
+    fun CardOwnPhoto.image() = files.firstOrNull { compareStringUuId(it.fileId.toString(), fileId) }?.cardPhotoImage(key)
+    val own = overrides.ownPhoto?.image()?.srcAsync(profileDrive)
     val linkThumbs = attributes.filterNot { overrides.fields.hides(it, audience) }.visibleLinks(audience.viewer()).linkThumbs()
-        .associate { it.fileId to it.srcAsync() }
+        .associate { it.fileId to it.image()?.let { image -> async { withTimeoutOrNull(EXTRA_PICTURE_TIMEOUT) { imageSrc(profileDrive, image) } } } }
     val header = site.header?.let { it.srcAsync(it.driveId) }
     val payload = buildCardPayload(
         odinId = odinId,
@@ -109,6 +108,9 @@ internal suspend fun peerCard(
 
 // The card waits for this read; without it a detail for anyone with a Homebase counts as public.
 private val PUBLIC_READ_TIMEOUT = 5.seconds
+
+// A link or post does without its picture rather than hold back the card, or the other posts.
+private val EXTRA_PICTURE_TIMEOUT = 10.seconds
 
 /** Someone else's card, read with this identity's own access: a connection's circles, or what any Homebase may read. */
 class PeerCardLoader(
@@ -141,7 +143,12 @@ class PeerCardLoader(
     /** The posts anyone can see on [owner]'s home page, none when they can't be read. */
     suspend fun posts(owner: OdinId): List<CardPost> = withContext(Dispatchers.Default) {
         attempt(TAG, "reading $owner's posts") { loadCardPosts(owner.domainName, PublicPostDrives(owner, publicDrives)) }.orEmpty()
-            .map { (post, image) -> async { post.copy(image = image?.let { imageSrc(owner, it.driveId, it, CARD_POST_IMAGE_MAX_EDGE) }?.let(::CardImage)) } }
+            .map { (post, image) ->
+                async {
+                    val src = image?.let { withTimeoutOrNull(EXTRA_PICTURE_TIMEOUT) { imageSrc(owner, it.driveId, it, CARD_POST_IMAGE_MAX_EDGE) } }
+                    post.copy(image = src?.let(::CardImage))
+                }
+            }
             .awaitAll()
     }
 

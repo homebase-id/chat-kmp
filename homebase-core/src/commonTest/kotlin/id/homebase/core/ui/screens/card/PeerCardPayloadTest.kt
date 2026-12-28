@@ -15,6 +15,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -153,6 +154,9 @@ class PeerCardPayloadTest {
 
         assertEquals(CardImage("src:${photo.fileId}"), payload(link).data.links.single().thumb)
         assertEquals(listOf(photo.fileId), read)
+
+        val stalled = peerCard(odinId, listOf(photo, link), CardSiteDefaults(), SentCard(null)) { _, _ -> awaitCancellation() }
+        assertNull(stalled.payload.data.links.single().thumb)
 
         read.clear()
         assertEquals(emptyList(), payload(link.copy(serverFileIsEncrypted = true)).data.links)
