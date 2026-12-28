@@ -1594,9 +1594,7 @@ class ProfileCardViewModel(
     /** Picks up profile edits made since the pre-warm; the warm card shows until they land. */
     fun onScreenShown() {
         startHost()
-        retryFailedCard()
-        failedImages.forEach(imageSrcs::remove)
-        failedImages.clear()
+        retryFailures()
         // The pre-warm's posts serve the first showing; a later one picks up newly published posts.
         if (shownBefore) postsFresh = false
         shownBefore = true
@@ -1604,11 +1602,13 @@ class ProfileCardViewModel(
     }
 
     fun onRetry() {
-        retryFailedCard()
+        retryFailures()
         load()
     }
 
-    private fun retryFailedCard() {
+    private fun retryFailures() {
+        failedImages.forEach(imageSrcs::remove)
+        failedImages.clear()
         if (!_uiState.value.cardFailed) return
         _uiState.update { it.copy(cardFailed = false) }
         val host = _host.value ?: return

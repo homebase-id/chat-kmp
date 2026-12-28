@@ -1574,6 +1574,22 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aRetryFetchesThePictureThatFailedToLoadAgain() = runTest(dispatcher) {
+        var offline = true
+        val source = object : ProfileCardSource by FakeSource(profile) {
+            override suspend fun imageSrc(image: HomebaseImageData, maxEdge: Int): String? = if (offline) error("offline") else "data:photo"
+        }
+        val host = FakeHost()
+        val vm = viewModel(host, source)
+        assertNull(host.rendered.last().data.photo)
+
+        offline = false
+        vm.onRetry()
+
+        assertEquals("data:photo", host.rendered.last().data.photo?.src)
+    }
+
+    @Test
     fun aRetryOnALoadedPageRendersTheCardAgainWithoutReloading() = runTest(dispatcher) {
         val host = FakeHost()
         val vm = viewModel(host, FakeSource(profile))
