@@ -100,8 +100,7 @@ class ChatMessageStream(
     // Two paths converge on paginatedState afterward:
     //   1) Live WS pushes arrive as DataEvent.BatchReceived → processIncrementalBatch.
     //   2) Silent DriveSync (no per-batch BatchReceived) finishes with
-    //      DriveEvent.Stopped(totalCount > 0) → refreshCachedWindows
-    //      re-queries the newest page from the DB for every cached window.
+    //      DriveEvent.Stopped(totalCount > 0) → refreshCachedWindows.
     //      Gated on totalCount > 0 only — NOT on result == Success — because
     //      Stopped(Aborted, totalCount > 0) still means earlier batches'
     //      writes landed cleanly. Mirrors ConversationStream's post-Stopped
@@ -148,9 +147,7 @@ class ChatMessageStream(
                         Logger.d("ChatMessageStream: Stopped(totalCount=${event.totalCount}, result=${event.result})")
                         // Silent-DriveSync contract: the chat-drive DriveSync just
                         // landed N files in DriveMainIndex with no per-batch
-                        // BatchReceived emits. Re-query the newest page for every
-                        // open conversation window so the in-memory windows
-                        // converge to the post-sync snapshot.
+                        // BatchReceived emits.
                         //
                         // Gate on totalCount > 0 ALONE (not on result == Success):
                         // DriveSync.performSync increments totalCount per batch,
@@ -668,8 +665,9 @@ class ChatMessageStream(
     }
 
     /**
-     * Re-query every cached conversation window from its oldest message on, and
-     * upsert the results into [paginatedState]. Called from the
+     * Re-query every cached conversation window down to where it has been read, or
+     * all of it, and upsert the results into [paginatedState]: whatever a sync
+     * brought, nothing is missing in between. Called from the
      * [BackendEvent.DriveEvent.Stopped] handler — `DriveSync.performSync`
      * is silent (no `BatchReceived` events), so the in-memory windows
      * would otherwise stay stale across a sync round.
@@ -687,9 +685,8 @@ class ChatMessageStream(
             // Conversations mid-initial-load have no window to walk yet; flag them so
             // loadConversation re-reads instead of caching its pre-write snapshot.
             paginatedState.markAllInitialLoadsDirty()
-            val snapshot = paginatedState.windows.value
-            if (snapshot.isEmpty()) return
-            for ((conversationId, window) in snapshot) {
+            for (conversationId in paginatedState.windows.value.keys) {
+                val window = window(conversationId) ?: continue
                 if (window.hasNewerMessages) {
                     Logger.d("ChatMessageStream: refreshCachedWindows skip convo=$conversationId (paged into history)")
                     continue
@@ -697,12 +694,13 @@ class ChatMessageStream(
                 try {
                     val filledFrom = serverHistory.filledFrom(conversationId)
                     if (reloadIfCutOff(conversationId, filledFrom)) continue
-                    val result = fetchFromOldestOf(window, conversationId, filledFrom)
-                    if (!window.hasReadNothing && result.hasMoreRows) {
+                    val readTo = window.olderCursor?.paging?.takeIf { window.hasOlderMessages }?.let { TimeRowCursor.startOf(it.time) } ?: filledFrom
+                    val result = fetchWindowPage(conversationId, readTo, limit = window.messages.size + PaginatedConversationState.MAX_WINDOW_SIZE)
+                    if (window(conversationId)?.hasNewerMessages != false) continue
+                    if (result.hasMoreRows) {
                         loadConversation(conversationId)
                         continue
                     }
-                    if ((filledFrom != window.filledFrom || window.hasReadNothing) && !window.hasOlderMessages) lookForOlder(conversationId, window, filledFrom, newest = result)
                     paginatedState.setFilledFrom(conversationId, filledFrom)
                     if (result.records.isEmpty()) continue
                     paginatedState.upsert(conversationId, result.records)
@@ -722,28 +720,6 @@ class ChatMessageStream(
         }
     }
 
-    /** What there is now from the oldest message of [window] on. hasMoreRows: more came than can be added to it. */
-    private suspend fun fetchFromOldestOf(window: MessageWindow, conversationId: Uuid, filledFrom: TimeRowCursor?): BatchResult<MessageUiModel> {
-        val oldest = window.messages.minOfOrNull { it.sqlUserDate }
-        if (oldest == null || window.hasReadNothing) return fetchWindowPage(conversationId, filledFrom)
-        return fetchWindowPage(
-            conversationId,
-            filledFrom = TimeRowCursor.startOf(UnixTimeUtc(oldest)),
-            limit = window.messages.size + PaginatedConversationState.MAX_WINDOW_SIZE,
-        )
-    }
-
-    /** Asks this device again what is below [window], which had shown all of it: the chat is filled from another point now. */
-    private suspend fun lookForOlder(conversationId: Uuid, window: MessageWindow, filledFrom: TimeRowCursor?, newest: BatchResult<MessageUiModel>) {
-        val (cursor, hasOlder) = if (window.hasReadNothing) {
-            newest.cursor to newest.hasMoreRows
-        } else {
-            val next = fetchWindowPage(conversationId, filledFrom, window.olderCursor, limit = 1)
-            window.olderCursor to (next.records.isNotEmpty() || next.hasMoreRows)
-        }
-        if (joins(conversationId, window) { it.olderCursor }) paginatedState.setOlder(conversationId, cursor, hasOlder)
-    }
-
 // ---------- EVENT HANDLING ----------
 
     private suspend fun processIncrementalBatch(files: List<HomebaseFile>) {
@@ -761,7 +737,7 @@ class ChatMessageStream(
             // the loader's pre-write snapshot.
             paginatedState.markInitialLoadDirty(conversationId)
             val window = paginatedState.getWindow(conversationId) ?: return@forEach
-            // Scrolling down, or going to the newest, reads them.
+            // Scrolling down, or going to the newest, reads what is new.
             if (window.hasNewerMessages) return@forEach
             // Evict stale entries where the server returned a file whose id (uniqueId)
             // changed (e.g. cleared on delete, so id falls back to fileId). Without this,

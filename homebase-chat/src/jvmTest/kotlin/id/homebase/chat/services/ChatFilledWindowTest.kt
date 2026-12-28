@@ -417,16 +417,17 @@ internal class ChatFilledWindowTest : ChatOnDeviceTest() {
             device.server.whileTheNewestAreAsked = { device.open() }
             sync(device, startingPoint = null, atMost = atMost)
             assertEquals(1, device.server.asked.size)
-            device.assertShows(messages.takeLast(page))
+            val shown = device.window.messages.size
+            assertTrue(shown >= page)
+            device.assertShows(messages.takeLast(shown))
 
             device.scrollUp()
-            device.assertShows(messages.takeLast(2 * page))
-            assertEquals(1, device.server.asked.size, "they were here")
+            device.assertShows(messages.takeLast(shown + page))
 
             while (device.window.messages.first().id != messages[0].id) device.scrollUp()
             assertFalse(device.window.serverHasMoreOlder)
             assertFalse(device.window.hasOlderMessages)
-            if (atMost == 1000) assertEquals(1, device.server.asked.size)
+            if (atMost == 1000) assertEquals(1, device.server.asked.size, "they were here")
         }
     }
 
@@ -666,9 +667,52 @@ internal class ChatFilledWindowTest : ChatOnDeviceTest() {
 
         syncBrings(device, messages)
 
-        device.assertShows(messages.takeLast(page))
-        device.scrollUpToTheOldestHere()
         device.assertShows(messages)
+    }
+
+    @Test
+    fun aChatThatOnlyHadLiveMessagesHasNoGapEither() = onDevice(Server(160)) { device ->
+        val messages = device.server.messages
+        device.has(completeSince = 0)
+        device.stream.loadConversation(conversationId)
+        comesLive(device, messages.take(60))
+
+        syncBrings(device, messages.drop(60))
+
+        device.assertShows(messages)
+    }
+
+    /** Sent while its sender was offline, before all that this device has. */
+    @Test
+    fun aLateMessageFromBeforeAShortChatIsShown() = onDevice(Server(10)) { device ->
+        val messages = device.server.messages
+        device.has(*messages.drop(1).toTypedArray(), completeSince = 0)
+        device.stream.loadConversation(conversationId)
+        syncBrings(device, messages.take(1))
+        device.assertShows(messages)
+    }
+
+    @Test
+    fun anOldMessageAReactionBroughtInDoesntCostTheChatItsPlace() = onDevice(Server(901)) { device ->
+        val messages = device.server.messages
+        device.has(*messages.take(900).toTypedArray(), completeSince = 0)
+        device.stream.loadConversation(conversationId)
+        device.stream.loadOlderMessages(conversationId)
+        comesLive(device, messages.subList(5, 6))
+
+        syncBrings(device, messages.takeLast(1))
+
+        device.assertShows(messages.subList(5, 6), messages.takeLast(2 * page + 1))
+    }
+
+    private suspend fun TestScope.comesLive(device: Device, arrived: List<Sent>) {
+        val surfaced = CompletableDeferred<Unit>()
+        val files = arrived.map { device.file(it) }
+        files.forEach { device.app.commit(it) }
+        device.app.onSurfaced = { if (it.size == files.size) surfaced.complete(Unit) }
+        runCurrent()
+        device.app.eventBus.emit(BackendEvent.DataEvent.BatchReceived(ChatMessageStreamTestFixture.chatDriveId, files))
+        surfaced.await()
     }
 
     @Test

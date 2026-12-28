@@ -294,10 +294,6 @@ class PaginatedConversationState(
 
     fun setFilledFrom(conversationId: Uuid, filledFrom: TimeRowCursor?) = updateWindow(conversationId) { it.copy(filledFrom = filledFrom) }
 
-    fun setOlder(conversationId: Uuid, olderCursor: QueryBatchCursor?, hasOlderMessages: Boolean) = updateWindow(conversationId) {
-        it.copy(olderCursor = olderCursor, hasOlderMessages = hasOlderMessages)
-    }
-
     /** A page from the server is in the window: the last step of loading one. */
     fun olderPageFromServerLanded(conversationId: Uuid, filledFrom: TimeRowCursor?) = updateWindow(conversationId) {
         it.copy(isLoadingOlderFromServer = false, filledFrom = filledFrom)
