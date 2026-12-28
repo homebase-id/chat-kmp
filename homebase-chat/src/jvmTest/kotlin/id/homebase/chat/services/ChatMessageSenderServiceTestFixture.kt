@@ -1,5 +1,6 @@
 package id.homebase.chat.services
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import id.homebase.api.client.contacts.ContactKeys
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.drives.files.DriveFileProvider
@@ -132,6 +133,7 @@ class ChatMessageSenderServiceTestFixture : AutoCloseable {
             credentialsManager = credentialsManager,
             conversations = conversationLookup,
             messageLookup = messageLookup?.invoke(dbm) ?: FakeMessageLookup(),
+            dbm = dbm,
             encryptor = encryptorOverride ?: payloadEncryptor,
             httpClient = HttpClient(MockEngine { request -> engineHandler(request) }),
             fileOps = fileOps,
@@ -307,6 +309,7 @@ internal fun testChatMessageSenderService(
     credentialsManager: CredentialsManager,
     conversations: ConversationParticipantLookup,
     messageLookup: MessageLookup,
+    dbm: DatabaseManager,
     encryptor: PayloadBundleEncryptor = FakePayloadBundleEncryptor(),
     httpClient: HttpClient = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }),
     fileOps: FileOperationsProvider = NoopFileOperationsProvider(),
@@ -334,6 +337,7 @@ internal fun testChatMessageSenderService(
             payloadCacheSeeder = cacheSeeder,
         ),
         payloadDownloadService = PayloadDownloadService(payloadReader, fileOps),
+        contactKeys = ContactKeys(httpClient, credentialsManager, dbm),
         shareSuggestionDonor = ShareSuggestionDonor(),
     )
 }

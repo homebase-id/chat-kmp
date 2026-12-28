@@ -1,4 +1,5 @@
 package id.homebase.chat.services
+import id.homebase.api.client.contacts.ContactKeys
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.core.config.AppConfig
 import id.homebase.upload.PayloadCacheSeeder
@@ -77,6 +78,7 @@ class ChatMessageSenderService(
     private val payloadCacheSeeder: PayloadCacheSeeder,
     private val uploadService: UploadService,
     private val payloadDownloadService: PayloadDownloadService,
+    private val contactKeys: ContactKeys,
     private val shareSuggestionDonor: ShareSuggestionDonor = ShareSuggestionDonor(),
 ) : id.homebase.chat.services.convo.StatusMessageSender {
     companion object {
@@ -753,6 +755,9 @@ class ChatMessageSenderService(
                 ?: if (msg.messageAppData.replyPreview != null) "You have a new reply" else "You have a new message"
             val text = conversationStream.getConversationById(msg.conversationId)
                 ?.let { pushText(label, it, conversationStream.getRecipients(msg.conversationId)) } ?: label
+            // Or the next message is sealed to the refused key too.
+            failed.filter { it.latestTransferStatus == TransferStatus.RecipientIdentityReturnedSealedToUnknownKey }
+                .forEach { contactKeys.forget(OdinId(it.recipient)) }
             val pushes = msg.messageContent?.pushesToRecipient != false
             // Someone who has an earlier version of the message was notified then; an edit never notifies.
             failed.groupBy { pushes && it.latestSuccessfullyDeliveredVersionTag == null }.forEach { (push, to) ->
