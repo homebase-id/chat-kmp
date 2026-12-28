@@ -42,7 +42,7 @@ class JumpTargetWaiter(
             Logger.i(tag = TAG) { "convo=$conversationId msg=$messageId landed after ${waited}ms" }
         } else {
             Logger.w(tag = TAG) {
-                "convo=$conversationId msg=$messageId still absent after ${waited}ms — reporting 'hasn't arrived yet'"
+                "convo=$conversationId msg=$messageId still absent after ${waited}ms"
             }
         }
         return arrived
