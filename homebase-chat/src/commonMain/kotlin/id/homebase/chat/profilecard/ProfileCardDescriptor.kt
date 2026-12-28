@@ -3,8 +3,8 @@ package id.homebase.chat.profilecard
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.serialization.Serializable
 
-// circleId names the circle whose card was sent; null is the public card. cardId is the stored card itself (its profile attribute's id):
-// a reader isn't told a card's circle, so only the id finds it. Null on older messages and for a card that was never stored.
+// circleId null is the public card. A reader isn't told a card's circle, so only cardId (its attribute's id) finds it; null on older messages
+// and for a card never stored.
 @Serializable
 data class ProfileCardDescriptor(val schemaVersion: Int = 1, val circleId: String? = null, val cardId: String? = null) {
     fun isValid(): Boolean = schemaVersion >= 1

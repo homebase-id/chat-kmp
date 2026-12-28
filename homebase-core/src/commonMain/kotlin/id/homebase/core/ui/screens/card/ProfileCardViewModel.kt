@@ -1678,19 +1678,19 @@ class ProfileCardViewModel(
         }?.invokeOnCompletion { if (it is CancellationException && !handedOver) reportSend(CardSendEvent.Failed) }
     }
 
-    /** The card as its message names it, stored first when its template never was: its recipients would open another card. Null when it can't be stored. */
+    /** Null when the card can't be stored: its recipients would open another one. */
     private suspend fun storedForSending(audience: CardAudience): ProfileCardDescriptor? {
-        val circle = audience as? CardAudience.Circle
-        if (circle != null) {
-            persistTemplateIfUnsaved(audience, onFailure = { if (it.isRecoverablePermissionFailure()) permission?.recheckPermissions() })
-        }
+        persistTemplateIfUnsaved(audience, onFailure = { if (it.isRecoverablePermissionFailure()) permission?.recheckPermissions() })
         val cards = _uiState.value.cards
         val card = cards.firstOrNull { it.audience.isSameAs(audience) } ?: return null
-        val hasTemplate = circle != null && cardTemplateFor(audience) != null
-        if (card.isDefault && hasTemplate && source.supportsCircleCards) return null
-        // A circle card without a template borrows the public one until it is edited.
-        val stored = card.takeUnless { it.isDefault } ?: cards.publicCard()?.takeUnless { it.isDefault || hasTemplate }
-        return ProfileCardDescriptor(circleId = circle?.id, cardId = stored?.id?.toString())
+        val id = when {
+            !card.isDefault -> card.id
+            audience !is CardAudience.Circle -> null
+            cardTemplateFor(audience) != null -> if (source.supportsCircleCards) return null else null
+            // Without a template it borrows the public card until it is edited.
+            else -> cards.publicCard()?.takeUnless { it.isDefault }?.id
+        }
+        return ProfileCardDescriptor(circleId = (audience as? CardAudience.Circle)?.id, cardId = id?.toString())
     }
 
     // Closed even after a partial failure, as sending again would repeat the card; a cleared channel refuses trySend, so the app takes it.

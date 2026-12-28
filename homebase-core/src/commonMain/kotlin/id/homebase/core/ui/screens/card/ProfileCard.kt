@@ -46,7 +46,7 @@ sealed interface CardAudience {
     data class Circle(val id: String, val label: String) : CardAudience
 }
 
-/** A card a person sent in a chat, opened from its message: [circleId] null is the public card, [cardId] null a card its message doesn't name. */
+/** A card a person sent in a chat, opened from its message; see [ProfileCardDescriptor][id.homebase.chat.profilecard.ProfileCardDescriptor]. */
 data class SentCard(val circleId: String?, val cardId: Uuid? = null)
 
 // The server may spell a circle id differently from the circle list it came from.

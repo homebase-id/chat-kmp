@@ -41,7 +41,6 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "CardViewer"
 
-/** [isAnother] when [payload] isn't the card that was sent, which this viewer can't read. */
 data class PeerCard(val payload: CardPayload, val isAnother: Boolean)
 
 /** The [sent] card, from [files] read over peer from the owner's profile drive; without it, the card odin-js /card would show this viewer. */
@@ -52,9 +51,13 @@ internal suspend fun peerCard(
     sent: SentCard,
     imageSrc: suspend (drive: Uuid, image: HomebaseImageData) -> String?,
 ): PeerCard = coroutineScope {
-    // The server sends a reader no ACL and leaves out what it may not see, so all of it reads as public.
+    // The server sends a reader no ACL and leaves out what it may not see; what it encrypts isn't public.
     val attributes = files.filter { it.fileMetadata.appData.fileType == ProfileProvider.PROFILE_ATTRIBUTE_FILE_TYPE }
-        .mapNotNull { it.toProfileAttribute()?.copy(visibility = ProfileVisibility.ANONYMOUS, acl = AccessControlList(ProfileVisibility.ANONYMOUS.wireValue)) }
+        .mapNotNull { it.toProfileAttribute() }
+        .map { attribute ->
+            val visibility = if (attribute.isEncrypted) ProfileVisibility.CONNECTED else ProfileVisibility.ANONYMOUS
+            attribute.copy(visibility = visibility, acl = AccessControlList(visibility.wireValue))
+        }
         .distinctBy { it.id }
     val pick = pickSentCard(attributes, sent)
     val card = pick.card
@@ -64,11 +67,9 @@ internal suspend fun peerCard(
     }
     val audience = if (card?.isCircle == true) CardAudience.Circle(id = "", label = card.label.orEmpty()) else CardAudience.Public
     val overrides = card?.takeIf { it.design != null }?.overrides ?: CardOverrides.EMPTY
-    // The public card is the same for everyone: what only the reader's circles may see isn't on it.
-    val shown = if (audience == CardAudience.Public) attributes.filterNot { it.isEncrypted } else attributes
     val profileDrive = SystemDriveConstants.profileDrive.alias
     fun HomebaseImageData.srcAsync(drive: Uuid) = async { imageSrc(drive, this@srcAsync) }
-    val photo = shown.photoFor(audience)?.photoImageData()?.srcAsync(profileDrive)
+    val photo = attributes.photoFor(audience)?.photoImageData()?.srcAsync(profileDrive)
     val own = overrides.ownPhoto?.let { own ->
         files.firstOrNull { it.fileMetadata.appData.fileType == CARD_PHOTO_FILE_TYPE && compareStringUuId(it.fileId.toString(), own.fileId) }
             ?.cardPhotoImage(own.key)
@@ -76,7 +77,7 @@ internal suspend fun peerCard(
     val header = site.header?.let { it.srcAsync(it.driveId) }
     val payload = buildCardPayload(
         odinId = odinId,
-        attributes = shown,
+        attributes = attributes,
         design = card?.design ?: site.design ?: CardDesign.LINKS,
         photoSrc = photo?.await(),
         headerSrc = header?.await(),

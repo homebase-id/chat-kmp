@@ -123,4 +123,13 @@ class CardPickTest {
         assertEquals("dossier" to false, pickSentCard(listOf(public, work), SentCard("work")).let { it.card?.design to it.isAnother })
         assertEquals("poster" to true, pickSentCard(listOf(public), SentCard("work")).let { it.card?.design to it.isAnother })
     }
+
+    @Test
+    fun aCircleThatBorrowsThePublicCardIsStillSentAsTheCircles() {
+        val pick = pickSentCard(listOf(public, friends), SentCard("office", public.id))
+
+        assertEquals("poster", pick.card?.design)
+        assertEquals(true, pick.card?.isCircle)
+        assertFalse(pick.isAnother)
+    }
 }
