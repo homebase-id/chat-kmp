@@ -211,7 +211,8 @@ class MessageInfoWaitingTest {
             onNodeWithContentDescription("Sending").assertIsDisplayed()
             onNodeWithContentDescription("Sent").assertDoesNotExist()
         }
-        show(sent()) {
+        // The second one's tag still says pending, but the server was found to have it.
+        for (state in listOf(sent(), sent().copy(message = message))) show(state) {
             onNodeWithContentDescription("Sent").assertIsDisplayed()
             onNodeWithContentDescription("Sending").assertDoesNotExist()
         }

@@ -132,10 +132,11 @@ data class MessageInfoUiState(
 ) {
     val canRetry: Boolean get() = retryMode != null
 
+    val isOnItsWay: Boolean get() = sendState == OutgoingSendState.Sending || sendState == OutgoingSendState.Queued
+
     /** The status row of a message on its way has the screen's one spinner. */
     val showsDetailsLoading: Boolean
-        get() = (isTransferHistoryLoading || isReactionsLoading) &&
-            sendState != OutgoingSendState.Sending && sendState != OutgoingSendState.Queued
+        get() = (isTransferHistoryLoading || isReactionsLoading) && !isOnItsWay
 
     /** What a checked-out effective row is doing; null when it only waits. */
     val checkedOutText: StringResource?
