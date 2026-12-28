@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -277,13 +278,26 @@ private fun TextLines(
     contentPadding: PaddingValues,
     header: (@Composable () -> Unit)? = null,
 ) {
-    val tap = if (onTap == null) Modifier else Modifier.pointerInput(onTap) { detectTapGestures(onTap = { onTap() }) }
     val style = if (monospace) MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace) else MaterialTheme.typography.bodyMedium
+    TextScroll(page.truncated, onTap, contentPadding, header) {
+        items(page.lines) { Text(it, style = style) }
+    }
+}
+
+@Composable
+private fun TextScroll(
+    truncated: Boolean,
+    onTap: (() -> Unit)?,
+    contentPadding: PaddingValues,
+    header: (@Composable () -> Unit)?,
+    body: LazyListScope.() -> Unit,
+) {
+    val tap = if (onTap == null) Modifier else Modifier.pointerInput(onTap) { detectTapGestures(onTap = { onTap() }) }
     SelectionContainer(tap) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = textPadding(contentPadding)) {
             if (header != null) item { DisableSelection(header) }
-            if (page.truncated) item { TruncatedNote() }
-            items(page.lines) { Text(it, style = style) }
+            if (truncated) item { TruncatedNote() }
+            body()
         }
     }
 }
@@ -292,7 +306,6 @@ private fun TextLines(
 private fun MarkdownPreview(path: String, onTap: (() -> Unit)?, onFailed: () -> Unit, contentPadding: PaddingValues) {
     var raw by remember(path) { mutableStateOf(false) }
     val page = rememberTextPage(path, markdown = true, onFailed) ?: return CircularProgressIndicator()
-    val tap = if (onTap == null) Modifier else Modifier.pointerInput(onTap) { detectTapGestures(onTap = { onTap() }) }
     val rawToggle = @Composable {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = { raw = !raw }) {
@@ -303,12 +316,8 @@ private fun MarkdownPreview(path: String, onTap: (() -> Unit)?, onFailed: () -> 
     if (raw) {
         TextLines(page, monospace = true, onTap, contentPadding, rawToggle)
     } else {
-        SelectionContainer(tap) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = textPadding(contentPadding)) {
-                item { DisableSelection(rawToggle) }
-                if (page.truncated) item { TruncatedNote() }
-                items(page.blocks) { ChatMarkdown(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) }
-            }
+        TextScroll(page.truncated, onTap, contentPadding, rawToggle) {
+            items(page.blocks) { ChatMarkdown(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) }
         }
     }
 }

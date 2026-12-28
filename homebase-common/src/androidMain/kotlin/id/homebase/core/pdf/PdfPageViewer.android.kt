@@ -83,7 +83,7 @@ actual fun PdfPageViewer(
         update = { frameLayout ->
             val fm = context.supportFragmentManager
             val container = frameLayout.getChildAt(0) as? FragmentContainerView ?: return@AndroidView
-            val existing = fm.findFragmentByTag(fragmentTag) as? PdfViewerFragment
+            val existing = fm.findFragmentByTag(fragmentTag) as? ReportingPdfViewerFragment
             // An Activity recreation (rotation, theme or locale change, split-screen resize)
             // builds a new container while the FragmentManager restores the old fragment against
             // the container it was added to — which is gone. Its view has nowhere to live, so the
@@ -102,9 +102,9 @@ actual fun PdfPageViewer(
                 fm.executePendingTransactions()
                 fragment.documentUri = uri
             } else {
-                (existing as? ReportingPdfViewerFragment)?.scrollInset = scrollInset
+                existing.scrollInset = scrollInset
                 if (existing.documentUri != uri) {
-                    (existing as? ReportingPdfViewerFragment)?.onFailed = onFailed
+                    existing.onFailed = onFailed
                     existing.documentUri = uri
                 }
             }

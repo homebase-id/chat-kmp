@@ -12,11 +12,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.UIKitView
+import id.homebase.core.util.toUIColor
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.PDFKit.PDFDocument
 import platform.PDFKit.PDFView
-import platform.UIKit.UIColor
 import platform.UIKit.UIEdgeInsetsMake
 import platform.UIKit.UIScrollView
 import platform.UIKit.UIScrollViewContentInsetAdjustmentBehavior
@@ -81,7 +82,7 @@ actual fun PdfPageViewer(
                 pdfView.setDocument(document)
             }
             if (backdrop.isSpecified) {
-                pdfView.backgroundColor = UIColor(red = backdrop.red.toDouble(), green = backdrop.green.toDouble(), blue = backdrop.blue.toDouble(), alpha = 1.0)
+                pdfView.backgroundColor = backdrop.toArgb().toUIColor()
             }
             pdfView.setScrollInset(
                 top = contentPadding.calculateTopPadding().value.toDouble(),
