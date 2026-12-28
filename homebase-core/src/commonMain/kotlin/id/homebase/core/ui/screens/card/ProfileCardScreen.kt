@@ -497,12 +497,11 @@ internal fun ProfileCardPager(
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         when {
-                            uiState.loadFailed && cards.isEmpty() -> CardErrorPlate(
-                                message = MR.string.profile_edit_load_failed,
+                            cards.isEmpty() -> NoCards(
+                                loadFailed = uiState.loadFailed,
                                 onRetry = viewModel::onRetry,
                                 modifier = Modifier.align(Alignment.Center),
                             )
-                            cards.isEmpty() -> ContainedLoadingIndicator(modifier = Modifier.align(Alignment.Center))
                             overview && !sheeted -> CardOverview(
                                 uiState = uiState,
                                 tiles = tiles,
@@ -1391,6 +1390,12 @@ internal fun AudienceGlyph(icon: ImageVector, emoji: String?, size: Dp, modifier
             )
         }
     }
+}
+
+@Composable
+internal fun NoCards(loadFailed: Boolean, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    if (loadFailed) CardErrorPlate(message = MR.string.profile_edit_load_failed, onRetry = onRetry, modifier = modifier)
+    else ContainedLoadingIndicator(modifier)
 }
 
 // One message for both preview failures, on the neutral ground: it reads as blocked, not alarming; only the icon carries the error role.

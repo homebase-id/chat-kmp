@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -48,7 +47,6 @@ import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.resources.MR
 import id.homebase.resources.profile_card_new
 import id.homebase.resources.profile_card_intro_open
-import id.homebase.resources.profile_edit_load_failed
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.max
 
@@ -84,14 +82,8 @@ internal fun CardOverview(
             )
         }
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
-            if (uiState.loadFailed && cards.isEmpty()) {
-                CardErrorPlate(
-                    message = MR.string.profile_edit_load_failed,
-                    onRetry = onRetry,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            } else if (cards.isEmpty()) {
-                ContainedLoadingIndicator(modifier = Modifier.align(Alignment.Center))
+            if (cards.isEmpty()) {
+                NoCards(loadFailed = uiState.loadFailed, onRetry = onRetry, modifier = Modifier.align(Alignment.Center))
             } else {
                 LazyVerticalGrid(
                     columns = OverviewCells(
