@@ -1,6 +1,5 @@
 package id.homebase.api.client.drives.files
 
-import id.homebase.api.client.contacts.PeerKey
 import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.auth.ApiCredentials
@@ -107,7 +106,7 @@ class DriveOutboxUploaderTagUntouchedFileTest {
             credentialsManager = credentials,
             peerUploadProvider = PeerDriveUploadProvider(http, credentials, fileOps),
             fileHttpProvider = DriveFileHttpProvider(http, credentials),
-            seals = RecipientSeals { to -> to.associateWith { PeerKey.NoDrive } },
+            seals = noSeals,
         ).upload(row(onlyIfUntouched), EventBus())
     }
 

@@ -1,6 +1,5 @@
 package id.homebase.api.client.drives.files
 
-import id.homebase.api.client.contacts.PeerKey
 import id.homebase.api.client.peer.PeerDriveUploadProvider
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.ApiCredentials
@@ -128,7 +127,7 @@ class DriveOutboxUploaderRekeyTest {
         credentialsManager = credentialsManager,
         peerUploadProvider = PeerDriveUploadProvider(httpClient, credentialsManager, fileOps),
         fileHttpProvider = DriveFileHttpProvider(httpClient, credentialsManager),
-        seals = RecipientSeals { to -> to.associateWith { PeerKey.NoDrive } },
+        seals = noSeals,
     )
 
     private suspend fun insertOptimisticRow() {

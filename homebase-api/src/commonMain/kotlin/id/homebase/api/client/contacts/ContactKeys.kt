@@ -167,7 +167,7 @@ class ContactKeys internal constructor(
     suspend fun requireDriveKey(odinId: OdinId, drive: PeerDrive): PeerKey.Ready =
         driveKey(odinId, drive).let { it as? PeerKey.Ready ?: throw it.failure(odinId, drive) }
 
-    /** After a refusal for a key their drive no longer holds: our server renewed their keys file first, so it's read again. */
+    /** The next lookup asks anew. After a refusal for a key their drive no longer holds, our server has renewed their keys file first. */
     suspend fun forget(odinId: OdinId) {
         identityId()?.let { drop(it, odinId.domainName) }
     }

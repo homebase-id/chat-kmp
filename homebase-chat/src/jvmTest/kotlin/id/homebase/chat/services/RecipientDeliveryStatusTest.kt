@@ -51,7 +51,7 @@ class RecipientDeliveryStatusTest {
     }
 
     @Test
-    fun theirServerGaveNoKeys_isFailedAndSaysTheyDidNotAnswer() {
+    fun theirKeyCouldNotBeHad_isFailedAndSaysSo() {
         val entry = entry(TransferStatus.RecipientKeysUnavailable, isInOutbox = false)
         assertEquals(ChatDeliveryStatus.Failed, entry.toChatDeliveryStatus())
         assertEquals(MR.string.error_recipient_key_unavailable, entry.latestTransferStatus.toErrorDetailRes())

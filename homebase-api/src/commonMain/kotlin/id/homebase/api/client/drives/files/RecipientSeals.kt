@@ -16,10 +16,13 @@ import kotlin.uuid.Uuid
  * Seals a Chat file's key to each recipient's own Chat drive key, so their server takes it as a deposit it can't have
  * locked for them.
  */
-class RecipientSeals(private val keysOf: suspend (List<OdinId>) -> Map<OdinId, PeerKey>) {
+class RecipientSeals(
+    private val drop: suspend (OdinId) -> Unit = {},
+    private val keysOf: suspend (List<OdinId>) -> Map<OdinId, PeerKey>,
+) {
 
     // Or a group's every message would wait for the one member whose server doesn't answer.
-    constructor(contactKeys: ContactKeys) : this({ contactKeys.driveKeys(it, PeerDrive.Chat, askAgainAfter = ASK_AGAIN_AFTER) })
+    constructor(contactKeys: ContactKeys) : this(contactKeys::forget, { contactKeys.driveKeys(it, PeerDrive.Chat, askAgainAfter = ASK_AGAIN_AFTER) })
 
     /**
      * [keyHeader] sealed for each recipient whose key can be had, or null from another drive. Our server seals it for the
@@ -27,13 +30,16 @@ class RecipientSeals(private val keysOf: suspend (List<OdinId>) -> Map<OdinId, P
      */
     suspend fun seal(driveId: Uuid, recipients: List<OdinId>, keyHeader: KeyHeader): Map<OdinId, EncryptedKeyHeader>? {
         if (driveId != SystemDriveConstants.chatDrive.alias || recipients.isEmpty()) return null
-        val keys = keysOf(recipients.distinct())
-        val (ready, without) = keys.entries.partition { it.value is PeerKey.Ready }
-        if (without.isNotEmpty()) {
-            Logger.w(tag = TAG) { "Not sealed, no Chat drive key: ${without.joinToString { "${it.key} (${it.value})" }}" }
+        val keys = keysOf(recipients)
+        val without = keys.filterValues { it !is PeerKey.Ready }
+        if (without.isNotEmpty()) Logger.w(tag = TAG) { "Not sealed, no Chat drive key: $without" }
+        return buildMap {
+            keys.forEach { (recipient, key) -> if (key is PeerKey.Ready) put(recipient, sealKeyHeader(keyHeader, key.key.bytes)) }
         }
-        return ready.associate { (recipient, key) -> recipient to sealKeyHeader(keyHeader, (key as PeerKey.Ready).key.bytes) }
     }
+
+    /** The next [seal] asks for these recipients' keys anew: the ones held were refused, or there were none a moment ago. */
+    suspend fun dropKeys(recipients: List<OdinId>) = recipients.forEach { drop(it) }
 
     private companion object {
         const val TAG = "RecipientSeals"

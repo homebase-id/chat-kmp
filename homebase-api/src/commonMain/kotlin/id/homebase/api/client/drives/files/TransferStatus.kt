@@ -14,7 +14,7 @@ enum class TransferStatus {
     Delivered,
     RecipientIdentityReturnedAccessDenied,
     SourceFileDoesNotAllowDistribution,
-    /** The recipient's server gave none of its public keys, so the file wasn't queued for them. */
+    /** No key of theirs could be had to seal the file to, so it wasn't queued for them. */
     RecipientKeysUnavailable,
     RecipientServerNotResponding,
     RecipientIdentityReturnedServerError,

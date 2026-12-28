@@ -18,6 +18,7 @@ import id.homebase.api.client.contacts.PublicKey
 import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.EncryptionType
 import id.homebase.api.crypto.ZkSeal
+import id.homebase.api.crypto.newP384Point as point
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -35,8 +36,6 @@ class RecipientSealsTest {
     private suspend fun keyPair() = CryptographyProvider.Default.get(ECDH).keyPairGenerator(EC.Curve.P384).generateKey()
 
     private fun ready(point: ByteArray) = PeerKey.Ready(PublicKey("P-384", point, ""), isZeroKnowledge = false, sharingModel = null)
-
-    private suspend fun point() = keyPair().publicKey.encodeToByteArray(EC.PublicKey.Format.RAW)
 
     private fun message(recipients: List<OdinId>, isEncrypted: Boolean = true) = UploadFileRequest(
         driveId = chat,
@@ -56,9 +55,9 @@ class RecipientSealsTest {
         }
         val fileKey = KeyHeader.newRandom16()
 
-        val sealed = seals.seal(chat, listOf(sam, merry, sam), fileKey)!!
+        val sealed = seals.seal(chat, listOf(sam, merry), fileKey)!!
 
-        assertEquals(listOf(listOf(sam, merry)), asked, "sam is asked for once")
+        assertEquals(listOf(listOf(sam, merry)), asked)
         assertEquals(listOf(sam, merry), sealed.keys.toList())
         val samHeader = sealed.getValue(sam)
         assertEquals(EncryptionType.Sealed, samHeader.type)

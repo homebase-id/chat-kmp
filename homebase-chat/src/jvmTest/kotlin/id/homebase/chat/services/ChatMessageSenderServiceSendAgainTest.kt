@@ -9,19 +9,13 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.client.contacts.PeerKey
 import id.homebase.api.client.contacts.PublicKey
 import id.homebase.api.client.drives.files.RecipientSeals
-import id.homebase.api.common.SecureByteArray
-import id.homebase.api.crypto.EccKeySize
 import id.homebase.api.crypto.ShareKeys
-import id.homebase.api.crypto.generateEccKeyPair
-import id.homebase.api.crypto.publicKeyToJwk
 import id.homebase.api.serialization.OdinSystemSerializer
-import id.homebase.api.sync.database.ContactKeysWrapper
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.MessageUiModel
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -96,16 +90,16 @@ class ChatMessageSenderServiceSendAgainTest {
     }
 
     @Test
-    fun `it is sealed to the key each has now, and someone without one is still named`() {
-        val held = mutableListOf<List<String>>()
-        val bobs = runBlocking { ShareKeys.pointOfJwk(publicKeyToJwk(generateEccKeyPair(SecureByteArray(ByteArray(16)), EccKeySize.P384, 1).publicKey)) }
-        val me = ChatMessageStreamTestFixture.testIdentityId
-        val seals = RecipientSeals { to ->
-            held += keys.allHeld(me)
+    fun `it is sealed to each key, one that failed is asked for anew, and someone without one is still named`() {
+        val calls = mutableListOf<String>()
+        val bobs = ShareKeys.pointOfJwk(
+            """{"kty":"EC","crv":"P-384","x":"yjx33dKI7M4I3IUdOl1Tdqf4mqLGyXnYEBg_Oo3B9_QjOxI1ol2usFU1t3FhnQ18","y":"FkGMeDRw4PJSFlCwESYb59Nltf3qE7Q5IXaUK2OiplW8aWP3oTWZQ5YZYdzJ7ReN"}"""
+        )
+        val seals = RecipientSeals(drop = { calls += "drop $it" }) { to ->
+            calls += "ask ${to.joinToString()}"
             to.associateWith { if (it.domainName == "bob.test") PeerKey.Ready(PublicKey("P-384", bobs, ""), true, "private") else PeerKey.NoDrive }
         }
         withSender(seals = seals) { service, sent ->
-            listOf("bob.test", "carol.test", "dave.test").forEach { keys.replace(me, it, null, 0L, emptyList()) }
             val msg = message()
 
             service.sendAgain(
@@ -113,12 +107,13 @@ class ChatMessageSenderServiceSendAgainTest {
                 listOf(
                     entry("bob.test", TransferStatus.RecipientIdentityReturnedSealedToUnknownKey),
                     entry("carol.test", TransferStatus.RecipientKeysUnavailable),
+                    entry("dave.test", TransferStatus.SendingServerTooManyAttempts),
                 ),
             ) {}
 
-            assertEquals(listOf(listOf("dave.test")), held, "asked once, with nothing held for those it goes to")
+            assertEquals(listOf("drop bob.test", "drop carol.test", "ask bob.test, carol.test, dave.test"), calls)
             val request = sent.single().second
-            assertEquals(setOf(OdinId("bob.test"), OdinId("carol.test")), request.recipients.toSet())
+            assertEquals(listOf("bob.test", "carol.test", "dave.test"), request.recipients.map { it.domainName })
             val sealed = request.recipientKeyHeaders!!.entries.single()
             assertEquals(OdinId("bob.test"), sealed.key)
             assertContentEquals(msg.keyHeader.iv, sealed.value.iv)
@@ -126,7 +121,6 @@ class ChatMessageSenderServiceSendAgainTest {
     }
 
     private lateinit var lookup: SeedableConversationLookup
-    private lateinit var keys: ContactKeysWrapper
 
     private fun withSender(
         status: String = "enqueued",
@@ -144,7 +138,6 @@ class ChatMessageSenderServiceSendAgainTest {
             })
             fixture.seedConversation(conversationId, others = listOf("bob.test", "carol.test", "dave.test", "erin.test"))
             lookup = fixture.conversationLookup
-            keys = fixture.dbm.contactKeys
             block(service, sent)
         }
     }

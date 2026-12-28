@@ -1,6 +1,5 @@
 package id.homebase.api.client.drives.files
 
-import id.homebase.api.client.contacts.PeerKey
 import id.homebase.api.client.drives.files.reactions.SetReactionsOutboxRequest
 import id.homebase.api.client.drives.files.reactions.PeerReactionTarget
 import id.homebase.api.client.drives.upload.TransitOptions
@@ -138,7 +137,7 @@ class AppOutboxRowTest {
         credentialsManager = chat,
         peerUploadProvider = PeerDriveUploadProvider(http, chat, fileOps),
         fileHttpProvider = DriveFileHttpProvider(http, chat),
-        seals = RecipientSeals { to -> to.associateWith { PeerKey.NoDrive } },
+        seals = noSeals,
         apps = AppClients(mapOf("location" to AppClient(location, http, fileOps, cache))),
     )
 

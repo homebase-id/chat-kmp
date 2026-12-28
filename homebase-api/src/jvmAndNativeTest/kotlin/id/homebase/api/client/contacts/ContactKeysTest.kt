@@ -127,6 +127,7 @@ class ContactKeysTest {
         assertContentEquals(samPoint, assertIs<PeerKey.Ready>(found.getValue(sam)).key.bytes, "a drive their keys don't list")
         assertEquals(PeerKey.NoDrive, found.getValue(merry), "not connected")
         assertIs<PeerKey.Unknown>(found.getValue(pippin), "our server failed and so did theirs: nothing held")
+        assertEquals(3, setup.asked.size, "each is asked for once")
         assertEquals(setOf(sam, pippin), setup.askedDrive.toSet(), "the keys route failing falls back to their drive")
         assertContentEquals(filesyncPoint, assertIs<PeerKey.Ready>(setup.keys.driveKey(sam, PeerDrive("filesync", "files"))).key.bytes)
     }
