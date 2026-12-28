@@ -38,7 +38,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -140,7 +139,7 @@ class MessageInfoViewModel(
                 chatMessageStream.messageChanges(messageId),
                 outboxSync.rowChanges(chatTargetDrive.alias),
                 // Its value now makes the first read, so it comes after the others listen.
-                outboxSync.online.map { },
+                outboxSync.online,
             ).conflate().collect { refresh(messageId) }
         }
     }
@@ -151,14 +150,7 @@ class MessageInfoViewModel(
             // Before the row: a send takes its row away first, so the other way round it could look sent with a row left over.
             val message = chatMessageStream.getMessage(messageId)
             val row = outboxSync.pendingRowSnapshot(chatTargetDrive.alias, messageId)
-            // When this row is blocked on an earlier message, fetch that blocker's
-            // own row so the UI can report its real state (checked-out/stuck,
-            // attempt, countdown) rather than a bare "waiting".
-            val blocker = if (row?.dependencyPending == true) {
-                outboxSync.blockingRowSnapshot(chatTargetDrive.alias, messageId)
-            } else {
-                null
-            }
+            val blocker = row?.takeIf { it.dependencyPending }?.let { outboxSync.blockingRowSnapshot(chatTargetDrive.alias, messageId) }
             _uiState.update { it.copy(message = message ?: it.message, outboxRow = row, blockingRow = blocker) }
             recomputeSendStatus()
         } catch (e: CancellationException) {
@@ -380,9 +372,7 @@ class MessageInfoViewModel(
             ResendOutcome.EnqueuedUpdate,
             ResendOutcome.AlreadyQueued -> {
                 Logger.i { "MessageInfo: retry enqueued ($outcome) uniqueId=${message.id}" }
-                // Refresh so the swapped tags (failed→pending) and the fresh
-                // outbox row drive any later recompute instead of the stale
-                // Failed snapshot.
+                // Before isRetrying clears, or the old Failed state shows for a moment.
                 refresh(message.id)
             }
 

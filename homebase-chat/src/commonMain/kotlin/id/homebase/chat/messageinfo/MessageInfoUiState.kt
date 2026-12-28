@@ -84,7 +84,7 @@ data class MessageInfoUiState(
     val isOwnMessage: Boolean = false,
     /** Server-side existence of the message file, keyed by uniqueId. */
     val serverPresence: ServerPresence = ServerPresence.Unknown,
-    /** Pending outbox row for the message (own pending/failed messages only);
+    /** The message's outbox row, if it has one;
      *  non-null means the send is still queued → Queued state + Try-now. */
     val outboxRow: OutboxSync.PendingRowSnapshot? = null,
     /** True while the by-uniqueId server existence check is in flight. */

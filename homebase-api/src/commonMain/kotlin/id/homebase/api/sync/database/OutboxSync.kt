@@ -68,8 +68,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.*
 import kotlin.time.Duration.Companion.seconds
@@ -779,7 +779,7 @@ class OutboxSync(
                 eventBus.events.drop(eventBus.events.replayCache.size).first {
                     if (it is BackendEvent.OutboxEvent.Completed) return@first queued && !started && !isDueNow(driveId, uniqueId)
                     when {
-                        it.changedRow() != (driveId to uniqueId) -> false
+                        it !is BackendEvent.OutboxEvent.RowEvent || it.driveId != driveId || it.uniqueId != uniqueId -> false
                         it is BackendEvent.OutboxEvent.ItemEnqueued -> { queued = true; false }
                         it is BackendEvent.OutboxEvent.ItemStarted -> { started = true; false }
                         else -> started
@@ -792,18 +792,8 @@ class OutboxSync(
         }
 
     /** A row on [driveId] was queued, started or ended an attempt: a [pendingRowSnapshot] read before may be out of date. */
-    public fun rowChanges(driveId: Uuid): Flow<Unit> =
-        eventBus.events.filter { it.changedRow()?.first == driveId }.map { }
-
-    private fun BackendEvent.changedRow(): Pair<Uuid, Uuid>? = when (this) {
-        is BackendEvent.OutboxEvent.ItemEnqueued -> driveId to uniqueId
-        is BackendEvent.OutboxEvent.ItemStarted -> driveId to fileId
-        is BackendEvent.OutboxEvent.ItemCompleted -> driveId to uniqueId
-        is BackendEvent.OutboxEvent.ItemFailed -> driveId to uniqueId
-        is BackendEvent.OutboxEvent.OutboxItemDropped -> driveId to uniqueId
-        is BackendEvent.OutboxEvent.ItemStopped -> driveId to uniqueId
-        else -> null
-    }
+    public fun rowChanges(driveId: Uuid): Flow<BackendEvent.OutboxEvent.RowEvent> =
+        eventBus.events.filterIsInstance<BackendEvent.OutboxEvent.RowEvent>().filter { it.driveId == driveId }
 
     /** Upload type of the pending row for (driveId, uniqueId), or null if none
      *  is queued. Lets a caller branch on create-vs-update before enqueuing. */

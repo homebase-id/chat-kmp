@@ -120,7 +120,7 @@ class MessageInfoWaitingTest {
     fun aMomentSentWhileTheScreenIsOpenKeepsItsBubble() {
         val sentMoment = message.copy(isPendingSend = false, versionTag = Uuid.random())
         for ((descriptor, title) in listOf(
-            MomentDescriptor.shared("", emptyMap()) to "Moment",
+            MomentDescriptor.shared("", emptyMap()) to "You shared a moment",
             MomentDescriptor(target = Uuid.random()) to "Marked as a moment",
             MomentDescriptor.retracting(Uuid.random(), null) to "Removed from moments",
         )) {

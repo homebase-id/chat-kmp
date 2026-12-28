@@ -3,7 +3,6 @@ package id.homebase.chat.messageinfo
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import id.homebase.api.client.auth.OwnerSession
-import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.files.DriveOutboxUploader
@@ -18,7 +17,7 @@ import id.homebase.chat.services.ChatMessageStreamTestFixture.Companion.testDoma
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.NoopFileOperationsProvider
 import id.homebase.chat.services.testContactService
-import id.homebase.chat.services.uniqueId
+import id.homebase.chat.services.testOwnerSessionRepository
 import id.homebase.chat.unwired
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -26,7 +25,6 @@ import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
@@ -99,7 +97,7 @@ class MessageInfoFollowsOutboxTest {
                     mapOf("conversationId" to Uuid.random().toString(), "messageId" to messageId.toString(), "fileId" to Uuid.random().toString()),
                 ),
                 chatMessageStream = app.stream,
-                ownerSessionRepository = signedInOwner(),
+                ownerSessionRepository = testOwnerSessionRepository(OwnerSession(OdinId(testDomain), null, null, null, null, null, null, null)),
                 driveFileProvider = DriveFileProvider(http, credentials, DriveFileProviderCached(http, credentials, NoopFileOperationsProvider())),
                 contactService = testContactService(app.dbm, credentials, app.eventBus, backgroundScope),
                 chatMessageActionService = unwired(),
@@ -118,12 +116,6 @@ class MessageInfoFollowsOutboxTest {
 
     private suspend fun ChatMessageStreamTestFixture.enqueue(id: Uuid, behind: Uuid? = null) =
         outboxSync.tryEnqueue(chatDriveId, id, behind, priority = 0, uploadType = DriveOutboxUploader.UploadNewFile, json = "{}")
-
-    // Its constructor isn't visible here.
-    private fun signedInOwner(): OwnerSessionRepository = unwired<OwnerSessionRepository>().also {
-        OwnerSessionRepository::class.java.getDeclaredField("user").apply { isAccessible = true }
-            .set(it, MutableStateFlow<OwnerSession?>(OwnerSession(OdinId(testDomain), null, null, null, null, null, null, null)))
-    }
 
     @Test
     fun backOnlineItSendsAndTheScreenSaysSo() = waiting {
