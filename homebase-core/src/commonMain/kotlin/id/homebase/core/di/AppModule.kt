@@ -1862,7 +1862,7 @@ val appModule = module {
     viewModel { params ->
         val loader = get<PeerCardLoader>()
         val sent = params.get<SentCard>()
-        CardViewerViewModel(OdinId(params.get<String>()), { loader.card(it, sent) }, ::createCardHost)
+        CardViewerViewModel(OdinId(params.get<String>()), { loader.card(it, sent) }, loader::posts, ::createCardHost)
     }
     viewModel { ProfileCardViewModel(get(), get(), get(), ownPermissionCheck(CONTACTS_APP, getProfileWritePermissionExtensionConfig(), recheckOnAuthorizationFailure = false), get<ProfileCardSender>(), ::createCardHost) }
     viewModelOf(::NotificationSettingsViewModel)

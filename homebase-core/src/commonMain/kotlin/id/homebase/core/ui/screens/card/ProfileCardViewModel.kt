@@ -2027,9 +2027,7 @@ class ProfileCardViewModel(
     }
 
     private suspend fun linkThumbSrcs(attributes: List<ProfileAttribute>): Map<String, String> =
-        attributes
-            .filter { it.type == ProfileAttributeTypes.LINK && CardLinkLook.styleOf(it) == CardLinkLook.THUMB }
-            .mapNotNull { CardLinkLook.thumbOf(it.data) }
+        attributes.linkThumbs()
             .mapNotNull { thumb -> ownPhotoImage(thumb)?.let { thumb.fileId to imageSrcAsync(it, CARD_IMAGE_MAX_EDGE) } }
             .mapNotNull { (fileId, src) -> src.await()?.let { fileId to it } }
             .toMap()

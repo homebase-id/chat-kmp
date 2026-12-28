@@ -121,4 +121,44 @@ class PeerCardPayloadTest {
 
         assertEquals("Frodo", payload.data.firstName)
     }
+
+    @Test
+    fun thePublicCardShowsThePublicDetailNotTheOneForAnyoneWithHomebase() = runTest {
+        fun status(text: String, priority: Int) = attribute(ProfileAttributeTypes.STATUS, mapOf(ProfileAttributeTypes.KEY_STATUS to JsonPrimitive(text)), priority)
+        val everyone = status("Wandering", 10)
+        val homebaseOnly = status("In Bree tonight", 1)
+        suspend fun headline(sent: SentCard, publicFiles: Set<Uuid>?) =
+            peerCard(odinId, listOf(everyone, homebaseOnly), CardSiteDefaults(), sent, publicFiles) { _, _ -> null }.payload.data.headline
+
+        assertEquals("Wandering", headline(SentCard(null), setOf(everyone.fileId)))
+        assertEquals("In Bree tonight", headline(SentCard("friends", Uuid.random()), setOf(everyone.fileId)))
+        assertEquals("In Bree tonight", headline(SentCard(null), publicFiles = null))
+    }
+
+    @Test
+    fun aLinkWithItsOwnPictureKeepsIt() = runTest {
+        val photo = file(CARD_PHOTO_FILE_TYPE, payloads = listOf(PayloadDescriptor(key = "crd_thumb", contentType = "image/jpeg")))
+        val link = attribute(
+            ProfileAttributeTypes.LINK,
+            mapOf(
+                ProfileAttributeTypes.KEY_LINK_TEXT to JsonPrimitive("Map of the Shire"),
+                ProfileAttributeTypes.KEY_LINK_TARGET to JsonPrimitive("https://example.com/map"),
+                ProfileAttributeTypes.KEY_LINK_STYLE to JsonPrimitive(CardLinkLook.THUMB),
+            ) + CardLinkLook.withThumb(JsonObject(emptyMap()), CardOwnPhoto(photo.fileId.toString(), "crd_thumb")),
+        )
+
+        val payload = peerCard(odinId, listOf(link, photo), CardSiteDefaults(), SentCard(null)) { _, image -> "src:${image.fileId}" }.payload
+
+        assertEquals(CardImage("src:${photo.fileId}"), payload.data.links.single().thumb)
+    }
+
+    @Test
+    fun aCardThatHidesPostsSaysSo() = runTest {
+        val hides = CardOverrides(fields = CardFields(hiddenSections = listOf(CARD_SECTION_POSTS)))
+        suspend fun showsPosts(overrides: CardOverrides) =
+            peerCard(odinId, listOf(cardAttribute(CardDesign.POSTER, 20, label = "Friends", overrides = overrides)), CardSiteDefaults(), SentCard("friends")) { _, _ -> null }.showsPosts
+
+        assertEquals(false, showsPosts(hides))
+        assertEquals(true, showsPosts(CardOverrides.EMPTY))
+    }
 }

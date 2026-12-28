@@ -112,6 +112,10 @@ private fun cardLinks(links: List<ProfileAttribute>, featured: String?, thumbSrc
             )
         }
 
+internal fun List<ProfileAttribute>.linkThumbs(): List<CardOwnPhoto> =
+    filter { it.type == ProfileAttributeTypes.LINK && CardLinkLook.styleOf(it) == CardLinkLook.THUMB }
+        .mapNotNull { CardLinkLook.thumbOf(it.data) }
+
 internal fun isWebUrl(url: String): Boolean {
     val scheme = url.substringBefore("://", missingDelimiterValue = "").lowercase()
     val host = url.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#')
