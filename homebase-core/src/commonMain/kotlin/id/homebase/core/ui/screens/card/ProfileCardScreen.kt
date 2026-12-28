@@ -149,6 +149,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
@@ -476,8 +477,10 @@ internal fun ProfileCardPager(
     LaunchedEffect(host, reservedBottom) { if (!cardBands) host?.reserveBottom(reservedBottom) }
 
     CardExpressiveTheme {
-        val topColor by cardEdgeColor(uiState.cardTopArgb, uiState.design)
-        val bottomColor by cardEdgeColor(uiState.cardBottomArgb, uiState.design)
+        // The title and the load error are theme text: unreadable on a design's colour, so without a card the ground is the overview's.
+        val noCardArgb = MaterialTheme.colorScheme.surfaceContainer.toArgb().takeIf { cards.isEmpty() }
+        val topColor by cardEdgeColor(noCardArgb ?: uiState.cardTopArgb, uiState.design)
+        val bottomColor by cardEdgeColor(noCardArgb ?: uiState.cardBottomArgb, uiState.design)
         // Under a band the sheet's clip rounds the top; the native view rounds only the corners it reaches.
         val cardShape = if (cardBands) sheetShape.copy(topStart = ZeroCorner, topEnd = ZeroCorner) else sheetShape
         val body: @Composable (Modifier) -> Unit = { bodyModifier ->
