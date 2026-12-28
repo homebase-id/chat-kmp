@@ -457,7 +457,6 @@ fun SentMessageBubble(
                             animatedVisibilityScope = animatedVisibilityScope,
                             downloadingFiles = downloadingFiles,
                             onShowMoreClick = onShowMore,
-                            isPendingSend = message.isPendingSend,
                             uploadStatus = uploadStatus,
                             replyMessages = replyMessages,
                             searchQuery = searchQuery,
@@ -526,7 +525,6 @@ fun SentMessageBubbleDisplayOnly(
             downloadingFiles = emptySet(),
             onRequestDecryptedFile = null,
             onLongClick = {},
-            isPendingSend = message.isPendingSend,
             displayOnly = true,
         )
         message.reactionPreview?.let { reactionSummary ->

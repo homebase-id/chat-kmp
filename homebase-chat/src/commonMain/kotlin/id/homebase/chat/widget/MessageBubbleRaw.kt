@@ -198,7 +198,6 @@ fun MessageBubbleRaw(
     animatedVisibilityScope: AnimatedVisibilityScope?,
     downloadingFiles: Set<String>,
     onShowMoreClick: (() -> Unit)? = null,
-    isPendingSend: Boolean = false,
     uploadStatus: UploadStatus? = null,
     replyMessages: ImmutableMap<Uuid, MessageUiModel> = persistentMapOf(),
     searchQuery: String = "",
@@ -212,6 +211,7 @@ fun MessageBubbleRaw(
     displayOnly: Boolean = false,
     showVoiceNoteSender: Boolean = false,
 ) {
+    val isPendingSend = message.isPendingSend
     val voiceNoteSender = remember(
         showVoiceNoteSender, sentByYou, message.originalAuthor, message.displayName, currentOdinId,
     ) {
