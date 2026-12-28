@@ -51,6 +51,7 @@ internal fun notificationService(
     backend: NotificationBackend = NoopNotificationBackend(),
     prefs: UserPreferences = UserPreferences(InMemorySettings()),
     authState: YouAuthState = YouAuthState.Unauthenticated,
+    webPush: WebPushBridge? = null,
     hasPush: Boolean = false,
     pendingTap: PendingNotificationTap = PendingNotificationTap(scope = scope),
 ) = NotificationService(
@@ -66,4 +67,5 @@ internal fun notificationService(
     replacedSignIns = emptyFlow(),
     httpClient = httpClient,
     hasPush = hasPush,
+    webPush = webPush,
 )

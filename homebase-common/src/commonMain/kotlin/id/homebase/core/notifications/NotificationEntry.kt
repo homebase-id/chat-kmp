@@ -33,7 +33,7 @@ import org.koin.mp.KoinPlatformTools
  * [onPushArrived]. On iOS, `didReceiveRemoteNotification(... fetchCompletionHandler:)`
  * invokes [onPushArrivedAsync] inside the 30 s background-fetch window. On
  * tap (Android `MainActivity`, iOS `UNUserNotificationCenterDelegate.didReceive`,
- * Desktop `NotificationClickRouter`), each glue invokes [onNotificationTappedAsync].
+ * desktop and web `NotificationClickRouter`), each glue invokes [onNotificationTappedAsync].
  *
  * The Swift-friendly `*Async` callback variants exist because Kotlin suspend
  * is not directly callable from Swift; they mirror the pattern already used
