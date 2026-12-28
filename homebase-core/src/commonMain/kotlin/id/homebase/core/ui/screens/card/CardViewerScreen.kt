@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -64,6 +65,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -118,10 +120,12 @@ import id.homebase.resources.profile_card_viewer_unsupported
 import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 private val PICTURE_MAX_WIDTH = WIDE_SHEET_MAX_WIDTH
 private val PERSON_AVATAR_SIZE = 32.dp
+private val TOOLBAR_MARGIN = (TOOLBAR_BAND_HEIGHT - FloatingToolbarDefaults.ContainerSize) / 2
 
 /** Someone else's card as the whole screen; [picture] is the one it was opened from, shown until the card itself is painted. */
 @Composable
@@ -154,7 +158,7 @@ private fun CardViewer(viewModel: CardViewerViewModel, picture: HomebaseImageDat
         viewModel.events.collect { event ->
             when (event) {
                 is CardViewerEvent.OpenConversation -> openConversation(event.conversationId)
-                CardViewerEvent.ChatFailed -> snackbarHostState.showSnackbar(chatFailed)
+                CardViewerEvent.ChatFailed -> launch { snackbarHostState.showSnackbar(chatFailed) }
             }
         }
     }
@@ -195,7 +199,7 @@ private fun CardViewer(viewModel: CardViewerViewModel, picture: HomebaseImageDat
                 modifier = Modifier.align(Alignment.Center),
             )
         } else {
-            host?.let { YieldingCardHostView(it, Modifier.fillMaxSize().then(if (cardBands) Modifier.padding(top = top, bottom = bottom) else Modifier)) }
+            host?.let { YieldingCardHostView(it, Modifier.fillMaxSize().then(if (cardBands) Modifier.padding(top = top, bottom = bottom) else Modifier), visible = uiState.shown) }
             StandIn(picture, preview, ground = { ground }, covers = !uiState.shown, isAnotherCard = uiState.isAnotherCard, top = barsHeight)
         }
 
@@ -311,25 +315,41 @@ private fun BottomChrome(
     onMore: () -> Unit,
 ) {
     Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))) {
-        AboveCard(Modifier.align(Alignment.BottomCenter).padding(bottom = (TOOLBAR_BAND_HEIGHT - FloatingToolbarDefaults.ContainerSize) / 2)) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                SnackbarHost(snackbarHostState) { data ->
-                    if (cardBands) ReportOverlay()
-                    Snackbar(data, Modifier.padding(8.dp))
-                }
-                ViewerToolbar(uiState.canMessage, uiState.isOpeningChat, onMessage, onShare, onOpenInBrowser)
+        AboveCard(Modifier.align(Alignment.BottomCenter).padding(bottom = TOOLBAR_BAND_HEIGHT - TOOLBAR_MARGIN)) {
+            SnackbarHost(snackbarHostState) { data ->
+                if (cardBands) ReportOverlay()
+                Snackbar(data, Modifier.padding(8.dp))
             }
         }
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.align(Alignment.BottomEnd).height(TOOLBAR_BAND_HEIGHT).padding(end = 12.dp),
+        CentredBesideEnd(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(TOOLBAR_BAND_HEIGHT),
+            end = {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.width(60.dp).padding(end = 12.dp)) {
+                    val loading = stringResource(MR.string.profile_card_viewer_loading)
+                    if (!uiState.shown) {
+                        AboveCard(Modifier) { LoadingIndicator(Modifier.size(40.dp).semantics { contentDescription = loading }) }
+                    } else if (uiState.atTop && uiState.hasMoreBelow) {
+                        AboveCard(Modifier) { MoreBelowButton(onMore) }
+                    }
+                }
+            },
         ) {
-            val loading = stringResource(MR.string.profile_card_viewer_loading)
-            if (!uiState.shown) {
-                AboveCard(Modifier) { LoadingIndicator(Modifier.size(40.dp).semantics { contentDescription = loading }) }
-            } else if (uiState.atTop && uiState.hasMoreBelow) {
-                AboveCard(Modifier) { MoreBelowButton(onMore) }
-            }
+            AboveCard(Modifier) { ViewerToolbar(uiState.canMessage, uiState.isOpeningChat, onMessage, onShare, onOpenInBrowser) }
+        }
+    }
+}
+
+/** [content] in the middle of the row, or as near to it as [end] leaves room for. */
+@Composable
+private fun CentredBesideEnd(modifier: Modifier, end: @Composable () -> Unit, content: @Composable () -> Unit) {
+    Layout(listOf(content, end), modifier) { (contents, ends), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val atEnd = ends.single().measure(loose)
+        val room = constraints.maxWidth - atEnd.width
+        val centred = contents.single().measure(loose.copy(maxWidth = room))
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            centred.placeRelative(minOf((constraints.maxWidth - centred.width) / 2, room - centred.width), (constraints.maxHeight - centred.height) / 2)
+            atEnd.placeRelative(room, (constraints.maxHeight - atEnd.height) / 2)
         }
     }
 }
@@ -364,9 +384,9 @@ private fun Person(owner: OdinId, name: String) {
 private fun ViewerToolbar(canMessage: Boolean, isOpeningChat: Boolean, onMessage: () -> Unit, onShare: () -> Unit, onOpenInBrowser: () -> Unit) {
     CardToolbar {
         if (canMessage) {
-            Button(onClick = onMessage, enabled = !isOpeningChat, contentPadding = ButtonDefaults.ButtonWithIconContentPadding, modifier = Modifier.padding(horizontal = 4.dp)) {
+            Button(onClick = onMessage, enabled = !isOpeningChat, contentPadding = ButtonDefaults.ButtonWithIconContentPadding, modifier = Modifier.weight(1f, fill = false).padding(horizontal = 4.dp)) {
                 Icon(Icons.AutoMirrored.Outlined.Message, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                Text(stringResource(MR.string.contactbook_detail_message), Modifier.padding(start = ButtonDefaults.IconSpacing))
+                Text(stringResource(MR.string.contactbook_detail_message), Modifier.padding(start = ButtonDefaults.IconSpacing), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         ToolbarAction(Icons.Outlined.Share, stringResource(MR.string.profile_card_share), onClick = onShare)

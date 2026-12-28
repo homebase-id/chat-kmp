@@ -111,9 +111,11 @@ expect fun createCardHost(odinId: String): CardHost
  * aspect ratio) and is drawn scaled down to fit, so a small preview reflows exactly like the full-size card.
  * Desktop lays out at the view's own size: wry exposes no zoom.
  * Desktop and web float a native view over Compose, which no Compose clip reaches, so they round it to [shape] themselves.
+ * Nor can Compose cover it there: while not [visible] they keep it out of sight, still loading and painting. Android and iOS
+ * draw the page under what Compose puts over it, and ignore [visible].
  */
 @Composable
-expect fun CardHostView(host: CardHost, modifier: Modifier = Modifier, layoutWidth: Dp? = null, shape: Shape = RectangleShape)
+expect fun CardHostView(host: CardHost, modifier: Modifier = Modifier, layoutWidth: Dp? = null, shape: Shape = RectangleShape, visible: Boolean = true)
 
 /**
  * Lays [content] out at its own size, as a Box would, drawn above any [CardHostView] beneath it and never above an

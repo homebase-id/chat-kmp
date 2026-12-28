@@ -1227,14 +1227,14 @@ internal fun ReadOnlyCardDialog(onDismiss: () -> Unit) {
 
 /** Desktop and web paint the card's native view over Compose, so there it steps aside while a dialog, menu or tooltip is over it. */
 @Composable
-internal fun YieldingCardHostView(host: CardHost, modifier: Modifier, layoutWidth: Dp? = null, shape: Shape = RectangleShape) {
+internal fun YieldingCardHostView(host: CardHost, modifier: Modifier, layoutWidth: Dp? = null, shape: Shape = RectangleShape, visible: Boolean = true) {
     val overlays = LocalOpenOverlays.current.takeIf { isDesktopOrWeb() }
     val bounds = remember { mutableStateOf<Rect?>(null) }
     val overlaid by remember(overlays) {
         derivedStateOf { overlays != null && bounds.value?.let(overlays::covers) == true }
     }
     Box(if (overlays != null) modifier.onGloballyPositioned { bounds.value = it.boundsInWindow() } else modifier) {
-        if (!overlaid) CardHostView(host = host, modifier = Modifier.fillMaxSize(), layoutWidth = layoutWidth, shape = shape)
+        if (!overlaid) CardHostView(host = host, modifier = Modifier.fillMaxSize(), layoutWidth = layoutWidth, shape = shape, visible = visible)
     }
 }
 

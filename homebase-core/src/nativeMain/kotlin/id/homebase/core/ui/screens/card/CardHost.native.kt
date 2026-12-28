@@ -56,7 +56,7 @@ private const val COVER_DOWNSCALE = 2.0
 actual fun createCardHost(odinId: String): CardHost = IosCardHost(cardPageUrl(odinId))
 
 @Composable
-actual fun CardHostView(host: CardHost, modifier: Modifier, layoutWidth: Dp?, shape: Shape) {
+actual fun CardHostView(host: CardHost, modifier: Modifier, layoutWidth: Dp?, shape: Shape, visible: Boolean) {
     val cardHost = host as IosCardHost
     // UIKit views ignore a graphicsLayer, and pageZoom leaves the page laid out at the frame's width, so scale the view itself.
     BoxWithConstraints(modifier = modifier) {

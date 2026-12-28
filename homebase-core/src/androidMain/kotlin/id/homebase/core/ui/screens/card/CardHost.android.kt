@@ -31,7 +31,7 @@ actual fun createCardHost(odinId: String): CardHost =
     AndroidCardHost(KoinPlatformTools.defaultContext().get().get<Context>(), cardPageUrl(odinId))
 
 @Composable
-actual fun CardHostView(host: CardHost, modifier: Modifier, layoutWidth: Dp?, shape: Shape) {
+actual fun CardHostView(host: CardHost, modifier: Modifier, layoutWidth: Dp?, shape: Shape, visible: Boolean) {
     val cardHost = host as AndroidCardHost
     key(cardHost.webView) {
         AndroidView(

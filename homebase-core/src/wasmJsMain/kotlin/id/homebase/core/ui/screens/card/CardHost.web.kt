@@ -22,7 +22,7 @@ import id.homebase.core.util.showHtmlOverlay
 actual fun createCardHost(odinId: String): CardHost = WebCardHost(odinId)
 
 @Composable
-actual fun CardHostView(host: CardHost, modifier: Modifier, layoutWidth: Dp?, shape: Shape) {
+actual fun CardHostView(host: CardHost, modifier: Modifier, layoutWidth: Dp?, shape: Shape, visible: Boolean) {
     val cardHost = host as WebCardHost
     val densityScope = LocalDensity.current
     val density = densityScope.density
@@ -44,6 +44,7 @@ actual fun CardHostView(host: CardHost, modifier: Modifier, layoutWidth: Dp?, sh
         setCardFrameScale(cardHost.frame, scale.toDouble())
         setCardFrameCorners(cardHost.frame, cssCornerRadii(shape, b.size, densityScope, layoutDirection, scale) ?: "")
     }
+    LaunchedEffect(cardHost, visible) { setCardFrameVisible(cardHost.frame, visible) }
     DisposableEffect(cardHost) {
         onDispose { hideCardFrame(cardHost.frame) }
     }
@@ -133,6 +134,10 @@ private fun setCardFrameScale(frame: JsAny, scale: Double): Unit = js(
 )
 
 private fun setCardFrameCorners(frame: JsAny, radii: String): Unit = js("{ frame.style.borderRadius = radii; }")
+
+// A frame that isn't displayed never paints; a transparent one does.
+private fun setCardFrameVisible(frame: JsAny, visible: Boolean): Unit =
+    js("{ frame.style.opacity = visible ? '1' : '0'; frame.style.pointerEvents = visible ? 'auto' : 'none'; }")
 
 private fun hideCardFrame(frame: JsAny): Unit = js("{ frame.style.display = 'none'; }")
 
