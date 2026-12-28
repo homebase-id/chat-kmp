@@ -320,13 +320,7 @@ class NotificationService(
                 if (event is BackendEvent.SessionEnded) reset()
             }
         }
-        // Route clicks from platform backends (Nucleus on JVM, the service worker on the web) through the shared
-        // NotificationEntry so every platform's tap path lands in the same place,
-        // with the same defensive-sync semantics. Lazy Koin lookup avoids a
-        // construction-time circular dep: NotificationEntry holds a
-        // NotificationService reference, so this side can only resolve it after
-        // Koin has wired both. By the time the click handler fires (in response
-        // to a user gesture) Koin has long since completed its graph.
+        // Looked up at the tap, not here: NotificationEntry needs this service, so Koin can't make it yet.
         NotificationClickRouter.handler = { data -> NotificationEntry.fromKoin().onNotificationTappedAsync(data) }
         webPushBridge()?.onNotificationClick { json -> NotificationClickRouter.onClick(mapOf("data" to json)) }
     }
