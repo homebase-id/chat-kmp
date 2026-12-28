@@ -791,8 +791,9 @@ class ConversationStream(
 
     /** An opened chat, its newest messages here now, gets a preview if its file has none: one last read before apps kept them. */
     suspend fun onConversationFilled(conversationId: Uuid) {
-        if (getConversationById(conversationId)?.storedPreview != null) return
-        val newest = mapper.lastMessageHere(conversationId) ?: return
+        val conversation = getConversationById(conversationId) ?: return
+        if (conversation.storedPreview != null) return
+        val newest = mapper.lastMessageHere(conversation) ?: return
         val before = _conversations.value.items
         updateConversation(conversationId) {
             val known = it.newestMessage
