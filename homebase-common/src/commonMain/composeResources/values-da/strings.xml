@@ -112,6 +112,7 @@
     <string name="label_message_id">ID: %1$s</string>
     <string name="copy_message_id">Kopiér besked-ID</string>
     <string name="error_server_not_responding">Serveren svarer ikke</string>
+    <string name="error_recipient_key_unavailable">Deres krypteringsnøgle kunne ikke hentes</string>
     <string name="error_access_denied">Adgang nægtet</string>
     <string name="error_too_many_attempts">For mange forsøg</string>
     <string name="error_delivery_failed">Levering mislykkedes</string>

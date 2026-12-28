@@ -25,7 +25,7 @@ data class TransitOptions(
 
     /**
      * The file's key sealed to each recipient's drive key ([id.homebase.api.client.drives.sealKeyHeader]), sent to each
-     * in place of one the server locks; required from a Private drive.
+     * in place of one the server locks. One not in it is sealed to by the server if it can; a Private drive's can't.
      */
     val recipientKeyHeaders: Map<OdinId, EncryptedKeyHeader>? = null,
 ) {

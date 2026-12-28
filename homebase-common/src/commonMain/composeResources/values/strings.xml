@@ -113,6 +113,7 @@
     <string name="label_message_id">ID: %1$s</string>
     <string name="copy_message_id">Copy message ID</string>
     <string name="error_server_not_responding">Server not responding</string>
+    <string name="error_recipient_key_unavailable">Couldn't get their encryption key</string>
     <string name="error_access_denied">Access denied</string>
     <string name="error_too_many_attempts">Too many attempts</string>
     <string name="error_delivery_failed">Delivery failed</string>

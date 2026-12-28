@@ -66,7 +66,7 @@ class DriveOutboxUploader(
     peerUploadProvider: PeerDriveUploadProvider,
     fileHttpProvider: DriveFileHttpProvider,
     private val apps: AppClients = AppClients(),
-    private val seals: RecipientSeals? = null,
+    private val seals: RecipientSeals,
 ) : OutboxUploader {
 
     private class Sender(
@@ -936,16 +936,18 @@ class ZkKeyMismatchException(uniqueId: Uuid) :
 
 // Sealed at each attempt, under the key header it sends: an update's IV is new. A send sealed to one drive already
 // (sealedTo) or carrying its seals (a create retried under the same IV) is left as it is.
-internal suspend fun UploadFileRequest.sealedForRecipients(seals: RecipientSeals?): UploadFileRequest {
+internal suspend fun UploadFileRequest.sealedForRecipients(seals: RecipientSeals): UploadFileRequest {
     val options = transitOptions ?: return this
     if (!metadata.isEncrypted || sealedTo != null || options.recipientKeyHeaders != null) return this
-    val sealed = seals?.seal(options.remoteTargetDrive?.alias ?: driveId, options.recipients.orEmpty(), keyHeader) ?: return this
-    return copy(transitOptions = options.copy(recipients = sealed.keys.toList(), recipientKeyHeaders = sealed))
+    val recipients = options.recipients.orEmpty().distinct()
+    val sealed = seals.seal(options.remoteTargetDrive?.alias ?: driveId, recipients, keyHeader) ?: return this
+    return copy(transitOptions = options.copy(recipients = recipients, recipientKeyHeaders = sealed))
 }
 
-internal suspend fun UpdateFileByUniqueIdRequest.sealedForRecipients(seals: RecipientSeals?): UpdateFileByUniqueIdRequest {
+internal suspend fun UpdateFileByUniqueIdRequest.sealedForRecipients(seals: RecipientSeals): UpdateFileByUniqueIdRequest {
     val key = keyHeader ?: return this
     if (!metadata.isEncrypted || instructions.recipientKeyHeaders != null) return this
-    val sealed = seals?.seal(driveId, instructions.recipients, key) ?: return this
-    return copy(instructions = instructions.copy(recipients = sealed.keys.toList(), recipientKeyHeaders = sealed))
+    val recipients = instructions.recipients.distinct()
+    val sealed = seals.seal(driveId, recipients, key) ?: return this
+    return copy(instructions = instructions.copy(recipients = recipients, recipientKeyHeaders = sealed))
 }

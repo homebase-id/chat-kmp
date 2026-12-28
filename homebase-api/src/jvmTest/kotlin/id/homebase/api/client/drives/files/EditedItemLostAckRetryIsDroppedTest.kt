@@ -118,6 +118,7 @@ class EditedItemLostAckRetryIsDroppedTest {
         credentialsManager = credentialsManager,
         peerUploadProvider = PeerDriveUploadProvider(httpClient, credentialsManager, fileOps),
         fileHttpProvider = DriveFileHttpProvider(httpClient, credentialsManager),
+        seals = noSeals,
     )
 
     /** A queued *edit* on its second attempt (checkOutCount=1) — an `UpdateFile`

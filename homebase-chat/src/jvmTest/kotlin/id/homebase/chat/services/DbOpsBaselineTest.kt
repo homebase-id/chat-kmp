@@ -160,7 +160,6 @@ class DbOpsBaselineTest {
                 register(testConversation(conversationId, ChatMessageStreamTestFixture.testDomain, listOf("frodo.test")))
             },
             messageLookup = fixture.stream,
-            dbm = fixture.dbm,
         )
         val messageId = Uuid.random()
         record(

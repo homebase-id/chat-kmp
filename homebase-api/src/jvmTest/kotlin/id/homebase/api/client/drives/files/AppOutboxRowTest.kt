@@ -137,6 +137,7 @@ class AppOutboxRowTest {
         credentialsManager = chat,
         peerUploadProvider = PeerDriveUploadProvider(http, chat, fileOps),
         fileHttpProvider = DriveFileHttpProvider(http, chat),
+        seals = noSeals,
         apps = AppClients(mapOf("location" to AppClient(location, http, fileOps, cache))),
     )
 

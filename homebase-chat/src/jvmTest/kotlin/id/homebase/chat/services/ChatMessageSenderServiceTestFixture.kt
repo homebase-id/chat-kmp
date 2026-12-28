@@ -1,8 +1,9 @@
 package id.homebase.chat.services
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
-import id.homebase.api.client.contacts.ContactKeys
+import id.homebase.api.client.contacts.PeerKey
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
+import id.homebase.api.client.drives.files.RecipientSeals
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.upload.DriveUploadProvider
 import id.homebase.api.client.eventbus.EventBus
@@ -104,6 +105,7 @@ class ChatMessageSenderServiceTestFixture : AutoCloseable {
             respondError(HttpStatusCode.InternalServerError)
         },
         fileOps: FileOperationsProvider = NoopFileOperationsProvider(),
+        seals: RecipientSeals = noSeals,
     ): ChatMessageSenderService {
         dbm = createInMemoryDbm()
         credentialsManager = ownerCredentials()
@@ -133,10 +135,10 @@ class ChatMessageSenderServiceTestFixture : AutoCloseable {
             credentialsManager = credentialsManager,
             conversations = conversationLookup,
             messageLookup = messageLookup?.invoke(dbm) ?: FakeMessageLookup(),
-            dbm = dbm,
             encryptor = encryptorOverride ?: payloadEncryptor,
             httpClient = HttpClient(MockEngine { request -> engineHandler(request) }),
             fileOps = fileOps,
+            seals = seals,
         )
     }
 
@@ -297,6 +299,9 @@ internal fun testConversation(
     conversationState = ConversationState.Active,
 )
 
+/** Nobody has a key to seal to. */
+val noSeals = RecipientSeals { to -> to.associateWith { PeerKey.NoDrive } }
+
 /**
  * The app's send spine over a test's own outbox and optimistic writer: one [PayloadCacheSeeder]
  * shared by the service and its [UploadService], as in DI. [httpClient] backs [DriveFileProvider],
@@ -309,10 +314,10 @@ internal fun testChatMessageSenderService(
     credentialsManager: CredentialsManager,
     conversations: ConversationParticipantLookup,
     messageLookup: MessageLookup,
-    dbm: DatabaseManager,
     encryptor: PayloadBundleEncryptor = FakePayloadBundleEncryptor(),
     httpClient: HttpClient = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }),
     fileOps: FileOperationsProvider = NoopFileOperationsProvider(),
+    seals: RecipientSeals = noSeals,
 ): ChatMessageSenderService {
     val driveCache = DriveFileProviderCached(httpClient, credentialsManager, fileOps)
     val driveFileProvider = DriveFileProvider(httpClient, credentialsManager, driveCache)
@@ -337,7 +342,7 @@ internal fun testChatMessageSenderService(
             payloadCacheSeeder = cacheSeeder,
         ),
         payloadDownloadService = PayloadDownloadService(payloadReader, fileOps),
-        contactKeys = ContactKeys(httpClient, credentialsManager, dbm),
+        seals = seals,
         shareSuggestionDonor = ShareSuggestionDonor(),
     )
 }

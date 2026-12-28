@@ -113,6 +113,7 @@ class HeaderOnlyLostReplyRecoveryTest {
             credentialsManager = credentialsManager,
             peerUploadProvider = PeerDriveUploadProvider(http, credentialsManager, fileOps),
             fileHttpProvider = DriveFileHttpProvider(http, credentialsManager),
+            seals = noSeals,
         )
     }
 
