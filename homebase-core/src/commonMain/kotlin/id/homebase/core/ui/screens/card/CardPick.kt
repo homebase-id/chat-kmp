@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.card
 
 import id.homebase.api.client.profile.ProfileAttribute
 import id.homebase.api.client.profile.ProfileAttributeTypes
+import kotlin.uuid.Uuid
 
 data class PickedCard(
     val isCircle: Boolean,
@@ -38,17 +39,17 @@ fun pickCard(attributes: List<ProfileAttribute>): PickedCard? =
             }
         }
 
-/** [isAnother] when [card] is known not to be the one that was sent. */
-internal data class SentCardPick(val card: PickedCard?, val isAnother: Boolean)
+/** [isCircle] is what the card was sent as; [isAnother] when [card] is known not to be the one that was sent. */
+internal data class SentCardPick(val card: PickedCard?, val isCircle: Boolean, val isAnother: Boolean)
 
 internal fun pickSentCard(attributes: List<ProfileAttribute>, sent: SentCard): SentCardPick {
-    if (sent.cardId != null) {
-        val exact = pickCard(attributes.filter { it.id == sent.cardId })
-        // Not read from the card: a circle without a card of its own is sent the public one.
-        if (exact != null) return SentCardPick(exact.copy(isCircle = sent.circleId != null), isAnother = false)
-    } else if (sent.circleId == null) {
-        return SentCardPick(pickCard(attributes.filterNot { it.isCircleCard() }), isAnother = false)
+    val asCircle = sent.circleId != null
+    if (sent.cardId != null && sent.cardId != Uuid.NIL) {
+        pickCard(attributes.filter { it.id == sent.cardId })?.let { return SentCardPick(it, asCircle, isAnother = false) }
+    } else if (sent.cardId != null || !asCircle) {
+        // Never stored, so it was the public card's look, also for a circle that borrows it.
+        return SentCardPick(pickCard(attributes.filterNot { it.isCircleCard() }), asCircle, isAnother = false)
     }
     val picked = pickCard(attributes)
-    return SentCardPick(picked, isAnother = sent.cardId != null || picked?.isCircle == false)
+    return SentCardPick(picked, isCircle = picked?.isCircle ?: asCircle, isAnother = sent.cardId != null || picked?.isCircle == false)
 }

@@ -65,7 +65,7 @@ internal suspend fun peerCard(
         "$odinId sent $sent, showing ${card?.priority}, another=${pick.isAnother}, of cards " +
             attributes.filter { it.type == ProfileAttributeTypes.PROFILE_CARD }.map { "${it.id} priority=${it.priority} encrypted=${it.isEncrypted}" }
     }
-    val audience = if (card?.isCircle == true) CardAudience.Circle(id = "", label = card.label.orEmpty()) else CardAudience.Public
+    val audience = if (pick.isCircle) CardAudience.Circle(id = "", label = card?.label.orEmpty()) else CardAudience.Public
     val overrides = card?.takeIf { it.design != null }?.overrides ?: CardOverrides.EMPTY
     val profileDrive = SystemDriveConstants.profileDrive.alias
     fun HomebaseImageData.srcAsync(drive: Uuid) = async { imageSrc(drive, this@srcAsync) }

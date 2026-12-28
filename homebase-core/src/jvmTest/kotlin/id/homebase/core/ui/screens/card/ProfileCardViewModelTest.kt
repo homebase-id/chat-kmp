@@ -1412,7 +1412,46 @@ class ProfileCardViewModelTest {
     }
 
     @Test
-    fun aPublicCardNeverSavedIsSentWithNoId() = runTest(dispatcher) {
+    fun aReadStartedBeforeACircleCardWasStoredForSendingDoesNotLoseIt() = runTest(dispatcher) {
+        val host = FakeHost().apply { onExport = { send(CardEvent.Png(pngBase64(), 4, 6)) } }
+        val sender = FakeCardSending(backgroundScope)
+        val store = FakeCardStore(keepWrites = true)
+        val source = FakeSource(profile, cardRepository = CardRepository(store))
+        val vm = sendingViewModel(host, sender, ViewModelStore(), source)
+        vm.onSentCardOpened(FRIENDS_CIRCLE_ID)
+        val slowRead = CompletableDeferred<Unit>()
+        source.liveCards = { store.attributes.also { slowRead.await() } }
+        vm.onPhotoChanged()
+
+        vm.onSendInChat(emptyList())
+        inRealTime { sender.started.await() }
+        slowRead.complete(Unit)
+
+        assertEquals(store.attributes.single().id, vm.uiState.value.cards.single { it.audience.isSameAs(CardAudience.Circle(FRIENDS_CIRCLE_ID, "")) }.id)
+    }
+
+    @Test
+    fun aCircleCardWhoseEditCouldNotBeStoredIsNotSentAsThePublicCard() = runTest(dispatcher) {
+        val host = FakeHost().apply { onExport = { send(CardEvent.Png(pngBase64(), 4, 6)) } }
+        val sender = FakeCardSending(backgroundScope)
+        val store = FakeCardStore().apply { gate = CompletableDeferred() }
+        val source = FakeSource(profile, cardRepository = CardRepository(store)).apply { circleList = listOf(CardCircle("office", "Office")) }
+        val vm = sendingViewModel(host, sender, ViewModelStore(), source)
+        vm.onCardShown()
+        vm.onSentCardOpened("office")
+        vm.onSectionShown("moments", false)
+        store.failWith = IllegalStateException("offline")
+        val shown = async { vm.sendEvents.first() }
+
+        vm.onSendInChat(emptyList())
+        store.gate?.complete(Unit)
+
+        assertEquals(CardSendEvent.Failed, inRealTime { shown.await() })
+        assertFalse(sender.started.isCompleted)
+    }
+
+    @Test
+    fun aPublicCardNeverSavedIsSentAsNeverStored() = runTest(dispatcher) {
         val host = FakeHost().apply { onExport = { send(CardEvent.Png(pngBase64(), 4, 6)) } }
         val sender = FakeCardSending(backgroundScope)
         val vm = sendingViewModel(host, sender, ViewModelStore())
@@ -1420,7 +1459,7 @@ class ProfileCardViewModelTest {
         vm.onSendInChat(emptyList())
         inRealTime { sender.started.await() }
 
-        assertEquals(ProfileCardDescriptor(), sender.card)
+        assertEquals(ProfileCardDescriptor(cardId = Uuid.NIL.toString()), sender.card)
     }
 
     @Test

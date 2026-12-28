@@ -532,7 +532,8 @@ Five kinds do:
 - **ProfileCard** (`dataType = 222`, `profilecard/`): the sender's profile card, its picture
   (the card export, the circle card for a circle share) under `chat_web0`; the descriptor holds
   `schemaVersion`, `circleId` (the circle whose card was sent; absent for the public card) and `cardId`
-  (the stored card, its profile attribute's id; absent on older messages and for a card never stored).
+  (the stored card, its profile attribute's id; all zeros for a card never stored, absent on older
+  messages).
   "Open card" opens that card in the app, or, when the reader can't read it, the one `pickCard` finds, and says so. Not forwardable: a circle card
   must not leave the circle it was sent to.
 
