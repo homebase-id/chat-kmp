@@ -135,11 +135,8 @@ const val FAMILY_CIRCLE_ID = "cefc4f7cbc8c34762e0f76703e7e174e"
 const val FRIENDS_CIRCLE_ID = "3d594614f445f6b00014e9b77730b833"
 const val WORK_CIRCLE_ID = "0f9263536b9fc61ada745644735bfd8f"
 
-// Drive slugs and drive type slugs. Every drive named in a permission request must carry both: the
-// server requires them rather than deriving them. These are the names odin-core already holds for
-// the built-in drives this app asks for — see `BuiltinDrives` (`DriveSlug` / `DriveTypeSlug`) in
-// odin-core — so they must match exactly, and the type slug is shared by every drive of that type.
-private const val CHAT_DRIVE_SLUG = "chat"
+// Each must match the drive's app definition in odin-core (`Apps/Platform`) exactly. Every request needs the type slug;
+// only one that may create its drive needs the drive slug.
 private const val CHAT_DRIVE_TYPE_SLUG = "chat"
 private const val STICKER_DRIVE_SLUG = "stickers"
 private const val STICKER_DRIVE_TYPE_SLUG = "sticker"
@@ -317,24 +314,19 @@ private val profileDriveRequest = TargetDriveAccessRequest(
     driveTypeSlug = PROFILE_DRIVE_TYPE_SLUG,
 )
 
-// Target drive access requests (general — excludes feed drive)
+// odin-core makes Chat's drive, so this must not be able to.
+private val chatDriveRequest = TargetDriveAccessRequest(
+    alias = chatTargetDrive.alias.toString(),
+    type = chatTargetDrive.type.toString(),
+    name = "",
+    description = "",
+    permissions = emptyList(),
+    driveTypeSlug = CHAT_DRIVE_TYPE_SLUG,
+    grantOnly = true,
+)
+
 val targetDriveAccessRequest: List<TargetDriveAccessRequest> =
-    listOf(
-        TargetDriveAccessRequest(
-            alias = chatTargetDrive.alias.toString(),
-            type = chatTargetDrive.type.toString(),
-            name = "Chat Drive",
-            description = "Drive which contains all the chat messages",
-            permissions =
-                listOf(
-                    DrivePermission.Read,
-                    DrivePermission.Write,
-                    DrivePermission.React
-                ),
-            driveSlug = CHAT_DRIVE_SLUG,
-            driveTypeSlug = CHAT_DRIVE_TYPE_SLUG,
-        ),
-    )
+    listOf(chatDriveRequest.copy(permissions = listOf(DrivePermission.Read, DrivePermission.Write, DrivePermission.React)))
 
 val vaultTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
     TargetDriveAccessRequest(
@@ -435,19 +427,8 @@ fun getMomentsPermissionExtensionConfig(): PermissionExtensionConfig {
     )
 }
 
-// Circle drive requests
 val circleDriveTargetRequest: List<TargetDriveAccessRequest> =
-    listOf(
-        TargetDriveAccessRequest(
-            alias = chatTargetDrive.alias.toString(),
-            type = chatTargetDrive.type.toString(),
-            name = "Chat Drive",
-            description = "Drive which contains all the chat messages",
-            permissions = listOf(DrivePermission.Write, DrivePermission.React),
-            driveSlug = CHAT_DRIVE_SLUG,
-            driveTypeSlug = CHAT_DRIVE_TYPE_SLUG,
-        )
-    )
+    listOf(chatDriveRequest.copy(permissions = listOf(DrivePermission.Write, DrivePermission.React)))
 
 /**
  * Get the permission extension config for checking missing permissions. Uses the same drives and
