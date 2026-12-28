@@ -172,7 +172,7 @@ data class SendStatusResult(
  *   the server has no copy (never landed) and Update otherwise.
  * - Pending send (`isPendingSend`) → Sent if the server already has it
  *   (the pending tag just hasn't cleared — e.g. opened info too fast),
- *   otherwise Sending. An edit ([isEdit]) is always Sending: the server has the message it changes. No retry while still in the outbox.
+ *   otherwise Sending. An edit still in the outbox ([isEditQueued]) is Sending: the server has the message it changes. No retry while still in the outbox.
  * - Settled + `deliveryFailed` → DeliveryFailed: our upload landed but ≥1
  *   recipient transfer failed (the bubble's orange state). Retry sends it again
  *   to those it can still go to ([canSendAgain]).
@@ -190,7 +190,7 @@ fun deriveSendStatus(
     serverPresence: ServerPresence,
     canSendAgain: Boolean = false,
     isRetrying: Boolean = false,
-    isEdit: Boolean = false,
+    isEditQueued: Boolean = false,
 ): SendStatusResult = when {
     !isOwnMessage -> SendStatusResult(null, null)
     isRetrying -> SendStatusResult(OutgoingSendState.Sending, null)
@@ -199,7 +199,7 @@ fun deriveSendStatus(
         retryMode = if (serverPresence == ServerPresence.Absent) RetryMode.Create else RetryMode.Update,
     )
     isPendingSend -> SendStatusResult(
-        sendState = if (serverPresence == ServerPresence.Present && !isEdit) OutgoingSendState.Sent else OutgoingSendState.Sending,
+        sendState = if (serverPresence == ServerPresence.Present && !isEditQueued) OutgoingSendState.Sent else OutgoingSendState.Sending,
         retryMode = null,
     )
     deliveryFailed ->

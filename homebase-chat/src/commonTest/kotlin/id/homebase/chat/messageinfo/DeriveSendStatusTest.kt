@@ -228,14 +228,14 @@ class DeriveSendStatusTest {
     }
 
     @Test
-    fun aPendingEditIsStillSendingAlthoughTheServerHasTheMessage() {
+    fun aQueuedEditIsStillSendingAlthoughTheServerHasTheMessage() {
         val result = deriveSendStatus(
             isOwnMessage = true,
             isPendingSend = true,
             isFailedSend = false,
             deliveryFailed = false,
             serverPresence = ServerPresence.Present,
-            isEdit = true,
+            isEditQueued = true,
         )
         assertEquals(OutgoingSendState.Sending, result.sendState)
         assertFalse(result.canRetry)
