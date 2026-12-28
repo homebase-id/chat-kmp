@@ -12,15 +12,19 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CardViewerViewModelTest {
@@ -35,8 +39,11 @@ class CardViewerViewModelTest {
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun viewModel(isAnother: Boolean = false, load: suspend (OdinId) -> CardPayload) =
-        CardViewerViewModel(owner, { PeerCard(load(it), isAnother) }, { host })
+    private fun viewModel(
+        isAnother: Boolean = false,
+        posts: suspend (OdinId) -> List<CardPost> = { emptyList() },
+        load: suspend (OdinId) -> CardPayload,
+    ) = CardViewerViewModel(owner, { PeerCard(load(it), isAnother) }, posts, { host })
 
     @Test
     fun theFetchedCardIsRenderedAndShownOnceThePageIsReady() = runTest {
@@ -141,5 +148,37 @@ class CardViewerViewModelTest {
     fun aCardOtherThanTheSentOneIsMarked() = runTest {
         assertTrue(viewModel(isAnother = true) { payload }.uiState.value.isAnotherCard)
         assertFalse(viewModel { payload }.uiState.value.isAnotherCard)
+    }
+
+    private val post = CardPost(id = "1", href = "https://frodo.dotyou.cloud/posts/public-posts/a", date = 1, type = "tweet")
+
+    @Test
+    fun theCardShowsBeforeItsPostsAndAgainWithThem() = runTest {
+        val posts = CompletableDeferred<List<CardPost>>()
+        viewModel(posts = { posts.await() }) { payload }
+        assertEquals(listOf(payload), host.rendered.toList())
+
+        posts.complete(listOf(post))
+
+        assertEquals(listOf(payload, payload.copy(data = payload.data.copy(posts = listOf(post)))), host.rendered.toList())
+    }
+
+    @Test
+    fun aCardThatHidesPostsNeverGetsThem() = runTest {
+        val hiding = payload.copy(overrides = CardOverrides(fields = CardFields(hiddenSections = listOf(CARD_SECTION_POSTS))))
+        viewModel(posts = { listOf(post) }) { hiding }
+
+        assertEquals(listOf(hiding), host.rendered.toList())
+    }
+
+    @Test
+    fun aFailedCardCanBeRetriedWhileItsPostsAreStillLoading() = runTest {
+        var fail = true
+        val vm = viewModel(posts = { withContext(NonCancellable) { awaitCancellation() } }) { if (fail) throw NetworkException(UnknownHostException("frodo.dotyou.cloud")) else payload }
+        fail = false
+
+        vm.retry()
+
+        assertEquals(listOf(payload), host.rendered.toList())
     }
 }

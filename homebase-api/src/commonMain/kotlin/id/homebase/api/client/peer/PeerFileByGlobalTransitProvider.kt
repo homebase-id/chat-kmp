@@ -141,7 +141,7 @@ class PeerFileByGlobalTransitProvider(
     suspend fun payloadBytesByFileId(
         peer: OdinId, driveId: Uuid, fileId: Uuid, key: String, keyHeader: KeyHeader, thumbSize: Int? = null, version: Long? = null,
     ): ByteArray? {
-        val path = "/peer/${peer.domainName}/drives/$driveId/files/$fileId/payload/$key" + thumbSize?.let { "/thumb/$it/$it" }.orEmpty()
+        val path = "/peer/${peer.domainName}/drives/$driveId/files/$fileId/payload/$key" + thumbSize?.let { "/thumb/$it/$it" }.orEmpty() + versionQuery(version)
         val read: suspend () -> ByteApiResponse = {
             val creds = requireCreds()
             fetch(apiUrl(creds.domain, path), creds.accessToken, PayloadSizePolicy.RENDER_LIMIT_BYTES, onDownloadProgress = null)

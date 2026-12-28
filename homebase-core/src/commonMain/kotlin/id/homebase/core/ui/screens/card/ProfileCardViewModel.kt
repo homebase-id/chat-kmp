@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.card
 
+import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.file.contentTypeFromBytes
@@ -353,8 +354,8 @@ class DefaultProfileCardSource(
         override suspend fun query(channelId: Uuid, request: QueryBatchRequest) =
             driveQueryProvider.queryBatch(channelId, request)
 
-        override suspend fun payloadText(channelId: Uuid, fileId: Uuid, key: String): String? =
-            payloadReader.bytesWithServerKey(PayloadLocation.Own(channelId, fileId), key)?.decodeToString()
+        override suspend fun payloadText(channelId: Uuid, fileId: Uuid, payload: PayloadDescriptor): String? =
+            payloadReader.bytesWithServerKey(PayloadLocation.Own(channelId, fileId), payload.key)?.decodeToString()
     }
 
     override suspend fun writeShareImage(png: ByteArray): String =
@@ -2027,9 +2028,7 @@ class ProfileCardViewModel(
     }
 
     private suspend fun linkThumbSrcs(attributes: List<ProfileAttribute>): Map<String, String> =
-        attributes
-            .filter { it.type == ProfileAttributeTypes.LINK && CardLinkLook.styleOf(it) == CardLinkLook.THUMB }
-            .mapNotNull { CardLinkLook.thumbOf(it.data) }
+        attributes.linkThumbs()
             .mapNotNull { thumb -> ownPhotoImage(thumb)?.let { thumb.fileId to imageSrcAsync(it, CARD_IMAGE_MAX_EDGE) } }
             .mapNotNull { (fileId, src) -> src.await()?.let { fileId to it } }
             .toMap()
@@ -2052,15 +2051,8 @@ class ProfileCardViewModel(
         }
     }
 
-    private suspend fun <T> attempt(what: String, onFailure: (Exception) -> Unit = {}, block: suspend () -> T): T? = try {
-        block()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Logger.w(tag = TAG, throwable = e) { "$what failed" }
-        onFailure(e)
-        null
-    }
+    private suspend fun <T> attempt(what: String, onFailure: (Exception) -> Unit = {}, block: suspend () -> T): T? =
+        attempt(TAG, what, onFailure, block)
 }
 
 private data class StaleTile(val card: ProfileCard, val key: String, val payload: CardPayload, val hash: String)

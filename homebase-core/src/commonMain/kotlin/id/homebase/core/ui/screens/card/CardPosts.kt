@@ -9,6 +9,7 @@ import id.homebase.api.client.drives.QueryBatchResponse
 import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
 import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
+import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.isVisibleTo
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.profile.ProfileVisibility
@@ -44,7 +45,7 @@ data class CardPostEntry(val post: CardPost, val image: HomebaseImageData?)
 interface CardPostDrives {
     suspend fun channelIds(): List<Uuid>
     suspend fun query(channelId: Uuid, request: QueryBatchRequest): QueryBatchResponse
-    suspend fun payloadText(channelId: Uuid, fileId: Uuid, key: String): String?
+    suspend fun payloadText(channelId: Uuid, fileId: Uuid, payload: PayloadDescriptor): String?
 }
 
 internal class CardChannel(val slug: String)
@@ -74,7 +75,7 @@ private suspend fun channelPosts(odinId: String, channelId: Uuid, drives: CardPo
 private suspend fun channelDefinition(channelId: Uuid, definition: HomebaseFile, drives: CardPostDrives): ChannelDefinition? {
     val json = definition.fileMetadata.appData.content?.ifBlank { null }
         ?: definition.fileMetadata.getPayloadDescriptor(DEFAULT_PAYLOAD_KEY)
-            ?.let { drives.payloadText(channelId, definition.fileId, it.key) }
+            ?.let { drives.payloadText(channelId, definition.fileId, it) }
     val content = json?.let { runCatching { OdinSystemSerializer.deserialize<ChannelDefinition>(it) }.getOrNull() }
     if (content == null) Logger.w(tag = TAG) { "channel $channelId definition unreadable, skipped" }
     return content
