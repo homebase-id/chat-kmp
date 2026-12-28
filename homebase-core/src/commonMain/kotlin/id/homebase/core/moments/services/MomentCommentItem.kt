@@ -30,8 +30,6 @@ data class MomentCommentItem(
     val keyHeader: KeyHeader,
     val payloads: List<PayloadDescriptor>,
     val previewThumbnail: EmbeddedThumb?,
-    /** Null hides the comment's edit and delete. */
-    val versionTag: Uuid?,
     /**
      * Embedded reaction summary on the comment file. Drives the per-emoji
      * count pill under the comment body.

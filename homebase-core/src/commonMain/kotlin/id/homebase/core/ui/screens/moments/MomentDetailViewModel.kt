@@ -10,7 +10,6 @@ import co.touchlab.kermit.Logger
 import kotlinx.coroutines.CancellationException
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.CredentialsManager
-import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.files.ExportDestination
 import id.homebase.api.client.drives.files.PayloadDownloadService
 import id.homebase.api.common.OdinId
@@ -19,14 +18,9 @@ import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.extensionForContentType
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.core.contacts.ContactUiModel
-import id.homebase.chat.data.ConversationUiModel
-import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.core.contacts.ContactService
-import id.homebase.chat.services.toChatDeliveryStatus
-import id.homebase.chat.services.toErrorDetailRes
 import id.homebase.core.moments.services.MomentCommentItem
 import id.homebase.core.moments.services.MomentFeedItem
-import id.homebase.core.moments.services.MomentSource
 import id.homebase.core.moments.services.MomentsSource
 import id.homebase.core.settings.UserPreferences
 import id.homebase.core.util.AlbumSaveResult
@@ -35,6 +29,7 @@ import id.homebase.core.util.saveReceived
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -72,9 +67,7 @@ class MomentDetailViewModel(
     private val momentsSource: MomentsSource,
     private val credentialsManager: CredentialsManager,
     private val userPreferences: UserPreferences,
-    conversationStream: ConversationStream,
     private val contactService: ContactService,
-    private val driveFileProvider: DriveFileProvider,
     private val payloadReader: PayloadReader,
     private val fileOperationsProvider: FileOperationsProvider,
     private val payloadDownloadService: PayloadDownloadService,
@@ -85,33 +78,19 @@ class MomentDetailViewModel(
     private val _selfOdinId = MutableStateFlow<OdinId?>(null)
 
     /**
-     * Compose-screen-local state — comment composer/edit fields plus the
-     * moment-delete dialog. Bundled into a single flow so the
+     * Compose-screen-local state, bundled into a single flow so the
      * [uiState] combine stays within the 5-flow typed overload.
      */
     private data class ScreenLocalState(
-        val commentDraft: String = "",
-        val isPostingComment: Boolean = false,
-        val editingCommentId: Uuid? = null,
-        val editingCommentDraft: String = "",
-        val isSavingCommentEdit: Boolean = false,
         val isEditingDescription: Boolean = false,
         val descriptionDraft: String = "",
         val isSavingDescription: Boolean = false,
-        val showDeleteDialog: Boolean = false,
         val isDeletingMoment: Boolean = false,
         val isSavingMedia: Boolean = false,
         val isSharingMedia: Boolean = false,
-        val deletingCommentIds: Set<Uuid> = emptySet(),
-        val deleteCommentDialogTarget: Uuid? = null,
-        val sharedWithExpanded: Boolean = false,
-        val isTransferHistoryLoading: Boolean = false,
-        val transferHistoryLoaded: Boolean = false,
-        val recipientDeliveries: List<RecipientDeliveryUiModel> = emptyList(),
         val showReactionsSheet: Boolean = false,
         val isReactionsLoading: Boolean = false,
         val reactions: List<MomentReactionUiModel> = emptyList(),
-        val pendingLocalPreviewModel: Any? = null,
     )
 
     private val _screenLocal = MutableStateFlow(ScreenLocalState())
@@ -135,70 +114,29 @@ class MomentDetailViewModel(
         viewModelScope.launch {
             _selfOdinId.value = credentialsManager.getActiveCredentials()?.domain
         }
-        // Mirror the source's transient local preview for *this* moment so
-        // the reels/detail media area can show the picked media (a video's
-        // poster bytes, a photo's path) during the "Preparing…" window before
-        // payloads land — otherwise the empty-payloads branch shows only a
-        // black backdrop (the timeline card already does this via the feed VM).
-        viewModelScope.launch {
-            momentsSource.pendingLocalPreviews
-                .map { it[momentId] }
-                .distinctUntilChanged()
-                .collect { model ->
-                    _screenLocal.update { it.copy(pendingLocalPreviewModel = model) }
-                }
-        }
     }
 
-    /**
-     * Resolve the moment + its shared-with audience in one flow so the main
-     * uiState combine stays within the 5-typed-overload limit. We need the
-     * conversations to translate a `MomentSource` id into a human-readable
-     * label; doing it here keeps the downstream combine focused on screen
-     * state.
-     */
-    private val momentWithSharedWith: kotlinx.coroutines.flow.Flow<MomentWithSharedWith> = combine(
-        momentsSource.feed,
-        conversationStream.conversations,
-        contactService.contacts,
-        _selfOdinId,
-    ) { feed, conversationsData, contacts, self ->
-        val match = momentIn(feed)
-        val sharedWith = match?.let {
-            resolveSharedWith(it, conversationsData.items, contacts, self)
+    private val momentInChat: Flow<Pair<MomentFeedItem, SharedInChat>?> =
+        combine(momentsSource.feed, contactService.contacts) { feed, contacts ->
+            momentIn(feed)?.let { it to it.sharedInChat(contacts) }
         }
-        val avatars = match?.let { resolveRecipientAvatars(it, contacts, self) }.orEmpty()
-        MomentWithSharedWith(match, sharedWith, avatars)
-    }
 
     val uiState: StateFlow<MomentDetailUiState> = combine(
-        momentWithSharedWith,
+        momentInChat,
         _overlay,
         momentsSource.commentsFor(momentId),
         _screenLocal,
         _selfOdinId,
-    ) { momentBundle, overlay, comments, local, self ->
-        stateOf(momentBundle.moment, self, comments, local.pendingLocalPreviewModel).copy(
+    ) { shown, overlay, comments, local, self ->
+        stateOf(shown?.first, self, comments).copy(
             fullScreenOverlay = overlay,
-            commentDraft = local.commentDraft,
-            isPostingComment = local.isPostingComment,
-            editingCommentId = local.editingCommentId,
-            editingCommentDraft = local.editingCommentDraft,
-            isSavingCommentEdit = local.isSavingCommentEdit,
             isEditingDescription = local.isEditingDescription,
             descriptionDraft = local.descriptionDraft,
             isSavingDescription = local.isSavingDescription,
-            showDeleteDialog = local.showDeleteDialog,
             isDeleting = local.isDeletingMoment,
             isSavingMedia = local.isSavingMedia,
             isSharingMedia = local.isSharingMedia,
-            deletingCommentIds = local.deletingCommentIds,
-            deleteCommentDialogTarget = local.deleteCommentDialogTarget,
-            sharedWith = momentBundle.sharedWith,
-            sharedWithExpanded = local.sharedWithExpanded,
-            isTransferHistoryLoading = local.isTransferHistoryLoading,
-            recipientDeliveries = local.recipientDeliveries,
-            recipientAvatars = momentBundle.recipientAvatars,
+            sharedInChat = shown?.second,
             showReactionsSheet = local.showReactionsSheet,
             isReactionsLoading = local.isReactionsLoading,
             reactions = local.reactions,
@@ -211,7 +149,6 @@ class MomentDetailViewModel(
             momentIn(momentsSource.feed.value),
             _selfOdinId.value,
             momentsSource.commentsFor(momentId).value,
-            momentsSource.pendingLocalPreviews.value[momentId],
         ),
     )
 
@@ -221,13 +158,10 @@ class MomentDetailViewModel(
         moment: MomentFeedItem?,
         self: OdinId?,
         comments: List<MomentCommentItem>,
-        pendingLocalPreviewModel: Any?,
     ) = MomentDetailUiState(
         moment = moment,
-        offers = momentsSource.offers,
         removal = moment?.let(momentsSource::removal),
         isLoading = moment == null,
-        pendingLocalPreviewModel = pendingLocalPreviewModel,
         initialPayloadKey = initialPayloadKey,
         comments = comments,
         selfOdinId = self,
@@ -269,82 +203,12 @@ class MomentDetailViewModel(
         }
     }
 
-    private data class MomentWithSharedWith(
-        val moment: MomentFeedItem?,
-        val sharedWith: SharedWithDisplay?,
-        val recipientAvatars: List<RecipientBaseUiModel>,
+    private fun MomentFeedItem.sharedInChat(contacts: List<ContactUiModel>) = SharedInChat(
+        sharedBy = senderOdinId?.displayName(contacts),
+        sentBy = inChat.sentBy?.displayName(contacts),
+        isMarked = inChat.isMarked,
+        sharedAtMs = createdMs,
     )
-
-    /**
-     * Flat per-individual recipient list for the avatar stack + (for received
-     * moments) the expanded recipient list. Drawn directly from
-     * `MomentFeedItem.recipients` — the underlying transit recipient list,
-     * which carries individual OdinIds even when the audience picker framed
-     * the post around a group. Self is filtered out so the active user
-     * doesn't see their own address listed under "Shared with".
-     */
-    private fun resolveRecipientAvatars(
-        moment: MomentFeedItem,
-        contacts: List<ContactUiModel>,
-        self: OdinId?,
-    ): List<RecipientBaseUiModel> {
-        return moment.recipients
-            .distinct()
-            .filter { it != self }
-            .map { odinId ->
-                RecipientBaseUiModel(
-                    odinId = odinId,
-                    displayName = odinId.displayName(contacts),
-                )
-            }
-    }
-
-    private fun resolveSharedWith(
-        moment: MomentFeedItem,
-        conversations: List<ConversationUiModel>,
-        contacts: List<ContactUiModel>,
-        self: OdinId?,
-    ): SharedWithDisplay? {
-        moment.inChat?.let { chat ->
-            return SharedWithDisplay.InChat(
-                sharedBy = moment.senderOdinId?.displayName(contacts),
-                sentBy = chat.sentBy?.displayName(contacts),
-                isMarked = chat.isMarked,
-                sharedAtMs = moment.createdMs,
-            )
-        }
-        val source = moment.source
-
-        // Chat-conversation source: one entry, conversation title (with a
-        // localised fallback when the conversation list hasn't loaded yet).
-        if (source is MomentSource.Conversation) {
-            val convo = conversations.firstOrNull { it.id == source.conversationId }
-            return SharedWithDisplay.Recipients(
-                listOf(SharedWithEntry.Conversation(name = convo?.getDisplayName())),
-            )
-        }
-
-        // Not a chat. Fall back to the
-        // flat recipient list the writer always populates — this is the path
-        // for individuals-only posts and for legacy moments that still carry
-        // recipients but no source. Filter self so the receiver doesn't see
-        // their own address listed.
-        val flatRecipients = moment.recipients.distinct().filter { it != self }
-        if (flatRecipients.isEmpty()) {
-            // "Private" means the author kept this with no recipients. For a
-            // received moment (sender != self), an empty co-recipient list
-            // just means "1:1 share to you alone" — never private; emit
-            // [JustYou] so the receiver gets an explicit confirmation rather
-            // than an ambiguous missing row. Same "is mine" rule as the
-            // uiState combine (line 155) and the feed card's isPrivate().
-            val isMine = moment.senderOdinId == null ||
-                (self != null && moment.senderOdinId == self)
-            return if (isMine) SharedWithDisplay.Private else SharedWithDisplay.JustYou
-        }
-        return SharedWithDisplay.Recipients(
-            flatRecipients.map { SharedWithEntry.Individual(name = it.displayName(contacts)) },
-        )
-    }
 
     /**
      * Friendly display name from the user's contacts when one is on file;
@@ -384,26 +248,6 @@ class MomentDetailViewModel(
                 _overlay.value = null
             }
 
-            is MomentDetailUiAction.CommentDraftChanged ->
-                _screenLocal.update { it.copy(commentDraft = action.text) }
-
-            MomentDetailUiAction.PostComment -> postComment()
-
-            is MomentDetailUiAction.StartEditComment -> {
-                val target = uiState.value.comments.firstOrNull { it.id == action.commentId } ?: return
-                _screenLocal.update {
-                    it.copy(editingCommentId = action.commentId, editingCommentDraft = target.body)
-                }
-            }
-
-            is MomentDetailUiAction.EditCommentDraftChanged ->
-                _screenLocal.update { it.copy(editingCommentDraft = action.text) }
-
-            MomentDetailUiAction.SaveCommentEdit -> saveCommentEdit()
-
-            MomentDetailUiAction.CancelCommentEdit ->
-                _screenLocal.update { it.copy(editingCommentId = null, editingCommentDraft = "") }
-
             MomentDetailUiAction.StartEditDescription -> {
                 // Owner-only; seed the draft with the current description.
                 if (!uiState.value.isMine) return
@@ -426,29 +270,9 @@ class MomentDetailViewModel(
             is MomentDetailUiAction.ToggleReactionOnComment ->
                 toggleCommentReaction(action.commentId, action.emoji)
 
-            MomentDetailUiAction.RequestDeleteMoment ->
-                if (uiState.value.removal?.confirms == false) deleteMoment(forEveryone = true)
-                else _screenLocal.update { it.copy(showDeleteDialog = true) }
+            MomentDetailUiAction.DeleteMoment -> deleteMoment()
 
             MomentDetailUiAction.ShowInChat -> momentsSource.showInChat(momentId)
-
-            MomentDetailUiAction.DismissDeleteDialog ->
-                _screenLocal.update { it.copy(showDeleteDialog = false) }
-
-            is MomentDetailUiAction.ConfirmDeleteMoment ->
-                deleteMoment(action.forEveryone)
-
-            is MomentDetailUiAction.RequestDeleteComment ->
-                _screenLocal.update { it.copy(deleteCommentDialogTarget = action.commentId) }
-
-            MomentDetailUiAction.DismissDeleteCommentDialog ->
-                _screenLocal.update { it.copy(deleteCommentDialogTarget = null) }
-
-            is MomentDetailUiAction.ConfirmDeleteComment ->
-                deleteComment(action.commentId, action.forEveryone)
-
-            is MomentDetailUiAction.ToggleSharedWithExpansion ->
-                toggleSharedWithExpansion(action.expanded)
 
             is MomentDetailUiAction.ShareMedia -> shareMedia(action.payloadKey)
 
@@ -591,71 +415,6 @@ class MomentDetailViewModel(
         }
     }
 
-    /**
-     * Flip the expansion state and, on the first open against an authored
-     * moment, kick off the transfer-history fetch. Subsequent opens reuse the
-     * already-loaded rows — the data is a snapshot from the server, but we
-     * deliberately don't poll: the user can close+reopen to refresh.
-     *
-     * Gated on `isMine` because the server only returns transfer history to
-     * the file's author. For received moments the row collapses/expands but
-     * never fetches.
-     */
-    private fun toggleSharedWithExpansion(expanded: Boolean) {
-        _screenLocal.update { it.copy(sharedWithExpanded = expanded) }
-        if (!expanded) return
-
-        val current = uiState.value
-        if (!current.isMine || !momentsSource.offers.audienceTools) return
-        if (_screenLocal.value.transferHistoryLoaded) return
-        if (_screenLocal.value.isTransferHistoryLoading) return
-
-        val moment = current.moment ?: return
-        loadTransferHistory(driveId = moment.driveId, fileId = moment.fileId)
-    }
-
-    private fun loadTransferHistory(driveId: Uuid, fileId: Uuid) {
-        _screenLocal.update { it.copy(isTransferHistoryLoading = true) }
-        viewModelScope.launch {
-            try {
-                val history = driveFileProvider.getTransferHistory(driveId, fileId)
-                val entries = history?.history?.results.orEmpty()
-                    .distinctBy { it.recipient.lowercase() }
-                    .map { entry ->
-                        val odinId = OdinId(entry.recipient)
-                        val displayName = contactService.resolveByOdinId(odinId).name
-                            .takeIf { it.isNotBlank() }
-                            ?: odinId.domainName
-                        RecipientDeliveryUiModel(
-                            odinId = entry.recipient,
-                            displayName = displayName,
-                            deliveryStatus = entry.toChatDeliveryStatus(),
-                            errorDetailRes = entry.latestTransferStatus.toErrorDetailRes(),
-                        )
-                    }
-                _screenLocal.update {
-                    it.copy(
-                        recipientDeliveries = entries,
-                        isTransferHistoryLoading = false,
-                        transferHistoryLoaded = true,
-                    )
-                }
-            } catch (t: Throwable) {
-                Logger.e(throwable = t, tag = TAG) {
-                    "loadTransferHistory failed driveId=$driveId fileId=$fileId: ${t.message}"
-                }
-                // Mark not-loaded so the next expand retries — a transient
-                // network hiccup shouldn't permanently hide the rows.
-                _screenLocal.update {
-                    it.copy(
-                        isTransferHistoryLoading = false,
-                        transferHistoryLoaded = false,
-                    )
-                }
-            }
-        }
-    }
-
     private fun toggleMomentReaction(emoji: String) {
         viewModelScope.launch {
             try {
@@ -678,62 +437,6 @@ class MomentDetailViewModel(
                     "toggleReactionOnComment failed: ${t.message}"
                 }
                 _events.tryEmit(MomentDetailUiEvent.ReactionFailed(t.message))
-            }
-        }
-    }
-
-    private fun postComment() {
-        val local = _screenLocal.value
-        val body = local.commentDraft.trim()
-        if (body.isEmpty() || local.isPostingComment) return
-
-        _screenLocal.update { it.copy(isPostingComment = true) }
-        viewModelScope.launch {
-            try {
-                momentsSource.postComment(momentId = momentId, body = body)
-                _screenLocal.update { it.copy(commentDraft = "", isPostingComment = false) }
-            } catch (t: Throwable) {
-                Logger.e(throwable = t, tag = TAG) { "postComment failed: ${t.message}" }
-                _screenLocal.update { it.copy(isPostingComment = false) }
-                _events.tryEmit(MomentDetailUiEvent.CommentPostFailed(t.message))
-            }
-        }
-    }
-
-    private fun saveCommentEdit() {
-        val local = _screenLocal.value
-        val commentId = local.editingCommentId ?: return
-        val body = local.editingCommentDraft.trim()
-        if (body.isEmpty() || local.isSavingCommentEdit) return
-
-        // The version tag is needed to submit; if we don't have one yet (still
-        // optimistic), bail rather than racing with the in-flight initial post.
-        val current = uiState.value.comments.firstOrNull { it.id == commentId }
-        val versionTag = current?.versionTag
-        if (versionTag == null) {
-            _events.tryEmit(
-                MomentDetailUiEvent.CommentEditFailed(
-                    "Comment is still being posted — try again in a moment."
-                )
-            )
-            return
-        }
-
-        _screenLocal.update { it.copy(isSavingCommentEdit = true) }
-        viewModelScope.launch {
-            try {
-                momentsSource.editComment(commentId = commentId, versionTag = versionTag, body = body)
-                _screenLocal.update {
-                    it.copy(
-                        editingCommentId = null,
-                        editingCommentDraft = "",
-                        isSavingCommentEdit = false,
-                    )
-                }
-            } catch (t: Throwable) {
-                Logger.e(throwable = t, tag = TAG) { "updateComment failed: ${t.message}" }
-                _screenLocal.update { it.copy(isSavingCommentEdit = false) }
-                _events.tryEmit(MomentDetailUiEvent.CommentEditFailed(t.message))
             }
         }
     }
@@ -780,38 +483,12 @@ class MomentDetailViewModel(
         }
     }
 
-    private fun deleteComment(commentId: Uuid, forEveryone: Boolean) {
-        if (_screenLocal.value.deletingCommentIds.contains(commentId)) return
-        _screenLocal.update {
-            it.copy(
-                deleteCommentDialogTarget = null,
-                deletingCommentIds = it.deletingCommentIds + commentId,
-            )
-        }
-        viewModelScope.launch {
-            try {
-                momentsSource.deleteComment(commentId, deleteForEveryone = forEveryone)
-            } catch (t: Throwable) {
-                Logger.e(throwable = t, tag = TAG) { "deleteComment failed: ${t.message}" }
-                _events.tryEmit(MomentDetailUiEvent.CommentDeleteFailed(t.message))
-            } finally {
-                // Clear the in-flight marker either way — on success the comment
-                // has already been dropped from the comments list by the
-                // optimistic writer, so the row is gone; on failure the row
-                // is still visible and should accept further input.
-                _screenLocal.update {
-                    it.copy(deletingCommentIds = it.deletingCommentIds - commentId)
-                }
-            }
-        }
-    }
-
-    private fun deleteMoment(forEveryone: Boolean) {
+    private fun deleteMoment() {
         if (_screenLocal.value.isDeletingMoment) return
-        _screenLocal.update { it.copy(isDeletingMoment = true, showDeleteDialog = false) }
+        _screenLocal.update { it.copy(isDeletingMoment = true) }
         viewModelScope.launch {
             try {
-                momentsSource.deleteMoment(momentId, deleteForEveryone = forEveryone)
+                momentsSource.deleteMoment(momentId)
                 // Optimistic delete already removed the moment from the feed;
                 // surface the event so the screen pops back to the feed
                 // without waiting for a follow-up state read.

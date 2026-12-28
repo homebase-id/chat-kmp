@@ -70,7 +70,6 @@ import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.HomebaseImageLoader
-import id.homebase.core.moments.MomentsViewMode
 import id.homebase.core.moments.services.MomentFeedItem
 import id.homebase.core.moments.services.MomentsVideoSession
 import id.homebase.core.settings.UserPreferences
@@ -202,23 +201,20 @@ class MomentsWideScreenshotTest {
 
     private fun ComposeUiTest.show(
         items: List<MomentFeedItem>,
-        viewMode: MomentsViewMode,
         dark: Boolean,
         onDetail: (Uuid) -> Unit = {},
-    ) = showLive(mutableStateOf(items), viewMode, dark, onDetail)
+    ) = showLive(mutableStateOf(items), dark, onDetail)
 
     private fun ComposeUiTest.showLive(
         source: MutableState<List<MomentFeedItem>>,
-        viewMode: MomentsViewMode,
         dark: Boolean,
         onDetail: (Uuid) -> Unit = {},
         width: State<Dp>? = null,
         onFeedPaneWidthChange: (Dp) -> Unit = {},
-    ) = showUi({ MomentsFeedUiState(moments = source.value) }, viewMode, dark, onDetail, width, onFeedPaneWidthChange)
+    ) = showUi({ MomentsFeedUiState(moments = source.value) }, dark, onDetail, width, onFeedPaneWidthChange)
 
     private fun ComposeUiTest.showUi(
         ui: () -> MomentsFeedUiState,
-        viewMode: MomentsViewMode,
         dark: Boolean,
         onDetail: (Uuid) -> Unit = {},
         width: State<Dp>? = null,
@@ -229,19 +225,12 @@ class MomentsWideScreenshotTest {
         val items = state.moments
         HomebaseTheme(darkTheme = dark, followsSystemTheme = false) {
             Surface(modifier = if (width != null) Modifier.width(width.value) else Modifier) {
-                val mode = remember { mutableStateOf(viewMode) }
                 MomentsAdaptiveContent(
                     uiState = state,
-                    viewMode = mode.value,
-                    onViewModeChange = { mode.value = it },
-                    onAlbumZoomChange = {},
-                    onCreateMoment = {},
-                    onProfileClick = {},
                     onOpenMoment = { _, _ -> },
                     onAddReaction = { _, _ -> },
-                    onDeleteFailedMoment = {},
-                    onDismissUpload = {},
                     momentsSource = FakeMomentsSource(items),
+                    header = {},
                     onFeedPaneWidthChange = onFeedPaneWidthChange,
                     initialMomentIds = initialMomentIds,
                     detailPane = { id ->
@@ -256,7 +245,7 @@ class MomentsWideScreenshotTest {
     @Test
     fun aChatOpensTheWidePaneAtTheTappedMoment_loaded() = runDesktopComposeUiTest(1135, 800) {
         var shown: Uuid? = null
-        showUi({ MomentsFeedUiState(moments = moments) }, MomentsViewMode.Timeline, dark = false, onDetail = { shown = it }, initialMomentIds = listOf(moments[5].id))
+        showUi({ MomentsFeedUiState(moments = moments) }, dark = false, onDetail = { shown = it }, initialMomentIds = listOf(moments[5].id))
         waitForIdle()
         assertEquals(moments[5].id, shown)
     }
@@ -265,7 +254,7 @@ class MomentsWideScreenshotTest {
     fun aChatOpensTheWidePaneAtTheTappedMoment_afterLoading() = runDesktopComposeUiTest(1135, 800) {
         var shown: Uuid? = null
         val state = mutableStateOf(MomentsFeedUiState(moments = emptyList(), isLoading = true))
-        showUi({ state.value }, MomentsViewMode.Timeline, dark = false, onDetail = { shown = it }, initialMomentIds = listOf(moments[5].id))
+        showUi({ state.value }, dark = false, onDetail = { shown = it }, initialMomentIds = listOf(moments[5].id))
         waitForIdle()
         state.value = MomentsFeedUiState(moments = moments, isLoading = false)
         waitForIdle()
@@ -287,7 +276,7 @@ class MomentsWideScreenshotTest {
                     animatedVisibilityScope = this@AnimatedContent,
                     isActivePage = isActivePage,
                     isShownPage = isShownPage,
-                    page = rememberMomentPageState(openComments = false),
+                    page = rememberMomentPageState(),
                     floatingController = rememberFloatingReactionController(),
                     drawsChrome = true,
                     commentsDocked = commentsDocked,
@@ -323,12 +312,11 @@ class MomentsWideScreenshotTest {
         name: String,
         width: Int,
         height: Int,
-        mode: MomentsViewMode,
         items: List<MomentFeedItem> = moments,
     ) {
         for (dark in listOf(false, true)) {
             runDesktopComposeUiTest(width, height) {
-                show(items, mode, dark)
+                show(items, dark)
                 save("$name-${if (dark) "dark" else "light"}")
             }
         }
@@ -336,17 +324,14 @@ class MomentsWideScreenshotTest {
 
     @Test
     fun rendersEveryWidthInBothThemes() {
-        shot("phone-timeline", 411, 800, MomentsViewMode.Timeline)
-        shot("phone-album", 411, 800, MomentsViewMode.Album)
-        shot("capped-timeline", 900, 800, MomentsViewMode.Timeline)
-        shot("capped-tall", 900, 800, MomentsViewMode.Timeline, tallFirst)
-        shot("capped-album", 900, 800, MomentsViewMode.Album)
-        shot("pane-timeline-1135", 1135, 800, MomentsViewMode.Timeline)
-        shot("pane-tall-1135", 1135, 800, MomentsViewMode.Timeline, tallFirst)
-        shot("pane-text-1135", 1135, 800, MomentsViewMode.Timeline, talkFirst)
-        shot("pane-album-1135", 1135, 800, MomentsViewMode.Album)
-        shot("pane-timeline-1855", 1855, 1000, MomentsViewMode.Timeline)
-        shot("pane-text-1855", 1855, 1000, MomentsViewMode.Timeline, talkFirst)
+        shot("phone-timeline", 411, 800)
+        shot("capped-timeline", 900, 800)
+        shot("capped-tall", 900, 800, tallFirst)
+        shot("pane-timeline-1135", 1135, 800)
+        shot("pane-tall-1135", 1135, 800, tallFirst)
+        shot("pane-text-1135", 1135, 800, talkFirst)
+        shot("pane-timeline-1855", 1855, 1000)
+        shot("pane-text-1855", 1855, 1000, talkFirst)
     }
 
     @Test
@@ -354,7 +339,7 @@ class MomentsWideScreenshotTest {
         for (dark in listOf(false, true)) {
             runDesktopComposeUiTest(1135, 800) {
                 var detailShown = false
-                show(emptyList(), MomentsViewMode.Timeline, dark, onDetail = { detailShown = true })
+                show(emptyList(), dark, onDetail = { detailShown = true })
                 save("pane-empty-${if (dark) "dark" else "light"}")
                 assertTrue(!detailShown)
             }
@@ -364,7 +349,7 @@ class MomentsWideScreenshotTest {
     @Test
     fun clickingACardMovesTheSelectionIntoThePane() = runDesktopComposeUiTest(1135, 800) {
         val shown = mutableListOf<Uuid>()
-        show(moments, MomentsViewMode.Timeline, dark = false, onDetail = { if (shown.lastOrNull() != it) shown += it })
+        show(moments, dark = false, onDetail = { if (shown.lastOrNull() != it) shown += it })
         waitForIdle()
         assertEquals(moments.first().id, shown.last())
         onAllNodes(hasClickAction() and hasAnyDescendant(hasText(moments[1].description)))
@@ -379,7 +364,7 @@ class MomentsWideScreenshotTest {
     fun clickingASingleVideoCardSelectsItInThePane() = runDesktopComposeUiTest(1135, 800) {
         val items = listOf(moments.first { it.payloads.singleOrNull()?.contentType == "image/jpeg" }, video)
         val shown = mutableListOf<Uuid>()
-        show(items, MomentsViewMode.Timeline, dark = false, onDetail = { if (shown.lastOrNull() != it) shown += it })
+        show(items, dark = false, onDetail = { if (shown.lastOrNull() != it) shown += it })
         waitForIdle()
         assertEquals(items.first().id, shown.last())
         val cards = SemanticsMatcher("feed card") { it.config.getOrNull(SemanticsActions.OnClick)?.label != null }
@@ -525,7 +510,7 @@ class MomentsWideScreenshotTest {
     fun theDefaultSelectionStaysWhenANewerMomentArrives() = runDesktopComposeUiTest(1135, 800) {
         val source = mutableStateOf(moments)
         val shown = mutableListOf<Uuid>()
-        showLive(source, MomentsViewMode.Timeline, dark = false, onDetail = { shown += it })
+        showLive(source, dark = false, onDetail = { shown += it })
         waitForIdle()
         assertEquals(moments.first().id, shown.last())
         source.value = listOf(moment(99)) + moments
@@ -536,7 +521,7 @@ class MomentsWideScreenshotTest {
     @Test
     fun theDividerResizesTheFeedPaneBetweenItsMinimums() = runDesktopComposeUiTest(1440, 800) {
         val stored = mutableListOf<Dp>()
-        showLive(mutableStateOf(moments), MomentsViewMode.Timeline, dark = false, onFeedPaneWidthChange = { stored += it })
+        showLive(mutableStateOf(moments), dark = false, onFeedPaneWidthChange = { stored += it })
         waitForIdle()
         val divider = onNode(hasContentDescription("Resize the feed and moment panes"))
         fun dividerLeft() = divider.fetchSemanticsNode().boundsInRoot.left
@@ -566,7 +551,7 @@ class MomentsWideScreenshotTest {
     @Test
     fun crossingTheWideBreakpointKeepsTheScrolledFeed() = runDesktopComposeUiTest(1000, 800) {
         val width = mutableStateOf(411.dp)
-        showLive(mutableStateOf(moments), MomentsViewMode.Timeline, dark = false, width = width)
+        showLive(mutableStateOf(moments), dark = false, width = width)
         waitForIdle()
         onNode(hasScrollAction()).performScrollToIndex(6)
         waitForIdle()

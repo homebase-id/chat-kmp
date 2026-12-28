@@ -23,16 +23,12 @@ import id.homebase.resources.chat_error_moment_remove
 import id.homebase.resources.chat_moment_hide
 import id.homebase.resources.chat_moment_others_marks_kept
 import id.homebase.resources.chat_moment_remove
-import kotlinx.collections.immutable.ImmutableMap
-import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.emitAll
@@ -46,7 +42,7 @@ import org.jetbrains.compose.resources.StringResource
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-/** What the viewer shows for a chat's moment beyond a drive moment's fields. */
+/** How a moment came to be in its chat, and what taking it away does. */
 data class MomentInChat(
     val isMarked: Boolean,
     /** For a mark, who posted the photos in the chat; null is me. */
@@ -56,9 +52,9 @@ data class MomentInChat(
 
 /**
  * One chat's moments ([MomentStream.momentsFlow]: my stream), for the Moments viewer. A moment's reactions and
- * comments are the chat message's own: the shared moment's, or the marked message's. Comments are its replies
- * in the chat, read-only, since a new one would be a chat reply in the conversation. Nothing here uploads, so
- * there are no pending previews. Seen state is the chat's seen-up-to, by the server time of the moment opened.
+ * comments are the chat message's own: the shared moment's, or the marked message's. Comments are its replies in
+ * the chat, read-only, since a new one would be a chat reply in the conversation. Seen state is the chat's
+ * seen-up-to, by the server time of the moment opened.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatMomentsSource(
@@ -70,8 +66,6 @@ class ChatMomentsSource(
     private val scope: CoroutineScope,
     private val markSeen: suspend (conversationId: Uuid, upTo: Instant) -> Unit,
 ) : MomentsSource {
-    override val offers = MomentsSourceOffers(audienceTools = false, newComments = false, create = false, uploads = false, viewModes = false)
-
     private class Read(val moments: Map<Uuid, ChatMoment>, val load: MomentsLoad)
 
     private val read: StateFlow<Read> = flow {
@@ -98,9 +92,6 @@ class ChatMomentsSource(
     /** The message each [showInChat] asks for: the marked one, or a shared moment's status line. */
     val shownInChat: Flow<Uuid> = shownInChatAt.receiveAsFlow()
 
-    override val pendingLocalPreviews: StateFlow<ImmutableMap<Uuid, Any>> =
-        MutableStateFlow(persistentMapOf<Uuid, Any>()).asStateFlow()
-
     // One read of the conversation for every moment's replies, while any page shows comments.
     private val replies: StateFlow<Map<Uuid, List<MessageUiModel>>> = moments
         .map { stream -> stream.values.map { it.source }.distinctBy { it.id } }
@@ -125,21 +116,13 @@ class ChatMomentsSource(
     override suspend fun toggleReactionOnComment(commentId: Uuid, emoji: String): ToggleReactionResult =
         actions.toggleReaction(conversationId, commentId, emoji)
 
-    override suspend fun postComment(momentId: Uuid, body: String) = readOnly()
-    override suspend fun editComment(commentId: Uuid, versionTag: Uuid, body: String) = readOnly()
-    override suspend fun deleteComment(commentId: Uuid, deleteForEveryone: Boolean) = readOnly()
-
     override suspend fun editDescription(moment: MomentFeedItem, versionTag: Uuid, description: String) =
         sender.describeMoment(moment.id, description, momentStream)
 
-    override suspend fun deleteMoment(momentId: Uuid, deleteForEveryone: Boolean) {
+    override suspend fun deleteMoment(momentId: Uuid) {
         val result = sender.removeFromViewer(moment(momentId), momentStream, actions, credentialsManager.getActiveDomain())
         if (result == ViewerRemovalResult.OthersMarksKept) noticesSent.trySend(MR.string.chat_moment_others_marks_kept)
     }
-
-    override suspend fun discardFailedMoment(momentId: Uuid) = Unit
-
-    override suspend fun markViewed(upTo: MomentFeedItem) = Unit
 
     override suspend fun markShown(moment: MomentFeedItem) {
         val shown = moments.value[moment.id]?.takeIf { it.canBeUnseen(credentialsManager.getActiveDomain()) } ?: return
@@ -147,10 +130,10 @@ class ChatMomentsSource(
     }
 
     override fun removal(moment: MomentFeedItem): MomentRemoval =
-        if (moment.inChat?.removesForEveryone == true) {
-            MomentRemoval(MR.string.chat_moment_remove, confirms = false, failure = MR.string.chat_error_moment_remove)
+        if (moment.inChat.removesForEveryone) {
+            MomentRemoval(MR.string.chat_moment_remove, failure = MR.string.chat_error_moment_remove)
         } else {
-            MomentRemoval(MR.string.chat_moment_hide, confirms = false, failure = MR.string.chat_error_moment_hide)
+            MomentRemoval(MR.string.chat_moment_hide, failure = MR.string.chat_error_moment_hide)
         }
 
     override fun showInChat(momentId: Uuid) {
@@ -161,8 +144,6 @@ class ChatMomentsSource(
 
     private fun moment(id: Uuid): ChatMoment =
         moments.value[id] ?: throw IllegalArgumentException("No moment $id in this chat")
-
-    private fun readOnly(): Nothing = throw UnsupportedOperationException("A chat's comments are its replies, written in the chat")
 }
 
 internal fun ChatMoment.chatMomentFeedItem(self: OdinId?, chatDriveId: Uuid): MomentFeedItem {
@@ -181,9 +162,6 @@ internal fun ChatMoment.chatMomentFeedItem(self: OdinId?, chatDriveId: Uuid): Mo
         reactionPreview = source.reactionPreview,
         senderOdinId = message.postedBy(self).takeUnless { it == self },
         originalAuthor = photosBy,
-        source = MomentSource.Conversation(message.conversationId),
-        recipients = emptyList(),
-        commentsEnabled = true,
         versionTag = message.versionTag,
         ownReactions = source.ownReactions,
         inChat = MomentInChat(
@@ -206,7 +184,5 @@ internal fun MessageUiModel.chatComment(momentId: Uuid, chatDriveId: Uuid) = Mom
     keyHeader = keyHeader,
     payloads = payloads.orEmpty(),
     previewThumbnail = previewThumbnail,
-    // Null hides edit and delete: those stay in the chat.
-    versionTag = null,
     reactionPreview = reactionPreview,
 )

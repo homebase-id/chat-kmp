@@ -124,7 +124,6 @@ fun MomentInlineVideoTile(
     peer: PeerFileRef?,
     previewThumbnail: EmbeddedThumb? = null,
     localContext: LocalAttachmentContext? = null,
-    isUploading: Boolean = false,
     isPlaying: Boolean,
     onPlayTap: () -> Unit,
     /** Null opens on the first tap: a double-tap handler makes every tap wait to see if a second follows. */
@@ -203,13 +202,11 @@ fun MomentInlineVideoTile(
 
     var isPreloading by remember(fileId, payload.key) { mutableStateOf(false) }
     var preloadProgress by remember(fileId, payload.key) { mutableFloatStateOf(0f) }
-    if (!isUploading) {
-        VideoPreloadEffect(
-            data = videoPlayerData,
-            onPreloading = { isPreloading = it },
-            onProgress = { preloadProgress = it },
-        )
-    }
+    VideoPreloadEffect(
+        data = videoPlayerData,
+        onPreloading = { isPreloading = it },
+        onProgress = { preloadProgress = it },
+    )
     val imageData = remember(driveId, fileId, payload.key, payload.lastModified, peer, perPayloadKeyHeader, previewThumbnail) {
         HomebaseImageData.from(
             driveId = driveId,
@@ -531,7 +528,7 @@ fun MomentInlineVideoTile(
                     tint = Color.White,
                 )
             }
-        } else if (!isUploading) {
+        } else {
             // Idle-state decorations: play affordance, codec badge, duration.
             if (isButtonOnly) {
                 IconButton(
@@ -576,7 +573,7 @@ fun MomentInlineVideoTile(
 
         // Preload progress only meaningful while idle; once the user has
         // tapped play, VideoPlayerSurface owns the loading affordance.
-        if (isPreloading && !isUploading && !isPlaying) {
+        if (isPreloading && !isPlaying) {
             Box(
                 modifier = Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.4f)),
                 contentAlignment = Alignment.Center,

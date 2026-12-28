@@ -125,11 +125,7 @@ class UserPreferences(private val settings: Settings) {
     val autoSaveIncomingMediaSince: Long
         get() = settings.getLong("auto_save_incoming_media_since", 0L)
 
-    // Saved but not read yet: Moments' and Feed's saves to the album are still to be built.
-    var momentsAutoSaveIncomingMedia: Boolean
-        get() = settings.getBoolean("moments_auto_save", false)
-        set(value) = setAutoSave("moments_auto_save", value)
-
+    // Saved but not read yet: Feed's save to the album is still to be built.
     var feedAutoSaveIncomingMedia: Boolean
         get() = settings.getBoolean("feed_auto_save", false)
         set(value) = setAutoSave("feed_auto_save", value)

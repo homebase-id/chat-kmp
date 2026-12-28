@@ -1,17 +1,11 @@
 package id.homebase.core.moments.services
 
 import id.homebase.api.client.drives.files.reactions.ToggleReactionResult
-import id.homebase.core.moments.MomentsPreferences
-import id.homebase.core.moments.MomentsViewMode
 import id.homebase.core.widget.EmojiReaction
-import id.homebase.resources.MR
-import id.homebase.resources.moments_detail_menu_delete
-import kotlinx.collections.immutable.ImmutableMap
 import org.jetbrains.compose.resources.StringResource
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
@@ -23,13 +17,11 @@ import kotlin.uuid.Uuid
  * sends its actions to, so the screens don't know they are showing a chat's ([ChatMomentsSource]).
  *
  * Contract every implementation keeps:
- * - [load] holds every moment the source currently has, in no particular order (screens sort by
- *   view mode); it re-emits on any change, including reaction counts on an item. It leaves
+ * - [load] holds every moment the source currently has, in no particular order (screens sort
+ *   them); it re-emits on any change, including reaction counts on an item. It leaves
  *   [MomentsLoad.State.Loading] once the first full read has finished or failed, and does not go
  *   back to it while the source lives. [feed] is its moments.
  * - [commentsFor] returns a live list of one moment's comments, newest first.
- * - [pendingLocalPreviews] maps a moment still being prepared for upload to a local image model
- *   to show until its payloads land; a source with no uploads of its own keeps it empty.
  * - Reactions toggle: the current user's emoji is added, or removed if already there. The
  *   change, like every write here, shows in [feed] / [commentsFor] without a reload.
  * - Ids passed to any method are ids of items this source emitted; an unknown id fails or is a
@@ -37,12 +29,8 @@ import kotlin.uuid.Uuid
  * - The source decides what each action posts and to whom; the viewer adds nothing of its own.
  */
 interface MomentsSource {
-    /** What the viewer offers for this source beyond reading and reacting. */
-    val offers: MomentsSourceOffers get() = MomentsSourceOffers()
-
     val load: StateFlow<MomentsLoad>
     val feed: StateFlow<List<MomentFeedItem>>
-    val pendingLocalPreviews: StateFlow<ImmutableMap<Uuid, Any>>
 
     fun commentsFor(momentId: Uuid): StateFlow<List<MomentCommentItem>>
 
@@ -50,25 +38,16 @@ interface MomentsSource {
     suspend fun toggleReactionOnMoment(momentId: Uuid, emoji: String): ToggleReactionResult
     suspend fun toggleReactionOnComment(commentId: Uuid, emoji: String): ToggleReactionResult
 
-    suspend fun postComment(momentId: Uuid, body: String)
-    suspend fun editComment(commentId: Uuid, versionTag: Uuid, body: String)
     suspend fun editDescription(moment: MomentFeedItem, versionTag: Uuid, description: String)
 
-    suspend fun deleteMoment(momentId: Uuid, deleteForEveryone: Boolean)
-    suspend fun deleteComment(commentId: Uuid, deleteForEveryone: Boolean)
-
-    /** Drops a moment whose upload failed for good and never reached the server. */
-    suspend fun discardFailedMoment(momentId: Uuid)
-
-    /** Records that the user has seen received moments up to [upTo]; monotonic, best-effort. */
-    suspend fun markViewed(upTo: MomentFeedItem)
+    /** Takes the moment away as [removal] says. */
+    suspend fun deleteMoment(momentId: Uuid)
 
     /** [moment]'s detail page is showing; a source that keeps per-moment seen state records it here. */
     suspend fun markShown(moment: MomentFeedItem) = Unit
 
     /** How the detail menu takes [moment] away ([deleteMoment]). */
-    fun removal(moment: MomentFeedItem): MomentRemoval =
-        MomentRemoval(label = MR.string.moments_detail_menu_delete, confirms = true, failure = null)
+    fun removal(moment: MomentFeedItem): MomentRemoval
 
     /** Back to where [momentId] was shared, for a source that has such a place; else nothing. */
     fun showInChat(momentId: Uuid) = Unit
@@ -97,25 +76,5 @@ fun <T, R> StateFlow<T>.view(transform: (T) -> R): StateFlow<R> = object : State
     }
 }
 
-/** The menu entry's [label]; whether it asks "for me or for everyone" first; what a failure says (null: nothing). */
-data class MomentRemoval(val label: StringResource, val confirms: Boolean, val failure: StringResource?)
-
-/**
- * [audienceTools]: the delivery list.
- * [newComments]: a comment composer; without it comments are read-only.
- * [create]: posting a new moment from the feed.
- * [uploads]: its own moments upload from here, so the feed tracks their progress.
- * [viewModes]: the Album and Reels views; without it the feed and its detail are the Timeline.
- */
-data class MomentsSourceOffers(
-    val audienceTools: Boolean = true,
-    val newComments: Boolean = true,
-    val create: Boolean = true,
-    val uploads: Boolean = true,
-    val viewModes: Boolean = true,
-)
-
-fun MomentsSource.viewMode(preferences: MomentsPreferences): StateFlow<MomentsViewMode> =
-    if (offers.viewModes) preferences.viewMode else TimelineOnly
-
-private val TimelineOnly: StateFlow<MomentsViewMode> = MutableStateFlow(MomentsViewMode.Timeline)
+/** The menu entry's [label], and what a failure says. */
+data class MomentRemoval(val label: StringResource, val failure: StringResource)

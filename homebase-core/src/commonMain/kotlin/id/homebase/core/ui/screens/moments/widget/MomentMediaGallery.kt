@@ -44,7 +44,6 @@ fun MomentMediaGallery(
     animatedVisibilityScope: AnimatedVisibilityScope?,
     messageId: Uuid,
     downloadingFiles: Set<String>,
-    isUploading: Boolean = false,
     // Shared across all videos in the feed (one tap persists).
     isMuted: Boolean = true,
     onToggleMute: () -> Unit = {},
@@ -85,7 +84,6 @@ fun MomentMediaGallery(
                 animatedVisibilityScope = animatedVisibilityScope,
                 messageId = messageId,
                 downloadingFiles = downloadingFiles,
-                isUploading = isUploading,
                 fitToContent = fitToContent,
                 minAspect = minAspect,
                 peer = peer,
@@ -101,7 +99,6 @@ fun MomentMediaGallery(
                 isEncrypted = isEncrypted,
                 messageId = messageId,
                 downloadingFiles = downloadingFiles,
-                isUploading = isUploading,
                 isMuted = isMuted,
                 onToggleMute = onToggleMute,
                 onMediaClick = onMediaClick,
@@ -135,7 +132,6 @@ private fun SingleImageLayout(
     animatedVisibilityScope: AnimatedVisibilityScope?,
     messageId: Uuid,
     downloadingFiles: Set<String>,
-    isUploading: Boolean,
     fitToContent: Boolean = false,
     minAspect: Float? = null,
     peer: PeerFileRef?,
@@ -197,7 +193,6 @@ private fun SingleImageLayout(
             animatedVisibilityScope = animatedVisibilityScope,
             isDownloading = downloadingFiles.contains("${messageId}_${payload.key}"),
             messageId = messageId,
-            isUploading = isUploading,
             peer = peer,
         )
     }

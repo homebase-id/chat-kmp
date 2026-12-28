@@ -419,21 +419,8 @@
     <!-- Moments add-on -->
     <string name="moments_label">Moments</string>
     <string name="moments_welcome">Øjeblikke der er værd at huske</string>
-    <string name="moments_empty_body">Billeder, videoer og noter, du deler, vises her.</string>
-    <string name="moments_empty_action">Tilføj et øjeblik</string>
     <string name="moments_settings_section">Moments</string>
-    <string name="moments_create_action">Opret et nyt øjeblik</string>
     <string name="moments_post_open">Åbn øjeblik</string>
-    <string name="moments_view_menu">Skift visning</string>
-    <string name="moments_view_timeline">Tidslinje</string>
-    <string name="moments_view_album">Album</string>
-    <string name="moments_view_reels">Reels</string>
-    <string name="moments_album_zoom_day">Dag</string>
-    <string name="moments_album_zoom_month">Måned</string>
-    <string name="moments_album_zoom_year">År</string>
-    <string name="moments_album_zoom_label">Zoomniveau</string>
-    <string name="moments_album_text_only_label">Tekstøjeblik</string>
-    <string name="moments_album_extra_count">+%1$d</string>
     <string name="moments_reaction_like">Synes godt om</string>
     <string name="moments_detail_no_description">Ingen beskrivelse tilføjet</string>
     <string name="moments_detail_edit_description">Redigér beskrivelse</string>
@@ -442,46 +429,21 @@
     <string name="moments_detail_metadata_captured">Optaget</string>
     <string name="moments_detail_comments_section">Kommentarer</string>
     <string name="moments_detail_no_comments">Ingen kommentarer endnu</string>
-    <string name="moments_detail_first_comment">Vær den første til at sige noget</string>
-    <string name="moments_detail_add_comment_hint">Tilføj en kommentar</string>
-    <string name="moments_detail_send_comment">Send kommentar</string>
     <string name="moments_detail_comment_you">Dig</string>
-    <string name="moments_detail_comment_edit">Redigér</string>
-    <string name="moments_detail_comment_save">Gem</string>
-    <string name="moments_detail_comment_cancel">Annullér</string>
     <string name="moments_detail_menu_more">Flere muligheder</string>
-    <string name="moments_detail_menu_delete">Slet</string>
     <string name="moments_detail_menu_save_current">Gem nuværende</string>
     <string name="moments_detail_menu_share">Del</string>
     <string name="moments_detail_menu_info">Info</string>
-    <string name="moments_detail_delete_dialog_title">Slet dette øjeblik?</string>
-    <string name="moments_detail_comment_delete">Slet</string>
-    <string name="moments_detail_delete_comment_dialog_title">Slet denne kommentar?</string>
-    <string name="moments_detail_shared_with">Delt med</string>
-    <string name="moments_detail_shared_with_conversation_fallback">Samtale</string>
     <string name="moments_detail_shared_with_more">+%1$d</string>
     <string name="moments_resize_panes">Tilpas bredden på feedet og øjebliksvisningen</string>
-    <string name="moments_detail_shared_with_show">Vis modtagere</string>
-    <string name="moments_detail_shared_with_hide">Skjul modtagere</string>
-    <string name="moments_detail_shared_with_private">Privat</string>
-    <string name="moments_detail_shared_with_just_you">Kun dig</string>
     <string name="moments_chat_shared_by">Delt af %1$s</string>
     <string name="moments_chat_shared_by_you">Delt af dig</string>
     <string name="moments_chat_sent_by">Sendt af %1$s</string>
     <string name="moments_chat_sent_by_you">Sendt af dig</string>
     <string name="moments_chat_show_in_chat">Vis i chat</string>
     <string name="moments_empty_none">Ingen øjeblikke her endnu.</string>
-    <string name="moments_detail_reactions_see_who">Se hvem der reagerede</string>
     <string name="moments_detail_reactions_sheet_empty">Ingen reaktioner endnu</string>
     <string name="moments_detail_reactions_filter_all">Alle %1$d</string>
-    <string name="moments_feed_indicator_private">Privat øjeblik</string>
-    <string name="moments_chip_add_location">Tilføj placering</string>
-    <string name="moments_chip_location_included">Placering</string>
-    <string name="cd_moment_photo_info_chip">Fotoinfo</string>
-    <string name="cd_moment_toggle_include_location">Slå medtagelse af dette fotos placering til eller fra</string>
-    <string name="moments_chip_pick_date">Vælg en dato</string>
-    <string name="moments_chip_use_photo_date">Brug fotodato</string>
-    <string name="cd_moment_date_chip">Øjeblikkets dato</string>
 
     <!-- System messages -->
     <string name="system_conversation_title_updated">%1$s opdaterede samtalens titel</string>
@@ -1093,12 +1055,6 @@
     <string name="upload_percent">%1$d\u00a0%</string>
     <string name="upload_finalizing">Afslutter\u2026</string>
     <string name="upload_done">Færdig</string>
-    <string name="upload_retrying">Prøver igen…</string>
-    <string name="upload_failed">Upload mislykkedes</string>
-    <string name="upload_failed_sheet_title">Upload mislykkedes</string>
-    <string name="upload_failed_sheet_body">Dette øjeblik kunne ikke uploades. Modtagerne har ikke modtaget det.</string>
-    <string name="upload_failed_action_delete">Slet øjeblik</string>
-    <string name="upload_failed_action_dismiss">Luk</string>
 
     <!-- Vault -->
     <string name="vault_label">Vault</string>
@@ -1310,7 +1266,6 @@
     <string name="cd_gallery_thumbnail">Galleriminiature</string>
     <string name="cd_send_to">Send til %1$s</string>
     <string name="cd_upload_complete">Upload fuldført</string>
-    <string name="cd_upload_failed">Upload mislykkedes</string>
     <string name="cd_location_pin">Placering</string>
     <string name="cd_link_preview_image">Linkforhåndsvisningsbillede</string>
     <string name="cd_link_preview_loading">Indlæser linkforhåndsvisning</string>

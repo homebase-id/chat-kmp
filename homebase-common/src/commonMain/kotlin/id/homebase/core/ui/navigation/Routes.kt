@@ -273,7 +273,6 @@ sealed class Route {
         val conversationId: String,
         val momentId: String,
         val initialPayloadKey: String? = null,
-        val openComments: Boolean = false,
     ) : Route()
 
     @Serializable

@@ -2,15 +2,12 @@ package id.homebase.core.ui.screens.moments
 
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import id.homebase.core.moments.MomentsAlbumZoom
 import kotlin.uuid.Uuid
 
 internal object MomentsLayoutSpec {
     val FeedMaxWidth = 600.dp
     val SelectionRingWidth = 3.dp
     val SelectionInset = 8.dp
-    val AlbumCellSpacing = 4.dp
-    val AlbumHorizontalPadding = 16.dp
     val FeedBottomPadding = 112.dp
     val DetailPaneMargin = 24.dp
     // Holds the resize divider; the feed cards' own 16dp inset sits on its other side.
@@ -43,26 +40,4 @@ internal object MomentsLayoutSpec {
 
     fun resolveSelection(current: Uuid?, newestFirstIds: List<Uuid>): Uuid? =
         if (current != null && current in newestFirstIds) current else newestFirstIds.firstOrNull()
-
-    fun phoneAlbumColumns(zoom: MomentsAlbumZoom): Int = when (zoom) {
-        MomentsAlbumZoom.Day -> 3
-        MomentsAlbumZoom.Month -> 5
-        MomentsAlbumZoom.Year -> 8
-    }
-
-    fun albumColumnCount(zoom: MomentsAlbumZoom, gridWidth: Dp): Int {
-        val phoneColumns = phoneAlbumColumns(zoom)
-        val fitted = (gridWidth + AlbumCellSpacing) / (albumMinCellWidth(zoom) + AlbumCellSpacing)
-        return maxOf(phoneColumns, fitted.toInt())
-    }
-
-    // LazyGrid hands out the remainder pixel by pixel, which makes square cells in one row differ in height.
-    fun albumCellSizePx(availablePx: Int, spacingPx: Int, columns: Int): Int =
-        (availablePx - spacingPx * (columns - 1)) / columns
-
-    private fun albumMinCellWidth(zoom: MomentsAlbumZoom): Dp = when (zoom) {
-        MomentsAlbumZoom.Day -> 120.dp
-        MomentsAlbumZoom.Month -> 76.dp
-        MomentsAlbumZoom.Year -> 48.dp
-    }
 }

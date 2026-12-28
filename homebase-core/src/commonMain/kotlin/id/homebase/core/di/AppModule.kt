@@ -1594,8 +1594,6 @@ val appModule = module {
         MomentsFeedViewModel(
             momentsSource = params.get(),
             ownerSessionRepository = get(),
-            authConnectionCoordinator = get(),
-            eventBus = get(),
             momentsPreferences = get(),
         )
     }
@@ -1647,9 +1645,7 @@ val appModule = module {
             momentsSource = params.get(),
             credentialsManager = get(),
             userPreferences = get(),
-            conversationStream = get(),
             contactService = get(),
-            driveFileProvider = get(),
             payloadReader = get(),
             fileOperationsProvider = get(),
             payloadDownloadService = get(),

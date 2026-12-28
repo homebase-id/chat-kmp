@@ -152,10 +152,6 @@ private const val EMAIL_DRIVE_SLUG = "email"
 private const val EMAIL_DRIVE_TYPE_SLUG = "email"
 const val LOCATION_DRIVE_SLUG = "location"
 private const val LOCATION_DRIVE_TYPE_SLUG = "location"
-private const val MOMENTS_DRIVE_SLUG = "moments"
-
-/** Moments shares the Lists drive type, so its type slug is "list", not "moments". */
-private const val LIST_DRIVE_TYPE_SLUG = "list"
 private const val VAULT_DRIVE_SLUG = "vault"
 private const val VAULT_DRIVE_TYPE_SLUG = "vault"
 private const val WEBDROP_DRIVE_SLUG = "webdrop"
@@ -169,6 +165,7 @@ val profileLabeledDrive = LabeledDrive(drive = SystemDriveConstants.profileDrive
 val feedLabeledDrive = LabeledDrive(drive = SystemDriveConstants.feedDrive, label = "Feed")
 val publicChannelLabeledDrive =
     LabeledDrive(drive = SystemDriveConstants.publicPostChannelDrive, label = "Public Channel")
+// The old Moments app's. Its file types, 7050 to 7054, are still on people's drives: don't reuse them.
 val momentsLabeledDrive = LabeledDrive(
     drive = TargetDrive(
         alias = Uuid.parse("a85f8562-6c74-4947-896b-619812cafccc"),
@@ -396,36 +393,6 @@ private val feedTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listO
         driveTypeSlug = CHANNEL_DRIVE_TYPE_SLUG,
     ),
 )
-
-// Moments-specific permission config — drive-only, no extra app permissions.
-// React is required for the moment + comment reaction toggle endpoint
-// (`/group-reactions/toggle`), which the server gates on DrivePermission.React.
-val momentsTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
-    TargetDriveAccessRequest(
-        alias = momentsLabeledDrive.drive.alias.toString(),
-        type = momentsLabeledDrive.drive.type.toString(),
-        name = "Moments Drive",
-        description = "Drive which contains your saved moments",
-        permissions = listOf(
-            DrivePermission.Read,
-            DrivePermission.Write,
-            DrivePermission.React,
-        ),
-        driveSlug = MOMENTS_DRIVE_SLUG,
-        driveTypeSlug = LIST_DRIVE_TYPE_SLUG,
-    ),
-)
-
-fun getMomentsPermissionExtensionConfig(): PermissionExtensionConfig {
-    return PermissionExtensionConfig(
-        appId = AppConfig.APP_ID,
-        appName = AppConfig.APP_NAME,
-        drives = momentsTargetDriveAccessRequest,
-        permissions = emptyList(),
-        returnUrl = ::returnUrl,
-        requester = "moments",
-    )
-}
 
 val circleDriveTargetRequest: List<TargetDriveAccessRequest> =
     listOf(chatDriveRequest.copy(permissions = listOf(DrivePermission.Write, DrivePermission.React)))
@@ -793,7 +760,6 @@ fun miniAppOf(app: HomebaseApp): MiniApp? = MINI_APPS.firstOrNull { it.app == ap
 
 fun chatPermissionRequests(): List<PermissionExtensionConfig> = listOf(
     getPermissionExtensionConfig(),
-    getMomentsPermissionExtensionConfig(),
     getStickerPermissionExtensionConfig(),
 )
 
