@@ -6,6 +6,9 @@ import id.homebase.api.sync.database.OutboxSync
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.services.ChatDeliveryStatus
 import id.homebase.core.util.FailureReason
+import id.homebase.resources.MR
+import id.homebase.resources.msg_outbox_checked_out_stuck
+import id.homebase.resources.msg_status_sending
 import kotlin.coroutines.cancellation.CancellationException
 import org.jetbrains.compose.resources.StringResource
 
@@ -95,24 +98,20 @@ data class MessageInfoUiState(
     val retryMode: RetryMode? = null,
     /** Whether to surface the Try-now affordance (Queued message, not in flight). */
     val canTryNow: Boolean = false,
-    /** Whole minutes until the queued message's next attempt; null = no
-     *  meaningful deadline (fresh row / in-flight) → render "shortly". */
-    val nextAttemptInMinutes: Long? = null,
-    /** Attempt about to run (= failed attempts + 1). Null until at least one
-     *  attempt has failed, so a normal first send shows no attempt counter. */
+    /** Attempt about to run (= failed attempts + 1); shown only after several. */
     val attemptNumber: Int? = null,
     /** Cap shown next to [attemptNumber] before the row is dropped. */
     val maxAttempts: Int = OutboxSync.MAX_ATTEMPTS,
     /** Absolute ms-epoch the next attempt is due — the target a live countdown
      *  ticks toward; null = no meaningful deadline (in-flight / fresh / legacy
-     *  row) → render "shortly". */
+     *  row) → no countdown. */
     val nextAttemptAtMs: Long? = null,
     /** True when this queued message is blocked behind an earlier unsent one. */
     val waitingOnEarlierMessage: Boolean = false,
-    /** Reason the last send attempt failed — the "why it's stuck" line. */
-    val stuckReason: String? = null,
-    /** The last send attempt was refused because the identity's storage is full. */
-    val storageFull: Boolean = false,
+    /** Why the last send attempt failed. */
+    val waitingReason: FailureReason? = null,
+    /** The last attempt's whole technical error, under the id of the message it was for: copied for a bug report, never shown. */
+    val failureDetails: String? = null,
     /** Snapshot of the earlier message this one is blocked on (when
      *  [waitingOnEarlierMessage]) — its progress is what's shown, since it's the
      *  message that actually has to send before this one can. */
@@ -132,6 +131,19 @@ data class MessageInfoUiState(
     val outboxIsOffline: Boolean = false,
 ) {
     val canRetry: Boolean get() = retryMode != null
+
+    /** The status row of a message on its way has the screen's one spinner. */
+    val showsDetailsLoading: Boolean
+        get() = (isTransferHistoryLoading || isReactionsLoading) &&
+            sendState != OutgoingSendState.Sending && sendState != OutgoingSendState.Queued
+
+    /** What a checked-out effective row is doing; null when it only waits. */
+    val checkedOutText: StringResource?
+        get() = when {
+            isActivelyUploading -> MR.string.msg_status_sending
+            isCheckedOut -> MR.string.msg_outbox_checked_out_stuck
+            else -> null
+        }
 }
 
 sealed interface MessageInfoUiEvent {
@@ -199,7 +211,6 @@ data class RetryUiState(
     val sendState: OutgoingSendState?,
     val retryMode: RetryMode?,
     val canTryNow: Boolean,
-    val nextAttemptInMinutes: Long?,
 ) {
     val canRetry: Boolean get() = retryMode != null
 }
@@ -213,8 +224,7 @@ private const val MIN_PLAUSIBLE_MS_EPOCH = 100_000_000_000L // 2001-09-09 in ms
  * Layer the outbox-row reality on top of [deriveSendStatus]'s tag/server view.
  *
  * An existing outbox row is authoritative "still sending": the queued item WILL
- * run again (after its backoff), so the screen shows **Queued** with the next
- * attempt time and a **Try now** button — never Retry (the message is not
+ * run again (after its backoff), so the screen shows **Queued** with a **Try now** button — never Retry (the message is not
  * failed) and never the bare Sending spinner (which reads as "in flight" when
  * the item may be hours of backoff away).
  *
@@ -224,29 +234,18 @@ private const val MIN_PLAUSIBLE_MS_EPOCH = 100_000_000_000L // 2001-09-09 in ms
  *   outbox row (the row lifecycle is decoupled from server-confirmed delivery).
  *   Keep the settled status and just expose **Try now** to clear the row, which
  *   goes before any retry.
- * - Otherwise (a not-yet-settled send) → **Queued** with the next-attempt time.
+ * - Otherwise (a not-yet-settled send) → **Queued**.
  * - Row genuinely uploading ([isActivelyUploading]) → no Try-now (resetting a
  *   live upload is a no-op). A checked-out row that is NOT uploading is a zombie
  *   → Try-now is offered (it revives it).
- * - Row waiting → minutes until [nextRunTimeRaw], floored at 0; raw values
- *   below [MIN_PLAUSIBLE_MS_EPOCH] (insert sentinels, legacy seconds-epoch
- *   rows) normalize to "shortly" (null is reserved for checked-out).
  */
 fun retryUiState(
     base: SendStatusResult,
     inOutbox: Boolean,
-    isCheckedOut: Boolean,
     isActivelyUploading: Boolean,
-    nextRunTimeRaw: Long?,
-    nowMs: Long,
 ): RetryUiState {
     if (!inOutbox) {
-        return RetryUiState(base.sendState, base.retryMode, canTryNow = false, nextAttemptInMinutes = null)
-    }
-    val minutes = when {
-        isCheckedOut -> null
-        nextRunTimeRaw == null || nextRunTimeRaw < MIN_PLAUSIBLE_MS_EPOCH -> 0L
-        else -> ((nextRunTimeRaw - nowMs).coerceAtLeast(0L)) / 60_000L
+        return RetryUiState(base.sendState, base.retryMode, canTryNow = false)
     }
     // Try-now helps unless a worker is genuinely uploading the row right now.
     val canTryNow = !isActivelyUploading
@@ -256,7 +255,6 @@ fun retryUiState(
         sendState = if (settled) base.sendState else OutgoingSendState.Queued,
         retryMode = null,
         canTryNow = canTryNow,
-        nextAttemptInMinutes = minutes,
     )
 }
 
@@ -265,7 +263,7 @@ fun retryUiState(
  * a live countdown ticks toward — or null when there's no meaningful deadline:
  * the row is in flight (checked out), or [nextRunTimeRaw] is a fresh-insert
  * sentinel / legacy seconds-epoch value below [MIN_PLAUSIBLE_MS_EPOCH]. Null
- * renders as "shortly", matching [retryUiState]'s minutes==null/0 copy.
+ * shows no countdown.
  */
 fun nextAttemptDeadlineMs(isCheckedOut: Boolean, nextRunTimeRaw: Long?): Long? = when {
     isCheckedOut -> null

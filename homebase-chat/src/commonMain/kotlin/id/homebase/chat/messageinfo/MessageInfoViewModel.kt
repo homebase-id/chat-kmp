@@ -23,6 +23,7 @@ import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.ui.navigation.Route
 import id.homebase.core.util.FailureReason
 import id.homebase.core.util.failureReason
+import id.homebase.core.util.waitingToSendReason
 import id.homebase.resources.MR
 import id.homebase.resources.error_delivery_failed
 import id.homebase.resources.msg_retry_failed
@@ -243,15 +244,11 @@ class MessageInfoViewModel(
             // a queued item is "still sending", whatever the tags claim — but a
             // delivered message can still carry a dead/lingering row (handled in
             // retryUiState, which keeps the settled status + offers Try-now).
-            val nowMs = UnixTimeUtc.now().milliseconds
             val row = state.outboxRow.takeIf { isOwn }
             val overlay = retryUiState(
                 base = result,
                 inOutbox = row != null,
-                isCheckedOut = row?.isCheckedOut == true,
                 isActivelyUploading = row?.isActivelyUploading == true,
-                nextRunTimeRaw = row?.nextRunTime,
-                nowMs = nowMs,
             )
             // When blocked on an earlier message, the meaningful progress (attempt
             // #, countdown, reason, checked-out/stuck) is the BLOCKER's, not this
@@ -263,16 +260,11 @@ class MessageInfoViewModel(
                 sendState = overlay.sendState,
                 retryMode = overlay.retryMode,
                 canTryNow = overlay.canTryNow,
-                nextAttemptInMinutes = overlay.nextAttemptInMinutes,
-                // Show the attempt counter for ANY queued row — including a
-                // never-yet-attempted one (offline / first attempt) — so it isn't
-                // blank exactly when a message is stuck waiting to send.
                 attemptNumber = effective?.let { (it.checkOutCount + 1).toInt() },
                 nextAttemptAtMs = effective?.let { nextAttemptDeadlineMs(it.isCheckedOut, it.nextRunTime) },
                 waitingOnEarlierMessage = waiting,
-                stuckReason = effective?.lastError,
-                storageFull = effective?.storageFull == true,
-                blockingRow = state.blockingRow,
+                waitingReason = effective?.lastError?.waitingToSendReason(),
+                failureDetails = effective?.errorReport,
                 isCheckedOut = effective?.isCheckedOut == true,
                 isActivelyUploading = effective?.isActivelyUploading == true,
                 // Offline only matters while something is actually queued.
@@ -287,7 +279,7 @@ class MessageInfoViewModel(
     /**
      * One-shot read of the message's pending outbox row at open (own message
      * still pending or failed only). A row means the send is queued/backed-off:
-     * the screen shows Queued + "next attempt in ~N min" + Try now instead of
+     * the screen shows Queued + a countdown + Try now instead of
      * the bare Sending spinner or a Retry that would be a no-op.
      */
     private fun startOutboxReadIfNeeded() {
@@ -369,7 +361,7 @@ class MessageInfoViewModel(
         val state = _uiState.value
         val message = state.message ?: return
         if (!state.canTryNow) return
-        _uiState.update { it.copy(canTryNow = false, nextAttemptInMinutes = 0L) }
+        _uiState.update { it.copy(canTryNow = false, nextAttemptAtMs = UnixTimeUtc.now().milliseconds) }
         viewModelScope.launch {
             // Resolve the whole blocked chain, not just this row: reclaims a dead
             // (stale checked-out) blocker and resets every still-pending ancestor

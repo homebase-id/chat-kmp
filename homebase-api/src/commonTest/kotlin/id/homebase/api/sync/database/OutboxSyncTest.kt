@@ -12,7 +12,10 @@ import id.homebase.api.client.drives.upload.UpdateLocale
 import id.homebase.api.client.drives.upload.UpdateManifest
 import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
+import co.touchlab.kermit.LogWriter
 import co.touchlab.kermit.Logger
+import co.touchlab.kermit.Severity
+import id.homebase.api.client.NetworkException
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.platform.BackgroundExecutionAssertion
@@ -1506,6 +1509,37 @@ class OutboxSyncTest {
     }
 
     @Test
+    fun aFailedAttemptLogsTheWholeErrorWithItsMessage() = runOutboxTest { db ->
+        val logged = atomic(emptyList<Pair<String, Throwable?>>())
+        val writers = Logger.config.logWriterList
+        Logger.setLogWriters(object : LogWriter() {
+            override fun log(severity: Severity, message: String, tag: String, throwable: Throwable?) {
+                if (severity == Severity.Warn) logged.update { it + (message to throwable) }
+            }
+        })
+        try {
+            val failures = listOf(
+                NetworkException(kotlinx.io.IOException("no route")),
+                id.homebase.api.client.StorageFullException(retryAfter = null, problem = null),
+                id.homebase.api.client.ServerException(500, null, null),
+            )
+            failures.forEach { failure ->
+                val eventBus = EventBus()
+                val sync = OutboxSync(db, TestUploader().apply { failureException = failure }, eventBus, backgroundScope)
+                val failed = async { eventBus.events.filterIsInstance<BackendEvent.OutboxEvent.ItemFailed>().first() }
+                testScheduler.runCurrent()
+                val (_, uid) = db.insertRow(priority = 0)
+                assertTrue(sync.send(force = true))
+                failed.await()
+                sync.clearCheckout(timeoutMs = 5_000)
+                assertTrue(logged.value.any { (message, error) -> uid.toString() in message && (error === failure || failure.toString() in message) }, "$failure")
+            }
+        } finally {
+            Logger.setLogWriters(writers)
+        }
+    }
+
+    @Test
     fun waitingOnOwnPeerSend_keepsTheRowUnchargedUntilOurServersNextAttempt() = runOutboxTest { db ->
         val nextAttempt = id.homebase.api.common.time.UnixTimeUtc.now().milliseconds + 3_600_000
         val uploader = TestUploader().apply {
@@ -1555,7 +1589,9 @@ class OutboxSyncTest {
         assertNotNull(row, "a storage-full message must not be dropped")
         assertEquals(0L, row.checkOutCount, "storage full must not use up the retry budget")
         assertTrue(row.nextRunTime >= before + 3_590_000, "it waits out Retry-After, not the 30s backoff")
-        assertTrue(sync.pendingRowSnapshot(drive, uid)!!.storageFull)
+        val snapshot = sync.pendingRowSnapshot(drive, uid)!!
+        assertEquals(id.homebase.api.client.FailureKind.StorageFull, snapshot.lastError?.kind)
+        assertEquals("$uid\n${uploader.failureException}", snapshot.errorReport)
         assertEquals(0, uploader.uploaded.size)
     }
 
