@@ -1,5 +1,8 @@
 package id.homebase.api.client.contacts
 
+import id.homebase.api.client.drives.files.RecipientSeals
+import id.homebase.api.client.ProblemDetails
+import id.homebase.api.client.ClientException
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.NetworkException
 import id.homebase.api.client.NotFoundException
@@ -23,6 +26,7 @@ import id.homebase.api.sync.database.createRawInMemoryDriver
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.io.encoding.Base64
+import kotlin.test.assertNull
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -163,13 +167,38 @@ class ContactKeysTest {
     }
 
     @Test
-    fun ourOwnDroppedConnectionIsNotRemembered() = runBlocking {
-        val dropped = NetworkException(IllegalStateException("no network"))
-        val setup = setup(mapOf(pippin to Friend(null, fails = true, failure = dropped))) { throw dropped }
+    fun onlyTheirServersFailureIsRemembered_notOurOwn() = runBlocking {
+        val ours = listOf(NetworkException(IllegalStateException("no network")), IllegalStateException("our server answered 503"))
+        for (failure in ours + ClientException(400, message = "Failed while calling remote identity", correlationId = null, problem = ProblemDetails())) {
+            val setup = setup(mapOf(pippin to Friend(null, fails = true, failure = failure))) { throw failure }
 
-        repeat(2) { setup.keys.driveKeys(listOf(pippin), PeerDrive.Chat, askAgainAfter = 5.minutes) }
+            repeat(2) { setup.keys.driveKeys(listOf(pippin), PeerDrive.Chat, askAgainAfter = 5.minutes) }
 
-        assertEquals(2, setup.asked.size)
+            assertEquals(if (failure in ours) 2 else 1, setup.askedDrive.size, "$failure")
+        }
+    }
+
+    @Test
+    fun aKeyTheirKeysFileDoesNotListIsRememberedToo_untilItIsForgotten() = runBlocking {
+        val jwk = jwkOf(point())
+        val setup = setup(mapOf(sam to Friend(ContactKeysAnswer(1, emptyList())))) { DrivePublicKey(jwk, isZeroKnowledge = true) }
+        suspend fun lookup() = setup.keys.driveKeys(listOf(sam), PeerDrive.Chat, askAgainAfter = 5.minutes).getValue(sam)
+
+        repeat(2) { assertIs<PeerKey.Ready>(lookup()) }
+        assertEquals(1, setup.askedDrive.size)
+        setup.keys.forget(sam)
+        lookup()
+        assertEquals(2, setup.askedDrive.size, "a refused key is asked for again at once")
+    }
+
+    @Test
+    fun aChatSendAsksAtMostOnceInAWhile() = runBlocking {
+        val setup = setup(emptyMap())
+        val seals = RecipientSeals(setup.keys)
+
+        repeat(2) { assertNull(seals.seal(SystemDriveConstants.chatDrive.alias, listOf(sam), KeyHeader.newRandom16())) }
+
+        assertEquals(1, setup.asked.size)
     }
 
     private suspend fun <T> lookupAt(at: Long, lookup: suspend () -> T): T {

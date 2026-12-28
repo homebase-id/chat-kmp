@@ -1,7 +1,7 @@
 package id.homebase.api.client.contacts
 
 import co.touchlab.kermit.Logger
-import id.homebase.api.client.isTransientNetworkFailure
+import id.homebase.api.client.ClientException
 import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.OdinApiProviderBase
 import id.homebase.api.client.OdinClientErrorCode
@@ -137,18 +137,18 @@ class ContactKeys internal constructor(
 
     suspend fun driveKey(odinId: OdinId, drive: PeerDrive): PeerKey = driveKeys(listOf(odinId), drive).getValue(odinId)
 
-    private class Miss(val at: Long, val key: PeerKey)
+    private class Answer(val at: Long, val key: PeerKey)
 
-    private val misses = MutableStateFlow<Map<Triple<Uuid, OdinId, PeerDrive>, Miss>>(emptyMap())
+    private val answers = MutableStateFlow<Map<Triple<Uuid, OdinId, PeerDrive>, Answer>>(emptyMap())
 
-    /** For [askAgainAfter], someone who had no key to give when asked isn't asked again: their answer then is the answer. */
+    /** Someone whose key isn't on the device is asked for it at most once in [askAgainAfter]: their last answer counts until then. */
     suspend fun driveKeys(odinIds: Collection<OdinId>, drive: PeerDrive, askAgainAfter: Duration = Duration.ZERO): Map<OdinId, PeerKey> {
         val wanted = odinIds.distinct()
         if (wanted.isEmpty()) return emptyMap()
         val me = identityId() ?: return wanted.associateWith { PeerKey.Unknown(null) }
         val held = held(me, wanted, drive)
         val known = held + (wanted - held.keys).mapNotNull { odinId ->
-            misses.value[Triple(me, odinId, drive)]
+            answers.value[Triple(me, odinId, drive)]
                 ?.takeIf { now() - it.at in 0 until askAgainAfter.inWholeMilliseconds }
                 ?.let { odinId to it.key }
         }
@@ -157,9 +157,9 @@ class ContactKeys internal constructor(
         val asked = inChunks(rest) { odinId ->
             if (odinId.domainName in heldSets) peer.lookup(odinId, drive) else fetched(me, odinId, drive)
         }
-        // Our own dropped connection says nothing about them.
-        val missed = asked.filterValues { it !is PeerKey.Ready && (it as? PeerKey.Unknown)?.cause?.isTransientNetworkFailure() != true }
-        if (missed.isNotEmpty()) misses.update { it + missed.map { (odinId, key) -> Triple(me, odinId, drive) to Miss(now(), key) } }
+        // Our server answers 400 when theirs doesn't answer; its own trouble, or our connection's, says nothing about them.
+        val theirs = asked.filterValues { it !is PeerKey.Unknown || it.cause is ClientException }
+        if (theirs.isNotEmpty()) answers.update { it + theirs.map { (odinId, key) -> Triple(me, odinId, drive) to Answer(now(), key) } }
         return wanted.associateWith { known[it] ?: asked.getValue(it) }
     }
 
@@ -169,7 +169,12 @@ class ContactKeys internal constructor(
 
     /** After a refusal for a key their drive no longer holds: our server renewed their keys file first, so it's read again. */
     suspend fun forget(odinId: OdinId) {
-        identityId()?.let { store.delete(it, odinId.domainName) }
+        identityId()?.let { drop(it, odinId.domainName) }
+    }
+
+    private suspend fun drop(me: Uuid, odinId: String) {
+        store.delete(me, odinId)
+        answers.update { all -> all.filterKeys { (identity, friend, _) -> identity != me || friend.domainName != odinId } }
     }
 
     private suspend fun follow(eventBus: EventBus, scope: CoroutineScope) {
@@ -188,7 +193,7 @@ class ContactKeys internal constructor(
         val (deleted, live) = files.filter { it.fileMetadata.appData.fileType == KEYS_FILE_TYPE }.partition { it.fileState == FileState.Deleted }
         // A deleted file's content is gone: its group id, the contact's id, names whose keys these were.
         val gone = deleted.mapNotNull { it.fileMetadata.appData.groupId }.toSet()
-        if (gone.isNotEmpty()) store.allHeld(me).filter { Md5.toGuidId(it) in gone }.forEach { store.delete(me, it) }
+        if (gone.isNotEmpty()) store.allHeld(me).filter { Md5.toGuidId(it) in gone }.forEach { drop(me, it) }
         val byOwner = live.mapNotNull { file -> file.keysOwner()?.let { it to file } }.toMap()
         if (byOwner.isEmpty()) return
         val held = store.versionTags(me, byOwner.keys.map { it.domainName })
@@ -200,12 +205,12 @@ class ContactKeys internal constructor(
         if (versionTag != null && heldVersionTag == versionTag) return
         try {
             val answer = keysOf(odinId)?.takeIf { it.format == FORMAT }
-            if (answer == null) store.delete(me, odinId.domainName) else keep(me, odinId, answer, versionTag)
+            if (answer == null) drop(me, odinId.domainName) else keep(me, odinId, answer, versionTag)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // Dropped, not kept stale: the next lookup reads them again.
-            store.delete(me, odinId.domainName)
+            drop(me, odinId.domainName)
             Logger.w(e, TAG) { "$odinId's keys not read after their keys file changed" }
         }
     }
