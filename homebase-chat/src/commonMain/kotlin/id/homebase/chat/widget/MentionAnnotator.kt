@@ -67,8 +67,8 @@ internal fun selfMentionSpanStyle(
  * literal the author asked us to show verbatim, and inside a link label it is already spoken for by
  * the link annotation.
  *
- * Fenced and indented code need no entry here: mikepenz lifts those through `MarkdownCodeFence` /
- * `MarkdownCodeBlock` and never runs the annotator at all.
+ * Fenced and indented code need no entry here: their components in `ChatMarkdown` never
+ * run the annotator at all.
  */
 private val nonProseParents: Set<IElementType> = setOf(
     MarkdownElementTypes.CODE_SPAN,

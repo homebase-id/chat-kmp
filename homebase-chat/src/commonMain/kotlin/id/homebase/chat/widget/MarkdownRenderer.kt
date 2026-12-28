@@ -34,7 +34,6 @@ import com.mikepenz.markdown.compose.Markdown
 import com.mikepenz.markdown.compose.components.markdownComponents
 import com.mikepenz.markdown.compose.elements.MarkdownCodeBackground
 import com.mikepenz.markdown.compose.elements.MarkdownCodeBlock
-import com.mikepenz.markdown.compose.elements.MarkdownCodeFence
 import com.mikepenz.markdown.compose.elements.material.MarkdownBasicText
 import com.mikepenz.markdown.m3.elements.MarkdownCheckBox
 import com.mikepenz.markdown.m3.markdownColor
@@ -44,6 +43,10 @@ import com.mikepenz.markdown.model.markdownPadding
 import id.homebase.api.util.markdownToPlainPreview
 import id.homebase.core.ui.theme.emojiFontFamily
 import id.homebase.core.ui.theme.withEmojiFont
+import org.intellij.markdown.MarkdownTokenTypes
+import org.intellij.markdown.ast.ASTNode
+import org.intellij.markdown.ast.findChildOfType
+import org.intellij.markdown.ast.getTextInNode
 
 /**
  * THE single read-only markdown renderer for chat.
@@ -316,9 +319,13 @@ fun ChatMarkdown(
             },
             checkbox = { MarkdownCheckBox(it.content, it.node, it.typography.text) },
             codeFence = {
-                MarkdownCodeFence(it.content, it.node, style = it.typography.code) { code, language, codeStyle ->
-                    BubbleCodeContainer(code = code, language = language, style = codeStyle, color = color, surface = surface)
-                }
+                BubbleCodeContainer(
+                    code = fencedCode(it.content, it.node),
+                    language = it.node.findChildOfType(MarkdownTokenTypes.FENCE_LANG)?.getTextInNode(it.content)?.toString(),
+                    style = it.typography.code,
+                    color = color,
+                    surface = surface,
+                )
             },
             codeBlock = {
                 MarkdownCodeBlock(it.content, it.node, style = it.typography.code) { code, language, codeStyle ->
@@ -430,6 +437,14 @@ private fun TextStyle.bubbleHeading(color: Color, scale: Float, weight: FontWeig
         lineHeight = (sizeSp * 1.3f).sp,
     )
 }
+
+// Not mikepenz's MarkdownCodeFence: it drops the last line of a block that is never closed.
+private fun fencedCode(content: String, fence: ASTNode): String =
+    fence.children
+        .filter { it.type == MarkdownTokenTypes.CODE_FENCE_CONTENT || it.type == MarkdownTokenTypes.EOL }
+        .joinToString("") { it.getTextInNode(content) }
+        .replaceIndent()
+        .ifBlank { fence.getTextInNode(content).trimEnd().toString() }
 
 /** Fenced/code-block container: the [bubbleCodeStyle] background with a subtle [color] border. */
 @Composable
