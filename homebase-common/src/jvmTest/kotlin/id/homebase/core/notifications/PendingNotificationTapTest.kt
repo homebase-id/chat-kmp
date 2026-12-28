@@ -33,7 +33,7 @@ class PendingNotificationTapTest {
     private val msgA = Uuid.random()
     private val msgB = Uuid.random()
 
-    private fun PendingNotificationTap.tapped(conversationId: Uuid, messageId: Uuid) = set(conversationId, messageId, senderId = "sam.test")
+    private fun PendingNotificationTap.set(conversationId: Uuid, messageId: Uuid) = set(conversationId, messageId, senderId = "sam.test")
 
     // ---------- API contract (basic set/clear/clearIfMatches semantics) ----------
 
@@ -46,7 +46,7 @@ class PendingNotificationTapTest {
     @Test
     fun set_populatesState() {
         val holder = PendingNotificationTap()
-        holder.tapped(convoA, msgA)
+        holder.set(convoA, msgA)
 
         val tap = holder.state.value
         assertNotNull(tap)
@@ -57,8 +57,8 @@ class PendingNotificationTapTest {
     @Test
     fun set_replacesPriorTap() {
         val holder = PendingNotificationTap()
-        holder.tapped(convoA, msgA)
-        holder.tapped(convoB, msgB)
+        holder.set(convoA, msgA)
+        holder.set(convoB, msgB)
 
         val tap = holder.state.value
         assertNotNull(tap)
@@ -69,7 +69,7 @@ class PendingNotificationTapTest {
     @Test
     fun clear_removesState() {
         val holder = PendingNotificationTap()
-        holder.tapped(convoA, msgA)
+        holder.set(convoA, msgA)
         holder.clear()
 
         assertNull(holder.state.value)
@@ -78,7 +78,7 @@ class PendingNotificationTapTest {
     @Test
     fun clearIfMatches_clearsOnMatch() {
         val holder = PendingNotificationTap()
-        holder.tapped(convoA, msgA)
+        holder.set(convoA, msgA)
         holder.clearIfMatches(convoA)
 
         assertNull(holder.state.value)
@@ -87,7 +87,7 @@ class PendingNotificationTapTest {
     @Test
     fun clearIfMatches_leavesStateOnMismatch() {
         val holder = PendingNotificationTap()
-        holder.tapped(convoA, msgA)
+        holder.set(convoA, msgA)
         holder.clearIfMatches(convoB)
 
         // Mismatch must not clobber — another in-flight tap could have
@@ -108,7 +108,7 @@ class PendingNotificationTapTest {
     @Test
     fun tap_autoExpiresAfterTtl() = runTest {
         val holder = PendingNotificationTap(ttl = 10.seconds, scope = backgroundScope)
-        holder.tapped(convoA, msgA)
+        holder.set(convoA, msgA)
 
         // Just before TTL elapses — still retrievable.
         advanceTimeBy(9_999)
@@ -123,10 +123,10 @@ class PendingNotificationTapTest {
     @Test
     fun secondSet_cancelsFirstExpiry_andStartsFreshTtl() = runTest {
         val holder = PendingNotificationTap(ttl = 10.seconds, scope = backgroundScope)
-        holder.tapped(convoA, msgA)
+        holder.set(convoA, msgA)
         advanceTimeBy(9_000)  // 9s into A's TTL
 
-        holder.tapped(convoB, msgB)  // B's clock starts now
+        holder.set(convoB, msgB)  // B's clock starts now
         advanceTimeBy(2_000)  // would have expired A (9s + 2s > 10s) but B is fresh
         advanceUntilIdle()
 
@@ -143,7 +143,7 @@ class PendingNotificationTapTest {
     @Test
     fun clear_cancelsExpiryJob_noLaterStateChange() = runTest {
         val holder = PendingNotificationTap(ttl = 10.seconds, scope = backgroundScope)
-        holder.tapped(convoA, msgA)
+        holder.set(convoA, msgA)
         holder.clear()
         assertNull(holder.state.value)
 
@@ -156,12 +156,12 @@ class PendingNotificationTapTest {
     @Test
     fun clearIfMatches_cancelsExpiryJob_evenWhenStateAlreadyMatches() = runTest {
         val holder = PendingNotificationTap(ttl = 10.seconds, scope = backgroundScope)
-        holder.tapped(convoA, msgA)
+        holder.set(convoA, msgA)
         holder.clearIfMatches(convoA)  // matches → clears + cancels expiry
         assertNull(holder.state.value)
 
         // The cancelled expiry must not later fire and clobber a NEW tap.
-        holder.tapped(convoB, msgB)
+        holder.set(convoB, msgB)
         advanceTimeBy(5_000)  // well within B's TTL
         advanceUntilIdle()
 
@@ -173,7 +173,7 @@ class PendingNotificationTapTest {
     @Test
     fun expiredTap_isClearedFromStateFlow_observableViaState() = runTest {
         val holder = PendingNotificationTap(ttl = 1.seconds, scope = backgroundScope)
-        holder.tapped(convoA, msgA)
+        holder.set(convoA, msgA)
         assertNotNull(holder.state.value)
 
         // Cross the boundary; state must transition to null reactively.
@@ -196,14 +196,14 @@ class PendingNotificationTapTest {
     @Test
     fun setAfterRecentConsume_isIgnoredAsDuplicate() = runTest {
         val holder = PendingNotificationTap(scope = backgroundScope, now = virtualClock())
-        holder.tapped(convoA, msgA)
+        holder.set(convoA, msgA)
         holder.clearIfMatches(convoA)
         assertNull(holder.state.value)
 
         advanceTimeBy(5_000)  // well within DEDUP_WINDOW
         advanceUntilIdle()
 
-        holder.tapped(convoA, msgA)
+        holder.set(convoA, msgA)
         assertNull(
             holder.state.value,
             "duplicate set within dedup window must be a no-op",
@@ -213,13 +213,13 @@ class PendingNotificationTapTest {
     @Test
     fun setAfterStaleConsume_succeeds() = runTest {
         val holder = PendingNotificationTap(scope = backgroundScope, now = virtualClock())
-        holder.tapped(convoA, msgA)
+        holder.set(convoA, msgA)
         holder.clearIfMatches(convoA)
 
         advanceTimeBy(31_000)  // past DEDUP_WINDOW
         advanceUntilIdle()
 
-        holder.tapped(convoA, msgA)
+        holder.set(convoA, msgA)
         val tap = holder.state.value
         assertNotNull(tap, "set after dedup window expired must produce a fresh tap")
         assertEquals(convoA, tap.conversationId)
@@ -229,13 +229,13 @@ class PendingNotificationTapTest {
     @Test
     fun setDifferentConvAfterRecentConsume_succeeds() = runTest {
         val holder = PendingNotificationTap(scope = backgroundScope, now = virtualClock())
-        holder.tapped(convoA, msgA)
+        holder.set(convoA, msgA)
         holder.clearIfMatches(convoA)
 
         advanceTimeBy(5_000)
         advanceUntilIdle()
 
-        holder.tapped(convoB, msgB)
+        holder.set(convoB, msgB)
         val tap = holder.state.value
         assertNotNull(tap, "different conv must not be deduped")
         assertEquals(convoB, tap.conversationId)
@@ -244,7 +244,7 @@ class PendingNotificationTapTest {
     @Test
     fun setSameConvDifferentMsgAfterRecentConsume_succeeds() = runTest {
         val holder = PendingNotificationTap(scope = backgroundScope, now = virtualClock())
-        holder.tapped(convoA, msgA)
+        holder.set(convoA, msgA)
         holder.clearIfMatches(convoA)
 
         advanceTimeBy(5_000)
@@ -252,7 +252,7 @@ class PendingNotificationTapTest {
 
         // A new message arriving in the same conversation is a fresh tap —
         // dedup is per (conv, msg), not per conv.
-        holder.tapped(convoA, msgB)
+        holder.set(convoA, msgB)
         val tap = holder.state.value
         assertNotNull(tap, "same conv with different msg must not be deduped")
         assertEquals(convoA, tap.conversationId)
@@ -266,7 +266,7 @@ class PendingNotificationTapTest {
             scope = backgroundScope,
             now = virtualClock(),
         )
-        holder.tapped(convoA, msgA)
+        holder.set(convoA, msgA)
 
         // No resolve — let the TTL fire.
         advanceTimeBy(11_000)
@@ -274,7 +274,7 @@ class PendingNotificationTapTest {
         assertNull(holder.state.value)
 
         // Same payload taps next — must be treated as a fresh tap, not a dup.
-        holder.tapped(convoA, msgA)
+        holder.set(convoA, msgA)
         val tap = holder.state.value
         assertNotNull(tap, "TTL expiry must not seed dedup")
         assertEquals(convoA, tap.conversationId)
@@ -286,7 +286,7 @@ class PendingNotificationTapTest {
         // No prior set — clear() on an empty holder is a no-op.
         holder.clear()
 
-        holder.tapped(convoA, msgA)
+        holder.set(convoA, msgA)
         val tap = holder.state.value
         assertNotNull(tap, "clear() on empty state must not poison a future fresh tap")
         assertEquals(convoA, tap.conversationId)
@@ -295,13 +295,13 @@ class PendingNotificationTapTest {
     @Test
     fun dedupAppliesAfterPlainClearToo() = runTest {
         val holder = PendingNotificationTap(scope = backgroundScope, now = virtualClock())
-        holder.tapped(convoA, msgA)
+        holder.set(convoA, msgA)
         holder.clear()  // not clearIfMatches — both clear paths must seed dedup
 
         advanceTimeBy(5_000)
         advanceUntilIdle()
 
-        holder.tapped(convoA, msgA)
+        holder.set(convoA, msgA)
         assertNull(
             holder.state.value,
             "plain clear() should also seed dedup so a replayed Intent is no-oped",

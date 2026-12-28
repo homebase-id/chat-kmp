@@ -143,7 +143,7 @@ enum class ConversationLoadTrigger {
     /** A notification tap resolved to a now-loaded conversation. */
     NotificationResolved,
 
-    /** The same for a notification this person scheduled, an event's reminder: no news, its message can be any age. */
+    /** A tap on this person's own reminder of an event: its message can be any age, so no sync is due to bring it. */
     ReminderResolved,
 
     /**

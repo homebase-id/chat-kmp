@@ -1,6 +1,5 @@
 package id.homebase.core.notifications
 
-import id.homebase.core.config.AppConfig
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -64,10 +63,7 @@ class ChatTapGatingTest {
     @Test
     fun aTapKeepsWhoSentTheNotification() = runTest {
         val pendingTap = PendingNotificationTap(scope = backgroundScope)
-        notificationService(backgroundScope, pendingTap = pendingTap).handleNotificationClicked(
-            mapOf("data" to """{"senderId":"frodo.test","options":{"appId":"${AppConfig.APP.id}","typeId":"$convo","tagId":"$msg"}}"""),
-        )
-        val tap = pendingTap.state.value
-        assertEquals(Triple(convo, msg, "frodo.test"), Triple(tap?.conversationId, tap?.messageId, tap?.senderId))
+        notificationService(backgroundScope, pendingTap = pendingTap).handleNotificationClicked(chatPush(convo, msg, senderId = "frodo.test"))
+        assertEquals("frodo.test", pendingTap.state.value?.senderId)
     }
 }
