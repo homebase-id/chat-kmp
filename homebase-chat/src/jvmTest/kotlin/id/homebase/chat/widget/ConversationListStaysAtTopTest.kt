@@ -1,6 +1,7 @@
 package id.homebase.chat.widget
 
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -11,11 +12,15 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.v2.runComposeUiTest
+import id.homebase.chat.archivedconversations.ArchivedConversationsUi
+import id.homebase.chat.archivedconversations.ArchivedConversationsUiState
 import id.homebase.chat.conversationlist.ConversationListContentModel
 import id.homebase.chat.conversationlist.ConversationListContentState
 import id.homebase.chat.conversationlist.ConversationListUiState
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
+import id.homebase.core.ui.theme.HomebaseTheme
 import kotlinx.collections.immutable.toPersistentList
+import org.koin.compose.KoinIsolatedContext
 import kotlin.test.Test
 
 @OptIn(ExperimentalTestApi::class)
@@ -59,6 +64,31 @@ class ConversationListStaysAtTopTest {
         runOnIdle { state = state(listOf(conversationRow("Just arrived")) + chats).copy(filterByUnread = true) }
         waitForIdle()
         onNodeWithText("Just arrived").assertIsDisplayed()
+    }
+
+    @Test
+    fun an_archived_chat_that_moves_up_shows_beside_an_open_chat() = archivedMovesUp { archived ->
+        setConversationListPane(TextFieldState(), archived) { state(chats).copy(showArchived = true) }
+    }
+
+    @Test
+    fun an_archived_chat_that_moves_up_shows_on_the_archived_screen() = archivedMovesUp { archived ->
+        setContent {
+            KoinIsolatedContext(OfflineAvatarKoin) {
+                HomebaseTheme(darkTheme = false) {
+                    ArchivedConversationsUi(SnackbarHostState(), archived(), onUiAction = {})
+                }
+            }
+        }
+    }
+
+    private fun archivedMovesUp(show: ComposeUiTest.(archived: () -> ArchivedConversationsUiState) -> Unit) = runComposeUiTest {
+        var rows by mutableStateOf(chats)
+        show { ArchivedConversationsUiState(isLoading = false, conversations = rows.toPersistentList()) }
+        waitForIdle()
+        runOnIdle { rows = listOf(chats[30]) + (chats - chats[30]) }
+        waitForIdle()
+        onNodeWithText("Chat 31").assertIsDisplayed()
     }
 
     private fun ComposeUiTest.listThen(rows: List<EnrichedConversationUiModel>, scrolledTo: Int? = null) {

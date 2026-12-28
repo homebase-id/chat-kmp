@@ -14,15 +14,12 @@ import androidx.compose.material.icons.outlined.Slideshow
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.VideoFile
 import androidx.compose.ui.graphics.vector.ImageVector
-import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.core.ui.screens.vault.components.fileTypeIcon
 import id.homebase.core.ui.screens.vault.components.pageTypeIcon
-import id.homebase.core.ui.screens.vault.model.VaultEntry
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.uuid.ExperimentalUuidApi
-import kotlin.uuid.Uuid
 
 @OptIn(ExperimentalUuidApi::class)
 class VaultFileIconTest {
@@ -60,18 +57,9 @@ class VaultFileIconTest {
 
     @Test
     fun pageTypeIcon_onlyFirstPageUsesEntryName() {
-        val entry = VaultEntry(
-            fileId = Uuid.random(),
-            uniqueId = Uuid.random(),
-            driveId = Uuid.random(),
+        val entry = vaultEntry(
             fileName = "archive.zip",
             contentType = "application/octet-stream",
-            sizeBytes = 0L,
-            createdAt = 0L,
-            previewThumbnail = null,
-            keyHeader = KeyHeader.empty(),
-            isEncrypted = true,
-            versionTag = null,
             payloadDescriptors = listOf(
                 PayloadDescriptor(key = "vlt_pg_00", contentType = "application/octet-stream"),
                 PayloadDescriptor(key = "vlt_pg_01", contentType = "application/octet-stream"),

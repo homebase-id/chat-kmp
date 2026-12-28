@@ -305,11 +305,10 @@ class VaultStream(
                     entry.payloadDescriptors
                 }
                 list[idx] = entry.copy(payloadDescriptors = filteredDescriptors + pendingAppends)
-            } else {
-                list.add(entry)
             }
             // Off any other key first: a move from another device arrives as an upsert under the new section.
-            current.mapValues { (_, entries) -> entries.filterNot { it.uniqueId == entry.uniqueId } } + (sectionId to list.toList())
+            current.mapValues { (_, entries) -> entries.filterNot { it.uniqueId == entry.uniqueId } } +
+                (sectionId to if (idx >= 0) list.toList() else list.withNewestFirst(entry))
         }
 
         if (pendingDeletes.isNotEmpty()) {
@@ -368,9 +367,7 @@ class VaultStream(
         if (entry.uniqueId in deletedEntryIds) return
         if (sectionId in deletedSectionIds) return
         _entriesBySection.update { current ->
-            val list = current[sectionId]?.toMutableList() ?: mutableListOf()
-            list.add(entry)
-            current + (sectionId to list.toList())
+            current + (sectionId to current[sectionId].orEmpty().withNewestFirst(entry))
         }
     }
 
@@ -413,7 +410,7 @@ class VaultStream(
                 ?: return@update current
 
             val sourceList = current[sourceSectionId].orEmpty().filterNot { it.uniqueId == uniqueId }
-            val targetList = current[targetSectionId].orEmpty() + entry
+            val targetList = current[targetSectionId].orEmpty().withNewestFirst(entry)
             current + (sourceSectionId to sourceList) + (targetSectionId to targetList)
         }
     }
@@ -469,3 +466,6 @@ internal fun unsortedEntries(sections: List<VaultSection>, entriesBySection: Map
     val sectionIds = sections.mapTo(HashSet()) { it.sectionId }
     return entriesBySection.filterKeys { it !in sectionIds }.values.flatten()
 }
+
+/** The order [VaultStream.loadAll] reads them in. */
+private fun List<VaultEntry>.withNewestFirst(entry: VaultEntry) = (this + entry).sortedByDescending { it.createdAt }

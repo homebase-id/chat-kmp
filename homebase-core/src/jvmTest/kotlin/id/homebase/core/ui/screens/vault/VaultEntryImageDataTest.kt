@@ -6,8 +6,6 @@ import id.homebase.api.serialization.Base64Bytes
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.upload.EmbeddedThumb
-import id.homebase.api.common.SecureByteArray
-import id.homebase.core.ui.screens.vault.model.VaultEntry
 import id.homebase.core.ui.screens.vault.model.cardThumbnailData
 import id.homebase.core.ui.screens.vault.model.imageDataFor
 import id.homebase.api.client.drives.files.ThumbnailDescriptor
@@ -20,7 +18,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.uuid.ExperimentalUuidApi
-import kotlin.uuid.Uuid
 
 /**
  * Unit tests for [imageDataFor] — the single source of truth that the Vault
@@ -31,29 +28,6 @@ import kotlin.uuid.Uuid
  * entries (whose keys derive from drive/file/payload/lastModified).
  */
 class VaultEntryImageDataTest {
-
-    private val aesKey = SecureByteArray(ByteArray(16) { 7 })
-
-    private fun vaultEntry(
-        driveId: Uuid = Uuid.random(),
-        fileId: Uuid = Uuid.random(),
-        isEncrypted: Boolean = true,
-        contentType: String = "image/jpeg",
-        payloadDescriptors: List<PayloadDescriptor> = emptyList(),
-    ): VaultEntry = VaultEntry(
-        fileId = fileId,
-        uniqueId = fileId,
-        driveId = driveId,
-        fileName = "photo.jpg",
-        contentType = contentType,
-        sizeBytes = 1024L,
-        createdAt = 1_700_000_000_000L,
-        previewThumbnail = null,
-        keyHeader = KeyHeader(iv = ByteArray(16), aesKey = aesKey),
-        isEncrypted = isEncrypted,
-        versionTag = null,
-        payloadDescriptors = payloadDescriptors,
-    )
 
     @Test
     fun `maps identity fields and decodes the iv into the key header`() {

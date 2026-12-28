@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.chat.conversationlist.showTimedSnackbar
 import id.homebase.chat.widget.ConversationItem
 import id.homebase.core.localization.TranslationUtil
+import id.homebase.core.util.StayAtTop
 import id.homebase.core.widget.HomebaseVerticalScrollbar
 import id.homebase.resources.MR
 import id.homebase.resources.chat_archived_chats
@@ -107,6 +108,7 @@ fun ArchivedConversationsUi(
     onUiAction: (ArchivedConversationsUiAction) -> Unit,
 ) {
     val listState = rememberLazyListState()
+    StayAtTop(listState, firstRow = uiState.conversations.firstOrNull()?.conversation?.id)
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },

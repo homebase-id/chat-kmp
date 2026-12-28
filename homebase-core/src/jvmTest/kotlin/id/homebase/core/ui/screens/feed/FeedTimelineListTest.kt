@@ -5,11 +5,17 @@ import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import coil3.ImageLoader
@@ -43,7 +49,7 @@ import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
 
 @OptIn(ExperimentalTestApi::class)
-class FeedTimelineArticleReactorsTest {
+class FeedTimelineListTest {
 
     private val scope = CoroutineScope(SupervisorJob())
     private val showReactors = runBlocking { getString(MR.string.feed_post_show_reactors) }
@@ -102,42 +108,7 @@ class FeedTimelineArticleReactorsTest {
         val reactorsShown = mutableListOf<FeedPostItem>()
         val opened = mutableListOf<Uuid>()
         runDesktopComposeUiTest(width = 600, height = 1000) {
-            setContent {
-                KoinIsolatedContext(koin) {
-                    MaterialTheme {
-                        SharedTransitionLayout {
-                            AnimatedVisibility(visible = true) {
-                                FeedTimelineList(
-                                    onOpenQuoted = {},
-                                    uiState = FeedTimelineUiState(posts = listOf(article), endReached = true),
-                                    wide = false,
-                                    listState = rememberLazyListState(),
-                                    onRefresh = {},
-                                    onLoadMore = {},
-                                    onPostClick = { opened += it },
-                                    onOpenComments = { _, _ -> },
-                                    onOpenMedia = { _, _, _ -> },
-                                    onShowReactors = { reactorsShown += it },
-                                    onToggleReaction = { _, _ -> },
-                                    onRepost = {},
-                                    onAuthorClick = {},
-                                    onDeletePost = {},
-                                    onReportPost = {},
-                                    onBlockAuthor = {},
-                                    selfOdinId = null,
-                                    channels = emptyMap(),
-                                    channelNameFor = { null },
-                                    isPublicChannel = { true },
-                                    displayNames = emptyMap(),
-                                    sharedTransitionScope = this@SharedTransitionLayout,
-                                    animatedVisibilityScope = this,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            showTimeline(onPostClick = { opened += it }, onShowReactors = { reactorsShown += it }) { listOf(article) }
             onNode(
                 SemanticsMatcher("click label is '$showReactors'") {
                     it.config.getOrNull(SemanticsActions.OnClick)?.label == showReactors
@@ -147,5 +118,58 @@ class FeedTimelineArticleReactorsTest {
         }
         assertEquals(listOf(article.id), reactorsShown.map { it.id })
         assertEquals(emptyList(), opened)
+    }
+
+    @Test
+    fun aNewPostShowsWhenTheFeedIsAtItsTop() = runDesktopComposeUiTest(width = 600, height = 600) {
+        val older = (1..20).map { article.copy(id = Uuid.random(), caption = "Post $it") }
+        var posts by mutableStateOf(older)
+        showTimeline { posts }
+        runOnIdle { posts = listOf(article.copy(id = Uuid.random(), caption = "Just posted")) + older }
+        waitForIdle()
+        onNodeWithText("Just posted").assertIsDisplayed()
+    }
+
+    private fun ComposeUiTest.showTimeline(
+        onPostClick: (Uuid) -> Unit = {},
+        onShowReactors: (FeedPostItem) -> Unit = {},
+        posts: () -> List<FeedPostItem>,
+    ) {
+        setContent {
+            KoinIsolatedContext(koin) {
+                MaterialTheme {
+                    SharedTransitionLayout {
+                        AnimatedVisibility(visible = true) {
+                            FeedTimelineList(
+                                onOpenQuoted = {},
+                                uiState = FeedTimelineUiState(posts = posts(), endReached = true),
+                                wide = false,
+                                listState = rememberLazyListState(),
+                                onRefresh = {},
+                                onLoadMore = {},
+                                onPostClick = onPostClick,
+                                onOpenComments = { _, _ -> },
+                                onOpenMedia = { _, _, _ -> },
+                                onShowReactors = onShowReactors,
+                                onToggleReaction = { _, _ -> },
+                                onRepost = {},
+                                onAuthorClick = {},
+                                onDeletePost = {},
+                                onReportPost = {},
+                                onBlockAuthor = {},
+                                selfOdinId = null,
+                                channels = emptyMap(),
+                                channelNameFor = { null },
+                                isPublicChannel = { true },
+                                displayNames = emptyMap(),
+                                sharedTransitionScope = this@SharedTransitionLayout,
+                                animatedVisibilityScope = this,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
