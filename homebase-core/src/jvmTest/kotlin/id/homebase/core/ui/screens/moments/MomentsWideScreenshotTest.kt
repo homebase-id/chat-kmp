@@ -566,13 +566,12 @@ class MomentsWideScreenshotTest {
 
     @Test
     fun aNewerMomentShowsWhenTheFeedIsAtItsTop() = runDesktopComposeUiTest(390, 844) {
-        val newest = moments.first { it.payloads.isEmpty() }
-        val source = mutableStateOf(moments - newest)
+        val source = mutableStateOf(talkFirst.drop(1))
         showLive(source, MomentsViewMode.Timeline, dark = false)
         waitForIdle()
-        source.value = listOf(newest) + (moments - newest)
+        source.value = talkFirst
         waitForIdle()
-        onNode(hasText(newest.description)).assertIsDisplayed()
+        onNode(hasText(talkFirst.first().description)).assertIsDisplayed()
     }
 
     @Test

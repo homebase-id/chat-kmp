@@ -197,8 +197,8 @@ fun ConversationListPane(
     // archived thread list or search results, whose #1 row is not comparable to the list's.
     val topConversationId = if (searchActive || uiState.showArchived) null else rows?.let(::resolveTopConversationId)
 
-    // The unread filter's chip is above the rows.
     StayAtTop(archivedListState, firstRow = archivedUiState.conversations.firstOrNull()?.conversation?.id)
+    // The unread filter's chip is above the rows.
     StayAtTop(listState, firstRow = if (uiState.filterByUnread) UNREAD_FILTER else rows?.firstOrNull()?.listKey)
 
     // The saved scroll position is an index, so a list that reordered while the user was away
