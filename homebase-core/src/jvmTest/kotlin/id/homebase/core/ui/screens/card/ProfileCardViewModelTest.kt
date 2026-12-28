@@ -1559,6 +1559,35 @@ class ProfileCardViewModelTest {
     }
 
     @Test
+    fun aRetryOrAReopeningLoadsAPageThatFailedToLoadAgain() = runTest(dispatcher) {
+        for (again in listOf(ProfileCardViewModel::onRetry, ProfileCardViewModel::onScreenShown)) {
+            val host = FakeHost().apply { isLoaded.value = false }
+            val vm = viewModel(host, FakeSource(profile))
+            host.send(CardEvent.Error("net::ERR_INTERNET_DISCONNECTED"))
+            assertTrue(vm.uiState.value.cardFailed)
+
+            again(vm)
+
+            assertEquals(1, host.reloads, again.name)
+            assertFalse(vm.uiState.value.cardFailed, again.name)
+        }
+    }
+
+    @Test
+    fun aRetryOnALoadedPageRendersTheCardAgainWithoutReloading() = runTest(dispatcher) {
+        val host = FakeHost()
+        val vm = viewModel(host, FakeSource(profile))
+        host.send(CardEvent.Error("render failed"))
+        assertTrue(vm.uiState.value.cardFailed)
+
+        vm.onRetry()
+
+        assertEquals(0, host.reloads)
+        assertEquals(2, host.rendered.size)
+        assertFalse(vm.uiState.value.cardFailed)
+    }
+
+    @Test
     fun decodeCardPngAcceptsOnlyAPng() {
         val png = pngBase64()
         assertContentEquals(Base64.decode(png), assertNotNull(decodeCardPng(png)))
