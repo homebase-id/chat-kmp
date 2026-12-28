@@ -1,5 +1,7 @@
 package id.homebase.api.client.drives.query
 
+import id.homebase.api.client.ForbiddenException
+import id.homebase.api.client.NetworkException
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
@@ -10,6 +12,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.util.network.UnresolvedAddressException
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -31,8 +34,10 @@ class PublicDriveReaderTest {
             signedIn = signedIn || request.headers.contains(HttpHeaders.Authorization) || request.headers.contains(HttpHeaders.Cookie)
             respond(answer, status)
         })
-        return PublicDriveReader(client, DriveQueryProvider(client, CredentialsManager()))
+        return reader(client)
     }
+
+    private fun reader(client: HttpClient) = CredentialsManager().let { PublicDriveReader(client, it, DriveQueryProvider(client, it)) }
 
     @Test
     fun itListsTheDrivesTheServerShowsAnyone() = runTest {
@@ -65,14 +70,23 @@ class PublicDriveReaderTest {
 
     @Test
     fun aRefusalIsAFailureNotAnEmptyAnswer() = runTest {
-        assertFailsWith<IllegalStateException> { reader(HttpStatusCode.Forbidden, "").payloadText(owner, drive, file, "dflt_key") }
+        assertFailsWith<ForbiddenException> { reader(HttpStatusCode.Forbidden, "").payloadText(owner, drive, file, "dflt_key") }
     }
 
     @Test
-    fun aThumbnailIsAddressedOnTheOwnersServer() = runTest {
-        assertEquals(
-            "https://frodo.dotyou.cloud/api/v2/drives/$drive/files/$file/payload/pst_mdi0/thumb?width=400&height=400",
-            reader(answer = "").thumbUrl(owner, drive, file, "pst_mdi0", 400),
-        )
+    fun aDriveTheServerDoesNotShowEveryoneIsAFailureNotAnEmptyDrive() = runTest {
+        val request = QueryBatchRequest(FileQueryParams(fileType = listOf(101)), QueryBatchResultOptionsRequest(maxRecords = 5))
+
+        assertFailsWith<IllegalStateException> { reader(answer = """{"invalidDrive":true}""").queryBatch(owner, drive, request) }
+    }
+
+    // How web reports a blocked or dropped request; the parameter's type keeps coroutines on the JVM from copying it.
+    private class FetchError(offline: UnresolvedAddressException) : Error("Fail to fetch", offline)
+
+    @Test
+    fun aFetchThatFailsWithAnErrorIsANetworkFailure() = runTest {
+        val client = HttpClient(MockEngine { throw FetchError(UnresolvedAddressException()) })
+
+        assertFailsWith<NetworkException> { reader(client).payloadText(owner, drive, file, "dflt_key") }
     }
 }

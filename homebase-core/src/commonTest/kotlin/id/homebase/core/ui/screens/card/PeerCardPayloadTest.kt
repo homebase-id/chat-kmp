@@ -137,14 +137,14 @@ class PeerCardPayloadTest {
 
     @Test
     fun aLinkWithItsOwnPictureKeepsIt() = runTest {
-        val photo = file(CARD_PHOTO_FILE_TYPE, payloads = listOf(PayloadDescriptor(key = "crd_thumb", contentType = "image/jpeg")))
+        val photo = file(LINK_THUMB_FILE_TYPE, payloads = listOf(PayloadDescriptor(key = LINK_THUMB_KEY, contentType = "image/jpeg")))
         val link = attribute(
             ProfileAttributeTypes.LINK,
             mapOf(
                 ProfileAttributeTypes.KEY_LINK_TEXT to JsonPrimitive("Map of the Shire"),
                 ProfileAttributeTypes.KEY_LINK_TARGET to JsonPrimitive("https://example.com/map"),
                 ProfileAttributeTypes.KEY_LINK_STYLE to JsonPrimitive(CardLinkLook.THUMB),
-            ) + CardLinkLook.withThumb(JsonObject(emptyMap()), CardOwnPhoto(photo.fileId.toString(), "crd_thumb")),
+            ) + CardLinkLook.withThumb(JsonObject(emptyMap()), CardOwnPhoto(photo.fileId.toString(), LINK_THUMB_KEY)),
         )
 
         val read = mutableListOf<Uuid>()

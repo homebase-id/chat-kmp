@@ -32,6 +32,7 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -83,8 +84,7 @@ internal suspend fun peerCard(
     fun HomebaseImageData.srcAsync(drive: Uuid) = async { imageSrc(drive, this@srcAsync) }
     val photo = attributes.photoFor(audience)?.photoImageData()?.srcAsync(profileDrive)
     fun CardOwnPhoto.srcAsync() =
-        files.firstOrNull { it.fileMetadata.appData.fileType == CARD_PHOTO_FILE_TYPE && compareStringUuId(it.fileId.toString(), fileId) }
-            ?.cardPhotoImage(key)?.srcAsync(profileDrive)
+        files.firstOrNull { compareStringUuId(it.fileId.toString(), fileId) }?.cardPhotoImage(key)?.srcAsync(profileDrive)
     val own = overrides.ownPhoto?.srcAsync()
     val linkThumbs = attributes.filterNot { overrides.fields.hides(it, audience) }.visibleLinks(audience.viewer()).linkThumbs()
         .associate { it.fileId to it.srcAsync() }
@@ -124,25 +124,24 @@ class PeerCardLoader(
                 publicDrives.queryBatch(owner, profileDrive, filesOf(ProfileProvider.PROFILE_ATTRIBUTE_FILE_TYPE)).searchResults.mapTo(mutableSetOf()) { it.fileId }
             }
         }
-        val files = driveQueryProvider.queryBatch(profileDrive, filesOf(ProfileProvider.PROFILE_ATTRIBUTE_FILE_TYPE, CARD_PHOTO_FILE_TYPE), ownerOdinId = owner).searchResults
+        val files = driveQueryProvider.queryBatch(profileDrive, filesOf(ProfileProvider.PROFILE_ATTRIBUTE_FILE_TYPE, CARD_PHOTO_FILE_TYPE, LINK_THUMB_FILE_TYPE), ownerOdinId = owner).searchResults
         peerCard(owner.domainName, files, site.await(), sent, publicFiles.await()) { drive, image ->
-            fun read(thumbSize: Int?, version: Long?): suspend () -> ByteArray? = {
-                peerFiles.payloadBytesByFileId(owner, drive, image.fileId, image.payloadKey, image.keyHeader, thumbSize, version)
-            }
-            loadCardImageSrc(
-                image, CARD_IMAGE_MAX_EDGE,
-                thumb = read(CARD_IMAGE_MAX_EDGE, image.lastModified), payload = read(null, image.version),
-            )
+            imageSrc(owner, drive, image, CARD_IMAGE_MAX_EDGE)
         }
     }
 
     /** The posts anyone can see on [owner]'s home page, none when they can't be read. */
     suspend fun posts(owner: OdinId): List<CardPost> = withContext(Dispatchers.Default) {
         attempt(TAG, "reading $owner's posts") { loadCardPosts(owner.domainName, PublicPostDrives(owner, publicDrives)) }.orEmpty()
-            .map { (post, image) ->
-                // The card page is on the owner's own address, so it loads these itself.
-                post.copy(image = image?.let { CardImage(publicDrives.thumbUrl(owner, it.driveId, it.fileId, it.payloadKey, CARD_POST_IMAGE_MAX_EDGE)) })
-            }
+            .map { (post, image) -> async { post.copy(image = image?.let { imageSrc(owner, it.driveId, it, CARD_POST_IMAGE_MAX_EDGE) }?.let(::CardImage)) } }
+            .awaitAll()
+    }
+
+    private suspend fun imageSrc(owner: OdinId, drive: Uuid, image: HomebaseImageData, maxEdge: Int): String? {
+        fun read(thumbSize: Int?, version: Long?): suspend () -> ByteArray? = {
+            peerFiles.payloadBytesByFileId(owner, drive, image.fileId, image.payloadKey, image.keyHeader, thumbSize, version)
+        }
+        return loadCardImageSrc(image, maxEdge, thumb = read(maxEdge, image.lastModified), payload = read(null, image.version))
     }
 }
 
