@@ -194,7 +194,7 @@ internal class MessageJumpTest : ChatOnDeviceTest() {
         chat.until("the jump landed") { chat.landed.isNotEmpty() }
 
         assertEquals(QueryBatchCursor(paging = from(messages[280].at), stop = from(messages[100].at, 0)), device.server.cursors().first())
-        while (device.window.hasOlderMessages) device.stream.loadOlderMessages(conversationId)
+        device.scrollUpToTheOldestHere()
         assertTrue(device.window.messages.none { it.id == messages[10].id }, "hidden until the chat is filled that far")
         device.assertShows(device.server.messages.drop(100 - page).take(device.window.messages.size))
     }

@@ -248,15 +248,14 @@ class PaginatedConversationState(
 
     /**
      * Insert or update messages from a real-time stream event. Only mutates
-     * windows that already exist (i.e. open conversations). Caller must
-     * gate this with `!window.hasNewerMessages` — when the user is deep in
-     * history, brand-new messages live outside the loaded window and would
-     * appear out of order if upserted blindly.
+     * windows that already exist (i.e. open conversations), and not one with
+     * `hasNewerMessages`: when the user is deep in history, brand-new messages
+     * live outside the loaded window and would leave a gap.
      */
     fun upsert(conversationId: Uuid, incoming: List<MessageUiModel>) {
         if (incoming.isEmpty()) return
         _windows.update { current ->
-            val existing = current[conversationId] ?: return@update current
+            val existing = current[conversationId]?.takeUnless { it.hasNewerMessages } ?: return@update current
             val byId = existing.messages.associateBy { it.id }.toMutableMap()
             for (msg in incoming) {
                 byId[msg.id] = msg
