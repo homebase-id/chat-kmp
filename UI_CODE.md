@@ -48,6 +48,12 @@ writing or modifying any screen/composable, verify:
   `id.homebase.core.util.ScrollPosition.kt` — it returns `null` for an empty list
   and a clamped index otherwise.
 
+- **A list whose new rows land on top calls `StayAtTop(listState, firstRow)`** (`ScrollPosition.kt`).
+  A lazy list with keys holds on to its first row, so a new one stays hidden above the edge. `firstRow`
+  is whatever the list draws first, a header or a chip above the rows included. Call it where the state
+  is owned or passed in, outside the list's content. Not for a list opened at a given row, which has to
+  stay in view.
+
 - **Don't put `.focusable()` on a pager page or anything inside one** — gaining focus
   scrolls the pager to that page and cuts off a fling under way. Use `.focusTarget()`.
 

@@ -106,6 +106,8 @@ import id.homebase.chat.conversationlist.ConversationListUiState
 import id.homebase.chat.conversationlist.resolveTopConversationId
 import id.homebase.chat.conversationlist.shouldScrollToTop
 import id.homebase.chat.data.ConversationState
+import id.homebase.core.util.StayAtTop
+import id.homebase.core.util.isAtTop
 import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.avatars.OwnerAvatar
 import id.homebase.core.ui.assets.FeatherEdit
@@ -189,14 +191,15 @@ fun ConversationListPane(
     var showMenu by remember { mutableStateOf(false) }
     val capture = rememberChatListCapture(onUiAction)
 
+    val rows = (uiState.conversationsContent as? ConversationListContentState.Items)?.list
+
     // Null while the LazyColumn is showing something other than the conversation list — the
     // archived thread list or search results, whose #1 row is not comparable to the list's.
-    val topConversationId = if (searchActive || uiState.showArchived) {
-        null
-    } else {
-        (uiState.conversationsContent as? ConversationListContentState.Items)
-            ?.let { resolveTopConversationId(it.list) }
-    }
+    val topConversationId = if (searchActive || uiState.showArchived) null else rows?.let(::resolveTopConversationId)
+
+    StayAtTop(archivedListState, firstRow = archivedUiState.conversations.firstOrNull()?.conversation?.id)
+    // The unread filter's chip is above the rows.
+    StayAtTop(listState, firstRow = if (uiState.filterByUnread) UNREAD_FILTER else rows?.firstOrNull()?.listKey)
 
     // The saved scroll position is an index, so a list that reordered while the user was away
     // restores them onto a different conversation. Land at the top instead, once per return,
@@ -209,9 +212,7 @@ fun ConversationListPane(
             return@LaunchedEffect
         }
         checkTopOnReturn = false
-        val isAtTop = listState.firstVisibleItemIndex == 0 &&
-                listState.firstVisibleItemScrollOffset == 0
-        if (shouldScrollToTop(uiState.listTopSnapshotId, topConversationId, isAtTop)) {
+        if (shouldScrollToTop(uiState.listTopSnapshotId, topConversationId, listState.isAtTop)) {
             listState.requestScrollToItem(0)
         }
         onUiAction(ConversationListUiAction.SnapshotListTop)
@@ -626,18 +627,7 @@ fun ConversationListPane(
                             is ConversationListContentState.Items -> {
                                 items(
                                     content.list,
-                                    key = { listItem ->
-                                        when (listItem) {
-                                            is ConversationListContentModel.Conversation ->
-                                                listItem.conversation.conversation.id
-
-                                            is ConversationListContentModel.Message ->
-                                                listItem.message.id
-
-                                            is ConversationListContentModel.Header ->
-                                                listItem.resource.key
-                                        }
-                                    },
+                                    key = { it.listKey },
                                     // Conversation rows, message-search hits and headers are three
                                     // different shapes; without a contentType the list tries to reuse
                                     // one as another and rebuilds the composition instead. See the
@@ -925,3 +915,12 @@ private fun ActionButton(
         content = content,
     )
 }
+
+private const val UNREAD_FILTER = "unread-filter"
+
+private val ConversationListContentModel.listKey: Any
+    get() = when (this) {
+        is ConversationListContentModel.Conversation -> conversation.conversation.id
+        is ConversationListContentModel.Message -> message.id
+        is ConversationListContentModel.Header -> resource.key
+    }

@@ -79,4 +79,61 @@ class CardPickTest {
         val name = card(0, "poster").copy(type = ProfileAttributeTypes.NAME)
         assertNull(pickCard(listOf(name)))
     }
+
+    // As a reader sees them: no ACL, no label; only the encryption tells a circle's card from the public one.
+    private val public = card(PUBLIC_CARD_PRIORITY, "poster")
+    private val friends = card(20, "collage").copy(isEncrypted = true)
+    private val work = card(30, "dossier").copy(isEncrypted = true)
+
+    @Test
+    fun aReaderInTwoCirclesGetsTheCardThatWasSent() {
+        val pick = pickSentCard(listOf(public, friends, work), SentCard("work", work.id))
+
+        assertEquals("dossier", pick.card?.design)
+        assertTrue(pick.isCircle)
+        assertFalse(pick.isAnother)
+    }
+
+    @Test
+    fun thePublicCardSentToACircleMemberIsThePublicCard() {
+        val pick = pickSentCard(listOf(friends, public), SentCard(null, public.id))
+
+        assertEquals("poster", pick.card?.design)
+        assertFalse(pick.isCircle)
+        assertFalse(pick.isAnother)
+    }
+
+    @Test
+    fun aPublicCardNamedByNoIdIsStillThePublicCard() {
+        for (sent in listOf(SentCard(null), SentCard(null, Uuid.NIL))) {
+            assertEquals("poster", pickSentCard(listOf(friends, public), sent).card?.design)
+            assertEquals(SentCardPick(null, isCircle = false, isAnother = false), pickSentCard(listOf(friends), sent))
+        }
+    }
+
+    @Test
+    fun aSentCardThatCannotBeReadFallsBackAndSaysSo() {
+        val pick = pickSentCard(listOf(public, friends), SentCard("work", work.id))
+
+        assertEquals("collage", pick.card?.design)
+        assertTrue(pick.isAnother)
+        assertTrue(pickSentCard(emptyList(), SentCard("work", work.id)).isAnother)
+    }
+
+    @Test
+    fun anOlderCircleMessageOpensTheReadersCircleCardOrThePublicOne() {
+        assertEquals("dossier" to false, pickSentCard(listOf(public, work), SentCard("work")).let { it.card?.design to it.isAnother })
+        assertEquals("poster" to false, pickSentCard(listOf(public), SentCard("work")).let { it.card?.design to it.isAnother })
+    }
+
+    @Test
+    fun aCircleThatBorrowsThePublicCardIsStillSentAsTheCircles() {
+        for (cardId in listOf(public.id, Uuid.NIL)) {
+            val pick = pickSentCard(listOf(public, friends), SentCard("office", cardId))
+            assertEquals("poster", pick.card?.design)
+            assertTrue(pick.isCircle)
+            assertFalse(pick.isAnother)
+        }
+        assertEquals(SentCardPick(null, isCircle = true, isAnother = false), pickSentCard(listOf(friends), SentCard("office", Uuid.NIL)))
+    }
 }

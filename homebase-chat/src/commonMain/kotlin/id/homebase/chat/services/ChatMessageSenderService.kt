@@ -1,21 +1,18 @@
 package id.homebase.chat.services
-import id.homebase.api.client.contacts.ContactKeys
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.core.config.AppConfig
 import id.homebase.upload.PayloadCacheSeeder
 import id.homebase.upload.PayloadBundleEncryptor
 import id.homebase.upload.deleteStored
 import id.homebase.upload.storedPayloadBundle
-import id.homebase.upload.thumbnailDescriptorsFor
 import id.homebase.upload.PayloadBundle
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.HomebaseProtocol
 import id.homebase.api.client.KeyHeader
-import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.drives.files.RecipientSeals
 import id.homebase.api.client.drives.files.DriveFileProvider
-import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.PayloadDownloadService
 import id.homebase.api.client.drives.files.PayloadFile
 import id.homebase.api.client.drives.files.RecipientTransferHistoryEntry
@@ -78,11 +75,15 @@ class ChatMessageSenderService(
     private val payloadCacheSeeder: PayloadCacheSeeder,
     private val uploadService: UploadService,
     private val payloadDownloadService: PayloadDownloadService,
-    private val contactKeys: ContactKeys,
+    private val seals: RecipientSeals,
     private val shareSuggestionDonor: ShareSuggestionDonor = ShareSuggestionDonor(),
 ) : id.homebase.chat.services.convo.StatusMessageSender {
     companion object {
         private const val TAG = "ChatMessageSenderService"
+        private val KEY_FAILURES = setOf(
+            TransferStatus.RecipientKeysUnavailable,
+            TransferStatus.RecipientIdentityReturnedSealedToUnknownKey,
+        )
     }
 
     private val chatDrive = chatTargetDrive.alias
@@ -755,17 +756,18 @@ class ChatMessageSenderService(
                 ?: if (msg.messageAppData.replyPreview != null) "You have a new reply" else "You have a new message"
             val text = conversationStream.getConversationById(msg.conversationId)
                 ?.let { pushText(label, it, conversationStream.getRecipients(msg.conversationId)) } ?: label
-            // Or the next message is sealed to the refused key too.
-            failed.filter { it.latestTransferStatus == TransferStatus.RecipientIdentityReturnedSealedToUnknownKey }
-                .forEach { contactKeys.forget(OdinId(it.recipient)) }
+            seals.dropKeys(failed.filter { it.latestTransferStatus in KEY_FAILURES }.map { OdinId(it.recipient) })
+            // An edit since [msg] was read has another IV, and a seal under the old one is refused.
+            val keyHeader = chatMessageStream.getMessage(msg.id)?.keyHeader ?: msg.keyHeader
             val pushes = msg.messageContent?.pushesToRecipient != false
             // Someone who has an earlier version of the message was notified then; an edit never notifies.
-            failed.groupBy { pushes && it.latestSuccessfullyDeliveredVersionTag == null }.forEach { (push, to) ->
+            failed.groupBy({ pushes && it.latestSuccessfullyDeliveredVersionTag == null }, { OdinId(it.recipient) }).forEach { (push, to) ->
                 val result = driveUploadProvider.sendFile(
                     chatDrive,
                     msg.fileId,
                     SendFileRequest(
-                        recipients = to.map { OdinId(it.recipient) },
+                        recipients = to,
+                        recipientKeyHeaders = seals.seal(chatDrive, to, keyHeader),
                         useAppNotification = push,
                         appNotificationOptions = if (push) newMessagePush(msg.conversationId, msg.id, text) else null,
                     ),

@@ -33,7 +33,7 @@ interface CardSending {
     fun recipients(circleId: String?, self: String): Flow<CardRecipients?>
 
     /** Runs in the app's scope, so [report] hears how it ended after the card is left. */
-    fun send(recipients: List<RecipientModel>, png: ByteArray, circleId: String?, report: (CardSendOutcome) -> Unit)
+    fun send(recipients: List<RecipientModel>, png: ByteArray, card: ProfileCardDescriptor, report: (CardSendOutcome) -> Unit)
 }
 
 class ProfileCardSender(
@@ -63,12 +63,12 @@ class ProfileCardSender(
         )
     }.flowOn(Dispatchers.Default)
 
-    override fun send(recipients: List<RecipientModel>, png: ByteArray, circleId: String?, report: (CardSendOutcome) -> Unit) {
+    override fun send(recipients: List<RecipientModel>, png: ByteArray, card: ProfileCardDescriptor, report: (CardSendOutcome) -> Unit) {
         scope.launch {
             var outcome: CardSendOutcome? = null
             // In finally, as a stray CancellationException would otherwise leave the card waiting on a report forever.
             try {
-                outcome = attempt { sendNow(recipients, png, circleId) }
+                outcome = attempt { sendNow(recipients, png, card) }
             } finally {
                 report(outcome ?: CardSendOutcome(sent = 0, failed = recipients.size))
             }
@@ -76,12 +76,12 @@ class ProfileCardSender(
     }
 
     /** Once per chat, however many of [recipients] stand for it; one chat failing doesn't stop the rest. */
-    private suspend fun sendNow(recipients: List<RecipientModel>, png: ByteArray, circleId: String?): CardSendOutcome {
+    private suspend fun sendNow(recipients: List<RecipientModel>, png: ByteArray, card: ProfileCardDescriptor): CardSendOutcome {
         val path = fileOperationsProvider.writeBytesToTempFile(bytes = png, prefix = "profile-card", suffix = ".png")
         var failed = 0
         try {
             // Read fresh, not from the cache: a person taken out of the circle must not get its card.
-            val members = circleId?.let { id ->
+            val members = card.circleId?.let { id ->
                 attempt { connectionProvider.getCirclesWithMembers() }
                     ?.firstOrNull { compareStringUuId(it.circle.id, id) }
                     ?.members?.mapTo(HashSet()) { it.domainName.lowercase() }
@@ -102,7 +102,7 @@ class ProfileCardSender(
                     sender.sendNewTypedMessage(
                         messageUniqueId = Uuid.random(),
                         conversationId = chat,
-                        content = MessageContent.ProfileCard(ProfileCardDescriptor(circleId = circleId)),
+                        content = MessageContent.ProfileCard(card),
                         previousMessageUniqueId = null,
                         payloadBundle = MessageAttachmentBuilder.buildSingle(
                             attachment = AttachmentInput(filePath = path, contentType = contentTypeFromBytes(png)),

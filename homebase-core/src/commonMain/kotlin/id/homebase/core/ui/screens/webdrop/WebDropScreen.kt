@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Redeem
@@ -45,6 +46,7 @@ import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.ui.screens.webdrop.components.WebDropComposeSheet
 import id.homebase.core.ui.screens.webdrop.components.WebDropRowCard
+import id.homebase.core.util.StayAtTop
 import id.homebase.core.util.getUriHandler
 import id.homebase.resources.MR
 import id.homebase.resources.copied_to_clipboard
@@ -83,6 +85,9 @@ fun WebDropScreen(viewModel: WebDropViewModel) {
             }
         }
     }
+
+    val listState = rememberLazyListState()
+    StayAtTop(listState, firstRow = uiState.drops.firstOrNull()?.receiptFileId)
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -162,6 +167,7 @@ fun WebDropScreen(viewModel: WebDropViewModel) {
                             }
 
                             WebDropBody.Drops -> LazyColumn(
+                                state = listState,
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 88.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),

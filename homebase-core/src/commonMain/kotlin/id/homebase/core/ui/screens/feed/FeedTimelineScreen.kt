@@ -66,6 +66,7 @@ import id.homebase.core.feed.services.FeedPostItem
 import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.shareAction
 import id.homebase.core.localization.TranslationUtil
+import id.homebase.core.util.StayAtTop
 import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.isExpandedLayout
 import id.homebase.core.util.getUriHandler
@@ -424,6 +425,8 @@ internal fun FeedTimelineList(
     animatedVisibilityScope: AnimatedVisibilityScope,
     modifier: Modifier = Modifier,
 ) {
+    StayAtTop(listState, firstRow = uiState.posts.firstOrNull()?.id)
+
     // The snapshotFlow body returns a coarse Boolean "near the end" key, which snapshotFlow already self-dedups
     // — so no trailing distinctUntilChanged.
     LaunchedEffect(listState, uiState.endReached, uiState.posts.size) {

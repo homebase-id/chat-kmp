@@ -1,7 +1,10 @@
 package id.homebase.core.util
 
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 
 @Immutable
 data class ScrollPosition(
@@ -28,4 +31,19 @@ data class ScrollPosition(
 fun LazyListState.boundedFirstVisibleItemIndex(itemsSize: Int): Int? {
     if (itemsSize <= 0) return null
     return firstVisibleItemIndex.coerceIn(0, itemsSize - 1)
+}
+
+val LazyListState.isAtTop: Boolean get() = firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0
+
+/**
+ * A lazy list holds on to its first row and hides one that lands above it. After layout, as in a LaunchedEffect, is too late to tell.
+ * What landed while the list was away, as behind a photo opened from it, leaves it where it was: the photo flies back to its row.
+ */
+@Composable
+fun StayAtTop(listState: LazyListState, firstRow: Any?) {
+    val shown = remember(listState) { arrayOf(firstRow) }
+    SideEffect {
+        if (shown[0] != firstRow && listState.isAtTop) listState.requestScrollToItem(0)
+        shown[0] = firstRow
+    }
 }

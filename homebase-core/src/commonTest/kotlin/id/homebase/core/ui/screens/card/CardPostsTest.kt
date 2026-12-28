@@ -112,7 +112,7 @@ class CardPostsTest {
             )
         }
 
-        override suspend fun payloadText(channelId: Uuid, fileId: Uuid, key: String): String? = null
+        override suspend fun payloadText(channelId: Uuid, fileId: Uuid, payload: PayloadDescriptor): String? = null
     }
 
     private fun slugs(result: List<CardPostEntry>) = result.map { it.post.href.substringAfterLast('/') }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
@@ -18,6 +19,7 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -35,6 +37,7 @@ import id.homebase.core.util.getUriHandler
 import id.homebase.resources.MR
 import id.homebase.resources.action_retry
 import id.homebase.resources.menu_back
+import id.homebase.resources.profile_card_viewer_another
 import id.homebase.resources.profile_card_viewer_failed
 import id.homebase.resources.profile_card_viewer_failed_reason
 import id.homebase.resources.profile_card_viewer_loading
@@ -65,25 +68,39 @@ fun CardViewerScreen(viewModel: CardViewerViewModel, onBack: () -> Unit) {
             )
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-            val failure = uiState.failure
-            when {
-                failure != null -> CardViewerFailureMessage(
-                    message = failure.message(viewModel.odinId),
-                    canRetry = failure.canRetry,
-                    onRetry = viewModel::retry,
-                    onOpenInBrowser = viewModel::openInBrowser,
-                )
-                else -> {
-                    // Attached from the start: a page laid out in no view has no size to render at.
-                    CardHostView(viewModel.host, Modifier.fillMaxSize())
-                    if (!uiState.shown) {
-                        val loading = stringResource(MR.string.profile_card_viewer_loading)
-                        AboveCard(Modifier) { LoadingIndicator(Modifier.semantics { contentDescription = loading }) }
+        val failure = uiState.failure
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            if (uiState.isAnotherCard && failure == null) AnotherCardNote()
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                when {
+                    failure != null -> CardViewerFailureMessage(
+                        message = failure.message(viewModel.odinId),
+                        canRetry = failure.canRetry,
+                        onRetry = viewModel::retry,
+                        onOpenInBrowser = viewModel::openInBrowser,
+                    )
+                    else -> {
+                        // Attached from the start: a page laid out in no view has no size to render at.
+                        CardHostView(viewModel.host, Modifier.fillMaxSize())
+                        if (!uiState.shown) {
+                            val loading = stringResource(MR.string.profile_card_viewer_loading)
+                            AboveCard(Modifier) { LoadingIndicator(Modifier.semantics { contentDescription = loading }) }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AnotherCardNote() {
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(MR.string.profile_card_viewer_another),
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        )
     }
 }
 

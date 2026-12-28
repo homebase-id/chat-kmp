@@ -39,6 +39,7 @@ import id.homebase.api.client.notifications.ScheduledPushOutboxUploader
 import id.homebase.api.sync.database.CompositeOutboxUploader
 import id.homebase.api.client.drives.files.reactions.DriveFileGroupReactionProvider
 import id.homebase.api.client.drives.query.DriveQueryProvider
+import id.homebase.api.client.drives.query.PublicDriveReader
 import id.homebase.api.client.drives.upload.DriveUploadProvider
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.websockets.StunUrlStore
@@ -118,7 +119,7 @@ val apiModule = module {
     // Composite outbox uploader: drive transit + the scheduled-push shim (offline-durable
     // schedule/cancel of reminder pushes, reconciled against the server via tagId; see
     // ScheduledPushOutboxUploader).
-    single { DriveOutboxUploader(get(), get(), get(), get(), get(), get(), get(), get(), get(), RecipientSeals(get<ContactKeys>())) }
+    single { DriveOutboxUploader(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { ScheduledPushOutboxUploader(get()) }
     single<OutboxUploader> { CompositeOutboxUploader(get(), get()) }
     // Explicit `single` (not `singleOf`) because the ctor's background-assertion factory is
@@ -143,6 +144,7 @@ val apiModule = module {
     single { UsernameStorage() }
 
     factoryOf(::DriveQueryProvider)
+    factoryOf(::PublicDriveReader)
     factoryOf(::DriveUploadProvider)
 
     factoryOf(::DriveFileProvider)
@@ -203,6 +205,7 @@ val apiModule = module {
     single { ContactsProvider(get(), get(ContactsCredentials), get()) }
     singleOf(::ContactRepository)
     single { ContactKeys(get<HttpClient>(), get(), get(), get(), get()) }
+    single { RecipientSeals(get<ContactKeys>()) }
     single { AvatarResolver(get<ContactRepository>().contacts) }
     // Owner profile-attribute editor; needs ManageProfile and Read on the ProfileDrive.
     factory { ProfileProvider(get(), get(ContactsCredentials)) }

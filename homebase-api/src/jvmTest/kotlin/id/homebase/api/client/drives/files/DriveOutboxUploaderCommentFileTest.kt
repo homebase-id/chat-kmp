@@ -193,6 +193,7 @@ class DriveOutboxUploaderCommentFileTest {
         credentialsManager = credentialsManager,
         peerUploadProvider = PeerDriveUploadProvider(httpClient, credentialsManager, fileOps),
         fileHttpProvider = DriveFileHttpProvider(httpClient, credentialsManager),
+        seals = noSeals,
     )
 
     private suspend fun identityId() = credentialsManager.requireActiveCredentials().getIdentityId()

@@ -15,6 +15,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -67,11 +68,12 @@ class PeerCardPayloadTest {
 
     @Test
     fun theCircleCardTheViewerCanReadIsShownWithEveryAttributeItSent() = runTest {
-        val payload = peerCardPayload(
+        val payload = peerCard(
             odinId,
             listOf(name, cardAttribute(CardDesign.POSTER, PUBLIC_CARD_PRIORITY), cardAttribute(CardDesign.DOSSIER, 20, label = "Friends")),
             CardSiteDefaults(design = CardDesign.BOARD, tagLine = "There and back"),
-        ) { _, _ -> null }
+            SentCard(circleId = "friends"),
+        ) { _, _ -> null }.payload
 
         assertEquals(CardDesign.DOSSIER, payload.design)
         assertEquals("circle", payload.audience?.kind)
@@ -81,7 +83,7 @@ class PeerCardPayloadTest {
 
     @Test
     fun withNoCardTheSiteDesignIsUsed() = runTest {
-        val payload = peerCardPayload(odinId, listOf(name), CardSiteDefaults(design = CardDesign.COLLAGE)) { _, _ -> null }
+        val payload = peerCard(odinId, listOf(name), CardSiteDefaults(design = CardDesign.COLLAGE), SentCard(null)) { _, _ -> null }.payload
 
         assertEquals(CardDesign.COLLAGE, payload.design)
         assertEquals("public", payload.audience?.kind)
@@ -100,13 +102,74 @@ class PeerCardPayloadTest {
         val card = cardAttribute(CardDesign.POSTER, PUBLIC_CARD_PRIORITY, overrides = CardOverrides(ownPhoto = CardOwnPhoto(ownFileId.toString(), CARD_PHOTO_KEY)))
         val read = mutableListOf<Pair<Uuid, String>>()
 
-        val payload = peerCardPayload(odinId, listOf(name, photo, card, ownPhoto), CardSiteDefaults()) { drive, image ->
+        val payload = peerCard(odinId, listOf(name, photo, card, ownPhoto), CardSiteDefaults(), SentCard(null)) { drive, image ->
             read += drive to image.payloadKey
             "data:${image.payloadKey}"
-        }
+        }.payload
 
         assertEquals(setOf(profileDrive to "prfl_pic", profileDrive to CARD_PHOTO_KEY), read.toSet())
         assertEquals("data:prfl_pic", payload.data.photo?.src)
         assertEquals("data:$CARD_PHOTO_KEY", payload.data.own?.src)
+    }
+
+    @Test
+    fun aPublicCardShowsNothingOnlyTheReadersCirclesMaySee() = runTest {
+        val circleOnly = attribute(ProfileAttributeTypes.NAME, mapOf(ProfileAttributeTypes.KEY_GIVEN_NAME to JsonPrimitive("Mr. Underhill")))
+            .copy(serverFileIsEncrypted = true)
+        val card = cardAttribute(CardDesign.POSTER, PUBLIC_CARD_PRIORITY)
+
+        val payload = peerCard(odinId, listOf(circleOnly, name, card), CardSiteDefaults(), SentCard(null)) { _, _ -> null }.payload
+
+        assertEquals("Frodo", payload.data.firstName)
+    }
+
+    @Test
+    fun thePublicCardShowsThePublicDetailNotTheOneForAnyoneWithHomebase() = runTest {
+        fun status(text: String, priority: Int) = attribute(ProfileAttributeTypes.STATUS, mapOf(ProfileAttributeTypes.KEY_STATUS to JsonPrimitive(text)), priority)
+        val everyone = status("Wandering", 10)
+        val homebaseOnly = status("In Bree tonight", 1)
+        suspend fun headline(sent: SentCard, publicFiles: Set<Uuid>?) =
+            peerCard(odinId, listOf(everyone, homebaseOnly), CardSiteDefaults(), sent, publicFiles) { _, _ -> null }.payload.data.headline
+
+        assertEquals("Wandering", headline(SentCard(null), setOf(everyone.fileId)))
+        assertEquals("In Bree tonight", headline(SentCard("friends", Uuid.random()), setOf(everyone.fileId)))
+        assertEquals("In Bree tonight", headline(SentCard(null), publicFiles = null))
+    }
+
+    @Test
+    fun aLinkWithItsOwnPictureKeepsIt() = runTest {
+        val photo = file(LINK_THUMB_FILE_TYPE, payloads = listOf(PayloadDescriptor(key = LINK_THUMB_KEY, contentType = "image/jpeg")))
+        val link = attribute(
+            ProfileAttributeTypes.LINK,
+            mapOf(
+                ProfileAttributeTypes.KEY_LINK_TEXT to JsonPrimitive("Map of the Shire"),
+                ProfileAttributeTypes.KEY_LINK_TARGET to JsonPrimitive("https://example.com/map"),
+                ProfileAttributeTypes.KEY_LINK_STYLE to JsonPrimitive(CardLinkLook.THUMB),
+            ) + CardLinkLook.withThumb(JsonObject(emptyMap()), CardOwnPhoto(photo.fileId.toString(), LINK_THUMB_KEY)),
+        )
+
+        val read = mutableListOf<Uuid>()
+        suspend fun payload(vararg files: HomebaseFile) =
+            peerCard(odinId, listOf(photo, *files), CardSiteDefaults(), SentCard(null)) { _, image -> "src:${image.fileId}".also { read += image.fileId } }.payload
+
+        assertEquals(CardImage("src:${photo.fileId}"), payload(link).data.links.single().thumb)
+        assertEquals(listOf(photo.fileId), read)
+
+        val stalled = peerCard(odinId, listOf(photo, link), CardSiteDefaults(), SentCard(null)) { _, _ -> awaitCancellation() }
+        assertNull(stalled.payload.data.links.single().thumb)
+
+        read.clear()
+        assertEquals(emptyList(), payload(link.copy(serverFileIsEncrypted = true)).data.links)
+        assertEquals(emptyList(), read)
+    }
+
+    @Test
+    fun aCardThatHidesPostsSaysSo() = runTest {
+        val hides = CardOverrides(fields = CardFields(hiddenSections = listOf(CARD_SECTION_POSTS)))
+        suspend fun hidesPosts(overrides: CardOverrides) =
+            peerCard(odinId, listOf(cardAttribute(CardDesign.POSTER, 20, label = "Friends", overrides = overrides)), CardSiteDefaults(), SentCard("friends")) { _, _ -> null }.payload.hidesPosts()
+
+        assertEquals(true, hidesPosts(hides))
+        assertEquals(false, hidesPosts(CardOverrides.EMPTY))
     }
 }

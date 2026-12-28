@@ -113,6 +113,7 @@
     <string name="label_message_id">ID: %1$s</string>
     <string name="copy_message_id">Copy message ID</string>
     <string name="error_server_not_responding">Server not responding</string>
+    <string name="error_recipient_key_unavailable">Couldn't get their encryption key</string>
     <string name="error_access_denied">Access denied</string>
     <string name="error_too_many_attempts">Too many attempts</string>
     <string name="error_delivery_failed">Delivery failed</string>
@@ -1031,6 +1032,7 @@
     <string name="profile_card_viewer_failed_reason">Couldn't load %1$s's card: %2$s</string>
     <string name="profile_card_viewer_unsupported">%1$s's Homebase can't show their card in the app yet. Open it in the browser instead.</string>
     <string name="profile_card_viewer_page_failed">Couldn't open %1$s's card page. Check your connection and try again.</string>
+    <string name="profile_card_viewer_another">The card that was sent can't be shown. This is another card from the same person.</string>
     <string name="profile_card_viewer_open_browser">Open in browser</string>
     <string name="chat_contact_unparseable">Unable to display this contact. Please update the app.</string>
     <string name="chat_contact_share">Contact</string>
