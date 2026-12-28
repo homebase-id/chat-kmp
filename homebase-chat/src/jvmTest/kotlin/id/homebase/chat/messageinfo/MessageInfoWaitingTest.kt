@@ -30,8 +30,10 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.chat.data.MessageUiModel
+import id.homebase.chat.moments.MomentDescriptor
 import id.homebase.chat.services.ChatDeliveryStatus
 import id.homebase.chat.services.MessageAppData
+import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.widget.OfflineAvatarKoin
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.util.FailureReason
@@ -221,6 +223,15 @@ class MessageInfoWaitingTest {
         )
         show(sent().copy(message = failed, sendState = OutgoingSendState.Failed)) {
             onNodeWithContentDescription("Failed to send").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun aMomentTheServerAlreadyHasKeepsItsBubble() {
+        val moment = message.copy(messageContent = MessageContent.Moment(MomentDescriptor(target = Uuid.random())))
+        show(sent().copy(message = moment)) {
+            onNodeWithContentDescription("Sent").assertIsDisplayed()
+            onNodeWithText("update", substring = true).assertDoesNotExist()
         }
     }
 

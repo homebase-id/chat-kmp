@@ -256,7 +256,8 @@ fun MessageInfoUi(
                         if (isSentByYou) {
                             // The status below can know more than the message's own tag, such as that the server already has it.
                             SentMessageBubbleDisplayOnly(
-                                message = message.copy(isPendingSend = uiState.isOnItsWay),
+                                message = message,
+                                isPendingSend = uiState.isOnItsWay,
                             )
                         } else {
                             ReceivedMessageBubbleDisplayOnly(
