@@ -25,6 +25,7 @@ import id.homebase.chat.conversationlist.RecipientModel
 import id.homebase.chat.profilecard.CardRecipients
 import id.homebase.chat.profilecard.CardSendOutcome
 import id.homebase.chat.profilecard.CardSending
+import id.homebase.chat.profilecard.ProfileCardDescriptor
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
@@ -1346,7 +1347,9 @@ class ProfileCardViewModelTest {
         val started = CompletableDeferred<Unit>()
         val outcome = CompletableDeferred<CardSendOutcome>()
         override fun recipients(circleId: String?, self: String) = flowOf<CardRecipients?>(CardRecipients.Listed(emptyList()))
-        override fun send(recipients: List<RecipientModel>, png: ByteArray, circleId: String?, report: (CardSendOutcome) -> Unit) {
+        var card: ProfileCardDescriptor? = null
+        override fun send(recipients: List<RecipientModel>, png: ByteArray, card: ProfileCardDescriptor, report: (CardSendOutcome) -> Unit) {
+            this.card = card
             scope.launch { started.complete(Unit); report(outcome.await()) }
         }
     }
@@ -1354,9 +1357,9 @@ class ProfileCardViewModelTest {
     // The export decodes on Default, which virtual time would skip past.
     private suspend fun <T> inRealTime(block: suspend () -> T): T = withContext(Dispatchers.Default) { withTimeout(5_000) { block() } }
 
-    private fun sendingViewModel(host: FakeHost, sender: CardSending, store: ViewModelStore) = ViewModelProvider.create(
+    private fun sendingViewModel(host: FakeHost, sender: CardSending, store: ViewModelStore, source: ProfileCardSource = FakeSource(profile)) = ViewModelProvider.create(
         store,
-        viewModelFactory { initializer { ProfileCardViewModel(FakeSource(profile), cardSender = sender) { host }.also { it.startHost() } } },
+        viewModelFactory { initializer { ProfileCardViewModel(source, cardSender = sender) { host }.also { it.startHost() } } },
     )[ProfileCardViewModel::class].also { host.send(CardEvent.Ready(layout = CardDesign.POSTER, ms = 12)) }
 
     @Test
@@ -1373,6 +1376,51 @@ class ProfileCardViewModelTest {
         sender.outcome.complete(CardSendOutcome(sent = 2, failed = 1))
 
         assertEquals(CardSendEvent.Sent(chats = 2, failed = 1), inRealTime { outlived.await() })
+    }
+
+    @Test
+    fun aCircleCardNeverEditedIsStoredBeforeItIsSentAndItsMessageNamesIt() = runTest(dispatcher) {
+        val host = FakeHost().apply { onExport = { send(CardEvent.Png(pngBase64(), 4, 6)) } }
+        val sender = FakeCardSending(backgroundScope)
+        val store = FakeCardStore(keepWrites = true)
+        val vm = sendingViewModel(host, sender, ViewModelStore(), FakeSource(profile, cardRepository = CardRepository(store)))
+        vm.onSentCardOpened(FRIENDS_CIRCLE_ID)
+        assertTrue(vm.uiState.value.isUnsavedCard)
+
+        vm.onSendInChat(emptyList())
+        inRealTime { sender.started.await() }
+
+        val stored = store.attributes.single()
+        assertEquals(listOf(FRIENDS_CIRCLE_ID), stored.acl.circleIdList)
+        assertEquals(ProfileCardDescriptor(circleId = FRIENDS_CIRCLE_ID, cardId = stored.id.toString()), sender.card)
+    }
+
+    @Test
+    fun aCircleCardThatCannotBeStoredIsNotSent() = runTest(dispatcher) {
+        val host = FakeHost().apply { onExport = { send(CardEvent.Png(pngBase64(), 4, 6)) } }
+        val sender = FakeCardSending(backgroundScope)
+        val store = FakeCardStore().apply { failWith = IllegalStateException("offline") }
+        val vm = sendingViewModel(host, sender, ViewModelStore(), FakeSource(profile, cardRepository = CardRepository(store)))
+        vm.onCardShown()
+        vm.onSentCardOpened(FRIENDS_CIRCLE_ID)
+        val shown = async { vm.sendEvents.first() }
+
+        vm.onSendInChat(emptyList())
+
+        assertEquals(CardSendEvent.Failed, inRealTime { shown.await() })
+        assertFalse(sender.started.isCompleted)
+    }
+
+    @Test
+    fun aPublicCardNeverSavedIsSentWithNoId() = runTest(dispatcher) {
+        val host = FakeHost().apply { onExport = { send(CardEvent.Png(pngBase64(), 4, 6)) } }
+        val sender = FakeCardSending(backgroundScope)
+        val vm = sendingViewModel(host, sender, ViewModelStore())
+
+        vm.onSendInChat(emptyList())
+        inRealTime { sender.started.await() }
+
+        assertEquals(ProfileCardDescriptor(), sender.card)
     }
 
     @Test

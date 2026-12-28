@@ -35,7 +35,8 @@ class CardViewerViewModelTest {
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun viewModel(load: suspend (OdinId) -> CardPayload) = CardViewerViewModel(owner, load, { host })
+    private fun viewModel(isAnother: Boolean = false, load: suspend (OdinId) -> CardPayload) =
+        CardViewerViewModel(owner, { PeerCard(load(it), isAnother) }, { host })
 
     @Test
     fun theFetchedCardIsRenderedAndShownOnceThePageIsReady() = runTest {
@@ -134,5 +135,11 @@ class CardViewerViewModelTest {
 
         assertTrue(opened.isEmpty())
         collecting.cancel()
+    }
+
+    @Test
+    fun aCardOtherThanTheSentOneIsMarked() = runTest {
+        assertTrue(viewModel(isAnother = true) { payload }.uiState.value.isAnotherCard)
+        assertFalse(viewModel { payload }.uiState.value.isAnotherCard)
     }
 }

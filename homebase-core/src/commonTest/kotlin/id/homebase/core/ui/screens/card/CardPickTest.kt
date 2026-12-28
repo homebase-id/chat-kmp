@@ -79,4 +79,48 @@ class CardPickTest {
         val name = card(0, "poster").copy(type = ProfileAttributeTypes.NAME)
         assertNull(pickCard(listOf(name)))
     }
+
+    // As a reader sees them: no ACL, no label; only the encryption tells a circle's card from the public one.
+    private val public = card(PUBLIC_CARD_PRIORITY, "poster")
+    private val friends = card(20, "collage").copy(isEncrypted = true)
+    private val work = card(30, "dossier").copy(isEncrypted = true)
+
+    @Test
+    fun aReaderInTwoCirclesGetsTheCardThatWasSent() {
+        val pick = pickSentCard(listOf(public, friends, work), SentCard("work", work.id))
+
+        assertEquals("dossier", pick.card?.design)
+        assertEquals(true, pick.card?.isCircle)
+        assertFalse(pick.isAnother)
+    }
+
+    @Test
+    fun thePublicCardSentToACircleMemberIsThePublicCard() {
+        val pick = pickSentCard(listOf(friends, public), SentCard(null, public.id))
+
+        assertEquals("poster", pick.card?.design)
+        assertEquals(false, pick.card?.isCircle)
+        assertFalse(pick.isAnother)
+    }
+
+    @Test
+    fun aPublicCardNamedByNoIdIsStillThePublicCard() {
+        assertEquals("poster", pickSentCard(listOf(friends, public), SentCard(null)).card?.design)
+        assertEquals(SentCardPick(null, isAnother = false), pickSentCard(listOf(friends), SentCard(null)))
+    }
+
+    @Test
+    fun aSentCardThatCannotBeReadFallsBackAndSaysSo() {
+        val pick = pickSentCard(listOf(public, friends), SentCard("work", work.id))
+
+        assertEquals("collage", pick.card?.design)
+        assertTrue(pick.isAnother)
+        assertTrue(pickSentCard(emptyList(), SentCard("work", work.id)).isAnother)
+    }
+
+    @Test
+    fun anOlderCircleMessageOpensTheReadersCircleCardOrSaysItIsAnother() {
+        assertEquals("dossier" to false, pickSentCard(listOf(public, work), SentCard("work")).let { it.card?.design to it.isAnother })
+        assertEquals("poster" to true, pickSentCard(listOf(public), SentCard("work")).let { it.card?.design to it.isAnother })
+    }
 }

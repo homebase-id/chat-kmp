@@ -10,6 +10,7 @@ import id.homebase.chat.conversationlist.ExtendPermissionViewModel
 import id.homebase.chat.profilecard.CardRecipients
 import id.homebase.chat.conversationlist.RecipientModel
 import id.homebase.chat.profilecard.CardSending
+import id.homebase.chat.profilecard.ProfileCardDescriptor
 import id.homebase.api.client.serverAnswer
 import id.homebase.api.client.serverReason
 import kotlinx.coroutines.flow.firstOrNull
@@ -1283,11 +1284,11 @@ class ProfileCardViewModel(
             .toSet()
     }
 
-    // The web resolves a Public template itself but can't tell which circle a visitor is in, so a circle card is stored on its first edit.
-    private suspend fun persistTemplateIfUnsaved(audience: CardAudience): Boolean = templateLock.withLock {
+    // The web resolves a Public template itself but can't tell which circle a visitor is in, so a circle card is stored on its first edit or send.
+    private suspend fun persistTemplateIfUnsaved(audience: CardAudience, onFailure: (Exception) -> Unit = {}): Boolean = templateLock.withLock {
         val card = _uiState.value.cards.firstOrNull { it.audience.isSameAs(audience) }
         if (card == null || card.audience !is CardAudience.Circle || !card.isDefault || cardTemplateFor(card.audience) == null || !source.supportsCircleCards) return@withLock false
-        val stored = attempt("saving the ${card.audience.logName()} card template") { source.saveCircleCard(card) }
+        val stored = attempt("saving the ${card.audience.logName()} card template", onFailure) { source.saveCircleCard(card) }
         _uiState.update(::withCircleSupport)
         if (stored == null) return@withLock false
         _uiState.update { state -> state.copy(cards = state.cards.map { if (it.audience.isSameAs(stored.audience)) stored else it }) }
@@ -1657,23 +1658,39 @@ class ProfileCardViewModel(
     // The selected card itself, a circle card included: that is the card its recipients are meant to see.
     fun onSendInChat(recipients: List<RecipientModel>) {
         val sender = cardSender ?: return
-        val circleId = (_uiState.value.selectedAudience as? CardAudience.Circle)?.id
+        val audience = _uiState.value.selectedAudience
         var handedOver = false
         exportCard(
             swapToPublic = false,
             failed = { reportSend(CardSendEvent.Failed) },
             // The card says why it failed only while it shows.
             cardError = { if (cardShown) onSendPickerClosed() else reportSend(CardSendEvent.Failed) },
-        ) { bytes ->
+        ) deliver@{ bytes ->
+            val card = storedForSending(audience) ?: return@deliver reportSend(CardSendEvent.Failed)
             handedOver = true
             // Waited on so the picker stays busy; the report comes from the app's scope either way.
             val reported = CompletableDeferred<Unit>()
-            sender.send(recipients, bytes, circleId) { outcome ->
+            sender.send(recipients, bytes, card) { outcome ->
                 reportSend(if (outcome.sent == 0) CardSendEvent.Failed else CardSendEvent.Sent(outcome.sent, outcome.failed))
                 reported.complete(Unit)
             }
             reported.await()
         }?.invokeOnCompletion { if (it is CancellationException && !handedOver) reportSend(CardSendEvent.Failed) }
+    }
+
+    /** The card as its message names it, stored first when its template never was: its recipients would open another card. Null when it can't be stored. */
+    private suspend fun storedForSending(audience: CardAudience): ProfileCardDescriptor? {
+        val circle = audience as? CardAudience.Circle
+        if (circle != null) {
+            persistTemplateIfUnsaved(audience, onFailure = { if (it.isRecoverablePermissionFailure()) permission?.recheckPermissions() })
+        }
+        val cards = _uiState.value.cards
+        val card = cards.firstOrNull { it.audience.isSameAs(audience) } ?: return null
+        val hasTemplate = circle != null && cardTemplateFor(audience) != null
+        if (card.isDefault && hasTemplate && source.supportsCircleCards) return null
+        // A circle card without a template borrows the public one until it is edited.
+        val stored = card.takeUnless { it.isDefault } ?: cards.publicCard()?.takeUnless { it.isDefault || hasTemplate }
+        return ProfileCardDescriptor(circleId = circle?.id, cardId = stored?.id?.toString())
     }
 
     // Closed even after a partial failure, as sending again would repeat the card; a cleared channel refuses trySend, so the app takes it.

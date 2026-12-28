@@ -14,8 +14,8 @@ data class PickedCard(
 private fun ProfileAttribute.toPickedCard(): PickedCard {
     val label = string(ProfileAttributeTypes.KEY_LABEL)?.ifEmpty { null }
     return PickedCard(
-        // A visitor isn't shown the ACL, so a label marks a circle card too.
-        isCircle = !acl.circleIdList.isNullOrEmpty() || label != null,
+        // A reader isn't shown the ACL; the server encrypts every card but the public one, and older ones carry a label.
+        isCircle = !acl.circleIdList.isNullOrEmpty() || label != null || isEncrypted,
         design = cardDesign(),
         label = label,
         overrides = cardOverrides(),
@@ -34,3 +34,16 @@ fun pickCard(attributes: List<ProfileAttribute>): PickedCard? =
                 else -> best
             }
         }
+
+/** [card] is what to show for the sent one, null when the person has none stored; [isAnother] when it is known not to be the card that was sent. */
+internal data class SentCardPick(val card: PickedCard?, val isAnother: Boolean)
+
+internal fun pickSentCard(attributes: List<ProfileAttribute>, sent: SentCard): SentCardPick {
+    val picked = pickCard(attributes)
+    if (sent.cardId != null) {
+        val exact = pickCard(attributes.filter { it.id == sent.cardId })
+        return SentCardPick(exact ?: picked, isAnother = exact == null)
+    }
+    if (sent.circleId == null) return SentCardPick(pickCard(attributes.filterNot { it.toPickedCard().isCircle }), isAnother = false)
+    return SentCardPick(picked, isAnother = picked?.isCircle == false)
+}

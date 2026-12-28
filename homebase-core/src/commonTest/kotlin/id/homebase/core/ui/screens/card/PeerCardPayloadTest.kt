@@ -67,11 +67,12 @@ class PeerCardPayloadTest {
 
     @Test
     fun theCircleCardTheViewerCanReadIsShownWithEveryAttributeItSent() = runTest {
-        val payload = peerCardPayload(
+        val payload = peerCard(
             odinId,
             listOf(name, cardAttribute(CardDesign.POSTER, PUBLIC_CARD_PRIORITY), cardAttribute(CardDesign.DOSSIER, 20, label = "Friends")),
             CardSiteDefaults(design = CardDesign.BOARD, tagLine = "There and back"),
-        ) { _, _ -> null }
+            SentCard(circleId = "friends"),
+        ) { _, _ -> null }.payload
 
         assertEquals(CardDesign.DOSSIER, payload.design)
         assertEquals("circle", payload.audience?.kind)
@@ -81,7 +82,7 @@ class PeerCardPayloadTest {
 
     @Test
     fun withNoCardTheSiteDesignIsUsed() = runTest {
-        val payload = peerCardPayload(odinId, listOf(name), CardSiteDefaults(design = CardDesign.COLLAGE)) { _, _ -> null }
+        val payload = peerCard(odinId, listOf(name), CardSiteDefaults(design = CardDesign.COLLAGE), SentCard(null)) { _, _ -> null }.payload
 
         assertEquals(CardDesign.COLLAGE, payload.design)
         assertEquals("public", payload.audience?.kind)
@@ -100,13 +101,24 @@ class PeerCardPayloadTest {
         val card = cardAttribute(CardDesign.POSTER, PUBLIC_CARD_PRIORITY, overrides = CardOverrides(ownPhoto = CardOwnPhoto(ownFileId.toString(), CARD_PHOTO_KEY)))
         val read = mutableListOf<Pair<Uuid, String>>()
 
-        val payload = peerCardPayload(odinId, listOf(name, photo, card, ownPhoto), CardSiteDefaults()) { drive, image ->
+        val payload = peerCard(odinId, listOf(name, photo, card, ownPhoto), CardSiteDefaults(), SentCard(null)) { drive, image ->
             read += drive to image.payloadKey
             "data:${image.payloadKey}"
-        }
+        }.payload
 
         assertEquals(setOf(profileDrive to "prfl_pic", profileDrive to CARD_PHOTO_KEY), read.toSet())
         assertEquals("data:prfl_pic", payload.data.photo?.src)
         assertEquals("data:$CARD_PHOTO_KEY", payload.data.own?.src)
+    }
+
+    @Test
+    fun aPublicCardShowsNothingOnlyTheReadersCirclesMaySee() = runTest {
+        val circleOnly = attribute(ProfileAttributeTypes.NAME, mapOf(ProfileAttributeTypes.KEY_GIVEN_NAME to JsonPrimitive("Mr. Underhill")))
+            .copy(serverFileIsEncrypted = true)
+        val card = cardAttribute(CardDesign.POSTER, PUBLIC_CARD_PRIORITY)
+
+        val payload = peerCard(odinId, listOf(circleOnly, name, card), CardSiteDefaults(), SentCard(null)) { _, _ -> null }.payload
+
+        assertEquals("Frodo", payload.data.firstName)
     }
 }
