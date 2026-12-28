@@ -37,6 +37,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -47,6 +48,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
 /** An open Message info keeps up with its message and the outbox, on a real stream, outbox and database. */
@@ -186,6 +188,29 @@ class MessageInfoFollowsOutboxTest {
     }
 
     @Test
+    fun tryNowStaysAwayWhileItIsHandled() = waiting {
+        connect()
+        answer(messageId, IllegalStateException("first"))
+        val uploading = Uuid.random()
+        app.enqueue(uploading)
+        app.outboxSync.send()
+        test.runCurrent()
+
+        tryNow() // Waits for the running upload.
+        val next = Uuid.random()
+        app.enqueue(next)
+        test.runCurrent()
+        assertFalse(state.canTryNow)
+
+        answer(uploading)
+        answer(next)
+        test.advanceTimeBy(1.seconds)
+        test.runCurrent()
+        assertFalse(state.isTryingNow)
+        assertTrue(state.isActivelyUploading)
+    }
+
+    @Test
     fun aMessageTheOutboxGivesUpOnTurnsFailedWithARetry() = waiting {
         app.dbm.outbox.apply { repeat(19) { checkInFailed(checkout()!!.checkOutStamp!!, 0L) } }
         connect()
@@ -215,6 +240,8 @@ class MessageInfoFollowsOutboxTest {
     fun theServersCopyArrivingBeforeTheUploadEndsLeavesNoLeftoverRowBehind() = waiting {
         connect()
         val sent = app.buildMessageFile(userDateMs = 9_000, uniqueId = messageId)
+            // The server leaves the author off my own messages.
+            .let { it.copy(fileMetadata = it.fileMetadata.copy(originalAuthor = null)) }
         app.commit(sent)
         app.eventBus.emit(BackendEvent.DataEvent.BatchReceived(chatDriveId, listOf(sent)))
         test.runCurrent()

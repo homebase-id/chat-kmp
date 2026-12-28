@@ -98,6 +98,8 @@ data class MessageInfoUiState(
     val retryMode: RetryMode? = null,
     /** Whether to surface the Try-now affordance (Queued message, not in flight). */
     val canTryNow: Boolean = false,
+    /** A Try now is being handled; the button and the countdown stay away until it is. */
+    val isTryingNow: Boolean = false,
     /** Attempt about to run (= failed attempts + 1); shown only after several. */
     val attemptNumber: Int? = null,
     /** Cap shown next to [attemptNumber] before the row is dropped. */
