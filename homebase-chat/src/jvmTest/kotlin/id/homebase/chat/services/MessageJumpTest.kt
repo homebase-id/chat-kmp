@@ -427,7 +427,7 @@ internal class MessageJumpTest : ChatOnDeviceTest() {
     }
 
     @Test
-    fun aNotificationsMessageIsWaitedForWithNoLookup() = listOf(true, false).forEach { itComes ->
+    fun aNotificationsMessageIsWaitedForBeforeAnyLookup() = listOf(true, false).forEach { itComes ->
         onDevice(Server(400)) { device ->
             val messages = device.server.messages
             device.has(*messages.takeLast(10).toTypedArray(), completeSince = after(390))
@@ -437,6 +437,7 @@ internal class MessageJumpTest : ChatOnDeviceTest() {
             chat.openAt(announced.id, notificationTrigger("sam.test", self = OdinId("frodo.test")).isAnnounced)
             chat.until("it waits, with the newest shown") { chat.syncsAskedFor == 1 && chat.state.value.messages.size == 10 }
             assertEquals(announced.id, chat.state.value.awaitingJumpMessageId)
+            assertEquals(emptyList(), device.server.lookups)
             if (itComes) {
                 chat.arrives(announced)
                 chat.until("the jump landed") { chat.landed == listOf(announced.id) }
@@ -446,8 +447,33 @@ internal class MessageJumpTest : ChatOnDeviceTest() {
                 chat.until("it gave up") { chat.reported == listOf<Any>(AroundMessage.NotSynced) }
                 chat.assertNothingLeftOfTheJump()
             }
-            assertEquals(emptyList(), device.server.lookups)
+            assertEquals(if (itComes) emptyList() else listOf(announced.id), device.server.lookups)
             assertEquals(emptyList(), device.server.asked)
         }
+    }
+
+    @Test
+    fun anOlderNotificationsMessageIsFoundOnceNoSyncBroughtIt() = onDevice(Server(400)) { device ->
+        val messages = device.server.messages
+        device.has(*messages.takeLast(10).toTypedArray(), completeSince = after(390))
+        val chat = Chat(device, this)
+
+        chat.openAt(messages[100].id, isAnnounced = true)
+        chat.until("it waits") { chat.syncsAskedFor == 1 }
+        advanceTimeBy(16.seconds)
+        chat.until("the jump landed") { chat.landed == listOf(messages[100].id) }
+        assertEquals(emptyList(), chat.reported)
+    }
+
+    @Test
+    fun aNotificationsMessageOurServerDoesntHaveYetHasntArrived() = onDevice(Server(400)) { device ->
+        device.has(*device.server.messages.takeLast(10).toTypedArray(), completeSince = after(390))
+        val chat = Chat(device, this)
+
+        chat.openAt(Uuid.random(), isAnnounced = true)
+        chat.until("it waits") { chat.syncsAskedFor == 1 }
+        advanceTimeBy(16.seconds)
+        chat.until("it gave up") { chat.reported == listOf<Any>(AroundMessage.NotSynced) }
+        chat.assertNothingLeftOfTheJump()
     }
 }

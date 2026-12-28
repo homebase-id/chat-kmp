@@ -131,7 +131,8 @@ internal class MessageJumpCoordinator(
 
     /**
      * Opens a chat at [messageId] when this device can show that. When not it opens with what is here, through [loadWhatIsHere],
-     * and the jump goes on beside it. For one a notification [isAnnounced] it waits first: a sync is still to bring that.
+     * and the jump goes on beside it. For one a notification [isAnnounced] it waits first, as a sync is to bring that, and
+     * asks our server only when none did.
      */
     suspend fun openAt(conversationId: Uuid, messageId: Uuid, isAnnounced: Boolean, loadWhatIsHere: suspend () -> Unit) {
         cancel()
@@ -178,7 +179,11 @@ internal class MessageJumpCoordinator(
             val outcome = fetch(conversationId, messageId)
             if (outcome != AroundMessage.NotSynced) return outcome
         }
-        if (!awaitArrival(conversationId, messageId)) return AroundMessage.NotSynced
+        if (!awaitArrival(conversationId, messageId)) {
+            // No sync brings an older one. A new one our server may not have taken in yet, so NotHere isn't the last word.
+            val isOlder = isAnnounced && fetch(conversationId, messageId) == AroundMessage.Shown
+            return if (isOlder) AroundMessage.Shown else AroundMessage.NotSynced
+        }
         // It may have come into the window by itself, or be left out of it for what is missing after it.
         return if (hasInWindow(conversationId, messageId)) AroundMessage.Shown else fetch(conversationId, messageId)
     }
