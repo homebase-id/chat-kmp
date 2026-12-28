@@ -14,6 +14,7 @@ import id.homebase.api.HomebaseProtocol
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.drives.files.RecipientSeals
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.PayloadDownloadService
@@ -79,6 +80,7 @@ class ChatMessageSenderService(
     private val uploadService: UploadService,
     private val payloadDownloadService: PayloadDownloadService,
     private val contactKeys: ContactKeys,
+    private val seals: RecipientSeals,
     private val shareSuggestionDonor: ShareSuggestionDonor = ShareSuggestionDonor(),
 ) : id.homebase.chat.services.convo.StatusMessageSender {
     companion object {
@@ -755,17 +757,19 @@ class ChatMessageSenderService(
                 ?: if (msg.messageAppData.replyPreview != null) "You have a new reply" else "You have a new message"
             val text = conversationStream.getConversationById(msg.conversationId)
                 ?.let { pushText(label, it, conversationStream.getRecipients(msg.conversationId)) } ?: label
-            // Or the next message is sealed to the refused key too.
-            failed.filter { it.latestTransferStatus == TransferStatus.RecipientIdentityReturnedSealedToUnknownKey }
-                .forEach { contactKeys.forget(OdinId(it.recipient)) }
+            // Asked for anew: the held key may be the one that was refused, or the last answer that there was none.
+            failed.forEach { contactKeys.forget(OdinId(it.recipient)) }
+            val sealed = seals.seal(chatDrive, failed.map { OdinId(it.recipient) }, msg.keyHeader).orEmpty()
             val pushes = msg.messageContent?.pushesToRecipient != false
             // Someone who has an earlier version of the message was notified then; an edit never notifies.
             failed.groupBy { pushes && it.latestSuccessfullyDeliveredVersionTag == null }.forEach { (push, to) ->
+                val recipients = to.map { OdinId(it.recipient) }
                 val result = driveUploadProvider.sendFile(
                     chatDrive,
                     msg.fileId,
                     SendFileRequest(
-                        recipients = to.map { OdinId(it.recipient) },
+                        recipients = recipients,
+                        recipientKeyHeaders = sealed.filterKeys { it in recipients },
                         useAppNotification = push,
                         appNotificationOptions = if (push) newMessagePush(msg.conversationId, msg.id, text) else null,
                     ),

@@ -1,5 +1,6 @@
 package id.homebase.api.client.drives.files
 
+import id.homebase.api.client.contacts.PeerKey
 import id.homebase.api.client.peer.PeerDriveUploadProvider
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.KeyHeader
@@ -118,6 +119,7 @@ class EditedItemLostAckRetryIsDroppedTest {
         credentialsManager = credentialsManager,
         peerUploadProvider = PeerDriveUploadProvider(httpClient, credentialsManager, fileOps),
         fileHttpProvider = DriveFileHttpProvider(httpClient, credentialsManager),
+        seals = RecipientSeals { to -> to.associateWith { PeerKey.NoDrive } },
     )
 
     /** A queued *edit* on its second attempt (checkOutCount=1) — an `UpdateFile`

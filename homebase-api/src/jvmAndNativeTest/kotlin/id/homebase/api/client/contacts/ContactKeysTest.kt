@@ -26,7 +26,6 @@ import id.homebase.api.sync.database.createRawInMemoryDriver
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.io.encoding.Base64
-import kotlin.test.assertNull
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -196,7 +195,7 @@ class ContactKeysTest {
         val setup = setup(emptyMap())
         val seals = RecipientSeals(setup.keys)
 
-        repeat(2) { assertNull(seals.seal(SystemDriveConstants.chatDrive.alias, listOf(sam), KeyHeader.newRandom16())) }
+        repeat(2) { assertEquals(emptyMap(), seals.seal(SystemDriveConstants.chatDrive.alias, listOf(sam), KeyHeader.newRandom16())) }
 
         assertEquals(1, setup.asked.size)
     }

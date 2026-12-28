@@ -1,5 +1,6 @@
 package id.homebase.api.client.drives.files
 
+import id.homebase.api.client.contacts.PeerKey
 import id.homebase.api.client.peer.PeerDriveUploadProvider
 import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.KeyHeader
@@ -113,6 +114,7 @@ class HeaderOnlyLostReplyRecoveryTest {
             credentialsManager = credentialsManager,
             peerUploadProvider = PeerDriveUploadProvider(http, credentialsManager, fileOps),
             fileHttpProvider = DriveFileHttpProvider(http, credentialsManager),
+            seals = RecipientSeals { to -> to.associateWith { PeerKey.NoDrive } },
         )
     }
 

@@ -118,7 +118,7 @@ val apiModule = module {
     // Composite outbox uploader: drive transit + the scheduled-push shim (offline-durable
     // schedule/cancel of reminder pushes, reconciled against the server via tagId; see
     // ScheduledPushOutboxUploader).
-    single { DriveOutboxUploader(get(), get(), get(), get(), get(), get(), get(), get(), get(), RecipientSeals(get<ContactKeys>())) }
+    single { DriveOutboxUploader(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { ScheduledPushOutboxUploader(get()) }
     single<OutboxUploader> { CompositeOutboxUploader(get(), get()) }
     // Explicit `single` (not `singleOf`) because the ctor's background-assertion factory is
@@ -203,6 +203,7 @@ val apiModule = module {
     single { ContactsProvider(get(), get(ContactsCredentials), get()) }
     singleOf(::ContactRepository)
     single { ContactKeys(get<HttpClient>(), get(), get(), get(), get()) }
+    single { RecipientSeals(get<ContactKeys>()) }
     single { AvatarResolver(get<ContactRepository>().contacts) }
     // Owner profile-attribute editor; needs ManageProfile and Read on the ProfileDrive.
     factory { ProfileProvider(get(), get(ContactsCredentials)) }

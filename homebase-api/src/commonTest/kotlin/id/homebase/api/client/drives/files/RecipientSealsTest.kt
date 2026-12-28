@@ -68,13 +68,17 @@ class RecipientSealsTest {
     }
 
     @Test
-    fun aSendWithARecipientWhoseKeyCannotBeHadGoesUnsealedToEveryone() = runTest {
+    fun aRecipientWhoseKeyCannotBeHadIsStillNamed_andTheOthersAreSealedTo() = runTest {
         val samPoint = point()
-        val request = message(listOf(sam, pippin))
 
         listOf(PeerKey.NoDrive, PeerKey.Unsupported, PeerKey.Unknown(null)).forEach { pippins ->
-            assertEquals(request, request.sealedForRecipients(RecipientSeals { mapOf(sam to ready(samPoint), pippin to pippins) }), "$pippins")
+            val sent = message(listOf(sam, pippin, sam)).sealedForRecipients(RecipientSeals { mapOf(sam to ready(samPoint), pippin to pippins) }).transitOptions!!
+            assertEquals(listOf(sam, pippin), sent.recipients, "$pippins")
+            assertEquals(setOf(sam), sent.recipientKeyHeaders!!.keys, "$pippins")
         }
+        val nobodys = message(listOf(pippin)).sealedForRecipients(RecipientSeals { mapOf(pippin to PeerKey.NoDrive) }).transitOptions!!
+        assertEquals(listOf(pippin), nobodys.recipients)
+        assertEquals(emptyMap(), nobodys.recipientKeyHeaders)
     }
 
     @Test
@@ -95,7 +99,7 @@ class RecipientSealsTest {
     }
 
     @Test
-    fun anEditIsSealedUnderItsOwnKeyHeader_orGoesUnsealedToEveryone() = runTest {
+    fun anEditIsSealedUnderItsOwnKeyHeader() = runTest {
         val samPoint = point()
         val edit = UpdateFileByUniqueIdRequest(
             driveId = chat,
@@ -109,6 +113,8 @@ class RecipientSealsTest {
 
         assertEquals(listOf(sam), sent.recipients)
         assertContentEquals(edit.keyHeader!!.iv, sent.recipientKeyHeaders!!.getValue(sam).iv)
-        assertEquals(edit, edit.sealedForRecipients(RecipientSeals { mapOf(sam to PeerKey.Unknown(null)) }))
+        val unsealed = edit.sealedForRecipients(RecipientSeals { mapOf(sam to PeerKey.Unknown(null)) }).instructions
+        assertEquals(listOf(sam), unsealed.recipients)
+        assertEquals(emptyMap(), unsealed.recipientKeyHeaders)
     }
 }
