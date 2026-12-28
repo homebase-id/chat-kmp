@@ -125,6 +125,7 @@ internal fun ChatMediaViewer(
             isDownloading = "${data.messageId}_${data.payloadKey}" in uiState.downloadingFiles,
             onDownload = { onUiAction(DownloadMedia(data.messageId, data.payloadKey)) },
             onDismiss = { onUiAction(CloseFullScreenOverlay) },
+            animatedVisibilityScope = animatedVisibilityScope,
         )
     }
 }
