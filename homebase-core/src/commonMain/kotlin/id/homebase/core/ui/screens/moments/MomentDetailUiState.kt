@@ -11,7 +11,6 @@ import kotlin.uuid.Uuid
 data class MomentDetailUiState(
     val moment: MomentFeedItem? = null,
     val removal: MomentRemoval? = null,
-    val isLoading: Boolean = true,
     val fullScreenOverlay: FullScreenOverlay? = null,
     /**
      * Payload key the detail carousel should land on when first opened —
@@ -32,7 +31,7 @@ data class MomentDetailUiState(
      * True while the moment's description is being edited inline in the detail
      * panel. Only the author (see [isMine]) can enter this state. [descriptionDraft]
      * holds the in-progress text; [isSavingDescription] is set while the
-     * `updateMoment` write is in flight.
+     * `editDescription` write is in flight.
      */
     val isEditingDescription: Boolean = false,
     val descriptionDraft: String = "",
@@ -122,7 +121,7 @@ sealed interface MomentDetailUiAction {
 
     /**
      * Edit the moment's own description (owner-only). Start seeds the draft
-     * with the current description; Save commits via `updateMoment`; Cancel
+     * with the current description; Save commits via `editDescription`; Cancel
      * discards.
      */
     data object StartEditDescription : MomentDetailUiAction

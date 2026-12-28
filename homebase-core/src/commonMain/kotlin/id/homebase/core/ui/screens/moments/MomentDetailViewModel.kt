@@ -37,7 +37,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -161,7 +160,6 @@ class MomentDetailViewModel(
     ) = MomentDetailUiState(
         moment = moment,
         removal = moment?.let(momentsSource::removal),
-        isLoading = moment == null,
         initialPayloadKey = initialPayloadKey,
         comments = comments,
         selfOdinId = self,
@@ -170,38 +168,6 @@ class MomentDetailViewModel(
         // populates it on the receiving drive); a match on self catches a file sent to self.
         isMine = moment != null && (moment.senderOdinId == null || (self != null && moment.senderOdinId == self)),
     )
-
-    /**
-     * Diagnostic: log every comment-list change observed on this VM's
-     * uiState. If the line fires but the row doesn't appear on screen, the
-     * gap is in the composable's recomposition.
-     *
-     * Must live in a second init block placed AFTER [uiState] is declared.
-     * With `Dispatchers.Main.immediate` (the default for `viewModelScope`),
-     * `launch { ... }` can execute its body synchronously during init — if
-     * this ran in the first init block, `uiState` would still be null at
-     * that moment and the `.map { … }` operator would NPE.
-     */
-    init {
-        viewModelScope.launch {
-            uiState
-                .map {
-                    // Service emits newest-first, so [0] is the newest comment.
-                    // distinctUntilChanged-on-pair fires only when either the
-                    // count or the newest id changes, so an edit/reaction
-                    // re-emit of the same head doesn't spam the log.
-                    val newest = it.comments.firstOrNull()
-                    Triple(it.comments.size, newest?.id, newest?.senderOdinId?.domainName)
-                }
-                .distinctUntilChanged()
-                .collect { (size, newestId, newestSender) ->
-                    Logger.d(tag = TAG) {
-                        "uiState comments updated: moment=$momentId count=$size " +
-                            "newest=$newestId sender=${newestSender ?: "self"}"
-                    }
-                }
-        }
-    }
 
     private fun MomentFeedItem.sharedInChat(contacts: List<ContactUiModel>) = SharedInChat(
         sharedBy = senderOdinId?.displayName(contacts),
@@ -444,30 +410,16 @@ class MomentDetailViewModel(
     private fun saveDescriptionEdit() {
         val local = _screenLocal.value
         if (local.isSavingDescription) return
-        val moment = uiState.value.moment ?: return
         // Owner-only — the action dispatcher already gates StartEditDescription
         // on isMine, but re-check here so a stale UI can't slip a save through.
         if (!uiState.value.isMine) return
-
-        // updateMoment guards against a stale write via the version tag; if we
-        // don't have one yet (still-optimistic local post), bail rather than
-        // racing the in-flight initial send.
-        val versionTag = moment.versionTag
-        if (versionTag == null) {
-            _events.tryEmit(
-                MomentDetailUiEvent.DescriptionEditFailed(
-                    "Moment is still being posted — try again in a moment."
-                )
-            )
-            return
-        }
 
         val description = local.descriptionDraft.trim()
 
         _screenLocal.update { it.copy(isSavingDescription = true) }
         viewModelScope.launch {
             try {
-                momentsSource.editDescription(moment = moment, versionTag = versionTag, description = description)
+                momentsSource.editDescription(momentId, description)
                 _screenLocal.update {
                     it.copy(
                         isEditingDescription = false,
@@ -476,7 +428,7 @@ class MomentDetailViewModel(
                     )
                 }
             } catch (t: Throwable) {
-                Logger.e(throwable = t, tag = TAG) { "updateMoment failed: ${t.message}" }
+                Logger.e(throwable = t, tag = TAG) { "editDescription failed: ${t.message}" }
                 _screenLocal.update { it.copy(isSavingDescription = false) }
                 _events.tryEmit(MomentDetailUiEvent.DescriptionEditFailed(t.message))
             }

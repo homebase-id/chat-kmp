@@ -4,11 +4,9 @@ import id.homebase.api.client.drives.files.reactions.ToggleReactionResult
 import id.homebase.core.widget.EmojiReaction
 import org.jetbrains.compose.resources.StringResource
 import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlin.uuid.Uuid
 
@@ -38,22 +36,19 @@ interface MomentsSource {
     suspend fun toggleReactionOnMoment(momentId: Uuid, emoji: String): ToggleReactionResult
     suspend fun toggleReactionOnComment(commentId: Uuid, emoji: String): ToggleReactionResult
 
-    suspend fun editDescription(moment: MomentFeedItem, versionTag: Uuid, description: String)
+    suspend fun editDescription(momentId: Uuid, description: String)
 
     /** Takes the moment away as [removal] says. */
     suspend fun deleteMoment(momentId: Uuid)
 
-    /** [moment]'s detail page is showing; a source that keeps per-moment seen state records it here. */
-    suspend fun markShown(moment: MomentFeedItem) = Unit
+    /** [moment] is on screen: records it as seen. */
+    suspend fun markShown(moment: MomentFeedItem)
 
     /** How the detail menu takes [moment] away ([deleteMoment]). */
     fun removal(moment: MomentFeedItem): MomentRemoval
 
-    /** Back to where [momentId] was shared, for a source that has such a place; else nothing. */
-    fun showInChat(momentId: Uuid) = Unit
-
-    /** Something the viewer should say that no screen's own event covers, e.g. a removal only partly done. */
-    val notices: Flow<StringResource> get() = emptyFlow()
+    /** Back to where [momentId] was shared. */
+    fun showInChat(momentId: Uuid)
 }
 
 /** The moments and how far their reading got, in one value so the two can't disagree. */

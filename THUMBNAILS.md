@@ -544,7 +544,7 @@ HEIC keeps its metadata in HEIF items rather than JPEG segments. Read it from th
 
 - **Covers** means the image is stretched by no more than an allowance:
   - **10%** for bubbles, posts and viewers (`DETAIL_SHORTFALL_PERCENT`);
-  - **40%** for grid tiles (`GRID_SHORTFALL_PERCENT`, set with `forGridTile()`): the Photos grid and Moments' album grid.
+  - **40%** for grid tiles (`GRID_SHORTFALL_PERCENT`, set with `forGridTile()`): the Photos grid.
 - **Fit or crop.** A photo fitted inside the view only has to fill one edge. A photo cropped to fill the view, such as a square tile, has to fill both.
 - **The candidates** are the thumbnails, then the final image, but only one the view *knows* we made: its descriptor records its pixel size and it isn't marked Original. Chat and Moments have recorded this since November 2026. When no thumbnail covers the view, it loads that final image instead, if it adds pixels, is under 12 MB and every client can decode it.
 - **Everything else stops at its largest thumbnail:** Original sends, Photos, Vault, stickers, photos posted from the web app, and older messages. Their payload may be the sender's untouched file, of any size.

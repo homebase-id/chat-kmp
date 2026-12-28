@@ -104,7 +104,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -137,7 +136,9 @@ import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.moments.services.MomentCommentItem
 import id.homebase.core.moments.services.MomentFeedItem
+import id.homebase.core.feed.services.decodeReactionEmoji
 import id.homebase.core.moments.services.MomentsSource
+import id.homebase.core.moments.services.newestFirst
 import id.homebase.core.moments.services.MomentsVideoSession
 import id.homebase.common.widget.ImageInfoOverlay
 import id.homebase.common.widget.VideoInfoOverlay
@@ -169,7 +170,6 @@ import id.homebase.resources.moments_chat_sent_by_you
 import id.homebase.resources.moments_chat_shared_by
 import id.homebase.resources.moments_chat_shared_by_you
 import id.homebase.resources.moments_chat_show_in_chat
-import id.homebase.resources.failed
 import id.homebase.resources.menu_back
 import id.homebase.resources.moments_detail_comment_you
 import id.homebase.resources.moments_detail_comments_section
@@ -209,26 +209,9 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
-/**
- * How long [MomentDetailPager] waits for a notification-tapped / deep-linked
- * moment to sync into the feed before falling back to whatever's loaded. Long
- * enough to cover a cold-start drive sync, short enough not to strand the user
- * on a spinner if the moment was deleted or never arrives.
- */
-private const val MOMENT_DEEPLINK_SYNC_TIMEOUT_MS = 8_000L
+/** How long [MomentDetailPager] waits for the moment asked for before opening whatever the feed holds. */
+private const val MOMENT_WAIT_TIMEOUT_MS = 8_000L
 
-/**
- * Page 2 — Post Detail View.
- *
- * Subscribes to [MomentDetailViewModel] which sources from the live moments
- * feed. Layout mirrors the spec: media → reactions → description → metadata
- * → comments (hidden when the author disabled commenting at post time).
- *
- * Named `Pane` because it's also embedded as the right pane of the desktop
- * wide-screen feed (see `MomentsScreen`) — the route-based full-screen
- * presentation and the embedded pane share this composable. The caller picks
- * the VM (parameterized by `momentId`) and supplies `onNavigateBack`.
- */
 /**
  * Instagram-Reels-style vertical pager over the in-memory moments feed. The
  * user lands on the moment they tapped and can swipe up/down to walk through
@@ -251,8 +234,8 @@ private const val MOMENT_DEEPLINK_SYNC_TIMEOUT_MS = 8_000L
  * VMs when the page leaves composition.
  *
  * @param initialMomentId the moment the user tapped to enter detail.
- * @param initialPayloadKey forwarded only to the initial page so a deep-link
- *   into a specific carousel item lands on that item. Adjacent moments
+ * @param initialPayloadKey forwarded only to the initial page so it opens at the
+ *   carousel item that was tapped. Adjacent moments
  *   reached by vertical swipe always start on their first payload.
  */
 @Composable
@@ -261,13 +244,12 @@ fun MomentDetailPager(
     initialPayloadKey: String?,
     momentsSource: MomentsSource,
     onNavigateBack: () -> Unit,
-    onMomentDeleted: () -> Unit = onNavigateBack,
 ) {
     var shownMomentId by remember(initialMomentId) { mutableStateOf(initialMomentId) }
     // Grows out of, and shrinks back into, the Timeline card of the moment on screen.
     Box(Modifier.fillMaxSize().navSharedCover(momentCardKey(shownMomentId), onTop = true)) {
         MomentDetailPagerContent(
-            initialMomentId, initialPayloadKey, momentsSource, onNavigateBack, onMomentDeleted,
+            initialMomentId, initialPayloadKey, momentsSource, onNavigateBack,
             onShownMoment = { shownMomentId = it },
         )
     }
@@ -279,26 +261,22 @@ private fun MomentDetailPagerContent(
     initialPayloadKey: String?,
     momentsSource: MomentsSource,
     onNavigateBack: () -> Unit,
-    onMomentDeleted: () -> Unit,
     onShownMoment: (Uuid) -> Unit,
 ) {
     val feed by momentsSource.feed.collectAsStateWithLifecycle()
 
     // In the Timeline's order, so a swipe leads to the moment next to it there.
-    val orderedFeed = remember(feed) { feed.sortedByDescending { it.createdMs } }
+    val orderedFeed = remember(feed) { feed.newestFirst() }
 
-    // The moment we were asked to open (notification tap / deep link) may not have
-    // synced into the feed yet on a cold start: wait for the moment to land so we open the *right* one
-    // instead of locking the pager onto page 0 (its initial-index lookup falls back
-    // to 0 when the id isn't found). Bounded so a deleted / never-arriving moment
-    // can't spin forever — after the timeout we open whatever the feed holds.
+    // A restored screen can come before the feed's first read: wait for the moment rather than open page 0. Bounded,
+    // so one that is gone can't spin forever.
     val targetPresent = remember(orderedFeed, initialMomentId) {
         orderedFeed.any { it.id == initialMomentId }
     }
     var syncWaitElapsed by remember(initialMomentId) { mutableStateOf(false) }
     LaunchedEffect(initialMomentId) {
         syncWaitElapsed = false
-        delay(MOMENT_DEEPLINK_SYNC_TIMEOUT_MS)
+        delay(MOMENT_WAIT_TIMEOUT_MS)
         syncWaitElapsed = true
     }
 
@@ -314,7 +292,6 @@ private fun MomentDetailPagerContent(
         initialPayloadKey = initialPayloadKey,
         momentsSource = momentsSource,
         onNavigateBack = onNavigateBack,
-        onMomentDeleted = onMomentDeleted,
         onShownMoment = onShownMoment,
     )
 }
@@ -358,7 +335,6 @@ private fun MomentDetailLoadedPager(
     initialPayloadKey: String?,
     momentsSource: MomentsSource,
     onNavigateBack: () -> Unit,
-    onMomentDeleted: () -> Unit,
     onShownMoment: (Uuid) -> Unit,
 ) {
     // Resolve once. Subsequent feed updates (new posts arriving, optimistic
@@ -462,7 +438,6 @@ private fun MomentDetailLoadedPager(
                 floatingController = floatingController,
                 snackbarHostState = snackbarHostState,
                 onNavigateBack = onNavigateBack,
-                onMomentDeleted = onMomentDeleted,
                 isActivePage = isActivePage,
                 isShownPage = isActivePage,
                 drawsChrome = false,
@@ -493,24 +468,16 @@ private class ComposedMomentPage(
     val state: MomentPageState,
 )
 
+/** The moment beside the Timeline on a wide screen, its comments in a rail next to the width-capped media. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun MomentDetailPane(
     viewModel: MomentDetailViewModel,
-    onNavigateBack: (() -> Unit)?,
-    onMomentDeleted: (() -> Unit)? = onNavigateBack,
     /**
      * Reels-style autoplay gate: `true` lets [DetailContent] autoplay the
      * current carousel video.
      */
-    isActivePage: Boolean = true,
-    /**
-     * Desktop wide-split only. When true the comments thread renders as a
-     * persistent right-hand rail next to the (width-capped) media instead of a
-     * pop-up [ModalBottomSheet], and tapping the media opens the full-screen
-     * lightbox rather than the sheet.
-     */
-    commentsDocked: Boolean = false,
+    isActivePage: Boolean,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     MomentPage(
@@ -519,12 +486,11 @@ fun MomentDetailPane(
         page = rememberMomentPageState(),
         floatingController = rememberFloatingReactionController(),
         snackbarHostState = remember { SnackbarHostState() },
-        onNavigateBack = onNavigateBack,
-        onMomentDeleted = onMomentDeleted,
+        onNavigateBack = null,
         isActivePage = isActivePage,
         isShownPage = true,
         drawsChrome = true,
-        commentsDocked = commentsDocked,
+        commentsDocked = true,
     )
 }
 
@@ -540,7 +506,6 @@ private fun MomentPage(
     floatingController: FloatingReactionController,
     snackbarHostState: SnackbarHostState,
     onNavigateBack: (() -> Unit)?,
-    onMomentDeleted: (() -> Unit)?,
     isActivePage: Boolean,
     /** False for a pager's neighbour page, which a swipe shows before it is the page: nothing starts there. */
     isShownPage: Boolean,
@@ -565,7 +530,7 @@ private fun MomentPage(
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is MomentDetailUiEvent.MomentDeleted -> onMomentDeleted?.invoke()
+                is MomentDetailUiEvent.MomentDeleted -> onNavigateBack?.invoke()
                 is MomentDetailUiEvent.ShareFileReady ->
                     fileSystemHandler.shareFile(Path(event.filePath), event.caption)
                 is MomentDetailUiEvent.MediaSaveRefused -> fileSystemHandler.offerRefused(
@@ -1157,7 +1122,7 @@ private fun MomentMediaScaffold(
                     .padding(contentPadding),
                 contentAlignment = Alignment.Center,
             ) {
-                if (uiState.isLoading) CircularProgressIndicator(color = Color.White)
+                CircularProgressIndicator(color = Color.White)
             }
         } else {
             // Shared by both the full-bleed (mobile) and width-capped (docked desktop) hosts below.
@@ -1517,8 +1482,8 @@ private fun MomentDetailContent(
     // Read once per (moment.id, initialPayloadKey) — `rememberPagerState`'s
     // `initialPage` only fires on first composition, so subsequent re-emissions
     // of the same moment (e.g. a description-edit replay) won't snap the user
-    // back to the seeded page. Explicit `initialPayloadKey` (e.g. from a
-    // share/deeplink) wins over a handoff; otherwise the handoff page is
+    // back to the seeded page. Explicit `initialPayloadKey` (the tapped
+    // item) wins over a handoff; otherwise the handoff page is
     // preferred over page 0.
     val initialPage = remember(moment.id, initialPayloadKey, handoffPayloadKey) {
         val seedKey = initialPayloadKey ?: handoffPayloadKey
@@ -1913,11 +1878,7 @@ internal fun countReactionsByEmoji(
 ): Int {
     if (summary == null) return 0
     return summary.reactions.values.firstOrNull { entry ->
-        runCatching {
-            id.homebase.api.serialization.OdinSystemSerializer
-                .deserialize<id.homebase.api.client.drives.files.reactions.ReactionContent>(entry.reactionContent)
-                .emoji
-        }.getOrNull() == emoji
+        decodeReactionEmoji(entry.reactionContent) == emoji
     }?.count ?: 0
 }
 
@@ -2323,13 +2284,6 @@ private fun PagerDots(
         }
     }
 }
-
-@OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
-private fun decodeReactionEmoji(reactionContent: String): String? = runCatching {
-    id.homebase.api.serialization.OdinSystemSerializer
-        .deserialize<id.homebase.api.client.drives.files.reactions.ReactionContent>(reactionContent)
-        .emoji
-}.getOrNull()
 
 @Composable
 private fun MetadataSection(

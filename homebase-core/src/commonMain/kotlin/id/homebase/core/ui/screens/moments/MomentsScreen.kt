@@ -42,7 +42,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -288,10 +287,8 @@ private fun MomentDetailPaneHost(momentId: Uuid, momentsSource: MomentsSource) {
         ) { parametersOf(momentId, null, momentsSource) }
         MomentDetailPane(
             viewModel = detailVm,
-            onNavigateBack = null,
             // The pane is the only player in this layout; desktop keeps playback manual.
             isActivePage = !isDesktopOrWeb(),
-            commentsDocked = true,
         )
     }
 }

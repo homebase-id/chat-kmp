@@ -52,13 +52,6 @@ data class MomentFeedItem(
      */
     val originalAuthor: OdinId?,
     /**
-     * Current header version tag, needed to submit an in-place edit (e.g. a
-     * description edit via [MomentsSource.editDescription], which
-     * guards against a stale write by rejecting a mismatched tag). Null on a
-     * still-optimistic local write that hasn't been assigned a tag yet.
-     */
-    val versionTag: Uuid?,
-    /**
      * Emojis the current user has already reacted with on this moment. Read
      * from `fileMetadata.localAppData.localReactions` (the per-user mirror
      * the [id.homebase.chat.services.outbox.OptimisticWriter] maintains) and
@@ -67,10 +60,12 @@ data class MomentFeedItem(
      * Drives:
      *  - "I've reacted" indication on the detail screen's heart / flame
      *    action buttons (filled vs outlined).
-     *  - The feed card's double / triple-tap reaction overlay so it can
-     *    play a *remove* animation when the toggle takes the reaction away
-     *    instead of adding it.
+     *  - The Timeline card's floating emoji, which shows a removal when the
+     *    toggle takes the reaction away instead of adding it.
      */
     val ownReactions: List<String>,
     val inChat: MomentInChat,
 )
+
+/** The Timeline's order. */
+internal fun List<MomentFeedItem>.newestFirst() = sortedByDescending { it.createdMs }

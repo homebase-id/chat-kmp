@@ -35,7 +35,6 @@ internal fun testMoment(
     reactionPreview = null,
     senderOdinId = null,
     originalAuthor = OdinId("frodo.baggins.demo.rocks"),
-    versionTag = null,
     ownReactions = emptyList(),
     inChat = MomentInChat(isMarked = false, sentBy = null, removesForEveryone = true),
 )
@@ -47,7 +46,9 @@ internal class FakeMomentsSource(moments: List<MomentFeedItem> = emptyList()) : 
     override suspend fun getReactionsForMoment(momentId: Uuid) = emptyList<id.homebase.core.widget.EmojiReaction>()
     override suspend fun toggleReactionOnMoment(momentId: Uuid, emoji: String) = error("not used")
     override suspend fun toggleReactionOnComment(commentId: Uuid, emoji: String) = error("not used")
-    override suspend fun editDescription(moment: MomentFeedItem, versionTag: Uuid, description: String) = Unit
+    override suspend fun editDescription(momentId: Uuid, description: String) = Unit
+    override suspend fun markShown(moment: MomentFeedItem) = Unit
+    override fun showInChat(momentId: Uuid) = Unit
     override suspend fun deleteMoment(momentId: Uuid) = Unit
     override fun removal(moment: MomentFeedItem) = MomentRemoval(MR.string.chat_moment_remove, MR.string.chat_error_moment_remove)
 }

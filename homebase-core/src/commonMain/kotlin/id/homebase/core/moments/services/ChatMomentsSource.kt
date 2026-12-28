@@ -103,7 +103,7 @@ class ChatMomentsSource(
     override fun commentsFor(momentId: Uuid): StateFlow<List<MomentCommentItem>> = comments.getOrPut(momentId) {
         combine(moments, replies) { stream, byMessage ->
             val source = stream[momentId]?.source ?: return@combine emptyList()
-            byMessage[source.id].orEmpty().map { it.chatComment(momentId, chatTargetDrive.alias) }
+            byMessage[source.id].orEmpty().map { it.chatComment() }
         }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
     }
 
@@ -116,8 +116,8 @@ class ChatMomentsSource(
     override suspend fun toggleReactionOnComment(commentId: Uuid, emoji: String): ToggleReactionResult =
         actions.toggleReaction(conversationId, commentId, emoji)
 
-    override suspend fun editDescription(moment: MomentFeedItem, versionTag: Uuid, description: String) =
-        sender.describeMoment(moment.id, description, momentStream)
+    override suspend fun editDescription(momentId: Uuid, description: String) =
+        sender.describeMoment(momentId, description, momentStream)
 
     override suspend fun deleteMoment(momentId: Uuid) {
         val result = sender.removeFromViewer(moment(momentId), momentStream, actions, credentialsManager.getActiveDomain())
@@ -140,7 +140,8 @@ class ChatMomentsSource(
         moments.value[momentId]?.let { shownInChatAt.trySend(it.source.id) }
     }
 
-    override val notices: Flow<StringResource> = noticesSent.receiveAsFlow()
+    /** Something the viewer should say that no screen's own event covers, e.g. a removal only partly done. */
+    val notices: Flow<StringResource> = noticesSent.receiveAsFlow()
 
     private fun moment(id: Uuid): ChatMoment =
         moments.value[id] ?: throw IllegalArgumentException("No moment $id in this chat")
@@ -162,7 +163,6 @@ internal fun ChatMoment.chatMomentFeedItem(self: OdinId?, chatDriveId: Uuid): Mo
         reactionPreview = source.reactionPreview,
         senderOdinId = message.postedBy(self).takeUnless { it == self },
         originalAuthor = photosBy,
-        versionTag = message.versionTag,
         ownReactions = source.ownReactions,
         inChat = MomentInChat(
             isMarked = isMarked,
@@ -172,17 +172,11 @@ internal fun ChatMoment.chatMomentFeedItem(self: OdinId?, chatDriveId: Uuid): Mo
     )
 }
 
-internal fun MessageUiModel.chatComment(momentId: Uuid, chatDriveId: Uuid) = MomentCommentItem(
+internal fun MessageUiModel.chatComment() = MomentCommentItem(
     id = id,
-    momentId = momentId,
     senderOdinId = sender,
     displayName = displayName,
     body = content,
     userDateMs = userDate.toEpochMilliseconds(),
-    fileId = fileId,
-    driveId = chatDriveId,
-    keyHeader = keyHeader,
-    payloads = payloads.orEmpty(),
-    previewThumbnail = previewThumbnail,
     reactionPreview = reactionPreview,
 )

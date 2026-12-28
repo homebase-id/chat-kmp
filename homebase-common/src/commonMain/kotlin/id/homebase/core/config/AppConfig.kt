@@ -205,7 +205,7 @@ val emailLabeledDrive = LabeledDrive(
 // Stickers drive — modeled exactly on [vaultLabeledDrive] (alias + distinct type
 // GUID). The user's saved "My Stickers" tray is one HomebaseFile per sticker on this
 // dedicated, synced drive, so the library follows the user across devices via the
-// existing sync engine. Like Vault/Moments this is an optional drive (not in
+// existing sync engine. Like Vault this is an optional drive (not in
 // [mandatorySyncDrives]); it is requested via the extend-permissions flow and mounted
 // on demand the first time the user opens the sticker tray or saves a sticker.
 //
@@ -420,7 +420,7 @@ fun getEmailPermissionExtensionConfig(): PermissionExtensionConfig =
     EMAIL_MINI_APP.permissionExtensionConfig(requester = "email")
 
 // Stickers-specific permission config — drive-only, no extra app permissions.
-// Mirrors the Vault/Moments optional-drive permission shape; the Stickers drive is
+// Mirrors the Vault optional-drive permission shape; the Stickers drive is
 // mounted on demand (not in [mandatorySyncDrives]) the first time the user opens the
 // sticker tray or saves a sticker.
 val stickerTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
@@ -455,7 +455,7 @@ val FEED_APP = HomebaseApp("feed", Uuid.parse(FEED_APP_ID), listOf(feedLabeledDr
 val CONTACTS_APP = HomebaseApp("contacts", Uuid.parse(CONTACTS_APP_ID), listOf(contactLabeledDrive.drive, profileLabeledDrive.drive))
 
 // Location-specific permission config — drive-only, no extra app permissions.
-// Mirrors the Vault/Moments optional-drive permission shape.
+// Mirrors the Vault optional-drive permission shape.
 val locationTargetDriveAccessRequest: List<TargetDriveAccessRequest> = listOf(
     TargetDriveAccessRequest(
         alias = locationLabeledDrive.drive.alias.toString(),

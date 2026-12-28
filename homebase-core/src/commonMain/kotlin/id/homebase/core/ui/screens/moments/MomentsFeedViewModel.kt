@@ -10,6 +10,7 @@ import id.homebase.core.moments.MomentsPreferences
 import id.homebase.core.moments.services.MomentFeedItem
 import id.homebase.core.moments.services.MomentsLoad
 import id.homebase.core.moments.services.MomentsSource
+import id.homebase.core.moments.services.newestFirst
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,7 +31,7 @@ class MomentsFeedViewModel(
     // Seeded from the service's snapshot so a re-entry never shows a first frame with no moments.
     private val _uiState = MutableStateFlow(
         MomentsFeedUiState(
-            moments = newestFirst(momentsSource.load.value.moments),
+            moments = momentsSource.load.value.moments.newestFirst(),
             feedPaneWidth = momentsPreferences.feedPaneWidthDp.value?.dp,
             isLoading = momentsSource.load.value.state == MomentsLoad.State.Loading,
             loadFailed = momentsSource.load.value.state == MomentsLoad.State.Failed,
@@ -81,7 +82,7 @@ class MomentsFeedViewModel(
             var lastSize = -1
             var lastNewestId: String? = null
             momentsSource.load.collect { load ->
-                val sorted = newestFirst(load.moments)
+                val sorted = load.moments.newestFirst()
                 _uiState.update {
                     it.copy(
                         moments = sorted,
@@ -110,6 +111,4 @@ class MomentsFeedViewModel(
             }
         }
     }
-
-    private fun newestFirst(list: List<MomentFeedItem>) = list.sortedByDescending { it.createdMs }
 }

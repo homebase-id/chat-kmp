@@ -106,7 +106,6 @@ class ChatMomentsSourceMappingTest {
         assertEquals(bens.userDate.toEpochMilliseconds(), item.createdMs)
         assertEquals(ben, item.senderOdinId)
         assertEquals(anna, item.originalAuthor)
-        assertEquals(bens.versionTag, item.versionTag)
         val chat = item.inChat
         assertEquals(anna, chat.sentBy)
         assertTrue(chat.isMarked)
@@ -127,16 +126,13 @@ class ChatMomentsSourceMappingTest {
 
     @Test
     fun aReply_isAComment_withItsReactions() {
-        val annas = message(anna, "2026-11-14T12:00:00Z", listOf(photo))
         val reply = message(ben, "2026-11-14T12:05:00Z", reactions = hearts)
-        val comment = reply.chatComment(annas.id, chatDrive)
+        val comment = reply.chatComment()
 
         assertEquals(reply.id, comment.id)
-        assertEquals(annas.id, comment.momentId)
         assertEquals(ben, comment.senderOdinId)
         assertEquals("nice", comment.body)
         assertEquals(hearts, comment.reactionPreview)
-        assertEquals(chatDrive, comment.driveId)
     }
 
     @Test

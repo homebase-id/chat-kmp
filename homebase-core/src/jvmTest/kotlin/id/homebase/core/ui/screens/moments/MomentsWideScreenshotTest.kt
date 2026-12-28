@@ -268,7 +268,7 @@ class MomentsWideScreenshotTest {
         SharedTransitionLayout {
             AnimatedContent(targetState = Unit) { _ ->
                 DetailContent(
-                    uiState = MomentDetailUiState(moment = moment, isLoading = false),
+                    uiState = MomentDetailUiState(moment = moment),
                     onAction = {},
                     onNavigateBack = null,
                     snackbarHostState = remember { SnackbarHostState() },
