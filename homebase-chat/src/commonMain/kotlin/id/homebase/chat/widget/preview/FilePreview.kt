@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -37,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -174,7 +177,10 @@ internal fun splitMarkdownBlocks(text: String, maxLength: Int = MARKDOWN_BLOCK_M
     return blocks
 }
 
-/** The preview itself, with no chrome around it; [path] is a local file of [kind]. */
+/**
+ * The preview itself, with no chrome around it; [path] is a local file of [kind]. Documents scroll through
+ * [contentPadding]; [backdrop] is painted around a PDF's pages.
+ */
 @Composable
 fun FilePreviewContent(
     path: String,
@@ -185,6 +191,7 @@ fun FilePreviewContent(
     onFailed: () -> Unit = {},
     contentPadding: PaddingValues = PaddingValues(),
     contentType: String? = null,
+    backdrop: Color = Color.Unspecified,
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when (kind) {
@@ -195,8 +202,8 @@ fun FilePreviewContent(
                 onTap = onTap,
                 onError = onFailed,
             )
-            FilePreviewKind.Video -> LocalVideoPlayerSurface(path, Modifier.fillMaxSize())
-            FilePreviewKind.Pdf -> PdfPageViewer(path, onTap = onTap, onFailed = onFailed, modifier = Modifier.fillMaxSize().padding(contentPadding))
+            FilePreviewKind.Video -> LocalVideoPlayerSurface(path, Modifier.fillMaxSize().padding(bottom = contentPadding.calculateBottomPadding()))
+            FilePreviewKind.Pdf -> PdfPageViewer(path, onTap, onFailed, Modifier.fillMaxSize(), contentPadding, backdrop)
             FilePreviewKind.Text -> TextPreview(path, isMonospacePreview(name, contentType), onTap, onFailed, contentPadding)
             FilePreviewKind.Markdown -> MarkdownPreview(path, onTap, onFailed, contentPadding)
             FilePreviewKind.Docx -> DocxPreview(path, onTap, onFailed, contentPadding)
@@ -247,14 +254,13 @@ private fun DocxPreview(path: String, onTap: (() -> Unit)?, onFailed: () -> Unit
             null
         }
     }.value ?: return CircularProgressIndicator()
-    Column(Modifier.fillMaxSize().padding(top = contentPadding.calculateTopPadding())) {
+    TextLines(page, monospace = false, onTap, contentPadding) {
         Text(
             stringResource(MR.string.file_preview_docx_simplified),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+            modifier = Modifier.padding(bottom = 16.dp),
         )
-        TextLines(page, monospace = false, onTap, PaddingValues(bottom = contentPadding.calculateBottomPadding()))
     }
 }
 
@@ -265,13 +271,33 @@ private fun TextPreview(path: String, monospace: Boolean, onTap: (() -> Unit)?, 
 }
 
 @Composable
-private fun TextLines(page: TextPage, monospace: Boolean, onTap: (() -> Unit)?, contentPadding: PaddingValues) {
-    val tap = if (onTap == null) Modifier else Modifier.pointerInput(onTap) { detectTapGestures(onTap = { onTap() }) }
+private fun TextLines(
+    page: TextPage,
+    monospace: Boolean,
+    onTap: (() -> Unit)?,
+    contentPadding: PaddingValues,
+    header: (@Composable () -> Unit)? = null,
+) {
     val style = if (monospace) MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace) else MaterialTheme.typography.bodyMedium
+    TextScroll(page.truncated, onTap, contentPadding, header) {
+        items(page.lines) { Text(it, style = style) }
+    }
+}
+
+@Composable
+private fun TextScroll(
+    truncated: Boolean,
+    onTap: (() -> Unit)?,
+    contentPadding: PaddingValues,
+    header: (@Composable () -> Unit)?,
+    body: LazyListScope.() -> Unit,
+) {
+    val tap = if (onTap == null) Modifier else Modifier.pointerInput(onTap) { detectTapGestures(onTap = { onTap() }) }
     SelectionContainer(tap) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = textPadding(contentPadding)) {
-            if (page.truncated) item { TruncatedNote() }
-            items(page.lines) { Text(it, style = style) }
+            if (header != null) item { DisableSelection(header) }
+            if (truncated) item { TruncatedNote() }
+            body()
         }
     }
 }
@@ -280,22 +306,18 @@ private fun TextLines(page: TextPage, monospace: Boolean, onTap: (() -> Unit)?, 
 private fun MarkdownPreview(path: String, onTap: (() -> Unit)?, onFailed: () -> Unit, contentPadding: PaddingValues) {
     var raw by remember(path) { mutableStateOf(false) }
     val page = rememberTextPage(path, markdown = true, onFailed) ?: return CircularProgressIndicator()
-    val tap = if (onTap == null) Modifier else Modifier.pointerInput(onTap) { detectTapGestures(onTap = { onTap() }) }
-    Column(Modifier.fillMaxSize().padding(top = contentPadding.calculateTopPadding())) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+    val rawToggle = @Composable {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = { raw = !raw }) {
                 Text(stringResource(if (raw) MR.string.file_preview_markdown_formatted else MR.string.file_preview_markdown_raw))
             }
         }
-        if (raw) {
-            TextLines(page, monospace = true, onTap, PaddingValues(bottom = contentPadding.calculateBottomPadding()))
-        } else {
-            SelectionContainer(tap) {
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = textPadding(PaddingValues(bottom = contentPadding.calculateBottomPadding()))) {
-                    if (page.truncated) item { TruncatedNote() }
-                    items(page.blocks) { ChatMarkdown(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) }
-                }
-            }
+    }
+    if (raw) {
+        TextLines(page, monospace = true, onTap, contentPadding, rawToggle)
+    } else {
+        TextScroll(page.truncated, onTap, contentPadding, rawToggle) {
+            items(page.blocks) { ChatMarkdown(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) }
         }
     }
 }
