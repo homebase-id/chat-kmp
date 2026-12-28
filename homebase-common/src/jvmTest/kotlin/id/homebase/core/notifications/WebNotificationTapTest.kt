@@ -20,11 +20,11 @@ class WebNotificationTapTest {
     @Test
     fun tapsAreTakenAsSoonAsTheServiceIsMade() = runTest {
         val browser = TapsOnly()
-        notificationService(backgroundScope, webPush = browser)
         val received = mutableListOf<PayloadData>()
         val before = NotificationClickRouter.handler
-        NotificationClickRouter.handler = { received += it }
         try {
+            notificationService(backgroundScope, webPush = browser)
+            NotificationClickRouter.handler = { received += it }
             browser.tap("payload")
         } finally {
             NotificationClickRouter.handler = before

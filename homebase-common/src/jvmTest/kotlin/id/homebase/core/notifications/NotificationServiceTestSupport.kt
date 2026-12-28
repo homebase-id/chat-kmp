@@ -36,8 +36,8 @@ internal fun notificationService(
     backend: NotificationBackend = NoopNotificationBackend(),
     prefs: UserPreferences = UserPreferences(InMemorySettings()),
     authState: YouAuthState = YouAuthState.Unauthenticated,
-    hasPush: Boolean = false,
     webPush: WebPushBridge? = null,
+    hasPush: Boolean = false,
 ) = NotificationService(
     api = PushNotificationApi(httpClient, credentials),
     scope = scope,

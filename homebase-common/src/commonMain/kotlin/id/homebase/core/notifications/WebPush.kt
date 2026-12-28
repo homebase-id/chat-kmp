@@ -31,7 +31,7 @@ interface WebPushBridge {
     suspend fun currentSubscription(): WebPushSubscriptionKeys?
     suspend fun unsubscribe()
 
-    /** Delivers the raw notification JSON a service-worker click posted back to the page, also one from before this was called. */
+    /** Delivers the raw notification JSON a service-worker click posted back to the page; also the last one from before this was called. */
     fun onNotificationClick(handler: (String) -> Unit)
 
     /**
