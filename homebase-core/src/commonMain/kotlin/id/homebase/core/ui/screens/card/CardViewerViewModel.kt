@@ -31,17 +31,23 @@ import id.homebase.core.ui.screens.profile.photoImageData
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -177,21 +183,39 @@ sealed interface CardViewerFailure {
     data class Page(val unsupported: Boolean) : CardViewerFailure
 }
 
+sealed interface CardViewerEvent {
+    data class OpenConversation(val conversationId: Uuid) : CardViewerEvent
+    data object ChatFailed : CardViewerEvent
+}
+
 data class CardViewerUiState(
     val shown: Boolean = false,
     val isAnotherCard: Boolean = false,
+    val isCircleCard: Boolean = false,
+    /** The colour at the page's top edge, null until it is known. */
+    val groundArgb: Int? = null,
+    val atTop: Boolean = true,
+    val hasMoreBelow: Boolean = false,
+    val canMessage: Boolean = false,
+    val isOpeningChat: Boolean = false,
     val failure: CardViewerFailure? = null,
 )
 
+private val STAND_IN_POSTS_WAIT = 2.seconds
+
 /** Someone else's card in the app, read only; the browser is the way out when it can't be shown here. */
 class CardViewerViewModel(
-    private val owner: OdinId,
+    val owner: OdinId,
     private val loadCard: suspend (OdinId) -> PeerCard,
     private val loadPosts: suspend (OdinId) -> List<CardPost>,
     hostFactory: (odinId: String) -> CardHost,
+    isConnected: Flow<Boolean>,
+    private val openChat: suspend (OdinId) -> Uuid,
 ) : ViewModel() {
     val odinId: String = owner.domainName
-    val host: CardHost = hostFactory(odinId)
+
+    /** Not before [start]: creating a web view holds the main thread for as long as the screen takes to open. */
+    val host: CardHost by lazy { hostFactory(odinId) }
 
     private val _uiState = MutableStateFlow(CardViewerUiState())
     val uiState: StateFlow<CardViewerUiState> = _uiState.asStateFlow()
@@ -199,15 +223,33 @@ class CardViewerViewModel(
     private val _openUrl = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val openUrl: SharedFlow<String> = _openUrl.asSharedFlow()
 
+    private val _events = MutableSharedFlow<CardViewerEvent>(extraBufferCapacity = 8)
+    val events: SharedFlow<CardViewerEvent> = _events.asSharedFlow()
+
+    private val started = CompletableDeferred<Unit>()
+    private var hasStandIn = false
+    private val readyCount = MutableStateFlow(0)
+    private val postsSettled = MutableStateFlow(false)
+
     private var loadJob: Job? = null
     private var fetched = false
     private var pageFailed = false
 
     init {
+        viewModelScope.launch { isConnected.collect { connected -> _uiState.update { it.copy(canMessage = connected) } } }
+        load()
+    }
+
+    /** The screen has opened and shows the page from here on; with [hasStandIn] a picture of the card covers it until it is painted. */
+    fun start(hasStandIn: Boolean) {
+        if (started.isCompleted) return
+        this.hasStandIn = hasStandIn
         viewModelScope.launch {
             host.events.collect { event ->
                 when (event) {
-                    is CardEvent.Ready -> _uiState.update { it.copy(shown = true) }
+                    is CardEvent.Ready -> readyCount.update { it + 1 }
+                    is CardEvent.Edges -> _uiState.update { it.copy(groundArgb = event.topArgb) }
+                    is CardEvent.Scrolled -> _uiState.update { it.copy(atTop = event.atTop, hasMoreBelow = event.more) }
                     is CardEvent.Link -> if (isWebUrl(event.href)) _openUrl.tryEmit(event.href) else Logger.w(tag = TAG) { "ignored non-web card link ${event.href}" }
                     // After the page loaded an error is the page's own, logged by the host; the card stays.
                     is CardEvent.Error -> if (!host.isLoaded.value) {
@@ -218,7 +260,28 @@ class CardViewerViewModel(
                 }
             }
         }
-        load()
+        viewModelScope.launch {
+            readyCount.filter { it > 0 }.collectLatest {
+                // The picture has the posts, so a card shown without them would drop a row and grow it back.
+                if (hasStandIn) withTimeoutOrNull(STAND_IN_POSTS_WAIT) { postsSettled.first { it } }
+                withTimeoutOrNull(PAINT_TIMEOUT) { host.events.onSubscription { host.requestPaint() }.first { it is CardEvent.Painted } }
+                    ?: Logger.w(tag = TAG) { "no paint reply after $PAINT_TIMEOUT" }
+                host.probeEdges()
+                host.watchScroll()
+                _uiState.update { it.copy(shown = true) }
+            }
+        }
+        started.complete(Unit)
+    }
+
+    fun message() {
+        if (_uiState.value.isOpeningChat) return
+        _uiState.update { it.copy(isOpeningChat = true) }
+        viewModelScope.launch {
+            val event = attempt(TAG, "opening the chat with $owner") { openChat(owner) }?.let(CardViewerEvent::OpenConversation) ?: CardViewerEvent.ChatFailed
+            _uiState.update { it.copy(isOpeningChat = false) }
+            _events.tryEmit(event)
+        }
     }
 
     // Both can have failed, though only the later shows; the host sends a payload it was given again once the page reloads.
@@ -237,21 +300,25 @@ class CardViewerViewModel(
 
     private fun load() {
         loadJob?.cancel()
+        readyCount.value = 0
+        postsSettled.value = false
         _uiState.update { it.copy(shown = false, failure = null) }
         loadJob = viewModelScope.launch {
             // Not a child: a picture being decoded can't be cancelled, and would keep this load active behind its own failure.
             val posts = viewModelScope.async { loadPosts(owner) }
             try {
                 val card = loadCard(owner)
-                _uiState.update { it.copy(isAnotherCard = card.isAnother) }
-                host.render(card.payload)
+                _uiState.update { it.copy(isAnotherCard = card.isAnother, isCircleCard = card.payload.audience == CardAudiencePayload(kind = "circle")) }
                 fetched = true
+                started.await()
+                host.render(card.payload)
                 if (card.payload.hidesPosts()) {
                     posts.cancel()
                 } else {
                     val loaded = posts.await()
                     if (loaded.isNotEmpty()) host.render(card.payload.withPosts(loaded))
                 }
+                postsSettled.value = true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -263,6 +330,6 @@ class CardViewerViewModel(
     }
 
     override fun onCleared() {
-        host.dispose()
+        if (started.isCompleted) host.dispose()
     }
 }

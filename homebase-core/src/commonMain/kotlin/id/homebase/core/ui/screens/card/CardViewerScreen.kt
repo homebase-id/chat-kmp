@@ -1,101 +1,374 @@
 package id.homebase.core.ui.screens.card
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Message
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.FailureKind
+import id.homebase.api.common.OdinId
+import id.homebase.chat.profilecard.CARD_ASPECT
+import id.homebase.chat.profilecard.profileCardPictureKey
+import id.homebase.chat.profilecard.profileCardUrl
+import id.homebase.core.avatars.AvatarOptions
+import id.homebase.core.avatars.IdentityAvatar
+import id.homebase.core.clipboard.rememberCopyToClipboard
+import id.homebase.core.contacts.LocalPeopleNames
+import id.homebase.core.contacts.ProvidePeopleNames
+import id.homebase.core.image.HomebaseImage
+import id.homebase.core.image.HomebaseImageData
+import id.homebase.core.image.uprightAspect
+import id.homebase.core.ui.SystemBarIcons
+import id.homebase.core.ui.navigation.navSharedElement
 import id.homebase.core.util.getUriHandler
+import id.homebase.core.widget.ProvideOpenOverlays
+import id.homebase.core.widget.ReportOverlay
+import id.homebase.core.widget.WithTooltip
 import id.homebase.resources.MR
 import id.homebase.resources.action_retry
+import id.homebase.resources.contactbook_detail_message
+import id.homebase.resources.contactbook_error_message
 import id.homebase.resources.menu_back
+import id.homebase.resources.profile_card_share
 import id.homebase.resources.profile_card_viewer_another
 import id.homebase.resources.profile_card_viewer_failed
 import id.homebase.resources.profile_card_viewer_failed_reason
 import id.homebase.resources.profile_card_viewer_loading
+import id.homebase.resources.profile_card_viewer_more
 import id.homebase.resources.profile_card_viewer_offline
 import id.homebase.resources.profile_card_viewer_open_browser
 import id.homebase.resources.profile_card_viewer_page_failed
+import id.homebase.resources.profile_card_viewer_qr_title
 import id.homebase.resources.profile_card_viewer_server_down
 import id.homebase.resources.profile_card_viewer_unsupported
+import kotlin.math.roundToInt
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.flow.first
+import org.jetbrains.compose.resources.decodeToImageBitmap
 import org.jetbrains.compose.resources.stringResource
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+private val PICTURE_MAX_WIDTH = WIDE_SHEET_MAX_WIDTH
+private val PERSON_AVATAR_SIZE = 32.dp
+
+/** Someone else's card as the whole screen; [picture] is the one it was opened from, shown until the card itself is painted. */
 @Composable
-fun CardViewerScreen(viewModel: CardViewerViewModel, onBack: () -> Unit) {
+fun CardViewerScreen(
+    viewModel: CardViewerViewModel,
+    picture: HomebaseImageData?,
+    onBack: () -> Unit,
+    onOpenConversation: (Uuid) -> Unit,
+) {
+    ProvidePeopleNames {
+        ProvideOpenOverlays {
+            CardExpressiveTheme { CardViewer(viewModel, picture, onBack, onOpenConversation) }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun CardViewer(viewModel: CardViewerViewModel, picture: HomebaseImageData?, onBack: () -> Unit, onOpenConversation: (Uuid) -> Unit) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
+    val chatFailed = stringResource(MR.string.contactbook_error_message)
+    val openConversation by rememberUpdatedState(onOpenConversation)
     LaunchedEffect(viewModel) {
         viewModel.openUrl.collect { uriHandler.openUrl(it) }
     }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(viewModel.odinId, maxLines = 1) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(MR.string.menu_back))
-                    }
+    LaunchedEffect(viewModel, chatFailed) {
+        viewModel.events.collect { event ->
+            when (event) {
+                is CardViewerEvent.OpenConversation -> openConversation(event.conversationId)
+                CardViewerEvent.ChatFailed -> snackbarHostState.showSnackbar(chatFailed)
+            }
+        }
+    }
+    // Resumed is the end of the opening transition: a page made any earlier drops its frames.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(lifecycle) {
+        lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+        viewModel.start(hasStandIn = picture != null)
+        settled = true
+    }
+
+    val motion = MaterialTheme.motionScheme
+    val failure = uiState.failure
+    val preview = remember(picture) { picture?.previewBitmap() }
+    val pictureGround = remember(preview) { preview?.toPixelMap()?.get(0, 0)?.takeIf { it.alpha == 1f }?.toArgb() }
+    val groundArgb = (uiState.groundArgb ?: pictureGround).takeIf { failure == null }
+    val ground by animateColorAsState(groundArgb?.let(::Color) ?: MaterialTheme.colorScheme.surfaceContainer, motion.defaultEffectsSpec())
+    SystemBarIcons(dark = groundArgb?.let { readableOn(Color(it)) == Color.Black })
+
+    var noteHeight by remember { mutableStateOf(0.dp) }
+    val density = LocalDensity.current
+    val barsHeight = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() + TOP_BAND_HEIGHT
+    val top = barsHeight + noteHeight
+    val bottom = TOOLBAR_BAND_HEIGHT + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    LaunchedEffect(viewModel, settled, top, bottom) { if (settled && !cardBands) viewModel.host.reserveEdges(top, bottom) }
+
+    val name = LocalPeopleNames.current[viewModel.owner]
+    val link = remember(viewModel) { profileCardUrl(viewModel.odinId) }
+    var sharing by remember { mutableStateOf(false) }
+    var showQr by remember { mutableStateOf(false) }
+
+    Box(Modifier.fillMaxSize().drawBehind { drawRect(ground) }) {
+        if (failure != null) {
+            CardViewerFailureMessage(
+                message = failure.message(viewModel.odinId),
+                canRetry = failure.canRetry,
+                onRetry = viewModel::retry,
+                onOpenInBrowser = viewModel::openInBrowser,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        } else {
+            if (settled) {
+                val bands = if (cardBands) Modifier.padding(top = top, bottom = bottom) else Modifier
+                YieldingCardHostView(viewModel.host, Modifier.fillMaxSize().then(bands))
+            }
+            // Over the page, which is blank until the card is painted.
+            val coverAlpha by animateFloatAsState(if (uiState.shown) 0f else 1f, motion.defaultEffectsSpec())
+            Box(
+                Modifier.fillMaxSize().graphicsLayer { alpha = coverAlpha }.drawBehind {
+                    drawRect(ground)
+                    preview?.let { drawEdgesOf(it, minOf(size.width, PICTURE_MAX_WIDTH.toPx())) }
                 },
             )
-        },
-    ) { padding ->
-        val failure = uiState.failure
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            if (uiState.isAnotherCard && failure == null) AnotherCardNote()
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                when {
-                    failure != null -> CardViewerFailureMessage(
-                        message = failure.message(viewModel.odinId),
-                        canRetry = failure.canRetry,
-                        onRetry = viewModel::retry,
-                        onOpenInBrowser = viewModel::openInBrowser,
-                    )
-                    else -> {
-                        // Attached from the start: a page laid out in no view has no size to render at.
-                        CardHostView(viewModel.host, Modifier.fillMaxSize())
-                        if (!uiState.shown) {
-                            val loading = stringResource(MR.string.profile_card_viewer_loading)
-                            AboveCard(Modifier) { LoadingIndicator(Modifier.semantics { contentDescription = loading }) }
+            // Gone once another card is in its place, so closing doesn't bring back the one that was sent.
+            val standsIn by remember { derivedStateOf { !uiState.isAnotherCard || coverAlpha > 0f } }
+            if (picture != null && standsIn) {
+                HomebaseImage(
+                    imageData = picture,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = barsHeight)
+                        .wrapContentHeight(Alignment.Top, unbounded = true)
+                        .widthIn(max = PICTURE_MAX_WIDTH)
+                        .fillMaxWidth()
+                        .navSharedElement(profileCardPictureKey(picture))
+                        .aspectRatio(remember(picture) { picture.uprightAspect() ?: CARD_ASPECT })
+                        .graphicsLayer { alpha = coverAlpha },
+                    contentScale = ContentScale.Crop,
+                )
+            }
+        }
+
+        AnimatedVisibility(settled, enter = fadeIn(motion.fastEffectsSpec()), exit = ExitTransition.None) {
+            Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.height(TOP_BAND_HEIGHT).padding(horizontal = 8.dp),
+                ) {
+                    val back = stringResource(MR.string.menu_back)
+                    AboveCard(Modifier) {
+                        WithTooltip(back, below = true) {
+                            ChromeIconButton(onClick = onBack) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = back, modifier = Modifier.size(20.dp))
+                            }
                         }
                     }
+                    AboveCard(Modifier.weight(1f, fill = false)) { Person(viewModel.owner, name) }
+                }
+                if (uiState.isAnotherCard && failure == null) {
+                    // Keeps its height when it goes, or the page would jump under the finger that scrolled it.
+                    Box(Modifier.onSizeChanged { noteHeight = with(density) { it.height.toDp() } }) {
+                        val noteAlpha by animateFloatAsState(if (uiState.shown && uiState.atTop) 1f else 0f, motion.fastEffectsSpec())
+                        if (noteAlpha > 0f || uiState.atTop) {
+                            AboveCard(Modifier.graphicsLayer { alpha = noteAlpha }) { AnotherCardNote() }
+                        }
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = settled && failure == null,
+            enter = fadeIn(motion.fastEffectsSpec()),
+            exit = fadeOut(motion.fastEffectsSpec()),
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+        ) {
+            Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))) {
+                AboveCard(Modifier.align(Alignment.BottomCenter).padding(bottom = (TOOLBAR_BAND_HEIGHT - FloatingToolbarDefaults.ContainerSize) / 2)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        SnackbarHost(snackbarHostState) { data ->
+                            if (cardBands) ReportOverlay()
+                            Snackbar(data, Modifier.padding(8.dp))
+                        }
+                        ViewerToolbar(
+                            canMessage = uiState.canMessage,
+                            isOpeningChat = uiState.isOpeningChat,
+                            onMessage = viewModel::message,
+                            onShare = { sharing = true },
+                            onOpenInBrowser = viewModel::openInBrowser,
+                        )
+                    }
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.align(Alignment.BottomEnd).height(TOOLBAR_BAND_HEIGHT).padding(end = 12.dp),
+                ) {
+                    val loading = stringResource(MR.string.profile_card_viewer_loading)
+                    if (!uiState.shown) {
+                        AboveCard(Modifier) { LoadingIndicator(Modifier.size(40.dp).semantics { contentDescription = loading }) }
+                    } else if (uiState.atTop && uiState.hasMoreBelow) {
+                        AboveCard(Modifier) { MoreBelowButton(viewModel.host::scrollOn) }
+                    }
+                }
+            }
+        }
+    }
+
+    if (sharing) {
+        PeerCardShareSheet(
+            link = link,
+            name = name,
+            isCircleCard = uiState.isCircleCard,
+            onCopyLink = { copyToClipboard(link) },
+            onShowQr = { showQr = true },
+            onDismiss = { sharing = false },
+        )
+    }
+    if (showQr) CardQrSheet(link = link, onDismiss = { showQr = false }, title = stringResource(MR.string.profile_card_viewer_qr_title, name))
+}
+
+@Composable
+private fun Person(owner: OdinId, name: String) {
+    Surface(shape = CircleShape, color = chromePillColor(), contentColor = MaterialTheme.colorScheme.onSurface, shadowElevation = 2.dp) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 4.dp).semantics(mergeDescendants = true) { heading() },
+        ) {
+            IdentityAvatar(owner, AvatarOptions(size = PERSON_AVATAR_SIZE), displayName = name.takeIf { it != owner.domainName })
+            Column {
+                Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (name != owner.domainName) {
+                    Text(
+                        owner.domainName,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ViewerToolbar(canMessage: Boolean, isOpeningChat: Boolean, onMessage: () -> Unit, onShare: () -> Unit, onOpenInBrowser: () -> Unit) {
+    CardToolbar {
+        if (canMessage) {
+            Button(onClick = onMessage, enabled = !isOpeningChat, contentPadding = ButtonDefaults.ButtonWithIconContentPadding, modifier = Modifier.padding(horizontal = 4.dp)) {
+                Icon(Icons.AutoMirrored.Outlined.Message, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                Text(stringResource(MR.string.contactbook_detail_message), Modifier.padding(start = ButtonDefaults.IconSpacing))
+            }
+        }
+        ToolbarAction(Icons.Outlined.Share, stringResource(MR.string.profile_card_share), onShare)
+        ToolbarAction(Icons.AutoMirrored.Outlined.OpenInNew, stringResource(MR.string.profile_card_viewer_open_browser), onOpenInBrowser)
+    }
+}
+
+@Composable
+private fun ToolbarAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    WithTooltip(label) {
+        IconButton(onClick = onClick) { Icon(icon, contentDescription = label) }
+    }
+}
+
+@Composable
+private fun MoreBelowButton(onClick: () -> Unit) {
+    val label = stringResource(MR.string.profile_card_viewer_more)
+    WithTooltip(label) {
+        ChromeIconButton(onClick = onClick) { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = label) }
+    }
+}
+
 @Composable
 private fun AnotherCardNote() {
-    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shadowElevation = 2.dp,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = PICTURE_MAX_WIDTH),
+    ) {
         Text(
             text = stringResource(MR.string.profile_card_viewer_another),
             style = MaterialTheme.typography.bodyMedium,
@@ -103,6 +376,18 @@ private fun AnotherCardNote() {
         )
     }
 }
+
+/** Carries the top and bottom rows of [preview] on to the screen's edges, behind a picture [width] wide at the top centre. */
+private fun DrawScope.drawEdgesOf(preview: ImageBitmap, width: Float) {
+    val left = ((size.width - width) / 2).roundToInt()
+    val half = (size.height / 2).roundToInt()
+    val row = IntSize(preview.width, 1)
+    drawImage(preview, IntOffset.Zero, row, IntOffset(left, 0), IntSize(width.roundToInt(), half))
+    drawImage(preview, IntOffset(0, preview.height - 1), row, IntOffset(left, half), IntSize(width.roundToInt(), half + 1))
+}
+
+private fun HomebaseImageData.previewBitmap(): ImageBitmap? =
+    previewThumbnail?.content?.bytes?.let { runCatching { it.decodeToImageBitmap() }.getOrNull() }
 
 private val CardViewerFailure.canRetry: Boolean
     get() = when (this) {
@@ -124,9 +409,9 @@ private fun CardViewerFailure.message(odinId: String): String = when (this) {
 }
 
 @Composable
-private fun CardViewerFailureMessage(message: String, canRetry: Boolean, onRetry: () -> Unit, onOpenInBrowser: () -> Unit) {
+private fun CardViewerFailureMessage(message: String, canRetry: Boolean, onRetry: () -> Unit, onOpenInBrowser: () -> Unit, modifier: Modifier = Modifier) {
     Column(
-        modifier = Modifier.widthIn(max = 420.dp).padding(24.dp),
+        modifier = modifier.widthIn(max = 420.dp).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {

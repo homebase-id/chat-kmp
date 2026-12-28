@@ -48,6 +48,8 @@ import id.homebase.resources.profile_card_share_qr_description
 import id.homebase.resources.profile_card_share_qr_title
 import id.homebase.resources.profile_card_share_save_picture
 import id.homebase.resources.profile_card_share_title
+import id.homebase.resources.profile_card_viewer_share_circle_note
+import id.homebase.resources.profile_card_viewer_share_title
 import io.github.alexzhirkevich.qrose.options.QrBrush
 import io.github.alexzhirkevich.qrose.options.QrColors
 import io.github.alexzhirkevich.qrose.options.solid
@@ -101,12 +103,30 @@ internal fun CardShareSheet(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         )
-        circleLabel?.let { CircleNote(it, Modifier.padding(top = 12.dp)) }
+        circleLabel?.let { CircleNote(stringResource(MR.string.profile_card_share_circle_note, it), Modifier.padding(top = 12.dp)) }
+    }
+}
+
+/** Sharing someone else's card: only its link, since the picture is theirs to send. */
+@Composable
+internal fun PeerCardShareSheet(link: String, name: String, isCircleCard: Boolean, onCopyLink: () -> Unit, onShowQr: () -> Unit, onDismiss: () -> Unit) {
+    val rows = listOf(
+        ShareSheetRow(Icons.Outlined.ContentCopy, stringResource(MR.string.profile_card_share_copy_link), inTap = true, onClick = onCopyLink),
+        ShareSheetRow(Icons.Outlined.QrCode2, stringResource(MR.string.profile_card_share_qr), onClick = onShowQr),
+    )
+    ShareSheet(title = stringResource(MR.string.profile_card_viewer_share_title, name), rows = rows, onDismiss = onDismiss) {
+        Text(
+            text = link,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+        if (isCircleCard) CircleNote(stringResource(MR.string.profile_card_viewer_share_circle_note, name), Modifier.padding(top = 12.dp))
     }
 }
 
 @Composable
-private fun CircleNote(circleLabel: String, modifier: Modifier = Modifier) {
+private fun CircleNote(text: String, modifier: Modifier = Modifier) {
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.tertiaryContainer, modifier = modifier) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -115,7 +135,7 @@ private fun CircleNote(circleLabel: String, modifier: Modifier = Modifier) {
         ) {
             Icon(Icons.Outlined.Groups, contentDescription = null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
             Text(
-                text = stringResource(MR.string.profile_card_share_circle_note, circleLabel),
+                text = text,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onTertiaryContainer,
             )
@@ -124,7 +144,7 @@ private fun CircleNote(circleLabel: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun CardQrSheet(link: String, onDismiss: () -> Unit) {
+internal fun CardQrSheet(link: String, onDismiss: () -> Unit, title: String = stringResource(MR.string.profile_card_share_qr_title)) {
     AdaptiveSheet(onDismiss = onDismiss) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -135,7 +155,7 @@ internal fun CardQrSheet(link: String, onDismiss: () -> Unit) {
                 .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
         ) {
             Text(
-                text = stringResource(MR.string.profile_card_share_qr_title),
+                text = title,
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.semantics { heading() },
             )

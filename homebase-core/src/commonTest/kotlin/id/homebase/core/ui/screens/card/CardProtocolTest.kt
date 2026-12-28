@@ -108,4 +108,10 @@ class CardProtocolTest {
         assertTrue(script.endsWith("})"))
         assertEquals("window.homebaseCard.exportPng()", CardCommand.ExportPng.script())
     }
+
+    @Test
+    fun aPageSaysWhereItIsScrolledTo() {
+        assertEquals(CardEvent.Scrolled(atTop = true, more = false), parseCardEvent("""{"type":"hostScrolled","atTop":true,"more":false}"""))
+        assertNull(parseCardEvent("""{"type":"hostScrolled","atTop":true}"""))
+    }
 }

@@ -116,7 +116,7 @@ import kotlin.time.TimeSource
 private const val TAG = "ProfileCard"
 
 private val EXPORT_TIMEOUT = 30.seconds
-private val PAINT_TIMEOUT = 1.5.seconds
+internal val PAINT_TIMEOUT = 1.5.seconds
 private val STEP_JOIN_WINDOW = 1.seconds
 private const val MAX_UNDO_STEPS = 100
 private val COVER_SHOWN_TIMEOUT = 0.5.seconds
@@ -1767,7 +1767,7 @@ class ProfileCardViewModel(
                     is CardEvent.Edges -> onEdges(event)
                     is CardEvent.Link -> openLink(event.href)
                     is CardEvent.Error -> onCardError(event)
-                    CardEvent.Loaded, is CardEvent.Png, CardEvent.Painted -> Unit
+                    CardEvent.Loaded, is CardEvent.Png, CardEvent.Painted, is CardEvent.Scrolled -> Unit
                 }
             }
         }

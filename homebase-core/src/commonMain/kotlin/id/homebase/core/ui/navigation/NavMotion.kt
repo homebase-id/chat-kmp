@@ -52,6 +52,8 @@ internal fun NavDestination.routeMotion(wide: Boolean): RouteMotion = when {
             hasRoute(Route.ChatMoments::class) -> RouteMotion.Fade
     // A moment grows out of its Timeline card over the Timeline, which stays put: fading it out bares the window.
     hasRoute(Route.ChatMomentDetail::class) -> RouteMotion.Over
+    // A sent card grows out of its picture in the chat.
+    hasRoute(Route.ProfileCardViewer::class) -> RouteMotion.Over
     hasRoute(Route.VaultEntryDetail::class) -> RouteMotion.Redirect
     else -> RouteMotion.Push
 }
@@ -110,7 +112,9 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.navPopExit(scheme
         RouteMotion.Tab -> fadeThroughOut(effective)
         RouteMotion.Modal ->
             slideOutVertically(effective.defaultEffectsSpec()) { it } + fadeOut(effective.slowEffectsSpec())
-        RouteMotion.Fade, RouteMotion.Over -> fadeOut(effective.fastEffectsSpec())
+        RouteMotion.Fade -> fadeOut(effective.fastEffectsSpec())
+        // A chat shows its messages a few frames after it returns; a faster fade is over before the picture has its bubble to go back to.
+        RouteMotion.Over -> fadeOut(if (initialState.destination.hasRoute(Route.ProfileCardViewer::class)) effective.slowEffectsSpec() else effective.fastEffectsSpec())
         RouteMotion.Redirect -> ExitTransition.None
     }
 }

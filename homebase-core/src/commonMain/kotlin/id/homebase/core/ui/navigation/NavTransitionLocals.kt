@@ -11,6 +11,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -21,6 +23,7 @@ import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.chat.miniapp.MiniAppScreens
 import id.homebase.chat.profilecard.LocalOpenProfileCard
 import id.homebase.chat.profilecard.ProfileCardDescriptor
+import id.homebase.core.image.HomebaseImageData
 
 /** [navController]'s NavHost goes in here so its destinations can share elements (see LocalSharedTransitionScope) and its mini apps' screens are known ([gateOf]). */
 @Composable
@@ -28,12 +31,14 @@ internal fun SharedTransitionHost(
     navController: NavController,
     modifier: Modifier = Modifier,
     gateOf: (NavBackStackEntry) -> MiniAppGate? = { null },
-    openProfileCard: ((odinId: String, sent: ProfileCardDescriptor) -> Unit)? = null,
+    openProfileCard: ((odinId: String, sent: ProfileCardDescriptor, picture: HomebaseImageData?) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     MiniAppScreens(navController, gateOf) {
-        SharedTransitionLayout(modifier = modifier) {
-            CompositionLocalProvider(LocalSharedTransitionScope provides this, LocalOpenProfileCard provides openProfileCard, content = content)
+        val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+        val coordinatesOf = remember { { coordinates[0] } }
+        SharedTransitionLayout(modifier = modifier.onGloballyPositioned { coordinates[0] = it }) {
+            CompositionLocalProvider(LocalSharedTransitionScope provides this, LocalSharedTransitionCoordinates provides coordinatesOf, LocalOpenProfileCard provides openProfileCard, content = content)
             BlockTouchesWhileBackSlides(navController)
         }
     }

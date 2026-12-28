@@ -2,6 +2,7 @@
 
 package id.homebase.core.ui.screens.card
 
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalFloatingToolbar
 import id.homebase.core.util.showSavedTo
@@ -234,8 +235,8 @@ internal val WIDE_SHEET_MAX_WIDTH = 480.dp
 // Past the site's 768 CSS px breakpoint, so the wide page shows, but no wider than it reads well.
 private val DESKTOP_PAGE_MAX_WIDTH = 1024.dp
 
-private val TOP_BAND_HEIGHT = 56.dp
-private val TOOLBAR_BAND_HEIGHT = 88.dp
+internal val TOP_BAND_HEIGHT = 56.dp
+internal val TOOLBAR_BAND_HEIGHT = 88.dp
 private val CHROME_GAP = 8.dp
 private val CHROME_CONTROL_SIZE = 40.dp
 private val PENCIL_SIZE = 48.dp
@@ -476,7 +477,7 @@ internal fun ProfileCardPager(
         else -> Modifier
     }
     val reservedBottom = TOOLBAR_BAND_HEIGHT + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    LaunchedEffect(host, reservedBottom) { if (!cardBands) host?.reserveBottom(reservedBottom) }
+    LaunchedEffect(host, reservedBottom) { if (!cardBands) host?.reserveEdges(bottom = reservedBottom) }
 
     CardExpressiveTheme {
         // The title and the load error are theme text: unreadable on a design's colour, so without a card the ground is the overview's.
@@ -787,7 +788,7 @@ internal suspend fun <T> AnchoredDraggableState<T>.awaitDismissed(dismissed: T, 
 }
 
 // Web paints the card's frame over any Compose chrome, so only there does the chrome need bands of its own.
-private val cardBands = !chromeFloatsOverCard
+internal val cardBands = !chromeFloatsOverCard
 
 @Composable
 private fun CardBandsLayout(
@@ -996,14 +997,7 @@ private fun ShareToolbar(
     onShare: (() -> Unit)?,
     extraActions: @Composable () -> Unit,
 ) {
-    HorizontalFloatingToolbar(
-        expanded = true,
-        colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
-            toolbarContainerColor = chromePillColor(),
-            toolbarContentColor = MaterialTheme.colorScheme.onSurface,
-        ),
-        contentPadding = PaddingValues(start = 4.dp, end = 8.dp),
-    ) {
+    CardToolbar {
         if (isExporting) {
             Box(modifier = Modifier.minimumInteractiveComponentSize(), contentAlignment = Alignment.Center) {
                 LoadingIndicator(modifier = Modifier.size(40.dp))
@@ -1018,6 +1012,19 @@ private fun ShareToolbar(
         }
         extraActions()
     }
+}
+
+@Composable
+internal fun CardToolbar(content: @Composable RowScope.() -> Unit) {
+    HorizontalFloatingToolbar(
+        expanded = true,
+        colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
+            toolbarContainerColor = chromePillColor(),
+            toolbarContentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        contentPadding = PaddingValues(start = 4.dp, end = 8.dp),
+        content = content,
+    )
 }
 
 @Composable
@@ -1088,10 +1095,10 @@ private fun EditMenuItem(icon: ImageVector, title: String, supporting: String, t
 }
 
 @Composable
-private fun chromePillColor(): Color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
+internal fun chromePillColor(): Color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
 
 @Composable
-private fun ChromeIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun ChromeIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(modifier = modifier.minimumInteractiveComponentSize(), contentAlignment = Alignment.Center) {
         Surface(
             onClick = onClick,
@@ -1216,6 +1223,19 @@ internal fun ReadOnlyCardDialog(onDismiss: () -> Unit) {
 }
 
 
+/** Desktop and web paint the card's native view over Compose, so there it steps aside while a dialog, menu or tooltip is over it. */
+@Composable
+internal fun YieldingCardHostView(host: CardHost, modifier: Modifier, layoutWidth: Dp? = null, shape: Shape = RectangleShape) {
+    val overlays = LocalOpenOverlays.current.takeIf { isDesktopOrWeb() }
+    val bounds = remember { mutableStateOf<Rect?>(null) }
+    val overlaid by remember(overlays) {
+        derivedStateOf { overlays != null && bounds.value?.let(overlays::covers) == true }
+    }
+    Box(if (overlays != null) modifier.onGloballyPositioned { bounds.value = it.boundsInWindow() } else modifier) {
+        if (!overlaid) CardHostView(host = host, modifier = Modifier.fillMaxSize(), layoutWidth = layoutWidth, shape = shape)
+    }
+}
+
 @Composable
 internal fun CardSurface(
     uiState: ProfileCardUiState,
@@ -1248,18 +1268,8 @@ internal fun CardSurface(
         if (attached && host != null) paintWhileAttached { painted = true }
     }
     val live = painted && uiState.isCardReady
-    // Desktop and web paint the card's native view over Compose, so it steps aside while a dialog, menu or tooltip is over it.
-    val overlays = LocalOpenOverlays.current.takeIf { isDesktopOrWeb() }
-    val bounds = remember { mutableStateOf<Rect?>(null) }
-    val overlaid by remember(overlays) {
-        derivedStateOf { overlays != null && bounds.value?.let(overlays::covers) == true }
-    }
 
-    Box(
-        modifier = modifier
-            .drawBehind { drawRect(ground()) }
-            .then(if (overlays != null) Modifier.onGloballyPositioned { bounds.value = it.boundsInWindow() } else Modifier),
-    ) {
+    Box(modifier = modifier.drawBehind { drawRect(ground()) }) {
         if (uiState.loadFailed) {
             CardErrorPlate(
                 message = MR.string.profile_edit_load_failed,
@@ -1269,8 +1279,8 @@ internal fun CardSurface(
             return@Box
         }
         // An unsupported server's /card is its public site, which desktop and web would float over the message.
-        if (!uiState.cardUnsupported && attached && !overlaid) {
-            host?.let { CardHostView(host = it, modifier = Modifier.fillMaxSize(), layoutWidth = layoutWidth, shape = shape) }
+        if (!uiState.cardUnsupported && attached) {
+            host?.let { YieldingCardHostView(it, Modifier.fillMaxSize(), layoutWidth, shape) }
         }
         if (cover != null && !uiState.cardUnsupported) {
             AnimatedVisibility(
