@@ -87,9 +87,24 @@ fun buildCardPayload(
             socials = cardSocialFields.mapNotNull { (type, social) ->
                 text(social.field)?.let { socialUsername(type, it) }?.let { CardSocial(type = type, username = it) }
             }.inCardOrder(fields) { socialIds[it.type].orEmpty() },
-            posts = if (CARD_SECTION_POSTS in fields.hiddenSectionKinds()) emptyList() else posts,
         ),
-    )
+    ).withPosts(posts)
+}
+
+internal fun CardPayload.hidesPosts(): Boolean = CARD_SECTION_POSTS in overrides?.fields.hiddenSectionKinds()
+
+internal fun CardPayload.withPosts(posts: List<CardPost>): CardPayload =
+    if (hidesPosts()) this else copy(data = data.copy(posts = posts))
+
+/** [block]'s result, null when it failed; the failure is logged. */
+internal suspend fun <T> attempt(tag: String, what: String, onFailure: (Exception) -> Unit = {}, block: suspend () -> T): T? = try {
+    block()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Logger.w(tag = tag, throwable = e) { "$what failed" }
+    onFailure(e)
+    null
 }
 
 private fun cardLinks(links: List<ProfileAttribute>, featured: String?, thumbSrcs: Map<String, String>): List<CardLink> =

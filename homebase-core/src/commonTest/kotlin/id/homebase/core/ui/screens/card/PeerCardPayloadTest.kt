@@ -147,18 +147,25 @@ class PeerCardPayloadTest {
             ) + CardLinkLook.withThumb(JsonObject(emptyMap()), CardOwnPhoto(photo.fileId.toString(), "crd_thumb")),
         )
 
-        val payload = peerCard(odinId, listOf(link, photo), CardSiteDefaults(), SentCard(null)) { _, image -> "src:${image.fileId}" }.payload
+        val read = mutableListOf<Uuid>()
+        suspend fun payload(vararg files: HomebaseFile) =
+            peerCard(odinId, listOf(photo, *files), CardSiteDefaults(), SentCard(null)) { _, image -> "src:${image.fileId}".also { read += image.fileId } }.payload
 
-        assertEquals(CardImage("src:${photo.fileId}"), payload.data.links.single().thumb)
+        assertEquals(CardImage("src:${photo.fileId}"), payload(link).data.links.single().thumb)
+        assertEquals(listOf(photo.fileId), read)
+
+        read.clear()
+        assertEquals(emptyList(), payload(link.copy(serverFileIsEncrypted = true)).data.links)
+        assertEquals(emptyList(), read)
     }
 
     @Test
     fun aCardThatHidesPostsSaysSo() = runTest {
         val hides = CardOverrides(fields = CardFields(hiddenSections = listOf(CARD_SECTION_POSTS)))
-        suspend fun showsPosts(overrides: CardOverrides) =
-            peerCard(odinId, listOf(cardAttribute(CardDesign.POSTER, 20, label = "Friends", overrides = overrides)), CardSiteDefaults(), SentCard("friends")) { _, _ -> null }.showsPosts
+        suspend fun hidesPosts(overrides: CardOverrides) =
+            peerCard(odinId, listOf(cardAttribute(CardDesign.POSTER, 20, label = "Friends", overrides = overrides)), CardSiteDefaults(), SentCard("friends")) { _, _ -> null }.payload.hidesPosts()
 
-        assertEquals(false, showsPosts(hides))
-        assertEquals(true, showsPosts(CardOverrides.EMPTY))
+        assertEquals(true, hidesPosts(hides))
+        assertEquals(false, hidesPosts(CardOverrides.EMPTY))
     }
 }

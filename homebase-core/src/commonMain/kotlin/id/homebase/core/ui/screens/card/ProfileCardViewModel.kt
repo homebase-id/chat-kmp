@@ -2050,15 +2050,8 @@ class ProfileCardViewModel(
         }
     }
 
-    private suspend fun <T> attempt(what: String, onFailure: (Exception) -> Unit = {}, block: suspend () -> T): T? = try {
-        block()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Logger.w(tag = TAG, throwable = e) { "$what failed" }
-        onFailure(e)
-        null
-    }
+    private suspend fun <T> attempt(what: String, onFailure: (Exception) -> Unit = {}, block: suspend () -> T): T? =
+        attempt(TAG, what, onFailure, block)
 }
 
 private data class StaleTile(val card: ProfileCard, val key: String, val payload: CardPayload, val hash: String)

@@ -20,6 +20,7 @@ import id.homebase.api.client.profile.ProfileProvider
 import id.homebase.api.client.profile.ProfileVisibility
 import id.homebase.api.client.profile.toProfileAttribute
 import id.homebase.api.client.serverReason
+import id.homebase.core.ui.screens.profile.visibleLinks
 import id.homebase.api.common.OdinId
 import id.homebase.api.util.compareStringUuId
 import id.homebase.chat.profilecard.profileCardUrl
@@ -44,7 +45,7 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "CardViewer"
 
-data class PeerCard(val payload: CardPayload, val isAnother: Boolean, val showsPosts: Boolean = true)
+data class PeerCard(val payload: CardPayload, val isAnother: Boolean)
 
 /**
  * The [sent] card, from [files] read over peer from the owner's profile drive; without it, the card odin-js /card would show this viewer.
@@ -60,11 +61,11 @@ internal suspend fun peerCard(
 ): PeerCard = coroutineScope {
     // The server sends a reader no ACL and leaves out what it may not see; what it encrypts isn't public.
     val attributes = files.filter { it.fileMetadata.appData.fileType == ProfileProvider.PROFILE_ATTRIBUTE_FILE_TYPE }
-        .mapNotNull { file -> file.toProfileAttribute()?.let { file.fileId to it } }
-        .map { (fileId, attribute) ->
+        .mapNotNull { file ->
+            val attribute = file.toProfileAttribute() ?: return@mapNotNull null
             val visibility = when {
                 attribute.isEncrypted -> ProfileVisibility.CONNECTED
-                publicFiles == null || fileId in publicFiles -> ProfileVisibility.ANONYMOUS
+                publicFiles == null || file.fileId in publicFiles -> ProfileVisibility.ANONYMOUS
                 else -> ProfileVisibility.AUTHENTICATED
             }
             attribute.copy(visibility = visibility, acl = AccessControlList(visibility.wireValue))
@@ -85,7 +86,8 @@ internal suspend fun peerCard(
         files.firstOrNull { it.fileMetadata.appData.fileType == CARD_PHOTO_FILE_TYPE && compareStringUuId(it.fileId.toString(), fileId) }
             ?.cardPhotoImage(key)?.srcAsync(profileDrive)
     val own = overrides.ownPhoto?.srcAsync()
-    val linkThumbs = attributes.linkThumbs().associate { it.fileId to it.srcAsync() }
+    val linkThumbs = attributes.filterNot { overrides.fields.hides(it, audience) }.visibleLinks(audience.viewer()).linkThumbs()
+        .associate { it.fileId to it.srcAsync() }
     val header = site.header?.let { it.srcAsync(it.driveId) }
     val payload = buildCardPayload(
         odinId = odinId,
@@ -99,7 +101,7 @@ internal suspend fun peerCard(
         audience = audience,
         overrides = overrides,
     )
-    PeerCard(payload, pick.isAnother, showsPosts = CARD_SECTION_POSTS !in overrides.fields.hiddenSectionKinds())
+    PeerCard(payload, pick.isAnother)
 }
 
 /** Someone else's card, read with this identity's own access: a connection's circles, or what any Homebase may read. */
@@ -112,17 +114,17 @@ class PeerCardLoader(
     // The api client parses responses on the caller's dispatcher.
     suspend fun card(owner: OdinId, sent: SentCard): PeerCard = withContext(Dispatchers.Default) {
         val profileDrive = SystemDriveConstants.profileDrive.alias
-        val request = QueryBatchRequest(
-            queryParams = FileQueryParams(fileType = listOf(ProfileProvider.PROFILE_ATTRIBUTE_FILE_TYPE, CARD_PHOTO_FILE_TYPE)),
+        fun filesOf(vararg types: Int) = QueryBatchRequest(
+            queryParams = FileQueryParams(fileType = types.toList()),
             resultOptionsRequest = QueryBatchResultOptionsRequest(maxRecords = 1000, includeMetadataHeader = true),
         )
         val site = async { publicIdentityRepository.loadCardSiteDefaults(owner) }
         val publicFiles = async {
-            orNull("reading what $owner shows everyone") {
-                publicDrives.queryBatch(owner, profileDrive, request).searchResults.mapTo(mutableSetOf()) { it.fileId }
+            attempt(TAG, "reading what $owner shows everyone") {
+                publicDrives.queryBatch(owner, profileDrive, filesOf(ProfileProvider.PROFILE_ATTRIBUTE_FILE_TYPE)).searchResults.mapTo(mutableSetOf()) { it.fileId }
             }
         }
-        val files = driveQueryProvider.queryBatch(profileDrive, request, ownerOdinId = owner).searchResults
+        val files = driveQueryProvider.queryBatch(profileDrive, filesOf(ProfileProvider.PROFILE_ATTRIBUTE_FILE_TYPE, CARD_PHOTO_FILE_TYPE), ownerOdinId = owner).searchResults
         peerCard(owner.domainName, files, site.await(), sent, publicFiles.await()) { drive, image ->
             fun read(thumbSize: Int?, version: Long?): suspend () -> ByteArray? = {
                 peerFiles.payloadBytesByFileId(owner, drive, image.fileId, image.payloadKey, image.keyHeader, thumbSize, version)
@@ -136,20 +138,11 @@ class PeerCardLoader(
 
     /** The posts anyone can see on [owner]'s home page, none when they can't be read. */
     suspend fun posts(owner: OdinId): List<CardPost> = withContext(Dispatchers.Default) {
-        orNull("reading $owner's posts") { loadCardPosts(owner.domainName, PublicPostDrives(owner, publicDrives)) }.orEmpty()
+        attempt(TAG, "reading $owner's posts") { loadCardPosts(owner.domainName, PublicPostDrives(owner, publicDrives)) }.orEmpty()
             .map { (post, image) ->
                 // The card page is on the owner's own address, so it loads these itself.
                 post.copy(image = image?.let { CardImage(publicDrives.thumbUrl(owner, it.driveId, it.fileId, it.payloadKey, CARD_POST_IMAGE_MAX_EDGE)) })
             }
-    }
-
-    private suspend fun <T> orNull(what: String, block: suspend () -> T): T? = try {
-        block()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Logger.w(tag = TAG, throwable = e) { "$what failed" }
-        null
     }
 }
 
@@ -238,7 +231,12 @@ class CardViewerViewModel(
                 _uiState.update { it.copy(isAnotherCard = card.isAnother) }
                 host.render(card.payload)
                 fetched = true
-                if (card.showsPosts) posts.await().ifEmpty { null }?.let { host.render(card.payload.copy(data = card.payload.data.copy(posts = it))) }
+                if (card.payload.hidesPosts()) {
+                    posts.cancel()
+                } else {
+                    val loaded = posts.await()
+                    if (loaded.isNotEmpty()) host.render(card.payload.withPosts(loaded))
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -39,10 +39,9 @@ class CardViewerViewModelTest {
 
     private fun viewModel(
         isAnother: Boolean = false,
-        showsPosts: Boolean = true,
         posts: suspend (OdinId) -> List<CardPost> = { emptyList() },
         load: suspend (OdinId) -> CardPayload,
-    ) = CardViewerViewModel(owner, { PeerCard(load(it), isAnother, showsPosts) }, posts, { host })
+    ) = CardViewerViewModel(owner, { PeerCard(load(it), isAnother) }, posts, { host })
 
     @Test
     fun theFetchedCardIsRenderedAndShownOnceThePageIsReady() = runTest {
@@ -164,9 +163,10 @@ class CardViewerViewModelTest {
 
     @Test
     fun aCardThatHidesPostsNeverGetsThem() = runTest {
-        viewModel(showsPosts = false, posts = { listOf(post) }) { payload }
+        val hiding = payload.copy(overrides = CardOverrides(fields = CardFields(hiddenSections = listOf(CARD_SECTION_POSTS))))
+        viewModel(posts = { listOf(post) }) { hiding }
 
-        assertEquals(listOf(payload), host.rendered.toList())
+        assertEquals(listOf(hiding), host.rendered.toList())
     }
 
     @Test

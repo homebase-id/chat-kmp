@@ -24,7 +24,7 @@ class PublicDriveReader(
     private val driveQueryProvider: DriveQueryProvider,
 ) {
     suspend fun driveIds(owner: OdinId, type: Uuid): List<Uuid> =
-        OdinSystemSerializer.deserialize<PublicDrives>(httpClient.get("${drivesUrl(owner)}?type=$type").body())
+        OdinSystemSerializer.deserialize<PagedResult<PublicDrive>>(httpClient.get("${drivesUrl(owner)}?type=$type").body())
             .results.map { it.targetDrive.alias }
 
     suspend fun queryBatch(owner: OdinId, driveId: Uuid, request: QueryBatchRequest): QueryBatchResponse {
@@ -52,9 +52,6 @@ class PublicDriveReader(
         return bodyAsText()
     }
 }
-
-@Serializable
-private data class PublicDrives(val results: List<PublicDrive> = emptyList())
 
 @Serializable
 private data class PublicDrive(val targetDrive: TargetDrive)
