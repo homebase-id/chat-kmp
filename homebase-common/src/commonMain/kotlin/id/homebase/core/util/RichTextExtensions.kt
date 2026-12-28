@@ -101,7 +101,7 @@ private fun List<String>.mapNotNullInFence(transform: (line: String, inFence: Bo
  * never go out as a `<br>`/blank message (#1104).
  */
 fun RichTextState.toMessageMarkdown(): String =
-    toMarkdown().stripComposerLineBreakArtifacts(keepFencedBr = "<br>" in annotatedString.text)
+    toMarkdown().stripComposerLineBreakArtifacts(keepFencedBr = toText().lines().any { it.trim() == "<br>" })
 
 fun RichTextState.applyDefaultStyling(
     linkColor: Color = LightColors.Primary,

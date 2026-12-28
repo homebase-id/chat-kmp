@@ -27,6 +27,12 @@ class RichTextTypedMarkdownTest {
     }
 
     @Test
+    fun blankLinesInACodeBlockStayBlankWhenTheTextMentionsBr() {
+        val typed = "use <br> here\n$blockWithBlankLines"
+        assertEquals(typed, RichTextState().setText(typed).toMessageMarkdown())
+    }
+
+    @Test
     fun brTypedInACodeBlockIsSentAsWritten() {
         val typed = "```\none\n<br>\ntwo\n```"
         assertEquals(typed, RichTextState().setText(typed).toMessageMarkdown())
