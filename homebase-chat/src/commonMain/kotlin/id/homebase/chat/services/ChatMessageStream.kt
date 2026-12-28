@@ -262,7 +262,7 @@ class ChatMessageStream(
 
     // Full message load from local DB for a single conversation.
     // Called when the user opens a conversation (ConversationListViewModel.selectConversation).
-    // Do NOT call from DriveEvent.Stopped or other sync events — see init block above.
+    // After a sync only when the window can't take what came: it replaces it.
     //
     // Loads the latest [PaginatedConversationState.PAGE_SIZE] messages and stores
     // them as a window with hasOlderMessages = result.hasMoreRows. Older messages
@@ -665,8 +665,8 @@ class ChatMessageStream(
     }
 
     /**
-     * Re-query every cached conversation window down to where it has been read, or
-     * all of it, and upsert the results into [paginatedState]: whatever a sync
+     * Re-query every cached conversation window down to where it has shown all
+     * there was, and upsert the results into [paginatedState]: whatever a sync
      * brought, nothing is missing in between. Called from the
      * [BackendEvent.DriveEvent.Stopped] handler — `DriveSync.performSync`
      * is silent (no `BatchReceived` events), so the in-memory windows
@@ -694,12 +694,16 @@ class ChatMessageStream(
                 try {
                     val filledFrom = serverHistory.filledFrom(conversationId)
                     if (reloadIfCutOff(conversationId, filledFrom)) continue
-                    val readTo = window.olderCursor?.paging?.takeIf { window.hasOlderMessages }?.let { TimeRowCursor.startOf(it.time) } ?: filledFrom
+                    val shownTo = if (window.hasOlderMessages) window.olderCursor?.paging?.let { TimeRowCursor.startOf(it.time) } else window.filledFrom
+                    val readTo = if (shownTo == null || filledFrom != null && shownTo < filledFrom) filledFrom else shownTo
                     val result = fetchWindowPage(conversationId, readTo, limit = window.messages.size + PaginatedConversationState.MAX_WINDOW_SIZE)
                     if (window(conversationId)?.hasNewerMessages != false) continue
                     if (result.hasMoreRows) {
                         loadConversation(conversationId)
                         continue
+                    }
+                    if ((filledFrom != window.filledFrom || window.hasReadNothing) && !window.hasOlderMessages) {
+                        lookForOlder(conversationId, window, filledFrom, readTo = result.cursor)
                     }
                     paginatedState.setFilledFrom(conversationId, filledFrom)
                     if (result.records.isEmpty()) continue
@@ -717,6 +721,15 @@ class ChatMessageStream(
             }
         } finally {
             onPostSyncRefreshComplete()
+        }
+    }
+
+    /** Asks this device again what is below [window], which had shown all of it: the chat is filled from another point now. */
+    private suspend fun lookForOlder(conversationId: Uuid, window: MessageWindow, filledFrom: TimeRowCursor?, readTo: QueryBatchCursor) {
+        val cursor = if (window.hasReadNothing) readTo else window.olderCursor
+        val next = fetchWindowPage(conversationId, filledFrom, cursor, limit = 1)
+        if (joins(conversationId, window) { it.olderCursor }) {
+            paginatedState.setOlder(conversationId, cursor, hasOlderMessages = next.records.isNotEmpty() || next.hasMoreRows)
         }
     }
 

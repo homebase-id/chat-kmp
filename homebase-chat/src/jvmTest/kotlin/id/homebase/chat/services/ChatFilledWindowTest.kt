@@ -682,6 +682,34 @@ internal class ChatFilledWindowTest : ChatOnDeviceTest() {
         device.assertShows(messages)
     }
 
+    @Test
+    fun aChatThatHadNothingGoesOnUpFromWhatCame() = onDevice(Server(300)) { device ->
+        val messages = device.server.messages
+        device.has(completeSince = after(100))
+        device.stream.loadConversation(conversationId)
+
+        syncBrings(device, messages.drop(100))
+        device.assertShows(messages.drop(100))
+
+        device.scrollUp()
+        device.assertShows(messages.drop(100 - page))
+    }
+
+    @Test
+    fun whatAFailedJumpFetchedDoesntCostTheChatItsPlace() = onDevice(Server(1301)) { device ->
+        val messages = device.server.messages
+        device.has(*messages.subList(1150, 1300).toTypedArray(), completeSince = after(1150))
+        device.stream.loadConversation(conversationId)
+        device.scrollUpToTheOldestHere()
+        device.server.failAfter = 1
+        assertFailsWith<Exception> { device.stream.fetchAround(conversationId, messages[0].id) }
+
+        syncBrings(device, messages.takeLast(1))
+
+        device.assertShows(messages.drop(1150))
+        assertTrue(device.window.hasOlderMessages)
+    }
+
     /** Sent while its sender was offline, before all that this device has. */
     @Test
     fun aLateMessageFromBeforeAShortChatIsShown() = onDevice(Server(10)) { device ->
