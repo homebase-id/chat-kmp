@@ -4,6 +4,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import id.homebase.api.common.OdinId
+import id.homebase.chat.archivedconversations.ArchivedConversationsUiState
 import id.homebase.chat.conversationlist.ConversationListUiState
 import id.homebase.chat.data.conversation
 import id.homebase.chat.data.textMessageHere
@@ -25,13 +26,18 @@ internal fun conversationRow(name: String, pinned: Boolean = false) = EnrichedCo
 )
 
 @OptIn(ExperimentalTestApi::class)
-internal fun ComposeUiTest.setConversationListPane(search: TextFieldState, state: () -> ConversationListUiState) {
+internal fun ComposeUiTest.setConversationListPane(
+    search: TextFieldState,
+    archived: () -> ArchivedConversationsUiState = { ArchivedConversationsUiState() },
+    state: () -> ConversationListUiState,
+) {
     setContent {
         KoinIsolatedContext(OfflineAvatarKoin) {
             HomebaseTheme(darkTheme = false) {
                 ConversationListPane(
                     uiState = state(),
                     searchTextState = search,
+                    archivedUiState = archived(),
                     onProfileClick = {},
                     onUiAction = {},
                 )

@@ -1,6 +1,8 @@
 package id.homebase.core.util
 
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 
 @Immutable
@@ -31,3 +33,12 @@ fun LazyListState.boundedFirstVisibleItemIndex(itemsSize: Int): Int? {
 }
 
 val LazyListState.isAtTop: Boolean get() = firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0
+
+/** A lazy list holds on to its first row and hides one that lands above it. After layout, as in a LaunchedEffect, is too late to tell. */
+@Composable
+fun StayAtTop(listState: LazyListState, firstRow: Any?) {
+    DisposableEffect(listState, firstRow) {
+        if (listState.isAtTop) listState.requestScrollToItem(0)
+        onDispose { }
+    }
+}

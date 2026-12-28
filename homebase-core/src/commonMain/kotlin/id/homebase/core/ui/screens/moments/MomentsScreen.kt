@@ -146,6 +146,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.material3.SnackbarHostState
+import id.homebase.core.util.StayAtTop
 import id.homebase.resources.moments_chat_moment_unavailable
 import androidx.compose.foundation.layout.navigationBarsPadding
 import org.jetbrains.compose.resources.getString
@@ -299,6 +300,7 @@ internal fun MomentsAdaptiveContent(
     val effectiveSelectedId = remember(selectedMomentId, momentIds, initial) {
         MomentsLayoutSpec.resolveSelection((initial as? InitialMoment.Open)?.id ?: selectedMomentId, momentIds)
     }
+    StayAtTop(listState, firstRow = momentIds.firstOrNull())
     // Applied before the frame is measured, not in an effect: the first frame with the moments is already at
     // the one asked for, in the list and in the pane. A request, not scrollToItem, so nothing remeasures here.
     SideEffect {

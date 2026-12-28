@@ -43,6 +43,7 @@ import androidx.compose.animation.SharedTransitionScope
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.core.ui.screens.vault.model.VaultEntry
 import id.homebase.core.ui.screens.vault.model.VaultSection
+import id.homebase.core.util.StayAtTop
 import id.homebase.resources.MR
 import id.homebase.resources.vault_entry_add
 import id.homebase.resources.vault_section_delete
@@ -78,6 +79,7 @@ fun VaultSectionCard(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
+    StayAtTop(rowState, firstRow = section.entries.firstOrNull()?.uniqueId)
     ElevatedCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),

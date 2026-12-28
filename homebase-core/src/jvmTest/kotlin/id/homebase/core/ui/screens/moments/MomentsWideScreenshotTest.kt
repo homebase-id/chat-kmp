@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.toAwtImage
@@ -561,6 +562,17 @@ class MomentsWideScreenshotTest {
         waitForIdle()
         assertEquals((range.start + MomentsLayoutSpec.FeedPaneResizeStep).value, dividerLeft(), 1f)
         assertEquals(range.start + MomentsLayoutSpec.FeedPaneResizeStep, stored.last())
+    }
+
+    @Test
+    fun aNewerMomentShowsWhenTheFeedIsAtItsTop() = runDesktopComposeUiTest(390, 844) {
+        val newest = moments.first { it.payloads.isEmpty() }
+        val source = mutableStateOf(moments - newest)
+        showLive(source, MomentsViewMode.Timeline, dark = false)
+        waitForIdle()
+        source.value = listOf(newest) + (moments - newest)
+        waitForIdle()
+        onNode(hasText(newest.description)).assertIsDisplayed()
     }
 
     @Test

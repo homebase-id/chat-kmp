@@ -62,7 +62,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -107,6 +106,7 @@ import id.homebase.chat.conversationlist.ConversationListUiState
 import id.homebase.chat.conversationlist.resolveTopConversationId
 import id.homebase.chat.conversationlist.shouldScrollToTop
 import id.homebase.chat.data.ConversationState
+import id.homebase.core.util.StayAtTop
 import id.homebase.core.util.isAtTop
 import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.avatars.OwnerAvatar
@@ -198,6 +198,7 @@ fun ConversationListPane(
     val topConversationId = if (searchActive || uiState.showArchived) null else rows?.let(::resolveTopConversationId)
 
     // The unread filter's chip is above the rows.
+    StayAtTop(archivedListState, firstRow = archivedUiState.conversations.firstOrNull()?.conversation?.id)
     StayAtTop(listState, firstRow = if (uiState.filterByUnread) UNREAD_FILTER else rows?.firstOrNull()?.listKey)
 
     // The saved scroll position is an index, so a list that reordered while the user was away
@@ -923,12 +924,3 @@ private val ConversationListContentModel.listKey: Any
         is ConversationListContentModel.Message -> message.id
         is ConversationListContentModel.Header -> resource.key
     }
-
-/** A LazyColumn holds on to its first row and hides one that lands above it. After layout, as in a LaunchedEffect, is too late to tell. */
-@Composable
-private fun StayAtTop(listState: LazyListState, firstRow: Any?) {
-    DisposableEffect(firstRow) {
-        if (listState.isAtTop) listState.requestScrollToItem(0)
-        onDispose { }
-    }
-}
