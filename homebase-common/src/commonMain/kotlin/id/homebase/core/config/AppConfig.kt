@@ -360,7 +360,7 @@ val mandatorySyncDrives: List<LabeledDrive> =
         profileLabeledDrive,
     )
 
-// Drives of apps that are gone: an identity may still have them registered, but no device mounts them.
+// Drives of apps that are gone: never mounted, but left in the registry file, which older app versions still go by.
 val retiredDrives: Set<Uuid> = setOf(momentsLabeledDrive.drive.alias)
 
 // The drives a device that keeps nothing between starts leaves out of its login sync, each until its app is opened.
