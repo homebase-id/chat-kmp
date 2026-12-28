@@ -19,10 +19,6 @@ class WebPushService(
 
     val isSupported: Boolean get() = bridge != null
 
-    init {
-        bridge?.onNotificationClick { json -> NotificationClickRouter.onClick(mapOf("data" to json)) }
-    }
-
     /** Repairs a granted-but-unsubscribed browser in passing; throws if the server is unreachable. */
     suspend fun evaluate(): WebPushHealth {
         val bridge = bridge ?: return WebPushHealth.UNSUPPORTED
