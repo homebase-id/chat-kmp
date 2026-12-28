@@ -359,6 +359,11 @@ internal fun ProfileCardPager(
         viewModel.sendEvents.collect { event -> launch { snackbarHostState.showSnackbar(event.message()) } }
     }
 
+    // The editor (a route, or a pane page) takes this screen out of composition, so the view model carries "was open" across that round trip.
+    val returningFromEditor = remember { viewModel.takeSheetOpenOnReturn() }
+    val cardFirst = returningFromEditor || sentCard != null
+    var overview by rememberSaveable { mutableStateOf(!cardFirst) }
+
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
@@ -380,7 +385,8 @@ internal fun ProfileCardPager(
                         fileSystemHandler.shareFile(Path(event.path), viewModel.uiState.value.cardLink, onError)
                     }
                 }
-                ProfileCardEvent.CardFailed -> launch { snackbarHostState.showSnackbar(errCard) }
+                // The overview has no snackbar host, so it would wait there and show over the next card opened.
+                ProfileCardEvent.CardFailed -> if (!overview) launch { snackbarHostState.showSnackbar(errCard) }
                 ProfileCardEvent.ShareFailed -> launch { snackbarHostState.showSnackbar(errShare) }
                 ProfileCardEvent.CircleCardsUnsupported -> launch { snackbarHostState.showSnackbar(errCircleUnsupported) }
                 ProfileCardEvent.CircleDeleteFailed -> launch { snackbarHostState.showSnackbar(errCircleDelete) }
@@ -392,10 +398,6 @@ internal fun ProfileCardPager(
     }
 
     // A pane (desktop, web) shows the card in place; a phone's route shows it as a modal sheet.
-    // The editor (a route, or a pane page) takes this screen out of composition, so the view model carries "was open" across that round trip.
-    val returningFromEditor = remember { viewModel.takeSheetOpenOnReturn() }
-    val cardFirst = returningFromEditor || sentCard != null
-    var overview by rememberSaveable { mutableStateOf(!cardFirst) }
     val sheet = remember { AnchoredDraggableState(if (cardFirst) SheetValue.Open else SheetValue.Dismissed) }
     var dismissing by remember { mutableStateOf(false) }
     val sheetHeightPx = LocalWindowInfo.current.containerSize.height * SHEET_HEIGHT_FRACTION
