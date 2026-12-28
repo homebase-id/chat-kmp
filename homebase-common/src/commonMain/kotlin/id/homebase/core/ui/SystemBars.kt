@@ -1,5 +1,6 @@
 package id.homebase.core.ui
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,3 +58,10 @@ fun HideSystemBars(hidden: Boolean, registry: SystemBarsRegistry = SystemBars, o
     }
     PlatformHideSystemBars(hidden, onRevealed)
 }
+
+/**
+ * The room the system bars take at each edge, the same on Android whether they are showing or hidden, so content
+ * inset by it stays where it is when they go. On iOS it is the safe area; zero on desktop and web.
+ */
+@Composable
+expect fun stableSystemBarsPadding(): PaddingValues

@@ -6,13 +6,20 @@ import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.graphics.Insets
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentContainerView
+import androidx.pdf.ExperimentalPdfApi
+import androidx.pdf.view.PdfView
 import androidx.pdf.viewer.fragment.PdfViewerFragment
 import java.io.File
 
@@ -45,12 +52,18 @@ actual fun PdfPageViewer(
     onTap: (() -> Unit)?,
     onFailed: () -> Unit,
     modifier: Modifier,
+    contentPadding: PaddingValues,
+    backdrop: Color,
 ) {
     val context = LocalContext.current
     // A Dialog's context isn't the Activity, and the Activity's fragments can't live in the Dialog's window.
-    if (context !is FragmentActivity) return RenderedPdfPageViewer(filePath, onTap, onFailed, modifier)
+    if (context !is FragmentActivity) return RenderedPdfPageViewer(filePath, onTap, onFailed, modifier, contentPadding, backdrop)
     val uri = remember(filePath) { Uri.fromFile(File(filePath)) }
     val fragmentTag = remember(filePath) { "pdf_viewer_${filePath.hashCode()}_${filePath.length}" }
+
+    val scrollInset = with(LocalDensity.current) {
+        Insets.of(0, contentPadding.calculateTopPadding().roundToPx(), 0, contentPadding.calculateBottomPadding().roundToPx())
+    }
 
     AndroidView(
         factory = { ctx ->
@@ -78,26 +91,53 @@ actual fun PdfPageViewer(
             // tag. Host a fresh one whenever the one we find isn't in the container we just built.
             val orphaned = existing != null && existing.view?.parent !== container
             if (existing == null || orphaned) {
-                val fragment = ReportingPdfViewerFragment().also { it.onFailed = onFailed }
+                val fragment = ReportingPdfViewerFragment().also {
+                    it.onFailed = onFailed
+                    it.scrollInset = scrollInset
+                }
                 fm.beginTransaction()
                     .apply { if (existing != null) remove(existing) }
                     .replace(container.id, fragment, fragmentTag)
                     .commitAllowingStateLoss()
                 fm.executePendingTransactions()
                 fragment.documentUri = uri
-            } else if (existing.documentUri != uri) {
-                (existing as? ReportingPdfViewerFragment)?.onFailed = onFailed
-                existing.documentUri = uri
+            } else {
+                (existing as? ReportingPdfViewerFragment)?.scrollInset = scrollInset
+                if (existing.documentUri != uri) {
+                    (existing as? ReportingPdfViewerFragment)?.onFailed = onFailed
+                    existing.documentUri = uri
+                }
             }
         },
         onReset = { removePdfFragment(context, fragmentTag) },
         onRelease = { removePdfFragment(context, fragmentTag) },
-        modifier = modifier,
+        modifier = modifier.background(backdrop),
     )
 }
 
 class ReportingPdfViewerFragment : PdfViewerFragment() {
     var onFailed: (() -> Unit)? = null
+    var scrollInset: Insets = Insets.NONE
+        set(value) {
+            field = value
+            insetView?.applyScrollInset()
+        }
+    private var insetView: PdfView? = null
+
+    @OptIn(ExperimentalPdfApi::class)
+    override fun onPdfViewCreated(pdfView: PdfView) {
+        super.onPdfViewCreated(pdfView)
+        insetView = pdfView
+        pdfView.clipToPadding = false
+        pdfView.applyScrollInset()
+    }
+
+    override fun onDestroyView() {
+        super.onDestroyView()
+        insetView = null
+    }
+
+    private fun PdfView.applyScrollInset() = setPadding(0, scrollInset.top, 0, scrollInset.bottom)
 
     override fun onLoadDocumentError(error: Throwable) {
         super.onLoadDocumentError(error)
