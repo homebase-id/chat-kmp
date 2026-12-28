@@ -30,6 +30,7 @@ import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.moments.MomentDescriptor
+import id.homebase.chat.services.ChatDeliveryStatus
 import id.homebase.chat.services.MessageAppData
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.widget.OfflineAvatarKoin
@@ -118,7 +119,9 @@ class MessageInfoWaitingTest {
 
     @Test
     fun aMomentSentWhileTheScreenIsOpenKeepsItsBubble() {
-        val sentMoment = message.copy(isPendingSend = false, versionTag = Uuid.random())
+        val sentMoment = message.copy(
+            isPendingSend = false, versionTag = Uuid.random(), messageAppData = MessageAppData(deliveryStatus = ChatDeliveryStatus.Sent.value),
+        )
         for ((descriptor, title) in listOf(
             MomentDescriptor.shared("", emptyMap()) to "You shared a moment",
             MomentDescriptor(target = Uuid.random()) to "Marked as a moment",
