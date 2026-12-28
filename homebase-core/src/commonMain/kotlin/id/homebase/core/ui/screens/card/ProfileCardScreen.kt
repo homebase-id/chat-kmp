@@ -385,8 +385,8 @@ internal fun ProfileCardPager(
                         fileSystemHandler.shareFile(Path(event.path), viewModel.uiState.value.cardLink, onError)
                     }
                 }
-                // The overview has no snackbar host, so it would wait there and show over the next card opened.
-                ProfileCardEvent.CardFailed -> if (!overview) launch { snackbarHostState.showSnackbar(errCard) }
+                // The overview has no snackbar host: it would show over the next card opened, which has its own error if it still fails.
+                ProfileCardEvent.CardFailed -> if (!overview || !viewModel.uiState.value.cardFailed) launch { snackbarHostState.showSnackbar(errCard) }
                 ProfileCardEvent.ShareFailed -> launch { snackbarHostState.showSnackbar(errShare) }
                 ProfileCardEvent.CircleCardsUnsupported -> launch { snackbarHostState.showSnackbar(errCircleUnsupported) }
                 ProfileCardEvent.CircleDeleteFailed -> launch { snackbarHostState.showSnackbar(errCircleDelete) }
