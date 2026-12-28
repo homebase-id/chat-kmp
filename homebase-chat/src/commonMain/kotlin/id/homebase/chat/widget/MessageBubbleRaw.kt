@@ -198,7 +198,7 @@ fun MessageBubbleRaw(
     animatedVisibilityScope: AnimatedVisibilityScope?,
     downloadingFiles: Set<String>,
     onShowMoreClick: (() -> Unit)? = null,
-    isPendingSend: Boolean = false,
+    isPendingSend: Boolean = message.isPendingSend,
     uploadStatus: UploadStatus? = null,
     replyMessages: ImmutableMap<Uuid, MessageUiModel> = persistentMapOf(),
     searchQuery: String = "",
@@ -594,7 +594,7 @@ fun MessageBubbleRaw(
                     captionContentColor = captionContent,
                     showTimestamp = showMessageFooter,
                     showDeliveryStatus = sentByYou && !message.isDeleted,
-                    isPendingSend = message.isPendingSend,
+                    isPendingSend = isPendingSend,
                     deliveryStatus = message.messageAppData.deliveryStatus,
                     pendingSince = message.userDate,
                 )

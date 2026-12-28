@@ -457,7 +457,6 @@ fun SentMessageBubble(
                             animatedVisibilityScope = animatedVisibilityScope,
                             downloadingFiles = downloadingFiles,
                             onShowMoreClick = onShowMore,
-                            isPendingSend = message.isPendingSend,
                             uploadStatus = uploadStatus,
                             replyMessages = replyMessages,
                             searchQuery = searchQuery,
@@ -501,7 +500,8 @@ fun SentMessageBubble(
 @Composable
 fun SentMessageBubbleDisplayOnly(
     modifier: Modifier = Modifier,
-    message: MessageUiModel
+    message: MessageUiModel,
+    isPendingSend: Boolean = message.isPendingSend,
 ) {
     var bubbleWidthPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
@@ -526,6 +526,7 @@ fun SentMessageBubbleDisplayOnly(
             downloadingFiles = emptySet(),
             onRequestDecryptedFile = null,
             onLongClick = {},
+            isPendingSend = isPendingSend,
             displayOnly = true,
         )
         message.reactionPreview?.let { reactionSummary ->

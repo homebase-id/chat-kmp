@@ -132,10 +132,11 @@ data class MessageInfoUiState(
 ) {
     val canRetry: Boolean get() = retryMode != null
 
+    val isOnItsWay: Boolean get() = sendState == OutgoingSendState.Sending || sendState == OutgoingSendState.Queued
+
     /** The status row of a message on its way has the screen's one spinner. */
     val showsDetailsLoading: Boolean
-        get() = (isTransferHistoryLoading || isReactionsLoading) &&
-            sendState != OutgoingSendState.Sending && sendState != OutgoingSendState.Queued
+        get() = (isTransferHistoryLoading || isReactionsLoading) && !isOnItsWay
 
     /** What a checked-out effective row is doing; null when it only waits. */
     val checkedOutText: StringResource?
@@ -171,7 +172,7 @@ data class SendStatusResult(
  *   the server has no copy (never landed) and Update otherwise.
  * - Pending send (`isPendingSend`) → Sent if the server already has it
  *   (the pending tag just hasn't cleared — e.g. opened info too fast),
- *   otherwise Sending. No retry while still in the outbox.
+ *   otherwise Sending. An edit still in the outbox ([isEditQueued]) is Sending: the server has the message it changes. No retry while still in the outbox.
  * - Settled + `deliveryFailed` → DeliveryFailed: our upload landed but ≥1
  *   recipient transfer failed (the bubble's orange state). Retry sends it again
  *   to those it can still go to ([canSendAgain]).
@@ -189,6 +190,7 @@ fun deriveSendStatus(
     serverPresence: ServerPresence,
     canSendAgain: Boolean = false,
     isRetrying: Boolean = false,
+    isEditQueued: Boolean = false,
 ): SendStatusResult = when {
     !isOwnMessage -> SendStatusResult(null, null)
     isRetrying -> SendStatusResult(OutgoingSendState.Sending, null)
@@ -196,11 +198,10 @@ fun deriveSendStatus(
         sendState = OutgoingSendState.Failed,
         retryMode = if (serverPresence == ServerPresence.Absent) RetryMode.Create else RetryMode.Update,
     )
-    isPendingSend -> when (serverPresence) {
-        ServerPresence.Present -> SendStatusResult(OutgoingSendState.Sent, null)
-        ServerPresence.Absent, ServerPresence.Unknown ->
-            SendStatusResult(OutgoingSendState.Sending, null)
-    }
+    isPendingSend -> SendStatusResult(
+        sendState = if (serverPresence == ServerPresence.Present && !isEditQueued) OutgoingSendState.Sent else OutgoingSendState.Sending,
+        retryMode = null,
+    )
     deliveryFailed ->
         SendStatusResult(OutgoingSendState.DeliveryFailed, if (canSendAgain) RetryMode.SendAgain else null)
     else -> SendStatusResult(OutgoingSendState.Sent, null)

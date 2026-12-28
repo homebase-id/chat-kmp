@@ -254,8 +254,10 @@ fun MessageInfoUi(
                         horizontalArrangement = if (isSentByYou) Arrangement.End else Arrangement.Start
                     ) {
                         if (isSentByYou) {
+                            // The status below can know more than the message's own tag, such as that the server already has it.
                             SentMessageBubbleDisplayOnly(
                                 message = message,
+                                isPendingSend = uiState.isOnItsWay,
                             )
                         } else {
                             ReceivedMessageBubbleDisplayOnly(
