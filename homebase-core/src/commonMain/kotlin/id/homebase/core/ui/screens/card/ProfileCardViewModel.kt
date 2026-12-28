@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.card
 
+import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.file.contentTypeFromBytes
@@ -353,8 +354,8 @@ class DefaultProfileCardSource(
         override suspend fun query(channelId: Uuid, request: QueryBatchRequest) =
             driveQueryProvider.queryBatch(channelId, request)
 
-        override suspend fun payloadText(channelId: Uuid, fileId: Uuid, key: String): String? =
-            payloadReader.bytesWithServerKey(PayloadLocation.Own(channelId, fileId), key)?.decodeToString()
+        override suspend fun payloadText(channelId: Uuid, fileId: Uuid, payload: PayloadDescriptor): String? =
+            payloadReader.bytesWithServerKey(PayloadLocation.Own(channelId, fileId), payload.key)?.decodeToString()
     }
 
     override suspend fun writeShareImage(png: ByteArray): String =

@@ -5,11 +5,13 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResponse
 import id.homebase.api.client.drives.TargetDrive
+import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.serialization.OdinSystemSerializer
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
+import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
@@ -40,8 +42,11 @@ class PublicDriveReader(
             .also { check(!it.invalidDrive) { "$owner has no drive $driveId for everyone" } }
     }
 
-    suspend fun payloadText(owner: OdinId, driveId: Uuid, fileId: Uuid, key: String): String =
-        read { httpClient.get("${drivesUrl(owner)}/$driveId/files/$fileId/payload/$key") }
+    // Caches keep an answer by its address for a year, so an edited payload needs a new one.
+    suspend fun payloadText(owner: OdinId, driveId: Uuid, fileId: Uuid, payload: PayloadDescriptor): String =
+        read {
+            httpClient.get("${drivesUrl(owner)}/$driveId/files/$fileId/payload/${payload.key}") { parameter("lastModified", payload.version) }
+        }
 
     private fun drivesUrl(owner: OdinId) = apiUrl(owner, "/drives")
 

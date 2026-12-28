@@ -15,6 +15,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
@@ -23,6 +24,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CardViewerViewModelTest {
@@ -172,7 +174,7 @@ class CardViewerViewModelTest {
     @Test
     fun aFailedCardCanBeRetriedWhileItsPostsAreStillLoading() = runTest {
         var fail = true
-        val vm = viewModel(posts = { awaitCancellation() }) { if (fail) throw NetworkException(UnknownHostException("frodo.dotyou.cloud")) else payload }
+        val vm = viewModel(posts = { withContext(NonCancellable) { awaitCancellation() } }) { if (fail) throw NetworkException(UnknownHostException("frodo.dotyou.cloud")) else payload }
         fail = false
 
         vm.retry()

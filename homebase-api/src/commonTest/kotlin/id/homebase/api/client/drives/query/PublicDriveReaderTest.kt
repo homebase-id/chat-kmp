@@ -5,6 +5,7 @@ import id.homebase.api.client.NetworkException
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
+import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.common.OdinId
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -70,7 +71,7 @@ class PublicDriveReaderTest {
 
     @Test
     fun aRefusalIsAFailureNotAnEmptyAnswer() = runTest {
-        assertFailsWith<ForbiddenException> { reader(HttpStatusCode.Forbidden, "").payloadText(owner, drive, file, "dflt_key") }
+        assertFailsWith<ForbiddenException> { reader(HttpStatusCode.Forbidden, "").payloadText(owner, drive, file, PayloadDescriptor(key = "dflt_key", lastModified = 42)) }
     }
 
     @Test
@@ -87,6 +88,6 @@ class PublicDriveReaderTest {
     fun aFetchThatFailsWithAnErrorIsANetworkFailure() = runTest {
         val client = HttpClient(MockEngine { throw FetchError(UnresolvedAddressException()) })
 
-        assertFailsWith<NetworkException> { reader(client).payloadText(owner, drive, file, "dflt_key") }
+        assertFailsWith<NetworkException> { reader(client).payloadText(owner, drive, file, PayloadDescriptor(key = "dflt_key", lastModified = 42)) }
     }
 }

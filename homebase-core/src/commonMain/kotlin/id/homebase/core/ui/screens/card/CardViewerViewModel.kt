@@ -10,6 +10,7 @@ import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
 import id.homebase.api.client.drives.ServerMetadata
 import id.homebase.api.client.drives.SystemDriveConstants
+import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.query.PublicDriveReader
@@ -28,6 +29,7 @@ import id.homebase.core.feed.services.FeedProtocol
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.ui.screens.profile.photoImageData
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -43,6 +45,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "CardViewer"
 
@@ -104,6 +107,9 @@ internal suspend fun peerCard(
     PeerCard(payload, pick.isAnother)
 }
 
+// The card waits for this read; without it a detail for anyone with a Homebase counts as public.
+private val PUBLIC_READ_TIMEOUT = 5.seconds
+
 /** Someone else's card, read with this identity's own access: a connection's circles, or what any Homebase may read. */
 class PeerCardLoader(
     private val driveQueryProvider: DriveQueryProvider,
@@ -121,7 +127,9 @@ class PeerCardLoader(
         val site = async { publicIdentityRepository.loadCardSiteDefaults(owner) }
         val publicFiles = async {
             attempt(TAG, "reading what $owner shows everyone") {
-                publicDrives.queryBatch(owner, profileDrive, filesOf(ProfileProvider.PROFILE_ATTRIBUTE_FILE_TYPE)).searchResults.mapTo(mutableSetOf()) { it.fileId }
+                withTimeoutOrNull(PUBLIC_READ_TIMEOUT) {
+                    publicDrives.queryBatch(owner, profileDrive, filesOf(ProfileProvider.PROFILE_ATTRIBUTE_FILE_TYPE)).searchResults.mapTo(mutableSetOf()) { it.fileId }
+                }
             }
         }
         val files = driveQueryProvider.queryBatch(profileDrive, filesOf(ProfileProvider.PROFILE_ATTRIBUTE_FILE_TYPE, CARD_PHOTO_FILE_TYPE, LINK_THUMB_FILE_TYPE), ownerOdinId = owner).searchResults
@@ -154,7 +162,7 @@ private class PublicPostDrives(private val owner: OdinId, private val drives: Pu
         page.copy(searchResults = page.searchResults.map { it.copy(serverMetadata = everyone) })
     }
 
-    override suspend fun payloadText(channelId: Uuid, fileId: Uuid, key: String) = drives.payloadText(owner, channelId, fileId, key)
+    override suspend fun payloadText(channelId: Uuid, fileId: Uuid, payload: PayloadDescriptor) = drives.payloadText(owner, channelId, fileId, payload)
 }
 
 sealed interface CardViewerFailure {
@@ -224,7 +232,8 @@ class CardViewerViewModel(
         loadJob?.cancel()
         _uiState.update { it.copy(shown = false, failure = null) }
         loadJob = viewModelScope.launch {
-            val posts = async { loadPosts(owner) }
+            // Not a child: a picture being decoded can't be cancelled, and would keep this load active behind its own failure.
+            val posts = viewModelScope.async { loadPosts(owner) }
             try {
                 val card = loadCard(owner)
                 _uiState.update { it.copy(isAnotherCard = card.isAnother) }
