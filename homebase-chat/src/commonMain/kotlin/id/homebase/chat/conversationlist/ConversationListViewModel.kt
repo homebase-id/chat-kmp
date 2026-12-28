@@ -143,6 +143,9 @@ enum class ConversationLoadTrigger {
     /** A notification tap resolved to a now-loaded conversation. */
     NotificationResolved,
 
+    /** The same for a notification this person scheduled, an event's reminder: no news, its message can be any age. */
+    ReminderResolved,
+
     /**
      * Navigation caused by an incoming OS share (homebase-share:// on iOS,
      * ShareReceiverActivity → MainActivity on Android). This is the ONLY trigger
@@ -1030,7 +1033,7 @@ class ConversationListViewModel(
                         conversationId = resolved.conversationId,
                         messageId = resolved.messageId,
                         scrollToBottom = true,
-                        trigger = ConversationLoadTrigger.NotificationResolved,
+                        trigger = notificationTrigger(resolved.senderId, self = credentialsManager.getActiveDomain()),
                     )
                     pendingNotificationTap.clearIfMatches(resolved.conversationId)
                 }
@@ -2466,6 +2469,9 @@ internal fun resolveNotificationTap(
     if (tap == null) return null
     return tap.takeIf { conversationIds.contains(it.conversationId) }
 }
+
+internal fun notificationTrigger(senderId: String, self: OdinId?): ConversationLoadTrigger =
+    if (senderId == self?.domainName) ConversationLoadTrigger.ReminderResolved else ConversationLoadTrigger.NotificationResolved
 
 internal fun shouldRefreshLiveMention(
     pending: NextMention?,

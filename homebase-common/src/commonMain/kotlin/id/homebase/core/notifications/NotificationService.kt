@@ -808,7 +808,7 @@ class NotificationService(
                         Logger.i(tag = "NotificationService") {
                             "Setting pendingNotificationTap convo=${ids.first} msg=${ids.second}"
                         }
-                        pendingNotificationTap.set(ids.first, ids.second)
+                        pendingNotificationTap.set(ids.first, ids.second, notification.senderId)
                     } else {
                         Logger.i(tag = "NotificationService") {
                             "Chat tap without full (convoId, messageId) — " +
