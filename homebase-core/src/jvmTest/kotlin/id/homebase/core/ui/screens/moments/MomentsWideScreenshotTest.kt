@@ -21,6 +21,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.toAwtImage
@@ -572,6 +573,18 @@ class MomentsWideScreenshotTest {
         source.value = talkFirst
         waitForIdle()
         onNode(hasText(talkFirst.first().description)).assertIsDisplayed()
+    }
+
+    @Test
+    fun aMomentOpenedFromAChatStaysInViewWhenANewerOneArrives() = runDesktopComposeUiTest(390, 844) {
+        val opened = talkFirst[1]
+        val state = mutableStateOf(MomentsFeedUiState(moments = talkFirst.drop(1)))
+        showUi({ state.value }, MomentsViewMode.Timeline, dark = false, initialMomentIds = listOf(opened.id))
+        waitForIdle()
+        state.value = MomentsFeedUiState(moments = talkFirst)
+        waitForIdle()
+        onNode(hasText(opened.description)).assertIsDisplayed()
+        onNode(hasText(talkFirst.first().description)).assertIsNotDisplayed()
     }
 
     @Test

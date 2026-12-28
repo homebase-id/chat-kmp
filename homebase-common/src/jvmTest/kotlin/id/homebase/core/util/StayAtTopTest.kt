@@ -43,6 +43,26 @@ class StayAtTopTest {
     }
 
     @Test
+    fun a_row_that_landed_while_the_list_was_away_leaves_it_where_it_was() = runDesktopComposeUiTest(width = 300, height = 400) {
+        val state = LazyListState()
+        var shown by mutableStateOf(rows)
+        var away by mutableStateOf(false)
+        setContent {
+            if (!away) {
+                StayAtTop(state, firstRow = shown.firstOrNull())
+                LazyColumn(state = state) {
+                    items(shown, key = { it }) { Text(it, Modifier.fillMaxWidth().height(48.dp)) }
+                }
+            }
+        }
+        runOnIdle { away = true }
+        runOnIdle { shown = listOf("New") + rows }
+        runOnIdle { away = false }
+        waitForIdle()
+        assertEquals(1 to 0, state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset)
+    }
+
+    @Test
     fun a_scrolled_list_stays_where_it_is() {
         val state = LazyListState(firstVisibleItemIndex = 10, firstVisibleItemScrollOffset = 7)
         landsOnTop(state) {

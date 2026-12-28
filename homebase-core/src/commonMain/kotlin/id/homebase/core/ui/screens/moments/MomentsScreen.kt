@@ -300,7 +300,8 @@ internal fun MomentsAdaptiveContent(
     val effectiveSelectedId = remember(selectedMomentId, momentIds, initial) {
         MomentsLayoutSpec.resolveSelection((initial as? InitialMoment.Open)?.id ?: selectedMomentId, momentIds)
     }
-    StayAtTop(listState, firstRow = momentIds.firstOrNull())
+    // Opened at a moment, that one stays in view.
+    StayAtTop(listState, firstRow = momentIds.firstOrNull().takeIf { initialMomentIds.isEmpty() })
     // Applied before the frame is measured, not in an effect: the first frame with the moments is already at
     // the one asked for, in the list and in the pane. A request, not scrollToItem, so nothing remeasures here.
     SideEffect {
