@@ -8,7 +8,6 @@ import id.homebase.api.common.OdinId
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.moments.ChatMoment
 import id.homebase.chat.services.MessageAppData
-import id.homebase.core.moments.services.MomentSource
 import id.homebase.core.moments.services.chatComment
 import id.homebase.core.moments.services.chatMomentFeedItem
 import id.homebase.core.moments.services.view
@@ -87,9 +86,7 @@ class ChatMomentsSourceMappingTest {
         assertEquals(listOf("❤️"), item.ownReactions)
         assertEquals(anna, item.senderOdinId)
         assertEquals(anna, item.originalAuthor)
-        assertTrue(item.recipients.isEmpty())
-        assertEquals(MomentSource.Conversation(conversationId), item.source)
-        val chat = item.inChat!!
+        val chat = item.inChat
         assertNull(chat.sentBy)
         assertFalse(chat.isMarked)
         assertFalse(chat.removesForEveryone)
@@ -109,8 +106,7 @@ class ChatMomentsSourceMappingTest {
         assertEquals(bens.userDate.toEpochMilliseconds(), item.createdMs)
         assertEquals(ben, item.senderOdinId)
         assertEquals(anna, item.originalAuthor)
-        assertEquals(bens.versionTag, item.versionTag)
-        val chat = item.inChat!!
+        val chat = item.inChat
         assertEquals(anna, chat.sentBy)
         assertTrue(chat.isMarked)
     }
@@ -123,24 +119,20 @@ class ChatMomentsSourceMappingTest {
 
         assertNull(item.senderOdinId)
         assertEquals(me, item.originalAuthor)
-        val chat = item.inChat!!
+        val chat = item.inChat
         assertNull(chat.sentBy)
         assertTrue(chat.removesForEveryone)
     }
 
     @Test
-    fun aReply_isAReadOnlyComment_withItsReactions() {
-        val annas = message(anna, "2026-11-14T12:00:00Z", listOf(photo))
+    fun aReply_isAComment_withItsReactions() {
         val reply = message(ben, "2026-11-14T12:05:00Z", reactions = hearts)
-        val comment = reply.chatComment(annas.id, chatDrive)
+        val comment = reply.chatComment()
 
         assertEquals(reply.id, comment.id)
-        assertEquals(annas.id, comment.momentId)
         assertEquals(ben, comment.senderOdinId)
         assertEquals("nice", comment.body)
         assertEquals(hearts, comment.reactionPreview)
-        assertEquals(chatDrive, comment.driveId)
-        assertNull(comment.versionTag)
     }
 
     @Test

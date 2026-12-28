@@ -37,7 +37,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
@@ -1595,8 +1594,6 @@ val appModule = module {
         MomentsFeedViewModel(
             momentsSource = params.get(),
             ownerSessionRepository = get(),
-            authConnectionCoordinator = get(),
-            eventBus = get(),
             momentsPreferences = get(),
         )
     }
@@ -1648,9 +1645,7 @@ val appModule = module {
             momentsSource = params.get(),
             credentialsManager = get(),
             userPreferences = get(),
-            conversationStream = get(),
             contactService = get(),
-            driveFileProvider = get(),
             payloadReader = get(),
             fileOperationsProvider = get(),
             payloadDownloadService = get(),

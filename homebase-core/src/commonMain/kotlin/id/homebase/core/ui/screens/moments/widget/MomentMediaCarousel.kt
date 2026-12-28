@@ -92,7 +92,6 @@ fun MomentMediaCarousel(
     isEncrypted: Boolean,
     messageId: Uuid,
     downloadingFiles: Set<String>,
-    isUploading: Boolean,
     isMuted: Boolean,
     onToggleMute: () -> Unit,
     onMediaClick: ((PayloadDescriptor) -> Unit)?,
@@ -205,7 +204,6 @@ fun MomentMediaCarousel(
                     peer = peer,
                     previewThumbnail = payload.previewThumbnail?.toEmbeddedThumb()
                         ?: previewThumbnail,
-                    isUploading = isUploading,
                     isPlaying = playingPayloadKey == payload.key,
                     onPlayTap = {
                         // Playing, the tile only calls this for a screen reader's Pause: that pauses, it doesn't open.
@@ -252,7 +250,6 @@ fun MomentMediaCarousel(
                     animatedVisibilityScope = animatedVisibilityScope,
                     isDownloading = downloadingFiles.contains("${messageId}_${payload.key}"),
                     messageId = messageId,
-                    isUploading = isUploading,
                     peer = peer,
                 )
             }

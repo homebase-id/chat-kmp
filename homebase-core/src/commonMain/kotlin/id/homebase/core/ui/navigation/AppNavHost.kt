@@ -2074,7 +2074,6 @@ fun AppNavHost(
                                         MomentDetailPager(
                                             initialMomentId = Uuid.parse(route.momentId),
                                             initialPayloadKey = route.initialPayloadKey,
-                                            openCommentsInitially = route.openComments,
                                             momentsSource = chatMoments.source,
                                             onNavigateBack = { back() },
                                         )

@@ -1,7 +1,6 @@
 package id.homebase.core.ui.screens.moments
 
 import androidx.compose.ui.unit.dp
-import id.homebase.core.moments.MomentsAlbumZoom
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -72,30 +71,6 @@ class MomentsLayoutSpecTest {
     @Test
     fun emptyFeedHasNoSelection() {
         assertNull(MomentsLayoutSpec.resolveSelection(Uuid.random(), emptyList()))
-    }
-
-    @Test
-    fun albumKeepsPhoneColumnsOnEveryPhoneWidth() {
-        for (phoneWidth in 320..430) {
-            val grid = phoneWidth.dp - MomentsLayoutSpec.AlbumHorizontalPadding * 2
-            assertEquals(3, MomentsLayoutSpec.albumColumnCount(MomentsAlbumZoom.Day, grid))
-            assertEquals(5, MomentsLayoutSpec.albumColumnCount(MomentsAlbumZoom.Month, grid))
-            assertEquals(8, MomentsLayoutSpec.albumColumnCount(MomentsAlbumZoom.Year, grid))
-        }
-    }
-
-    @Test
-    fun albumAddsColumnsInsteadOfGrowingCellsAtTheFeedCap() {
-        val grid = MomentsLayoutSpec.FeedMaxWidth - MomentsLayoutSpec.AlbumHorizontalPadding * 2
-        assertEquals(4, MomentsLayoutSpec.albumColumnCount(MomentsAlbumZoom.Day, grid))
-        assertEquals(7, MomentsLayoutSpec.albumColumnCount(MomentsAlbumZoom.Month, grid))
-        assertEquals(11, MomentsLayoutSpec.albumColumnCount(MomentsAlbumZoom.Year, grid))
-    }
-
-    @Test
-    fun albumCellsInARowShareOneWholePixelSize() {
-        assertEquals(263, MomentsLayoutSpec.albumCellSizePx(availablePx = 800, spacingPx = 5, columns = 3))
-        assertEquals(281, MomentsLayoutSpec.albumCellSizePx(availablePx = 1138, spacingPx = 4, columns = 4))
     }
 
     @Test
