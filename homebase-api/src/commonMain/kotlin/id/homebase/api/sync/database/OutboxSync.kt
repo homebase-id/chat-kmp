@@ -424,9 +424,10 @@ class OutboxSync(
                 // HTTP-response exceptions (server reached) never match, so poison rows
                 // still take the charged path below and eventually drop.
                 if (e.isTransientNetworkFailure()) {
-                    Logger.i(
-                        "OutboxSync: network unreachable (${e.message}) — uniqueId=${outboxRecord.uniqueId} " +
-                            "checked back in uncharged (attempt count stays ${outboxRecord.checkOutCount}); aborting drain pass"
+                    Logger.w(
+                        "OutboxSync: network unreachable — uniqueId=${outboxRecord.uniqueId} " +
+                            "checked back in uncharged (attempt count stays ${outboxRecord.checkOutCount}); aborting drain pass",
+                        e,
                     )
                     checkedInOrGone(
                         outboxRecord,
@@ -451,7 +452,8 @@ class OutboxSync(
                     val waitSeconds = storageFull.retryAfter?.inWholeSeconds ?: STORAGE_FULL_RETRY_SECONDS
                     Logger.w(
                         "OutboxSync: storage full — uniqueId=${outboxRecord.uniqueId} " +
-                            "uploadType=${outboxRecord.uploadTypeLabel()} checked back in uncharged, retry in $waitSeconds s"
+                            "uploadType=${outboxRecord.uploadTypeLabel()} checked back in uncharged, retry in $waitSeconds s",
+                        e,
                     )
                     checkedInOrGone(
                         outboxRecord,
@@ -496,7 +498,8 @@ class OutboxSync(
                     }
                     Logger.w(
                         "OutboxSync: no key for drive ${outboxRecord.driveId} or no sign-in for its app yet — uniqueId=${outboxRecord.uniqueId} " +
-                            "checked back in uncharged, retry in ${(retryAt - UnixTimeUtc.now().milliseconds).coerceAtLeast(0) / 1000} s"
+                            "checked back in uncharged, retry in ${(retryAt - UnixTimeUtc.now().milliseconds).coerceAtLeast(0) / 1000} s",
+                        e,
                     )
                     checkedInOrGone(outboxRecord, checkedIn)
                     emitFor(outboxRecord,BackendEvent.OutboxEvent.ItemFailed(outboxRecord.driveId, outboxRecord.uniqueId))

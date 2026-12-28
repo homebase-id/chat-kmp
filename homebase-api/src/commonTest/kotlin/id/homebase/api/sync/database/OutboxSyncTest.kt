@@ -12,7 +12,10 @@ import id.homebase.api.client.drives.upload.UpdateLocale
 import id.homebase.api.client.drives.upload.UpdateManifest
 import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
+import co.touchlab.kermit.LogWriter
 import co.touchlab.kermit.Logger
+import co.touchlab.kermit.Severity
+import id.homebase.api.client.NetworkException
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.platform.BackgroundExecutionAssertion
@@ -1503,6 +1506,37 @@ class OutboxSyncTest {
         assertEquals(0L, rowB.checkOutCount)
         assertEquals(0L, rowB.nextRunTime, "row B must be untouched — pass aborted after the first probe")
         assertEquals(0, uploader.uploaded.size)
+    }
+
+    @Test
+    fun aFailedAttemptLogsTheWholeErrorWithItsMessage() = runOutboxTest { db ->
+        val logged = atomic(emptyList<Pair<String, Throwable?>>())
+        val writers = Logger.config.logWriterList
+        Logger.setLogWriters(object : LogWriter() {
+            override fun log(severity: Severity, message: String, tag: String, throwable: Throwable?) {
+                if (severity == Severity.Warn) logged.update { it + (message to throwable) }
+            }
+        })
+        try {
+            val failures = listOf(
+                NetworkException(kotlinx.io.IOException("no route")),
+                id.homebase.api.client.StorageFullException(retryAfter = null, problem = null),
+                id.homebase.api.client.ServerException(500, null, null),
+            )
+            failures.forEach { failure ->
+                val eventBus = EventBus()
+                val sync = OutboxSync(db, TestUploader().apply { failureException = failure }, eventBus, backgroundScope)
+                val failed = async { eventBus.events.filterIsInstance<BackendEvent.OutboxEvent.ItemFailed>().first() }
+                testScheduler.runCurrent()
+                val (_, uid) = db.insertRow(priority = 0)
+                assertTrue(sync.send(force = true))
+                failed.await()
+                sync.clearCheckout(timeoutMs = 5_000)
+                assertTrue(logged.value.any { (message, error) -> uid.toString() in message && error === failure }, "$failure")
+            }
+        } finally {
+            Logger.setLogWriters(writers)
+        }
     }
 
     @Test
