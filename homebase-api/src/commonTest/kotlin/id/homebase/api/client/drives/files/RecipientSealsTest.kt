@@ -36,7 +36,7 @@ class RecipientSealsTest {
 
     private fun ready(point: ByteArray) = PeerKey.Ready(PublicKey("P-384", point, ""), isZeroKnowledge = false, sharingModel = null)
 
-    private fun seals(enabled: Boolean = true, keysOf: suspend (List<OdinId>) -> Map<OdinId, PeerKey>) = RecipientSeals(keysOf) { enabled }
+    private fun seals(keysOf: suspend (List<OdinId>) -> Map<OdinId, PeerKey>) = RecipientSeals(keysOf)
 
     private suspend fun point() = keyPair().publicKey.encodeToByteArray(EC.PublicKey.Format.RAW)
 
@@ -80,9 +80,7 @@ class RecipientSealsTest {
     }
 
     @Test
-    fun nothingIsSealedOrAskedForWhileOff_orFromAnotherDrive_orUnencrypted() = runTest {
-        val request = message(listOf(sam))
-        assertEquals(request, request.sealedForRecipients(seals(enabled = false) { error("not asked") }))
+    fun nothingIsSealedOrAskedForFromAnotherDrive_orUnencrypted() = runTest {
         assertNull(seals { error("not asked") }.seal(Uuid.random(), listOf(sam), KeyHeader.newRandom16()))
         val plain = message(listOf(sam), isEncrypted = false)
         assertEquals(plain, plain.sealedForRecipients(seals { error("not asked") }), "an unencrypted file has no key to seal")
@@ -114,6 +112,5 @@ class RecipientSealsTest {
         assertEquals(listOf(sam), sent.recipients)
         assertContentEquals(edit.keyHeader!!.iv, sent.recipientKeyHeaders!!.getValue(sam).iv)
         assertEquals(edit, edit.sealedForRecipients(seals { mapOf(sam to PeerKey.Unknown(null)) }))
-        assertEquals(edit, edit.sealedForRecipients(seals(enabled = false) { error("not asked") }))
     }
 }

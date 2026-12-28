@@ -563,7 +563,7 @@ val appModule = module {
     // region Location add-on
     single { LocationPreferences(get()) }
     single { DeveloperPreferences(get()) }
-    single { RecipientSeals(get<ContactKeys>()) { get<DeveloperPreferences>().sealChatSends.value } }
+    single { RecipientSeals(get<ContactKeys>()) }
     single { LocationDeviceId() }
     single<DeviceSensors> { createDeviceSensors() }
     single { LocationPointStore(databaseManager = get(), deviceSensors = get()) }
