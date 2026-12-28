@@ -526,6 +526,7 @@ fun SentMessageBubbleDisplayOnly(
             downloadingFiles = emptySet(),
             onRequestDecryptedFile = null,
             onLongClick = {},
+            isPendingSend = message.isPendingSend,
             displayOnly = true,
         )
         message.reactionPreview?.let { reactionSummary ->

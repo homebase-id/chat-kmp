@@ -15,6 +15,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -29,6 +30,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.chat.data.MessageUiModel
+import id.homebase.chat.services.ChatDeliveryStatus
 import id.homebase.chat.services.MessageAppData
 import id.homebase.chat.widget.OfflineAvatarKoin
 import id.homebase.core.ui.theme.HomebaseTheme
@@ -200,6 +202,24 @@ class MessageInfoWaitingTest {
             onNodeWithText("Sent:", substring = true).assertIsDisplayed()
             onNodeWithText("Copy details").assertDoesNotExist()
             assertSpinners(0)
+        }
+    }
+
+    @Test
+    fun theBubblesIconSaysWhatTheStatusSays() {
+        show(queued()) {
+            onNodeWithContentDescription("Sending").assertIsDisplayed()
+            onNodeWithContentDescription("Sent").assertDoesNotExist()
+        }
+        show(sent()) {
+            onNodeWithContentDescription("Sent").assertIsDisplayed()
+            onNodeWithContentDescription("Sending").assertDoesNotExist()
+        }
+        val failed = message.copy(
+            isPendingSend = false, isFailedSend = true, messageAppData = MessageAppData(deliveryStatus = ChatDeliveryStatus.Failed.value),
+        )
+        show(sent().copy(message = failed, sendState = OutgoingSendState.Failed)) {
+            onNodeWithContentDescription("Failed to send").assertIsDisplayed()
         }
     }
 
