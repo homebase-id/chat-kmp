@@ -128,6 +128,7 @@ import id.homebase.api.crypto.Md5
 import id.homebase.chat.contactcard.ContactCardDescriptor
 import id.homebase.chat.conversationlist.ConversationListScreen
 import id.homebase.chat.miniapp.MiniAppGateHost
+import id.homebase.chat.profilecard.ProfileCardDescriptor
 import id.homebase.chat.miniapp.MiniAppGateState
 import id.homebase.chat.conversationmedia.ConversationMediaScreen
 import id.homebase.chat.conversationlist.ConversationListViewModel
@@ -1184,16 +1185,16 @@ fun AppNavHost(
                     }
 
                     val ownOdinId = railOwner?.odinId?.domainName
-                    val openProfileCard: (String, String?) -> Unit = remember(navController, ownOdinId, profileCardEnabled) {
-                        { odinId, circleId ->
+                    val openProfileCard: (String, ProfileCardDescriptor) -> Unit = remember(navController, ownOdinId, profileCardEnabled) {
+                        { odinId, sent ->
                             // Your own card is read from your own drive, which the owner's card screen does; others see what their access allows.
                             when {
-                                odinId != ownOdinId || !profileCardEnabled -> navController.navigate(Route.ProfileCardViewer(odinId))
+                                odinId != ownOdinId || !profileCardEnabled -> navController.navigate(Route.ProfileCardViewer(odinId, sent.circleId, sent.cardId))
                                 isDesktopOrWeb() -> {
-                                    SettingsPaneRequest.openProfileCard(SentCard(circleId))
+                                    SettingsPaneRequest.openProfileCard(SentCard(sent.circleId))
                                     navController.navigate(Route.Settings)
                                 }
-                                else -> navController.navigate(Route.ProfileCard(sentCard = true, sentCircleId = circleId))
+                                else -> navController.navigate(Route.ProfileCard(sentCard = true, sentCircleId = sent.circleId))
                             }
                         }
                     }
@@ -2003,7 +2004,7 @@ fun AppNavHost(
                                 if (isAuthenticated) {
                                     val route = entry.toRoute<Route.ProfileCardViewer>()
                                     CardViewerScreen(
-                                        viewModel = koinViewModel { parametersOf(route.odinId) },
+                                        viewModel = koinViewModel { parametersOf(route.odinId, SentCard(route.sentCircleId, route.sentCardId?.let(Uuid::parseOrNull))) },
                                         onBack = { navController.popBackStack() },
                                     )
                                 }

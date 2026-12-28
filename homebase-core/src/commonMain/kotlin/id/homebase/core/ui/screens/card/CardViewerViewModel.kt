@@ -13,6 +13,7 @@ import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.identity.PublicIdentityRepository
 import id.homebase.api.client.peer.PeerFileByGlobalTransitProvider
+import id.homebase.api.client.profile.ProfileAttributeTypes
 import id.homebase.api.client.profile.ProfileProvider
 import id.homebase.api.client.profile.ProfileVisibility
 import id.homebase.api.client.profile.toProfileAttribute
@@ -40,19 +41,31 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "CardViewer"
 
-/** The card odin-js /card would show this viewer, from [files] read over peer from the owner's profile drive. */
-internal suspend fun peerCardPayload(
+data class PeerCard(val payload: CardPayload, val isAnother: Boolean)
+
+/** The [sent] card, from [files] read over peer from the owner's profile drive; without it, the card odin-js /card would show this viewer. */
+internal suspend fun peerCard(
     odinId: String,
     files: List<HomebaseFile>,
     site: CardSiteDefaults,
+    sent: SentCard,
     imageSrc: suspend (drive: Uuid, image: HomebaseImageData) -> String?,
-): CardPayload = coroutineScope {
-    // The server sends a reader no ACL and leaves out what it may not see, so all of it reads as public.
+): PeerCard = coroutineScope {
+    // The server sends a reader no ACL and leaves out what it may not see; what it encrypts isn't public.
     val attributes = files.filter { it.fileMetadata.appData.fileType == ProfileProvider.PROFILE_ATTRIBUTE_FILE_TYPE }
-        .mapNotNull { it.toProfileAttribute()?.copy(visibility = ProfileVisibility.ANONYMOUS, acl = AccessControlList(ProfileVisibility.ANONYMOUS.wireValue)) }
+        .mapNotNull { it.toProfileAttribute() }
+        .map { attribute ->
+            val visibility = if (attribute.isEncrypted) ProfileVisibility.CONNECTED else ProfileVisibility.ANONYMOUS
+            attribute.copy(visibility = visibility, acl = AccessControlList(visibility.wireValue))
+        }
         .distinctBy { it.id }
-    val card = pickCard(attributes)
-    val audience = if (card?.isCircle == true) CardAudience.Circle(id = "", label = card.label.orEmpty()) else CardAudience.Public
+    val pick = pickSentCard(attributes, sent)
+    val card = pick.card
+    Logger.i(tag = TAG) {
+        "$odinId sent $sent, showing ${card?.priority}, another=${pick.isAnother}, of cards " +
+            attributes.filter { it.type == ProfileAttributeTypes.PROFILE_CARD }.map { "${it.id} priority=${it.priority} encrypted=${it.isEncrypted}" }
+    }
+    val audience = if (pick.isCircle) CardAudience.Circle(id = "", label = card?.label.orEmpty()) else CardAudience.Public
     val overrides = card?.takeIf { it.design != null }?.overrides ?: CardOverrides.EMPTY
     val profileDrive = SystemDriveConstants.profileDrive.alias
     fun HomebaseImageData.srcAsync(drive: Uuid) = async { imageSrc(drive, this@srcAsync) }
@@ -62,7 +75,7 @@ internal suspend fun peerCardPayload(
             ?.cardPhotoImage(own.key)
     }?.srcAsync(profileDrive)
     val header = site.header?.let { it.srcAsync(it.driveId) }
-    buildCardPayload(
+    val payload = buildCardPayload(
         odinId = odinId,
         attributes = attributes,
         design = card?.design ?: site.design ?: CardDesign.LINKS,
@@ -73,6 +86,7 @@ internal suspend fun peerCardPayload(
         audience = audience,
         overrides = overrides,
     )
+    PeerCard(payload, pick.isAnother)
 }
 
 /** Someone else's card, read with this identity's own access: a connection's circles, or what any Homebase may read. */
@@ -82,7 +96,7 @@ class PeerCardLoader(
     private val publicIdentityRepository: PublicIdentityRepository,
 ) {
     // The api client parses responses on the caller's dispatcher.
-    suspend fun payload(owner: OdinId): CardPayload = withContext(Dispatchers.Default) {
+    suspend fun card(owner: OdinId, sent: SentCard): PeerCard = withContext(Dispatchers.Default) {
         val site = async { publicIdentityRepository.loadCardSiteDefaults(owner) }
         val files = driveQueryProvider.queryBatch(
             driveId = SystemDriveConstants.profileDrive.alias,
@@ -92,7 +106,7 @@ class PeerCardLoader(
             ),
             ownerOdinId = owner,
         ).searchResults
-        peerCardPayload(owner.domainName, files, site.await()) { drive, image ->
+        peerCard(owner.domainName, files, site.await(), sent) { drive, image ->
             fun read(thumbSize: Int?, version: Long?): suspend () -> ByteArray? = {
                 peerFiles.payloadBytesByFileId(owner, drive, image.fileId, image.payloadKey, image.keyHeader, thumbSize, version)
             }
@@ -111,13 +125,14 @@ sealed interface CardViewerFailure {
 
 data class CardViewerUiState(
     val shown: Boolean = false,
+    val isAnotherCard: Boolean = false,
     val failure: CardViewerFailure? = null,
 )
 
 /** Someone else's card in the app, read only; the browser is the way out when it can't be shown here. */
 class CardViewerViewModel(
     private val owner: OdinId,
-    private val loadPayload: suspend (OdinId) -> CardPayload,
+    private val loadCard: suspend (OdinId) -> PeerCard,
     hostFactory: (odinId: String) -> CardHost,
 ) : ViewModel() {
     val odinId: String = owner.domainName
@@ -170,7 +185,9 @@ class CardViewerViewModel(
         _uiState.update { it.copy(shown = false, failure = null) }
         loadJob = viewModelScope.launch {
             try {
-                host.render(loadPayload(owner))
+                val card = loadCard(owner)
+                _uiState.update { it.copy(isAnotherCard = card.isAnother) }
+                host.render(card.payload)
                 fetched = true
             } catch (e: CancellationException) {
                 throw e

@@ -198,6 +198,7 @@ import id.homebase.chat.profilecard.ProfileCardSender
 import id.homebase.core.ui.screens.card.createCardHost
 import id.homebase.core.ui.screens.card.CardViewerViewModel
 import id.homebase.core.ui.screens.card.PeerCardLoader
+import id.homebase.core.ui.screens.card.SentCard
 import id.homebase.core.ui.screens.contactbook.CircleMemberPickerViewModel
 import id.homebase.core.ui.screens.contactbook.ContactBookViewModel
 import id.homebase.core.ui.screens.contactbook.ContactCardImport
@@ -1802,7 +1803,11 @@ val appModule = module {
         ProfileAvatarEditViewModel(OwnerSessionAvatar(get()), get(), get(), get(), storageQuota = get()) { cards.circles() }
     }
     factoryOf(::PeerCardLoader)
-    viewModel { params -> CardViewerViewModel(OdinId(params.get<String>()), get<PeerCardLoader>()::payload, ::createCardHost) }
+    viewModel { params ->
+        val loader = get<PeerCardLoader>()
+        val sent = params.get<SentCard>()
+        CardViewerViewModel(OdinId(params.get<String>()), { loader.card(it, sent) }, ::createCardHost)
+    }
     viewModel { ProfileCardViewModel(get(), get(), get(), ownPermissionCheck(CONTACTS_APP, getProfileWritePermissionExtensionConfig(), recheckOnAuthorizationFailure = false), get<ProfileCardSender>(), ::createCardHost) }
     viewModelOf(::NotificationSettingsViewModel)
     viewModelOf(::DeveloperMenuViewModel)
