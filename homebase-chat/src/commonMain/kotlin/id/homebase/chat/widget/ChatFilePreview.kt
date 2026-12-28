@@ -1,6 +1,8 @@
 package id.homebase.chat.widget
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -8,10 +10,9 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -32,12 +33,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.homebase.chat.widget.preview.FilePreviewContent
 import id.homebase.chat.widget.preview.FilePreviewKind
 import id.homebase.chat.widget.preview.PreviewFailed
+import id.homebase.core.ui.stableSystemBarsPadding
 import id.homebase.core.util.formatTimestamp
 import id.homebase.resources.MR
 import id.homebase.resources.chat_message_download_file
@@ -60,13 +63,24 @@ fun ChatFilePreview(
     isDownloading: Boolean,
     onDownload: () -> Unit,
     onDismiss: () -> Unit,
+    animatedVisibilityScope: AnimatedVisibilityScope?,
     modifier: Modifier = Modifier,
 ) {
     var showUI by remember { mutableStateOf(true) }
     var failed by remember(filePath) { mutableStateOf(false) }
 
+    val closing = animatedVisibilityScope?.transition?.targetState == EnterExitState.PostExit
+    val immersive = viewerBackdrop(showUI, barsMayHide = !closing, onBarsRevealed = { showUI = true })
+    val backdrop = when (kind) {
+        FilePreviewKind.Pdf, FilePreviewKind.Image, FilePreviewKind.Video -> immersive
+        // Their text is in theme colours, unreadable on black in the light theme.
+        FilePreviewKind.Text, FilePreviewKind.Markdown, FilePreviewKind.Docx -> MaterialTheme.colorScheme.surface
+    }
+    val systemBars = stableSystemBarsPadding()
+    val direction = LocalLayoutDirection.current
+
     Box(
-        modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
+        modifier = modifier.fillMaxSize().background(backdrop),
     ) {
         if (failed) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { PreviewFailed() }
@@ -77,12 +91,17 @@ fun ChatFilePreview(
                 path = filePath,
                 name = title,
                 kind = kind,
+                modifier = Modifier.padding(start = systemBars.calculateStartPadding(direction), end = systemBars.calculateEndPadding(direction)),
                 onTap = { showUI = !showUI },
-                onFailed = { failed = true },
+                onFailed = {
+                    failed = true
+                    showUI = true
+                },
                 contentPadding = PaddingValues(
-                    top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp,
-                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                    top = systemBars.calculateTopPadding() + 64.dp,
+                    bottom = systemBars.calculateBottomPadding(),
                 ),
+                backdrop = backdrop,
             )
         }
 
