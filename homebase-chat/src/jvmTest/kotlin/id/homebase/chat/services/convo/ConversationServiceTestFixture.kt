@@ -153,6 +153,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
             credentialsManager = credentialsManager,
             conversations = conversations,
             messageLookup = FakeMessageLookup(),
+            dbm = dbm,
         )
 
         return ConversationService(

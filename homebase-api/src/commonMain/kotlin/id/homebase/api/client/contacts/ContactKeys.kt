@@ -1,6 +1,7 @@
 package id.homebase.api.client.contacts
 
 import co.touchlab.kermit.Logger
+import id.homebase.api.client.isTransientNetworkFailure
 import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.OdinApiProviderBase
 import id.homebase.api.client.OdinClientErrorCode
@@ -26,7 +27,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -37,6 +40,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.io.encoding.Base64
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.uuid.Uuid
 
 /** A drive on another identity, by the slugs its app and the drive are registered under there. */
@@ -133,17 +137,30 @@ class ContactKeys internal constructor(
 
     suspend fun driveKey(odinId: OdinId, drive: PeerDrive): PeerKey = driveKeys(listOf(odinId), drive).getValue(odinId)
 
-    suspend fun driveKeys(odinIds: Collection<OdinId>, drive: PeerDrive): Map<OdinId, PeerKey> {
+    private class Miss(val at: Long, val key: PeerKey)
+
+    private val misses = MutableStateFlow<Map<Triple<Uuid, OdinId, PeerDrive>, Miss>>(emptyMap())
+
+    /** For [askAgainAfter], someone who had no key to give when asked isn't asked again: their answer then is the answer. */
+    suspend fun driveKeys(odinIds: Collection<OdinId>, drive: PeerDrive, askAgainAfter: Duration = Duration.ZERO): Map<OdinId, PeerKey> {
         val wanted = odinIds.distinct()
         if (wanted.isEmpty()) return emptyMap()
         val me = identityId() ?: return wanted.associateWith { PeerKey.Unknown(null) }
-        val local = held(me, wanted, drive)
-        val rest = wanted.filter { it !in local }
+        val held = held(me, wanted, drive)
+        val known = held + (wanted - held.keys).mapNotNull { odinId ->
+            misses.value[Triple(me, odinId, drive)]
+                ?.takeIf { now() - it.at in 0 until askAgainAfter.inWholeMilliseconds }
+                ?.let { odinId to it.key }
+        }
+        val rest = wanted.filter { it !in known }
         val heldSets = if (rest.isEmpty()) emptySet() else store.held(me, rest.map { it.domainName })
         val asked = inChunks(rest) { odinId ->
             if (odinId.domainName in heldSets) peer.lookup(odinId, drive) else fetched(me, odinId, drive)
         }
-        return wanted.associateWith { local[it] ?: asked.getValue(it) }
+        // Our own dropped connection says nothing about them.
+        val missed = asked.filterValues { it !is PeerKey.Ready && (it as? PeerKey.Unknown)?.cause?.isTransientNetworkFailure() != true }
+        if (missed.isNotEmpty()) misses.update { it + missed.map { (odinId, key) -> Triple(me, odinId, drive) to Miss(now(), key) } }
+        return wanted.associateWith { known[it] ?: asked.getValue(it) }
     }
 
     /** The key; throws what kept it from being read, or [PeerKeyUnavailable] when there's none. */

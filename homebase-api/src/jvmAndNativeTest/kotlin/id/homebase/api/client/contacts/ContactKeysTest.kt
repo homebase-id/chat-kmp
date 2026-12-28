@@ -1,6 +1,7 @@
 package id.homebase.api.client.contacts
 
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.NetworkException
 import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.FileSystemType
@@ -26,17 +27,21 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.time.Duration.Companion.minutes
 import kotlin.uuid.Uuid
 
 class ContactKeysTest {
 
-    private val me = Uuid.random()
     private val sam = OdinId("sam.dotyou.cloud")
     private val merry = OdinId("merry.dotyou.cloud")
     private val pippin = OdinId("pippin.dotyou.cloud")
+
+    private var now = 0L
+    private var me = Uuid.random()
+
     private val offline = IllegalStateException("offline")
 
-    private class Friend(var answer: ContactKeysAnswer?, var fails: Boolean = false)
+    private class Friend(var answer: ContactKeysAnswer?, var fails: Boolean = false, val failure: Exception? = null)
 
     private data class Setup(val keys: ContactKeys, val asked: MutableList<OdinId>, val askedDrive: MutableList<OdinId>)
 
@@ -49,11 +54,11 @@ class ContactKeysTest {
             keysOf = { odinId ->
                 asked += odinId
                 val friend = friends[odinId] ?: return@ContactKeys null
-                if (friend.fails) throw offline
+                if (friend.fails) throw friend.failure ?: offline
                 friend.answer
             },
             peer = PeerDriveKeys { odinId, _, _ -> askedDrive += odinId; driveAnswer(odinId) },
-            now = { 0L },
+            now = { now },
         )
         return Setup(keys, asked, askedDrive)
     }
@@ -121,6 +126,55 @@ class ContactKeysTest {
         assertIs<PeerKey.Unknown>(found.getValue(pippin), "our server failed and so did theirs: nothing held")
         assertEquals(setOf(sam, pippin), setup.askedDrive.toSet(), "the keys route failing falls back to their drive")
         assertContentEquals(filesyncPoint, assertIs<PeerKey.Ready>(setup.keys.driveKey(sam, PeerDrive("filesync", "files"))).key.bytes)
+    }
+
+    @Test
+    fun someoneWithNoKeyToGiveIsAskedAgainOnlyAfterAWhile_whenTheCallerSaysSo() = runBlocking {
+        val setup = setup(mapOf(pippin to Friend(null, fails = true)))
+        suspend fun lookup() = setup.keys.driveKeys(listOf(pippin), PeerDrive.Chat, askAgainAfter = 5.minutes).getValue(pippin)
+
+        assertEquals(PeerKey.NoDrive, lookupAt(0) { lookup() })
+        assertEquals(PeerKey.NoDrive, lookupAt(299_999) { lookup() })
+        assertEquals(1, setup.asked.size, "asked a moment ago")
+        setup.keys.driveKey(pippin, PeerDrive.Chat)
+        assertEquals(2, setup.asked.size, "a caller that doesn't say so asks")
+        lookupAt(599_999) { lookup() }
+        assertEquals(3, setup.asked.size, "five minutes later they are asked again")
+        lookupAt(1) { lookup() }
+        assertEquals(4, setup.asked.size, "a clock set back doesn't stretch the wait")
+        me = Uuid.random()
+        lookup()
+        assertEquals(5, setup.asked.size, "another identity asks for itself")
+    }
+
+    @Test
+    fun aKeyThatArrivesMeanwhileIsUsedAtOnce() = runBlocking {
+        val pippinPoint = point()
+        val friend = Friend(null, fails = true)
+        val setup = setup(mapOf(pippin to friend))
+        setup.keys.driveKeys(listOf(pippin), PeerDrive.Chat, askAgainAfter = 5.minutes)
+
+        friend.fails = false
+        friend.answer = ContactKeysAnswer(1, listOf(driveKey(pippinPoint)))
+        setup.keys.synced(listOf(keysFile(pippin, Uuid.random())))
+
+        val found = setup.keys.driveKeys(listOf(pippin), PeerDrive.Chat, askAgainAfter = 5.minutes).getValue(pippin)
+        assertContentEquals(pippinPoint, assertIs<PeerKey.Ready>(found).key.bytes)
+    }
+
+    @Test
+    fun ourOwnDroppedConnectionIsNotRemembered() = runBlocking {
+        val dropped = NetworkException(IllegalStateException("no network"))
+        val setup = setup(mapOf(pippin to Friend(null, fails = true, failure = dropped))) { throw dropped }
+
+        repeat(2) { setup.keys.driveKeys(listOf(pippin), PeerDrive.Chat, askAgainAfter = 5.minutes) }
+
+        assertEquals(2, setup.asked.size)
+    }
+
+    private suspend fun <T> lookupAt(at: Long, lookup: suspend () -> T): T {
+        now = at
+        return lookup()
     }
 
     @Test
