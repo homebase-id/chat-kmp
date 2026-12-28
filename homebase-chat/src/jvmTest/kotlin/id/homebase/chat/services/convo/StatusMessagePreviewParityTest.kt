@@ -34,7 +34,7 @@ import kotlin.uuid.Uuid
  *    fed by `selectAllConversationPlusLastMessage`, which **excludes**
  *    `dataType = 202`.
  *
- * Before the fix the live path called `withPreviewOf()` unconditionally on
+ * Before the fix the live path took the preview unconditionally on
  * its strictly-newer branch and set `latestMessageTimestamp = sqlUserDate`,
  * so a status message set the preview to *"You updated the conversation
  * photo"* and floated the row to the top — while a restart re-derived the
@@ -60,8 +60,8 @@ class StatusMessagePreviewParityTest {
     private val statusMessageMs = 2_000L
 
     /**
-     * What [ConversationMapper.mapToBasic] produces: identity + membership, the
-     * `" "` last-message placeholder, `unreadCount = 0`, and the sort key seeded
+     * What [ConversationMapper.mapToBasic] produces: identity + membership, no
+     * last message, `unreadCount = 0`, and the sort key seeded
      * from the persisted `localAppData.latestMessageTimestamp` — falling back to
      * `metadata.created` when the lastRead writeback has never flushed for this
      * thread (the common case for a thread the user hasn't opened).
@@ -69,7 +69,6 @@ class StatusMessagePreviewParityTest {
     private fun basicRow(sortKeyMs: Long = conversationCreatedMs) = ConversationUiModel(
         id = convoId,
         name = "the group",
-        lastMessage = " ",
         latestMessageTimestamp = Instant.fromEpochMilliseconds(sortKeyMs),
         unreadCount = 0,
         avatarInitials = "",
@@ -256,7 +255,7 @@ class StatusMessagePreviewParityTest {
             dataType = ChatProtocol.ChatAgentUiActionMessageDataType,
         )
         assertNull(bump(afterReal, press, statusMessageMs), "a card action reply must not change the conversation row")
-        assertEquals("see you tomorrow", afterReal.single().lastMessage)
+        assertEquals("see you tomorrow", afterReal.single().lastMessage?.text)
         assertEquals(1, afterReal.single().unreadCount)
     }
 
@@ -316,7 +315,7 @@ class StatusMessagePreviewParityTest {
 
         assertNotNull(updated)
         val row = updated.single()
-        assertEquals("see you tomorrow", row.lastMessage)
+        assertEquals("see you tomorrow", row.lastMessage?.text)
         assertEquals(realMessageMs, row.latestMessageTimestamp.toEpochMilliseconds())
         assertEquals(1, row.unreadCount)
     }

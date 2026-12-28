@@ -10,6 +10,7 @@ import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import id.homebase.api.common.OdinId
 import id.homebase.chat.data.ConversationUiModel
+import id.homebase.chat.data.textMessageHere
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
 import id.homebase.core.avatars.ConversationAvatarModel
 import id.homebase.core.ui.theme.HomebaseTheme
@@ -25,7 +26,7 @@ class ConversationItemRightClickTest {
         conversation = ConversationUiModel(
             id = Uuid.random(),
             name = "Fellowship",
-            lastMessage = "Second breakfast?",
+            newestMessage = textMessageHere("Second breakfast?"),
             latestMessageTimestamp = Instant.fromEpochMilliseconds(1_700_000_000_000),
             unreadCount = 0,
             unreadMentionCount = 0,

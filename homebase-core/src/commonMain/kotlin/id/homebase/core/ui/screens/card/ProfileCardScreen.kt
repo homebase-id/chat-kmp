@@ -149,6 +149,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
@@ -358,6 +359,11 @@ internal fun ProfileCardPager(
         viewModel.sendEvents.collect { event -> launch { snackbarHostState.showSnackbar(event.message()) } }
     }
 
+    // The editor (a route, or a pane page) takes this screen out of composition, so the view model carries "was open" across that round trip.
+    val returningFromEditor = remember { viewModel.takeSheetOpenOnReturn() }
+    val cardFirst = returningFromEditor || sentCard != null
+    var overview by rememberSaveable { mutableStateOf(!cardFirst) }
+
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
@@ -379,7 +385,8 @@ internal fun ProfileCardPager(
                         fileSystemHandler.shareFile(Path(event.path), viewModel.uiState.value.cardLink, onError)
                     }
                 }
-                ProfileCardEvent.CardFailed -> launch { snackbarHostState.showSnackbar(errCard) }
+                // The overview has no snackbar host: it would show over the next card opened, which has its own error if it still fails.
+                ProfileCardEvent.CardFailed -> if (!overview || !viewModel.uiState.value.cardFailed) launch { snackbarHostState.showSnackbar(errCard) }
                 ProfileCardEvent.ShareFailed -> launch { snackbarHostState.showSnackbar(errShare) }
                 ProfileCardEvent.CircleCardsUnsupported -> launch { snackbarHostState.showSnackbar(errCircleUnsupported) }
                 ProfileCardEvent.CircleDeleteFailed -> launch { snackbarHostState.showSnackbar(errCircleDelete) }
@@ -391,10 +398,6 @@ internal fun ProfileCardPager(
     }
 
     // A pane (desktop, web) shows the card in place; a phone's route shows it as a modal sheet.
-    // The editor (a route, or a pane page) takes this screen out of composition, so the view model carries "was open" across that round trip.
-    val returningFromEditor = remember { viewModel.takeSheetOpenOnReturn() }
-    val cardFirst = returningFromEditor || sentCard != null
-    var overview by rememberSaveable { mutableStateOf(!cardFirst) }
     val sheet = remember { AnchoredDraggableState(if (cardFirst) SheetValue.Open else SheetValue.Dismissed) }
     var dismissing by remember { mutableStateOf(false) }
     val sheetHeightPx = LocalWindowInfo.current.containerSize.height * SHEET_HEIGHT_FRACTION
@@ -476,8 +479,10 @@ internal fun ProfileCardPager(
     LaunchedEffect(host, reservedBottom) { if (!cardBands) host?.reserveBottom(reservedBottom) }
 
     CardExpressiveTheme {
-        val topColor by cardEdgeColor(uiState.cardTopArgb, uiState.design)
-        val bottomColor by cardEdgeColor(uiState.cardBottomArgb, uiState.design)
+        // The title and the load error are theme text: unreadable on a design's colour, so without a card the ground is the overview's.
+        val noCardArgb = MaterialTheme.colorScheme.surfaceContainer.toArgb().takeIf { cards.isEmpty() }
+        val topColor by cardEdgeColor(noCardArgb ?: uiState.cardTopArgb, uiState.design)
+        val bottomColor by cardEdgeColor(noCardArgb ?: uiState.cardBottomArgb, uiState.design)
         // Under a band the sheet's clip rounds the top; the native view rounds only the corners it reaches.
         val cardShape = if (cardBands) sheetShape.copy(topStart = ZeroCorner, topEnd = ZeroCorner) else sheetShape
         val body: @Composable (Modifier) -> Unit = { bodyModifier ->
@@ -494,12 +499,11 @@ internal fun ProfileCardPager(
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         when {
-                            uiState.loadFailed && cards.isEmpty() -> CardErrorPlate(
-                                message = MR.string.profile_edit_load_failed,
+                            cards.isEmpty() -> NoCards(
+                                loadFailed = uiState.loadFailed,
                                 onRetry = viewModel::onRetry,
                                 modifier = Modifier.align(Alignment.Center),
                             )
-                            cards.isEmpty() -> ContainedLoadingIndicator(modifier = Modifier.align(Alignment.Center))
                             overview && !sheeted -> CardOverview(
                                 uiState = uiState,
                                 tiles = tiles,
@@ -510,6 +514,7 @@ internal fun ProfileCardPager(
                                 },
                                 onCapture = viewModel::captureEditorTiles,
                                 onNewCard = onNewCard.takeIf { uiState.circleCardsSupported },
+                                onRetry = viewModel::onRetry,
                                 modifier = Modifier.fillMaxSize(),
                             )
                             else -> selectedCard?.let { card ->
@@ -607,6 +612,7 @@ internal fun ProfileCardPager(
                     },
                     onCapture = viewModel::captureEditorTiles,
                     onNewCard = onNewCard.takeIf { uiState.circleCardsSupported },
+                    onRetry = viewModel::onRetry,
                 )
                 if (!overview) {
                     Spacer(
@@ -706,6 +712,7 @@ private fun CardOverviewPage(
     onOpen: (CardAudience) -> Unit,
     onCapture: suspend () -> Unit,
     onNewCard: (() -> Unit)?,
+    onRetry: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
         Row(
@@ -728,6 +735,7 @@ private fun CardOverviewPage(
             onOpen = onOpen,
             onCapture = onCapture,
             onNewCard = onNewCard,
+            onRetry = onRetry,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             topRoom = 8.dp,
         )
@@ -1384,6 +1392,12 @@ internal fun AudienceGlyph(icon: ImageVector, emoji: String?, size: Dp, modifier
             )
         }
     }
+}
+
+@Composable
+internal fun NoCards(loadFailed: Boolean, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    if (loadFailed) CardErrorPlate(message = MR.string.profile_edit_load_failed, onRetry = onRetry, modifier = modifier)
+    else ContainedLoadingIndicator(modifier)
 }
 
 // One message for both preview failures, on the neutral ground: it reads as blocked, not alarming; only the icon carries the error role.

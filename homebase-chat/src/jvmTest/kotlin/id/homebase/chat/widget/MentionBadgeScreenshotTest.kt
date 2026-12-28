@@ -22,6 +22,7 @@ import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
 import id.homebase.api.common.OdinId
 import id.homebase.chat.data.ConversationUiModel
+import id.homebase.chat.data.textMessageHere
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
 import id.homebase.core.avatars.ConversationAvatarModel
 import id.homebase.core.ui.theme.HomebaseTheme
@@ -43,7 +44,7 @@ class MentionBadgeScreenshotTest {
         conversation = ConversationUiModel(
             id = Uuid.random(),
             name = name,
-            lastMessage = "@frodo.demo.rocks are you coming tonight?",
+            newestMessage = textMessageHere("@frodo.demo.rocks are you coming tonight?"),
             latestMessageTimestamp = Instant.fromEpochMilliseconds(1_700_000_000_000),
             unreadCount = unread,
             unreadMentionCount = mentions,

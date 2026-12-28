@@ -10,6 +10,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +33,8 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.automirrored.filled.Forward
+import androidx.compose.material.icons.filled.SlowMotionVideo
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -69,6 +73,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.files.uprightAspect
 import id.homebase.api.image.toImageBitmap
 import id.homebase.api.video.isHlsVideo
@@ -85,6 +90,7 @@ import id.homebase.chat.widget.video.VideoControlsStyle
 import id.homebase.chat.widget.video.VideoErrorMessage
 import id.homebase.chat.widget.video.VideoFailure
 import id.homebase.chat.widget.video.VideoPlayback
+import id.homebase.chat.widget.video.VideoPlayDisc
 import id.homebase.chat.widget.video.VideoPlaybackControls
 import id.homebase.chat.widget.video.VideoPlaybackDriver
 import id.homebase.chat.widget.video.VideoPlayerSurface
@@ -96,6 +102,8 @@ import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.mediaSharedKey
 import id.homebase.core.media.subsample.FlightStandIn
 import id.homebase.core.media.subsample.landed
+import id.homebase.core.ui.OverPage
+import id.homebase.core.ui.awaitUpWithinSlop
 import id.homebase.resources.MR
 import id.homebase.resources.cd_pause_video
 import id.homebase.resources.cd_toggle_video_controls
@@ -106,6 +114,8 @@ import id.homebase.resources.chat_options
 import id.homebase.resources.menu_back
 import id.homebase.resources.share
 import id.homebase.resources.upload_percent
+import id.homebase.resources.video_normal_speed
+import id.homebase.resources.video_slow_motion
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -124,6 +134,7 @@ fun FullScreenVideoPlayer(
     extraActions: @Composable () -> Unit = {},
     menuItems: List<ViewerMenuItem> = emptyList(),
     onNavigateToMessage: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
     onForward: (() -> Unit)? = null,
     actions: List<ViewerAction> = emptyList(),
@@ -138,6 +149,8 @@ fun FullScreenVideoPlayer(
     poster: (@Composable () -> Unit)? = null,
     // Titled with the video's day and time rather than a name (Photos).
     titledByDay: Boolean = false,
+    // The message's other attachments, over the controls.
+    rail: (@Composable () -> Unit)? = null,
 ) {
     var showUI by showUIState
     val playback = remember(data) { VideoPlayback() }
@@ -176,6 +189,7 @@ fun FullScreenVideoPlayer(
         onShare = onShare,
         onForward = onForward,
         actions = actions,
+        rail = rail,
         modifier = modifier,
         topBar = { barModifier ->
             FullScreenVideoTopBar(
@@ -187,8 +201,9 @@ fun FullScreenVideoPlayer(
                 isDownloading = isDownloading,
                 uploadStatus = uploadStatus,
                 extraActions = extraActions,
-                menuItems = menuItems,
+                menuItems = menuItems + slowMotionItem(playback, enabled = playback.takesSpeed && !failed),
                 onNavigateToMessage = onNavigateToMessage,
+                onDelete = onDelete,
                 modifier = barModifier,
             )
         },
@@ -212,7 +227,8 @@ fun FullScreenVideoPlayer(
                     key(attempt) {
                         VideoContent(
                             data = data,
-                            playback = playback.takeIf { style != null },
+                            playback = playback,
+                            drawsControls = style != null,
                             onDownloadProgress = { downloadProgress = it },
                             onPlayerDone = { posterDone = true },
                             onFailed = {
@@ -229,7 +245,7 @@ fun FullScreenVideoPlayer(
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
-                    if (!posterDone) {
+                    if (!posterDone || (style == null && OverPage.isOpen && !failed)) {
                         if (poster != null) poster() else VideoStillOf(still, localThumbnail)
                     }
                     // A remote surface draws its own failure; a local one leaves it to its caller.
@@ -239,6 +255,15 @@ fun FullScreenVideoPlayer(
         },
     )
 }
+
+@Composable
+private fun slowMotionItem(playback: VideoPlayback, enabled: Boolean): ViewerMenuItem = ViewerMenuItem(
+    label = stringResource(if (playback.isSlow) MR.string.video_normal_speed else MR.string.video_slow_motion),
+    icon = if (playback.isSlow) Icons.Default.Speed else Icons.Default.SlowMotionVideo,
+    // Listed all the same, so the items under it don't move while the menu is open.
+    enabled = enabled,
+    onClick = playback::toggleSlowMotion,
+)
 
 /** The viewer's layout around any [video], so the chrome can be tested without a player. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -260,6 +285,7 @@ internal fun VideoViewerLayout(
     onShowUI: () -> Unit = {},
     // Not the browser's bars: they sit around the video.
     barsWait: Boolean = false,
+    rail: (@Composable () -> Unit)? = null,
 ) {
     val backdrop = viewerBackdrop(showUI, onBarsRevealed = onShowUI)
     // A tap mid-flight would toggle bars that aren't there.
@@ -280,7 +306,7 @@ internal fun VideoViewerLayout(
                 Column(Modifier.fillMaxSize()) {
                     topBar(Modifier)
                     video(Modifier.weight(1f).fillMaxWidth())
-                    BottomBar(caption, onShare, onForward, actions, controls = null)
+                    BottomBar(caption, onShare, onForward, actions, rail, controls = null)
                 }
                 if (ringProgress != null) {
                     DownloadProgress(ringProgress, Modifier.align(Alignment.Center))
@@ -292,7 +318,10 @@ internal fun VideoViewerLayout(
                 video(
                     Modifier.fillMaxSize()
                         .semantics { onClick(label = toggleLabel) { toggleUI(); true } }
-                        .pointerInput(Unit) { detectTapGestures(onTap = { toggleUI() }) },
+                        .pointerInput(Unit) {
+                            // Not detectTapGestures: to it a swipe that ends on the video is a tap.
+                            awaitEachGesture { if (awaitUpWithinSlop(awaitFirstDown()) != null) toggleUI() }
+                        },
                 )
                 ViewerBar(visible = showUI, waiting = barsWait, modifier = Modifier.align(Alignment.TopCenter).onSizeChanged { topBarHeight = it.height }) {
                     topBar(Modifier)
@@ -304,7 +333,7 @@ internal fun VideoViewerLayout(
                     enter = fadeIn() + slideInVertically { it },
                     exit = fadeOut() + slideOutVertically { it },
                 ) {
-                    BottomBar(caption, onShare, onForward, actions) { leading, trailing ->
+                    BottomBar(caption, onShare, onForward, actions, rail) { leading, trailing ->
                         VideoPlaybackControls(playback, style, leading = leading, trailing = trailing)
                     }
                 }
@@ -377,6 +406,7 @@ private fun BottomBar(
     onShare: (() -> Unit)?,
     onForward: (() -> Unit)?,
     actions: List<ViewerAction>,
+    rail: (@Composable () -> Unit)?,
     controls: (@Composable (leading: (@Composable () -> Unit)?, trailing: (@Composable () -> Unit)?) -> Unit)?,
 ) {
     val share = @Composable {
@@ -393,7 +423,7 @@ private fun BottomBar(
             }
         }
     }
-    if (controls == null && caption.isBlank() && onShare == null && onForward == null && actions.isEmpty()) return
+    if (controls == null && caption.isBlank() && onShare == null && onForward == null && actions.isEmpty() && rail == null) return
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val maxCaptionHeight = (maxHeight * 0.15f).coerceAtLeast(60.dp)
         Column(
@@ -418,6 +448,7 @@ private fun BottomBar(
                         .testTag("videoCaption"),
                 )
             }
+            if (rail != null) Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { rail() }
             if (controls != null) {
                 controls(share.takeIf { onShare != null }, forward.takeIf { onForward != null })
             } else if (onShare != null || onForward != null) {
@@ -466,6 +497,16 @@ private fun VideoStillOf(still: HomebaseImageData?, localThumbnail: ImageBitmap?
     }
 }
 
+/** A video's page until it's swiped to: a player plays as soon as it's there. */
+@Composable
+internal fun VideoPageStill(data: FullScreenOverlay.VideoPlayerData, preload: Boolean) {
+    if (preload && data.localFilePath == null) VideoPreloadEffect(remember(data) { data.toVideoData() })
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        VideoStillOf(remember(data) { data.stillImageData() }, localVideoThumbnail(data))
+        VideoPlayDisc()
+    }
+}
+
 /** Cropped like its tile, which the stand-in starts as. */
 @Composable
 private fun VideoFlightStill(still: HomebaseImageData?, localThumbnail: ImageBitmap?) {
@@ -486,6 +527,35 @@ private fun localVideoThumbnail(data: FullScreenOverlay.VideoPlayerData): ImageB
     return remember(local?.thumbnailBytes) { local?.thumbnailBytes?.takeIf { it.isNotEmpty() }?.toImageBitmap() }
 }
 
+internal fun FullScreenOverlay.ViewMessageData.playerOf(video: PayloadDescriptor) = FullScreenOverlay.VideoPlayerData(
+    fileId = fileId,
+    driveId = driveId,
+    payloadKey = video.key,
+    // A public post's payload can have an IV, and is plaintext all the same.
+    keyHeader = if (isEncrypted) video.keyHeaderIn(keyHeader) else KeyHeader.empty(),
+    payload = video,
+    isEncrypted = isEncrypted,
+    peer = peer,
+)
+
+/** The player for [payload]; null for a photo, and for a video not uploaded yet that isn't on this device. */
+internal fun FullScreenOverlay.ViewMessageData.videoPlayer(payload: PayloadDescriptor, local: LocalAttachmentContext?): FullScreenOverlay.VideoPlayerData? {
+    val localFile = (local as? LocalAttachmentContext.Video)?.localFilePath
+    if (!payload.isVideo() || (isEncrypted && payload.iv == null && localFile == null)) return null
+    return playerOf(payload).copy(
+        localFilePath = localFile,
+        uploadMessageId = messageId.takeIf { localFile != null },
+        messageId = messageId,
+        title = title,
+        userDate = userDate,
+        caption = content,
+    )
+}
+
+/** What opens for the selected payload: a video alone in its player, anything else in the viewer that pages them all. */
+fun FullScreenOverlay.ViewMessageData.opened(local: LocalAttachmentContext? = null): FullScreenOverlay.MediaViewer =
+    payloads.singleOrNull()?.let { videoPlayer(it, local) } ?: this
+
 // Decrypted with the payload's own IV; an encrypted payload without one has nothing to show yet.
 internal fun FullScreenOverlay.VideoPlayerData.stillImageData(): HomebaseImageData? {
     if (isEncrypted && payload.iv == null) return null
@@ -503,7 +573,8 @@ internal fun FullScreenOverlay.VideoPlayerData.stillImageData(): HomebaseImageDa
 @Composable
 private fun VideoContent(
     data: FullScreenOverlay.VideoPlayerData,
-    playback: VideoPlayback?,
+    playback: VideoPlayback,
+    drawsControls: Boolean,
     onDownloadProgress: (Float) -> Unit,
     onPlayerDone: () -> Unit,
     onFailed: (VideoFailure) -> Unit,
@@ -524,7 +595,7 @@ private fun VideoContent(
             onError = { onDownloadProgress(1f); onFailed(it) }, onFirstFrame = onPlayerDone, onRetry = onRetry,
             startPositionMs = startPositionMs,
         )
-        trimmed && playback != null -> TrimmedClip(
+        trimmed && drawsControls -> TrimmedClip(
             filePath = localPath,
             clipStartMs = localCtx.trimStartMs ?: 0L,
             clipEndMs = localCtx.trimEndMs ?: clipDuration,
@@ -648,6 +719,7 @@ internal fun FullScreenVideoTopBar(
     extraActions: @Composable () -> Unit,
     menuItems: List<ViewerMenuItem>,
     onNavigateToMessage: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var showMenu by remember { mutableStateOf(false) }
@@ -682,7 +754,9 @@ internal fun FullScreenVideoTopBar(
                     modifier = Modifier.padding(end = 8.dp),
                 )
             }
-            if (onSave != null || onNavigateToMessage != null || menuItems.isNotEmpty()) {
+            if (onSave != null || onNavigateToMessage != null || onDelete != null || menuItems.any { it.enabled }) {
+                // Gone while open, it would come back open.
+                DisposableEffect(Unit) { onDispose { showMenu = false } }
                 Box {
                     IconButton(onClick = { showMenu = true }) {
                         Icon(
@@ -696,6 +770,7 @@ internal fun FullScreenVideoTopBar(
                         hostItems = menuItems,
                         onSave = closingMenu(onSave),
                         onNavigateToMessage = closingMenu(onNavigateToMessage),
+                        onDelete = closingMenu(onDelete),
                     )
                 }
             }

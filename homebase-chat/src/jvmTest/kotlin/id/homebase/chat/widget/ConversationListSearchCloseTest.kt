@@ -18,6 +18,7 @@ import id.homebase.chat.conversationlist.ConversationListContentModel
 import id.homebase.chat.conversationlist.ConversationListContentState
 import id.homebase.chat.conversationlist.ConversationListUiState
 import id.homebase.chat.data.ConversationUiModel
+import id.homebase.chat.data.textMessageHere
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
 import id.homebase.core.avatars.ConversationAvatarModel
 import id.homebase.core.ui.theme.HomebaseTheme
@@ -36,7 +37,7 @@ class ConversationListSearchCloseTest {
         conversation = ConversationUiModel(
             id = Uuid.random(),
             name = name,
-            lastMessage = "hi",
+            newestMessage = textMessageHere("hi"),
             latestMessageTimestamp = Instant.fromEpochMilliseconds(1_700_000_000_000),
             unreadCount = 0,
             unreadMentionCount = 0,

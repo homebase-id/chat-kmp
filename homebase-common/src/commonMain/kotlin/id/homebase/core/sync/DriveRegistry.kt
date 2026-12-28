@@ -114,7 +114,7 @@ class DriveRegistry(
     suspend fun loadDrives(): List<LabeledDrive> = loadLocalRegistry() ?: emptyList()
 
     // Null = no registry row locally, which is "not synced yet", never "no drives": the file is
-    // never deleted, and the windowed chat sync can skip a registry file older than its window.
+    // never deleted.
     private suspend fun loadLocalRegistry(): List<LabeledDrive>? {
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null
         val file = databaseManager.driveMainIndex.selectHomebaseFileByUnique(

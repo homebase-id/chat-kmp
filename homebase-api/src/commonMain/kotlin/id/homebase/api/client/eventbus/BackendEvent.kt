@@ -140,16 +140,22 @@ sealed interface BackendEvent {
             val errorMessage: String?  // Or add throwable: Throwable
         ) : OutboxEvent
 
-        data class ItemEnqueued(
-            val driveId: Uuid,
+        /** A row was queued, or started or ended an attempt. */
+        sealed interface RowEvent : OutboxEvent {
+            val driveId: Uuid
             val uniqueId: Uuid
-        ) : OutboxEvent
+        }
+
+        data class ItemEnqueued(
+            override val driveId: Uuid,
+            override val uniqueId: Uuid
+        ) : RowEvent
         // When beginning to send an item we guarantee itemStarted event (0%)
         data class ItemStarted(
-            val driveId: Uuid,
-            val fileId: Uuid,
+            override val driveId: Uuid,
+            override val uniqueId: Uuid,
             val totalBytes: Long? = null
-        ) : OutboxEvent  // Only raised by Drive.sync()
+        ) : RowEvent  // Only raised by Drive.sync()
 
         // Progress during the sending of an item ]0..100[ %
         data class ItemProgress(
@@ -165,27 +171,28 @@ sealed interface BackendEvent {
         ) : OutboxEvent  // New: For ongoing upload progress updates
 
         data class ItemFailed(
-            val driveId: Uuid,
-            val uniqueId: Uuid
-        ) : OutboxEvent
+            override val driveId: Uuid,
+            override val uniqueId: Uuid
+        ) : RowEvent
 
         // When the item has been delivered we guarantee itemCompleted event (100%)
         data class ItemCompleted(
-            val driveId: Uuid,
-            val uniqueId: Uuid
-        ) : OutboxEvent  // Only raised by Drive.sync()
+            override val driveId: Uuid,
+            override val uniqueId: Uuid
+        ) : RowEvent  // Only raised by Drive.sync()
 
         /** The upload was stopped by [id.homebase.api.sync.database.OutboxSync.stopUpload] and its row removed. */
         data class ItemStopped(
-            val driveId: Uuid,
-            val uniqueId: Uuid,
-        ) : OutboxEvent
+            override val driveId: Uuid,
+            override val uniqueId: Uuid,
+        ) : RowEvent
 
         /** Fired when an optimistic write is rolled back because the message never reached
          *  the outbox (e.g. tryEnqueue failed). Distinct from a deleted file. */
         data class OptimisticRollback(
             val driveId: Uuid,
             val uniqueId: Uuid,
+            val groupId: Uuid?,
         ) : OutboxEvent
 
         /** Fired when an item is permanently dropped — either a permanent
@@ -193,11 +200,11 @@ sealed interface BackendEvent {
          *  [reason] is human-readable diagnostics (classifier reason or
          *  "retries exhausted (N)"), for logs/Message Info — not for branching. */
         data class OutboxItemDropped(
-            val driveId: Uuid,
-            val uniqueId: Uuid,
+            override val driveId: Uuid,
+            override val uniqueId: Uuid,
             val attempts: Int,
             val reason: String? = null,
-        ) : OutboxEvent
+        ) : RowEvent
 
     }
     // Add sealed interface UploadUpdate for Outbox / upload status

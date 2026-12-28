@@ -1,5 +1,6 @@
 package id.homebase.chat.services
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import id.homebase.api.client.contacts.ContactKeys
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.drives.files.DriveFileProvider
@@ -132,6 +133,7 @@ class ChatMessageSenderServiceTestFixture : AutoCloseable {
             credentialsManager = credentialsManager,
             conversations = conversationLookup,
             messageLookup = messageLookup?.invoke(dbm) ?: FakeMessageLookup(),
+            dbm = dbm,
             encryptor = encryptorOverride ?: payloadEncryptor,
             httpClient = HttpClient(MockEngine { request -> engineHandler(request) }),
             fileOps = fileOps,
@@ -258,7 +260,11 @@ class SeedableConversationLookup(private val testDomain: String) : ConversationP
     override suspend fun refreshUnreadCount(conversationId: Uuid) {}
 
     override fun getDirtyConversationIds(): List<Uuid> =
-        conversations.values.filter { it.dirty }.map { it.id }
+        conversations.values.filter { it.dirty || it.previewDue }.map { it.id }
+
+    override fun setPreviewDue(conversationId: Uuid, isDue: Boolean) {
+        conversations[conversationId] = (conversations[conversationId] ?: return).copy(previewDue = isDue)
+    }
 
     override suspend fun clearLastReadDirtyIfUnchanged(
         conversationId: Uuid,
@@ -279,7 +285,6 @@ internal fun testConversation(
 ): ConversationUiModel = ConversationUiModel(
     id = conversationId,
     name = "test",
-    lastMessage = "",
     latestMessageTimestamp = Instant.fromEpochMilliseconds(0),
     admins = setOf(OdinId(owner)),
     unreadCount = 0,
@@ -304,6 +309,7 @@ internal fun testChatMessageSenderService(
     credentialsManager: CredentialsManager,
     conversations: ConversationParticipantLookup,
     messageLookup: MessageLookup,
+    dbm: DatabaseManager,
     encryptor: PayloadBundleEncryptor = FakePayloadBundleEncryptor(),
     httpClient: HttpClient = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }),
     fileOps: FileOperationsProvider = NoopFileOperationsProvider(),
@@ -331,6 +337,7 @@ internal fun testChatMessageSenderService(
             payloadCacheSeeder = cacheSeeder,
         ),
         payloadDownloadService = PayloadDownloadService(payloadReader, fileOps),
+        contactKeys = ContactKeys(httpClient, credentialsManager, dbm),
         shareSuggestionDonor = ShareSuggestionDonor(),
     )
 }

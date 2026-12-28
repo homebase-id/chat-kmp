@@ -7,6 +7,7 @@ import id.homebase.api.client.drives.files.TransferStatus
 import id.homebase.api.client.drives.upload.SendFileRequest
 import id.homebase.api.common.OdinId
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.sync.database.ContactKeysWrapper
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.MessageUiModel
 import io.ktor.client.engine.mock.respond
@@ -84,7 +85,24 @@ class ChatMessageSenderServiceSendAgainTest {
         }
     }
 
+    @Test
+    fun `the key someone's server refused is dropped, so the next message is sealed to their current one`() = withSender { service, _ ->
+        val me = ChatMessageStreamTestFixture.testIdentityId
+        listOf("bob.test", "carol.test").forEach { keys.replace(me, it, null, 0L, emptyList()) }
+
+        service.sendAgain(
+            message(),
+            listOf(
+                entry("bob.test", TransferStatus.RecipientIdentityReturnedSealedToUnknownKey),
+                entry("carol.test", TransferStatus.SendingServerTooManyAttempts),
+            ),
+        ) {}
+
+        assertEquals(listOf("carol.test"), keys.allHeld(me))
+    }
+
     private lateinit var lookup: SeedableConversationLookup
+    private lateinit var keys: ContactKeysWrapper
 
     private fun withSender(
         status: String = "enqueued",
@@ -101,6 +119,7 @@ class ChatMessageSenderServiceSendAgainTest {
             })
             fixture.seedConversation(conversationId, others = listOf("bob.test", "carol.test", "dave.test", "erin.test"))
             lookup = fixture.conversationLookup
+            keys = fixture.dbm.contactKeys
             block(service, sent)
         }
     }

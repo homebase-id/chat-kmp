@@ -6,6 +6,7 @@ import id.homebase.api.client.causes
 import id.homebase.api.client.lostConnection
 import id.homebase.api.client.serverAnswer
 import id.homebase.api.client.serverReason
+import id.homebase.api.sync.database.UploadFailure
 import id.homebase.core.localization.TranslationUtil
 import id.homebase.resources.MR
 import id.homebase.resources.drive_sync_free_up_space_body
@@ -15,6 +16,10 @@ import id.homebase.resources.error_sign_in_again
 import id.homebase.resources.error_storage_full
 import id.homebase.resources.error_unknown
 import id.homebase.resources.error_unreachable
+import id.homebase.resources.msg_storage_full
+import id.homebase.resources.msg_waiting_last_attempt_failed
+import id.homebase.resources.msg_waiting_server_busy
+import id.homebase.resources.msg_waiting_unreachable
 import org.jetbrains.compose.resources.StringResource
 
 /** Why a step failed, for its "%1$s" (UI_BEHAVIORS.md §3): never the engine's text for a lost connection or a server answer. */
@@ -46,6 +51,21 @@ val FailureKind.knownText: StringResource?
         FailureKind.LocalDatabase -> MR.string.drive_sync_free_up_space_body
         FailureKind.Other -> null
     }
+
+/** [failureReason] for a message the outbox sends again by itself: never "try again", and it quotes only the server. */
+fun UploadFailure.waitingToSendReason(): FailureReason = when {
+    lostConnection -> FailureReason.Known(MR.string.msg_waiting_unreachable)
+    serverReason != null -> FailureReason.Quoted(serverReason!!)
+    else -> FailureReason.Known(
+        when (kind) {
+            FailureKind.Server -> MR.string.msg_waiting_server_busy
+            FailureKind.StorageFull -> MR.string.msg_storage_full
+            FailureKind.SessionExpired, FailureKind.NoDriveKey -> MR.string.error_sign_in_again
+            FailureKind.PermissionDenied -> MR.string.error_no_access
+            FailureKind.Network, FailureKind.LocalDatabase, FailureKind.Other -> MR.string.msg_waiting_last_attempt_failed
+        },
+    )
+}
 
 suspend fun FailureReason.text(): String = when (this) {
     is FailureReason.Known -> TranslationUtil.getString(res)

@@ -161,17 +161,18 @@ class FullScreenVideoPlayerTest {
         onAllNodesWithTag("fullScreenVideoPlay").assertCountEquals(0)
         onAllNodesWithTag("fullScreenVideoPoster", useUnmergedTree = true).assertCountEquals(0)
     } }
+}
 
-    private fun withNoPlayer(test: () -> Unit) {
-        val native = nativeBackendAvailable
-        val vlc = vlcAvailable
-        nativeBackendAvailable = { false }
-        vlcAvailable = { false }
-        try {
-            test()
-        } finally {
-            nativeBackendAvailable = native
-            vlcAvailable = vlc
-        }
+/** As on CI: a player's failure stands for the player, and brings the bars in. */
+internal fun withNoPlayer(test: () -> Unit) {
+    val native = nativeBackendAvailable
+    val vlc = vlcAvailable
+    nativeBackendAvailable = { false }
+    vlcAvailable = { false }
+    try {
+        test()
+    } finally {
+        nativeBackendAvailable = native
+        vlcAvailable = vlc
     }
 }

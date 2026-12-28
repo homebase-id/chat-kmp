@@ -32,7 +32,6 @@ import id.homebase.api.coroutines.supervisedScope
 import id.homebase.api.coroutines.ioDispatcher
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.client.drives.files.DriveFileProvider
-import id.homebase.api.client.drives.files.RecipientSeals
 import id.homebase.api.client.drives.upload.DriveUploadProvider
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.emitAll
@@ -318,7 +317,6 @@ import id.homebase.photobase.backup.BackupPauseReason
 import id.homebase.photobase.backup.SignInResume
 import id.homebase.api.client.drives.isMissingDriveKey
 import kotlinx.coroutines.launch
-import id.homebase.core.moments.services.OldMomentsToPhotos
 import id.homebase.core.ui.screens.moments.ChatMomentsViewModel
 import id.homebase.core.moments.services.MomentsVideoSession
 import id.homebase.api.client.eventbus.EventBus
@@ -518,7 +516,6 @@ val appModule = module {
     // region Location add-on
     single { LocationPreferences(get()) }
     single { DeveloperPreferences(get()) }
-    single { RecipientSeals(get<ContactKeys>()) { get<DeveloperPreferences>().sealChatSends.value } }
     single { LocationDeviceId() }
     single<DeviceSensors> { createDeviceSensors() }
     single { LocationPointStore(databaseManager = get(), deviceSensors = get()) }
@@ -705,7 +702,7 @@ val appModule = module {
         DriveSyncManager(
             get(), get(), get(), get(), get(),
             mandatoryDrives = mandatorySyncDrives.associate { it.drive.alias to it.label },
-            driveSyncPolicies = mapOf(SystemDriveConstants.chatDrive.alias to chatDriveSyncPolicy),
+            driveSyncPolicies = mapOf(SystemDriveConstants.chatDrive.alias to chatDriveSyncPolicy(keepsMessages = databaseIsKept)),
             // Chat is the landing screen (and web's first paint): first claim on the greedy budget.
             // Feed, Moments and Photos are large and not visible on first paint: after every small drive.
             collectionHead = listOf(chatLabeledDrive.drive.alias),
@@ -718,7 +715,7 @@ val appModule = module {
             appQuery = { drive -> appDrives.value.appOf(drive)?.query },
             appSignedIn = { drive -> appDrives.value.appOf(drive)?.session?.signedIn != false },
             loadAppSignIns = { appDrives.value.load() },
-            syncedOnceOpened = if (isWeb()) drivesSyncedOnceOpened else emptySet(),
+            syncedOnceOpened = if (databaseIsKept) emptySet() else drivesSyncedOnceOpened,
         )
     }
 
@@ -900,6 +897,8 @@ val appModule = module {
                 // and Compose composition are still in progress, saving ~800ms.
                 val conversationStream = get<ConversationStream>()
                 conversationStream.reset()
+                // Before start: the first load can already find a preview to change.
+                conversationStream.onPreviewDue = { get<ConversationService>().writePreviewsSoon() }
                 conversationStream.start()
                 get<ContactService>().start()
                 get<CallHistoryService>()
@@ -917,7 +916,6 @@ val appModule = module {
                 // here and NOT createdAtStart: Koin starts before the database (AppStartup).
                 get<ChatMediaAutoSaveService>()
                 get<MomentPhotoCopyService>().start()
-                get<OldMomentsToPhotos>().start()
                 // Likewise: it takes the sealed key headers files arrive with, so it's in place before the first sync.
                 get<KeyHeaderTransformQueue>()
                 // Likewise: it takes in friends' keys files as they sync, so a send seals with no network.
@@ -1397,7 +1395,6 @@ val appModule = module {
             contactService = get(),
             connectionService = get(),
             connectionRequestService = get(),
-            driveFileProvider = get<id.homebase.api.client.drives.files.DriveFileProvider>(),
             payloadReader = get(),
             shareContentProcessor = get(),
             vCardDescriptorFactory = get(),
@@ -1754,30 +1751,20 @@ val appModule = module {
     single(MomentAlbumsQualifier) { photoAlbums(AlbumKind.Moments) }
     single {
         val photos = photos()
-        val chat = get<CredentialsManager>()
         MomentCopies(
             fileOps = get(),
-            ready = combine(get<OptionalDriveActivation>().isActivatedFlow(photosLabeledDrive), photos.driveKeys.lockedDrives) { mounted, locked ->
-                mounted && PhotobaseProtocol.DriveAlias !in locked
-            }.distinctUntilChanged(),
+            // A sign-in a locked start couldn't read yet counts: asking whether Photos is ready reads it again.
+            setUp = combine(
+                get<OptionalDriveActivation>().isActivatedFlow(photosLabeledDrive), photos.session.needsSetUp, photos.session.signIn,
+            ) { mounted, needsSetUp, _ -> mounted && !needsSetUp },
             readyNow = { photosMounted() && PhotosDrive(photos).notReadyNow() == null },
             dedupe = ServerBackupDedupe(photos.query),
             albums = get(MomentAlbumsQualifier),
             outboxSync = get(),
             uploadService = get(),
             scope = supervisedScope("moment-copies", ioDispatcher),
-            copyFile = photos.uploads::copyFile,
-            // The Chat app holds the Moments drive; Photos doesn't.
-            sourceToken = { chat.getActiveCredentials()?.clientAccessToken },
         )
     } bind MomentPhotoLibrary::class
-    single {
-        val copies = get<MomentCopies>()
-        OldMomentsToPhotos(
-            get(), get(), get(), get<OptionalDriveActivation>().isActivatedFlow(momentsLabeledDrive), get(), copies.ready, copies::isReady, copies::copyOldMoment, copies::send,
-            supervisedScope("old-moments", ioDispatcher),
-        )
-    }
     single { PhotoCommentsService(get(), get(), get(), get(), get(), get(), photos().query, get()) }
     single { PhotoActionService(get(), get(), get(), get(), photos().reactions) }
     factory<PhotoInfoSource> {

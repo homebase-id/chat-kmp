@@ -28,6 +28,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
@@ -40,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.common.OdinId
@@ -53,6 +55,8 @@ import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.clipboard.rememberCopyToClipboard
 import id.homebase.core.localization.TranslationUtil
+import id.homebase.core.util.FailureReason
+import id.homebase.core.util.formatHms
 import id.homebase.core.util.formateDateTime
 import id.homebase.core.util.text
 import id.homebase.core.widget.SettingsSectionHeader
@@ -69,20 +73,21 @@ import id.homebase.resources.label_message_id
 import id.homebase.resources.label_sent
 import id.homebase.resources.error_delivery_failed
 import id.homebase.resources.action_try_now
+import id.homebase.resources.msg_copy_failure_details
+import id.homebase.resources.msg_loading_recipients_and_reactions
 import id.homebase.resources.msg_next_attempt_countdown
 import id.homebase.resources.msg_next_attempt_shortly
-import id.homebase.resources.msg_outbox_checked_out_stuck
 import id.homebase.resources.msg_outbox_entry_lingering
 import id.homebase.resources.msg_send_attempt
 import id.homebase.resources.msg_stuck_reason
-import id.homebase.resources.msg_storage_full
+import id.homebase.resources.msg_trying_again
 import id.homebase.resources.msg_waiting_for_connection
+import id.homebase.resources.msg_waiting_to_send
 import id.homebase.resources.msg_waiting_on_earlier_message
 import id.homebase.resources.msg_status_delivery_details_unavailable
 import id.homebase.resources.msg_status_failed_to_send
 import id.homebase.resources.msg_status_sending
 import id.homebase.resources.msg_status_sent
-import id.homebase.resources.msg_still_in_outbox
 import id.homebase.resources.label_size
 import id.homebase.resources.menu_back
 import id.homebase.resources.reactions
@@ -93,24 +98,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
-/**
- * Live "next attempt" label for a queued message: ticks once a second toward
- * [deadlineMs] and renders the remaining time as "in m:ss". Returns the
- * "shortly" copy when there's no meaningful deadline ([deadlineMs] null — the
- * row is in flight or fresh) or the countdown has elapsed.
- */
 // Its own restart scope, so the once-a-second tick recomposes only this Text, not the screen.
 @Composable
-private fun StillInOutboxText(deadlineMs: Long?) {
-    Text(
-        text = stringResource(MR.string.msg_still_in_outbox, rememberNextAttemptText(deadlineMs)),
-        style = MaterialTheme.typography.bodyMedium,
-    )
-}
-
-@Composable
-private fun rememberNextAttemptText(deadlineMs: Long?): String {
-    if (deadlineMs == null) return stringResource(MR.string.msg_next_attempt_shortly)
+private fun NextAttemptCountdown(deadlineMs: Long) {
     var nowMs by remember(deadlineMs) { mutableStateOf(UnixTimeUtc.now().milliseconds) }
     LaunchedEffect(deadlineMs) {
         while (nowMs < deadlineMs) {
@@ -118,23 +108,75 @@ private fun rememberNextAttemptText(deadlineMs: Long?): String {
             nowMs = UnixTimeUtc.now().milliseconds
         }
     }
-    val remainingMs = (deadlineMs - nowMs).coerceAtLeast(0L)
-    return if (remainingMs <= 0L) {
-        stringResource(MR.string.msg_next_attempt_shortly)
-    } else {
-        stringResource(MR.string.msg_next_attempt_countdown, formatCountdown(remainingMs))
+    val remainingMs = deadlineMs - nowMs
+    StatusDetail(
+        stringResource(
+            MR.string.msg_trying_again,
+            if (remainingMs <= 0L) stringResource(MR.string.msg_next_attempt_shortly)
+            else stringResource(MR.string.msg_next_attempt_countdown, formatHms(remainingMs, showHours = false)),
+        )
+    )
+}
+
+@Composable
+private fun StatusDetail(text: String, maxLines: Int = Int.MAX_VALUE) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(top = 2.dp),
+    )
+}
+
+/** A small spinner and what it is busy with, as wide as [StatusSpinnerInset] before the text. */
+@Composable
+private fun BusyRow(text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        CircularProgressIndicator(modifier = Modifier.size(StatusSpinnerSize), strokeWidth = 2.dp)
+        Spacer(modifier = Modifier.width(StatusSpinnerInset - StatusSpinnerSize))
+        Text(text = text, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
-/** Format a remaining-millis span as a compact "m:ss" countdown (e.g. "1:48",
- *  "0:09"). Digits only — safe to pass as a [stringResource] argument. */
-private fun formatCountdown(remainingMs: Long): String {
-    val totalSeconds = remainingMs / 1_000L
-    val minutes = totalSeconds / 60L
-    val seconds = totalSeconds % 60L
-    val paddedSeconds = if (seconds < 10L) "0$seconds" else "$seconds"
-    return "$minutes:$paddedSeconds"
+/** What the message's outbox row (or the earlier one it waits for) last ran into and does next, with Try now. */
+@Composable
+private fun OutboxRowDetails(uiState: MessageInfoUiState, onTryNow: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        // Otherwise the status line above says it.
+        if (uiState.waitingOnEarlierMessage || uiState.hasLingeringOutboxRow) {
+            uiState.checkedOutText?.let { StatusDetail(stringResource(it)) }
+        }
+        if (!uiState.isActivelyUploading) {
+            uiState.waitingReason?.let { reason ->
+                when (reason) {
+                    is FailureReason.Known -> StatusDetail(stringResource(reason.res))
+                    is FailureReason.Quoted -> StatusDetail(stringResource(MR.string.msg_stuck_reason, reason.text), maxLines = 2)
+                }
+            }
+        }
+        val dueNow = uiState.waitingReason != null && !uiState.isCheckedOut
+        if (!uiState.outboxIsOffline && (uiState.nextAttemptAtMs != null || dueNow)) {
+            NextAttemptCountdown(uiState.nextAttemptAtMs ?: 0L)
+        }
+        uiState.attemptNumber?.takeIf { it > ATTEMPTS_BEFORE_COUNT_SHOWS }?.let { attempt ->
+            StatusDetail(stringResource(MR.string.msg_send_attempt, attempt, uiState.maxAttempts))
+        }
+        if (uiState.canTryNow) {
+            OutlinedButton(
+                onClick = onTryNow,
+                modifier = Modifier.padding(top = 4.dp),
+            ) {
+                Text(stringResource(MR.string.action_try_now))
+            }
+        }
+    }
 }
+
+private const val ATTEMPTS_BEFORE_COUNT_SHOWS = 3
+private val StatusSpinnerSize = 16.dp
+private val StatusSpinnerInset = 24.dp
 
 @Composable
 fun MessageInfoScreen(
@@ -206,14 +248,16 @@ fun MessageInfoUi(
             } else {
                 Spacer(modifier = Modifier.height(16.dp))
                 uiState.message?.let { message ->
-                    val isSentByYou = message.isAuthoredBy(uiState.ownerSession?.odinId)
+                    val isSentByYou = message.isFromActiveUser(uiState.ownerSession?.odinId)
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                         horizontalArrangement = if (isSentByYou) Arrangement.End else Arrangement.Start
                     ) {
                         if (isSentByYou) {
+                            // The status below can know more than the message's own tag, such as that the server already has it.
                             SentMessageBubbleDisplayOnly(
                                 message = message,
+                                isPendingSend = uiState.isOnItsWay,
                             )
                         } else {
                             ReceivedMessageBubbleDisplayOnly(
@@ -256,93 +300,28 @@ fun MessageInfoUi(
                     // anything actually left the device.
                     when (uiState.sendState) {
                         OutgoingSendState.Sending -> {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                )
-                                Text(
-                                    text = stringResource(MR.string.msg_status_sending),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
+                            Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                                BusyRow(stringResource(MR.string.msg_status_sending))
                             }
                         }
 
                         OutgoingSendState.Queued -> {
-                            // Still in the outbox: it WILL be sent (after its
-                            // backoff). Honest copy — attempt count, a live
-                            // countdown to the next try (or "waiting on an
-                            // earlier message", or "checked out / stuck"), and
-                            // the last failure reason. The Try-now button is
-                            // rendered once after the when (shared with the
-                            // lingering-row case below).
                             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp,
+                                BusyRow(
+                                    stringResource(
+                                        when {
+                                            uiState.waitingOnEarlierMessage -> MR.string.msg_waiting_on_earlier_message
+                                            else -> uiState.checkedOutText
+                                                ?: if (uiState.outboxIsOffline) MR.string.msg_waiting_for_connection
+                                                else MR.string.msg_waiting_to_send
+                                        }
                                     )
-                                    val statusText = when {
-                                        uiState.waitingOnEarlierMessage ->
-                                            stringResource(MR.string.msg_waiting_on_earlier_message)
-                                        uiState.isCheckedOut && !uiState.isActivelyUploading ->
-                                            stringResource(MR.string.msg_outbox_checked_out_stuck)
-                                        uiState.isActivelyUploading ->
-                                            stringResource(MR.string.msg_status_sending)
-                                        uiState.outboxIsOffline ->
-                                            stringResource(MR.string.msg_waiting_for_connection)
-                                        else -> null
-                                    }
-                                    if (statusText != null) {
-                                        Text(
-                                            text = statusText,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                        )
-                                    } else {
-                                        StillInOutboxText(uiState.nextAttemptAtMs)
-                                    }
-                                }
-                                // Blocked on an earlier message → surface that
-                                // message's (the blocker's) checked-out/stuck state.
-                                if (uiState.waitingOnEarlierMessage && uiState.isCheckedOut) {
-                                    Text(
-                                        text = stringResource(
-                                            if (uiState.isActivelyUploading) MR.string.msg_status_sending
-                                            else MR.string.msg_outbox_checked_out_stuck
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(top = 2.dp),
-                                    )
-                                }
-                                uiState.attemptNumber?.let { attempt ->
-                                    Text(
-                                        text = stringResource(
-                                            MR.string.msg_send_attempt,
-                                            attempt,
-                                            uiState.maxAttempts,
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(top = 2.dp),
-                                    )
-                                }
-                                uiState.stuckReason?.let { reason ->
-                                    Text(
-                                        text = if (uiState.storageFull) stringResource(MR.string.msg_storage_full)
-                                        else stringResource(MR.string.msg_stuck_reason, reason),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(top = 2.dp),
-                                    )
-                                }
+                                )
+                                OutboxRowDetails(
+                                    uiState = uiState,
+                                    onTryNow = { onUiAction(MessageInfoUiAction.TryNowClicked) },
+                                    modifier = Modifier.padding(start = StatusSpinnerInset),
+                                )
                             }
                         }
 
@@ -385,52 +364,11 @@ fun MessageInfoUi(
                     // silently hidden behind a "Sent".
                     if (uiState.hasLingeringOutboxRow) {
                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) {
-                            Text(
-                                text = stringResource(MR.string.msg_outbox_entry_lingering),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            StatusDetail(stringResource(MR.string.msg_outbox_entry_lingering))
+                            OutboxRowDetails(
+                                uiState = uiState,
+                                onTryNow = { onUiAction(MessageInfoUiAction.TryNowClicked) },
                             )
-                            if (uiState.isCheckedOut) {
-                                Text(
-                                    text = stringResource(
-                                        if (uiState.isActivelyUploading) MR.string.msg_status_sending
-                                        else MR.string.msg_outbox_checked_out_stuck
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 2.dp),
-                                )
-                            }
-                            uiState.attemptNumber?.let { attempt ->
-                                Text(
-                                    text = stringResource(MR.string.msg_send_attempt, attempt, uiState.maxAttempts),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 2.dp),
-                                )
-                            }
-                            uiState.stuckReason?.let { reason ->
-                                Text(
-                                    text = if (uiState.storageFull) stringResource(MR.string.msg_storage_full)
-                                    else stringResource(MR.string.msg_stuck_reason, reason),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 2.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    // Try now — shown for a queued message AND for a delivered
-                    // message with a lingering/dead outbox row. Resolves the
-                    // blocker chain (reviving a checked-out zombie via the
-                    // idle-gated cleanup) so the send completes, without deleting.
-                    if (uiState.canTryNow) {
-                        OutlinedButton(
-                            onClick = { onUiAction(MessageInfoUiAction.TryNowClicked) },
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                        ) {
-                            Text(stringResource(MR.string.action_try_now))
                         }
                     }
 
@@ -527,17 +465,19 @@ fun MessageInfoUi(
                             )
                         }
                     }
+                    uiState.failureDetails?.let { details ->
+                        TextButton(
+                            onClick = { copyToClipboard(details) },
+                            // The button's own 12dp, so its label lines up with the text above.
+                            modifier = Modifier.padding(start = 4.dp),
+                        ) {
+                            Text(stringResource(MR.string.msg_copy_failure_details))
+                        }
+                    }
                 }
 
                 // Recipients section grouped by status
-                if (uiState.isTransferHistoryLoading) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(32.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { CircularProgressIndicator() }
-                } else if (uiState.recipients.isNotEmpty()) {
+                if (uiState.recipients.isNotEmpty()) {
                     val grouped = remember(uiState.recipients) {
                         uiState.recipients.groupBy { it.deliveryStatus }
                     }
@@ -577,14 +517,7 @@ fun MessageInfoUi(
                 }
 
                 // Reactions section
-                if (uiState.isReactionsLoading) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(32.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { CircularProgressIndicator() }
-                } else if (uiState.reactions.isNotEmpty()) {
+                if (uiState.reactions.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(16.dp))
                     SectionHeader(
                         text = stringResource(MR.string.reactions),
@@ -595,6 +528,12 @@ fun MessageInfoUi(
                             reaction = reaction,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )
+                    }
+                }
+
+                if (uiState.showsDetailsLoading) {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
+                        BusyRow(stringResource(MR.string.msg_loading_recipients_and_reactions))
                     }
                 }
 

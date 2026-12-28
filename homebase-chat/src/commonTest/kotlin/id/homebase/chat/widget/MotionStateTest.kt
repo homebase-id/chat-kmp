@@ -29,7 +29,7 @@ class MotionStateTest {
 
     @Test
     fun theClipIsReadFromTheViewersFileWithItsOwnIv() {
-        val player = viewer.motionPlayer(clip)
+        val player = viewer.playerOf(clip)
         assertEquals(viewer.fileId, player.fileId)
         assertEquals("photo_live", player.payloadKey)
         assertContentEquals(ByteArray(16) { 7 }, player.keyHeader.iv)
@@ -38,7 +38,7 @@ class MotionStateTest {
 
     @Test
     fun aClipShowsFromItsFirstFrameAndHandsBackOnce() {
-        val motion = MotionState(viewer.motionPlayer(clip), play = true)
+        val motion = MotionState(viewer.playerOf(clip), play = true)
         assertTrue(motion.playing)
         assertFalse(motion.visible, "the still shows while the clip loads")
         assertFalse(motion.mounted, "nothing plays before the preload is done")
@@ -52,12 +52,12 @@ class MotionStateTest {
         assertFalse(motion.playing || motion.visible)
         motion.onFirstFrame()
         assertFalse(motion.visible, "a late first frame after a touch doesn't bring it back")
-        assertFalse(MotionState(viewer.motionPlayer(clip), play = false).playing, "a neighbouring page doesn't play")
+        assertFalse(MotionState(viewer.playerOf(clip), play = false).playing, "a neighbouring page doesn't play")
     }
 
     @Test
     fun aTouchDuringTheFlightKeepsTheClipFromStartingWhenItLands() {
-        val motion = MotionState(viewer.motionPlayer(clip), play = true)
+        val motion = MotionState(viewer.playerOf(clip), play = true)
         motion.preloaded = true
         motion.stop()
         motion.arrived = true

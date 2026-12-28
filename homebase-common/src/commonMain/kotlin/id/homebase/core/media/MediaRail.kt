@@ -34,7 +34,7 @@ fun MediaRail(
 ) {
     if (items.size <= 1) return
 
-    val listState = rememberLazyListState()
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = selectedIndex.coerceAtLeast(0))
     val density = LocalDensity.current
 
     LaunchedEffect(selectedIndex) {

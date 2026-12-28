@@ -29,6 +29,8 @@ import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.viewonce.ViewOnceActions
 import id.homebase.chat.viewonce.viewOnceViewerFor
+import id.homebase.chat.widget.mediaPayloads
+import id.homebase.chat.widget.opened
 import id.homebase.chat.widget.preview.audioCopyNamedByItsBytes
 import id.homebase.chat.widget.preview.chatChipPreviewKind
 import id.homebase.chat.widget.preview.decryptedCopyName
@@ -446,40 +448,11 @@ internal class MediaDownloadHandler(
                         )
                     }
 
-                    selectedPayload.isImage() -> {
-                        Logger.d("Image clicked: ${action.message.id}:${action.payloadKey}")
-                        val title = viewerTitle(action.message)
+                    selectedPayload.isVisualMedia() -> {
+                        Logger.d("Media clicked: ${action.message.id}:${action.payloadKey}")
+                        val viewer = mediaViewerFor(action.message, viewerTitle(action.message), action.payloadKey)
                         messagesUiState.update {
-                            it.copy(fullScreenOverlay = imageViewerFor(action.message, title, action.payloadKey))
-                        }
-                    }
-
-                    selectedPayload.isVideo() -> {
-                        val localContext = localVideoContextStore.get(action.message.id, selectedPayload.key)
-                        val ivBytes = selectedPayload.iv?.bytes
-
-                        if (ivBytes != null || localContext != null) {
-                            val title = viewerTitle(action.message)
-                            messagesUiState.update {
-                                it.copy(
-                                    fullScreenOverlay = FullScreenOverlay.VideoPlayerData(
-                                        fileId = action.message.fileId,
-                                        driveId = chatTargetDrive.alias,
-                                        payloadKey = action.payloadKey,
-                                        keyHeader = KeyHeader(
-                                            iv = ivBytes ?: ByteArray(16),
-                                            aesKey = action.message.keyHeader.aesKey
-                                        ),
-                                        payload = selectedPayload,
-                                        localFilePath = localContext?.localFilePath,
-                                        uploadMessageId = if (localContext != null) action.message.id else null,
-                                        messageId = action.message.id,
-                                        title = title,
-                                        userDate = action.message.userDate,
-                                        caption = action.message.content,
-                                    )
-                                )
-                            }
+                            it.copy(fullScreenOverlay = viewer.opened(localVideoContextStore.get(action.message.id, selectedPayload.key)))
                         }
                     }
 
@@ -591,7 +564,7 @@ internal class MediaDownloadHandler(
 }
 
 /** An agent card's header is its descriptor and its payloads include the tree, so its viewer pages only the card's images, uncaptioned. */
-internal fun imageViewerFor(message: MessageUiModel, title: String, selectedPayloadKey: String): FullScreenOverlay.ViewMessageData {
+internal fun mediaViewerFor(message: MessageUiModel, title: String, selectedPayloadKey: String): FullScreenOverlay.ViewMessageData {
     val agentCard = message.messageContent is MessageContent.AgentUi
     return FullScreenOverlay.ViewMessageData(
         messageId = message.id,
@@ -600,7 +573,10 @@ internal fun imageViewerFor(message: MessageUiModel, title: String, selectedPayl
         content = if (agentCard) "" else message.content,
         fileId = message.fileId,
         driveId = chatTargetDrive.alias,
-        payloads = if (agentCard) message.agentUiImagePayloads() else message.payloads.orEmpty(),
+        // Neither the long text nor the picture of a link or a place is a page.
+        payloads = if (agentCard) message.agentUiImagePayloads() else message.payloads.mediaPayloads().filter {
+            it.isVisualMedia() && it.key != ChatProtocol.PAYLOAD_KEY_LINKS && it.key != ChatProtocol.PAYLOAD_KEY_LOCATION
+        },
         selectedPayloadKey = selectedPayloadKey,
         keyHeader = message.keyHeader,
     )

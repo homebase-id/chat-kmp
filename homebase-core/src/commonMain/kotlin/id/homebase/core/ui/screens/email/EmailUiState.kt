@@ -3,7 +3,6 @@ package id.homebase.core.ui.screens.email
 import id.homebase.api.client.mail.MailAppHealth
 import id.homebase.api.client.mail.MailAppStatus
 import id.homebase.api.client.mail.MailboxStatusResult
-import id.homebase.core.privatedrive.PrivateDriveState
 
 /**
  * What the Email setup screen renders from.
@@ -35,7 +34,6 @@ data class EmailUiState(
     val health: MailAppHealth? = null,
     val isCheckingHealth: Boolean = false,
     val healthError: EmailError? = null,
-    val privateDrive: PrivateDriveState = PrivateDriveState(),
 ) {
     /** The server answered, and answered no. Nothing to set up here. */
     val serverHasNoEmail: Boolean

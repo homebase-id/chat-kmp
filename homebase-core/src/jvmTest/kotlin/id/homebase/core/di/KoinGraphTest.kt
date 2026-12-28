@@ -21,7 +21,6 @@ class KoinGraphTest {
             // Parameters a definition passes in by hand rather than resolving from the graph.
             injections = injectedParameters(
                 definition<id.homebase.chat.calling.CallWindowModel>(kotlin.Function1::class),
-                definition<id.homebase.api.client.drives.files.RecipientSeals>(kotlin.Function2::class, kotlin.Function0::class),
                 definition<id.homebase.api.video.VideoPreloader>(kotlin.Function1::class),
                 definition<id.homebase.api.sync.database.DatabaseManager>(kotlin.Function0::class),
                 definition<io.ktor.client.HttpClient>(io.ktor.client.engine.HttpClientEngine::class),
@@ -68,8 +67,7 @@ class KoinGraphTest {
                 definition<id.homebase.core.upgrade.PendingUpgradeManager>(kotlin.Function1::class),
                 definition<id.homebase.photobase.backup.PhotoBackupController>(id.homebase.photobase.backup.PhotoBackupRun::class, id.homebase.photobase.backup.BackupSettingsStore::class, id.homebase.photobase.backup.BackupPushSchedule::class, id.homebase.photobase.PhotobaseConfigFile::class, id.homebase.photobase.backup.BackupOutboxResults::class, id.homebase.photobase.backup.BackupTriggers::class),
                 definition<id.homebase.photobase.backup.PhotoBackupEntry>(kotlin.Function0::class),
-                definition<id.homebase.photobase.backup.MomentCopies>(kotlinx.coroutines.flow.Flow::class, kotlin.Function1::class, id.homebase.photobase.backup.BackupDedupe::class, id.homebase.photobase.gallery.PhotoAlbums::class, kotlinx.coroutines.CoroutineScope::class, kotlin.Function2::class),
-                definition<id.homebase.core.moments.services.OldMomentsToPhotos>(kotlinx.coroutines.flow.Flow::class, kotlin.Function1::class, kotlin.Function3::class, kotlinx.coroutines.CoroutineScope::class),
+                definition<id.homebase.photobase.backup.MomentCopies>(kotlinx.coroutines.flow.Flow::class, kotlin.Function1::class, id.homebase.photobase.backup.BackupDedupe::class, id.homebase.photobase.gallery.PhotoAlbums::class, kotlinx.coroutines.CoroutineScope::class),
                 definition<id.homebase.photobase.backup.FolderImport>(id.homebase.photobase.backup.ImportFolders::class, id.homebase.photobase.backup.FolderImportStore::class, kotlin.Function0::class, id.homebase.photobase.backup.BackupDedupe::class, id.homebase.photobase.backup.BackupDrive::class, kotlin.Function1::class, kotlinx.coroutines.CoroutineScope::class),
                 definition<id.homebase.photobase.backup.PhotoDrops>(id.homebase.photobase.backup.DroppedFileReader::class, kotlin.Function0::class, id.homebase.photobase.backup.BackupDedupe::class, id.homebase.photobase.backup.BackupDrive::class, kotlin.Function1::class, kotlinx.coroutines.CoroutineScope::class),
                 definition<id.homebase.api.client.drives.cache.DedicatedThumbCache>(kotlin.uuid.Uuid::class),

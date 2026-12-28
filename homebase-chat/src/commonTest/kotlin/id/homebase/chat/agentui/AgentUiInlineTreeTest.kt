@@ -9,7 +9,7 @@ import id.homebase.api.common.SecureByteArray
 import id.homebase.api.serialization.Base64Bytes
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.chat.data.MessageUiModel
-import id.homebase.chat.conversationlist.imageViewerFor
+import id.homebase.chat.conversationlist.mediaViewerFor
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.MessageAppData
 import id.homebase.chat.services.content.MessageContent
@@ -245,7 +245,7 @@ class AgentUiInlineTreeTest {
 
     @Test fun an_agent_card_image_opens_the_viewer_on_its_images_only() {
         val m = message(header(AgentUiDescriptor(fallback = "Draft post")), images + treePayload)
-        val viewer = imageViewerFor(m, "Agent", "chat_web1")
+        val viewer = mediaViewerFor(m, "Agent", "chat_web1")
         assertEquals(AgentUiFixtures.imageKeys.toList(), viewer.payloads.map { it.key })
         assertEquals("chat_web1", viewer.selectedPayloadKey)
         assertEquals("", viewer.content)

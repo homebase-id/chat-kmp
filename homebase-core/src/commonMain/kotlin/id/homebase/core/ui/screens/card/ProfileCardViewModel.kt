@@ -1594,8 +1594,7 @@ class ProfileCardViewModel(
     /** Picks up profile edits made since the pre-warm; the warm card shows until they land. */
     fun onScreenShown() {
         startHost()
-        failedImages.forEach(imageSrcs::remove)
-        failedImages.clear()
+        retryFailures()
         // The pre-warm's posts serve the first showing; a later one picks up newly published posts.
         if (shownBefore) postsFresh = false
         shownBefore = true
@@ -1603,11 +1602,18 @@ class ProfileCardViewModel(
     }
 
     fun onRetry() {
-        if (_uiState.value.cardFailed) {
-            _uiState.update { it.copy(cardFailed = false) }
-            lastRendered?.let { payload -> _host.value?.render(payload) }
-        }
+        retryFailures()
         load()
+    }
+
+    private fun retryFailures() {
+        failedImages.forEach(imageSrcs::remove)
+        failedImages.clear()
+        if (!_uiState.value.cardFailed) return
+        _uiState.update { it.copy(cardFailed = false) }
+        val host = _host.value ?: return
+        // A page that never loaded only queues a render; the host sends the last one itself once a reload succeeds.
+        if (host.isLoaded.value) lastRendered?.let(host::render) else host.reload()
     }
 
     // A picture shared outside the chat is of the public card, so a selected circle card is swapped out for it.

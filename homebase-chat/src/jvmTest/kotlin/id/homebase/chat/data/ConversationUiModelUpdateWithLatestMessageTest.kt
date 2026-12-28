@@ -34,7 +34,6 @@ class ConversationUiModelUpdateWithLatestMessageTest {
     private fun convo(latestMs: Long) = ConversationUiModel(
         id = Uuid.random(),
         name = "alice",
-        lastMessage = " ",
         latestMessageTimestamp = Instant.fromEpochMilliseconds(latestMs),
         unreadCount = 0,
         avatarInitials = "",
@@ -126,7 +125,7 @@ class ConversationUiModelUpdateWithLatestMessageTest {
      * but `selectAllConversationPlusLastMessage` excludes `dataType = 202`. Cold-load
      * enrichment therefore arrives with a message OLDER than the seeded sort key; the
      * old `candidate >= latestMessageTimestamp` guard rejected it and the row kept
-     * `mapToBasic`'s `" "` placeholder, rendering "No messages yet" beside a correct
+     * its placeholder, rendering "No messages yet" beside a correct
      * timestamp. The preview must apply anyway; the sort key must not regress.
      *
      * #1153 stopped the live path advancing the sort key for status messages, but the
@@ -145,7 +144,7 @@ class ConversationUiModelUpdateWithLatestMessageTest {
             latestTimestampOverrideMs = realMs,
         )
 
-        assertEquals("hi", result.lastMessage)
+        assertEquals("hi", result.lastMessage?.text)
         assertEquals(statusMs, result.latestMessageTimestamp.toEpochMilliseconds())
     }
 
@@ -156,6 +155,6 @@ class ConversationUiModelUpdateWithLatestMessageTest {
 
         val result = convo.updateWithLatestMessage(msg = pending, activeUserDomain = me)
 
-        assertEquals(true, result.lastMessageIsPendingSend)
+        assertEquals(true, result.newestMessage?.isPendingSend)
     }
 }

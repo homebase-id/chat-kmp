@@ -10,9 +10,6 @@ class MomentsPreferences(private val databaseManager: DatabaseManager) {
 
     private val keyValue get() = databaseManager.keyValue
 
-    private val _movedNoticeShown = MutableStateFlow(readBoolean(MOVED_NOTICE_SHOWN_KEY, default = false))
-    val movedNoticeShown: StateFlow<Boolean> = _movedNoticeShown.asStateFlow()
-
     private val _viewMode = MutableStateFlow(readViewMode())
     val viewMode: StateFlow<MomentsViewMode> = _viewMode.asStateFlow()
 
@@ -21,15 +18,8 @@ class MomentsPreferences(private val databaseManager: DatabaseManager) {
     val feedPaneWidthDp: StateFlow<Float?> = _feedPaneWidthDp.asStateFlow()
 
     fun reset() {
-        _movedNoticeShown.value = readBoolean(MOVED_NOTICE_SHOWN_KEY, default = false)
         _viewMode.value = readViewMode()
         _feedPaneWidthDp.value = readFeedPaneWidthDp()
-    }
-
-    suspend fun setMovedNoticeShown() {
-        if (_movedNoticeShown.value) return
-        keyValue.upsertValue(MOVED_NOTICE_SHOWN_KEY, encode(true))
-        _movedNoticeShown.value = true
     }
 
     suspend fun setViewMode(value: MomentsViewMode) {
@@ -48,16 +38,6 @@ class MomentsPreferences(private val databaseManager: DatabaseManager) {
         keyValue.selectByKeyBootstrapSync(FEED_PANE_WIDTH_KEY) { _, data -> data }
     }.getOrNull()?.decodeToString()?.toFloatOrNull()
 
-    private fun readBoolean(key: Uuid, default: Boolean): Boolean {
-        // Bootstrap-only sync read — seeds the StateFlow at construction. See
-        // KeyValueWrapper.selectByKeyBootstrapSync for the rationale (commonMain
-        // has no runBlocking on wasmJs).
-        val bytes: ByteArray = runCatching {
-            keyValue.selectByKeyBootstrapSync(key) { _, data -> data }
-        }.getOrNull() ?: return default
-        return if (bytes.isEmpty()) default else bytes[0].toInt() != 0
-    }
-
     private fun readViewMode(): MomentsViewMode {
         val bytes: ByteArray = runCatching {
             keyValue.selectByKeyBootstrapSync(VIEW_MODE_KEY) { _, data -> data }
@@ -68,14 +48,12 @@ class MomentsPreferences(private val databaseManager: DatabaseManager) {
             ?: MomentsViewMode.Timeline
     }
 
-    private fun encode(value: Boolean): ByteArray = byteArrayOf(if (value) 1 else 0)
-
     companion object {
         // Stable namespace for Moments. Vault owns 0a01xx; Moments is the next free slot.
-        // Retired, never reuse: 0a0201 (activated), 0a0202 (the Moments app's bar icon). 0a0205 is OldMomentsToPhotos'.
+        // Retired, never reuse: 0a0201 (activated), 0a0202 (the Moments app's bar icon), 0a0205 (old moments copied into Photos),
+        // 0a0206 (the notice about where moments went was shown).
         val VIEW_MODE_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0203")
         val FEED_PANE_WIDTH_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0204")
-        val MOVED_NOTICE_SHOWN_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0206")
     }
 }
 

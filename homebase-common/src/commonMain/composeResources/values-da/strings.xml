@@ -55,8 +55,13 @@
     <string name="msg_retry_failed">Kunne ikke prøve igen — tjek din forbindelse</string>
     <string name="msg_send_again_failed">Kunne ikke sende den igen til %1$s: %2$s</string>
     <string name="msg_send_again_not_queued">Kunne ikke sende den igen til %1$s. De er måske offline eller ikke længere forbundet med dig.</string>
-    <string name="msg_still_in_outbox">Sender stadig — næste forsøg %1$s</string>
-    <string name="msg_next_attempt_minutes">om ca. %1$d min.</string>
+    <string name="msg_waiting_to_send">Venter på at blive sendt</string>
+    <string name="msg_waiting_unreachable">Kunne ikke nå din Homebase.</string>
+    <string name="msg_waiting_server_busy">Serveren svarede ikke.</string>
+    <string name="msg_waiting_last_attempt_failed">Det seneste forsøg på at sende den lykkedes ikke.</string>
+    <string name="msg_trying_again">Prøver igen %1$s.</string>
+    <string name="msg_loading_recipients_and_reactions">Indlæser modtagere og reaktioner…</string>
+    <string name="msg_copy_failure_details">Kopiér detaljer</string>
     <string name="msg_next_attempt_countdown">om %1$s</string>
     <string name="msg_next_attempt_shortly">om lidt</string>
     <string name="msg_send_attempt">Forsøg %1$d af %2$d</string>
@@ -681,7 +686,6 @@
     <string name="chat_clear">Ryd</string>
     <string name="chat_options">Samtale menu</string>
     <string name="chat_no_messages">Ingen beskeder endnu</string>
-    <string name="chat_load_older_messages">Indlæs flere</string>
     <string name="chat_new_messages">Nye beskeder</string>
     <string name="chat_connection_invited">Inviteret</string>
     <string name="chat_connection_wants_to_connect">Vil forbinde</string>
@@ -761,6 +765,7 @@
     <string name="share_picker_new_post_subtitle">Del til dit Feed</string>
     <string name="chat_message_emoji_options">Emoji menu</string>
     <string name="chat_message_edited">Redigeret</string>
+    <string name="chat_conversation_unreadable">Samtalen kunne ikke indlæses</string>
     <string name="chat_message_deleted">Denne besked blev slettet</string>
 
     <string name="chat_message_image">Billede</string>
@@ -1294,6 +1299,8 @@
     <string name="cd_play_video">Afspil video</string>
     <string name="cd_pause_video">Sæt video på pause</string>
     <string name="cd_video_skip_back">%1$d sekunder tilbage</string>
+    <string name="video_slow_motion">Slowmotion</string>
+    <string name="video_normal_speed">Normal hastighed</string>
     <string name="cd_video_skip_forward">%1$d sekunder frem</string>
     <string name="cd_video_position">Afspilningsposition</string>
     <string name="cd_file_attachment">Vedhæftet fil</string>
@@ -1379,8 +1386,6 @@
     <string name="dev_menu_force_sync">Gennemtving fuld synkronisering</string>
     <string name="dev_menu_profile_card">Profilkort</string>
     <string name="dev_menu_profile_card_desc">Vis dit profilkort i Indstillinger og profileditoren.</string>
-    <string name="dev_menu_seal_chat_sends">Forsegl chatbeskeder</string>
-    <string name="dev_menu_seal_chat_sends_desc">Lås hver besked til modtagernes egne nøgler på denne enhed, før den sendes. Mangler en nøgle, sendes beskeden som normalt.</string>
     <string name="dev_menu_frame_hitch_logging">Log hak i brugerfladen</string>
     <string name="dev_menu_frame_hitch_logging_desc">Skriv en linje i loggen for hvert 10. sekund, hvor skærmen hakkede. Bruger lidt batteri.</string>
     <string name="dev_menu_clear_data">Ryd alle data</string>
@@ -2884,7 +2889,7 @@
     <string name="dev_menu_force_logout_confirm_action">Gennemtving log ud</string>
     <string name="conversation_jump_message_after_exit">Den besked blev sendt, efter du forlod denne samtale</string>
     <string name="conversation_jump_message_not_arrived">Denne besked er ikke kommet endnu</string>
-    <string name="conversation_jump_waiting_for_message">Venter på, at beskeden kommer</string>
+    <string name="conversation_jump_waiting_for_message">Indlæser beskeden</string>
     <string name="location_emergency_add_title">Tilføj nødkontakter</string>
     <string name="location_emergency_add_none_eligible">Ingen kontakter kan tilføjes. Kontakter skal være forbundet først.</string>
     <string name="location_emergency_add_succeeded">Tilføjet</string>
@@ -3294,7 +3299,6 @@
     <string name="chat_error_send_shared_content">Kunne ikke sende det delte indhold: %1$s</string>
     <string name="chat_error_send_message">Kunne ikke sende beskeden: %1$s</string>
     <string name="chat_error_send_reply">Kunne ikke sende svaret: %1$s</string>
-    <string name="chat_error_scroll_to_message">Kunne ikke rulle til beskeden: %1$s</string>
     <string name="chat_error_load_older_messages">Kunne ikke indlæse ældre beskeder: %1$s</string>
     <string name="chat_initial_sync_failed">Kunne ikke indlæse dine samtaler. Tjek din forbindelse, og prøv igen.</string>
     <string name="chat_error_load_conversations">Kunne ikke indlæse samtaler: %1$s</string>

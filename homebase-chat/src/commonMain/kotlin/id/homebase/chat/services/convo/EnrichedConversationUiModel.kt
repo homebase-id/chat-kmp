@@ -11,6 +11,7 @@ data class EnrichedConversationUiModel(
     val participants: List<ContactUiModel>,
     val missingConnections: List<OdinId>,
     val oneOnOneConnectionStatus: OneOnOneConnectionStatus? = null,
+    val lastMessageIsMine: Boolean = false,
 ) {
     fun getDisplayName(youLabel: String = "You"): String {
         // Note-to-self: the single "participant" is the owner, so a name lookup

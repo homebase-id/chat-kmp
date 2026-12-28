@@ -1,10 +1,12 @@
 package id.homebase.core.ui.screens.feed.widget
 
+import id.homebase.chat.widget.opened
 import id.homebase.core.util.failureText
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -50,6 +52,7 @@ import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import kotlin.time.Instant
 import id.homebase.core.ui.ViewerHost
+import id.homebase.core.ui.stableSystemBarsPadding
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
@@ -85,7 +88,7 @@ internal fun FeedMediaFullScreenHost(
                 )
 
                 is FullScreenOverlay.FilePreviewData ->
-                    filePost?.let { FeedFilePreview(target, it, snackbarHostState, hostScope, onDismiss) }
+                    filePost?.let { FeedFilePreview(target, it, snackbarHostState, hostScope, onDismiss, animatedVisibilityScope) }
 
                 // Chat-only; [feedMediaOverlay] never produces them.
                 is FullScreenOverlay.AttachmentData,
@@ -124,34 +127,19 @@ internal fun feedMediaOverlay(
         )
     }
 
-    return if (payload.isVideo()) {
-        FullScreenOverlay.VideoPlayerData(
-            fileId = post.fileId,
-            driveId = source.driveId,
-            payloadKey = payload.key,
-            keyHeader = if (post.isEncrypted) payload.keyHeaderIn(post.keyHeader) else KeyHeader.empty(),
-            payload = payload,
-            isEncrypted = post.isEncrypted,
-            peer = source.peer,
-            title = title,
-            userDate = Instant.fromEpochMilliseconds(post.userDateMs),
-            caption = post.caption,
-        )
-    } else {
-        FullScreenOverlay.ViewMessageData(
-            messageId = post.id,
-            title = title,
-            userDate = Instant.fromEpochMilliseconds(post.userDateMs),
-            content = post.caption,
-            fileId = post.fileId,
-            driveId = source.driveId,
-            payloads = mediaPayloads.filterNot { it.isFeedFile() },
-            keyHeader = post.keyHeader,
-            selectedPayloadKey = payload.key,
-            isEncrypted = post.isEncrypted,
-            peer = source.peer,
-        )
-    }
+    return FullScreenOverlay.ViewMessageData(
+        messageId = post.id,
+        title = title,
+        userDate = Instant.fromEpochMilliseconds(post.userDateMs),
+        content = post.caption,
+        fileId = post.fileId,
+        driveId = source.driveId,
+        payloads = mediaPayloads.filter { it.isVisualMedia() || it.key == payload.key },
+        keyHeader = post.keyHeader,
+        selectedPayloadKey = payload.key,
+        isEncrypted = post.isEncrypted,
+        peer = source.peer,
+    ).opened()
 }
 
 @Composable
@@ -161,6 +149,7 @@ private fun FeedFilePreview(
     snackbarHostState: SnackbarHostState,
     hostScope: CoroutineScope,
     onDismiss: () -> Unit,
+    animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
     val payloadReader = koinInject<PayloadReader>()
     val fileOps = koinInject<FileOperationsProvider>()
@@ -229,7 +218,8 @@ private fun FeedFilePreview(
                 }
             },
             onDismiss = onDismiss,
+            animatedVisibilityScope = animatedVisibilityScope,
         )
-        SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
+        SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).padding(stableSystemBarsPadding()))
     }
 }

@@ -61,6 +61,9 @@ serialization.
 
 - To truncate user content to a length budget, use `String.truncateToCodePoints(n)` from
   `id.homebase.api.util.StringExtensions` — it advances past surrogate pairs.
+- To cut text a user reads (a preview, a caption, a title or a file name), use `String.truncateToGraphemes(n)` from the
+  same package: it counts characters as a reader does, and never ends inside an emoji with a skin tone, a family, a flag,
+  a keycap or a letter with its accents, which `truncateToCodePoints` cuts in half.
 - For avatar initials from a display name, use `String.initials()` from
   `id.homebase.core.util.StringExtensions` — it splits on whitespace and returns
   first-of-first + first-of-last uppercased. Do not write `name.take(2).uppercase()`.

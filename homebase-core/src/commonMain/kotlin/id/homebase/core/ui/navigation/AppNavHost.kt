@@ -180,7 +180,6 @@ import id.homebase.core.ui.screens.loading.AppLoadingScreen
 import id.homebase.core.ui.screens.keyboard.KeyboardSettingsScreen
 import id.homebase.core.ui.screens.media.MediaSettingsScreen
 import id.homebase.core.ui.screens.moments.MomentDetailPager
-import id.homebase.core.ui.screens.moments.MomentsMovedNotice
 import id.homebase.core.ui.screens.moments.ChatMomentsScreen
 import id.homebase.core.ui.screens.moments.ChatMomentsViewModel
 import id.homebase.core.location.LocationPreferences
@@ -1577,7 +1576,6 @@ fun AppNavHost(
                                     val connectRequestViewModel: ConnectRequestViewModel = koinViewModel()
                                     // Where Settings shows as a pane, the banner opens it on Account; elsewhere the Account page
                                     val settingsIsPane = isDesktopOrWeb() && isExpandedLayout()
-                                    MomentsMovedNotice()
                                     // The list and the open conversation share this route, so one banner covers both
                                     StorageFullHost(onOpenAccount = {
                                         if (settingsIsPane) {

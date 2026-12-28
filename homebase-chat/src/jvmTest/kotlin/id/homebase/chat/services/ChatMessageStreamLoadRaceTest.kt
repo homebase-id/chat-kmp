@@ -15,6 +15,8 @@ import kotlinx.coroutines.test.runTest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.uuid.ExperimentalUuidApi
 
@@ -65,15 +67,7 @@ class ChatMessageStreamLoadRaceTest {
         // Reader is now parked holding the pre-write snapshot.
         fetchA.reached.await()
         fixture.commit(racingMessage)
-        val refreshDone = fixture.awaitPostSyncRefresh()
-        fixture.eventBus.emit(
-            BackendEvent.DriveEvent.Stopped(
-                driveId = chatDriveId,
-                totalCount = 1,
-                result = BackendEvent.DriveResult.Completed,
-            )
-        )
-        refreshDone.await()
+        fixture.syncEnds()
 
         fetchA.release()
         load.join()
@@ -156,15 +150,7 @@ class ChatMessageStreamLoadRaceTest {
         // Commit during the initial fetch — this is what triggers the re-read.
         fetchA.reached.await()
         fixture.commit(duringFetchA)
-        val refreshDone = fixture.awaitPostSyncRefresh()
-        fixture.eventBus.emit(
-            BackendEvent.DriveEvent.Stopped(
-                driveId = chatDriveId,
-                totalCount = 1,
-                result = BackendEvent.DriveResult.Completed,
-            )
-        )
-        refreshDone.await()
+        fixture.syncEnds()
 
         // Arm the re-read's query before letting the initial fetch finish.
         val reRead = gate.armNextRead(messagePageRead)
@@ -219,15 +205,7 @@ class ChatMessageStreamLoadRaceTest {
 
         fetchA.reached.await()
         fixture.commit(racingMessage)
-        val refreshDone = fixture.awaitPostSyncRefresh()
-        fixture.eventBus.emit(
-            BackendEvent.DriveEvent.Stopped(
-                driveId = chatDriveId,
-                totalCount = 1,
-                result = BackendEvent.DriveResult.Completed,
-            )
-        )
-        refreshDone.await()
+        fixture.syncEnds()
 
         fetchA.release()
         load.join()
@@ -239,6 +217,34 @@ class ChatMessageStreamLoadRaceTest {
             ),
             "a row committed while loadAround was mid-fetch must end up in the window",
         )
+        fixture.close()
+    }
+
+    @Test
+    fun aPageReadWhileAnotherWindowTookItsPlaceDoesntJoinThat() = runTest {
+        val fixture = buildFixture(this)
+        val ids = List(300) { fixture.seedMessage(userDateMs = (it + 1) * 1_000L) }
+        val page = PaginatedConversationState.PAGE_SIZE
+        val stream = fixture.stream
+        fun window() = checkNotNull(stream.window(conversationId))
+        suspend fun whileReading(direction: String, load: suspend () -> Unit, jump: suspend () -> Unit) {
+            val read = gate.armNextRead { messagePageRead(it) && it.contains(direction) }
+            val loading = launch { load() }
+            advanceUntilIdle()
+            read.reached.await()
+            jump()
+            read.release()
+            loading.join()
+        }
+
+        stream.loadConversation(conversationId)
+        whileReading("DESC", { stream.loadOlderMessages(conversationId) }) { stream.loadConversationAroundMessage(conversationId, ids[50]) }
+        assertEquals(ids.subList(50 - page / 2, 51 + page / 2), window().messages.map { it.id })
+        assertFalse(window().isLoadingOlder)
+
+        whileReading("ASC", { stream.loadNewerMessages(conversationId) }) { stream.loadConversation(conversationId) }
+        assertEquals(ids.takeLast(page), window().messages.map { it.id })
+        assertFalse(window().isLoadingNewer)
         fixture.close()
     }
 }

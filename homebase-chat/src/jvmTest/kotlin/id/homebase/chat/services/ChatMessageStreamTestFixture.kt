@@ -5,6 +5,8 @@ package id.homebase.chat.services
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.auth.OwnerSession
+import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.api.client.contacts.ContactsProvider
@@ -12,6 +14,7 @@ import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.query.DriveQueryProvider
+import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.DatabaseManager
@@ -26,6 +29,7 @@ import id.homebase.core.contacts.ConnectionService
 import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.chat.testPayloadReader
+import id.homebase.chat.unwired
 import id.homebase.chat.viewonce.VO_OWNER
 import id.homebase.chat.viewonce.ownerCredentials
 import id.homebase.core.config.chatTargetDrive
@@ -39,6 +43,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.test.TestScope
@@ -69,6 +74,13 @@ internal class ChatMessageStreamTestFixture private constructor(
         CompletableDeferred<Unit>().also { done ->
             stream.onPostSyncRefreshComplete = { done.complete(Unit) }
         }
+
+    /** A sync that wrote [brought] files ends, and the loaded chats have caught up. */
+    suspend fun syncEnds(brought: Int = 1) {
+        val refreshed = awaitPostSyncRefresh()
+        eventBus.emit(BackendEvent.DriveEvent.Stopped(chatDriveId, brought, BackendEvent.DriveResult.Completed))
+        refreshed.await()
+    }
 
     /** Build a chat-message header without writing it to `DriveMainIndex`. */
     fun buildMessageFile(
@@ -160,10 +172,14 @@ internal class ChatMessageStreamTestFixture private constructor(
             scope: TestScope,
             // The DB lanes and the stream's mapping on one dispatcher keep a test in virtual time.
             dispatcher: CoroutineDispatcher? = null,
+            // Its network calls fail without one.
+            httpClient: HttpClient = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }),
+            pinMessage: suspend (messageId: Uuid) -> Unit = {},
+            uploader: OutboxUploader = ThrowingOutboxUploader,
+            // One that a stream before it used already, for a restart.
+            inner: JdbcSqliteDriver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { OdinDatabase.Schema.create(it) },
             wrapDriver: (SqlDriver) -> SqlDriver = { it },
         ): ChatMessageStreamTestFixture {
-            val inner = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
-            OdinDatabase.Schema.create(inner)
             val driver = wrapDriver(inner)
             val dbm = if (dispatcher == null) {
                 DatabaseManager({ driver })
@@ -174,7 +190,7 @@ internal class ChatMessageStreamTestFixture private constructor(
             val eventBus = EventBus()
             val outboxSync = OutboxSync(
                 databaseManager = dbm,
-                uploader = ThrowingOutboxUploader,
+                uploader = uploader,
                 eventBus = eventBus,
                 scope = scope.backgroundScope,
             ).also { it.setOnline(false) }
@@ -187,6 +203,8 @@ internal class ChatMessageStreamTestFixture private constructor(
             lateinit var fixture: ChatMessageStreamTestFixture
             val stream = testChatMessageStream(
                 dbm, credentialsManager, eventBus, optimisticWriter, scope.backgroundScope, dispatcher ?: Dispatchers.Default,
+                httpClient = httpClient,
+                pinMessage = pinMessage,
                 surfacedListeners = listOf(SurfacedListener { fixture.onSurfaced(it) }),
             )
             fixture = ChatMessageStreamTestFixture(
@@ -199,6 +217,38 @@ internal class ChatMessageStreamTestFixture private constructor(
 
 internal fun HomebaseFile.uniqueId(): Uuid = fileMetadata.appData.uniqueId!!
 
+/** Its constructor isn't visible here; all the screens ask is who is signed in. */
+internal fun testOwnerSessionRepository(session: OwnerSession?): OwnerSessionRepository = unwired<OwnerSessionRepository>().also {
+    OwnerSessionRepository::class.java.getDeclaredField("user").apply { isAccessible = true }.set(it, MutableStateFlow(session))
+}
+
+/** A real [ContactService] without DI; its network calls fail unless [httpClient] answers them. */
+internal fun testContactService(
+    dbm: DatabaseManager,
+    credentialsManager: CredentialsManager,
+    eventBus: EventBus,
+    scope: CoroutineScope,
+    httpClient: HttpClient = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }),
+) = ContactService(
+    contactRepository = ContactRepository(
+        contactsProvider = ContactsProvider(httpClient, credentialsManager) { _, _ -> null },
+        contactPayloadReader = { _, _, _ -> null },
+        databaseManager = dbm,
+        credentialsManager = credentialsManager,
+        eventBus = eventBus,
+        scope = scope,
+    ),
+    connections = ConnectionService(
+        provider = ConnectionNetworkProvider(httpClient, credentialsManager),
+        appOf = { null },
+        isOnline = { true },
+        eventBus = eventBus,
+        scope = scope,
+        cache = ConnectionCacheRepository(dbm, credentialsManager),
+    ),
+    scope = scope,
+)
+
 /** A real [ChatMessageStream] without DI; its network calls fail unless [httpClient] answers them. */
 internal fun testChatMessageStream(
     dbm: DatabaseManager,
@@ -209,31 +259,14 @@ internal fun testChatMessageStream(
     mapDispatcher: CoroutineDispatcher = Dispatchers.Default,
     httpClient: HttpClient = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }),
     onOlderStatusMessages: suspend (Uuid) -> Unit = {},
+    pinMessage: suspend (messageId: Uuid) -> Unit = {},
     surfacedListeners: List<SurfacedListener> = emptyList(),
 ): ChatMessageStream {
     val driveCache = DriveFileProviderCached(httpClient, credentialsManager, NoopFileOperationsProvider())
     val drives = DriveFileProvider(httpClient, credentialsManager, driveCache)
     return ChatMessageStream(
         credentialsManager = credentialsManager,
-        contactService = ContactService(
-            contactRepository = ContactRepository(
-                contactsProvider = ContactsProvider(httpClient, credentialsManager) { _, _ -> null },
-                contactPayloadReader = { _, _, _ -> null },
-                databaseManager = dbm,
-                credentialsManager = credentialsManager,
-                eventBus = eventBus,
-                scope = scope,
-            ),
-            connections = ConnectionService(
-                provider = ConnectionNetworkProvider(httpClient, credentialsManager),
-                appOf = { null },
-                isOnline = { true },
-                eventBus = eventBus,
-                scope = scope,
-                cache = ConnectionCacheRepository(dbm, credentialsManager),
-            ),
-            scope = scope,
-        ),
+        contactService = testContactService(dbm, credentialsManager, eventBus, scope, httpClient),
         ownerDisplayName = { null },
         dbm = dbm,
         eventBus = eventBus,
@@ -248,6 +281,7 @@ internal fun testChatMessageStream(
             onStatusMessages = onOlderStatusMessages,
         ),
         mapDispatcher = mapDispatcher,
+        pinMessage = { messageId, _ -> pinMessage(messageId) },
         surfacedListeners = surfacedListeners,
     )
 }

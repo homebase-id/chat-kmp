@@ -6,12 +6,8 @@ import id.homebase.api.client.follow.FollowProvider
 import id.homebase.api.client.follow.FollowRequest
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.SystemDriveConstants
-import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
-import id.homebase.api.file.FileOperationsProvider
-import id.homebase.api.youauth.AppClient
-import id.homebase.api.youauth.AppClients
 import id.homebase.api.youauth.AppSession
 import id.homebase.api.youauth.AppSignIn
 import id.homebase.api.youauth.AppSignIns
@@ -21,7 +17,6 @@ import id.homebase.api.storage.SecureRead
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.flow.first
 import id.homebase.core.config.FEED_APP
-import id.homebase.core.di.allModules
 import id.homebase.core.feed.services.CanReact
 import id.homebase.core.feed.services.ChannelPostQueryService
 import id.homebase.core.feed.services.DenyReason
@@ -31,20 +26,12 @@ import id.homebase.core.feed.services.PostCommentsService
 import id.homebase.core.feed.services.PostReactionService
 import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.ReactAccess
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.respondError
-import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.koin.core.Koin
-import org.koin.dsl.koinApplication
-import org.koin.dsl.module
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -57,12 +44,6 @@ class FeedReadsOnFeedSignInTest {
     private val channelDrive = SystemDriveConstants.publicPostChannelDrive.alias
     private val feedDrive = SystemDriveConstants.feedDrive.alias
     private val author = OdinId("sam.example.com")
-
-    private fun recording(into: MutableList<Pair<String, String?>>, onRequest: () -> Unit = {}) = HttpClient(MockEngine { request ->
-        synchronized(into) { into += request.url.encodedPath to request.headers[HttpHeaders.Authorization] }
-        onRequest()
-        respondError(HttpStatusCode.InternalServerError)
-    })
 
     private val feedRequests = mutableListOf<Pair<String, String?>>()
     private val chatRequests = mutableListOf<Pair<String, String?>>()
@@ -78,31 +59,7 @@ class FeedReadsOnFeedSignInTest {
         val env = FeedTestEnv(this)
         env.login()
         if (signedIn) feed.show(feedSignIns)
-        val apps = AppClients(mapOf(FEED_APP.slug to AppClient(feed, feedHttp, env.fileOps, DriveFileProviderCached(feedHttp, env.credentialsManager, env.fileOps))))
-        val app = koinApplication(createEagerInstances = false) {
-            modules(
-                allModules + module {
-                    single { recording(chatRequests) }
-                    single { env.databaseManager }
-                    single { env.credentialsManager }
-                    single { env.eventBus }
-                    single { env.outboxSync }
-                    single { env.uploadService }
-                    single { env.optimisticWriter }
-                    single<FileOperationsProvider> { env.fileOps }
-                    single<CoroutineScope> { env.scope }
-                    single { env.userPreferences }
-                    single { env.peerCommentsDisk }
-                    single { apps }
-                },
-            )
-        }
-        try {
-            body(app.koin)
-        } finally {
-            app.close()
-            env.close()
-        }
+        env.withApp(chatHttp = recording(chatRequests), appHttp = feedHttp, signedIn = listOf(feed), body = body)
     }
 
     private fun followedPost() = FeedPostItem(

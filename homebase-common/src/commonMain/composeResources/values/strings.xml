@@ -56,8 +56,13 @@
     <string name="msg_retry_failed">Couldn't retry — check your connection</string>
     <string name="msg_send_again_failed">Couldn't send it again to %1$s: %2$s</string>
     <string name="msg_send_again_not_queued">Couldn't send it again to %1$s. They may be offline, or no longer connected to you.</string>
-    <string name="msg_still_in_outbox">Still sending — next attempt %1$s</string>
-    <string name="msg_next_attempt_minutes">in about %1$d min</string>
+    <string name="msg_waiting_to_send">Waiting to send</string>
+    <string name="msg_waiting_unreachable">Couldn't reach your Homebase.</string>
+    <string name="msg_waiting_server_busy">The server didn't answer.</string>
+    <string name="msg_waiting_last_attempt_failed">The last attempt to send it didn't go through.</string>
+    <string name="msg_trying_again">Trying again %1$s.</string>
+    <string name="msg_loading_recipients_and_reactions">Loading recipients and reactions…</string>
+    <string name="msg_copy_failure_details">Copy details</string>
     <string name="msg_next_attempt_countdown">in %1$s</string>
     <string name="msg_next_attempt_shortly">shortly</string>
     <string name="msg_send_attempt">Attempt %1$d of %2$d</string>
@@ -435,9 +440,6 @@
 
     <!-- Moments add-on -->
     <string name="moments_label">Moments</string>
-    <string name="moments_moved_title">Moments are in your chats now</string>
-    <string name="moments_moved_body">Mark a photo or video in any chat as a moment, and the chat keeps them together. The moments from the Moments app go to Photos, in the Old Moments album, once Photos is set up.</string>
-    <string name="moments_moved_ok">Got it</string>
     <string name="moments_welcome">Moments worth remembering</string>
     <string name="moments_empty_body">Photos, videos and notes you post appear here.</string>
     <string name="moments_empty_action">Add a moment</string>
@@ -729,7 +731,6 @@
     <string name="chat_clear">Clear</string>
     <string name="chat_options">Conversation options</string>
     <string name="chat_no_messages">No messages yet</string>
-    <string name="chat_load_older_messages">Load more</string>
     <string name="chat_new_messages">New messages</string>
     <string name="chat_connection_invited">Invited</string>
     <string name="chat_connection_wants_to_connect">Wants to connect</string>
@@ -815,6 +816,7 @@
     <string name="share_picker_new_post_subtitle">Share to your Feed</string>
     <string name="chat_message_emoji_options">Emoji options</string>
     <string name="chat_message_edited">Edited</string>
+    <string name="chat_conversation_unreadable">Failure loading conversation</string>
     <string name="chat_message_deleted">This message was deleted</string>
 
     <string name="chat_message_image">Image</string>
@@ -1728,6 +1730,8 @@
     <string name="cd_pause_video">Pause video</string>
     <string name="cd_toggle_video_controls">Show or hide video controls</string>
     <string name="cd_video_skip_back">Back %1$d seconds</string>
+    <string name="video_slow_motion">Slow motion</string>
+    <string name="video_normal_speed">Normal speed</string>
     <string name="cd_video_skip_forward">Forward %1$d seconds</string>
     <string name="cd_video_position">Playback position</string>
     <string name="cd_file_attachment">File attachment</string>
@@ -1852,8 +1856,6 @@
     <string name="dev_menu_network_last_good_ip_none">none captured yet</string>
     <string name="dev_menu_profile_card">Profile card</string>
     <string name="dev_menu_profile_card_desc">Show your profile card in Settings and the profile editor.</string>
-    <string name="dev_menu_seal_chat_sends">Seal Chat messages</string>
-    <string name="dev_menu_seal_chat_sends_desc">Lock each message to its recipients' own keys on this device before it's sent. If someone's key is missing, the message goes out as usual.</string>
     <string name="dev_menu_frame_hitch_logging">Log UI hitches</string>
     <string name="dev_menu_frame_hitch_logging_desc">Write a line to the log every 10 seconds the screen stuttered. Uses a little battery.</string>
     <string name="dev_menu_force_sync">Force Sync All</string>
@@ -1935,7 +1937,7 @@
     <string name="conversation_jump_message_unavailable">That message is no longer available</string>
     <string name="conversation_jump_message_after_exit">That message was sent after you left this conversation</string>
     <string name="conversation_jump_message_not_arrived">This message hasn't arrived yet</string>
-    <string name="conversation_jump_waiting_for_message">Waiting for the message to arrive</string>
+    <string name="conversation_jump_waiting_for_message">Loading the message</string>
 
     <!-- Error states -->
     <string name="error_no_group_loaded">No group could be loaded</string>
@@ -3099,7 +3101,6 @@
     <string name="chat_error_send_shared_content">Failed to send shared content: %1$s</string>
     <string name="chat_error_send_message">Failed to send message: %1$s</string>
     <string name="chat_error_send_reply">Failed to send reply: %1$s</string>
-    <string name="chat_error_scroll_to_message">Failed to scroll to message: %1$s</string>
     <string name="chat_error_load_older_messages">Failed to load older messages: %1$s</string>
     <string name="chat_initial_sync_failed">Couldn't load your conversations. Check your connection and try again.</string>
     <string name="chat_error_load_conversations">Failed to load conversations: %1$s</string>

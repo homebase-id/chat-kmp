@@ -236,6 +236,7 @@ class NotificationService(
     private val replacedSignIns: Flow<ApiCredentials>,
     private val httpClient: HttpClient,
     private val hasPush: Boolean = !isDesktop(),
+    webPush: WebPushBridge? = webPushBridge(),
 ) : AppNavigator {
 
     private val sendInOrder = Mutex()
@@ -320,14 +321,9 @@ class NotificationService(
                 if (event is BackendEvent.SessionEnded) reset()
             }
         }
-        // Route clicks from platform backends (Nucleus on JVM) through the shared
-        // NotificationEntry so every platform's tap path lands in the same place,
-        // with the same defensive-sync semantics. Lazy Koin lookup avoids a
-        // construction-time circular dep: NotificationEntry holds a
-        // NotificationService reference, so this side can only resolve it after
-        // Koin has wired both. By the time the click handler fires (in response
-        // to a user gesture) Koin has long since completed its graph.
+        // Looked up at the tap, not here: NotificationEntry needs this service, so Koin can't make it yet.
         NotificationClickRouter.handler = { data -> NotificationEntry.fromKoin().onNotificationTappedAsync(data) }
+        webPush?.onNotificationClick { json -> NotificationClickRouter.onClick(mapOf("data" to json)) }
     }
 
     /** Forgets one conversation's summary count and cancels its notification and group summary. */
@@ -372,9 +368,6 @@ class NotificationService(
 
             override fun onNotificationClicked(data: PayloadData) {
                 Logger.i(tag = "NotificationService") { "Notification clicked — payload keys=${data.keys}" }
-                // Route through NotificationEntry so iOS taps (which arrive via
-                // KMPNotifier) hit the same defensive-sync path as Android /
-                // Desktop taps. See NotificationClickRouter.handler comment above.
                 NotificationEntry.fromKoin().onNotificationTappedAsync(data)
             }
 
@@ -808,7 +801,7 @@ class NotificationService(
                         Logger.i(tag = "NotificationService") {
                             "Setting pendingNotificationTap convo=${ids.first} msg=${ids.second}"
                         }
-                        pendingNotificationTap.set(ids.first, ids.second)
+                        pendingNotificationTap.set(ids.first, ids.second, notification.senderId)
                     } else {
                         Logger.i(tag = "NotificationService") {
                             "Chat tap without full (convoId, messageId) — " +

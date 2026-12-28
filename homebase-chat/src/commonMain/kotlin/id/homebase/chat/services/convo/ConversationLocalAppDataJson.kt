@@ -1,6 +1,9 @@
 package id.homebase.chat.services.convo
 
+import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.common.time.UnixTimeUtc
+import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.chat.data.LastMessagePreview
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlin.uuid.Uuid
@@ -36,6 +39,14 @@ data class ConversationLocalAppDataJson(
      */
     val latestMessageTimestamp: UnixTimeUtc? = null,
     /**
+     * When the last message read here reached our own server. Not [lastReadTime], which is by the sender's clock, nor
+     * the message's modified time, which a reaction moves past messages not read yet. A device moves it only forward,
+     * but one with an older copy, or an app that doesn't know it, can put back an older one or none.
+     */
+    val lastReadArrivedAt: UnixTimeUtc? = null,
+    /** The last message, for a device that hasn't loaded any; see [ConversationMapper.previewToStore]. */
+    val lastMessagePreview: LastMessagePreview? = null,
+    /**
      * Unsent composer text for this conversation (markdown), persisted so it
      * survives leaving the thread / an app kill and syncs across the owner's own
      * devices — never distributed to peers (it rides `localAppData.content`, not
@@ -48,6 +59,19 @@ data class ConversationLocalAppDataJson(
     /** The server time of the newest moment I've opened here; only moves forward. */
     val momentsSeenUpTo: UnixTimeUtc? = null,
 )
+
+/** What a conversation's file has of our own; null when it has nothing, or nothing readable. */
+internal fun HomebaseFile.conversationLocalAppData(): ConversationLocalAppDataJson? = fileMetadata.localAppData?.content?.let {
+    try {
+        OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(it)
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+/** A deleted conversation's file stays: true while it still has a draft or the last message's preview. */
+internal fun HomebaseFile.isDeletedWithTexts(): Boolean =
+    isSoftDeleted() && conversationLocalAppData().let { it?.draft != null || it?.lastMessagePreview != null }
 
 /**
  * Apply a draft edit with last-write-wins semantics: a stamp whose [updatedAt]

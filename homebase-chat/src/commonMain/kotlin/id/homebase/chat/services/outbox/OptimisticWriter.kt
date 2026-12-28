@@ -36,12 +36,15 @@ import id.homebase.api.client.drives.upload.UpdateLocalAppdataContentOutboxReque
 import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.common.OdinId
+import id.homebase.chat.data.LastMessagePreview
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.api.sync.database.TombstoneRetention
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import id.homebase.chat.services.convo.ConversationAppDataJson
 import id.homebase.chat.services.convo.ConversationLocalAppDataJson
+import id.homebase.chat.services.convo.conversationLocalAppData
+import id.homebase.chat.services.convo.isDeletedWithTexts
 import id.homebase.chat.services.convo.withDraftLww
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.sync.Mutex
@@ -49,6 +52,9 @@ import kotlinx.coroutines.sync.withLock
 
 // versionTag == null marks a local-only placeholder: the server has no such file to update.
 internal val HomebaseFile.isLocalOnlyPlaceholder: Boolean get() = fileMetadata.versionTag == null
+
+// The server takes 4096 characters: this many bytes encrypted, in base64.
+internal const val MAX_LOCAL_APP_DATA_BYTES = 3071
 
 class OptimisticWriter(
     private val credentialsManager: CredentialsManager,
@@ -502,6 +508,7 @@ class OptimisticWriter(
                 BackendEvent.OutboxEvent.OptimisticRollback(
                     driveId = driveId,
                     uniqueId = uniqueId,
+                    groupId = file.fileMetadata.appData.groupId,
                 )
             )
             return true
@@ -885,14 +892,19 @@ class OptimisticWriter(
         conversationId: Uuid,
         newLastReadTime: UnixTimeUtc,
         latestMessageTimestamp: UnixTimeUtc? = null,
+        lastReadArrivedAt: UnixTimeUtc? = null,
+        lastMessagePreview: suspend (inFile: LastMessagePreview?) -> LastMessagePreview? = { it },
     ): LocalAppDataWrite? =
         stampConversationLocalAppData(driveId, conversationId, "stampConversationLastReadTime") {
             it.copy(
-                lastReadTime = newLastReadTime,
+                // Never back: a write for the preview alone carries the read time this device knows.
+                lastReadTime = UnixTimeUtc.later(it.lastReadTime, newLastReadTime),
                 // Ride the list sort key along with the lastRead push — no separate
                 // write. Monotonic so a device behind on sync can't stamp an older
                 // last-message time over a newer one another device already pushed.
                 latestMessageTimestamp = UnixTimeUtc.later(it.latestMessageTimestamp, latestMessageTimestamp),
+                lastReadArrivedAt = UnixTimeUtc.later(it.lastReadArrivedAt, lastReadArrivedAt),
+                lastMessagePreview = lastMessagePreview(it.lastMessagePreview),
             )
         }
 
@@ -911,6 +923,12 @@ class OptimisticWriter(
     ): LocalAppDataWrite? =
         stampConversationLocalAppData(driveId, conversationId, "stampConversationDraft") {
             it.withDraftLww(draft, updatedAt)
+        }
+
+    /** Drops the draft and the preview, unless the conversation was started again since the caller read its file. */
+    suspend fun clearDeletedConversationTexts(driveId: Uuid, conversationId: Uuid): LocalAppDataWrite? =
+        stampConversationLocalAppData(driveId, conversationId, "clearDeletedConversationTexts", onlyIf = { it.isDeletedWithTexts() }) {
+            it.copy(draft = null, draftUpdatedAt = UnixTimeUtc.later(it.draftUpdatedAt, UnixTimeUtc()), lastMessagePreview = null)
         }
 
     suspend fun stampConversationMomentsSeenUpTo(
@@ -957,9 +975,10 @@ class OptimisticWriter(
         conversationId: Uuid,
         opName: String,
         dependencyUniqueId: Uuid? = null,
-        mutate: (ConversationLocalAppDataJson) -> ConversationLocalAppDataJson,
+        onlyIf: (HomebaseFile) -> Boolean = { true },
+        mutate: suspend (ConversationLocalAppDataJson) -> ConversationLocalAppDataJson,
     ): LocalAppDataWrite? = localAppDataLocks.lockFor(driveId, conversationId).withLock {
-        stampConversationLocalAppDataLocked(driveId, conversationId, opName, mutate)
+        stampConversationLocalAppDataLocked(driveId, conversationId, opName, onlyIf, mutate)
             ?.let { LocalAppDataWrite(it, outboxSync.enqueueLatest(it, dependencyUniqueId = dependencyUniqueId)) }
     }
 
@@ -967,7 +986,8 @@ class OptimisticWriter(
         driveId: Uuid,
         conversationId: Uuid,
         opName: String,
-        mutate: (ConversationLocalAppDataJson) -> ConversationLocalAppDataJson,
+        onlyIf: (HomebaseFile) -> Boolean,
+        mutate: suspend (ConversationLocalAppDataJson) -> ConversationLocalAppDataJson,
     ): UpdateLocalAppdataContentOutboxRequest? {
         Logger.d(tag = "MarkAsRead") {
             "OptimisticWriter.$opName: enter convo=$conversationId drive=$driveId"
@@ -983,11 +1003,13 @@ class OptimisticWriter(
             return null
         }
 
-        val existing = existingFile.fileMetadata.localAppData?.content?.let {
-            try { OdinSystemSerializer.deserialize<ConversationLocalAppDataJson>(it) } catch (_: Throwable) { null }
+        if (!onlyIf(existingFile)) return null
+        val updatedLocalAppData = mutate(existingFile.conversationLocalAppData() ?: ConversationLocalAppDataJson())
+        val content = OdinSystemSerializer.serialize(updatedLocalAppData).let {
+            // The preview gives way to a long draft: too much would keep the read time from being saved too.
+            if (updatedLocalAppData.lastMessagePreview == null || it.encodeToByteArray().size <= MAX_LOCAL_APP_DATA_BYTES) it
+            else OdinSystemSerializer.serialize(updatedLocalAppData.copy(lastMessagePreview = null))
         }
-        val updatedLocalAppData = mutate(existing ?: ConversationLocalAppDataJson())
-        val content = OdinSystemSerializer.serialize(updatedLocalAppData)
 
         return pushLocalAppDataContent(existingFile, driveId, content, opName)
     }

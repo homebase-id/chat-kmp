@@ -153,7 +153,7 @@ interface ConversationParticipantLookup {
     /** Re-derive [conversationId]'s in-memory unread counts from ChatReadCount, leaving lastRead as it is. */
     suspend fun refreshUnreadCount(conversationId: Uuid)
 
-    /** Ids of conversations whose lastRead is dirty (owes a server push). */
+    /** Ids of conversations whose lastRead is dirty (owes a server push) or whose preview is due. */
     fun getDirtyConversationIds(): List<Uuid>
 
     /** Clear [conversationId]'s dirty flag, but only if its current lastRead
@@ -164,5 +164,7 @@ interface ConversationParticipantLookup {
      *  conversation dirty for retry. Compare-and-clear, so no value-less
      *  re-flagging is ever needed. */
     suspend fun clearLastReadDirtyIfUnchanged(conversationId: Uuid, pushed: UnixTimeUtc)
+
+    fun setPreviewDue(conversationId: Uuid, isDue: Boolean)
     // endregion
 }

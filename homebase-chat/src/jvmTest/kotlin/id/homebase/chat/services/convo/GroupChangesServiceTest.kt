@@ -308,7 +308,8 @@ class GroupChangesServiceTest {
         fixture.insertHomebaseFile(message(renamed("Too old"), bo, ChatProtocol.GroupChangesCountFromMs - DAY_MS))
         assertEquals(emptySet(), changes.takeInSynced(isAll = true))
 
-        fixture.insertHomebaseFile(message(renamed("While closed"), bo, START))
+        // Now, not a fixed day: the next look goes back a day from the last one.
+        fixture.insertHomebaseFile(message(renamed("While closed"), bo, UnixTimeUtc.now().milliseconds))
         assertEquals(setOf(groupId), changes.takeInSynced(isAll = true))
         assertEquals("While closed", group().name)
         assertEquals(emptySet(), changes.takeInSynced(isAll = true))

@@ -22,6 +22,9 @@ import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.moments.ConversationMoments
 import id.homebase.chat.moments.MomentThumbnail
 import id.homebase.chat.moments.UnseenMoments
+import id.homebase.api.client.drives.query.TimeRowCursor
+import id.homebase.chat.services.CHAT_START
+import id.homebase.chat.services.LoadFailure
 import id.homebase.chat.services.ReplyPreview
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
 import id.homebase.core.avatars.AppConnectionStatus
@@ -163,12 +166,13 @@ data class MessageListUiState(
     val isLoadingOlder: Boolean = false,
     /** A loadNewer fetch is in flight; suppresses re-entry. */
     val isLoadingNewer: Boolean = false,
-    /** Windowed sync (#1223): the server may hold messages older than local EOS;
-     *  drives the "Load more" row at the top once local paging is exhausted. */
-    val serverHasMoreOlder: Boolean = false,
+    /** See [id.homebase.chat.services.MessageWindow.filledFrom]; each page from the server moves it. */
+    val filledFrom: TimeRowCursor? = CHAT_START,
     /** A loadOlderMessagesFromServer fetch is in flight; renders the top row as a
      *  spinner and suppresses re-entry. */
     val isLoadingOlderFromServer: Boolean = false,
+    /** Why it failed: the top row says so, and nothing loads by itself. */
+    val olderFromServerFailure: LoadFailure? = null,
     /** Set when the user taps a reply-preview that points at an Event message;
      *  the screen renders [id.homebase.chat.event.EventDetailDialog] keyed off
      *  this state. Null means no host-level event detail is open. */
@@ -193,7 +197,11 @@ data class MessageListUiState(
     val momentsBusy: Set<Uuid> = emptySet(),
     /** What the open conversation's Moments button shows; null when it has no moments. */
     val unseenMoments: UnseenMoments? = null,
-)
+) {
+    /** The server may hold messages older than local EOS: the list loads them
+     *  when it comes near its top, once local paging is exhausted. */
+    val serverHasMoreOlder: Boolean get() = filledFrom != CHAT_START
+}
 
 /**
  * Snapshot of an Event message resolved from a reply-preview tap. Carries
@@ -354,8 +362,8 @@ sealed class MessageListContentModel(val id: String) {
     /** Spinner row at the top of the list while older messages are loading. */
     data object LoadingOlder : MessageListContentModel("loading-older")
 
-    /** "Load more" row at the top of the list when local history is exhausted but
-     *  the server may hold older messages (windowed sync, #1223). */
+    /** Row at the top of the list when local history is exhausted but the server may
+     *  hold older messages: a spinner while they load, why when that failed. */
     data object LoadServerHistory : MessageListContentModel("load-server-history")
 
     /** Spinner row at the bottom of the list while newer messages are loading. */

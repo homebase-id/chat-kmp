@@ -856,6 +856,7 @@ class FilesyncSharingTest {
 
         upkeep.upkeep()
         assertEquals(listOf("sam.test"), decrypted(calls.single { it.path.endsWith("/share-key/members") }, filesyncSecret).jsonObject["members"]!!.jsonArray.map { it.jsonObject["odinId"]!!.jsonPrimitive.content })
+        assertEquals(1, calls.count { it.path.endsWith("/circles/with-members") }, "both parts on one read of the circles")
 
         calls.clear()
         upkeep.upkeep()
@@ -877,7 +878,7 @@ class FilesyncSharingTest {
         unsealed = listOf("merry.test", "sam.test")
         downPeers = setOf("merry.test")
 
-        sharing.sealPending()
+        sharing.upkeep()
 
         val sealed = decrypted(calls.single { it.path.endsWith("/share-key/members") }, filesyncSecret).jsonObject["members"]!!.jsonArray
         assertEquals(listOf("sam.test"), sealed.map { it.jsonObject["odinId"]!!.jsonPrimitive.content })
@@ -911,7 +912,7 @@ class FilesyncSharingTest {
         assertTrue(calls.none { it.path.endsWith("/share-key/members") })
 
         samHasFilesync = true
-        sharing.sealPending()
+        sharing.upkeep()
 
         val sealed = decrypted(calls.single { it.path.endsWith("/share-key/members") }, filesyncSecret).jsonObject
         assertEquals(listOf("sam.test"), sealed["members"]!!.jsonArray.map { it.jsonObject["odinId"]!!.jsonPrimitive.content })
