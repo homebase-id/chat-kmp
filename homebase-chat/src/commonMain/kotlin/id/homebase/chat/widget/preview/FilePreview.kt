@@ -202,7 +202,7 @@ fun FilePreviewContent(
                 onTap = onTap,
                 onError = onFailed,
             )
-            FilePreviewKind.Video -> LocalVideoPlayerSurface(path, Modifier.fillMaxSize())
+            FilePreviewKind.Video -> LocalVideoPlayerSurface(path, Modifier.fillMaxSize().padding(bottom = contentPadding.calculateBottomPadding()))
             FilePreviewKind.Pdf -> PdfPageViewer(path, onTap, onFailed, Modifier.fillMaxSize(), contentPadding, backdrop)
             FilePreviewKind.Text -> TextPreview(path, isMonospacePreview(name, contentType), onTap, onFailed, contentPadding)
             FilePreviewKind.Markdown -> MarkdownPreview(path, onTap, onFailed, contentPadding)
