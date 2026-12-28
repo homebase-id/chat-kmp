@@ -1,6 +1,7 @@
 package id.homebase.feed.share
 
 import id.homebase.core.util.failureText
+import id.homebase.core.util.toMessageMarkdown
 import id.homebase.core.settings.sendQuality
 import id.homebase.core.settings.SendQualityApp
 import android.content.Intent
@@ -433,7 +434,7 @@ class ShareReceiverActivity : ComponentActivity(), KoinComponent {
                                         onSendMessage = {
                                             sendEditedFiles(
                                                 conversationIds = state.selectedConversationIds,
-                                                caption = textFieldState.toMarkdown().trimEnd(),
+                                                caption = textFieldState.toMessageMarkdown(),
                                                 files = editorAttachments,
                                             )
                                         },
