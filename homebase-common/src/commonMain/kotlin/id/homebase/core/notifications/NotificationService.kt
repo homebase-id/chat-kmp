@@ -236,6 +236,7 @@ class NotificationService(
     private val replacedSignIns: Flow<ApiCredentials>,
     private val httpClient: HttpClient,
     private val hasPush: Boolean = !isDesktop(),
+    webPush: WebPushBridge? = webPushBridge(),
 ) : AppNavigator {
 
     private val sendInOrder = Mutex()
@@ -322,7 +323,7 @@ class NotificationService(
         }
         // Looked up at the tap, not here: NotificationEntry needs this service, so Koin can't make it yet.
         NotificationClickRouter.handler = { data -> NotificationEntry.fromKoin().onNotificationTappedAsync(data) }
-        webPushBridge()?.onNotificationClick { json -> NotificationClickRouter.onClick(mapOf("data" to json)) }
+        webPush?.onNotificationClick { json -> NotificationClickRouter.onClick(mapOf("data" to json)) }
     }
 
     /** Forgets one conversation's summary count and cancels its notification and group summary. */
@@ -367,9 +368,6 @@ class NotificationService(
 
             override fun onNotificationClicked(data: PayloadData) {
                 Logger.i(tag = "NotificationService") { "Notification clicked — payload keys=${data.keys}" }
-                // Route through NotificationEntry so iOS taps (which arrive via
-                // KMPNotifier) hit the same defensive-sync path as Android /
-                // Desktop taps. See NotificationClickRouter.handler comment above.
                 NotificationEntry.fromKoin().onNotificationTappedAsync(data)
             }
 

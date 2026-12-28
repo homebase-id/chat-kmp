@@ -37,6 +37,7 @@ internal fun notificationService(
     prefs: UserPreferences = UserPreferences(InMemorySettings()),
     authState: YouAuthState = YouAuthState.Unauthenticated,
     hasPush: Boolean = false,
+    webPush: WebPushBridge? = null,
 ) = NotificationService(
     api = PushNotificationApi(httpClient, credentials),
     scope = scope,
@@ -50,4 +51,5 @@ internal fun notificationService(
     replacedSignIns = emptyFlow(),
     httpClient = httpClient,
     hasPush = hasPush,
+    webPush = webPush,
 )

@@ -8,9 +8,9 @@ import id.homebase.core.util.Platform
 private const val TAG = "WebPushService"
 
 /**
- * Browser push, parallel to [NotificationService] rather than inside it: `getPushToken(): String?`
- * models one opaque FCM token, while a web subscription is an endpoint + two keys, and none of the
- * token retry / verify / re-register path transfers.
+ * The browser's push subscription; [NotificationService] takes the taps. Parallel to that rather than inside it:
+ * `getPushToken(): String?` models one opaque FCM token, while a web subscription is an endpoint + two keys, and none
+ * of the token retry / verify / re-register path transfers.
  */
 class WebPushService(
     private val api: PushNotificationApi,
