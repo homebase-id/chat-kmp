@@ -56,7 +56,13 @@
     <string name="msg_retry_failed">Couldn't retry — check your connection</string>
     <string name="msg_send_again_failed">Couldn't send it again to %1$s: %2$s</string>
     <string name="msg_send_again_not_queued">Couldn't send it again to %1$s. They may be offline, or no longer connected to you.</string>
-    <string name="msg_still_in_outbox">Still sending — next attempt %1$s</string>
+    <string name="msg_waiting_to_send">Waiting to send</string>
+    <string name="msg_waiting_unreachable">Couldn't reach your Homebase.</string>
+    <string name="msg_waiting_server_busy">The server didn't answer.</string>
+    <string name="msg_waiting_last_attempt_failed">The last attempt to send it didn't go through.</string>
+    <string name="msg_trying_again">Trying again %1$s.</string>
+    <string name="msg_loading_recipients_and_reactions">Loading recipients and reactions…</string>
+    <string name="msg_copy_failure_details">Copy details</string>
     <string name="msg_next_attempt_minutes">in about %1$d min</string>
     <string name="msg_next_attempt_countdown">in %1$s</string>
     <string name="msg_next_attempt_shortly">shortly</string>

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.OwnerSessionRepository
+import id.homebase.api.client.causes
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
@@ -264,14 +265,11 @@ class MessageInfoViewModel(
                 retryMode = overlay.retryMode,
                 canTryNow = overlay.canTryNow,
                 nextAttemptInMinutes = overlay.nextAttemptInMinutes,
-                // Show the attempt counter for ANY queued row — including a
-                // never-yet-attempted one (offline / first attempt) — so it isn't
-                // blank exactly when a message is stuck waiting to send.
                 attemptNumber = effective?.let { (it.checkOutCount + 1).toInt() },
                 nextAttemptAtMs = effective?.let { nextAttemptDeadlineMs(it.isCheckedOut, it.nextRunTime) },
                 waitingOnEarlierMessage = waiting,
-                stuckReason = effective?.lastError,
-                storageFull = effective?.storageFull == true,
+                waitingReason = effective?.lastError?.waitingToSendReason(),
+                failureDetails = effective?.lastError?.causes()?.joinToString("\n"),
                 blockingRow = state.blockingRow,
                 isCheckedOut = effective?.isCheckedOut == true,
                 isActivelyUploading = effective?.isActivelyUploading == true,
@@ -369,7 +367,7 @@ class MessageInfoViewModel(
         val state = _uiState.value
         val message = state.message ?: return
         if (!state.canTryNow) return
-        _uiState.update { it.copy(canTryNow = false, nextAttemptInMinutes = 0L) }
+        _uiState.update { it.copy(canTryNow = false, nextAttemptInMinutes = 0L, nextAttemptAtMs = UnixTimeUtc.now().milliseconds) }
         viewModelScope.launch {
             // Resolve the whole blocked chain, not just this row: reclaims a dead
             // (stale checked-out) blocker and resets every still-pending ancestor

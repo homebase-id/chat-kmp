@@ -98,21 +98,20 @@ data class MessageInfoUiState(
     /** Whole minutes until the queued message's next attempt; null = no
      *  meaningful deadline (fresh row / in-flight) → render "shortly". */
     val nextAttemptInMinutes: Long? = null,
-    /** Attempt about to run (= failed attempts + 1). Null until at least one
-     *  attempt has failed, so a normal first send shows no attempt counter. */
+    /** Attempt about to run (= failed attempts + 1); shown only after several. */
     val attemptNumber: Int? = null,
     /** Cap shown next to [attemptNumber] before the row is dropped. */
     val maxAttempts: Int = OutboxSync.MAX_ATTEMPTS,
     /** Absolute ms-epoch the next attempt is due — the target a live countdown
      *  ticks toward; null = no meaningful deadline (in-flight / fresh / legacy
-     *  row) → render "shortly". */
+     *  row) → no countdown. */
     val nextAttemptAtMs: Long? = null,
     /** True when this queued message is blocked behind an earlier unsent one. */
     val waitingOnEarlierMessage: Boolean = false,
-    /** Reason the last send attempt failed — the "why it's stuck" line. */
-    val stuckReason: String? = null,
-    /** The last send attempt was refused because the identity's storage is full. */
-    val storageFull: Boolean = false,
+    /** Why the last send attempt failed. */
+    val waitingReason: FailureReason? = null,
+    /** The last attempt's whole technical error: copied for a bug report, never shown. */
+    val failureDetails: String? = null,
     /** Snapshot of the earlier message this one is blocked on (when
      *  [waitingOnEarlierMessage]) — its progress is what's shown, since it's the
      *  message that actually has to send before this one can. */
@@ -265,7 +264,7 @@ fun retryUiState(
  * a live countdown ticks toward — or null when there's no meaningful deadline:
  * the row is in flight (checked out), or [nextRunTimeRaw] is a fresh-insert
  * sentinel / legacy seconds-epoch value below [MIN_PLAUSIBLE_MS_EPOCH]. Null
- * renders as "shortly", matching [retryUiState]'s minutes==null/0 copy.
+ * shows no countdown.
  */
 fun nextAttemptDeadlineMs(isCheckedOut: Boolean, nextRunTimeRaw: Long?): Long? = when {
     isCheckedOut -> null

@@ -55,7 +55,13 @@
     <string name="msg_retry_failed">Kunne ikke prøve igen — tjek din forbindelse</string>
     <string name="msg_send_again_failed">Kunne ikke sende den igen til %1$s: %2$s</string>
     <string name="msg_send_again_not_queued">Kunne ikke sende den igen til %1$s. De er måske offline eller ikke længere forbundet med dig.</string>
-    <string name="msg_still_in_outbox">Sender stadig — næste forsøg %1$s</string>
+    <string name="msg_waiting_to_send">Venter på at blive sendt</string>
+    <string name="msg_waiting_unreachable">Kunne ikke nå din Homebase.</string>
+    <string name="msg_waiting_server_busy">Serveren svarede ikke.</string>
+    <string name="msg_waiting_last_attempt_failed">Det seneste forsøg på at sende den lykkedes ikke.</string>
+    <string name="msg_trying_again">Prøver igen %1$s.</string>
+    <string name="msg_loading_recipients_and_reactions">Indlæser modtagere og reaktioner…</string>
+    <string name="msg_copy_failure_details">Kopiér detaljer</string>
     <string name="msg_next_attempt_minutes">om ca. %1$d min.</string>
     <string name="msg_next_attempt_countdown">om %1$s</string>
     <string name="msg_next_attempt_shortly">om lidt</string>

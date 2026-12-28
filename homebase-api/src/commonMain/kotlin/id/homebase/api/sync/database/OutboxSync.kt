@@ -6,6 +6,7 @@ import id.homebase.api.client.drives.isMissingDriveKey
 import id.homebase.api.youauth.AppNotSignedIn
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.files.DeleteFilesByGroupIdOutboxRequest
+import id.homebase.api.client.isStorageFull
 import id.homebase.api.client.isTransientNetworkFailure
 import id.homebase.api.client.storage.StorageQuota
 import id.homebase.api.client.storageFullOrNull
@@ -433,7 +434,7 @@ class OutboxSync(
                         outboxRecord,
                         databaseManager.outbox.checkInUncharged(outboxRecord.checkOutStamp!!, UnixTimeUtc.now().addSeconds(BASE_DELAY_SECONDS).milliseconds),
                     )
-                    recordLastUploadError(outboxRecord.driveId, outboxRecord.uniqueId, e.message)
+                    recordLastUploadError(outboxRecord.driveId, outboxRecord.uniqueId, e)
                     emitFor(outboxRecord,
                         BackendEvent.OutboxEvent.ItemFailed(
                             outboxRecord.driveId,
@@ -459,7 +460,7 @@ class OutboxSync(
                         outboxRecord,
                         databaseManager.outbox.checkInUncharged(outboxRecord.checkOutStamp!!, UnixTimeUtc.now().addSeconds(waitSeconds).milliseconds),
                     )
-                    recordLastUploadError(outboxRecord.driveId, outboxRecord.uniqueId, e.message, storageFull = true)
+                    recordLastUploadError(outboxRecord.driveId, outboxRecord.uniqueId, e)
                     // Messages chained on it for ordering go on without it: a held photo must not hold back the
                     // texts after it, which the server still takes
                     databaseManager.outbox.repointNewFilesQueuedBehind(
@@ -484,7 +485,7 @@ class OutboxSync(
                 // A private drive this device has no key for yet, or a mini-app not signed in here: it waits,
                 // uncharged, until the device signs in again, however long that takes. Charged, the row would drop after ~48h.
                 if (e.isMissingDriveKey() || e.causes().any { it is AppNotSignedIn }) {
-                    recordLastUploadError(outboxRecord.driveId, outboxRecord.uniqueId, e.message)
+                    recordLastUploadError(outboxRecord.driveId, outboxRecord.uniqueId, e)
                     // Held and checked in under one lock, so a release can't land between: a sign-in that landed while
                     // this attempt ran makes it due now, not in five minutes.
                     val (retryAt, checkedIn) = lastErrorMutex.withLock {
@@ -555,7 +556,7 @@ class OutboxSync(
                 )
                 // Remember why this attempt failed so Message Info can show the
                 // reason instead of a bare "still sending" spinner.
-                recordLastUploadError(outboxRecord.driveId, outboxRecord.uniqueId, e.message)
+                recordLastUploadError(outboxRecord.driveId, outboxRecord.uniqueId, e)
 
                 emitFor(outboxRecord,
                     BackendEvent.OutboxEvent.ItemFailed(
@@ -846,23 +847,15 @@ class OutboxSync(
     // between a process restart and the next attempt. Guarded by its own mutex
     // (written on the drain worker, read from the UI).
     private val lastErrorMutex = Mutex()
-    private val lastUploadErrorByRow = mutableMapOf<Pair<Uuid, Uuid>, String>()
-    private val storageFullRows = mutableSetOf<Pair<Uuid, Uuid>>()
+    private val lastUploadErrorByRow = mutableMapOf<Pair<Uuid, Uuid>, Throwable>()
     // Released by an app's sign-in ([runSignInHolds]), else by their timer; in memory, so after a restart the timer.
     // Each held row, by the app or drive it waits for.
     private val signInHolds = mutableMapOf<Pair<Uuid, Uuid>, String>()
     private val signInReleases = mutableMapOf<String, Int>()
 
-    private suspend fun recordLastUploadError(
-        driveId: Uuid,
-        uniqueId: Uuid,
-        message: String?,
-        storageFull: Boolean = false,
-    ) {
-        val reason = message?.takeIf { it.isNotBlank() } ?: return
+    private suspend fun recordLastUploadError(driveId: Uuid, uniqueId: Uuid, error: Throwable) {
         lastErrorMutex.withLock {
-            lastUploadErrorByRow[driveId to uniqueId] = reason
-            if (storageFull) storageFullRows.add(driveId to uniqueId) else storageFullRows.remove(driveId to uniqueId)
+            lastUploadErrorByRow[driveId to uniqueId] = error
             // Whatever it waits for now isn't a sign-in; the sign-in path adds it back after this.
             signInHolds.remove(driveId to uniqueId)
         }
@@ -871,16 +864,12 @@ class OutboxSync(
     private suspend fun clearLastUploadError(driveId: Uuid, uniqueId: Uuid) {
         lastErrorMutex.withLock {
             lastUploadErrorByRow.remove(driveId to uniqueId)
-            storageFullRows.remove(driveId to uniqueId)
             signInHolds.remove(driveId to uniqueId)
         }
     }
 
-    private suspend fun lastUploadErrorFor(driveId: Uuid, uniqueId: Uuid): String? =
+    private suspend fun lastUploadErrorFor(driveId: Uuid, uniqueId: Uuid): Throwable? =
         lastErrorMutex.withLock { lastUploadErrorByRow[driveId to uniqueId] }
-
-    private suspend fun lastFailureWasStorageFull(driveId: Uuid, uniqueId: Uuid): Boolean =
-        lastErrorMutex.withLock { (driveId to uniqueId) in storageFullRows }
 
     /**
      * [dependency], or if it is a row held for storage full, what that row waits on, and so on down the chain: the
@@ -891,7 +880,7 @@ class OutboxSync(
         var current = dependency
         repeat(MAX_HELD_CHAIN) {
             val held = current ?: return null
-            val isHeld = lastErrorMutex.withLock { storageFullRows.any { it.second == held } }
+            val isHeld = lastErrorMutex.withLock { lastUploadErrorByRow.any { (row, error) -> row.second == held && error.isStorageFull() } }
             if (!isHeld) return held
             current = databaseManager.outbox.selectByUniqueId(held)?.dependencyUniqueId
         }
@@ -979,11 +968,9 @@ class OutboxSync(
         /** True when [dependencyUniqueId] still has a row in the outbox — i.e.
          *  this message is blocked waiting for that earlier one to send. */
         val dependencyPending: Boolean = false,
-        /** Reason the last upload attempt failed (server message), or null when
-         *  no attempt has failed yet this session. */
-        val lastError: String? = null,
-        /** The last attempt was refused because the identity's storage is full. */
-        val storageFull: Boolean = false,
+        /** Why the last upload attempt failed, or null when no attempt has
+         *  failed yet this session. */
+        val lastError: Throwable? = null,
     )
 
     /** Whether the row is queued and free to upload now: in flight, or due and not waiting on an earlier row. */
@@ -1010,7 +997,6 @@ class OutboxSync(
             dependencyUniqueId = dependencyUniqueId,
             dependencyPending = dependencyPending,
             lastError = lastUploadErrorFor(driveId, uniqueId),
-            storageFull = lastFailureWasStorageFull(driveId, uniqueId),
         )
     }
 
