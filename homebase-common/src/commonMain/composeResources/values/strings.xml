@@ -63,7 +63,6 @@
     <string name="msg_trying_again">Trying again %1$s.</string>
     <string name="msg_loading_recipients_and_reactions">Loading recipients and reactions…</string>
     <string name="msg_copy_failure_details">Copy details</string>
-    <string name="msg_next_attempt_minutes">in about %1$d min</string>
     <string name="msg_next_attempt_countdown">in %1$s</string>
     <string name="msg_next_attempt_shortly">shortly</string>
     <string name="msg_send_attempt">Attempt %1$d of %2$d</string>

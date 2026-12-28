@@ -62,7 +62,6 @@
     <string name="msg_trying_again">Prøver igen %1$s.</string>
     <string name="msg_loading_recipients_and_reactions">Indlæser modtagere og reaktioner…</string>
     <string name="msg_copy_failure_details">Kopiér detaljer</string>
-    <string name="msg_next_attempt_minutes">om ca. %1$d min.</string>
     <string name="msg_next_attempt_countdown">om %1$s</string>
     <string name="msg_next_attempt_shortly">om lidt</string>
     <string name="msg_send_attempt">Forsøg %1$d af %2$d</string>

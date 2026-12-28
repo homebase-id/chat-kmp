@@ -1532,7 +1532,7 @@ class OutboxSyncTest {
                 assertTrue(sync.send(force = true))
                 failed.await()
                 sync.clearCheckout(timeoutMs = 5_000)
-                assertTrue(logged.value.any { (message, error) -> uid.toString() in message && error === failure }, "$failure")
+                assertTrue(logged.value.any { (message, error) -> uid.toString() in message && (error === failure || failure.toString() in message) }, "$failure")
             }
         } finally {
             Logger.setLogWriters(writers)
@@ -1589,7 +1589,7 @@ class OutboxSyncTest {
         assertNotNull(row, "a storage-full message must not be dropped")
         assertEquals(0L, row.checkOutCount, "storage full must not use up the retry budget")
         assertTrue(row.nextRunTime >= before + 3_590_000, "it waits out Retry-After, not the 30s backoff")
-        assertEquals(uploader.failureException, sync.pendingRowSnapshot(drive, uid)!!.lastError)
+        assertEquals(id.homebase.api.client.FailureKind.StorageFull, sync.pendingRowSnapshot(drive, uid)!!.lastError?.kind)
         assertEquals(0, uploader.uploaded.size)
     }
 

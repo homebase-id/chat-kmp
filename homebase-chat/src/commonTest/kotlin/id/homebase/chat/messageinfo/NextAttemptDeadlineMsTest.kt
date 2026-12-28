@@ -6,8 +6,7 @@ import kotlin.test.assertNull
 
 /**
  * [nextAttemptDeadlineMs] — the absolute ms-epoch the Message Info live
- * countdown ticks toward, or null ("shortly") when there's no meaningful
- * deadline. Mirrors the normalization [retryUiState] applies to minutes.
+ * countdown ticks toward, or null when there's no meaningful deadline.
  */
 class NextAttemptDeadlineMsTest {
 
@@ -26,7 +25,7 @@ class NextAttemptDeadlineMsTest {
     @Test
     fun insertSentinelsAndLegacySecondsEpochsHaveNoDeadline() {
         // 0 / 42 are fresh-insert sentinels; ~1.7e9 is a legacy seconds-epoch
-        // row — none is a plausible current ms-epoch, so render "shortly".
+        // row — none is a plausible current ms-epoch, so no countdown.
         for (raw in listOf(0L, 42L, 1_780_000_000L)) {
             assertNull(
                 nextAttemptDeadlineMs(isCheckedOut = false, nextRunTimeRaw = raw),

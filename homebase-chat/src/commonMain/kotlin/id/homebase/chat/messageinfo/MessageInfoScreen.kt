@@ -56,6 +56,7 @@ import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.clipboard.rememberCopyToClipboard
 import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.util.FailureReason
+import id.homebase.core.util.formatHms
 import id.homebase.core.util.formateDateTime
 import id.homebase.core.util.text
 import id.homebase.core.widget.SettingsSectionHeader
@@ -76,7 +77,6 @@ import id.homebase.resources.msg_copy_failure_details
 import id.homebase.resources.msg_loading_recipients_and_reactions
 import id.homebase.resources.msg_next_attempt_countdown
 import id.homebase.resources.msg_next_attempt_shortly
-import id.homebase.resources.msg_outbox_checked_out_stuck
 import id.homebase.resources.msg_outbox_entry_lingering
 import id.homebase.resources.msg_send_attempt
 import id.homebase.resources.msg_stuck_reason
@@ -113,7 +113,7 @@ private fun NextAttemptCountdown(deadlineMs: Long) {
         stringResource(
             MR.string.msg_trying_again,
             if (remainingMs <= 0L) stringResource(MR.string.msg_next_attempt_shortly)
-            else stringResource(MR.string.msg_next_attempt_countdown, formatCountdown(remainingMs)),
+            else stringResource(MR.string.msg_next_attempt_countdown, formatHms(remainingMs, showHours = false)),
         )
     )
 }
@@ -142,15 +142,11 @@ private fun BusyRow(text: String) {
 
 /** What the message's outbox row (or the earlier one it waits for) last ran into and does next, with Try now. */
 @Composable
-private fun OutboxRowDetails(uiState: MessageInfoUiState, showCheckedOut: Boolean, onTryNow: () -> Unit, modifier: Modifier = Modifier) {
+private fun OutboxRowDetails(uiState: MessageInfoUiState, onTryNow: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier) {
-        if (showCheckedOut && uiState.isCheckedOut) {
-            StatusDetail(
-                stringResource(
-                    if (uiState.isActivelyUploading) MR.string.msg_status_sending
-                    else MR.string.msg_outbox_checked_out_stuck
-                )
-            )
+        // Otherwise the status line above says it.
+        if (uiState.waitingOnEarlierMessage || uiState.hasLingeringOutboxRow) {
+            uiState.checkedOutText?.let { StatusDetail(stringResource(it)) }
         }
         if (!uiState.isActivelyUploading) {
             uiState.waitingReason?.let { reason ->
@@ -181,16 +177,6 @@ private fun OutboxRowDetails(uiState: MessageInfoUiState, showCheckedOut: Boolea
 private const val ATTEMPTS_BEFORE_COUNT_SHOWS = 3
 private val StatusSpinnerSize = 16.dp
 private val StatusSpinnerInset = 24.dp
-
-/** Format a remaining-millis span as a compact "m:ss" countdown (e.g. "1:48",
- *  "0:09"). Digits only — safe to pass as a [stringResource] argument. */
-private fun formatCountdown(remainingMs: Long): String {
-    val totalSeconds = remainingMs / 1_000L
-    val minutes = totalSeconds / 60L
-    val seconds = totalSeconds % 60L
-    val paddedSeconds = if (seconds < 10L) "0$seconds" else "$seconds"
-    return "$minutes:$paddedSeconds"
-}
 
 @Composable
 fun MessageInfoScreen(
@@ -323,18 +309,14 @@ fun MessageInfoUi(
                                     stringResource(
                                         when {
                                             uiState.waitingOnEarlierMessage -> MR.string.msg_waiting_on_earlier_message
-                                            uiState.isCheckedOut && !uiState.isActivelyUploading ->
-                                                MR.string.msg_outbox_checked_out_stuck
-                                            uiState.isActivelyUploading -> MR.string.msg_status_sending
-                                            uiState.outboxIsOffline -> MR.string.msg_waiting_for_connection
-                                            else -> MR.string.msg_waiting_to_send
+                                            else -> uiState.checkedOutText
+                                                ?: if (uiState.outboxIsOffline) MR.string.msg_waiting_for_connection
+                                                else MR.string.msg_waiting_to_send
                                         }
                                     )
                                 )
                                 OutboxRowDetails(
                                     uiState = uiState,
-                                    // Without an earlier message, the line above says it.
-                                    showCheckedOut = uiState.waitingOnEarlierMessage,
                                     onTryNow = { onUiAction(MessageInfoUiAction.TryNowClicked) },
                                     modifier = Modifier.padding(start = StatusSpinnerInset),
                                 )
@@ -383,7 +365,6 @@ fun MessageInfoUi(
                             StatusDetail(stringResource(MR.string.msg_outbox_entry_lingering))
                             OutboxRowDetails(
                                 uiState = uiState,
-                                showCheckedOut = true,
                                 onTryNow = { onUiAction(MessageInfoUiAction.TryNowClicked) },
                             )
                         }
@@ -548,8 +529,7 @@ fun MessageInfoUi(
                     }
                 }
 
-                val statusHasSpinner = uiState.sendState == OutgoingSendState.Sending || uiState.sendState == OutgoingSendState.Queued
-                if ((uiState.isTransferHistoryLoading || uiState.isReactionsLoading) && !statusHasSpinner) {
+                if (uiState.showsDetailsLoading) {
                     Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
                         BusyRow(stringResource(MR.string.msg_loading_recipients_and_reactions))
                     }
