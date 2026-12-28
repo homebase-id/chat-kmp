@@ -93,14 +93,19 @@ class MessageInfoFollowsOutboxTest {
         val uploader = ScriptedUploader()
         val historyReads = mutableListOf<String>()
         val reactions = mutableListOf<GroupReactionItem>()
-        val http = HttpClient(MockEngine {
-            if (it.url.encodedPath.endsWith("transfer-history")) historyReads += it.url.encodedPath
-            if (it.url.encodedPath.endsWith("group-reactions")) {
-                respond(OdinSystemSerializer.serialize(GetGroupReactionsResponse(reactions.toList())))
-            } else {
-                respondError(HttpStatusCode.InternalServerError)
+        val http = HttpClient(MockEngine) {
+            engine {
+                this.dispatcher = dispatcher
+                addHandler {
+                    if (it.url.encodedPath.endsWith("transfer-history")) historyReads += it.url.encodedPath
+                    if (it.url.encodedPath.endsWith("group-reactions")) {
+                        respond(OdinSystemSerializer.serialize(GetGroupReactionsResponse(reactions.toList())))
+                    } else {
+                        respondError(HttpStatusCode.InternalServerError)
+                    }
+                }
             }
-        })
+        }
         val app = ChatMessageStreamTestFixture.build(this, dispatcher, uploader = uploader)
         val screen = ViewModelStore()
         try {
