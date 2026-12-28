@@ -22,6 +22,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.assertEquals
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -44,7 +45,8 @@ internal abstract class ChatOnDeviceTest {
     /** Answers as odin-core's QueryBatchAsync does, for one chat: by when its messages were sent, or changed for a sync. */
     protected inner class Server(count: Int, at: (Int) -> Long = { (it + 1) * STEP }) {
         val messages = MutableList(count) { Sent(row = it + 1L, at = at(it)) }
-        val asked = mutableListOf<QueryBatchRequest>()
+        // Requests come in from more than one thread, also while a test looks at them.
+        val asked = CopyOnWriteArrayList<QueryBatchRequest>()
         var offline = false
         var failAfter = Int.MAX_VALUE
         var failsWith = HttpStatusCode.ServiceUnavailable
@@ -56,7 +58,7 @@ internal abstract class ChatOnDeviceTest {
         var answers: (Sent) -> String = { serverMessage(conversationId, it.at, it.id, arrivedAt = it.arrived) }
 
         /** Asked for by its id. */
-        val lookups = mutableListOf<Uuid>()
+        val lookups = CopyOnWriteArrayList<Uuid>()
         var holdLookup: CompletableDeferred<Unit>? = null
         /** Not from the identity itself, but from what stands in front of it. */
         var isBehindAProxy = false

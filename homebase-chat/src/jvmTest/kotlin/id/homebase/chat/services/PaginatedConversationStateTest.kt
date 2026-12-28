@@ -389,6 +389,15 @@ class PaginatedConversationStateTest {
     }
 
     @Test
+    fun upsert_leavesAWindowAloneThatIsntAtTheNewest() {
+        val state = PaginatedConversationState()
+        val a = message(userDateMs = 10, conversationId = convoId)
+        state.setInitialWindow(convoId, listOf(a), hasNewerMessages = true)
+        state.upsert(convoId, listOf(message(userDateMs = 30, conversationId = convoId)))
+        assertEquals(listOf(a.id), state.getWindow(convoId)!!.messages.map { it.id })
+    }
+
+    @Test
     fun upsert_isNoOpForUnloadedConversation() {
         val state = PaginatedConversationState()
         val msg = message(userDateMs = 10, conversationId = convoId)

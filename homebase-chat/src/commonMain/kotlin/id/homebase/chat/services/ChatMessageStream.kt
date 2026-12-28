@@ -668,7 +668,7 @@ class ChatMessageStream(
     }
 
     /**
-     * Re-query the newest page for every cached conversation window and
+     * Re-query every cached conversation window from its oldest message on, and
      * upsert the results into [paginatedState]. Called from the
      * [BackendEvent.DriveEvent.Stopped] handler — `DriveSync.performSync`
      * is silent (no `BatchReceived` events), so the in-memory windows
@@ -700,8 +700,12 @@ class ChatMessageStream(
                 try {
                     val filledFrom = serverHistory.filledFrom(conversationId)
                     if (reloadIfCutOff(conversationId, filledFrom)) continue
-                    val result = fetchWindowPage(conversationId, filledFrom)
-                    if (filledFrom != window.filledFrom && !window.hasOlderMessages) lookForOlder(conversationId, window, filledFrom, newest = result)
+                    val result = fetchFromOldestOf(window, conversationId, filledFrom)
+                    if (!window.hasReadNothing && result.hasMoreRows) {
+                        loadConversation(conversationId)
+                        continue
+                    }
+                    if ((filledFrom != window.filledFrom || window.hasReadNothing) && !window.hasOlderMessages) lookForOlder(conversationId, window, filledFrom, newest = result)
                     paginatedState.setFilledFrom(conversationId, filledFrom)
                     if (result.records.isEmpty()) continue
                     paginatedState.upsert(conversationId, result.records)
@@ -710,7 +714,8 @@ class ChatMessageStream(
                     // silent DriveSync (this path), and must still pin. Safe against
                     // re-pinning a dismissed message because the gate is now the durable
                     // AutoPinDismissedTag, not the per-session in-memory set.
-                    surface(conversationId, result.records)
+                    // The newest only: an old poll someone scrolled up to isn't news.
+                    surface(conversationId, result.records.take(PaginatedConversationState.PAGE_SIZE))
                 } catch (t: Throwable) {
                     Logger.e(t) { "ChatMessageStream: refreshCachedWindows convo=$conversationId failed: ${t.message}" }
                 }
@@ -718,6 +723,17 @@ class ChatMessageStream(
         } finally {
             onPostSyncRefreshComplete()
         }
+    }
+
+    /** All there is now from the oldest message of [window] on, or its hasMoreRows says that more came than it can take. */
+    private suspend fun fetchFromOldestOf(window: MessageWindow, conversationId: Uuid, filledFrom: TimeRowCursor?): BatchResult<MessageUiModel> {
+        val oldest = window.messages.minOfOrNull { it.sqlUserDate }
+        if (oldest == null || window.hasReadNothing) return fetchWindowPage(conversationId, filledFrom)
+        return fetchWindowPage(
+            conversationId,
+            filledFrom = TimeRowCursor.startOf(UnixTimeUtc(oldest)),
+            limit = window.messages.size + PaginatedConversationState.MAX_WINDOW_SIZE,
+        )
     }
 
     /** Asks this device again what is below [window], which had shown all of it: the chat is filled from another point now. */
