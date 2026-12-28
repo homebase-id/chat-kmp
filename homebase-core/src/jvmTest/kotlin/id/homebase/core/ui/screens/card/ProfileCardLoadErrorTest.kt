@@ -34,7 +34,7 @@ class ProfileCardLoadErrorTest {
     private var read = CompletableDeferred<List<ProfileAttribute>>()
     private var surface = Color.Unspecified
 
-    private fun ComposeUiTest.screen(darkTheme: Boolean, design: String, sentCard: SentCard? = null): ProfileCardViewModel {
+    private fun ComposeUiTest.screen(darkTheme: Boolean, design: String, sentCard: SentCard? = null, sheeted: Boolean = false): ProfileCardViewModel {
         val source = ProfileCardViewModelTest.FakeSource(
             ProfileCardViewModelTest().profile.filterNot { it.type == ProfileAttributeTypes.PHOTO },
         ).apply { liveCards = { read.await() } }
@@ -53,7 +53,7 @@ class ProfileCardLoadErrorTest {
                             onNewCard = {},
                             fullWindow = false,
                             onToggleFullWindow = null,
-                            sheeted = false,
+                            sheeted = sheeted,
                             sentCard = sentCard,
                         )
                     }
@@ -123,6 +123,17 @@ class ProfileCardLoadErrorTest {
         val cardArgb = state.cardBottomArgb ?: CardDesign.baseArgb(state.design)
         assertNotEquals(surface.toArgb(), cardArgb)
         assertEquals(cardArgb, groundArgb())
+    }
+
+    @Test
+    fun onAPhoneAFailedLoadShowsTheErrorInTheOverviewAndARetryBringsTheCards() = runDesktopComposeUiTest(width = 824, height = 1200) {
+        screen(darkTheme = false, CardDesign.LINKS, sheeted = true)
+        failTheLoad()
+
+        read = CompletableDeferred(emptyList())
+        onNodeWithText(RETRY).performClick()
+        waitUntil(timeoutMillis = 10_000) { onAllNodesWithContentDescription("Open Friends card").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(0, onAllNodesWithText(ERROR).fetchSemanticsNodes().size)
     }
 
     private companion object {

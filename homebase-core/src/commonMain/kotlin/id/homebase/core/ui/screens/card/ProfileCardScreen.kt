@@ -513,6 +513,7 @@ internal fun ProfileCardPager(
                                 },
                                 onCapture = viewModel::captureEditorTiles,
                                 onNewCard = onNewCard.takeIf { uiState.circleCardsSupported },
+                                onRetry = viewModel::onRetry,
                                 modifier = Modifier.fillMaxSize(),
                             )
                             else -> selectedCard?.let { card ->
@@ -610,6 +611,7 @@ internal fun ProfileCardPager(
                     },
                     onCapture = viewModel::captureEditorTiles,
                     onNewCard = onNewCard.takeIf { uiState.circleCardsSupported },
+                    onRetry = viewModel::onRetry,
                 )
                 if (!overview) {
                     Spacer(
@@ -709,6 +711,7 @@ private fun CardOverviewPage(
     onOpen: (CardAudience) -> Unit,
     onCapture: suspend () -> Unit,
     onNewCard: (() -> Unit)?,
+    onRetry: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
         Row(
@@ -731,6 +734,7 @@ private fun CardOverviewPage(
             onOpen = onOpen,
             onCapture = onCapture,
             onNewCard = onNewCard,
+            onRetry = onRetry,
             modifier = Modifier.weight(1f).fillMaxWidth(),
             topRoom = 8.dp,
         )

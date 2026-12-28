@@ -48,6 +48,7 @@ import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.resources.MR
 import id.homebase.resources.profile_card_new
 import id.homebase.resources.profile_card_intro_open
+import id.homebase.resources.profile_edit_load_failed
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.max
 
@@ -65,6 +66,7 @@ internal fun CardOverview(
     onOpen: (CardAudience) -> Unit,
     onCapture: suspend () -> Unit,
     onNewCard: (() -> Unit)?,
+    onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     topRoom: Dp = OVERVIEW_TOP_ROOM,
 ) {
@@ -82,7 +84,13 @@ internal fun CardOverview(
             )
         }
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
-            if (cards.isEmpty()) {
+            if (uiState.loadFailed && cards.isEmpty()) {
+                CardErrorPlate(
+                    message = MR.string.profile_edit_load_failed,
+                    onRetry = onRetry,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            } else if (cards.isEmpty()) {
                 ContainedLoadingIndicator(modifier = Modifier.align(Alignment.Center))
             } else {
                 LazyVerticalGrid(
