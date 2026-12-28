@@ -13,49 +13,20 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.v2.runComposeUiTest
-import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationlist.ConversationListContentModel
 import id.homebase.chat.conversationlist.ConversationListContentState
 import id.homebase.chat.conversationlist.ConversationListUiState
-import id.homebase.chat.data.ConversationUiModel
-import id.homebase.chat.data.textMessageHere
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
-import id.homebase.core.avatars.ConversationAvatarModel
-import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.resources.MR
 import id.homebase.resources.chat_search_result_conversations
 import id.homebase.resources.chat_search_result_pinned
 import kotlinx.collections.immutable.toPersistentList
-import org.koin.compose.KoinIsolatedContext
 import kotlin.test.Test
-import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 @OptIn(ExperimentalTestApi::class)
 class ConversationListSearchCloseTest {
-    private fun row(name: String, pinned: Boolean = false) = EnrichedConversationUiModel(
-        conversation = ConversationUiModel(
-            id = Uuid.random(),
-            name = name,
-            newestMessage = textMessageHere("hi"),
-            latestMessageTimestamp = Instant.fromEpochMilliseconds(1_700_000_000_000),
-            unreadCount = 0,
-            unreadMentionCount = 0,
-            avatarInitials = name.take(2),
-            avatarTiny = null,
-            lastRead = Instant.fromEpochMilliseconds(0),
-            avatarModel = ConversationAvatarModel(type = ConversationAvatarModel.Type.GroupFallback, isGroup = true),
-            admins = emptySet(),
-            isGroup = true,
-            isPinned = pinned,
-            participants = listOf(OdinId("sam.demo.rocks")),
-        ),
-        participants = emptyList(),
-        missingConnections = emptyList(),
-    )
-
-    private val pinned = row("Pinned chat", pinned = true)
-    private val others = (1..40).map { row("Chat $it") }
+    private val pinned = conversationRow("Pinned chat", pinned = true)
+    private val others = (1..40).map { conversationRow("Chat $it") }
     private val match = others[29]
 
     private val list = ConversationListContentState.Items(
@@ -75,7 +46,7 @@ class ConversationListSearchCloseTest {
     fun a_new_search_opens_at_its_first_result() = runComposeUiTest {
         var state by mutableStateOf(ConversationListUiState(conversationsContent = list))
         val search = TextFieldState()
-        setPane(search) { state }
+        setConversationListPane(search) { state }
 
         runOnIdle {
             search.setTextAndPlaceCursorAtEnd("Chat")
@@ -92,7 +63,7 @@ class ConversationListSearchCloseTest {
         waitForIdle()
         runOnIdle {
             search.setTextAndPlaceCursorAtEnd("Other")
-            state = state.copy(searchContent = hits((1..40).map { row("Other $it") }))
+            state = state.copy(searchContent = hits((1..40).map { conversationRow("Other $it") }))
         }
         waitForIdle()
         onNodeWithText("Other 1").assertIsDisplayed()
@@ -114,7 +85,7 @@ class ConversationListSearchCloseTest {
     private fun ComposeUiTest.searchThenClose(scrollToIndex: Int?) {
         var state by mutableStateOf(ConversationListUiState(conversationsContent = list))
         val search = TextFieldState()
-        setPane(search) { state }
+        setConversationListPane(search) { state }
         if (scrollToIndex != null) {
             onNode(hasScrollToIndexAction()).performScrollToIndex(scrollToIndex)
             waitForIdle()
@@ -130,22 +101,6 @@ class ConversationListSearchCloseTest {
 
         // The view model clears searchContent only after its debounce; the list must not wait for it.
         runOnIdle { search.clearText() }
-        waitForIdle()
-    }
-
-    private fun ComposeUiTest.setPane(search: TextFieldState, state: () -> ConversationListUiState) {
-        setContent {
-            KoinIsolatedContext(OfflineAvatarKoin) {
-                HomebaseTheme(darkTheme = false) {
-                    ConversationListPane(
-                        uiState = state(),
-                        searchTextState = search,
-                        onProfileClick = {},
-                        onUiAction = {},
-                    )
-                }
-            }
-        }
         waitForIdle()
     }
 }

@@ -21,6 +21,7 @@ class KoinGraphTest {
             // Parameters a definition passes in by hand rather than resolving from the graph.
             injections = injectedParameters(
                 definition<id.homebase.chat.calling.CallWindowModel>(kotlin.Function1::class),
+                definition<id.homebase.api.client.drives.files.RecipientSeals>(kotlin.Function2::class),
                 definition<id.homebase.api.video.VideoPreloader>(kotlin.Function1::class),
                 definition<id.homebase.api.sync.database.DatabaseManager>(kotlin.Function0::class),
                 definition<io.ktor.client.HttpClient>(io.ktor.client.engine.HttpClientEngine::class),
@@ -28,7 +29,6 @@ class KoinGraphTest {
                 definition<id.homebase.core.contacts.ConnectionRequestService>(kotlinx.coroutines.flow.StateFlow::class),
                 definition<id.homebase.api.youauth.ChatGrantTrim>(kotlin.collections.Set::class),
                 definition<id.homebase.api.client.websockets.StunUrlStore>(kotlinx.coroutines.flow.Flow::class),
-                definition<id.homebase.core.moments.services.MomentsUserStateStore>(kotlin.Function3::class, kotlin.Function2::class),
                 definition<id.homebase.core.location.tracking.LocationFixRouter>(kotlin.Function0::class, kotlin.Function3::class, kotlin.Function2::class),
                 definition<id.homebase.chat.services.livelocation.LiveLocationShareService>(kotlin.Function4::class),
                 definition<id.homebase.chat.services.calling.CallService>(kotlin.Function5::class, id.homebase.chat.services.calling.CallEngineFactory::class, kotlin.Function2::class, id.homebase.chat.services.calling.RingbackTone::class),

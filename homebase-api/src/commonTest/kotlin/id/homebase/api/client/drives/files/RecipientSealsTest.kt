@@ -4,6 +4,7 @@ import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.EC
 import dev.whyoleg.cryptography.algorithms.ECDH
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.NetworkException
 import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.client.drives.upload.FileUpdateInstructionSet
 import id.homebase.api.client.drives.upload.TransitOptions
@@ -18,11 +19,14 @@ import id.homebase.api.client.contacts.PublicKey
 import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.EncryptionType
 import id.homebase.api.crypto.ZkSeal
+import id.homebase.api.crypto.newP384Point as point
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.uuid.Uuid
 
 class RecipientSealsTest {
@@ -35,8 +39,6 @@ class RecipientSealsTest {
     private suspend fun keyPair() = CryptographyProvider.Default.get(ECDH).keyPairGenerator(EC.Curve.P384).generateKey()
 
     private fun ready(point: ByteArray) = PeerKey.Ready(PublicKey("P-384", point, ""), isZeroKnowledge = false, sharingModel = null)
-
-    private suspend fun point() = keyPair().publicKey.encodeToByteArray(EC.PublicKey.Format.RAW)
 
     private fun message(recipients: List<OdinId>, isEncrypted: Boolean = true) = UploadFileRequest(
         driveId = chat,
@@ -56,9 +58,9 @@ class RecipientSealsTest {
         }
         val fileKey = KeyHeader.newRandom16()
 
-        val sealed = seals.seal(chat, listOf(sam, merry, sam), fileKey)!!
+        val sealed = seals.seal(chat, listOf(sam, merry), fileKey)!!
 
-        assertEquals(listOf(listOf(sam, merry)), asked, "sam is asked for once")
+        assertEquals(listOf(listOf(sam, merry)), asked)
         assertEquals(listOf(sam, merry), sealed.keys.toList())
         val samHeader = sealed.getValue(sam)
         assertEquals(EncryptionType.Sealed, samHeader.type)
@@ -68,13 +70,25 @@ class RecipientSealsTest {
     }
 
     @Test
-    fun aSendWithARecipientWhoseKeyCannotBeHadGoesUnsealedToEveryone() = runTest {
+    fun aRecipientWhoseKeyCannotBeHadIsStillNamed_andTheOthersAreSealedTo() = runTest {
         val samPoint = point()
-        val request = message(listOf(sam, pippin))
 
         listOf(PeerKey.NoDrive, PeerKey.Unsupported, PeerKey.Unknown(null)).forEach { pippins ->
-            assertEquals(request, request.sealedForRecipients(RecipientSeals { mapOf(sam to ready(samPoint), pippin to pippins) }), "$pippins")
+            val sent = message(listOf(sam, pippin, sam)).sealedForRecipients(RecipientSeals { mapOf(sam to ready(samPoint), pippin to pippins) }).transitOptions!!
+            assertEquals(listOf(sam, pippin), sent.recipients, "$pippins")
+            assertEquals(setOf(sam), sent.recipientKeyHeaders!!.keys, "$pippins")
         }
+        val nobodys = message(listOf(pippin)).sealedForRecipients(RecipientSeals { mapOf(pippin to PeerKey.NoDrive) }).transitOptions!!
+        assertEquals(listOf(pippin), nobodys.recipients)
+        assertEquals(emptyMap(), nobodys.recipientKeyHeaders)
+    }
+
+    @Test
+    fun ourOwnDroppedConnectionFailsTheSend_soItIsTriedAgain() = runTest {
+        val dropped = NetworkException(IllegalStateException("no network"))
+        val seals = RecipientSeals { mapOf(sam to ready(point()), pippin to PeerKey.Unknown(dropped)) }
+
+        assertSame(dropped, assertFailsWith<NetworkException> { message(listOf(sam, pippin)).sealedForRecipients(seals) })
     }
 
     @Test
@@ -95,7 +109,7 @@ class RecipientSealsTest {
     }
 
     @Test
-    fun anEditIsSealedUnderItsOwnKeyHeader_orGoesUnsealedToEveryone() = runTest {
+    fun anEditIsSealedUnderItsOwnKeyHeader() = runTest {
         val samPoint = point()
         val edit = UpdateFileByUniqueIdRequest(
             driveId = chat,
@@ -109,6 +123,8 @@ class RecipientSealsTest {
 
         assertEquals(listOf(sam), sent.recipients)
         assertContentEquals(edit.keyHeader!!.iv, sent.recipientKeyHeaders!!.getValue(sam).iv)
-        assertEquals(edit, edit.sealedForRecipients(RecipientSeals { mapOf(sam to PeerKey.Unknown(null)) }))
+        val unsealed = edit.sealedForRecipients(RecipientSeals { mapOf(sam to PeerKey.Unknown(null)) }).instructions
+        assertEquals(listOf(sam), unsealed.recipients)
+        assertEquals(emptyMap(), unsealed.recipientKeyHeaders)
     }
 }

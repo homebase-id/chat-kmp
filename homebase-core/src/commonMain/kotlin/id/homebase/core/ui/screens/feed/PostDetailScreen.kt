@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.feed
 
 import androidx.compose.runtime.key
 import id.homebase.chat.miniapp.FirstSyncScreen
+import id.homebase.core.util.isAtTop
 import id.homebase.core.ui.navigation.Route
 import id.homebase.core.config.FEED_MINI_APP
 import id.homebase.core.ui.screens.privatedrive.AppSetUpPrompt
@@ -429,7 +430,7 @@ internal fun PostDetailBody(
                         LaunchedEffect(Unit) {
                             snapshotFlow { state.isLoadingComments }.first { !it }
                             // Only if the reader hasn't scrolled while the thread loaded.
-                            if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+                            if (listState.isAtTop) {
                                 // The action row and divider stay just above the thread.
                                 listState.scrollToItem(1, -with(density) { 72.dp.roundToPx() })
                             }

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -29,7 +30,10 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.chat.data.MessageUiModel
+import id.homebase.chat.moments.MomentDescriptor
+import id.homebase.chat.services.ChatDeliveryStatus
 import id.homebase.chat.services.MessageAppData
+import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.widget.OfflineAvatarKoin
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.util.FailureReason
@@ -112,6 +116,22 @@ class MessageInfoWaitingTest {
         actions.clear()
         onNodeWithText("Try now").performClick()
         assertEquals<List<MessageInfoUiAction>>(listOf(MessageInfoUiAction.TryNowClicked), actions)
+    }
+
+    @Test
+    fun aMomentSentWhileTheScreenIsOpenKeepsItsBubble() {
+        val sentMoment = message.copy(
+            isPendingSend = false, versionTag = Uuid.random(), messageAppData = MessageAppData(deliveryStatus = ChatDeliveryStatus.Sent.value),
+        )
+        for ((descriptor, title) in listOf(
+            MomentDescriptor.shared("", emptyMap()) to "You shared a moment",
+            MomentDescriptor(target = Uuid.random()) to "Marked as a moment",
+            MomentDescriptor.retracting(Uuid.random(), null) to "Removed from moments",
+        )) {
+            show(sent().copy(message = sentMoment.copy(messageContent = MessageContent.Moment(descriptor)))) {
+                onNodeWithText(title).assertIsDisplayed()
+            }
+        }
     }
 
     @Test
@@ -200,6 +220,34 @@ class MessageInfoWaitingTest {
             onNodeWithText("Sent:", substring = true).assertIsDisplayed()
             onNodeWithText("Copy details").assertDoesNotExist()
             assertSpinners(0)
+        }
+    }
+
+    @Test
+    fun theBubblesIconSaysWhatTheStatusSays() {
+        show(queued()) {
+            onNodeWithContentDescription("Sending").assertIsDisplayed()
+            onNodeWithContentDescription("Sent").assertDoesNotExist()
+        }
+        // The second one's tag still says pending, but the server was found to have it.
+        for (state in listOf(sent(), sent().copy(message = message))) show(state) {
+            onNodeWithContentDescription("Sent").assertIsDisplayed()
+            onNodeWithContentDescription("Sending").assertDoesNotExist()
+        }
+        val failed = message.copy(
+            isPendingSend = false, isFailedSend = true, messageAppData = MessageAppData(deliveryStatus = ChatDeliveryStatus.Failed.value),
+        )
+        show(sent().copy(message = failed, sendState = OutgoingSendState.Failed)) {
+            onNodeWithContentDescription("Failed to send").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun aMomentTheServerAlreadyHasKeepsItsBubble() {
+        val moment = message.copy(messageContent = MessageContent.Moment(MomentDescriptor(target = Uuid.random())))
+        show(sent().copy(message = moment)) {
+            onNodeWithContentDescription("Sent").assertIsDisplayed()
+            onNodeWithText("update", substring = true).assertDoesNotExist()
         }
     }
 

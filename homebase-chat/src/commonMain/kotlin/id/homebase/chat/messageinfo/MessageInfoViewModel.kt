@@ -32,17 +32,19 @@ import id.homebase.resources.msg_send_again_failed
 import id.homebase.resources.msg_send_again_not_queued
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.uuid.Uuid
 
 class MessageInfoViewModel(
@@ -67,11 +69,8 @@ class MessageInfoViewModel(
     // message (or vice-versa) can't kick it twice.
     private var serverCheckStarted = false
 
-    // Same one-shot guard for the outbox-row read (Queued / Try-now display).
-    private var outboxReadStarted = false
-
     private var delivery: MessageDelivery? = null
-    private var deliveryFollower: Job? = null
+    private val refreshing = Mutex()
 
     init {
         viewModelScope.launch {
@@ -79,7 +78,6 @@ class MessageInfoViewModel(
                 _uiState.update { it.copy(ownerSession = session) }
                 recomputeSendStatus()
                 startServerCheckIfNeeded()
-                startOutboxReadIfNeeded()
             }
         }
         viewModelScope.launch {
@@ -95,32 +93,11 @@ class MessageInfoViewModel(
                 }
                 recomputeSendStatus()
                 startServerCheckIfNeeded()
-                startOutboxReadIfNeeded()
 
-                message?.let { startDelivery(it) }
-
-                // Load reactions
-                viewModelScope.launch {
-                    try {
-                        val messageId = message?.id ?: return@launch
-                        val rawReactions = chatMessageActionService.getReactions(messageId)
-                        val reactions = rawReactions.map { reaction ->
-                            val displayName = contactService.resolveByOdinId(reaction.odinId).name
-                            ReactionUiModel(
-                                odinId = reaction.odinId.domainName,
-                                displayName = displayName,
-                                emoji = reaction.emoji,
-                            )
-                        }
-                        _uiState.update {
-                            it.copy(
-                                reactions = reactions,
-                                isReactionsLoading = false,
-                            )
-                        }
-                    } catch (e: Exception) {
-                        _uiState.update { it.copy(isReactionsLoading = false) }
-                    }
+                message?.let {
+                    follow(it.id)
+                    startDelivery(it)
+                    followReactions(it)
                 }
             } catch (_: Exception) {
                 _uiState.update {
@@ -134,13 +111,65 @@ class MessageInfoViewModel(
         }
     }
 
+    private fun follow(messageId: Uuid) {
+        viewModelScope.launch {
+            merge(
+                chatMessageStream.messageChanges(messageId),
+                outboxSync.rowChanges(chatTargetDrive.alias),
+                // Its value now makes the first read, so it comes after the others listen.
+                outboxSync.online,
+            ).conflate().collect { refresh(messageId) }
+        }
+    }
+
+    /** The message and its outbox row as they are now. */
+    private suspend fun refresh(messageId: Uuid) = refreshing.withLock {
+        try {
+            // Before the row: a send takes its row away first, so the other way round it could look sent with a row left over.
+            val message = chatMessageStream.getMessage(messageId)
+            val row = outboxSync.pendingRowSnapshot(chatTargetDrive.alias, messageId)
+            val blocker = row?.takeIf { it.dependencyPending }?.let { outboxSync.blockingRowSnapshot(chatTargetDrive.alias, messageId) }
+            _uiState.update { it.copy(message = message ?: it.message, outboxRow = row, blockingRow = blocker) }
+            recomputeSendStatus()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "MessageInfo: message or outbox row not re-read uniqueId=$messageId" }
+        }
+    }
+
+    /** A message opened while it waited gets the server's file id once it's sent, before the chat's own window has it. */
+    private suspend fun currentFileId(message: MessageUiModel) = chatMessageStream.getMessageFile(message.id)?.fileId ?: message.fileId
+
+    private fun followReactions(message: MessageUiModel) {
+        viewModelScope.launch {
+            chatMessageStream.messageChanges(message.id).onStart { emit(Unit) }.conflate().collect {
+                try {
+                    val reactions = chatMessageActionService.getReactions(message.id, currentFileId(message)).map { reaction ->
+                        ReactionUiModel(
+                            odinId = reaction.odinId.domainName,
+                            displayName = contactService.resolveByOdinId(reaction.odinId).name,
+                            emoji = reaction.emoji,
+                        )
+                    }
+                    _uiState.update { it.copy(reactions = reactions) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.w(e) { "MessageInfo: reactions not read uniqueId=${message.id}" }
+                }
+                _uiState.update { it.copy(isReactionsLoading = false) }
+            }
+        }
+    }
+
     private fun startDelivery(message: MessageUiModel) {
         val delivery = MessageDelivery(
             readHistory = {
-                driveFileProvider.getTransferHistory(chatTargetDrive.alias, message.fileId)?.history?.results.orEmpty()
+                driveFileProvider.getTransferHistory(chatTargetDrive.alias, currentFileId(message))?.history?.results.orEmpty()
             },
             sendsToRetry = { chatMessageSenderService.sendsToRetry(message.conversationId, it) },
-            send = { failed, queued -> chatMessageSenderService.sendAgain(message, failed, queued) },
+            send = { failed, queued -> chatMessageSenderService.sendAgain(_uiState.value.message ?: message, failed, queued) },
             onFailure = ::reportSendAgainFailure,
         )
         this.delivery = delivery
@@ -148,6 +177,7 @@ class MessageInfoViewModel(
             delivery.state.collect(::showDelivery)
         }
         viewModelScope.launch { delivery.load() }
+        viewModelScope.launch { chatMessageStream.messageChanges(message.id).conflate().collect { delivery.load(keepShown = true) } }
     }
 
     private fun showDelivery(state: MessageDelivery.State) {
@@ -169,26 +199,9 @@ class MessageInfoViewModel(
         recomputeSendStatus()
     }
 
-    private suspend fun sendAgain(message: MessageUiModel, delivery: MessageDelivery) {
-        if (deliveryFollower == null) {
-            // From the first send again until the screen closes.
-            deliveryFollower = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                chatMessageStream.messageChanges(message.id).conflate().collect { followDelivery(message, delivery) }
-            }
-        }
+    private suspend fun sendAgain(delivery: MessageDelivery) {
         delivery.sendAgain()
         showDelivery(delivery.state.value)
-    }
-
-    private suspend fun followDelivery(message: MessageUiModel, delivery: MessageDelivery) {
-        try {
-            chatMessageStream.getMessage(message.id)?.let { fresh -> _uiState.update { it.copy(message = fresh) } }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Logger.w(e) { "MessageInfo: message not re-read uniqueId=${message.id}" }
-        }
-        delivery.load()
     }
 
     private fun reportSendAgainFailure(failure: SendAgainFailure) {
@@ -225,7 +238,7 @@ class MessageInfoViewModel(
     private fun recomputeSendStatus() {
         _uiState.update { state ->
             val message = state.message ?: return@update state
-            val isOwn = message.isAuthoredBy(state.ownerSession?.odinId)
+            val isOwn = message.isFromActiveUser(state.ownerSession?.odinId)
             val result = deriveSendStatus(
                 isOwnMessage = isOwn,
                 isPendingSend = message.isPendingSend,
@@ -239,6 +252,8 @@ class MessageInfoViewModel(
                 serverPresence = state.serverPresence,
                 canSendAgain = state.canSendAgain,
                 isRetrying = state.isRetrying,
+                // Our own copy has no server version until the create lands.
+                isEditQueued = state.outboxRow != null && message.versionTag != Uuid.NIL,
             )
             // The outbox row (when present) overrides the tag/server view —
             // a queued item is "still sending", whatever the tags claim — but a
@@ -259,9 +274,10 @@ class MessageInfoViewModel(
                 isOwnMessage = isOwn,
                 sendState = overlay.sendState,
                 retryMode = overlay.retryMode,
-                canTryNow = overlay.canTryNow,
+                canTryNow = overlay.canTryNow && !state.isTryingNow,
                 attemptNumber = effective?.let { (it.checkOutCount + 1).toInt() },
-                nextAttemptAtMs = effective?.let { nextAttemptDeadlineMs(it.isCheckedOut, it.nextRunTime) },
+                nextAttemptAtMs = if (state.isTryingNow) state.nextAttemptAtMs
+                else effective?.let { nextAttemptDeadlineMs(it.isCheckedOut, it.nextRunTime) },
                 waitingOnEarlierMessage = waiting,
                 waitingReason = effective?.lastError?.waitingToSendReason(),
                 failureDetails = effective?.errorReport,
@@ -269,46 +285,12 @@ class MessageInfoViewModel(
                 isActivelyUploading = effective?.isActivelyUploading == true,
                 // Offline only matters while something is actually queued.
                 outboxIsOffline = row != null && !outboxSync.isCurrentlyOnline(),
-                hasLingeringOutboxRow = row != null &&
+                // The server's copy can arrive while its upload is still finishing.
+                hasLingeringOutboxRow = row != null && !row.isActivelyUploading &&
                     (overlay.sendState == OutgoingSendState.Sent ||
                         overlay.sendState == OutgoingSendState.DeliveryFailed),
             )
         }
-    }
-
-    /**
-     * One-shot read of the message's pending outbox row at open (own message
-     * still pending or failed only). A row means the send is queued/backed-off:
-     * the screen shows Queued + a countdown + Try now instead of
-     * the bare Sending spinner or a Retry that would be a no-op.
-     */
-    private fun startOutboxReadIfNeeded() {
-        if (outboxReadStarted) return
-        val state = _uiState.value
-        val message = state.message ?: return
-        if (!message.isAuthoredBy(state.ownerSession?.odinId)) return
-        // Always read the row for an own message — NOT only when the tag says
-        // pending/failed. A delivered (Sent/Read) message can still carry a
-        // dead/zombie outbox row that strands later messages; gating on the tag
-        // hid it entirely. If no row exists this is a cheap no-op.
-
-        outboxReadStarted = true
-        viewModelScope.launch { refreshOutboxRow() }
-    }
-
-    private suspend fun refreshOutboxRow() {
-        val message = _uiState.value.message ?: return
-        val row = outboxSync.pendingRowSnapshot(chatTargetDrive.alias, message.id)
-        // When this row is blocked on an earlier message, fetch that blocker's
-        // own row so the UI can report its real state (checked-out/stuck,
-        // attempt, countdown) rather than a bare "waiting".
-        val blocker = if (row?.dependencyPending == true) {
-            outboxSync.blockingRowSnapshot(chatTargetDrive.alias, message.id)
-        } else {
-            null
-        }
-        _uiState.update { it.copy(outboxRow = row, blockingRow = blocker) }
-        recomputeSendStatus()
     }
 
     /**
@@ -322,7 +304,7 @@ class MessageInfoViewModel(
         if (serverCheckStarted) return
         val state = _uiState.value
         val message = state.message ?: return
-        val isOwn = message.isAuthoredBy(state.ownerSession?.odinId)
+        val isOwn = message.isFromActiveUser(state.ownerSession?.odinId)
         if (!isOwn) return
         if (!message.isPendingSend && !message.isFailedSend) return
 
@@ -350,25 +332,22 @@ class MessageInfoViewModel(
         }
     }
 
-    /**
-     * Reset the queued item's backoff so it runs immediately
-     * ([OutboxSync.runNow]). Optimistically collapses the wait to "shortly";
-     * one delayed re-read then settles the row's real state (usually gone →
-     * back to the plain tag-derived status). No polling loop — the screen is
-     * a snapshot, not a live monitor.
-     */
+    /** Reset the queued item's backoff so it runs immediately; [follow] shows how it goes. */
     private fun tryNow() {
         val state = _uiState.value
         val message = state.message ?: return
         if (!state.canTryNow) return
-        _uiState.update { it.copy(canTryNow = false, nextAttemptAtMs = UnixTimeUtc.now().milliseconds) }
+        _uiState.update { it.copy(isTryingNow = true, canTryNow = false, nextAttemptAtMs = UnixTimeUtc.now().milliseconds) }
         viewModelScope.launch {
-            // Resolve the whole blocked chain, not just this row: reclaims a dead
-            // (stale checked-out) blocker and resets every still-pending ancestor
-            // so the chain drains in order and this message can finally send.
-            outboxSync.runNowResolvingDependencies(chatTargetDrive.alias, message.id)
-            delay(POST_TRY_NOW_REFRESH_MS)
-            refreshOutboxRow()
+            try {
+                // Resolve the whole blocked chain, not just this row: reclaims a dead
+                // (stale checked-out) blocker and resets every still-pending ancestor
+                // so the chain drains in order and this message can finally send.
+                outboxSync.runNowResolvingDependencies(chatTargetDrive.alias, message.id)
+            } finally {
+                _uiState.update { it.copy(isTryingNow = false) }
+            }
+            refresh(message.id)
         }
     }
 
@@ -381,7 +360,7 @@ class MessageInfoViewModel(
         // Undispatched: a send again's request is under way, and no longer cancelled, before the screen can close.
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                if (mode == RetryMode.SendAgain) delivery?.let { sendAgain(message, it) } else retryFailedSend(message)
+                if (mode == RetryMode.SendAgain) delivery?.let { sendAgain(it) } else retryFailedSend(message)
             } finally {
                 _uiState.update { it.copy(isRetrying = false) }
                 recomputeSendStatus()
@@ -401,12 +380,8 @@ class MessageInfoViewModel(
             ResendOutcome.EnqueuedUpdate,
             ResendOutcome.AlreadyQueued -> {
                 Logger.i { "MessageInfo: retry enqueued ($outcome) uniqueId=${message.id}" }
-                // Refresh so the swapped tags (failed→pending) and the fresh
-                // outbox row drive any later recompute instead of the stale
-                // Failed snapshot.
-                val refreshed = chatMessageStream.getMessage(message.id)
-                _uiState.update { it.copy(message = refreshed ?: it.message) }
-                refreshOutboxRow()
+                // Before isRetrying clears, or the old Failed state shows for a moment.
+                refresh(message.id)
             }
 
             ResendOutcome.UnrecoverableMedia ->
@@ -417,11 +392,5 @@ class MessageInfoViewModel(
                 _events.trySend(MessageInfoUiEvent.RetryFailed(MR.string.msg_retry_failed))
             }
         }
-    }
-
-    private companion object {
-        /** Single post-Try-now settle re-read — long enough for a fast send to
-         *  drain the row, short enough to feel responsive. */
-        const val POST_TRY_NOW_REFRESH_MS = 3_000L
     }
 }

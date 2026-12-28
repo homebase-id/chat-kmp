@@ -5,6 +5,8 @@ package id.homebase.chat.services
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.auth.OwnerSession
+import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.api.client.contacts.ContactsProvider
@@ -27,6 +29,7 @@ import id.homebase.core.contacts.ConnectionService
 import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.outbox.OptimisticWriter
 import id.homebase.chat.testPayloadReader
+import id.homebase.chat.unwired
 import id.homebase.chat.viewonce.VO_OWNER
 import id.homebase.chat.viewonce.ownerCredentials
 import id.homebase.core.config.chatTargetDrive
@@ -40,6 +43,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.test.TestScope
@@ -171,6 +175,7 @@ internal class ChatMessageStreamTestFixture private constructor(
             // Its network calls fail without one.
             httpClient: HttpClient = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }),
             pinMessage: suspend (messageId: Uuid) -> Unit = {},
+            uploader: OutboxUploader = ThrowingOutboxUploader,
             // One that a stream before it used already, for a restart.
             inner: JdbcSqliteDriver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { OdinDatabase.Schema.create(it) },
             wrapDriver: (SqlDriver) -> SqlDriver = { it },
@@ -185,7 +190,7 @@ internal class ChatMessageStreamTestFixture private constructor(
             val eventBus = EventBus()
             val outboxSync = OutboxSync(
                 databaseManager = dbm,
-                uploader = ThrowingOutboxUploader,
+                uploader = uploader,
                 eventBus = eventBus,
                 scope = scope.backgroundScope,
             ).also { it.setOnline(false) }
@@ -211,6 +216,11 @@ internal class ChatMessageStreamTestFixture private constructor(
 }
 
 internal fun HomebaseFile.uniqueId(): Uuid = fileMetadata.appData.uniqueId!!
+
+/** Its constructor isn't visible here; all the screens ask is who is signed in. */
+internal fun testOwnerSessionRepository(session: OwnerSession?): OwnerSessionRepository = unwired<OwnerSessionRepository>().also {
+    OwnerSessionRepository::class.java.getDeclaredField("user").apply { isAccessible = true }.set(it, MutableStateFlow(session))
+}
 
 /** A real [ContactService] without DI; its network calls fail unless [httpClient] answers them. */
 internal fun testContactService(

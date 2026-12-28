@@ -106,6 +106,7 @@ class DriveOutboxUploaderTagUntouchedFileTest {
             credentialsManager = credentials,
             peerUploadProvider = PeerDriveUploadProvider(http, credentials, fileOps),
             fileHttpProvider = DriveFileHttpProvider(http, credentials),
+            seals = noSeals,
         ).upload(row(onlyIfUntouched), EventBus())
     }
 
