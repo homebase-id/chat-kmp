@@ -12,7 +12,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 
@@ -20,9 +21,6 @@ import androidx.compose.ui.unit.LayoutDirection
 val LocalSharedTransitionScope = staticCompositionLocalOf<SharedTransitionScope?> { null }
 
 val LocalNavAnimatedVisibilityScope = staticCompositionLocalOf<AnimatedVisibilityScope?> { null }
-
-/** Where [LocalSharedTransitionScope] lays out, which its overlay draws from. */
-val LocalSharedTransitionCoordinates = staticCompositionLocalOf<() -> LayoutCoordinates?> { { null } }
 
 /** Keeps this element still across a NavHost transition against the same [key] on the other route. */
 @Composable
@@ -37,20 +35,27 @@ fun Modifier.navSharedElement(key: Any): Modifier {
 fun Modifier.navSharedListElement(key: Any): Modifier {
     val shared = LocalSharedTransitionScope.current ?: return this
     val visibility = LocalNavAnimatedVisibilityScope.current ?: return this
-    val root = LocalSharedTransitionCoordinates.current
-    val clip = remember(root) { CutOffClip(root) }
+    val clip = remember { CutOffClip() }
     return with(shared) {
         this@navSharedListElement
-            .onGloballyPositioned { clip.item = it }
+            .onPlaced { clip.item = it }
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) {
+                    clip.root = lookaheadScopeCoordinates
+                    placeable.place(0, 0)
+                }
+            }
             .sharedElement(rememberSharedContentState(key), visibility, clipInOverlayDuringTransition = clip)
     }
 }
 
-private class CutOffClip(private val root: () -> LayoutCoordinates?) : SharedTransitionScope.OverlayClip {
+private class CutOffClip : SharedTransitionScope.OverlayClip {
+    var root: LayoutCoordinates? = null
     var item: LayoutCoordinates? = null
 
     override fun getClipPath(sharedContentState: SharedTransitionScope.SharedContentState, bounds: Rect, layoutDirection: LayoutDirection, density: Density): Path? {
-        val root = root()?.takeIf { it.isAttached } ?: return null
+        val root = root?.takeIf { it.isAttached } ?: return null
         val item = item?.takeIf { it.isAttached } ?: return null
         val whole = root.localBoundingBoxOf(item, clipBounds = false)
         val visible = root.localBoundingBoxOf(item, clipBounds = true)

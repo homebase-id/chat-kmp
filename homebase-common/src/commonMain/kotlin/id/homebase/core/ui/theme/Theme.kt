@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.runtime.staticCompositionLocalOf
+import id.homebase.core.ui.LocalSystemBarIcons
 
 /** Light color scheme using Signal-based LightColors */
 private val LightColorScheme =
@@ -216,9 +217,10 @@ fun HomebaseTheme(
         val colorScheme = if (appliedDark) DarkColorScheme else LightColorScheme
         val extendedColors = if (appliedDark) DarkExtendedColors else LightExtendedColors
 
-        if (updatesSystemChrome) UpdateEdgeToEdge(appliedDark, followsSystemTheme)
+        val barIcons = if (updatesSystemChrome) remember { mutableStateOf<Boolean?>(null) } else LocalSystemBarIcons.current
+        if (updatesSystemChrome) UpdateEdgeToEdge(appliedDark, followsSystemTheme, darkIcons = barIcons?.value)
 
-        CompositionLocalProvider(LocalHomebaseExtendedColors provides extendedColors) {
+        CompositionLocalProvider(LocalHomebaseExtendedColors provides extendedColors, LocalSystemBarIcons provides barIcons) {
                 MaterialExpressiveTheme(
                         colorScheme = colorScheme,
                         typography = appTypography(),

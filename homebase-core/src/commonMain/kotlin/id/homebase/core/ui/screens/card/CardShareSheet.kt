@@ -86,9 +86,7 @@ internal fun CardShareSheet(
             )
         },
     )
-    val rows = chats + inApp.map { shareDestinationRow(it, enabled = canExport) { onShareInApp(it) } } + listOf(
-        ShareSheetRow(Icons.Outlined.ContentCopy, stringResource(MR.string.profile_card_share_copy_link), inTap = true, onClick = onCopyLink),
-        ShareSheetRow(Icons.Outlined.QrCode2, stringResource(MR.string.profile_card_share_qr), onClick = onShowQr),
+    val rows = chats + inApp.map { shareDestinationRow(it, enabled = canExport) { onShareInApp(it) } } + linkRows(onCopyLink, onShowQr) + listOf(
         ShareSheetRow(
             icon = if (saveInsteadOfShare) Icons.Outlined.Download else Icons.Outlined.Share,
             title = stringResource(if (saveInsteadOfShare) MR.string.profile_card_share_save_picture else MR.string.profile_card_share_other_apps),
@@ -97,12 +95,7 @@ internal fun CardShareSheet(
         ),
     )
     ShareSheet(title = stringResource(MR.string.profile_card_share_title), rows = rows, onDismiss = onDismiss) {
-        Text(
-            text = link,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        )
+        LinkText(link)
         circleLabel?.let { CircleNote(stringResource(MR.string.profile_card_share_circle_note, it), Modifier.padding(top = 12.dp)) }
     }
 }
@@ -110,19 +103,26 @@ internal fun CardShareSheet(
 /** Sharing someone else's card: only its link, since the picture is theirs to send. */
 @Composable
 internal fun PeerCardShareSheet(link: String, name: String, isCircleCard: Boolean, onCopyLink: () -> Unit, onShowQr: () -> Unit, onDismiss: () -> Unit) {
-    val rows = listOf(
-        ShareSheetRow(Icons.Outlined.ContentCopy, stringResource(MR.string.profile_card_share_copy_link), inTap = true, onClick = onCopyLink),
-        ShareSheetRow(Icons.Outlined.QrCode2, stringResource(MR.string.profile_card_share_qr), onClick = onShowQr),
-    )
-    ShareSheet(title = stringResource(MR.string.profile_card_viewer_share_title, name), rows = rows, onDismiss = onDismiss) {
-        Text(
-            text = link,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        )
+    ShareSheet(title = stringResource(MR.string.profile_card_viewer_share_title, name), rows = linkRows(onCopyLink, onShowQr), onDismiss = onDismiss) {
+        LinkText(link)
         if (isCircleCard) CircleNote(stringResource(MR.string.profile_card_viewer_share_circle_note, name), Modifier.padding(top = 12.dp))
     }
+}
+
+@Composable
+private fun linkRows(onCopyLink: () -> Unit, onShowQr: () -> Unit) = listOf(
+    ShareSheetRow(Icons.Outlined.ContentCopy, stringResource(MR.string.profile_card_share_copy_link), inTap = true, onClick = onCopyLink),
+    ShareSheetRow(Icons.Outlined.QrCode2, stringResource(MR.string.profile_card_share_qr), onClick = onShowQr),
+)
+
+@Composable
+private fun LinkText(link: String) {
+    Text(
+        text = link,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+    )
 }
 
 @Composable

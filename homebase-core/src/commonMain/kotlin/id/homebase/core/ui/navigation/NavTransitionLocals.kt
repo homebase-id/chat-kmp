@@ -11,8 +11,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,10 +33,8 @@ internal fun SharedTransitionHost(
     content: @Composable () -> Unit,
 ) {
     MiniAppScreens(navController, gateOf) {
-        val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
-        val coordinatesOf = remember { { coordinates[0] } }
-        SharedTransitionLayout(modifier = modifier.onGloballyPositioned { coordinates[0] = it }) {
-            CompositionLocalProvider(LocalSharedTransitionScope provides this, LocalSharedTransitionCoordinates provides coordinatesOf, LocalOpenProfileCard provides openProfileCard, content = content)
+        SharedTransitionLayout(modifier = modifier) {
+            CompositionLocalProvider(LocalSharedTransitionScope provides this, LocalOpenProfileCard provides openProfileCard, content = content)
             BlockTouchesWhileBackSlides(navController)
         }
     }

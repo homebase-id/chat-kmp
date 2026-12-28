@@ -31,7 +31,6 @@ import id.homebase.core.ui.screens.profile.photoImageData
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -46,8 +45,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -192,7 +191,6 @@ data class CardViewerUiState(
     val shown: Boolean = false,
     val isAnotherCard: Boolean = false,
     val isCircleCard: Boolean = false,
-    /** The colour at the page's top edge, null until it is known. */
     val groundArgb: Int? = null,
     val atTop: Boolean = true,
     val hasMoreBelow: Boolean = false,
@@ -208,14 +206,16 @@ class CardViewerViewModel(
     val owner: OdinId,
     private val loadCard: suspend (OdinId) -> PeerCard,
     private val loadPosts: suspend (OdinId) -> List<CardPost>,
-    hostFactory: (odinId: String) -> CardHost,
+    private val hostFactory: (odinId: String) -> CardHost,
     isConnected: Flow<Boolean>,
     private val openChat: suspend (OdinId) -> Uuid,
 ) : ViewModel() {
     val odinId: String = owner.domainName
 
-    /** Not before [start]: creating a web view holds the main thread for as long as the screen takes to open. */
-    val host: CardHost by lazy { hostFactory(odinId) }
+    private val _host = MutableStateFlow<CardHost?>(null)
+
+    /** Null until [start]: creating a web view holds the main thread for as long as the screen takes to open. */
+    val host: StateFlow<CardHost?> = _host.asStateFlow()
 
     private val _uiState = MutableStateFlow(CardViewerUiState())
     val uiState: StateFlow<CardViewerUiState> = _uiState.asStateFlow()
@@ -226,10 +226,7 @@ class CardViewerViewModel(
     private val _events = MutableSharedFlow<CardViewerEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<CardViewerEvent> = _events.asSharedFlow()
 
-    private val started = CompletableDeferred<Unit>()
-    private var hasStandIn = false
     private val readyCount = MutableStateFlow(0)
-    private val postsSettled = MutableStateFlow(false)
 
     private var loadJob: Job? = null
     private var fetched = false
@@ -242,8 +239,8 @@ class CardViewerViewModel(
 
     /** The screen has opened and shows the page from here on; with [hasStandIn] a picture of the card covers it until it is painted. */
     fun start(hasStandIn: Boolean) {
-        if (started.isCompleted) return
-        this.hasStandIn = hasStandIn
+        if (_host.value != null) return
+        val host = hostFactory(odinId)
         viewModelScope.launch {
             host.events.collect { event ->
                 when (event) {
@@ -263,15 +260,14 @@ class CardViewerViewModel(
         viewModelScope.launch {
             readyCount.filter { it > 0 }.collectLatest {
                 // The picture has the posts, so a card shown without them would drop a row and grow it back.
-                if (hasStandIn) withTimeoutOrNull(STAND_IN_POSTS_WAIT) { postsSettled.first { it } }
-                withTimeoutOrNull(PAINT_TIMEOUT) { host.events.onSubscription { host.requestPaint() }.first { it is CardEvent.Painted } }
-                    ?: Logger.w(tag = TAG) { "no paint reply after $PAINT_TIMEOUT" }
+                if (hasStandIn) withTimeoutOrNull(STAND_IN_POSTS_WAIT) { loadJob?.join() }
+                if (!host.awaitPaint()) Logger.w(tag = TAG) { "no paint reply after $PAINT_TIMEOUT" }
                 host.probeEdges()
                 host.watchScroll()
                 _uiState.update { it.copy(shown = true) }
             }
         }
-        started.complete(Unit)
+        _host.value = host
     }
 
     fun message() {
@@ -289,7 +285,7 @@ class CardViewerViewModel(
         _uiState.update { it.copy(failure = null) }
         if (pageFailed) {
             pageFailed = false
-            host.reload()
+            _host.value?.reload()
         }
         if (!fetched && loadJob?.isActive != true) load()
     }
@@ -300,17 +296,15 @@ class CardViewerViewModel(
 
     private fun load() {
         loadJob?.cancel()
-        readyCount.value = 0
-        postsSettled.value = false
         _uiState.update { it.copy(shown = false, failure = null) }
         loadJob = viewModelScope.launch {
             // Not a child: a picture being decoded can't be cancelled, and would keep this load active behind its own failure.
             val posts = viewModelScope.async { loadPosts(owner) }
             try {
                 val card = loadCard(owner)
-                _uiState.update { it.copy(isAnotherCard = card.isAnother, isCircleCard = card.payload.audience == CardAudiencePayload(kind = "circle")) }
+                _uiState.update { it.copy(isAnotherCard = card.isAnother, isCircleCard = card.payload.audience?.isCircle == true) }
                 fetched = true
-                started.await()
+                val host = _host.filterNotNull().first()
                 host.render(card.payload)
                 if (card.payload.hidesPosts()) {
                     posts.cancel()
@@ -318,7 +312,6 @@ class CardViewerViewModel(
                     val loaded = posts.await()
                     if (loaded.isNotEmpty()) host.render(card.payload.withPosts(loaded))
                 }
-                postsSettled.value = true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -330,6 +323,6 @@ class CardViewerViewModel(
     }
 
     override fun onCleared() {
-        if (started.isCompleted) host.dispose()
+        _host.value?.dispose()
     }
 }

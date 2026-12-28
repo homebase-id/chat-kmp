@@ -1003,14 +1003,16 @@ private fun ShareToolbar(
                 LoadingIndicator(modifier = Modifier.size(40.dp))
             }
         } else {
-            val label = stringResource(MR.string.profile_card_share)
-            WithTooltip(label) {
-                IconButton(onClick = { onShare?.invoke() }, enabled = onShare != null) {
-                    Icon(Icons.Outlined.Share, contentDescription = label)
-                }
-            }
+            ToolbarAction(Icons.Outlined.Share, stringResource(MR.string.profile_card_share), enabled = onShare != null) { onShare?.invoke() }
         }
         extraActions()
+    }
+}
+
+@Composable
+internal fun ToolbarAction(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    WithTooltip(label) {
+        IconButton(onClick = onClick, enabled = enabled) { Icon(icon, contentDescription = label) }
     }
 }
 

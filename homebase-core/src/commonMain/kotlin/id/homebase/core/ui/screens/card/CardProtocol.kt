@@ -82,9 +82,13 @@ data class CardPayload(
 @Serializable
 data class CardAudiencePayload(val kind: String)
 
+internal val CardAudiencePayload.isCircle: Boolean get() = kind == CIRCLE_KIND
+
+private const val CIRCLE_KIND = "circle"
+
 fun CardAudience.toPayload(): CardAudiencePayload = when (this) {
     CardAudience.Public -> CardAudiencePayload(kind = "public")
-    is CardAudience.Circle -> CardAudiencePayload(kind = "circle")
+    is CardAudience.Circle -> CardAudiencePayload(kind = CIRCLE_KIND)
 }
 
 @Serializable

@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -37,7 +38,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -63,7 +63,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -72,6 +71,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -90,6 +90,7 @@ import id.homebase.core.contacts.LocalPeopleNames
 import id.homebase.core.contacts.ProvidePeopleNames
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
+import id.homebase.core.image.decodeBitmap
 import id.homebase.core.image.uprightAspect
 import id.homebase.core.ui.SystemBarIcons
 import id.homebase.core.ui.navigation.navSharedElement
@@ -117,7 +118,6 @@ import id.homebase.resources.profile_card_viewer_unsupported
 import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.first
-import org.jetbrains.compose.resources.decodeToImageBitmap
 import org.jetbrains.compose.resources.stringResource
 
 private val PICTURE_MAX_WIDTH = WIDE_SHEET_MAX_WIDTH
@@ -160,27 +160,25 @@ private fun CardViewer(viewModel: CardViewerViewModel, picture: HomebaseImageDat
     }
     // Resumed is the end of the opening transition: a page made any earlier drops its frames.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var settled by remember { mutableStateOf(false) }
     LaunchedEffect(lifecycle) {
         lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
         viewModel.start(hasStandIn = picture != null)
-        settled = true
     }
+    val host by viewModel.host.collectAsStateWithLifecycle()
 
     val motion = MaterialTheme.motionScheme
     val failure = uiState.failure
-    val preview = remember(picture) { picture?.previewBitmap() }
-    val pictureGround = remember(preview) { preview?.toPixelMap()?.get(0, 0)?.takeIf { it.alpha == 1f }?.toArgb() }
+    val preview = remember(picture) { picture?.previewThumbnail?.decodeBitmap() }
+    val pictureGround = remember(preview) { preview?.toPixelMap(width = 1, height = 1)?.get(0, 0)?.takeIf { it.alpha == 1f }?.toArgb() }
     val groundArgb = (uiState.groundArgb ?: pictureGround).takeIf { failure == null }
     val ground by animateColorAsState(groundArgb?.let(::Color) ?: MaterialTheme.colorScheme.surfaceContainer, motion.defaultEffectsSpec())
     SystemBarIcons(dark = groundArgb?.let { readableOn(Color(it)) == Color.Black })
 
     var noteHeight by remember { mutableStateOf(0.dp) }
-    val density = LocalDensity.current
     val barsHeight = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() + TOP_BAND_HEIGHT
     val top = barsHeight + noteHeight
     val bottom = TOOLBAR_BAND_HEIGHT + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    LaunchedEffect(viewModel, settled, top, bottom) { if (settled && !cardBands) viewModel.host.reserveEdges(top, bottom) }
+    LaunchedEffect(host, top, bottom) { if (!cardBands) host?.reserveEdges(top, bottom) }
 
     val name = LocalPeopleNames.current[viewModel.owner]
     val link = remember(viewModel) { profileCardUrl(viewModel.odinId) }
@@ -197,99 +195,36 @@ private fun CardViewer(viewModel: CardViewerViewModel, picture: HomebaseImageDat
                 modifier = Modifier.align(Alignment.Center),
             )
         } else {
-            if (settled) {
-                val bands = if (cardBands) Modifier.padding(top = top, bottom = bottom) else Modifier
-                YieldingCardHostView(viewModel.host, Modifier.fillMaxSize().then(bands))
-            }
-            // Over the page, which is blank until the card is painted.
-            val coverAlpha by animateFloatAsState(if (uiState.shown) 0f else 1f, motion.defaultEffectsSpec())
-            Box(
-                Modifier.fillMaxSize().graphicsLayer { alpha = coverAlpha }.drawBehind {
-                    drawRect(ground)
-                    preview?.let { drawEdgesOf(it, minOf(size.width, PICTURE_MAX_WIDTH.toPx())) }
-                },
-            )
-            // Gone once another card is in its place, so closing doesn't bring back the one that was sent.
-            val standsIn by remember { derivedStateOf { !uiState.isAnotherCard || coverAlpha > 0f } }
-            if (picture != null && standsIn) {
-                HomebaseImage(
-                    imageData = picture,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = barsHeight)
-                        .wrapContentHeight(Alignment.Top, unbounded = true)
-                        .widthIn(max = PICTURE_MAX_WIDTH)
-                        .fillMaxWidth()
-                        .navSharedElement(profileCardPictureKey(picture))
-                        .aspectRatio(remember(picture) { picture.uprightAspect() ?: CARD_ASPECT })
-                        .graphicsLayer { alpha = coverAlpha },
-                    contentScale = ContentScale.Crop,
-                )
-            }
+            host?.let { YieldingCardHostView(it, Modifier.fillMaxSize().then(if (cardBands) Modifier.padding(top = top, bottom = bottom) else Modifier)) }
+            StandIn(picture, preview, ground = { ground }, covers = !uiState.shown, isAnotherCard = uiState.isAnotherCard, top = barsHeight)
         }
 
-        AnimatedVisibility(settled, enter = fadeIn(motion.fastEffectsSpec()), exit = ExitTransition.None) {
-            Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.height(TOP_BAND_HEIGHT).padding(horizontal = 8.dp),
-                ) {
-                    val back = stringResource(MR.string.menu_back)
-                    AboveCard(Modifier) {
-                        WithTooltip(back, below = true) {
-                            ChromeIconButton(onClick = onBack) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = back, modifier = Modifier.size(20.dp))
-                            }
-                        }
-                    }
-                    AboveCard(Modifier.weight(1f, fill = false)) { Person(viewModel.owner, name) }
-                }
-                if (uiState.isAnotherCard && failure == null) {
-                    // Keeps its height when it goes, or the page would jump under the finger that scrolled it.
-                    Box(Modifier.onSizeChanged { noteHeight = with(density) { it.height.toDp() } }) {
-                        val noteAlpha by animateFloatAsState(if (uiState.shown && uiState.atTop) 1f else 0f, motion.fastEffectsSpec())
-                        if (noteAlpha > 0f || uiState.atTop) {
-                            AboveCard(Modifier.graphicsLayer { alpha = noteAlpha }) { AnotherCardNote() }
-                        }
-                    }
-                }
-            }
+        AnimatedVisibility(host != null, enter = fadeIn(motion.fastEffectsSpec()), exit = ExitTransition.None) {
+            TopChrome(
+                owner = viewModel.owner,
+                name = name,
+                showsNote = uiState.isAnotherCard && failure == null,
+                isShown = uiState.shown,
+                scrolledAway = !uiState.atTop,
+                onNoteHeight = { noteHeight = it },
+                onBack = onBack,
+            )
         }
 
         AnimatedVisibility(
-            visible = settled && failure == null,
+            visible = host != null && failure == null,
             enter = fadeIn(motion.fastEffectsSpec()),
             exit = fadeOut(motion.fastEffectsSpec()),
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
         ) {
-            Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))) {
-                AboveCard(Modifier.align(Alignment.BottomCenter).padding(bottom = (TOOLBAR_BAND_HEIGHT - FloatingToolbarDefaults.ContainerSize) / 2)) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        SnackbarHost(snackbarHostState) { data ->
-                            if (cardBands) ReportOverlay()
-                            Snackbar(data, Modifier.padding(8.dp))
-                        }
-                        ViewerToolbar(
-                            canMessage = uiState.canMessage,
-                            isOpeningChat = uiState.isOpeningChat,
-                            onMessage = viewModel::message,
-                            onShare = { sharing = true },
-                            onOpenInBrowser = viewModel::openInBrowser,
-                        )
-                    }
-                }
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.align(Alignment.BottomEnd).height(TOOLBAR_BAND_HEIGHT).padding(end = 12.dp),
-                ) {
-                    val loading = stringResource(MR.string.profile_card_viewer_loading)
-                    if (!uiState.shown) {
-                        AboveCard(Modifier) { LoadingIndicator(Modifier.size(40.dp).semantics { contentDescription = loading }) }
-                    } else if (uiState.atTop && uiState.hasMoreBelow) {
-                        AboveCard(Modifier) { MoreBelowButton(viewModel.host::scrollOn) }
-                    }
-                }
-            }
+            BottomChrome(
+                uiState = uiState,
+                snackbarHostState = snackbarHostState,
+                onMessage = viewModel::message,
+                onShare = { sharing = true },
+                onOpenInBrowser = viewModel::openInBrowser,
+                onMore = { host?.scrollOn() },
+            )
         }
     }
 
@@ -304,6 +239,99 @@ private fun CardViewer(viewModel: CardViewerViewModel, picture: HomebaseImageDat
         )
     }
     if (showQr) CardQrSheet(link = link, onDismiss = { showQr = false }, title = stringResource(MR.string.profile_card_viewer_qr_title, name))
+}
+
+/** The card's picture over its page, which is blank until the card is painted. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun BoxScope.StandIn(picture: HomebaseImageData?, preview: ImageBitmap?, ground: () -> Color, covers: Boolean, isAnotherCard: Boolean, top: Dp) {
+    val coverAlpha by animateFloatAsState(if (covers) 1f else 0f, MaterialTheme.motionScheme.defaultEffectsSpec())
+    Box(
+        Modifier.fillMaxSize().graphicsLayer { alpha = coverAlpha }.drawBehind {
+            drawRect(ground())
+            preview?.let { drawEdgesOf(it, minOf(size.width, PICTURE_MAX_WIDTH.toPx())) }
+        },
+    )
+    // Gone once another card is in its place, so closing doesn't bring back the one that was sent.
+    val standsIn by remember(isAnotherCard) { derivedStateOf { !isAnotherCard || coverAlpha > 0f } }
+    if (picture != null && standsIn) {
+        HomebaseImage(
+            imageData = picture,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = top)
+                .wrapContentHeight(Alignment.Top, unbounded = true)
+                .widthIn(max = PICTURE_MAX_WIDTH)
+                .fillMaxWidth()
+                .navSharedElement(profileCardPictureKey(picture))
+                .aspectRatio(remember(picture) { picture.uprightAspect() ?: CARD_ASPECT })
+                .graphicsLayer { alpha = coverAlpha },
+            contentScale = ContentScale.Crop,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun TopChrome(owner: OdinId, name: String, showsNote: Boolean, isShown: Boolean, scrolledAway: Boolean, onNoteHeight: (Dp) -> Unit, onBack: () -> Unit) {
+    Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(TOP_BAND_HEIGHT).padding(horizontal = 8.dp)) {
+            val back = stringResource(MR.string.menu_back)
+            AboveCard(Modifier) {
+                WithTooltip(back, below = true) {
+                    ChromeIconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = back, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+            AboveCard(Modifier.weight(1f, fill = false)) { Person(owner, name) }
+        }
+        if (showsNote) {
+            val density = LocalDensity.current
+            // Keeps its height when it goes, or the page would jump under the finger that scrolled it.
+            Box(Modifier.onSizeChanged { onNoteHeight(with(density) { it.height.toDp() }) }) {
+                val noteAlpha = animateFloatAsState(if (isShown && !scrolledAway) 1f else 0f, MaterialTheme.motionScheme.fastEffectsSpec())
+                val fadedOut by remember { derivedStateOf { noteAlpha.value == 0f } }
+                if (!scrolledAway || !fadedOut) {
+                    AboveCard(Modifier.graphicsLayer { alpha = noteAlpha.value }) { AnotherCardNote() }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun BottomChrome(
+    uiState: CardViewerUiState,
+    snackbarHostState: SnackbarHostState,
+    onMessage: () -> Unit,
+    onShare: () -> Unit,
+    onOpenInBrowser: () -> Unit,
+    onMore: () -> Unit,
+) {
+    Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))) {
+        AboveCard(Modifier.align(Alignment.BottomCenter).padding(bottom = (TOOLBAR_BAND_HEIGHT - FloatingToolbarDefaults.ContainerSize) / 2)) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                SnackbarHost(snackbarHostState) { data ->
+                    if (cardBands) ReportOverlay()
+                    Snackbar(data, Modifier.padding(8.dp))
+                }
+                ViewerToolbar(uiState.canMessage, uiState.isOpeningChat, onMessage, onShare, onOpenInBrowser)
+            }
+        }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.align(Alignment.BottomEnd).height(TOOLBAR_BAND_HEIGHT).padding(end = 12.dp),
+        ) {
+            val loading = stringResource(MR.string.profile_card_viewer_loading)
+            if (!uiState.shown) {
+                AboveCard(Modifier) { LoadingIndicator(Modifier.size(40.dp).semantics { contentDescription = loading }) }
+            } else if (uiState.atTop && uiState.hasMoreBelow) {
+                AboveCard(Modifier) { MoreBelowButton(onMore) }
+            }
+        }
+    }
 }
 
 @Composable
@@ -341,15 +369,8 @@ private fun ViewerToolbar(canMessage: Boolean, isOpeningChat: Boolean, onMessage
                 Text(stringResource(MR.string.contactbook_detail_message), Modifier.padding(start = ButtonDefaults.IconSpacing))
             }
         }
-        ToolbarAction(Icons.Outlined.Share, stringResource(MR.string.profile_card_share), onShare)
-        ToolbarAction(Icons.AutoMirrored.Outlined.OpenInNew, stringResource(MR.string.profile_card_viewer_open_browser), onOpenInBrowser)
-    }
-}
-
-@Composable
-private fun ToolbarAction(icon: ImageVector, label: String, onClick: () -> Unit) {
-    WithTooltip(label) {
-        IconButton(onClick = onClick) { Icon(icon, contentDescription = label) }
+        ToolbarAction(Icons.Outlined.Share, stringResource(MR.string.profile_card_share), onClick = onShare)
+        ToolbarAction(Icons.AutoMirrored.Outlined.OpenInNew, stringResource(MR.string.profile_card_viewer_open_browser), onClick = onOpenInBrowser)
     }
 }
 
@@ -385,9 +406,6 @@ private fun DrawScope.drawEdgesOf(preview: ImageBitmap, width: Float) {
     drawImage(preview, IntOffset.Zero, row, IntOffset(left, 0), IntSize(width.roundToInt(), half))
     drawImage(preview, IntOffset(0, preview.height - 1), row, IntOffset(left, half), IntSize(width.roundToInt(), half + 1))
 }
-
-private fun HomebaseImageData.previewBitmap(): ImageBitmap? =
-    previewThumbnail?.content?.bytes?.let { runCatching { it.decodeToImageBitmap() }.getOrNull() }
 
 private val CardViewerFailure.canRetry: Boolean
     get() = when (this) {

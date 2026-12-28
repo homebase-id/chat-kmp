@@ -44,8 +44,11 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal val CARD_LOADED_TIMEOUT = 10.seconds
 
@@ -96,6 +99,10 @@ interface CardHost {
     suspend fun snapshot(): ImageBitmap?
     fun dispose()
 }
+
+/** Asks for a paint and waits for it; false when the page doesn't answer. */
+internal suspend fun CardHost.awaitPaint(): Boolean =
+    withTimeoutOrNull(PAINT_TIMEOUT) { events.onSubscription { requestPaint() }.first { it is CardEvent.Painted } } != null
 
 expect fun createCardHost(odinId: String): CardHost
 

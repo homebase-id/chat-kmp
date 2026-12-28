@@ -1,6 +1,5 @@
 package id.homebase.core
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import id.homebase.chat.calling.CallChrome
@@ -28,6 +27,7 @@ import id.homebase.core.ui.navigation.Route
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.ui.screens.feed.resolveIsDark
 import id.homebase.core.session.IdentityScopeProvider
+import id.homebase.core.ui.theme.isDeviceInDarkTheme
 import org.koin.compose.koinInject
 import androidx.compose.runtime.CompositionLocalProvider
 import id.homebase.core.ui.navigation.LocalWindowTopInset
@@ -96,7 +96,7 @@ fun CallOnlyApp() {
 private fun AppTheme(content: @Composable () -> Unit) {
     val theme = koinInject<UserPreferences>().preferenceState.collectAsStateWithLifecycle().value.theme
     HomebaseTheme(
-        darkTheme = resolveIsDark(theme, isSystemInDarkTheme()),
+        darkTheme = resolveIsDark(theme, isDeviceInDarkTheme()),
         followsSystemTheme = theme == ThemeState.System,
         content = content,
     )

@@ -28,7 +28,7 @@ internal expect object PlatformNavMotion {
     fun popExit(scheme: MotionScheme): ExitTransition
 }
 
-internal enum class RouteMotion { Push, Tab, Modal, Fade, Over, Redirect }
+internal enum class RouteMotion { Push, Tab, Modal, Fade, Over, OverChat, Redirect }
 
 
 // Pages a top-level screen's own sidebar switches between: on a wide window the rail stays beside them.
@@ -53,7 +53,7 @@ internal fun NavDestination.routeMotion(wide: Boolean): RouteMotion = when {
     // A moment grows out of its Timeline card over the Timeline, which stays put: fading it out bares the window.
     hasRoute(Route.ChatMomentDetail::class) -> RouteMotion.Over
     // A sent card grows out of its picture in the chat.
-    hasRoute(Route.ProfileCardViewer::class) -> RouteMotion.Over
+    hasRoute(Route.ProfileCardViewer::class) -> RouteMotion.OverChat
     hasRoute(Route.VaultEntryDetail::class) -> RouteMotion.Redirect
     else -> RouteMotion.Push
 }
@@ -78,7 +78,7 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.navEnter(scheme: 
         RouteMotion.Tab -> fadeThroughIn(effective)
         // Effects springs don't overshoot; a spatial one would pull a full-height slide past its edge.
         RouteMotion.Modal -> slideInVertically(effective.slowEffectsSpec()) { it } + fadeIn(effective.defaultEffectsSpec())
-        RouteMotion.Fade, RouteMotion.Over -> fadeIn(effective.defaultEffectsSpec())
+        RouteMotion.Fade, RouteMotion.Over, RouteMotion.OverChat -> fadeIn(effective.defaultEffectsSpec())
         RouteMotion.Redirect -> EnterTransition.None
     }
 }
@@ -88,7 +88,7 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.navExit(scheme: M
     return when (targetState.destination.routeMotion(wide)) {
         RouteMotion.Push -> PlatformNavMotion.pushExit(effective)
         RouteMotion.Tab -> fadeThroughOut(effective)
-        RouteMotion.Modal, RouteMotion.Over -> ExitTransition.KeepUntilTransitionsFinished
+        RouteMotion.Modal, RouteMotion.Over, RouteMotion.OverChat -> ExitTransition.KeepUntilTransitionsFinished
         RouteMotion.Fade -> fadeOut(effective.fastEffectsSpec())
         RouteMotion.Redirect -> ExitTransition.KeepUntilTransitionsFinished
     }
@@ -99,7 +99,7 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.navPopEnter(schem
     return when (initialState.destination.routeMotion(wide)) {
         RouteMotion.Push -> PlatformNavMotion.pop(effective)
         RouteMotion.Tab -> fadeThroughIn(effective)
-        RouteMotion.Modal, RouteMotion.Over -> EnterTransition.None
+        RouteMotion.Modal, RouteMotion.Over, RouteMotion.OverChat -> EnterTransition.None
         RouteMotion.Fade -> fadeIn(effective.defaultEffectsSpec())
         RouteMotion.Redirect -> EnterTransition.None
     }
@@ -112,9 +112,9 @@ internal fun AnimatedContentTransitionScope<NavBackStackEntry>.navPopExit(scheme
         RouteMotion.Tab -> fadeThroughOut(effective)
         RouteMotion.Modal ->
             slideOutVertically(effective.defaultEffectsSpec()) { it } + fadeOut(effective.slowEffectsSpec())
-        RouteMotion.Fade -> fadeOut(effective.fastEffectsSpec())
+        RouteMotion.Fade, RouteMotion.Over -> fadeOut(effective.fastEffectsSpec())
         // A chat shows its messages a few frames after it returns; a faster fade is over before the picture has its bubble to go back to.
-        RouteMotion.Over -> fadeOut(if (initialState.destination.hasRoute(Route.ProfileCardViewer::class)) effective.slowEffectsSpec() else effective.fastEffectsSpec())
+        RouteMotion.OverChat -> fadeOut(effective.slowEffectsSpec())
         RouteMotion.Redirect -> ExitTransition.None
     }
 }
