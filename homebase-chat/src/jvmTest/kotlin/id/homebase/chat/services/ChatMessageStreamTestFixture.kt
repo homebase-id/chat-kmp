@@ -171,6 +171,7 @@ internal class ChatMessageStreamTestFixture private constructor(
             // Its network calls fail without one.
             httpClient: HttpClient = HttpClient(MockEngine { respondError(HttpStatusCode.InternalServerError) }),
             pinMessage: suspend (messageId: Uuid) -> Unit = {},
+            uploader: OutboxUploader = ThrowingOutboxUploader,
             // One that a stream before it used already, for a restart.
             inner: JdbcSqliteDriver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { OdinDatabase.Schema.create(it) },
             wrapDriver: (SqlDriver) -> SqlDriver = { it },
@@ -185,7 +186,7 @@ internal class ChatMessageStreamTestFixture private constructor(
             val eventBus = EventBus()
             val outboxSync = OutboxSync(
                 databaseManager = dbm,
-                uploader = ThrowingOutboxUploader,
+                uploader = uploader,
                 eventBus = eventBus,
                 scope = scope.backgroundScope,
             ).also { it.setOnline(false) }
