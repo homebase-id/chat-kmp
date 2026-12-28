@@ -30,30 +30,29 @@ class ConversationListStaysAtTopTest {
 
     @Test
     fun a_new_chat_shows_when_the_list_is_at_its_top() = runComposeUiTest {
-        listThen(scrollToIndex = null) { listOf(conversationRow("Just arrived")) + chats }
+        listThen(listOf(conversationRow("Just arrived")) + chats)
         onNodeWithText("Just arrived").assertIsDisplayed()
     }
 
     @Test
     fun a_chat_that_moves_up_shows_when_the_list_is_at_its_top() = runComposeUiTest {
-        listThen(scrollToIndex = null) { listOf(chats[30]) + (chats - chats[30]) }
+        listThen(listOf(chats[30]) + (chats - chats[30]))
         onNodeWithText("Chat 31").assertIsDisplayed()
     }
 
     @Test
     fun a_list_that_was_scrolled_down_stays_where_it_is() = runComposeUiTest {
-        listThen(scrollToIndex = 20) { listOf(conversationRow("Just arrived")) + chats }
+        listThen(listOf(conversationRow("Just arrived")) + chats, scrolledTo = 20)
         onNodeWithText("Chat 21").assertIsDisplayed()
         onNodeWithText("Just arrived").assertDoesNotExist()
     }
 
-    private fun ComposeUiTest.listThen(scrollToIndex: Int?, rows: () -> List<EnrichedConversationUiModel>) {
+    private fun ComposeUiTest.listThen(rows: List<EnrichedConversationUiModel>, scrolledTo: Int? = null) {
         var state by mutableStateOf(state(chats))
         setConversationListPane(TextFieldState()) { state }
+        if (scrolledTo != null) onNode(hasScrollToIndexAction()).performScrollToIndex(scrolledTo)
         waitForIdle()
-        if (scrollToIndex != null) onNode(hasScrollToIndexAction()).performScrollToIndex(scrollToIndex)
-        waitForIdle()
-        runOnIdle { state = state(rows()) }
+        runOnIdle { state = state(rows) }
         waitForIdle()
     }
 }
