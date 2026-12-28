@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -189,7 +190,8 @@ private fun CardViewer(viewModel: CardViewerViewModel, picture: HomebaseImageDat
     var sharing by remember { mutableStateOf(false) }
     var showQr by remember { mutableStateOf(false) }
 
-    Box(Modifier.fillMaxSize().drawBehind { drawRect(ground) }) {
+    // The chat is still there under it while it opens and closes.
+    Box(Modifier.fillMaxSize().blocksTouch().drawBehind { drawRect(ground) }) {
         if (failure != null) {
             CardViewerFailureMessage(
                 message = failure.message(viewModel.odinId),
@@ -245,13 +247,15 @@ private fun CardViewer(viewModel: CardViewerViewModel, picture: HomebaseImageDat
     if (showQr) CardQrSheet(link = link, onDismiss = { showQr = false }, title = stringResource(MR.string.profile_card_viewer_qr_title, name))
 }
 
+private fun Modifier.blocksTouch(): Modifier = pointerInput(Unit) {}
+
 /** The card's picture over its page, which is blank until the card is painted. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun BoxScope.StandIn(picture: HomebaseImageData?, preview: ImageBitmap?, ground: () -> Color, covers: Boolean, isAnotherCard: Boolean, top: Dp) {
     val coverAlpha by animateFloatAsState(if (covers) 1f else 0f, MaterialTheme.motionScheme.defaultEffectsSpec())
     Box(
-        Modifier.fillMaxSize().graphicsLayer { alpha = coverAlpha }.drawBehind {
+        Modifier.fillMaxSize().then(if (covers) Modifier.blocksTouch() else Modifier).graphicsLayer { alpha = coverAlpha }.drawBehind {
             drawRect(ground())
             preview?.let { drawEdgesOf(it, minOf(size.width, PICTURE_MAX_WIDTH.toPx())) }
         },

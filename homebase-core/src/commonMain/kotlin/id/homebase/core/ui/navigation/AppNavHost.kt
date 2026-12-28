@@ -1193,7 +1193,7 @@ fun AppNavHost(
                             when {
                                 odinId != ownOdinId || !profileCardEnabled -> {
                                     openedCardPicture = picture
-                                    navController.navigate(Route.ProfileCardViewer(odinId, sent.circleId, sent.cardId, picture?.fileId?.toString()))
+                                    navController.navigate(Route.ProfileCardViewer(odinId, sent.circleId, sent.cardId, picture?.fileId?.toString())) { launchSingleTop = true }
                                 }
                                 isDesktopOrWeb() -> {
                                     SettingsPaneRequest.openProfileCard(SentCard(sent.circleId))
@@ -2012,7 +2012,7 @@ fun AppNavHost(
                                         viewModel = koinViewModel { parametersOf(route.odinId, SentCard(route.sentCircleId, route.sentCardId?.let(Uuid::parseOrNull))) },
                                         // Gone after process death; the card then opens without it.
                                         picture = openedCardPicture?.takeIf { it.fileId.toString() == route.pictureFileId },
-                                        onBack = { navController.popBackStack() },
+                                        onBack = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
                                         onOpenConversation = { conversationId ->
                                             navController.selectConversationOnChatList(conversationId)
                                             openChats()
