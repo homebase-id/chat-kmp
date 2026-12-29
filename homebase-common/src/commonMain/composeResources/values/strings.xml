@@ -1268,6 +1268,7 @@
     <string name="email_plan_see_plans">See plans</string>
     <string name="email_plan_lost_title">You can't send email anymore.</string>
     <string name="email_plan_lost_body">You'll still receive mail until %1$s.</string>
+    <string name="email_plan_lost_ask_host">Ask whoever runs your server to keep your email on.</string>
     <string name="email_plan_lost_offer">Verify or upgrade to keep your email.</string>
     <string name="email_plan_off_title">Your email is off.</string>
     <string name="email_plan_off_body">New mail is being turned away. You can still read your old mail.</string>

@@ -167,6 +167,7 @@ fun EmailScreen(
                             // On entry: a domain's DNS changes outside the app. The ViewModel
                             // reuses a recent answer.
                             LaunchedEffect(Unit) { viewModel.onAction(EmailUiAction.HomeShown) }
+                            val notice = plan.notice(Clock.System.now())
                             EmailHomeContent(
                                 status = uiState.serverStatus,
                                 mailbox = uiState.mailboxStatus,
@@ -186,9 +187,10 @@ fun EmailScreen(
                                 onOpenOwnerDnsSettings = {
                                     viewModel.ownerDnsSettingsUrl()?.let { uriHandler.openUrl(it) }
                                 },
+                                isOff = notice == EmailLostNotice.Off,
                                 notice = {
                                     EmailPlanNotice(
-                                        notice = plan.notice(Clock.System.now()),
+                                        notice = notice,
                                         provider = uiState.hostingProvider,
                                         onOpen = uriHandler::openUrl,
                                     )

@@ -105,6 +105,7 @@ fun EmailHomeContent(
     onOpenOwnerConsole: () -> Unit,
     onOpenOwnerDnsSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    isOff: Boolean = false,
     notice: @Composable () -> Unit = {},
 ) {
     Column(
@@ -147,30 +148,38 @@ fun EmailHomeContent(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Two questions, two cards: is the server up and is there mail, and is the domain set up
-        // so mail reaches it. One green tick for both hid a domain with no MX behind a working
-        // server.
-        EmailServerCard(
-            status = status,
-            mailbox = mailbox,
-            isRefreshing = isRefreshing,
-            onRefresh = onRefresh,
-            onOpenMailClient = onOpenMailClient,
-        )
+        if (isOff) {
+            // The server runs and the domain is right, but saying so under "Your email is off" contradicts it.
+            if (mailbox?.available == true && canLaunchMailClient(Thunderbird.client)) {
+                OpenMailClientButton(onOpenMailClient)
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        } else {
+            // Two questions, two cards: is the server up and is there mail, and is the domain set up
+            // so mail reaches it. One green tick for both hid a domain with no MX behind a working
+            // server.
+            EmailServerCard(
+                status = status,
+                mailbox = mailbox,
+                isRefreshing = isRefreshing,
+                onRefresh = onRefresh,
+                onOpenMailClient = onOpenMailClient,
+            )
 
-        Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-        EmailSetupCard(
-            health = health,
-            isCheckingHealth = isCheckingHealth,
-            healthUnavailable = healthUnavailable,
-            onCheckHealth = onCheckHealth,
-            onCopy = onCopy,
-            onOpenOwnerConsole = onOpenOwnerConsole,
-            onOpenOwnerDnsSettings = onOpenOwnerDnsSettings,
-        )
+            EmailSetupCard(
+                health = health,
+                isCheckingHealth = isCheckingHealth,
+                healthUnavailable = healthUnavailable,
+                onCheckHealth = onCheckHealth,
+                onCopy = onCopy,
+                onOpenOwnerConsole = onOpenOwnerConsole,
+                onOpenOwnerDnsSettings = onOpenOwnerDnsSettings,
+            )
 
-        Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(16.dp))
+        }
 
         // The secrets screen leads with the server settings and passwords any mail app needs
         if (status?.effectiveMode == MailboxMode.Standard) {
@@ -195,6 +204,11 @@ fun EmailHomeContent(
             )
         }
     }
+}
+
+@Composable
+private fun OpenMailClientButton(onClick: () -> Unit) = FilledTonalButton(onClick = onClick) {
+    Text(stringResource(MR.string.email_mailbox_open_client, Thunderbird.client.displayName))
 }
 
 @Composable
@@ -259,9 +273,7 @@ private fun EmailServerCard(
 
             if (canLaunchMailClient(Thunderbird.client)) {
                 Spacer(modifier = Modifier.height(8.dp))
-                FilledTonalButton(onClick = onOpenMailClient) {
-                    Text(stringResource(MR.string.email_mailbox_open_client, Thunderbird.client.displayName))
-                }
+                OpenMailClientButton(onOpenMailClient)
             }
         }
 

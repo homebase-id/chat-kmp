@@ -61,6 +61,7 @@ class EmailPlanShotsTest {
         "lost-receiving" to { Home(receiving, raven) },
         "lost-off" to { Home(EmailLostNotice.Off, raven) },
         "lost-receiving-no-provider" to { Home(receiving, null) },
+        "lost-off-no-provider" to { Home(EmailLostNotice.Off, null) },
     )
 
     @BeforeTest
@@ -108,6 +109,7 @@ class EmailPlanShotsTest {
         onOpenSecrets = {}, onOpenThunderbirdSetup = {}, onRefresh = {}, onOpenMailClient = {}, isRefreshing = false,
         health = MailAppHealth(tenantMailEnabled = true, activated = true, severity = MailHealthSeverity.Ok),
         isCheckingHealth = false, healthUnavailable = false, onCheckHealth = {}, onCopy = {}, onOpenOwnerConsole = {}, onOpenOwnerDnsSettings = {},
+        isOff = notice == EmailLostNotice.Off,
         notice = { EmailPlanNotice(notice, provider, {}) },
     )
 

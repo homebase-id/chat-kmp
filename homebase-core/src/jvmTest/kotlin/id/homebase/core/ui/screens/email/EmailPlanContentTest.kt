@@ -5,10 +5,16 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
+import id.homebase.api.client.mail.MailAppHealth
+import id.homebase.api.client.mail.MailAppStatus
+import id.homebase.api.client.mail.MailHealthSeverity
+import id.homebase.api.client.mail.MailboxStatusResult
 import id.homebase.api.client.storage.HostingProvider
+import id.homebase.core.ui.screens.email.components.EmailHomeContent
 import id.homebase.core.ui.screens.email.components.EmailPlanContent
 import id.homebase.core.ui.screens.email.components.EmailPlanNotice
 import id.homebase.core.ui.theme.HomebaseTheme
@@ -44,8 +50,8 @@ class EmailPlanContentTest {
         runOnIdle { assertEquals(listOf(raven.verifyUrl, raven.upgradeUrl), opened.toList<String?>()) }
     }
 
-    private fun ComposeUiTest.asksTheHostWithNoButtons() {
-        onNodeWithText("Ask whoever runs your server to turn it on.").assertExists()
+    private fun ComposeUiTest.asksTheHostWithNoButtons(ask: String = "Ask whoever runs your server to turn it on.") {
+        onNodeWithText(ask).assertExists()
         onAllNodes(hasClickAction()).assertCountEquals(0)
     }
 
@@ -83,8 +89,32 @@ class EmailPlanContentTest {
 
     @Test
     fun withNoProviderTheNoticesOnlyExplain() {
-        for (notice in listOf(receiving, EmailLostNotice.Off)) {
-            shows({ EmailPlanNotice(notice, null, opened::add) }) { asksTheHostWithNoButtons() }
+        shows({ EmailPlanNotice(receiving, null, opened::add) }) {
+            asksTheHostWithNoButtons("Ask whoever runs your server to keep your email on.")
+        }
+        shows({ EmailPlanNotice(EmailLostNotice.Off, null, opened::add) }) { asksTheHostWithNoButtons() }
+    }
+
+    @Test
+    fun onceEmailIsOffTheHomeDoesNotSayAllIsWell() {
+        for (off in listOf(false, true)) {
+            shows({ Home(isOff = off) }) {
+                val cards = if (off) 0 else 1
+                onAllNodesWithText("Your email server is running").assertCountEquals(cards)
+                onAllNodesWithText("Your email setup is correct").assertCountEquals(cards)
+                onNodeWithText("mail@frodo.dotyou.cloud").assertExists()
+                onNodeWithText("Email secrets").assertExists()
+            }
         }
     }
+
+    @Composable
+    private fun Home(isOff: Boolean) = EmailHomeContent(
+        status = MailAppStatus(tenantMailEnabled = true, mailboxProvisioned = true, activated = true, primaryEmailAddress = "mail@frodo.dotyou.cloud"),
+        mailbox = MailboxStatusResult(available = true),
+        onOpenSecrets = {}, onOpenThunderbirdSetup = {}, onRefresh = {}, onOpenMailClient = {}, isRefreshing = false,
+        health = MailAppHealth(tenantMailEnabled = true, activated = true, severity = MailHealthSeverity.Ok),
+        isCheckingHealth = false, healthUnavailable = false, onCheckHealth = {}, onCopy = {}, onOpenOwnerConsole = {}, onOpenOwnerDnsSettings = {},
+        isOff = isOff,
+    )
 }

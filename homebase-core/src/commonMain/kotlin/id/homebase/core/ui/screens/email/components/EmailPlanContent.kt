@@ -56,6 +56,7 @@ import id.homebase.core.util.formatLongDateNoYear
 import id.homebase.resources.MR
 import id.homebase.resources.email_plan_address
 import id.homebase.resources.email_plan_ask_host
+import id.homebase.resources.email_plan_lost_ask_host
 import id.homebase.resources.email_plan_lost_body
 import id.homebase.resources.email_plan_lost_offer
 import id.homebase.resources.email_plan_lost_title
@@ -200,12 +201,12 @@ private fun EmailLostCard(notice: EmailLostNotice, provider: HostingProvider?, o
         is EmailLostNotice.StillReceiving -> {
             title = stringResource(MR.string.email_plan_lost_title)
             body = stringResource(MR.string.email_plan_lost_body, formatLongDateNoYear(notice.until))
-            offer = stringResource(MR.string.email_plan_lost_offer)
+            offer = stringResource(if (provider != null) MR.string.email_plan_lost_offer else MR.string.email_plan_lost_ask_host)
         }
         EmailLostNotice.Off -> {
             title = stringResource(MR.string.email_plan_off_title)
             body = stringResource(MR.string.email_plan_off_body)
-            offer = stringResource(MR.string.email_plan_off_offer)
+            offer = stringResource(if (provider != null) MR.string.email_plan_off_offer else MR.string.email_plan_ask_host)
         }
     }
     Surface(
@@ -222,10 +223,7 @@ private fun EmailLostCard(notice: EmailLostNotice, provider: HostingProvider?, o
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(text = title, style = MaterialTheme.typography.titleMedium)
                 Text(text = body, style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    text = if (provider != null) offer else stringResource(MR.string.email_plan_ask_host),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                Text(text = offer, style = MaterialTheme.typography.bodyMedium)
                 if (provider != null) {
                     // Wraps on a narrow phone.
                     FlowRow(modifier = Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
