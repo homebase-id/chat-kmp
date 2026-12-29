@@ -20,6 +20,7 @@ import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.common.OdinId
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.share.ChatDriveKeys
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
@@ -56,7 +57,7 @@ data class ChatNotificationGroup(val title: String, val recipients: List<String>
 /**
  * The text of chat message [messageId] in [conversationId], fetched from the identity and
  * decrypted on-device, for a push handler that runs without the app graph (the iOS Notification
- * Service Extension).
+ * Service Extension). A private Chat drive's files open with [driveKeys] only; null when the app shared none.
  *
  * No text for anything that isn't readable plain text — a typed kind, status message, media-only
  * or deleted message, a header that failed to decrypt, a network failure, or no answer within
@@ -65,10 +66,11 @@ data class ChatNotificationGroup(val title: String, val recipients: List<String>
  */
 internal suspend fun fetchChatNotificationPreview(
     credentials: ApiCredentials,
+    driveKeys: ChatDriveKeys?,
     conversationId: String,
     messageId: String,
 ): ChatNotificationPreview = HttpClientProvider.create().use { client ->
-    fetchChatNotificationPreview(client, credentials, conversationId, messageId)
+    fetchChatNotificationPreview(client, credentials, driveKeys, conversationId, messageId)
 }
 
 internal val QUERY_TIMEOUT = 8.seconds
@@ -79,6 +81,7 @@ internal val PREVIEW_DEADLINE = 18.seconds
 internal suspend fun fetchChatNotificationPreview(
     httpClient: HttpClient,
     credentials: ApiCredentials,
+    driveKeys: ChatDriveKeys?,
     conversationId: String,
     messageId: String,
     deadline: Duration = PREVIEW_DEADLINE,
@@ -92,7 +95,7 @@ internal suspend fun fetchChatNotificationPreview(
 
     return withTimeoutOrNull(deadline) {
         try {
-            fetchedPreview(httpClient, credentials, conversation, message, queryTimeout)
+            fetchedPreview(httpClient, credentials, driveKeys ?: ChatDriveKeys(null, null), conversation, message, queryTimeout)
         } catch (e: StepFailed) {
             ChatNotificationPreview.missed(e.reason)
         }
@@ -103,6 +106,7 @@ internal suspend fun fetchChatNotificationPreview(
 private suspend fun fetchedPreview(
     httpClient: HttpClient,
     credentials: ApiCredentials,
+    driveKeys: ChatDriveKeys,
     conversation: Uuid,
     message: Uuid,
     queryTimeout: Duration,
@@ -117,7 +121,8 @@ private suspend fun fetchedPreview(
         QueryBatchResultOptionsRequest(maxRecords = uniqueIds.size, includeMetadataHeader = true),
     )
     val response = step("query", queryTimeout) {
-        DriveQueryProvider(httpClient, credentialsManager).queryBatch(SystemDriveConstants.chatDrive.alias, request)
+        DriveQueryProvider(httpClient, credentialsManager, driveKeys)
+            .queryBatch(SystemDriveConstants.chatDrive.alias, request, skipUnreadable = true)
     }
     if (response.invalidDrive) return ChatNotificationPreview.missed("query answered invalidDrive")
     val files = response.searchResults.associateBy { it.fileMetadata.appData.uniqueId }

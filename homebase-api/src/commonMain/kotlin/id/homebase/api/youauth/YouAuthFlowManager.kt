@@ -37,6 +37,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -158,6 +159,20 @@ class YouAuthFlowManager(
                     tag = TAG
                 ) { "Error checking existing session: ${e.message}" }
             }
+        }
+        scope.launch {
+            combine(credentialsManager.credentialsFlow, ZkKeyStore.keyChanges) { _, _ -> }.collect { shareChatDriveKeys() }
+        }
+    }
+
+    // Under the session lock, so a sign-out comes wholly before (and nothing is shared) or after (and clears it).
+    private suspend fun shareChatDriveKeys() = sessionLock.withLock {
+        val identity = credentialsManager.getActiveDomain() ?: return@withLock
+        try {
+            NotificationExtensionStore.publishChatDriveKeys(identity, ZkKeyStore.chatDriveKeys())
+        } catch (e: Exception) {
+            // The class only: a parse failure's message quotes the stored keys.
+            Logger.e(tag = TAG) { "The Chat drive's keys weren't shared with the notification extension: ${e::class.simpleName}" }
         }
     }
 

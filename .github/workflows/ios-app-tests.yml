@@ -143,6 +143,7 @@ jobs:
             -derivedDataPath build/dd \
             -resultBundlePath build/iosAppTests.xcresult \
             -only-testing:iosAppTests/DisplayDecodeCheckTests \
+            -only-testing:iosAppTests/NotificationKeysCheckTests \
             -only-testing:iosAppTests/MediaBenchmarkTests \
             | tee build/xcodebuild-test.log | grep -E --line-buffered "Test Case|measured:|error:|failed|passed|\*\* TEST"
 
