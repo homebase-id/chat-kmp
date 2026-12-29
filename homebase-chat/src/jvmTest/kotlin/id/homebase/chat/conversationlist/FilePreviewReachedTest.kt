@@ -134,11 +134,13 @@ class FilePreviewReachedTest {
         val pending = message(payload("chat_web0", "text/plain"), payload("chat_web1", "text/plain"))
         viewing(pending, "chat_web0", HttpStatusCode.OK) { handler, messages, _ ->
             val sent = pending.copy(fileId = Uuid.random())
+            // Its first fetch, under the old id, is still running when it is reached again.
+            handler.handleDecryptFile(ConversationListUiAction.DecryptFile(pending.id, "chat_web1"))
             messages.update { it.copy(messages = persistentListOf(MessageListContentModel.Message(sent))) }
             handler.handleFilePreviewReached(ConversationListUiAction.FilePreviewReached(pending.id, "chat_web1"))
-            messages.until { it.decryptedFiles.isNotEmpty() }
+            messages.until { DecryptedFileKey(sent.fileId, "chat_web1") in it.decryptedFiles }
             val open = assertNotNull(messages.value.preview)
-            assertEquals(setOf(DecryptedFileKey(open.fileId, "chat_web1")), messages.value.decryptedFiles.keys)
+            assertEquals(sent.fileId, open.fileId)
             assertEquals("chat_web1", open.reachedKey)
         }
     }

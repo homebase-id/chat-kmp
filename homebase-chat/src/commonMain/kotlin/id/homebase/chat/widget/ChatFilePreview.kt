@@ -113,10 +113,11 @@ fun ChatFilePreview(
             nested = true,
         ) { page ->
             val file = files[page]
-            DisposableEffect(page) { onDispose { zoomedPages -= page } }
+            val path = filePath(file.payloadKey)
+            DisposableEffect(page, path) { onDispose { zoomedPages -= page } }
             FilePage(
                 file = file,
-                path = filePath(file.payloadKey),
+                path = path,
                 fetchFailed = file.payloadKey in data.failedKeys,
                 isSettled = page == pagerState.settledPage,
                 backdrop = backdrop,

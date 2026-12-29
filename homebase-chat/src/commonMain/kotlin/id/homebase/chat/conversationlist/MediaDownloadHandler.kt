@@ -319,7 +319,8 @@ internal class MediaDownloadHandler(
             val known = messagesUiState.value.decryptedFiles[key]
             val fetch = known == null || !fileOperationsProvider.sourceExists(known)
             messagesUiState.update {
-                val overlay = it.fullScreenOverlay as? FullScreenOverlay.FilePreviewData ?: return@update it
+                val overlay = it.fullScreenOverlay as? FullScreenOverlay.FilePreviewData
+                if (overlay?.messageId != action.messageId) return@update it
                 it.copy(
                     decryptedFiles = if (fetch) (it.decryptedFiles - key).toPersistentMap() else it.decryptedFiles,
                     fullScreenOverlay = overlay.copy(fileId = fileId, reachedKey = action.payloadKey, failedKeys = overlay.failedKeys - action.payloadKey),
@@ -335,14 +336,15 @@ internal class MediaDownloadHandler(
         }
     }
 
-    private val decryptsInFlight = mutableSetOf<String>()
+    private val decryptsInFlight = mutableSetOf<DecryptedFileKey>()
 
     fun handleDecryptFile(action: ConversationListUiAction.DecryptFile) {
         val message =
             messagesUiState.value.messageById(action.messageId) ?: return
 
         val fileKey = "${message.id}_${action.payloadKey}"
-        if (!decryptsInFlight.add(fileKey)) return
+        val copyKey = DecryptedFileKey(message.fileId, action.payloadKey)
+        if (!decryptsInFlight.add(copyKey)) return
 
         scope.launch {
             try {
@@ -368,8 +370,7 @@ internal class MediaDownloadHandler(
                     val copyPath = if (payload.isAudio()) audioCopyNamedByItsBytes(filePath, fileOperationsProvider) else filePath
                     val decryptedFiles =
                         messagesUiState.value.decryptedFiles.toMutableMap()
-                    decryptedFiles[DecryptedFileKey(message.fileId, action.payloadKey)] =
-                        copyPath
+                    decryptedFiles[copyKey] = copyPath
                     messagesUiState.update { it.copy(decryptedFiles = decryptedFiles.toPersistentMap()) }
                 } else {
                     Logger.e(tag = "DecryptFile") {
@@ -396,7 +397,7 @@ internal class MediaDownloadHandler(
                 }
                 sendEvent(ShowErrorMessage(MR.string.chat_error_downloading_file_detail, e))
             } finally {
-                decryptsInFlight.remove(fileKey)
+                decryptsInFlight.remove(copyKey)
                 // 4. Remove from downloadingFiles set
                 uiState.update {
                     it.copy(downloadingFiles = it.downloadingFiles - fileKey)

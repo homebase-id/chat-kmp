@@ -105,6 +105,7 @@ actual fun PdfPageViewer(
             // tag. Host a fresh one whenever the one we find isn't in the container we just built.
             val orphaned = existing != null && existing.view?.parent !== container
             if (existing == null || orphaned) {
+                frameLayout.pansSideways = false
                 val fragment = ReportingPdfViewerFragment().also {
                     it.onFailed = onFailed
                     it.onZoomedChanged = { zoomed ->
@@ -190,14 +191,23 @@ private class ZoomReport(private val pdfView: PdfView, private val onChanged: (B
     private var zoom = pdfView.zoom
 
     override fun onViewportChanged(firstVisiblePage: Int, visiblePagesCount: Int, pageLocations: SparseArray<RectF>, zoomLevel: Float) {
+        val width = pdfView.width
+        // Before its first layout everything overflows.
+        if (width == 0) return
         val range = horizontalRange.invoke(pdfView) as Int
         // The library fits the pages it has read so far, so a wider one read later overflows without anyone zooming.
         if (range > 0 && !zoomed && zoomLevel == zoom) {
-            pdfView.post { pdfView.zoom = zoomLevel * pdfView.width / (pdfView.width + range) }
+            val shrink = width.toFloat() / (width + range)
+            pdfView.post {
+                val top = pdfView.scrollY + pdfView.paddingTop
+                pdfView.zoom = zoomLevel * shrink
+                pdfView.scrollTo(0, (top * shrink).roundToInt() - pdfView.paddingTop)
+            }
             return
         }
         zoom = zoomLevel
-        val pansSideways = range > 0
+        // A page too wide to fit even at the lowest zoom would never let go.
+        val pansSideways = range > 0 && zoomLevel > pdfView.minZoom
         if (pansSideways == zoomed) return
         zoomed = pansSideways
         onChanged(zoomed)
