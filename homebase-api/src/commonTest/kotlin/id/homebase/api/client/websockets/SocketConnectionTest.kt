@@ -17,6 +17,8 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
@@ -65,8 +67,12 @@ class SocketConnectionTest {
         listOf(locationDrive),
     )
     // No socket handlers: what the socket takes itself is SocketRouterTest's, DriveEventsTest's and IdentityEventsTest's.
-    private val caughtUp = mutableListOf<Uuid>()
-    private val apps = SocketRouter(own, listOf(location), socketHandlers = emptyList(), label = "WS[test]", catchUp = { caughtUp += it })
+    // What a sync of the added apps' drives would wait on, and the drives asked for with none waiting.
+    private var appsAnswered: Deferred<Unit> = CompletableDeferred(Unit)
+    private val syncedNow = mutableListOf<Uuid>()
+    private val apps = SocketRouter(
+        own, listOf(location), socketHandlers = emptyList(), label = "WS[test]", holds = { appsAnswered = it }, syncNow = { syncedNow += it },
+    )
 
     @AfterTest
     fun closeHttp() = locationHttp.close()
@@ -79,7 +85,7 @@ class SocketConnectionTest {
     // How many commands had gone out when the client was told it's connected; null when it never was.
     private var connectedAfter: Int? = null
     private var aliveAfter: Int? = null
-    private var locationWaitedForAtConnect: Boolean? = null
+    private var appsWaitedForAtConnect: Boolean? = null
     private var onSend: (SocketConnection?) -> Unit = {}
 
     // advanceUntilIdle leaves backgroundScope's work, where the connections live, alone.
@@ -100,18 +106,15 @@ class SocketConnectionTest {
         }
     }
 
-    // A burst's wait and no more: the ten seconds an add's answer gets are still to come. Never [settle] or a wait in real
-    // time before a check that an app is still waited for: on wasm that lets the test's clock run past them.
+    // Short of the add's deadline, which [settle] or a wait in real time (wasm) would run the test's clock past.
     private fun TestScope.dispatched() {
         advanceTimeBy(250)
         runCurrent()
     }
 
-    /** A handshake with Location signed in, dispatched; its add may be out or not (its proof takes real time on wasm). */
-    private suspend fun TestScope.handshakenWithLocationSignedIn(): SocketConnection {
-        signInLocation()
+    private suspend fun TestScope.handshaken(addsAppTokens: Boolean = true): SocketConnection {
         val c = connection()
-        c.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
+        c.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = addsAppTokens))
         dispatched()
         return c
     }
@@ -130,7 +133,7 @@ class SocketConnectionTest {
                 ClientNotificationType.deviceHandshakeSuccess ->
                     on.handshakeAnswered(n, apps, socketToken, alive = { aliveAfter = sent.size }) {
                         connectedAfter = sent.size
-                        locationWaitedForAtConnect = !location.settled.isCompleted
+                        appsWaitedForAtConnect = !appsAnswered.isCompleted
                     }
                 ClientNotificationType.error -> throw CancellationException("a handler's own")
                 ClientNotificationType.appTokensAdded -> apps.added(on, n.apps)
@@ -478,102 +481,98 @@ class SocketConnectionTest {
         assertEquals(listOf(locationToken, "bmV3LWxvY2F0aW9uLXRva2Vu"), addedTokens())
     }
 
-    // Listen first: what asks for an app's drives waits on [SocketApp.settled].
+    // Listen first: what asks for the added apps' drives waits on [appsAnswered].
     @Test
-    fun anAppIsWaitedForUntilTheServerHasAddedIt() = runTest {
-        val c = handshakenWithLocationSignedIn()
-        assertFalse(location.settled.isCompleted, "the server hasn't answered for it")
-        assertEquals(true, locationWaitedForAtConnect, "from before the client hears it's connected, as its sync starts then")
+    fun theAddedAppsAreWaitedForUntilTheServerHasAnswered() = runTest {
+        signInLocation()
+        val c = handshaken()
+        assertEquals(true, appsWaitedForAtConnect, "from before the client hears it's connected, as its sync starts then")
+        assertFalse(appsAnswered.isCompleted)
 
         answerFor(c, AddedAppResult(locationSession.app.id))
 
-        assertTrue(location.settled.isCompleted)
-        assertEquals(emptyList(), caughtUp, "the sync that waited asks for its drives")
+        assertTrue(appsAnswered.isCompleted)
+        assertEquals(emptyList(), syncedNow, "the sync that waited asks for the drives")
     }
 
     @Test
-    fun aRefusedAppIsWaitedForNoLonger() = runTest {
-        val c = handshakenWithLocationSignedIn()
-        // A refusal names no app: it's told by its place in the add, which has to be out.
-        settleUntilSent("addAppTokens")
+    fun aRefusalIsAnAnswerToo() = runTest {
+        signInLocation()
+        val c = handshaken()
         answerFor(c, AddedAppResult(null, "the token could not be checked now; try again"))
 
-        assertTrue(location.settled.isCompleted)
-        assertEquals(emptyList(), caughtUp)
+        assertTrue(appsAnswered.isCompleted)
+        assertEquals(emptyList(), syncedNow)
     }
 
     @Test
-    fun nothingWaitsForAnAppThatIsntSignedInOrOnAnOlderServer() = runTest {
-        connection().receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
-        dispatched()
-        assertTrue(location.settled.isCompleted, "not signed in: the server is sent no token for it")
+    fun nothingWaitsWhenNoAppIsSignedInOrOnAnOlderServer() = runTest {
+        handshaken()
+        assertTrue(appsAnswered.isCompleted, "nobody signed in: the server is sent nothing to answer")
 
         signInLocation()
-        connection().receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = false))
-        dispatched()
-        assertTrue(location.settled.isCompleted, "an older server adds no apps")
+        handshaken(addsAppTokens = false)
+        assertTrue(appsAnswered.isCompleted, "an older server adds no apps")
     }
 
     @Test
     fun aConnectionThatClosesIsWaitedForNoLonger() = runTest {
-        val c = handshakenWithLocationSignedIn()
-        assertFalse(location.settled.isCompleted)
+        signInLocation()
+        val c = handshaken()
+        assertFalse(appsAnswered.isCompleted)
         c.close()
         runCurrent()
 
-        assertTrue(location.settled.isCompleted)
+        assertTrue(appsAnswered.isCompleted)
     }
 
     @Test
-    fun anAnswerThatDoesntComeIsWaitedForTenSecondsAndCaughtUpWhenItDoes() = runTest {
+    fun anAnswerThatDoesntComeIsWaitedForUntilItsDeadlineAndCaughtUpWhenItDoes() = runTest {
         signInLocation()
-        val c = connection()
-        c.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
-        advanceTimeBy(9_500)
+        val c = handshaken()
+        advanceTimeBy(SERVER_ANSWER_DEADLINE_MS - 500)
         runCurrent()
-        assertFalse(location.settled.isCompleted)
+        assertFalse(appsAnswered.isCompleted)
 
-        settleUntilSent("addAppTokens")
-        assertTrue(location.settled.isCompleted, "past the ten seconds its drives sync without the answer")
+        advanceTimeBy(500)
+        runCurrent()
+        assertTrue(appsAnswered.isCompleted, "past it the drives sync without the answer")
 
         answerFor(c, AddedAppResult(locationSession.app.id))
-        assertEquals(listOf(locationDrive.alias), caughtUp, "listening only now: asked for again")
+        assertEquals(listOf(locationDrive.alias), syncedNow, "listening only now: asked for again")
     }
 
     @Test
     fun anAppThatSignsInLaterHasItsDrivesAskedForOnceItIsAdded() = runTest {
-        val c = connection()
-        c.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
-        dispatched()
+        val c = handshaken()
         signInLocation()
         settleUntilSent("addAppTokens")
-        assertEquals(emptyList(), caughtUp, "not before the server has it")
+        assertEquals(emptyList(), syncedNow, "not before the server has it")
 
         answerFor(c, AddedAppResult(locationSession.app.id))
-        assertEquals(listOf(locationDrive.alias), caughtUp)
+        assertEquals(listOf(locationDrive.alias), syncedNow)
 
         // The same app answered for again, as after its sign-in changed: it was listening all along.
         answerFor(c, AddedAppResult(locationSession.app.id))
-        assertEquals(listOf(locationDrive.alias), caughtUp)
+        assertEquals(listOf(locationDrive.alias), syncedNow)
     }
 
     @Test
     fun aNewConnectionWaitsForItsOwnAnswer() = runTest {
-        val old = handshakenWithLocationSignedIn()
+        signInLocation()
+        val old = handshaken()
         answerFor(old, AddedAppResult(locationSession.app.id))
         old.close()
 
-        val new = connection()
-        new.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = true))
-        dispatched()
-        assertFalse(location.settled.isCompleted)
+        val new = handshaken()
+        assertFalse(appsAnswered.isCompleted)
 
         // The old connection's answer, late: not this one's.
         answerFor(old, AddedAppResult(locationSession.app.id))
-        assertFalse(location.settled.isCompleted)
+        assertFalse(appsAnswered.isCompleted)
 
         answerFor(new, AddedAppResult(locationSession.app.id))
-        assertTrue(location.settled.isCompleted)
+        assertTrue(appsAnswered.isCompleted)
     }
 
     @Test

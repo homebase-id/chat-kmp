@@ -677,7 +677,7 @@ class AuthConnectionCoordinator(
                             // would silently skip if isRunning is still false.
                             driveSyncManager.start()
 
-                            driveSyncManager.syncAll(listening = apps::awaitListening)
+                            driveSyncManager.syncAll(appsListening = apps::awaitApps)
                             Logger.i(tag = "AuthLifecycle") { "AuthCC: onConnected post-sync done" }
                         } catch (e: Exception) {
                             Logger.e(throwable = e, tag = "AuthLifecycle") { "AuthCC: syncAll() failed on connect" }

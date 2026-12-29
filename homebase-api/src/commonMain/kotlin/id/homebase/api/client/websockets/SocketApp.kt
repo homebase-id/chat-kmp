@@ -6,7 +6,6 @@ import id.homebase.api.youauth.DriveKeys
 import id.homebase.api.youauth.AppClient
 import id.homebase.api.youauth.AppSession
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.Serializable
 import kotlin.concurrent.Volatile
 import kotlin.uuid.Uuid
@@ -24,10 +23,6 @@ open class SocketApp internal constructor(
     constructor(client: AppClient, drives: List<TargetDrive>) : this(client.session.app.id, client, drives)
 
     internal val session: AppSession? get() = client?.session
-
-    // Done once the live connection has this app on it, or won't have; one per connection, [SocketRouter]'s to set.
-    @Volatile
-    internal var settled: CompletableDeferred<Unit> = CompletableDeferred(Unit)
 
     /** The drives this socket left out after the server refused them; only a new socket subscribes them again. */
     @Volatile
@@ -78,9 +73,7 @@ open class SocketApp internal constructor(
     }
 
     /** The keys this app opens [drive] with, when it's one of its own. */
-    internal fun keysFor(drive: Uuid): DriveKeys? = client?.driveKeys?.takeIf { owns(drive) }
-
-    internal fun owns(drive: Uuid) = allDrives.any { it.alias == drive }
+    internal fun keysFor(drive: Uuid): DriveKeys? = client?.driveKeys?.takeIf { allDrives.any { it.alias == drive } }
 
     internal open fun close() {}
 }

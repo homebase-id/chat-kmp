@@ -142,7 +142,7 @@ internal class DispatchChain {
 /**
  * The server's handshake answer on this connection: [alive] first, so a send stalling on a dying socket is still
  * caught; the socket's own app's catch-up, so the sync [connected] starts finds the backlog on the drives; then
- * [connected] and the other apps, which that sync is told to wait for first. Nothing once it's closed, even midway.
+ * [connected] and the other apps, whose answer that sync waits for. Nothing once it's closed, even midway.
  */
 internal suspend fun SocketConnection.handshakeAnswered(
     answer: ClientNotificationPayload,
@@ -155,9 +155,9 @@ internal suspend fun SocketConnection.handshakeAnswered(
     alive()
     router.opener.catchUp(this)
     if (!isOpen) return
-    router.expectApps(this, answer)
+    val addsApps = router.handshaken(this, answer, socketToken)
     connected()
-    router.handshaken(this, socketToken)
+    addsApps?.start()
 }
 
 private const val NOTIFICATION_BURST_MS = 200L

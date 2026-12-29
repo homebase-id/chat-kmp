@@ -6,7 +6,9 @@ import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.database.DatabaseManager
 import kotlin.concurrent.Volatile
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 
 /**
  * One socket's apps, built by its caller and closed with the socket: the app it opens with (a role: its token opens the
@@ -44,15 +46,16 @@ class SocketAppSet(
     )
     internal val identityEvents = IdentityEvents(eventBus, isInForeground)
 
-    // A drive unmounted since the socket opened has nothing to sync.
-    internal val catchUp: (Uuid) -> Unit = { drive -> if (drive in driveSyncManager.driveStatuses.value) driveSyncManager.syncDrive(drive) }
+    // The connection's wait for its add's answer; done when there is none. [SocketRouter]'s to set.
+    @Volatile
+    internal var appsAnswered: Deferred<Unit> = CompletableDeferred(Unit)
 
-    /**
-     * Returns once the live connection has the app that owns [drive] on it, or won't have: only then is the drive asked for
-     * what it missed (ARCHITECT.md, "Listen first, then catch up"). At once for a drive no added app owns.
-     */
-    suspend fun awaitListening(drive: Uuid) {
-        added.firstOrNull { it.owns(drive) }?.settled?.await()
+    // A drive unmounted since the socket opened has nothing to sync.
+    internal val syncNow: (Uuid) -> Unit = { drive -> if (drive in driveSyncManager.driveStatuses.value) driveSyncManager.syncDrive(drive) }
+
+    /** Returns once the live connection hears the apps it adds, or won't: only then are their drives asked for what they missed. */
+    suspend fun awaitApps() {
+        appsAnswered.await()
     }
 
     internal fun close() {
