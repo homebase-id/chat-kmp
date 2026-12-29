@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.Unsubscribe
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -46,11 +47,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import id.homebase.api.client.storage.HostingProvider
 import id.homebase.core.ui.screens.card.CookieBadge
 import id.homebase.core.ui.screens.email.EmailLostNotice
+import id.homebase.core.ui.screens.email.EmailOffer
 import id.homebase.core.util.formatLongDateNoYear
 import id.homebase.resources.MR
+import id.homebase.resources.email_no_server_retry
 import id.homebase.resources.email_plan_address
 import id.homebase.resources.email_plan_ask_host
 import id.homebase.resources.email_plan_lost_ask_host
@@ -64,6 +66,7 @@ import id.homebase.resources.email_plan_offer
 import id.homebase.resources.email_plan_see_plans
 import id.homebase.resources.email_plan_title
 import id.homebase.resources.email_plan_verify
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 private val ContentMaxWidth = 360.dp
@@ -75,8 +78,10 @@ private val TextMaxWidth = 330.dp
 @Composable
 internal fun EmailPlanContent(
     address: String,
-    provider: HostingProvider?,
+    offer: EmailOffer,
+    checking: Boolean,
     onOpen: (String) -> Unit,
+    onCheckAgain: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -99,18 +104,36 @@ internal fun EmailPlanContent(
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 AddressSentence(address, Modifier.widthIn(max = TextMaxWidth))
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = stringResource(if (provider != null) MR.string.email_plan_offer else MR.string.email_plan_ask_host),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.widthIn(max = TextMaxWidth),
-                )
-                if (provider != null) {
+                val text = when (offer) {
+                    is EmailOffer.Provider -> MR.string.email_plan_offer
+                    EmailOffer.AskHost -> MR.string.email_plan_ask_host
+                    EmailOffer.Unread -> null
+                }
+                if (text != null) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = stringResource(text),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colors.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.widthIn(max = TextMaxWidth),
+                    )
+                }
+                if (offer == EmailOffer.Unread) {
+                    Spacer(modifier = Modifier.height(40.dp))
+                    FilledTonalButton(
+                        onClick = onCheckAgain,
+                        shapes = ButtonDefaults.shapes(),
+                        enabled = !checking,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    ) {
+                        Text(stringResource(MR.string.email_no_server_retry), style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+                if (offer is EmailOffer.Provider) {
                     Spacer(modifier = Modifier.height(40.dp))
                     Button(
-                        onClick = { provider.verifyUrl?.let(onOpen) },
+                        onClick = { offer.provider.verifyUrl?.let(onOpen) },
                         shapes = ButtonDefaults.shapes(),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                     ) {
@@ -118,7 +141,7 @@ internal fun EmailPlanContent(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     TextButton(
-                        onClick = { provider.upgradeUrl?.let(onOpen) },
+                        onClick = { offer.provider.upgradeUrl?.let(onOpen) },
                         shapes = ButtonDefaults.shapes(),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                     ) {
@@ -165,7 +188,13 @@ private fun AddressSentence(address: String, modifier: Modifier) {
 
 /** Above the email home of someone who lost email: what still works and until when, and how to get it back. */
 @Composable
-internal fun EmailPlanNotice(notice: EmailLostNotice?, provider: HostingProvider?, onOpen: (String) -> Unit) {
+internal fun EmailPlanNotice(
+    notice: EmailLostNotice?,
+    offer: EmailOffer,
+    checking: Boolean,
+    onOpen: (String) -> Unit,
+    onCheckAgain: () -> Unit,
+) {
     val motion = MaterialTheme.motionScheme
     AnimatedContent(
         targetState = notice,
@@ -174,28 +203,38 @@ internal fun EmailPlanNotice(notice: EmailLostNotice?, provider: HostingProvider
                 SizeTransform { _, _ -> motion.defaultSpatialSpec() }
         },
     ) { shown ->
-        if (shown != null) EmailLostCard(shown, provider, onOpen, Modifier.padding(bottom = 16.dp)) else Spacer(Modifier.fillMaxWidth())
+        if (shown != null) EmailLostCard(shown, offer, checking, onOpen, onCheckAgain, Modifier.padding(bottom = 16.dp)) else Spacer(Modifier.fillMaxWidth())
     }
 }
 
 @Composable
-private fun EmailLostCard(notice: EmailLostNotice, provider: HostingProvider?, onOpen: (String) -> Unit, modifier: Modifier) {
+private fun EmailLostCard(
+    notice: EmailLostNotice,
+    offer: EmailOffer,
+    checking: Boolean,
+    onOpen: (String) -> Unit,
+    onCheckAgain: () -> Unit,
+    modifier: Modifier,
+) {
     val icon: ImageVector
     val title: String
     val body: String
-    val offer: String
+    val verifyOrUpgrade: StringResource
+    val askHost: StringResource
     when (notice) {
         is EmailLostNotice.StillReceiving -> {
             icon = Icons.Outlined.Schedule
             title = stringResource(MR.string.email_plan_lost_title)
             body = stringResource(MR.string.email_plan_lost_body, formatLongDateNoYear(notice.until))
-            offer = stringResource(if (provider != null) MR.string.email_plan_lost_offer else MR.string.email_plan_lost_ask_host)
+            verifyOrUpgrade = MR.string.email_plan_lost_offer
+            askHost = MR.string.email_plan_lost_ask_host
         }
         EmailLostNotice.Off -> {
             icon = Icons.Outlined.Unsubscribe
             title = stringResource(MR.string.email_plan_off_title)
             body = stringResource(MR.string.email_plan_off_body)
-            offer = stringResource(if (provider != null) MR.string.email_plan_off_offer else MR.string.email_plan_ask_host)
+            verifyOrUpgrade = MR.string.email_plan_off_offer
+            askHost = MR.string.email_plan_ask_host
         }
     }
     Surface(
@@ -209,11 +248,17 @@ private fun EmailLostCard(notice: EmailLostNotice, provider: HostingProvider?, o
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(text = title, style = MaterialTheme.typography.titleMedium)
                 Text(text = body, style = MaterialTheme.typography.bodyMedium)
-                Text(text = offer, style = MaterialTheme.typography.bodyMedium)
-                if (provider != null) {
-                    FlowRow(modifier = Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { provider.verifyUrl?.let(onOpen) }) { Text(stringResource(MR.string.email_plan_verify)) }
-                        TextButton(onClick = { provider.upgradeUrl?.let(onOpen) }) { Text(stringResource(MR.string.email_plan_see_plans)) }
+                when (offer) {
+                    is EmailOffer.Provider -> {
+                        Text(text = stringResource(verifyOrUpgrade), style = MaterialTheme.typography.bodyMedium)
+                        FlowRow(modifier = Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { offer.provider.verifyUrl?.let(onOpen) }) { Text(stringResource(MR.string.email_plan_verify)) }
+                            TextButton(onClick = { offer.provider.upgradeUrl?.let(onOpen) }) { Text(stringResource(MR.string.email_plan_see_plans)) }
+                        }
+                    }
+                    EmailOffer.AskHost -> Text(text = stringResource(askHost), style = MaterialTheme.typography.bodyMedium)
+                    EmailOffer.Unread -> Button(onClick = onCheckAgain, enabled = !checking, modifier = Modifier.padding(top = 8.dp)) {
+                        Text(stringResource(MR.string.email_no_server_retry))
                     }
                 }
             }

@@ -45,12 +45,14 @@ class EmailPlanShotsTest {
     private val sizes = listOf(Size("phone", 393, 800), Size("desktop", 1120, 800), Size("small-phone-large-text", 360, 640, fontScale = 1.8f))
 
     private val screens = mapOf<String, @Composable () -> Unit>(
-        "plan" to { EmailPlanContent("mail@frodo.dotyou.cloud", raven, {}) },
-        "plan-no-provider" to { EmailPlanContent("mail@frodo.dotyou.cloud", null, {}) },
+        "plan" to { EmailPlanContent("mail@frodo.dotyou.cloud", raven, false, {}, {}) },
+        "plan-no-provider" to { EmailPlanContent("mail@frodo.dotyou.cloud", EmailOffer.AskHost, false, {}, {}) },
+        "plan-unread" to { EmailPlanContent("mail@frodo.dotyou.cloud", EmailOffer.Unread, false, {}, {}) },
+        "lost-receiving-unread" to { LostEmailHome(receiving, EmailOffer.Unread) },
         "lost-receiving" to { LostEmailHome(receiving, raven) },
         "lost-off" to { LostEmailHome(EmailLostNotice.Off, raven) },
-        "lost-receiving-no-provider" to { LostEmailHome(receiving, null) },
-        "lost-off-no-provider" to { LostEmailHome(EmailLostNotice.Off, null) },
+        "lost-receiving-no-provider" to { LostEmailHome(receiving, EmailOffer.AskHost) },
+        "lost-off-no-provider" to { LostEmailHome(EmailLostNotice.Off, EmailOffer.AskHost) },
     )
 
     @BeforeTest

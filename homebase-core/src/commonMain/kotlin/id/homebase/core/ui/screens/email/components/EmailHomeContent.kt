@@ -148,8 +148,9 @@ fun EmailHomeContent(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        if (isOff) {
-            // The server runs and the domain is right, but saying so under "Your email is off" contradicts it.
+        // The server runs and the domain is right, but saying so under "Your email is off" contradicts it. A mailbox
+        // that never got its key has nothing to report.
+        if (isOff || status?.activated == false) {
             if (mailbox?.available == true && canLaunchMailClient(Thunderbird.client)) {
                 OpenMailClientButton(onOpenMailClient)
                 Spacer(modifier = Modifier.height(16.dp))

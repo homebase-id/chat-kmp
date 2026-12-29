@@ -154,8 +154,10 @@ fun EmailScreen(
 
                         EmailBody.NotInPlan -> EmailPlanContent(
                             address = setupState.primaryEmailAddress,
-                            provider = uiState.hostingProvider,
+                            offer = uiState.offer,
+                            checking = uiState.isCheckingServer,
                             onOpen = uriHandler::openUrl,
+                            onCheckAgain = { viewModel.onAction(EmailUiAction.CameBack) },
                         )
 
                         EmailBody.Onboarding -> EmailOnboardingContent(
@@ -193,8 +195,10 @@ fun EmailScreen(
                                 notice = {
                                     EmailPlanNotice(
                                         notice = notice,
-                                        provider = uiState.hostingProvider,
+                                        offer = uiState.offer,
+                                        checking = uiState.isCheckingServer,
                                         onOpen = uriHandler::openUrl,
+                                        onCheckAgain = { viewModel.onAction(EmailUiAction.CameBack) },
                                     )
                                 },
                             )

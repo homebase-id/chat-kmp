@@ -18,13 +18,14 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -42,12 +43,15 @@ class EmailPlanRefreshTest {
     @Volatile private var status: String? = notInPlan
     @Volatile private var plan: String? = planJson
     @Volatile private var planCalls = 0
+    @Volatile private var planGate: CompletableDeferred<Unit>? = null
+
+    private val EmailOffer.upgradeUrl get() = (this as? EmailOffer.Provider)?.provider?.upgradeUrl
 
     private val http = HttpClient(MockEngine { request ->
         val path = request.url.encodedPath
         val body = when {
             path.endsWith("/mail/status") -> status
-            path.endsWith("/plan") -> plan.also { planCalls++ }
+            path.endsWith("/plan") -> plan.also { planCalls++; planGate?.await() }
             else -> null
         }
         if (body == null) respondError(HttpStatusCode.InternalServerError)
@@ -58,7 +62,7 @@ class EmailPlanRefreshTest {
     })
 
     @BeforeTest
-    fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+    fun setUp() = Dispatchers.setMain(Dispatchers.Unconfined)
 
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
@@ -88,13 +92,13 @@ class EmailPlanRefreshTest {
 
     @Test
     fun theProviderComesWithTheStatusThatNeedsItAndComingBackWithEmailMovesOn() = signedIn { viewModel ->
-        assertEquals(upgradeUrl, viewModel.await { it.serverStatus != null }.hostingProvider?.upgradeUrl)
+        assertEquals(upgradeUrl, viewModel.await { it.serverStatus != null }.offer.upgradeUrl)
 
         status = inPlan
         val after = viewModel.act(EmailUiAction.CameBack)
 
         assertEquals(EmailPlan.Included, after.serverStatus.emailPlan())
-        assertNull(after.hostingProvider)
+        assertEquals(upgradeUrl, after.offer.upgradeUrl, "the screen that offered it is still fading out")
         assertEquals(1, planCalls, "asked only while email isn't in the plan")
     }
 
@@ -115,12 +119,45 @@ class EmailPlanRefreshTest {
         viewModel.await { it.serverStatus != null }
 
         plan = null
-        assertEquals(upgradeUrl, viewModel.act(EmailUiAction.CameBack).hostingProvider?.upgradeUrl)
+        assertEquals(upgradeUrl, viewModel.act(EmailUiAction.CameBack).offer.upgradeUrl)
     }
 
     @Test
     fun aProviderWithNoUpgradePageIsNone() {
         plan = """{ "hostingProvider": { "displayName": "Raven Hosting", "upgradeUrl": null } }"""
-        signedIn { viewModel -> assertNull(viewModel.await { it.serverStatus != null }.hostingProvider) }
+        signedIn { viewModel -> assertEquals(EmailOffer.AskHost, viewModel.await { it.serverStatus != null }.offer) }
+    }
+
+    @Test
+    fun aPlanThatWasNeverReadIsNotTakenForNoProvider() {
+        plan = null
+        signedIn { viewModel ->
+            assertEquals(EmailOffer.Unread, viewModel.await { it.serverStatus != null }.offer)
+
+            plan = planJson
+            assertEquals(upgradeUrl, viewModel.act(EmailUiAction.CameBack).offer.upgradeUrl)
+        }
+    }
+
+    @Test
+    fun aSlowPlanDoesNotHoldTheStatusBack() {
+        planGate = CompletableDeferred()
+        signedIn { viewModel -> assertEquals(EmailOffer.Unread, viewModel.await { it.serverStatus != null }.offer) }
+    }
+
+    @Test
+    fun anOlderAnswerDoesNotReplaceANewerOne() = signedIn { viewModel ->
+        viewModel.await { it.serverStatus != null }
+
+        val gate = CompletableDeferred<Unit>().also { planGate = it }
+        viewModel.onAction(EmailUiAction.CameBack)
+        withContext(Dispatchers.Default) { withTimeout(10_000) { while (planCalls < 2) delay(5) } }
+        status = inPlan
+        viewModel.onAction(EmailUiAction.CameBack)
+        viewModel.await { it.serverStatus?.emailAllowed == true }
+
+        gate.complete(Unit)
+        withContext(Dispatchers.Default) { delay(500) }
+        assertEquals(true, viewModel.uiState.value.serverStatus?.emailAllowed)
     }
 }

@@ -22,6 +22,7 @@ import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import id.homebase.core.util.buildOwnerDnsSettingsUrl
 import id.homebase.core.util.buildOwnerEmailSettingsUrl
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -40,6 +41,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Email setup's entry screen. Its whole job in this state is deciding which of three things the
@@ -65,11 +67,16 @@ class EmailViewModel(
     companion object {
         private const val TAG = "EmailViewModel"
         private val HEALTH_REUSE = 15.minutes
+        private val PLAN_WAIT = 5.seconds
     }
 
     /** When the last health answer arrived; HomeShown reuses one younger than [HEALTH_REUSE]. */
     private var lastHealthCheck: TimeSource.Monotonic.ValueTimeMark? = null
     private var healthJob: Job? = null
+
+    /** Refreshes overlap, and an older answer never replaces a newer one. */
+    private var refreshes = 0
+    private var landed = 0
 
     private val _uiState = MutableStateFlow(EmailUiState())
     val uiState: StateFlow<EmailUiState> = _uiState.asStateFlow()
@@ -110,6 +117,7 @@ class EmailViewModel(
                     identity = credentials?.domain
                     healthJob?.cancel()
                     lastHealthCheck = null
+                    landed = refreshes + 1
                     _uiState.update { EmailUiState(driveActivated = it.driveActivated) }
                 }
                 if (credentials != null) {
@@ -212,12 +220,19 @@ class EmailViewModel(
 
     /** Awaitable form: setup needs the new status before deciding what to do next. */
     suspend fun refreshStatusNow(keepShownOnFailure: Boolean = false) {
+            val refresh = ++refreshes
             _uiState.update { it.copy(isCheckingServer = true, statusError = null) }
             try {
                 val status = mailProvider.getStatus()
                 // Before the status shows, so the buttons don't come in after the text.
-                val provider = if (status.emailPlan() == EmailPlan.Included) null else storageQuota.refresh()?.upgradeProvider
-                _uiState.update { it.copy(serverStatus = status, hostingProvider = provider, isCheckingServer = false) }
+                val usage = if (status.emailPlan() == EmailPlan.Included) null else withTimeoutOrNull(PLAN_WAIT) { storageQuota.refresh() }
+                if (refresh < landed) return
+                landed = refresh
+                _uiState.update {
+                    // Kept once email is in the plan too: the screen that offered it is still fading out.
+                    val offer = if (usage == null) it.offer else usage.upgradeProvider?.let(EmailOffer::Provider) ?: EmailOffer.AskHost
+                    it.copy(serverStatus = status, offer = offer, isCheckingServer = false)
+                }
                 // Remembered for the toolbar, which has to decide before this call can finish.
                 emailPreferences.setServerSupportsMail(status.tenantMailEnabled)
 
@@ -243,6 +258,7 @@ class EmailViewModel(
                 // A failed call is not the same answer as "this server has no email" — the user
                 // is told to retry rather than told their server does not support it.
                 Logger.w(tag = TAG, throwable = e) { "mail status failed" }
+                if (refresh < landed) return
                 _uiState.update {
                     it.copy(
                         isCheckingServer = false,

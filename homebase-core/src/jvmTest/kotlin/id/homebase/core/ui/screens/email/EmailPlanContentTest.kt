@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -38,7 +39,7 @@ class EmailPlanContentTest {
     private fun ComposeUiTest.bothButtonsOpenTheProvider() {
         onNodeWithText("Verify for free").performClick()
         onNodeWithText("See plans").performClick()
-        runOnIdle { assertEquals(listOf(raven.verifyUrl, raven.upgradeUrl), opened.toList<String?>()) }
+        runOnIdle { assertEquals(listOf(raven.provider.verifyUrl, raven.provider.upgradeUrl), opened.toList<String?>()) }
     }
 
     private fun ComposeUiTest.asksTheHostWithNoButtons(ask: String = "Ask whoever runs your server to turn it on.") {
@@ -48,7 +49,7 @@ class EmailPlanContentTest {
 
     @Test
     fun thePlanScreenOffersToVerifyOrUpgradeWithTheirOwnAddress() =
-        shows({ EmailPlanContent("mail@frodo.dotyou.cloud", raven, opened::add) }) {
+        shows({ EmailPlanContent("mail@frodo.dotyou.cloud", raven, false, opened::add, {}) }) {
             onNodeWithText("Your plan doesn't include email").assertExists()
             onNodeWithText("Get an address at your own identity, like mail@frodo.dotyou.cloud.").assertExists()
             onNodeWithText("Verify with a card for free, or choose a bigger plan.").assertExists()
@@ -57,13 +58,13 @@ class EmailPlanContentTest {
 
     @Test
     fun withNoProviderThePlanScreenOnlyExplains() =
-        shows({ EmailPlanContent("mail@frodo.dotyou.cloud", null, opened::add) }) {
+        shows({ EmailPlanContent("mail@frodo.dotyou.cloud", EmailOffer.AskHost, false, opened::add, {}) }) {
             onNodeWithText("Verify with a card for free, or choose a bigger plan.").assertDoesNotExist()
             asksTheHostWithNoButtons()
         }
 
     @Test
-    fun whileMailStillArrivesTheNoticeSaysUntilWhen() = shows({ EmailPlanNotice(receiving, raven, opened::add) }) {
+    fun whileMailStillArrivesTheNoticeSaysUntilWhen() = shows({ EmailPlanNotice(receiving, raven, false, opened::add, {}) }) {
         onNodeWithText("You can't send email anymore.").assertExists()
         onNodeWithText("You'll still receive mail until January 28.").assertExists()
         onNodeWithText("Verify or upgrade to keep your email.").assertExists()
@@ -71,7 +72,7 @@ class EmailPlanContentTest {
     }
 
     @Test
-    fun afterTheEndTheNoticeSaysMailIsTurnedAway() = shows({ EmailPlanNotice(EmailLostNotice.Off, raven, opened::add) }) {
+    fun afterTheEndTheNoticeSaysMailIsTurnedAway() = shows({ EmailPlanNotice(EmailLostNotice.Off, raven, false, opened::add, {}) }) {
         onNodeWithText("Your email is off.").assertExists()
         onNodeWithText("New mail is being turned away. You can still read your old mail.").assertExists()
         onNodeWithText("Verify or upgrade to turn it back on.").assertExists()
@@ -80,10 +81,10 @@ class EmailPlanContentTest {
 
     @Test
     fun withNoProviderTheNoticesOnlyExplain() {
-        shows({ EmailPlanNotice(receiving, null, opened::add) }) {
+        shows({ EmailPlanNotice(receiving, EmailOffer.AskHost, false, opened::add, {}) }) {
             asksTheHostWithNoButtons("Ask whoever runs your server to keep your email on.")
         }
-        shows({ EmailPlanNotice(EmailLostNotice.Off, null, opened::add) }) { asksTheHostWithNoButtons() }
+        shows({ EmailPlanNotice(EmailLostNotice.Off, EmailOffer.AskHost, false, opened::add, {}) }) { asksTheHostWithNoButtons() }
     }
 
     @Test
@@ -97,4 +98,25 @@ class EmailPlanContentTest {
             }
         }
     }
+
+    @Test
+    fun aPlanThatCouldntBeReadOffersToCheckAgainAndNamesNoOneToAsk() {
+        var checks = 0
+        val screens = listOf<@Composable () -> Unit>(
+            { EmailPlanContent("mail@frodo.dotyou.cloud", EmailOffer.Unread, false, opened::add, { checks++ }) },
+            { EmailPlanNotice(receiving, EmailOffer.Unread, false, opened::add, { checks++ }) },
+        )
+        for (screen in screens) shows(screen) {
+            onAllNodes(hasText("Ask whoever", substring = true)).assertCountEquals(0)
+            onNodeWithText("Check again").performClick()
+        }
+        assertEquals(2, checks)
+    }
+
+    @Test
+    fun aMailboxThatNeverGotItsKeyDoesNotWaitForAReport() =
+        shows({ LostEmailHome(receiving, raven, activated = false) }) {
+            onNodeWithText("You can't send email anymore.").assertExists()
+            onNodeWithText("Email server").assertDoesNotExist()
+        }
 }
