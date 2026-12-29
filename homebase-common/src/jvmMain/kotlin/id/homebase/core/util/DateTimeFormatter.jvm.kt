@@ -31,7 +31,11 @@ actual fun formatMonthYear(instant: Instant): String =
         .withLocale(Locale.getDefault())
         .format(instant.toJavaInstant().atZone(ZoneId.systemDefault()))
 
-actual fun formatMediumDateNoYear(instant: Instant): String =
-    java.time.format.DateTimeFormatter.ofLocalizedPattern("MMMd")
+actual fun formatMediumDateNoYear(instant: Instant): String = formatNoYear(instant, "MMMd")
+
+actual fun formatLongDateNoYear(instant: Instant): String = formatNoYear(instant, "MMMMd")
+
+private fun formatNoYear(instant: Instant, template: String): String =
+    java.time.format.DateTimeFormatter.ofLocalizedPattern(template)
         .withLocale(Locale.getDefault())
         .format(instant.toJavaInstant().atZone(ZoneId.systemDefault()))

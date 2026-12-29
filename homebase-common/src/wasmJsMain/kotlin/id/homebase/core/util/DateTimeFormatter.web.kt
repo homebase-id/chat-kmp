@@ -26,6 +26,8 @@ actual fun formatMediumDateNoYear(instant: Instant): String {
     return formatMediumDateNoYearJs(instant.toEpochMilliseconds())
 }
 
+actual fun formatLongDateNoYear(instant: Instant): String = formatLongDateNoYearJs(instant.toEpochMilliseconds())
+
 fun formatShortDateJs(epochMs: Long): String = js(
     """{
         let date = new Date(Number(epochMs));
@@ -58,6 +60,13 @@ fun formatMediumDateNoYearJs(epochMs: Long): String = js(
     """{
         let date = new Date(Number(epochMs));
         return date.toLocaleDateString([], {month: 'short', day: 'numeric'});
+}"""
+)
+
+private fun formatLongDateNoYearJs(epochMs: Long): String = js(
+    """{
+        let date = new Date(Number(epochMs));
+        return date.toLocaleDateString([], {month: 'long', day: 'numeric'});
 }"""
 )
 

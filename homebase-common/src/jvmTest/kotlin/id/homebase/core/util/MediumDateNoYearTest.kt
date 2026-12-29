@@ -30,4 +30,15 @@ class MediumDateNoYearTest {
 
     @Test
     fun danishIsDayFirst() = assertEquals("8. maj", format(Locale.of("da", "DK")))
+
+    @Test
+    fun theLongFormSpellsTheMonthOut() {
+        fun january(locale: Locale): String {
+            Locale.setDefault(locale)
+            return formatLongDateNoYear(Instant.fromEpochMilliseconds(LocalDate.of(2027, 1, 28).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()))
+        }
+        assertEquals("January 28", january(Locale.US))
+        assertEquals("28 January", january(Locale.UK))
+        assertEquals("28. januar", january(Locale.of("da", "DK")))
+    }
 }

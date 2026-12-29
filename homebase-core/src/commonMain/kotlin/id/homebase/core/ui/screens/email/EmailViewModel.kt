@@ -6,6 +6,8 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.mail.MailProvider
 import id.homebase.api.client.mail.MailboxStatusResult
+import id.homebase.api.client.storage.HostingProvider
+import id.homebase.api.client.storage.StorageUsageProvider
 import id.homebase.api.youauth.AppSession
 import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.core.config.emailLabeledDrive
@@ -52,6 +54,7 @@ class EmailViewModel(
     private val emailPreferences: EmailPreferences,
     private val optionalDriveActivation: OptionalDriveActivation,
     private val mailProvider: MailProvider,
+    private val plan: StorageUsageProvider,
     private val emailStream: EmailStream,
     private val credentialsManager: CredentialsManager,
     private val privateDriveOptIn: PrivateDriveOptIn,
@@ -140,6 +143,8 @@ class EmailViewModel(
 
             EmailUiAction.RefreshStatusClicked -> refreshStatus()
 
+            EmailUiAction.CameBack -> viewModelScope.launch { refreshStatusNow(keepShownOnFailure = true) }
+
             EmailUiAction.CheckHealthClicked -> checkHealth()
 
             // The home re-enters composition on every return from a sub-screen; each check costs
@@ -207,11 +212,13 @@ class EmailViewModel(
     }
 
     /** Awaitable form: setup needs the new status before deciding what to do next. */
-    suspend fun refreshStatusNow() {
+    suspend fun refreshStatusNow(keepShownOnFailure: Boolean = false) {
             _uiState.update { it.copy(isCheckingServer = true, statusError = null) }
             try {
                 val status = mailProvider.getStatus()
-                _uiState.update { it.copy(serverStatus = status, isCheckingServer = false) }
+                // Before the status shows, so the buttons don't come in after the text.
+                val provider = if (status.emailPlan() == EmailPlan.Included) null else hostingProvider()
+                _uiState.update { it.copy(serverStatus = status, hostingProvider = provider, isCheckingServer = false) }
                 // Remembered for the toolbar, which has to decide before this call can finish.
                 emailPreferences.setServerSupportsMail(status.tenantMailEnabled)
 
@@ -238,8 +245,21 @@ class EmailViewModel(
                 // is told to retry rather than told their server does not support it.
                 Logger.w(tag = TAG, throwable = e) { "mail status failed" }
                 _uiState.update {
-                    it.copy(isCheckingServer = false, statusError = EmailError.StatusUnavailable)
+                    it.copy(
+                        isCheckingServer = false,
+                        statusError = EmailError.StatusUnavailable.takeUnless { _ -> keepShownOnFailure && it.serverStatus != null },
+                    )
                 }
             }
         }
+
+    // Its own request, not StorageQuota's, as PublicPageNudge's.
+    private suspend fun hostingProvider(): HostingProvider? = try {
+        plan.getUsage()?.hostingProvider?.takeIf { it.upgradeUrl != null }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Logger.w(tag = TAG, throwable = e) { "hosting provider unavailable" }
+        _uiState.value.hostingProvider
+    }
 }

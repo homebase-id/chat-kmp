@@ -1885,6 +1885,7 @@ val appModule = module {
             emailPreferences = get(),
             optionalDriveActivation = get(),
             mailProvider = get(),
+            plan = get(),
             emailStream = get(),
             credentialsManager = get(),
             privateDriveOptIn = get(),

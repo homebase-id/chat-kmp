@@ -105,6 +105,7 @@ fun EmailHomeContent(
     onOpenOwnerConsole: () -> Unit,
     onOpenOwnerDnsSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    notice: @Composable () -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -112,6 +113,7 @@ fun EmailHomeContent(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 16.dp),
     ) {
+        notice()
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(

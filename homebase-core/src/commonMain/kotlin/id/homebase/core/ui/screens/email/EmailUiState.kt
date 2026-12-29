@@ -3,6 +3,7 @@ package id.homebase.core.ui.screens.email
 import id.homebase.api.client.mail.MailAppHealth
 import id.homebase.api.client.mail.MailAppStatus
 import id.homebase.api.client.mail.MailboxStatusResult
+import id.homebase.api.client.storage.HostingProvider
 
 /**
  * What the Email setup screen renders from.
@@ -20,6 +21,8 @@ data class EmailUiState(
     val serverStatus: MailAppStatus? = null,
     val isCheckingServer: Boolean = false,
     val statusError: EmailError? = null,
+    /** Where to verify or upgrade, read with a status that says email isn't in the plan; null when there is nowhere to. */
+    val hostingProvider: HostingProvider? = null,
     /** null while the drive mount state is still resolving. */
     val driveActivated: Boolean? = null,
     /** null until email is on and the mailbox has been asked; a failed ask is `available = false`. */
@@ -51,8 +54,11 @@ sealed interface EmailUiAction {
     /** "Dismiss" on onboarding: hide the toolbar icon; Home keeps the entry. */
     data object DismissOnboardingClicked : EmailUiAction
 
-    /** Re-ask the server; used by the retry on the no-email screen and on resume. */
+    /** Re-ask the server; used by the retry on the no-email screen. */
     data object RefreshStatusClicked : EmailUiAction
+
+    /** Back on a screen that sends people to their hosting provider: they may have email now. */
+    data object CameBack : EmailUiAction
 
     /** Opens Thunderbird, if this platform knows how. */
     data object OpenMailClientClicked : EmailUiAction
