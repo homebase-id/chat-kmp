@@ -2,7 +2,9 @@ package id.homebase.api.youauth
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.FileDecryptionException
+import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.client.isTransientNetworkFailure
+import id.homebase.api.share.ChatDriveKeys
 import id.homebase.api.storage.KeyValueStore
 import id.homebase.api.storage.SecureKeyValueStore
 import kotlinx.atomicfu.locks.SynchronizedObject
@@ -154,10 +156,16 @@ object ZkKeyStore : DriveKeys {
     val zeroKnowledgeDrives: StateFlow<Set<Uuid>>
         get() = zeroKnowledge.also { loadedDrives() }
 
-    private val opens = MutableStateFlow(0)
+    private val changes = MutableStateFlow(0)
 
-    /** Goes up each time the server's keys were opened and kept, a write-only key's change or a drive no longer private included. */
-    val timesOpened: StateFlow<Int> = opens
+    /** Counts every change to a drive's keys; [zeroKnowledgeDrives] misses a changed key. */
+    val keyChanges: StateFlow<Int> = changes
+
+    /** What the notification extension needs; null when the Chat drive isn't private, or this device can't open it. */
+    internal fun chatDriveKeys(): ChatDriveKeys? {
+        val chat = SystemDriveConstants.chatDrive.alias
+        return driveKey(chat)?.let { ChatDriveKeys(it, writeOnlyPrivateKey(chat)) }
+    }
 
     /** Opens the drive keys [context] carries, locked with the app's key; returns the drives whose key arrived or changed. */
     suspend fun openDriveKeys(context: SecurityContext, keep: () -> Boolean = { true }): Set<Uuid> {
@@ -166,10 +174,10 @@ object ZkKeyStore : DriveKeys {
         // Nothing is saved until every key is open, and not at all after a sign-out: clear() takes the same lock.
         synchronized(saving) {
             if (!keep()) throw SignedOutDuringRead()
-            save(opened.drives)
-            saveWriteOnly(opened.writeOnly)
+            val drivesChanged = save(opened.drives)
+            val writeOnlyChanged = saveWriteOnly(opened.writeOnly)
             rereadAt = timeSource.markNow()
-            opens.value++
+            if (drivesChanged || writeOnlyChanged) changes.value++
         }
         return opened.drives.filter { (alias, key) -> key != null && !(key contentEquals before[alias]) }.keys
     }
@@ -189,12 +197,14 @@ object ZkKeyStore : DriveKeys {
         generation++
     }
 
-    private fun saveWriteOnly(keys: Map<Uuid, ByteArray>) {
+    /** Whether they changed. */
+    private fun saveWriteOnly(keys: Map<Uuid, ByteArray>): Boolean {
         val current = loadedWriteOnlyKeys()
-        if (keys.keys == current.keys && keys.all { (alias, key) -> key contentEquals current[alias] }) return
+        if (keys.keys == current.keys && keys.all { (alias, key) -> key contentEquals current[alias] }) return false
         if (keys.isEmpty()) storage.remove(WRITE_ONLY_KEYS)
         else storage.put(WRITE_ONLY_KEYS, Json.encodeToString(keys.entries.associate { (alias, key) -> alias.toString() to Base64.encode(key) }))
         writeOnlyKeys = keys
+        return true
     }
 
     private fun loadedWriteOnlyKeys(): Map<Uuid, ByteArray> = writeOnlyKeys ?: run {
@@ -202,11 +212,13 @@ object ZkKeyStore : DriveKeys {
         stored.entries.associate { (alias, key) -> Uuid.parse(alias) to Base64.decode(key) }.also { writeOnlyKeys = it }
     }
 
-    private fun save(opened: Map<Uuid, ByteArray?>) {
+    /** Whether they changed. */
+    private fun save(opened: Map<Uuid, ByteArray?>): Boolean {
         val current = loadedDrives()
-        if (opened.keys == current.keys && opened.all { (alias, key) -> key contentEquals current[alias] }) return
+        if (opened.keys == current.keys && opened.all { (alias, key) -> key contentEquals current[alias] }) return false
         storage.put(DRIVE_KEYS, Json.encodeToString(opened.entries.associate { (alias, key) -> alias.toString() to key?.let(Base64::encode) }))
         publish(opened)
+        return true
     }
 
     private fun publish(loaded: Map<Uuid, ByteArray?>) {

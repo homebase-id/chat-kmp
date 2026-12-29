@@ -27,7 +27,6 @@ import id.homebase.api.storage.KeyValueStore
 import id.homebase.api.storage.SecureKeyValueStore
 import id.homebase.api.storage.SecureStorage
 import id.homebase.api.sync.DriveSyncManager
-import id.homebase.api.share.ChatDriveKeys
 import id.homebase.api.share.NotificationExtensionStore
 import id.homebase.api.share.ShareAuthBridge
 import io.ktor.client.HttpClient
@@ -162,7 +161,7 @@ class YouAuthFlowManager(
             }
         }
         scope.launch {
-            combine(credentialsManager.credentialsFlow, ZkKeyStore.timesOpened) { _, _ -> }.collect { shareChatDriveKeys() }
+            combine(credentialsManager.credentialsFlow, ZkKeyStore.keyChanges) { _, _ -> }.collect { shareChatDriveKeys() }
         }
     }
 
@@ -170,7 +169,7 @@ class YouAuthFlowManager(
     private suspend fun shareChatDriveKeys() = sessionLock.withLock {
         val identity = credentialsManager.getActiveDomain() ?: return@withLock
         try {
-            NotificationExtensionStore.publishChatDriveKeys(identity, ChatDriveKeys.held())
+            NotificationExtensionStore.publishChatDriveKeys(identity, ZkKeyStore.chatDriveKeys())
         } catch (e: Exception) {
             // The class only: a parse failure's message quotes the stored keys.
             Logger.e(tag = TAG) { "The Chat drive's keys weren't shared with the notification extension: ${e::class.simpleName}" }
