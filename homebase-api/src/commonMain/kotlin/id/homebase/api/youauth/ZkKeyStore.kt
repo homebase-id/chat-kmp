@@ -128,21 +128,39 @@ object ZkKeyStore : DriveKeys {
             throw e
         }
         failedRead = null
-        val changed = try {
-            openDriveKeys(context, keep = { read == generation })
+        try {
+            takeIn(context.permissionContext, read) { resync(it) }
         } catch (e: SignedOutDuringRead) {
             throw DriveKeysNotRead(e)
         }
+        return context
+    }
+
+    /**
+     * Takes in the grants a socket's handshake answer carries, as a read of them is taken in, with no request: their
+     * drive keys are open when it returns, and [resync] has returned for each drive whose key arrived or changed. False
+     * after a sign-out meanwhile.
+     */
+    suspend fun take(granted: PermissionContext, resync: suspend (Uuid) -> Unit): Boolean = try {
+        takeIn(granted, generation, resync)
+        true
+    } catch (e: SignedOutDuringRead) {
+        Logger.i(tag = TAG) { e.message!! }
+        false
+    }
+
+    private suspend fun takeIn(granted: PermissionContext, signIn: Int, resync: suspend (Uuid) -> Unit) {
         // A drive's files read before its key arrived or changed were hidden or skipped, and the cursor is past them.
-        changed.forEach {
+        openDriveKeys(granted, keep = { signIn == generation }).forEach {
             Logger.i(tag = TAG) { "The key of zero-knowledge drive $it arrived or changed: syncing it again" }
             try {
                 resync(it)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Logger.e(throwable = e, tag = TAG) { "Drive $it couldn't be synced again" }
             }
         }
-        return context
     }
 
     private val locked = MutableStateFlow<Set<Uuid>>(emptySet())
@@ -168,9 +186,11 @@ object ZkKeyStore : DriveKeys {
     }
 
     /** Opens the drive keys [context] carries, locked with the app's key; returns the drives whose key arrived or changed. */
-    suspend fun openDriveKeys(context: SecurityContext, keep: () -> Boolean = { true }): Set<Uuid> {
+    suspend fun openDriveKeys(context: SecurityContext, keep: () -> Boolean = { true }): Set<Uuid> = openDriveKeys(context.permissionContext, keep)
+
+    private suspend fun openDriveKeys(granted: PermissionContext, keep: () -> Boolean): Set<Uuid> {
         val before = loadedDrives()
-        val opened = openGrantedDriveKeys(context, appKey())
+        val opened = openGrantedDriveKeys(granted, appKey())
         // Nothing is saved until every key is open, and not at all after a sign-out: clear() takes the same lock.
         synchronized(saving) {
             if (!keep()) throw SignedOutDuringRead()

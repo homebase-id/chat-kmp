@@ -7,7 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
-/** This app gives up its grants on the mini apps' drives it no longer asks for, as its own grant read finds them; they use their own sign-in. */
+/** This app gives up its grants on the mini apps' drives it no longer asks for, as its own grants show them, read or from the socket's handshake answer; they use their own sign-in. */
 class ChatGrantTrim internal constructor(
     private val drops: (Uuid) -> Boolean,
     private val drop: suspend (List<Uuid>) -> Unit,
@@ -17,8 +17,8 @@ class ChatGrantTrim internal constructor(
         this({ appDrives.appOf(it) != null && it !in keep }, grants::dropGrants, supervisedScope("chat-grant-trim"))
 
     // The server grants Read on every anonymous drive without its storage key, which isn't the app's to drop.
-    fun trim(context: SecurityContext) {
-        val held = context.driveGrants
+    fun trim(granted: PermissionContext) {
+        val held = granted.driveGrants
             .filter { it.hasStorageKey || it.isZeroKnowledge || it.permissionedDrive.permission != listOf(DrivePermission.Read) }
             .mapNotNull { Uuid.parseOrNull(it.permissionedDrive.drive.alias) }
             .filter(drops)

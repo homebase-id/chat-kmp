@@ -493,6 +493,22 @@ class DriveSyncManager(
         if (_isRunning) sync.sync()
     }
 
+    /**
+     * [resyncDrive] for a connect about to start the sync: with no round of [driveId] in flight its cursor is forgotten
+     * before this returns, so that sync reads the drive once. With one in flight it is [resyncDriveLater]: that round
+     * read without what changed, and nothing here waits for it.
+     */
+    suspend fun resyncDriveAtConnect(driveId: Uuid) {
+        val sync = driveSyncsMutex.withLock { driveSyncs[driveId] } ?: run {
+            CursorStorage(databaseManager, driveId).deleteCursor()
+            return
+        }
+        if (!sync.forgetCursorIfIdle()) return resyncDriveLater(driveId)
+        // Remounted during the delete: the new one may have loaded the old cursor.
+        if (driveSyncsMutex.withLock { driveSyncs[driveId] } !== sync) return resyncDriveAtConnect(driveId)
+        if (_isRunning) sync.sync()
+    }
+
     fun pause() {
         Logger.i(tag = "DriveSync") {
             "pause() (isRunning before=$_isRunning, driveSyncs.size=${driveSyncs.size})"

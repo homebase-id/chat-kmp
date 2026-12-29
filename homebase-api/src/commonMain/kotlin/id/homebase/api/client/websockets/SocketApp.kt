@@ -7,6 +7,7 @@ import id.homebase.api.youauth.AppClient
 import id.homebase.api.youauth.AppSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 import kotlin.concurrent.Volatile
 import kotlin.uuid.Uuid
 
@@ -44,6 +45,12 @@ open class SocketApp internal constructor(
         }
         connection.processEnrollments(id)
     }
+
+    /**
+     * This app's grants as the handshake answer of the socket it opened carries them, null when it carries none. The
+     * client hears it's connected once this returns.
+     */
+    internal open suspend fun granted(grants: JsonObject?) {}
 
     /** What the server addressed to this app; false when it has no consumer for it. */
     internal open suspend fun addressed(connection: SocketConnection, notification: ClientNotificationPayload): Boolean {

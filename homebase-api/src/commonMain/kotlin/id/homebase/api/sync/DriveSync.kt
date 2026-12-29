@@ -109,6 +109,18 @@ class DriveSync internal constructor(
         CursorStorage(databaseManager, driveId).deleteCursor()
     }
 
+    /** [forgetCursor] unless a round holds the drive now: false then, with nothing forgotten and nothing waited for. */
+    suspend fun forgetCursorIfIdle(): Boolean {
+        if (!mutex.tryLock()) return false
+        try {
+            cursor = null
+            CursorStorage(databaseManager, driveId).deleteCursor()
+        } finally {
+            mutex.unlock()
+        }
+        return true
+    }
+
     fun isJobRunning(): Boolean {
         return job != null
     }

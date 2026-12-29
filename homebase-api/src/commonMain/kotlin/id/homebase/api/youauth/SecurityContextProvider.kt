@@ -126,89 +126,81 @@ class SecurityContextProvider(
                         ?: "anonymous",
             )
 
-        val permissionContextJson = root["permissionContext"]?.jsonObject
-        val permissionGroupsJson =
-            permissionContextJson?.get("permissionGroups")?.jsonArray ?: JsonArray(emptyList())
+        return SecurityContext(caller = caller, permissionContext = parsePermissionContext(root["permissionContext"]?.jsonObject))
+    }
+}
 
-        val permissionGroups =
-            permissionGroupsJson.map { groupElement ->
-                parsePermissionGroup(groupElement.jsonObject)
-            }
+/** The server's `permissionContext` as `/auth/context` and a socket's handshake answer both carry it; a permission comes as names or as numbers. */
+internal fun parsePermissionContext(json: JsonObject?): PermissionContext =
+    PermissionContext(permissionGroups = json?.get("permissionGroups")?.jsonArray.orEmpty().map { parsePermissionGroup(it.jsonObject) })
 
-        return SecurityContext(
-            caller = caller,
-            permissionContext = PermissionContext(permissionGroups = permissionGroups)
+private fun parsePermissionGroup(groupJson: JsonObject): PermissionGroup {
+    val driveGrantsJson = groupJson["driveGrants"]?.jsonArray
+    val driveGrants =
+        driveGrantsJson?.map { grantElement -> parseDriveGrant(grantElement.jsonObject) }
+
+    val permissionSetJson = groupJson["permissionSet"]?.jsonObject
+    val permissionSet =
+        if (permissionSetJson != null) {
+            val keys =
+                permissionSetJson["keys"]?.jsonArray?.map { it.jsonPrimitive.int }
+                    ?: emptyList()
+            PermissionSet(keys = keys)
+        } else null
+
+    return PermissionGroup(driveGrants = driveGrants, permissionSet = permissionSet)
+}
+
+private fun parseDriveGrant(grantJson: JsonObject): DriveGrant {
+    val permissionedDriveJson =
+        grantJson["permissionedDrive"]?.jsonObject
+            ?: throw IllegalArgumentException("Missing permissionedDrive")
+
+    val driveJson =
+        permissionedDriveJson["drive"]?.jsonObject
+            ?: throw IllegalArgumentException("Missing drive")
+
+    val drive =
+        DriveReference(
+            alias = driveJson["alias"]?.jsonPrimitive?.contentOrNull ?: "",
+            type = driveJson["type"]?.jsonPrimitive?.contentOrNull ?: ""
         )
-    }
 
-    private fun parsePermissionGroup(groupJson: JsonObject): PermissionGroup {
-        val driveGrantsJson = groupJson["driveGrants"]?.jsonArray
-        val driveGrants =
-            driveGrantsJson?.map { grantElement -> parseDriveGrant(grantElement.jsonObject) }
+    // Parse permission - can be string or array
+    val permissionElement = permissionedDriveJson["permission"]
+    val permissions = parsePermission(permissionElement)
 
-        val permissionSetJson = groupJson["permissionSet"]?.jsonObject
-        val permissionSet =
-            if (permissionSetJson != null) {
-                val keys =
-                    permissionSetJson["keys"]?.jsonArray?.map { it.jsonPrimitive.int }
-                        ?: emptyList()
-                PermissionSet(keys = keys)
-            } else null
+    return DriveGrant(
+        permissionedDrive = PermissionedDrive(drive = drive, permission = permissions),
+        hasStorageKey = grantJson["hasStorageKey"]?.jsonPrimitive?.booleanOrNull ?: false,
+        zkAppKeyEncryptedStorageKey = grantJson["zkAppKeyEncryptedStorageKey"]?.jsonPrimitive?.contentOrNull,
+        zkStorageKeyEncryptedWriteOnlyPrivateKey = grantJson["zkStorageKeyEncryptedWriteOnlyPrivateKey"]?.jsonPrimitive?.contentOrNull,
+        isZeroKnowledge = grantJson["isZeroKnowledge"]?.jsonPrimitive?.booleanOrNull ?: false,
+    )
+}
 
-        return PermissionGroup(driveGrants = driveGrants, permissionSet = permissionSet)
-    }
+/**
+ * Convert permission from API format to DrivePermissionType list. Handles both string format
+ * ("ReadWrite") and array format.
+ */
+private fun parsePermission(element: JsonElement?): List<DrivePermission> {
+    if (element == null) return emptyList()
 
-    private fun parseDriveGrant(grantJson: JsonObject): DriveGrant {
-        val permissionedDriveJson =
-            grantJson["permissionedDrive"]?.jsonObject
-                ?: throw IllegalArgumentException("Missing permissionedDrive")
-
-        val driveJson =
-            permissionedDriveJson["drive"]?.jsonObject
-                ?: throw IllegalArgumentException("Missing drive")
-
-        val drive =
-            DriveReference(
-                alias = driveJson["alias"]?.jsonPrimitive?.contentOrNull ?: "",
-                type = driveJson["type"]?.jsonPrimitive?.contentOrNull ?: ""
-            )
-
-        // Parse permission - can be string or array
-        val permissionElement = permissionedDriveJson["permission"]
-        val permissions = parsePermission(permissionElement)
-
-        return DriveGrant(
-            permissionedDrive = PermissionedDrive(drive = drive, permission = permissions),
-            hasStorageKey = grantJson["hasStorageKey"]?.jsonPrimitive?.booleanOrNull ?: false,
-            zkAppKeyEncryptedStorageKey = grantJson["zkAppKeyEncryptedStorageKey"]?.jsonPrimitive?.contentOrNull,
-            zkStorageKeyEncryptedWriteOnlyPrivateKey = grantJson["zkStorageKeyEncryptedWriteOnlyPrivateKey"]?.jsonPrimitive?.contentOrNull,
-            isZeroKnowledge = grantJson["isZeroKnowledge"]?.jsonPrimitive?.booleanOrNull ?: false,
-        )
-    }
-
-    /**
-     * Convert permission from API format to DrivePermissionType list. Handles both string format
-     * ("ReadWrite") and array format.
-     */
-    private fun parsePermission(element: JsonElement?): List<DrivePermission> {
-        if (element == null) return emptyList()
-
-        return when (element) {
-            is JsonPrimitive -> {
-                // String permission like "ReadWrite", "All", etc.
-                DrivePermission.fromNames(element.contentOrNull ?: "")
-            }
-
-            is JsonArray -> {
-                // Array of permission values
-                element.mapNotNull {
-                    val value = it.jsonPrimitive.int
-                    DrivePermission.entries.find { type -> type.value == value }
-                }
-            }
-
-            else -> emptyList()
+    return when (element) {
+        is JsonPrimitive -> {
+            // String permission like "ReadWrite", "All", etc.
+            DrivePermission.fromNames(element.contentOrNull ?: "")
         }
+
+        is JsonArray -> {
+            // Array of permission values
+            element.mapNotNull {
+                val value = it.jsonPrimitive.int
+                DrivePermission.entries.find { type -> type.value == value }
+            }
+        }
+
+        else -> emptyList()
     }
 }
 
