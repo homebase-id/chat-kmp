@@ -4,32 +4,27 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.drives.TargetDrive
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.util.strictString
 import id.homebase.api.youauth.HomebaseApp
 import id.homebase.api.youauth.PermissionContext
 import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.api.youauth.parsePermissionContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import kotlin.concurrent.Volatile
 import kotlin.uuid.Uuid
 
 /** An app's grants as its socket's handshake answer carried them; [version] is the server's hash of them, empty when it sent none. */
 class HandshakeGrants(val version: String, val permissions: PermissionContext)
 
-/**
- * Chat on the socket: a refused drive is left out, and the UI is told so it can offer to extend permissions. Its grants
- * come with the handshake answer, so the sync a connect starts has the drive keys.
- */
+/** Chat on the socket: a refused drive is left out, and the UI is told so it can offer to extend permissions. */
 class ChatSocketApp(
     app: HomebaseApp,
     drives: List<TargetDrive>,
     private val eventBus: EventBus,
     // For a drive whose key arrived or changed: returns once the sync about to start will read it from the start, or a later one will.
     private val resync: suspend (Uuid) -> Unit = {},
-    // The grants once their drive keys are open; null when the handshake answer brought none to take, so they are still to be read.
-    // At every handshake: whether the same ones need anything done again is the caller's.
+    // At every handshake, the grants once their drive keys are open; null when it brought none to take, so they are still to be read.
     private val onGrants: (HandshakeGrants?) -> Unit = {},
 ) : SocketApp(app.id, allDrives = drives) {
 
@@ -46,14 +41,17 @@ class ChatSocketApp(
         if (!closed) onGrants(taken)
     }
 
-    private suspend fun take(grants: JsonObject): HandshakeGrants? = try {
-        (grants["permissionContext"] as? JsonObject)?.let(::parsePermissionContext)?.takeIf { ZkKeyStore.take(it, resync) }
-            ?.let { HandshakeGrants((grants["grantsVersion"] as? JsonPrimitive)?.contentOrNull.orEmpty(), it) }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Logger.e(e, tag = "WebSocket") { "The handshake answer's grants couldn't be taken in: they are read from the server instead" }
-        null
+    private suspend fun take(grants: JsonObject): HandshakeGrants? {
+        try {
+            val permissions = parsePermissionContext(grants["permissionContext"] as? JsonObject ?: return null)
+            if (!ZkKeyStore.take(permissions, resync)) return null
+            return HandshakeGrants(grants.strictString("grantsVersion").orEmpty(), permissions)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(e, tag = "WebSocket") { "The handshake answer's grants couldn't be taken in: they are read from the server instead" }
+            return null
+        }
     }
 
     override suspend fun addressed(connection: SocketConnection, notification: ClientNotificationPayload): Boolean =

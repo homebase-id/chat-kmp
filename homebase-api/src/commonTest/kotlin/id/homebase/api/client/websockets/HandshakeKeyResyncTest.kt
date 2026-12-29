@@ -4,7 +4,6 @@ import id.homebase.api.MemoryStore
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.client.eventbus.EventBus
-import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.sync.DriveSyncManager
@@ -28,7 +27,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -76,15 +74,12 @@ class HandshakeKeyResyncTest {
     // As the app does: the drive's key from the handshake answer, then on "connected" the sync.
     private suspend fun TestScope.connect(manager: DriveSyncManager) {
         val chat = ChatSocketApp(HomebaseApp("chat", Uuid.random()), drives = emptyList(), EventBus(), resync = manager::resyncDriveAtConnect)
-        val router = SocketRouter(chat, emptyList(), socketHandlers = emptyList(), label = "WS[test]")
-        val connection = SocketConnection(backgroundScope, SecureByteArray(ByteArray(16)), sendCommand = {}, chain = DispatchChain()) { on, n ->
-            on.handshakeAnswered(n, router, Base64.encode(ByteArray(33)), alive = {}) {
-                connected.value = true
-                backgroundScope.launch {
-                    manager.start()
-                    manager.syncAll()
-                    syncedAfterConnect.value = true
-                }
+        val connection = connectionOpenedBy(chat) {
+            connected.value = true
+            backgroundScope.launch {
+                manager.start()
+                manager.syncAll()
+                syncedAfterConnect.value = true
             }
         }
         connection.receive(handshakeAnswer(grantsWithKey(chatDrive, ByteArrayUtil.getRndByteArray(16), ByteArrayUtil.getRndByteArray(32), appKey)))

@@ -186,7 +186,7 @@ object ZkKeyStore : DriveKeys {
     }
 
     /** Opens the drive keys [context] carries, locked with the app's key; returns the drives whose key arrived or changed. */
-    suspend fun openDriveKeys(context: SecurityContext, keep: () -> Boolean = { true }): Set<Uuid> = openDriveKeys(context.permissionContext, keep)
+    suspend fun openDriveKeys(context: SecurityContext): Set<Uuid> = openDriveKeys(context.permissionContext, keep = { true })
 
     private suspend fun openDriveKeys(granted: PermissionContext, keep: () -> Boolean): Set<Uuid> {
         val before = loadedDrives()

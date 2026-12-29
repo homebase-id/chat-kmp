@@ -166,7 +166,6 @@ private fun parseDriveGrant(grantJson: JsonObject): DriveGrant {
             type = driveJson["type"]?.jsonPrimitive?.contentOrNull ?: ""
         )
 
-    // Parse permission - can be string or array
     val permissionElement = permissionedDriveJson["permission"]
     val permissions = parsePermission(permissionElement)
 
@@ -179,21 +178,15 @@ private fun parseDriveGrant(grantJson: JsonObject): DriveGrant {
     )
 }
 
-/**
- * Convert permission from API format to DrivePermissionType list. Handles both string format
- * ("ReadWrite") and array format.
- */
 private fun parsePermission(element: JsonElement?): List<DrivePermission> {
     if (element == null) return emptyList()
 
     return when (element) {
         is JsonPrimitive -> {
-            // String permission like "ReadWrite", "All", etc.
             DrivePermission.fromNames(element.contentOrNull ?: "")
         }
 
         is JsonArray -> {
-            // Array of permission values
             element.mapNotNull {
                 val value = it.jsonPrimitive.int
                 DrivePermission.entries.find { type -> type.value == value }

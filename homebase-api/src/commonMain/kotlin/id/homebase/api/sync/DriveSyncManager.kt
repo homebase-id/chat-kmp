@@ -481,31 +481,24 @@ class DriveSyncManager(
     }
 
     /** Reads [driveId] again from the start: files it couldn't read before may be readable now. */
-    suspend fun resyncDrive(driveId: Uuid) {
-        // Not mounted in this process: the next mount still has to start from the beginning.
-        val sync = driveSyncsMutex.withLock { driveSyncs[driveId] } ?: run {
-            CursorStorage(databaseManager, driveId).deleteCursor()
-            return
-        }
-        sync.forgetCursor()
-        // Remounted while the round held the cursor: the new one may have loaded the old cursor.
-        if (driveSyncsMutex.withLock { driveSyncs[driveId] } !== sync) return resyncDrive(driveId)
-        if (_isRunning) sync.sync()
-    }
+    suspend fun resyncDrive(driveId: Uuid) = resync(driveId, waitForRound = true)
 
     /**
      * [resyncDrive] for a connect about to start the sync: with no round of [driveId] in flight its cursor is forgotten
      * before this returns, so that sync reads the drive once. With one in flight it is [resyncDriveLater]: that round
      * read without what changed, and nothing here waits for it.
      */
-    suspend fun resyncDriveAtConnect(driveId: Uuid) {
+    suspend fun resyncDriveAtConnect(driveId: Uuid) = resync(driveId, waitForRound = false)
+
+    private suspend fun resync(driveId: Uuid, waitForRound: Boolean) {
+        // Not mounted in this process: the next mount still has to start from the beginning.
         val sync = driveSyncsMutex.withLock { driveSyncs[driveId] } ?: run {
             CursorStorage(databaseManager, driveId).deleteCursor()
             return
         }
-        if (!sync.forgetCursorIfIdle()) return resyncDriveLater(driveId)
-        // Remounted during the delete: the new one may have loaded the old cursor.
-        if (driveSyncsMutex.withLock { driveSyncs[driveId] } !== sync) return resyncDriveAtConnect(driveId)
+        if (!sync.forgetCursor(wait = waitForRound)) return resyncDriveLater(driveId)
+        // Remounted meanwhile: the new one may have loaded the old cursor.
+        if (driveSyncsMutex.withLock { driveSyncs[driveId] } !== sync) return resync(driveId, waitForRound)
         if (_isRunning) sync.sync()
     }
 

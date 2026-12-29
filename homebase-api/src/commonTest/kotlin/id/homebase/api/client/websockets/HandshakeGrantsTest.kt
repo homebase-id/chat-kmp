@@ -2,20 +2,13 @@ package id.homebase.api.client.websockets
 
 import id.homebase.api.MemoryStore
 import id.homebase.api.client.eventbus.EventBus
-import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.youauth.DrivePermission
 import id.homebase.api.youauth.HomebaseApp
 import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.api.youauth.driveGrants
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -44,7 +37,6 @@ class HandshakeGrantsTest {
             steps += if (it == null) "grants left to be read" else "grants handed on"
         },
     )
-    private val router = SocketRouter(chat, emptyList(), socketHandlers = emptyList(), label = "WS[test]")
 
     @BeforeTest
     fun setUp() {
@@ -59,22 +51,13 @@ class HandshakeGrantsTest {
         ZkKeyStore.useServer(fetchGrant = { error("no server") }, resync = {})
     }
 
-    // On wasm the keys open in WebCrypto, which completes in real time, not on the test's clock.
     private suspend fun TestScope.connectWith(answer: ClientNotificationPayload) {
-        val connection = SocketConnection(backgroundScope, SecureByteArray(ByteArray(16)), sendCommand = {}, chain = DispatchChain()) { on, n ->
-            on.handshakeAnswered(n, router, Base64.encode(ByteArray(33)), alive = {}) {
-                keyAtConnect = ZkKeyStore.driveKey(chatDrive)
-                steps += "connected"
-            }
-        }
         val connectedBefore = steps.count { it == "connected" }
-        connection.receive(answer)
-        repeat(500) {
-            advanceTimeBy(1_000)
-            runCurrent()
-            if (steps.count { it == "connected" } > connectedBefore) return
-            withContext(Dispatchers.Default) { delay(10) }
-        }
+        connectionOpenedBy(chat) {
+            keyAtConnect = ZkKeyStore.driveKey(chatDrive)
+            steps += "connected"
+        }.receive(answer)
+        settleUntil { steps.count { it == "connected" } > connectedBefore }
     }
 
     @Test
@@ -86,15 +69,14 @@ class HandshakeGrantsTest {
         assertEquals(listOf("$chatDrive starts over", "grants handed on", "connected"), steps)
         assertEquals(0, grantsRequests)
         assertEquals(DrivePermission.ReadWrite, handedOn!!.permissions.driveGrants.single().permissionedDrive.permission)
+        assertEquals("0123456789abcdef0123456789abcdef", handedOn!!.version)
     }
 
     @Test
-    fun theGrantsAreHandedOnWithTheServersVersionOfThem() = runTest {
-        connectWith(handshakeAnswer(grantsWithKey(chatDrive, driveKey, writeOnlyKey, appKey)))
-        assertEquals("0123456789abcdef0123456789abcdef", handedOn!!.version)
-
+    fun grantsTheServerGaveNoVersionAreAllOneVersion() = runTest {
         connectWith(handshakeAnswer("""{"permissionContext":{"permissionGroups":[]}}"""))
-        assertEquals("", handedOn!!.version, "grants the server gave no version are all one version")
+
+        assertEquals("", handedOn!!.version)
     }
 
     @Test

@@ -1,7 +1,9 @@
 package id.homebase.api.client.websockets
 
+import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.ZkLock
 import id.homebase.api.serialization.OdinSystemSerializer
+import kotlinx.coroutines.test.TestScope
 import kotlin.io.encoding.Base64
 import kotlin.uuid.Uuid
 
@@ -10,6 +12,14 @@ internal fun handshakeAnswer(grants: String?): ClientNotificationPayload = OdinS
     """{"notificationType":"deviceHandshakeSuccess","notificationTypeId":"${Uuid.random()}","stunUrls":[],"addsAppTokens":true""" +
         grants?.let { ""","grants":$it""" }.orEmpty() + "}",
 )
+
+/** A connection whose handshake answer goes to [opener] as the client's does, and then to [connected]. */
+internal fun TestScope.connectionOpenedBy(opener: SocketApp, connected: suspend () -> Unit): SocketConnection {
+    val router = SocketRouter(opener, emptyList(), socketHandlers = emptyList(), label = "WS[test]")
+    return SocketConnection(backgroundScope, SecureByteArray(ByteArray(16)), sendCommand = {}, chain = DispatchChain()) { on, n ->
+        on.handshakeAnswered(n, router, Base64.encode(ByteArray(33)), alive = {}, connected)
+    }
+}
 
 /** An app's grants with [drive] zero knowledge and its key locked with [appKey], between an empty group and the rest of what the server sends. */
 internal suspend fun grantsWithKey(drive: Uuid, driveKey: ByteArray, writeOnlyKey: ByteArray, appKey: ByteArray): String =

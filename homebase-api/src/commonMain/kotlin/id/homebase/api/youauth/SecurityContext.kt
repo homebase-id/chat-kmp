@@ -46,7 +46,7 @@ private fun DriveGrant.isFor(alias: String, type: String): Boolean =
 internal val SecurityContext.driveGrants: List<DriveGrant>
     get() = permissionContext.driveGrants
 
-internal val PermissionContext.driveGrants: List<DriveGrant>
+val PermissionContext.driveGrants: List<DriveGrant>
     get() = permissionGroups.flatMap { it.driveGrants.orEmpty() }
 
 /**

@@ -27,6 +27,7 @@ import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.youauth.DrivePermission
 import id.homebase.api.youauth.PermissionContext
+import id.homebase.api.youauth.driveGrants
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.api.youauth.YouAuthState
 import id.homebase.api.youauth.ZkKeyStore
@@ -223,7 +224,7 @@ class AuthConnectionCoordinator(
      */
     @Volatile private var grantedDriveIds: Set<String>? = null
 
-    // Background grant-refresh + prune (#1079); cancel-and-relaunched by the next one.
+    // Background grant-refresh + prune; cancel-and-relaunched by the next one.
     private var grantReconcileJob: Job? = null
 
     // What the last handshake's reconcile that ran to its end started from; null before any this session.
@@ -312,7 +313,7 @@ class AuthConnectionCoordinator(
                 }
                 // Back from the owner console (e.g. Vault made private): a drive key may arrive with the grants.
                 if (event is BackendEvent.PermissionsExtensionReturned) {
-                    scheduleGrantReconcile(isRecentFine = false)
+                    scheduleGrantReconcile { readGrants(isRecentFine = false) }
                     // An app's own drive it was denied comes back on its grant, which the owner console may have just extended.
                     appDrives.apps.keys.filter { app -> app.session.signedIn && appDrives.apps[app].orEmpty().any { it.alias in driveSyncManager.deniedDrives.value } }
                         .forEach { app ->
@@ -454,7 +455,7 @@ class AuthConnectionCoordinator(
                 )
                 if (!hasServerAnswer) scheduleRegistryReconcile(initialDrives)
                 // A socket's handshake answer brings the grants; with no socket they are read, off the critical path.
-                if (!opensSocket) scheduleGrantReconcile(isRecentFine = true)
+                if (!opensSocket) scheduleGrantReconcile { readGrants(isRecentFine = true) }
             }
             is YouAuthState.Initializing -> {
                 // ignore
@@ -859,7 +860,7 @@ class AuthConnectionCoordinator(
                         "drive grants, then rebuilding the WS subscription"
                 }
                 try {
-                    refreshGrantedDriveIds(isRecentFine = false)
+                    takeGrantedDriveIds(readGrants(isRecentFine = false))
                 } finally {
                     refreshWsSubscription.trigger()
                 }
@@ -973,15 +974,9 @@ class AuthConnectionCoordinator(
         logLifecycleSnapshot("disconnect end")
     }
 
-    /**
-     * Refresh [grantedDriveIds] from the grants a read returns. Runs in the **background** (via
-     * [scheduleGrantReconcile]), off the connect/loadProfile critical path — the security-context
-     * GET (`/auth/context`) has no app-level retry and on a failing network burns its whole
-     * HttpTimeout budget (~2.5 min under OkHttp DNS-retry), which used to stall the socket + avatar
-     * (#1079). On failure it leaves the set null (prune nothing — degrade to the local registry).
-     */
-    private suspend fun refreshGrantedDriveIds(isRecentFine: Boolean) = takeGrantedDriveIds(ZkKeyStore.reread(isRecentFine)?.permissionContext)
+    private suspend fun readGrants(isRecentFine: Boolean) = ZkKeyStore.reread(isRecentFine)?.permissionContext
 
+    // Null, as from a read that failed: the filter is off and nothing is pruned.
     private fun takeGrantedDriveIds(granted: PermissionContext?) {
         if (granted == null) {
             Logger.w(tag = "AuthLifecycle") {
@@ -990,16 +985,12 @@ class AuthConnectionCoordinator(
             grantedDriveIds = null
             return
         }
-        val readable = granted.permissionGroups
-            .flatMap { it.driveGrants ?: emptyList() }
+        val readable = granted.driveGrants
             .filter { (it.permissionedDrive.permission.sumOf { p -> p.value } and DrivePermission.Read.value) != 0 }
             .mapTo(mutableSetOf()) { normalizeDriveId(it.permissionedDrive.drive.alias) }
         grantedDriveIds = readable
         Logger.i(tag = "AuthLifecycle") { "AuthCC: readable drive grants resolved (count=${readable.size})" }
     }
-
-    private fun scheduleGrantReconcile(isRecentFine: Boolean) =
-        scheduleGrantReconcile { ZkKeyStore.reread(isRecentFine)?.permissionContext }
 
     /**
      * The reconcile for a socket's handshake answer, once per version of its grants: the reconcile can rebuild the
@@ -1010,17 +1001,15 @@ class AuthConnectionCoordinator(
         val handshake = ReconciledHandshake(granted?.version)
         if (handshake == reconciledHandshake) return
         scheduleGrantReconcile(handshake) {
-            if (granted == null) ZkKeyStore.reread(isRecentFine = true)?.permissionContext else granted.permissions.also(trimGrants)
+            if (granted == null) readGrants(isRecentFine = true) else granted.permissions.also(trimGrants)
         }
     }
 
     /**
      * Resolve read grants in the background, prune any *live* optional drive we've lost the grant for,
-     * and mount again a drive a 403 took down this session once its grant is back. [grants] are those a
-     * socket's handshake answer brought, or a read of them where there is none: a handshake answer without
-     * grants, a start that opens no socket, and the return from the owner console. Never gates startup.
+     * and mount again a drive a 403 took down this session once its grant is back. Never gates startup.
      * Cancel-and-relaunch: the latest grants win. Both use `persist = false`: the persisted DriveRegistry
-     * stays as it is. [handshake] is recorded once it ran to its end with grants.
+     * stays as it is.
      */
     private fun scheduleGrantReconcile(handshake: ReconciledHandshake? = null, grants: suspend () -> PermissionContext?) {
         grantReconcileJob?.cancel()

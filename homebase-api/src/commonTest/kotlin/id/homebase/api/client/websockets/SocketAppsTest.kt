@@ -111,9 +111,7 @@ class SocketAppsTest {
 
     @Test
     fun aHandshakeCarryingItsAppsGrantsStillReads() {
-        val handshake = OdinSystemSerializer.deserialize<ClientNotificationPayload>(
-            """{"notificationType":"deviceHandshakeSuccess","stunUrls":[],"addsAppTokens":true,"grants":${grants(Uuid.random())}}""",
-        )
+        val handshake = handshakeAnswer(grants(Uuid.random()))
 
         assertEquals(ClientNotificationType.deviceHandshakeSuccess, handshake.notificationType)
         assertTrue(handshake.addsAppTokens)

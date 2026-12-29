@@ -103,15 +103,12 @@ class DriveSync internal constructor(
         cursor = null
     }
 
-    /** Forgets where this drive's sync got to, so the next round reads it from the start. */
-    suspend fun forgetCursor() = mutex.withLock {
-        cursor = null
-        CursorStorage(databaseManager, driveId).deleteCursor()
-    }
-
-    /** [forgetCursor] unless a round holds the drive now: false then, with nothing forgotten and nothing waited for. */
-    suspend fun forgetCursorIfIdle(): Boolean {
-        if (!mutex.tryLock()) return false
+    /**
+     * Forgets where this drive's sync got to, so the next round reads it from the start. Without [wait], false when a
+     * round holds the drive now: nothing is forgotten then, and nothing waited for.
+     */
+    suspend fun forgetCursor(wait: Boolean = true): Boolean {
+        if (wait) mutex.lock() else if (!mutex.tryLock()) return false
         try {
             cursor = null
             CursorStorage(databaseManager, driveId).deleteCursor()
