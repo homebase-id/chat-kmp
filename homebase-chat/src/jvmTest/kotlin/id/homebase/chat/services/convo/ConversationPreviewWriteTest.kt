@@ -8,34 +8,24 @@ import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
-import id.homebase.api.sync.FirstLoad
 import com.mohamedrejeb.richeditor.model.RichTextState
 import id.homebase.chat.conversationlist.ConversationLifecycleHandler
 import id.homebase.chat.conversationlist.ConversationListUiAction
 import id.homebase.chat.conversationlist.ConversationListUiState
 import id.homebase.chat.conversationlist.MessageListUiState
 import id.homebase.chat.data.ConversationState
-import id.homebase.chat.unwired
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.data.LastMessageKind
 import id.homebase.chat.data.textPreview
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.mapToMessageData
-import id.homebase.chat.services.testContactService
-import id.homebase.chat.services.testOwnerSessionRepository
 import id.homebase.chat.services.outbox.MAX_LOCAL_APP_DATA_BYTES
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.job
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -60,12 +50,11 @@ class ConversationPreviewWriteTest {
 
     private enum class Group { OldStyle, RunByUs, RunByBoth, MadeByAlice }
 
-    private inner class App(
-        val fixture: ConversationServiceTestFixture,
-        val stream: ConversationStream,
-        val service: ConversationService,
-        val convoId: Uuid,
-    ) : AutoCloseable {
+    private inner class App(private val list: ConversationListHarness, val convoId: Uuid) {
+        val fixture get() = list.fixture
+        val stream get() = list.stream
+        val service get() = list.service
+
         /** How often the list asked for a write of its own. */
         @Volatile var asked = 0
 
@@ -86,10 +75,7 @@ class ConversationPreviewWriteTest {
 
         suspend fun fileUpdated() = fixture.getConversationFile(convoId)!!.fileMetadata.updated.milliseconds
 
-        suspend fun arrives(message: HomebaseFile) {
-            fixture.insertHomebaseFile(message)
-            fixture.eventBus.emit(BackendEvent.DataEvent.BatchReceived(fixture.chatDriveId, listOf(message)))
-        }
+        suspend fun arrives(message: HomebaseFile) = list.arrives(message)
 
         /** By a sync, which says only that it's done. */
         suspend fun synced(vararg messages: HomebaseFile) {
@@ -99,11 +85,7 @@ class ConversationPreviewWriteTest {
 
         suspend fun comes(message: HomebaseFile, live: Boolean) = if (live) arrives(message) else synced(message)
 
-        fun message(text: String, sentAt: Long, from: OdinId = alice, pending: Boolean = false) = file(
-            Uuid.random(), ChatProtocol.MessageFileType, content = """{"message":"$text"}""", sender = from, updated = sentAt,
-            groupId = convoId, userDate = sentAt, versionTag = Uuid.random().takeUnless { pending },
-            localTags = if (pending) listOf(ChatProtocol.isPendingSendTag) else emptyList(),
-        )
+        fun message(text: String, sentAt: Long, from: OdinId = alice, pending: Boolean = false) = list.textMessage(convoId, text, sentAt, from, pending)
 
         fun HomebaseFile.changedTo(text: String?): HomebaseFile = copy(
             fileState = if (text == null) FileState.Deleted else FileState.Active,
@@ -181,46 +163,6 @@ class ConversationPreviewWriteTest {
             comes(removal, live)
             await { it.conversationState == ConversationState.Removed && it.exitedAt?.toEpochMilliseconds() == at }
         }
-
-        override fun close() = fixture.close()
-    }
-
-    private suspend fun start(debounceMs: Long, previewDebounceMs: Long, convoId: Uuid, group: Group?, scope: CoroutineScope): App {
-        val fixture = ConversationServiceTestFixture(me.domainName)
-        lateinit var stream: ConversationStream
-        val service = fixture.build(scope = scope, lastReadDebounceMs = debounceMs, previewDebounceMs = previewDebounceMs, participantLookup = {
-            stream = ConversationStream(
-                credentialsManager = fixture.credentialsManager,
-                contactService = testContactService(fixture.dbm, fixture.credentialsManager, fixture.eventBus, scope),
-                ownerSessionRepository = testOwnerSessionRepository(session = null),
-                dbm = fixture.dbm,
-                eventBus = fixture.eventBus,
-                scope = scope,
-                shareCacheWriter = unwired(),
-                imageLoader = unwired(),
-                cacheStorage = unwired(),
-                optimisticWriter = fixture.optimisticWriter,
-                optionalDriveActivation = unwired(),
-                groupChanges = fixture.groupChanges,
-                firstLoad = MutableStateFlow(FirstLoad.NotOne),
-            )
-            stream
-        })
-        val other = if (convoId == ChatProtocol.ConversationWithYourselfId) me else alice
-        when (group) {
-            null -> fixture.seedOneOnOne(other = other.domainName, conversationId = convoId)
-            Group.OldStyle -> fixture.seedLegacyGroup(others, convoId)
-            Group.RunByUs -> fixture.seedGroup(convoId, others, adminDomains = listOf(me.domainName))
-            Group.RunByBoth -> fixture.seedGroup(convoId, others, adminDomains = listOf(me.domainName, alice.domainName))
-            Group.MadeByAlice -> fixture.seedGroup(convoId, others, adminDomains = listOf(alice.domainName), author = alice.domainName)
-        }
-        stream.loadConversation(convoId)
-        return App(fixture, stream, service, convoId).also { app ->
-            stream.onPreviewDue = {
-                app.asked++
-                service.writePreviewsSoon()
-            }
-        }
     }
 
     private fun app(
@@ -229,20 +171,22 @@ class ConversationPreviewWriteTest {
         conversationId: Uuid = Uuid.random(),
         group: Group? = null,
         test: suspend App.() -> Unit,
-    ) = runBlocking {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        try {
-            start(debounceMs, previewDebounceMs, conversationId, group, scope).use {
-                try {
-                    it.test()
-                } finally {
-                    // Before the database closes under what still runs: that would fail whichever test comes next.
-                    scope.coroutineContext.job.cancelAndJoin()
-                }
-            }
-        } finally {
-            scope.cancel()
+    ) = conversationList(me, debounceMs, previewDebounceMs) {
+        val other = if (conversationId == ChatProtocol.ConversationWithYourselfId) me else alice
+        when (group) {
+            null -> fixture.seedOneOnOne(other = other.domainName, conversationId = conversationId)
+            Group.OldStyle -> fixture.seedLegacyGroup(others, conversationId)
+            Group.RunByUs -> fixture.seedGroup(conversationId, others, adminDomains = listOf(me.domainName))
+            Group.RunByBoth -> fixture.seedGroup(conversationId, others, adminDomains = listOf(me.domainName, alice.domainName))
+            Group.MadeByAlice -> fixture.seedGroup(conversationId, others, adminDomains = listOf(alice.domainName), author = alice.domainName)
         }
+        stream.loadConversation(conversationId)
+        val app = App(this, conversationId)
+        stream.onPreviewDue = {
+            app.asked++
+            service.writePreviewsSoon()
+        }
+        app.test()
     }
 
     @Test

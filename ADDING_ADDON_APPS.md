@@ -143,8 +143,7 @@ activates it once, somewhere.
 **An app's drive is a mounted drive, and only `DriveSyncManager` syncs it.** An app never runs its
 own `DriveSync` (its constructor is internal to `homebase-api`), and doesn't page the drive's files
 from the server in place of the sync: its screens read the local index, which is what makes them
-fast, and update from the drive's events. A big drive goes in `collectionTail` (`AppModule.kt`) so
-it syncs after the small ones.
+fast, and update from the drive's events.
 
 **On web a drive syncs once its app is opened, not at login:** the page keeps nothing between loads.
 Which drives wait is one list, `drivesSyncedOnceOpened` in `AppConfig.kt`; add a new app's drive to it.

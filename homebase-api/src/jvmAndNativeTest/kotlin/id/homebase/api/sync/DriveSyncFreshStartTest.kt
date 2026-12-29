@@ -41,6 +41,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonPrimitive
+import kotlin.concurrent.Volatile
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -123,7 +124,7 @@ class DriveSyncFreshStartTest {
         val began = mutableListOf<UnixTimeUtc>()
         val stopped = mutableListOf<BackendEvent.DriveEvent.Stopped>()
         val progress = mutableListOf<Int>()
-        var firstPartsWritten = 0
+        @Volatile var firstPartsWritten = 0
         var whileWriting: () -> Unit = {}
         private val eventBus = EventBus()
         private val credentials = CredentialsManager()
@@ -297,7 +298,7 @@ class DriveSyncFreshStartTest {
     }
 
     @Test
-    fun whatTheListWaitsForIsWrittenBeforeTheNewestAreAskedFor() {
+    fun whatTheListWaitsForIsWrittenAndSaidWhileTheNewestAreAskedFor() {
         val drive = Drive()
         val conversation = drive.add(200, LIST)
         val statusMessage = drive.add(300, dataType = STATUS_MESSAGE)
@@ -307,7 +308,7 @@ class DriveSyncFreshStartTest {
             val answer = CompletableDeferred<Unit>()
             drive.holds = { nth -> if (nth == 2) answer.await() }
             val round = app.sync.sync()
-            withContext(Dispatchers.Default) { withTimeout(5_000) { while (drive.asked.size < 3) delay(5) } }
+            withContext(Dispatchers.Default) { withTimeout(5_000) { while (drive.asked.size < 3 || app.firstPartsWritten < 1) delay(5) } }
             runCurrent()
 
             app.assertHas(conversation, statusMessage)
@@ -321,6 +322,32 @@ class DriveSyncFreshStartTest {
             runCurrent()
             app.assertHas(message)
             assertEquals(1, app.firstPartsWritten)
+        }
+    }
+
+    @Test
+    fun theNewestAreAskedForWhileTheLastChatGroupStatusMessagesAreStillWritten() {
+        val drive = Drive()
+        drive.add(200, LIST)
+        val statusMessage = drive.add(300, dataType = STATUS_MESSAGE)
+        val writing = CompletableDeferred<Unit>()
+        val mayWrite = Mutex(locked = true)
+        var writes = 0
+        val slowDisk = diskThat { if (++writes == 2 && writing.complete(Unit)) while (!mayWrite.tryLock()) continue }
+        with(drive, { slowDisk }) { app ->
+            app.mount(startingPoint = 250, keeps = true)
+            val round = checkNotNull(app.sync.sync())
+            writing.await()
+            withContext(Dispatchers.Default) { withTimeout(5_000) { while (drive.asked.size < 3) delay(5) } }
+            runCurrent()
+            assertEquals(0, app.firstPartsWritten, "not said before it is true")
+
+            mayWrite.unlock()
+            round.join()
+            runCurrent()
+            assertEquals(1, app.firstPartsWritten)
+            app.assertHas(statusMessage)
+            assertEquals(BackendEvent.DriveResult.Completed, app.stopped.single().result)
         }
     }
 

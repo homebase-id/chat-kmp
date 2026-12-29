@@ -192,20 +192,24 @@ class ConversationInitialLoadGateTest {
 
     @Test
     fun heldNothingShowsThatDidNotAlready() {
-        val gate = InitialLoadGate()
-        assertFalse(gate.loaded(listOf(row), wasReady = false, held = true).dataReady, "rows that are here")
+        var held = true
+        val gate = InitialLoadGate { held }
+        assertFalse(gate.loaded(listOf(row), wasReady = false).dataReady, "rows that are here")
         gate.syncRoundFinished(completed = false)
-        val failed = gate.loaded(emptyList(), wasReady = false, held = true)
+        val failed = gate.loaded(emptyList(), wasReady = false)
         assertFalse(failed.dataReady, "nor a sync that ended")
         assertFalse(failed.initialSyncFailed)
+        assertEquals(failed, gate.settle(failed), "nor when it settles")
+        assertTrue(gate.loaded(listOf(row), wasReady = true).dataReady, "what showed before stays")
 
-        assertTrue(gate.loaded(listOf(row), wasReady = true, held = true).dataReady, "what showed before stays")
+        held = false
+        assertTrue(gate.settle(failed).initialSyncFailed, "the sync that failed meanwhile shows once nothing holds it")
     }
 
     @Test
-    fun onceTheListIsWrittenAnEmptyOneIsReadyHoweverItsSyncGoesOn() {
+    fun onceItsSyncSaidTheListIsHereItStaysSoHoweverTheSyncGoesOn() {
         val gate = InitialLoadGate()
-        gate.listWritten()
+        gate.syncRoundFinished(completed = true)
         val data = gate.loaded(emptyList(), wasReady = false)
         assertTrue(data.dataReady)
         assertFalse(data.initialSyncFailed)
@@ -215,10 +219,10 @@ class ConversationInitialLoadGateTest {
     }
 
     @Test
-    fun theListWrittenAfterItsSyncFailedIsNoFailure() {
+    fun aListThatIsHereAfterItsSyncFailedIsNoFailure() {
         val gate = InitialLoadGate()
         gate.syncRoundFinished(completed = false)
-        gate.listWritten()
+        gate.syncRoundFinished(completed = true)
         assertFalse(gate.loaded(emptyList(), wasReady = false).initialSyncFailed)
     }
 }

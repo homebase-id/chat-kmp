@@ -11,7 +11,6 @@ import id.homebase.api.sync.DriveState
 import id.homebase.api.sync.DriveStatus
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.FirstLoad
-import id.homebase.api.sync.FirstLoadPart
 import id.homebase.api.sync.SyncState
 import id.homebase.api.youauth.UsernameStorage
 import id.homebase.api.youauth.YouAuthFlowManager
@@ -118,7 +117,6 @@ class LoginViewModel(
 
     fun onCallbackUrl(url: String) {
         viewModelScope.launch {
-            Logger.i("Is this line hit?")
             youAuthFlowManager.handleCallback(url)
         }
     }
@@ -283,10 +281,10 @@ class LoginViewModel(
 
     private fun observeDriveStatuses() {
         viewModelScope.launch {
-            driveSyncManager.driveStatuses.collect { statuses ->
-                val progresses = statuses.values.loginRows().map { it.loginProgress() }
-                _uiState.update { it.copy(driveProgresses = progresses.toImmutableList()) }
-            }
+            // The same rows in every session and from the start, so none comes or goes while the screen is up.
+            combine(driveSyncManager.driveStatuses, driveSyncManager.firstLoad) { statuses, firstLoad ->
+                statuses.values.filter { it.driveId in driveSyncManager.firstLoadDrives }.map { it.loginProgress(written = it.driveId in firstLoad.written) }
+            }.collect { progresses -> _uiState.update { it.copy(driveProgresses = progresses.toImmutableList()) } }
         }
     }
 
@@ -382,34 +380,31 @@ class LoginViewModel(
     }
 }
 
-/**
- * Whether the loading screen after a sign-in may close. A first load says so itself. Any other session holds it until the
- * drive sync has stopped, completed or failed: a network drop still ends it, and the running client syncs again when the
- * connection is back. A sync that can't even start (idle once the connection has settled) doesn't hold it at all.
- */
+/** Outside a first load a sync that has stopped, well or badly, or can't even start (idle once connecting is over) doesn't hold the screen. */
 internal fun loginSyncEnded(firstLoad: FirstLoad, syncState: SyncState, isConnecting: Boolean): Boolean = when (firstLoad) {
-    FirstLoad.Running -> false
+    is FirstLoad.Running -> false
     is FirstLoad.Ready -> true
     FirstLoad.NotOne -> syncState is SyncState.Completed || syncState is SyncState.Failed || (syncState is SyncState.Idle && !isConnecting)
 }
 
-/** The same rows in every session and from the start, so none comes or goes while the screen is up. */
-internal fun Collection<DriveStatus>.loginRows(): List<DriveStatus> = filter { it.inFirstLoad }
+/** [written]: what the first load waits for of it is here, though its round goes on. */
+internal fun DriveStatus.loginProgress(written: Boolean): DriveProgress {
+    val syncing = state as? DriveState.Synchronizing
+    return when (val state = if (written && syncing != null) DriveState.Completed(syncing.count) else state) {
+        is DriveState.Initialized -> DriveProgress(
+            driveId = driveId.toString(),
+            name = label,
+        )
 
-internal fun DriveStatus.loginProgress(): DriveProgress {
-    val id = driveId.toString()
-    return when (val state = state) {
-        is DriveState.Initialized -> DriveProgress(driveId = id, name = label)
-
-        // What the first load waits for of it is here, though its round goes on.
-        is DriveState.Synchronizing -> if (firstLoadPart == FirstLoadPart.Written) {
-            DriveProgress(driveId = id, name = label, completed = true, progress = 1f, count = state.count, total = state.count)
-        } else {
-            DriveProgress(driveId = id, name = label, count = state.count, total = state.count)
-        }
+        is DriveState.Synchronizing -> DriveProgress(
+            driveId = driveId.toString(),
+            name = label,
+            count = state.count,
+            total = state.count,
+        )
 
         is DriveState.Completed -> DriveProgress(
-            driveId = id,
+            driveId = driveId.toString(),
             name = label,
             completed = true,
             progress = 1f,
@@ -417,6 +412,10 @@ internal fun DriveStatus.loginProgress(): DriveProgress {
             total = state.totalCount,
         )
 
-        is DriveState.Failed -> DriveProgress(driveId = id, name = label, error = state.message)
+        is DriveState.Failed -> DriveProgress(
+            driveId = driveId.toString(),
+            name = label,
+            error = state.message,
+        )
     }
 }

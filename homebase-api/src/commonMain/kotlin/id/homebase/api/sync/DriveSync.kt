@@ -35,6 +35,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import id.homebase.api.common.time.UnixTimeUtc
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -451,13 +452,17 @@ class DriveSync internal constructor(
                 round.report(page.searchResults.size)
             }
         }
-        round.awaitWrite()
-        eventBus.emit(BackendEvent.DriveEvent.FirstPartWritten(driveId))
 
         val end = from?.takeIf { start.stopsAtStartingPoint }
-        val newest = query.ask(
-            FileQueryParams(), from = end?.let { QueryBatchCursor(stop = TimeRowCursor.startOf(it)) }, start.maxFiles, QueryBatchSortOrder.NewestFirst,
-        )
+        // Supervisor: a request that fails at once must not cut off the write, nor the word that it is done.
+        val newest = supervisorScope {
+            val asked = async {
+                query.ask(FileQueryParams(), from = end?.let { QueryBatchCursor(stop = TimeRowCursor.startOf(it)) }, start.maxFiles, QueryBatchSortOrder.NewestFirst)
+            }
+            round.awaitWrite()
+            eventBus.emit(BackendEvent.DriveEvent.FirstPartWritten(driveId))
+            asked.await()
+        }
         val files = newest.searchResults
         val cutAt = if (newest.hasMoreRows) checkNotNull(newest.cursor()?.paging).time else null
         // Never our own clock: our server leaves out what changed in this same millisecond. Received twice is harmless.

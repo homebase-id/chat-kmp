@@ -99,15 +99,14 @@ class ConversationStream(
     private var started = false
     private var shareCacheJob: Job? = null
 
-    private val initialLoad = InitialLoadGate()
-    private val groupChangesReader = GroupChangesReader(credentialsManager, dbm)
-
-    // Once the session's first load is ready and its chat group status message catch-up is taken in. Until then the list shows
-    // no row it didn't already.
+    // Until the session's first load has opened the list, it shows no row it didn't already.
     @Volatile
     private var openedAfterFirstLoad = false
 
     private fun waitsForFirstLoad() = firstLoad.value != FirstLoad.NotOne && !openedAfterFirstLoad
+
+    private val initialLoad = InitialLoadGate(::waitsForFirstLoad)
+    private val groupChangesReader = GroupChangesReader(credentialsManager, dbm)
 
     /**
      * Conversation ids the user deleted in this app session. The file is still
@@ -209,9 +208,10 @@ class ConversationStream(
     private var statusScanJob: Job? = null
     private var groupChangesScanDone = false
 
-    // Per session: a chat-drive sync has ended with files, so the rows' last messages and unread counts were asked for.
+    // Per session: null until a sync of Chat's has stopped with files, then whether the last one got to its end. A list
+    // held by a first load is loaded for that sync when it opens.
     @Volatile
-    private var chatSyncBroughtFiles = false
+    private var chatSyncGotToItsEnd: Boolean? = null
     // endregion
 
     // region Auto-unarchive: incoming message for archived conversation
@@ -387,25 +387,9 @@ class ConversationStream(
                                     "decision=${if (shouldRecount) "RECOUNT" else "SKIP"}"
                             }
                             groupChangesScanDone = true
-                            chatSyncBroughtFiles = true
-                            scope.launch {
-                                try {
-                                    // Before the reload: whoever left while we were offline must not get our next message.
-                                    groupChanges.takeInSynced(isAll = gotToItsEnd)
-                                    loadBasicConversations()
-                                    enrichWithLastMessages()
-                                    if (shouldRecount) {
-                                        requestUnreadEnrichment("DriveSyncStopped")
-                                    }
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    Logger.e(e) {
-                                        "ConversationStream: post-Stopped reload FAILED: ${e.message}"
-                                    }
-                                    failInitialLoad()
-                                }
-                            }
+                            // Before the check: an opening that lands between the two still finds it.
+                            chatSyncGotToItsEnd = gotToItsEnd
+                            if (!waitsForFirstLoad()) scope.launch { reloadAfterSync(isAll = gotToItsEnd, recount = shouldRecount) }
                         }
 
                         // Nothing synced, but the app may have been closed before it took in the last ones.
@@ -439,7 +423,7 @@ class ConversationStream(
 
                     // A first sync writes the conversations before it asks for any message.
                     is BackendEvent.DriveEvent.Progress ->
-                        if (event.driveId == chatDrive && !_conversations.value.dataReady) {
+                        if (event.driveId == chatDrive && !_conversations.value.dataReady && !waitsForFirstLoad()) {
                             runGuardedInitialLoad(onFailure = {}) { loadBasicConversations() }
                         }
 
@@ -1037,9 +1021,9 @@ class ConversationStream(
         lateinit var reload: ReloadedRows
         _conversations.update { current ->
             reload = reloadedRows(current.items, disk)
-            initialLoad.loaded(reload.items, current.dataReady, held = waitsForFirstLoad())
+            initialLoad.loaded(reload.items, current.dataReady)
         }
-        settleInitialLoad()
+        _conversations.update(initialLoad::settle)
         reload.remoteLastReadAdvancedIds.forEach(::markUnreadDirty)
         val basic = reload.items
 
@@ -1469,7 +1453,7 @@ class ConversationStream(
         askedToClear.value = emptySet()
         statusScanDone = false
         groupChangesScanDone = false
-        chatSyncBroughtFiles = false
+        chatSyncGotToItsEnd = null
     }
 
     fun start() {
@@ -1516,23 +1500,24 @@ class ConversationStream(
         }
     }
 
-    /**
-     * The rows show only now, and after what the chat group status message catch-up brought is taken in: nothing is sent to
-     * someone who left.
-     */
     private suspend fun openAfterFirstLoad(ready: FirstLoad.Ready) {
-        if (ready.listWritten) initialLoad.listWritten()
-        groupChanges.takeInSynced(isAll = false)
-        openedAfterFirstLoad = true
+        // Its sync goes on to the messages: the list is whole without them.
+        if (ready.listWritten) initialLoad.syncRoundFinished(completed = true)
+        reloadAfterSync(isAll = chatSyncGotToItsEnd == true, recount = true, opensTheList = true)
+    }
+
+    /** What a sync of Chat's brought, chat group changes first: whoever left while we were offline must not get our next message. */
+    private suspend fun reloadAfterSync(isAll: Boolean, recount: Boolean, opensTheList: Boolean = false) =
         runGuardedInitialLoad(onFailure = ::failInitialLoad) {
+            groupChanges.takeInSynced(isAll)
+            if (opensTheList) openedAfterFirstLoad = true
             loadBasicConversations()
-            // The sync ended before the list opened: this load took the place of the one that had the messages' part after it.
-            if (chatSyncBroughtFiles) {
+            // Read after the load: a sync that stops meanwhile reloads for itself, and this load would undo its part.
+            if (chatSyncGotToItsEnd != null) {
                 enrichWithLastMessages()
-                requestUnreadEnrichment("FirstLoadReady")
+                if (recount) requestUnreadEnrichment("DriveSyncStopped")
             }
         }
-    }
 
     fun retryInitialLoad() {
         if (!started) return
@@ -1540,19 +1525,15 @@ class ConversationStream(
         scope.launch { runInitialLoad() }
     }
 
-    private fun settleInitialLoad() {
-        if (!waitsForFirstLoad()) _conversations.update(initialLoad::settle)
-    }
-
     private fun noteChatSyncRound(result: BackendEvent.DriveResult, reloadFollows: Boolean) {
         // A paused round says nothing about the first sync: it stays pending, not failed.
         if (result !is BackendEvent.DriveResult.Cancelled) initialLoad.syncRoundFinished(result is BackendEvent.DriveResult.Completed)
-        if (!reloadFollows) settleInitialLoad()
+        if (!reloadFollows) _conversations.update(initialLoad::settle)
     }
 
     private fun failInitialLoad() {
         initialLoad.loadFailed()
-        settleInitialLoad()
+        _conversations.update(initialLoad::settle)
     }
 
     override fun getConversationById(conversationId: Uuid): ConversationUiModel? {
@@ -1759,7 +1740,8 @@ internal suspend fun runGuardedInitialLoad(onFailure: () -> Unit, load: suspend 
     }
 }
 
-internal class InitialLoadGate {
+/** [held]: while it says so, nothing shows that didn't already. */
+internal class InitialLoadGate(private val held: () -> Boolean = { false }) {
     private enum class Sync { Pending, Done, Failed }
 
     @Volatile
@@ -1768,9 +1750,8 @@ internal class InitialLoadGate {
     @Volatile
     private var loadDone = false
 
-    /** [held]: nothing may show that didn't already. */
-    fun loaded(items: List<ConversationUiModel>, wasReady: Boolean, held: Boolean = false): ConversationsData {
-        val ready = wasReady || (!held && (items.isNotEmpty() || sync != Sync.Pending))
+    fun loaded(items: List<ConversationUiModel>, wasReady: Boolean): ConversationsData {
+        val ready = wasReady || (!held() && (items.isNotEmpty() || sync != Sync.Pending))
         val data = ConversationsData(
             dataReady = ready,
             items = items,
@@ -1789,11 +1770,6 @@ internal class InitialLoadGate {
         }
     }
 
-    /** What the list is made of is here, however the sync that brought it goes on. */
-    fun listWritten() {
-        sync = Sync.Done
-    }
-
     fun syncRoundFinished(completed: Boolean) {
         sync = if (completed || sync == Sync.Done) Sync.Done else Sync.Failed
     }
@@ -1804,7 +1780,7 @@ internal class InitialLoadGate {
     }
 
     fun settle(current: ConversationsData): ConversationsData {
-        if (!loadDone || sync == Sync.Pending) return current
+        if (held() || !loadDone || sync == Sync.Pending) return current
         return current.copy(
             dataReady = true,
             initialSyncFailed = current.items.isEmpty() && sync == Sync.Failed,

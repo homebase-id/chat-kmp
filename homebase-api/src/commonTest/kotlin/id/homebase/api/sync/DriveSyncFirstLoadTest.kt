@@ -1,7 +1,5 @@
 package id.homebase.api.sync
 
-import id.homebase.api.client.auth.ApiCredentials
-import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.QueryBatchCollectionRequest
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchSortOrder
@@ -9,7 +7,6 @@ import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
-import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.sync.database.CursorStorage
 import id.homebase.api.sync.database.DatabaseManager
@@ -18,7 +15,6 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -27,15 +23,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
 private const val LIST = "chat: list"
@@ -48,8 +41,9 @@ private const val STICKERS = "stickers"
 private const val PHOTOS = "photos"
 private const val FEED = "feed"
 private const val PEERS = "a peer's"
+private const val VAULT = "vault"
 
-/** [DriveSyncManager.firstLoad]: what makes a session one, what it waits for, and what waits for it. */
+/** [DriveSyncManager.firstLoad] in the manager: what makes a session one, what it waits for, and what waits for it. */
 class DriveSyncFirstLoadTest {
 
     private val chat = Uuid.random()
@@ -59,25 +53,27 @@ class DriveSyncFirstLoadTest {
     private val photos = Uuid.random()
     private val feed = Uuid.random()
     private val peers = Uuid.random()
+    private val vault = Uuid.random()
     private val names = mapOf(
-        chat to CATCH_UP, contacts to CONTACTS, profile to PROFILE, stickers to STICKERS, photos to PHOTOS, feed to FEED, peers to PEERS,
+        chat to CATCH_UP, contacts to CONTACTS, profile to PROFILE, stickers to STICKERS, photos to PHOTOS, feed to FEED, peers to PEERS, vault to VAULT,
     )
 
     /** Chat, Contacts and Profile on every device, as in the app; Contacts', Profile's and Photos' drives are their apps'. */
     private inner class App(
         val scope: TestScope,
         val db: DatabaseManager,
-        mounted: List<Uuid>,
-        signedOut: Set<Uuid> = emptySet(),
-        private val syncedOnceOpened: Set<Uuid> = emptySet(),
+        private val toMount: List<Uuid>,
+        signedOut: Set<Uuid>,
+        private val syncedOnceOpened: Set<Uuid>,
     ) {
         val asked = MutableStateFlow(emptyList<String>())
         val held = MutableStateFlow(emptySet<String>())
         val failing = MutableStateFlow(emptySet<String>())
+        val signedOutNow = MutableStateFlow(signedOut)
 
         private val engine = MockEngine { request ->
             val path = request.url.encodedPath
-            val collection = if (path.endsWith("/query-batch-collection")) request.sent<QueryBatchCollectionRequest>() else null
+            val collection = if (isCollectionPath(request)) request.sent<QueryBatchCollectionRequest>() else null
             val drives = when {
                 collection != null -> collection.queries.map { names.getValue(it.driveId) }
                 chat.toString() in path -> listOf(request.sent<QueryBatchRequest>().chatRequest())
@@ -87,8 +83,8 @@ class DriveSyncFirstLoadTest {
             held.first { now -> drives.none { it in now } }
             when {
                 drives.any { it in failing.value } -> respond("", HttpStatusCode.InternalServerError)
-                collection != null -> respond("""{"results":[${collection.queries.joinToString(",") { section(it.name) }}]}""", HttpStatusCode.OK)
-                else -> respond(EMPTY, HttpStatusCode.OK)
+                collection != null -> respond(collectionBody(*collection.queries.map { sectionJson(it.name) }.toTypedArray()), HttpStatusCode.OK)
+                else -> respond(emptyOkBody(), HttpStatusCode.OK)
             }
         }
 
@@ -99,38 +95,36 @@ class DriveSyncFirstLoadTest {
             else -> CATCH_UP
         }
 
-        private fun section(name: String) =
-            """{"name":"$name","invalidDrive":false,"status":"ok","queryTime":0,"includeMetadataHeader":false,"cursorState":null,"searchResults":[],"hasMoreRows":false}"""
-
-        private val credentials = CredentialsManager()
         private val ofApps = setOf(contacts, profile, photos)
         lateinit var manager: DriveSyncManager
-        private val toMount = mounted
 
-        suspend fun start(): App {
-            credentials.setActiveCredentials(ApiCredentials.create(OdinId("me.test"), "token", SecureByteArray(ByteArray(16))))
-            val query = DriveQueryProvider(HttpClient(engine), credentials)
-            manager = DriveSyncManager(
-                driveQueryProvider = query, credentialsManager = credentials, eventBus = EventBus(), scope = scope.backgroundScope, databaseManager = db,
+        suspend fun mount(): App {
+            val credentials = buildCredentials()
+            val appQuery = DriveQueryProvider(HttpClient(engine), credentials)
+            manager = buildManager(
+                db, credentials, EventBus(), scope.backgroundScope,
                 mandatoryDrives = (listOf(chat) + toMount.filter { it == contacts || it == profile }).associateWith { names.getValue(it) },
+                mockEngine = engine,
                 driveSyncPolicies = mapOf(chat to DriveSyncPolicy(freshStart(8888))),
-                appQuery = { if (it in ofApps) query else null },
+                appQuery = { if (it in ofApps) appQuery else null },
                 appSignedIn = { it !in signedOutNow.value },
                 syncedOnceOpened = syncedOnceOpened,
                 firstLoadOf = chat,
-                firstLoadAlso = setOf(contacts, profile, stickers),
+                firstLoadAlso = setOf(chat, contacts, profile, stickers),
             )
             scope.runCurrent()
             manager.ensureMandatoryMounted()
-            toMount.filter { it != contacts && it != profile }.forEach {
-                manager.mountDrive(it, names.getValue(it), ownerOdinId = OdinId("peer.test").takeIf { _ -> it == peers })
-            }
+            toMount.filter { it != contacts && it != profile }.forEach { mountLate(it) }
+            return this
+        }
+
+        suspend fun mountLate(drive: Uuid) = manager.mountDrive(drive, names.getValue(drive), ownerOdinId = OdinId("peer.test").takeIf { drive == peers })
+
+        suspend fun start(): App {
             manager.start()
             scope.runCurrent()
             return this
         }
-
-        val signedOutNow = MutableStateFlow(signedOut)
 
         fun hold(vararg names: String) = held.update { it + names }
 
@@ -138,77 +132,64 @@ class DriveSyncFirstLoadTest {
 
         fun syncAll(appsListening: suspend () -> Unit = {}): Job = scope.launch { manager.syncAll(appsListening) }
 
-        suspend fun awaitAsked(name: String) = eventually { asked.first { name in it } }
+        suspend fun awaitAsked(name: String) = realWait { asked.first { name in it } }
 
-        suspend fun awaitReady(): FirstLoad.Ready = eventually { manager.firstLoad.first { it is FirstLoad.Ready } } as FirstLoad.Ready
+        suspend fun awaitReady(): FirstLoad.Ready = realWait { manager.firstLoad.first { it is FirstLoad.Ready } } as FirstLoad.Ready
 
-        suspend fun awaitPart(drive: Uuid, part: FirstLoadPart) = eventually { manager.driveStatuses.first { it[drive]?.firstLoadPart == part } }
+        suspend fun awaitWritten(drive: Uuid) = realWait { manager.firstLoad.first { drive in it.written } }
 
-        fun part(drive: Uuid) = manager.driveStatuses.value[drive]?.firstLoadPart
+        /** Its part of the first load, however it ended. */
+        suspend fun awaitNotAwaited(drive: Uuid) = realWait { manager.firstLoad.first { drive !in awaited(it) } }
+
+        fun awaited(load: FirstLoad = manager.firstLoad.value) = (load as? FirstLoad.Running)?.awaited.orEmpty()
+
+        fun assertRunning(why: String? = null) = assertTrue(manager.firstLoad.value is FirstLoad.Running, why)
+
+        fun assertReady(listWritten: Boolean, why: String? = null) = assertEquals(listWritten, (manager.firstLoad.value as? FirstLoad.Ready)?.listWritten, why)
 
         fun state(drive: Uuid) = manager.driveStatuses.value.getValue(drive).state
     }
-
-    private suspend fun <T> eventually(await: suspend () -> T): T = withContext(Dispatchers.Default) { withTimeout(10.seconds) { await() } }
 
     private fun with(
         vararg mounted: Uuid = arrayOf(contacts, profile, stickers, photos, feed),
         signedOut: Set<Uuid> = emptySet(),
         cursor: Boolean = false,
         syncedOnceOpened: Set<Uuid> = emptySet(),
+        started: Boolean = true,
         check: suspend TestScope.(App) -> Unit,
     ) {
         val db = DatabaseManager({ createInMemoryDatabase() })
         runTest {
             if (cursor) CursorStorage(db, chat).saveCursor(QueryBatchCursor.fromStartPoint(UnixTimeUtc(1_000)))
-            check(App(this, db, mounted.toList(), signedOut, syncedOnceOpened).start())
+            val app = App(this, db, mounted.toList(), signedOut, syncedOnceOpened).mount()
+            check(if (started) app.start() else app)
         }
         db.close()
     }
 
     @Test
-    fun theDrivesAFirstLoadWaitsForAreMarkedFromTheMountInAnySession() = listOf(false, true).forEach { cursor ->
-        with(contacts, profile, stickers, photos, feed, peers, cursor = cursor) { app ->
-            fun marked() = app.manager.driveStatuses.value.values.filter { it.inFirstLoad }.map { it.driveId }
+    fun aSessionWhoseFirstStartFindsTheListsDriveWithoutACursorIsAFirstLoad() = with(started = false) { app ->
+        assertEquals(FirstLoad.NotOne, app.manager.firstLoad.value, "nothing says so before the first sync is started")
+        assertEquals(setOf(chat, contacts, profile, stickers), app.manager.firstLoadDrives)
+        app.start()
 
-            assertEquals(listOf(chat, contacts, profile, stickers), marked(), "before any sync, cursor=$cursor")
-            eventually { app.syncAll().join() }
-            runCurrent()
-            assertEquals(listOf(chat, contacts, profile, stickers), marked(), "cursor=$cursor")
-        }
-        with(contacts, profile, photos) { app ->
-            assertEquals(listOf(chat, contacts, profile), app.manager.driveStatuses.value.values.filter { it.inFirstLoad }.map { it.driveId }, "Stickers isn't mounted")
-        }
-    }
-
-    @Test
-    fun aSessionWhoseFirstSyncFindsTheListsDriveWithoutACursorIsAFirstLoad() = with { app ->
-        assertEquals(FirstLoad.NotOne, app.manager.firstLoad.value, "nothing says so before the first sync")
-        app.hold(LIST, CONTACTS, PROFILE, STICKERS)
-        val round = app.syncAll()
-        app.awaitAsked(LIST)
-
-        assertEquals(FirstLoad.Running, app.manager.firstLoad.value)
-        listOf(chat, contacts, profile, stickers).forEach { assertEquals(FirstLoadPart.Awaited, app.part(it)) }
-        listOf(photos, feed).forEach { assertNull(app.part(it), "not waited for") }
-
-        app.release(LIST, CONTACTS, PROFILE, STICKERS)
-        eventually { round.join() }
-        assertEquals(FirstLoad.Ready(listWritten = true), app.manager.firstLoad.value)
+        assertEquals(FirstLoad.Running(awaited = setOf(chat, contacts, profile, stickers)), app.manager.firstLoad.value, "before any round runs")
+        realWait { app.syncAll().join() }
+        app.assertReady(listWritten = true)
     }
 
     @Test
     fun withACursorItIsNoFirstLoadAndNothingWaits() = with(cursor = true) { app ->
+        assertEquals(setOf(chat, contacts, profile, stickers), app.manager.firstLoadDrives, "the same drives in any session")
         app.hold(CONTACTS, PROFILE)
         val round = app.syncAll()
 
         app.awaitAsked(PHOTOS)
         app.awaitAsked(FEED)
         assertEquals(FirstLoad.NotOne, app.manager.firstLoad.value)
-        assertTrue(app.manager.driveStatuses.value.values.all { it.firstLoadPart == null })
 
         app.release(CONTACTS, PROFILE)
-        eventually { round.join() }
+        realWait { round.join() }
         assertEquals(FirstLoad.NotOne, app.manager.firstLoad.value)
         assertFalse(LIST in app.asked.value)
     }
@@ -218,20 +199,20 @@ class DriveSyncFirstLoadTest {
         app.hold(NEWEST, CONTACTS, PROFILE, STICKERS)
         val round = app.syncAll()
 
-        app.awaitPart(chat, FirstLoadPart.Written)
+        app.awaitWritten(chat)
         app.awaitAsked(NEWEST)
         assertEquals(listOf(LIST, STATUS_MESSAGES, NEWEST), app.asked.value.filter { it.startsWith("chat") }, "in that order")
-        assertEquals(FirstLoad.Running, app.manager.firstLoad.value, "the list's drive alone doesn't make it ready")
+        app.assertRunning("the list's drive alone doesn't make it ready")
 
         for ((name, drive) in listOf(STICKERS to stickers, PROFILE to profile)) {
             app.release(name)
-            app.awaitPart(drive, FirstLoadPart.Ended)
-            assertEquals(FirstLoad.Running, app.manager.firstLoad.value, "after $name")
+            app.awaitNotAwaited(drive)
+            app.assertRunning("after $name")
         }
         assertFalse(PHOTOS in app.asked.value || FEED in app.asked.value, "every other own drive waits for the list")
 
         app.release(CONTACTS)
-        assertEquals(FirstLoad.Ready(listWritten = true), app.awaitReady())
+        assertTrue(app.awaitReady().listWritten)
         assertTrue(app.state(chat) is DriveState.Synchronizing, "it didn't wait for the newest messages")
 
         app.awaitAsked(PHOTOS)
@@ -240,8 +221,8 @@ class DriveSyncFirstLoadTest {
         assertTrue(round.isActive, "the round still waits for every drive, so sending starts when it did")
 
         app.release(NEWEST)
-        eventually { round.join() }
-        assertEquals(FirstLoad.Ready(listWritten = true), app.manager.firstLoad.value)
+        realWait { round.join() }
+        app.assertReady(listWritten = true)
         assertNotNull(CursorStorage(app.db, chat).loadCursor())
     }
 
@@ -253,10 +234,45 @@ class DriveSyncFirstLoadTest {
         app.awaitReady()
         app.awaitAsked(PHOTOS)
         app.awaitAsked(FEED)
-        assertEquals(FirstLoadPart.Written, app.part(chat))
+        assertEquals(setOf(chat), app.manager.firstLoad.value.written)
 
         app.release(NEWEST, PHOTOS, FEED)
-        eventually { round.join() }
+        realWait { round.join() }
+    }
+
+    @Test
+    fun aPartThatIsOverBeforeTheFirstSyncAllCounts() = with { app ->
+        app.hold(NEWEST)
+        app.manager.syncDrive(chat)
+        app.awaitAsked(NEWEST)
+        app.awaitWritten(chat)
+
+        val round = app.syncAll()
+        assertTrue(app.awaitReady().listWritten, "ready without the round of the list's drive ending")
+
+        app.release(NEWEST)
+        realWait { round.join() }
+    }
+
+    @Test
+    fun aRequestForAHeldDriveWhileItRunsIsDroppedAndItSyncsOnceItIsReady() = with(contacts, profile, stickers, photos, feed, syncedOnceOpened = setOf(vault)) { app ->
+        app.hold(LIST, CONTACTS)
+        val round = app.syncAll()
+        app.awaitAsked(LIST)
+
+        app.manager.syncDrive(photos)
+        app.manager.syncDrive(feed)
+        app.mountLate(vault)
+        app.manager.openDrive(vault)
+        // A round trip later, so a request that wasn't dropped has been seen.
+        app.release(CONTACTS)
+        app.awaitNotAwaited(contacts)
+        assertEquals(emptyList(), app.asked.value.filter { it == PHOTOS || it == FEED || it == VAULT }, "an app's own, Chat's own, and one mounted and opened meanwhile")
+
+        app.release(LIST)
+        app.awaitReady()
+        listOf(PHOTOS, FEED, VAULT).forEach { app.awaitAsked(it) }
+        realWait { round.join() }
     }
 
     @Test
@@ -267,13 +283,13 @@ class DriveSyncFirstLoadTest {
         app.awaitAsked(NEWEST)
         app.awaitAsked(STICKERS)
         runCurrent()
-        assertEquals(FirstLoad.Running, app.manager.firstLoad.value, "Contacts' drives are asked for once Contacts is heard")
+        app.assertRunning("Contacts' drives are asked for once Contacts is heard")
         assertFalse(CONTACTS in app.asked.value || PHOTOS in app.asked.value)
 
         listening.value = true
         app.awaitReady()
         app.awaitAsked(PHOTOS)
-        eventually { round.join() }
+        realWait { round.join() }
     }
 
     @Test
@@ -283,11 +299,11 @@ class DriveSyncFirstLoadTest {
         app.awaitAsked(LIST)
 
         app.awaitAsked(PEERS)
-        assertEquals(FirstLoad.Running, app.manager.firstLoad.value, "a peer's drive doesn't wait for the list")
+        app.assertRunning("a peer's drive doesn't wait for the list")
 
         app.release(LIST)
         app.awaitReady()
-        eventually { round.join() }
+        realWait { round.join() }
         assertFalse(PHOTOS in app.asked.value, "ready is not its app being opened")
 
         app.manager.openDrive(photos)
@@ -299,8 +315,8 @@ class DriveSyncFirstLoadTest {
         app.failing.value = setOf(CONTACTS, PROFILE, STICKERS)
         val round = app.syncAll()
 
-        assertEquals(FirstLoad.Ready(listWritten = true), app.awaitReady())
-        eventually { round.join() }
+        assertTrue(app.awaitReady().listWritten)
+        realWait { round.join() }
         runCurrent()
         listOf(contacts, profile, stickers).forEach { assertTrue(app.state(it) is DriveState.Failed) }
     }
@@ -311,11 +327,10 @@ class DriveSyncFirstLoadTest {
             app.failing.value = setOf(failing)
             val round = app.syncAll()
 
-            assertEquals(FirstLoad.Ready(listWritten = false), app.awaitReady(), failing)
-            eventually { round.join() }
+            assertFalse(app.awaitReady().listWritten, failing)
+            realWait { round.join() }
             runCurrent()
             assertTrue(app.state(chat) is DriveState.Failed, failing)
-            assertEquals(FirstLoadPart.Ended, app.part(chat))
             assertNull(CursorStorage(app.db, chat).loadCursor(), "so the next sync starts over")
         }
     }
@@ -325,25 +340,24 @@ class DriveSyncFirstLoadTest {
         app.failing.value = setOf(NEWEST)
         val round = app.syncAll()
 
-        assertEquals(FirstLoad.Ready(listWritten = true), app.awaitReady())
-        eventually { round.join() }
+        assertTrue(app.awaitReady().listWritten)
+        realWait { round.join() }
         runCurrent()
         assertTrue(app.state(chat) is DriveState.Failed)
-        assertEquals(FirstLoad.Ready(listWritten = true), app.manager.firstLoad.value)
+        app.assertReady(listWritten = true)
     }
 
     @Test
     fun aDriveThatIsNotMountedOrWhoseAppIsNotSignedInIsNotWaitedFor() = with(contacts, profile, photos, signedOut = setOf(contacts, profile)) { app ->
+        assertEquals(setOf(chat), app.awaited())
         app.hold(NEWEST)
         val round = app.syncAll()
 
-        assertEquals(FirstLoad.Ready(listWritten = true), app.awaitReady())
-        assertNull(app.part(contacts))
-        assertNull(app.part(profile))
+        assertTrue(app.awaitReady().listWritten)
         assertFalse(CONTACTS in app.asked.value)
 
         app.release(NEWEST)
-        eventually { round.join() }
+        realWait { round.join() }
     }
 
     @Test
@@ -357,7 +371,7 @@ class DriveSyncFirstLoadTest {
             val ready = app.manager.firstLoad.value
             assertTrue(ready is FirstLoad.Ready, "cut off in $cutAt: a paused round has ended, and one that hadn't begun too")
             app.release(cutAt, CONTACTS)
-            eventually { cut.join() }
+            realWait { cut.join() }
             runCurrent()
             assertNull(CursorStorage(app.db, chat).loadCursor(), "cut off in $cutAt")
 
@@ -370,7 +384,7 @@ class DriveSyncFirstLoadTest {
             assertEquals(ready, app.manager.firstLoad.value, "the session stays ready, and no drive waits for the list a second time")
 
             app.release(LIST)
-            eventually { again.join() }
+            realWait { again.join() }
             assertEquals(listOf(LIST, STATUS_MESSAGES, NEWEST), app.asked.value.filter { it.startsWith("chat") }, "started over")
             assertNotNull(CursorStorage(app.db, chat).loadCursor(), "and ended complete")
             assertEquals(ready, app.manager.firstLoad.value)
@@ -383,45 +397,51 @@ class DriveSyncFirstLoadTest {
             app.hold(NEWEST, STICKERS)
             val round = app.syncAll()
             app.awaitAsked(STICKERS)
-            app.awaitPart(contacts, FirstLoadPart.Ended)
-            app.awaitPart(profile, FirstLoadPart.Ended)
-            app.awaitPart(chat, FirstLoadPart.Written)
-            assertEquals(FirstLoad.Running, app.manager.firstLoad.value)
+            app.awaitNotAwaited(contacts)
+            app.awaitNotAwaited(profile)
+            app.awaitWritten(chat)
+            app.assertRunning()
 
             app.manager.unmountDrive(stickers)
-            assertTrue(app.manager.firstLoad.value is FirstLoad.Ready)
+            app.assertReady(listWritten = true)
             app.release(NEWEST, STICKERS)
-            eventually { round.join() }
+            realWait { round.join() }
         }
         with { app ->
             app.hold(NEWEST)
             val listening = MutableStateFlow(false)
             val round = app.syncAll(appsListening = { listening.first { it } })
-            app.awaitPart(chat, FirstLoadPart.Written)
-            app.awaitPart(stickers, FirstLoadPart.Ended)
+            app.awaitWritten(chat)
+            app.awaitNotAwaited(stickers)
 
             app.signedOutNow.value = setOf(contacts, profile)
             listening.value = true
             assertTrue(app.awaitReady().listWritten, "no round of theirs will start or end")
             app.release(NEWEST)
-            eventually { round.join() }
+            realWait { round.join() }
         }
     }
 
     @Test
-    fun afterASignOutTheNextSessionSaysAnew() = with { app ->
-        eventually { app.syncAll().join() }
-        assertTrue(app.manager.firstLoad.value is FirstLoad.Ready)
+    fun afterASignOutTheNextSessionSaysAnew() {
+        with { app ->
+            realWait { app.syncAll().join() }
+            app.assertReady(listWritten = true)
 
-        app.manager.stop()
-        assertEquals(FirstLoad.NotOne, app.manager.firstLoad.value)
+            app.manager.stop()
+            assertEquals(FirstLoad.NotOne, app.manager.firstLoad.value)
 
-        app.manager.start()
-        eventually { app.syncAll().join() }
-        assertEquals(FirstLoad.NotOne, app.manager.firstLoad.value, "this one found a cursor")
-    }
+            app.manager.start()
+            realWait { app.syncAll().join() }
+            assertEquals(FirstLoad.NotOne, app.manager.firstLoad.value, "this one found a cursor")
+        }
+        with { app ->
+            app.manager.pause()
+            app.assertReady(listWritten = false)
 
-    private companion object {
-        const val EMPTY = """{"name":null,"invalidDrive":false,"queryTime":0,"includeMetadataHeader":false,"cursorState":null,"searchResults":[],"hasMoreRows":false}"""
+            app.manager.stop()
+            app.manager.start()
+            app.assertRunning("cut off before, this one finds no cursor either")
+        }
     }
 }

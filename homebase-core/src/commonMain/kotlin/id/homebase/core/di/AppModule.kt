@@ -342,9 +342,6 @@ import id.homebase.core.ui.screens.feed.following.FollowingViewModel
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.sync.database.KeyHeaderTransformQueue
 import id.homebase.core.config.chatLabeledDrive
-import id.homebase.core.config.contactLabeledDrive
-import id.homebase.core.config.feedLabeledDrive
-import id.homebase.core.config.profileLabeledDrive
 import id.homebase.core.config.stickerLabeledDrive
 import id.homebase.core.config.labeledDrives
 import id.homebase.core.sync.DriveRegistry
@@ -707,19 +704,14 @@ val appModule = module {
             mandatoryDrives = mandatorySyncDrives.associate { it.drive.alias to it.label },
             driveSyncPolicies = mapOf(SystemDriveConstants.chatDrive.alias to chatDriveSyncPolicy(keepsMessages = databaseIsKept)),
             // Chat is the landing screen (and web's first paint): first claim on the greedy budget.
-            // Feed and Photos are large and not visible on first paint: after every small drive.
             collectionHead = listOf(chatLabeledDrive.drive.alias),
-            collectionTail = listOf(
-                feedLabeledDrive.drive.alias,
-                photosLabeledDrive.drive.alias,
-            ),
             // Resolved on first use: AppDrives' sign-ins come from the auth flow, built after this.
             appQuery = { drive -> appDrives.value.appOf(drive)?.query },
             appSignedIn = { drive -> appDrives.value.appOf(drive)?.session?.signedIn != false },
             loadAppSignIns = { appDrives.value.load() },
             syncedOnceOpened = if (databaseIsKept) emptySet() else drivesSyncedOnceOpened,
             firstLoadOf = chatLabeledDrive.drive.alias,
-            firstLoadAlso = setOf(contactLabeledDrive.drive.alias, profileLabeledDrive.drive.alias, stickerLabeledDrive.drive.alias),
+            firstLoadAlso = (mandatorySyncDrives + stickerLabeledDrive).mapTo(HashSet()) { it.drive.alias },
         )
     }
 

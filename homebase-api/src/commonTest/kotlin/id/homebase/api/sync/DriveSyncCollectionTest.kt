@@ -1,7 +1,5 @@
 package id.homebase.api.sync
 
-import id.homebase.api.client.auth.ApiCredentials
-import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.QueryBatchCollectionRequest
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResponse
@@ -11,7 +9,6 @@ import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
-import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.sync.database.CursorStorage
 import id.homebase.api.sync.database.DatabaseManager
@@ -19,7 +16,6 @@ import id.homebase.api.sync.database.createInMemoryDatabase
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
-import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -52,78 +48,6 @@ import kotlin.uuid.Uuid
  */
 class DriveSyncCollectionTest {
 
-    private val sharedSecret = ByteArray(16)
-
-    private suspend fun buildCredentials(): CredentialsManager {
-        val credentialsManager = CredentialsManager()
-        credentialsManager.setActiveCredentials(
-            ApiCredentials.create(
-                domain = OdinId("test.homebase.id"),
-                clientAccessToken = "fake-token",
-                sharedSecret = SecureByteArray(sharedSecret.copyOf())
-            )
-        )
-        return credentialsManager
-    }
-
-    private fun buildManager(
-        db: DatabaseManager,
-        credentialsManager: CredentialsManager,
-        eventBus: EventBus,
-        scope: CoroutineScope,
-        mockEngine: MockEngine,
-        mandatoryDrives: Map<Uuid, String>,
-        collectionHead: List<Uuid> = emptyList(),
-        collectionTail: List<Uuid> = emptyList(),
-        driveSyncPolicies: Map<Uuid, DriveSyncPolicy> = emptyMap(),
-        appQuery: (Uuid) -> DriveQueryProvider? = { null },
-        appSignedIn: (Uuid) -> Boolean = { true },
-    ): DriveSyncManager {
-        val driveQueryProvider = DriveQueryProvider(HttpClient(mockEngine), credentialsManager)
-        return DriveSyncManager(
-            driveQueryProvider = driveQueryProvider,
-            credentialsManager = credentialsManager,
-            eventBus = eventBus,
-            scope = scope,
-            databaseManager = db,
-            mandatoryDrives = mandatoryDrives,
-            driveSyncPolicies = driveSyncPolicies,
-            collectionHead = collectionHead,
-            collectionTail = collectionTail,
-            appQuery = appQuery,
-            appSignedIn = appSignedIn,
-        )
-    }
-
-    private fun isCollectionPath(request: HttpRequestData) =
-        request.url.encodedPath == "/api/v2/drives/query-batch-collection"
-
-    private fun sectionJson(
-        name: String,
-        status: String = "ok",
-        invalidDrive: Boolean = false,
-        cursorState: String? = null,
-        hasMoreRows: Boolean = false,
-    ): String {
-        val cursor = cursorState?.let {
-            "\"" + it.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-        } ?: "null"
-        return """{"name":"$name","invalidDrive":$invalidDrive,"status":"$status","queryTime":0,""" +
-            """"includeMetadataHeader":false,"cursorState":$cursor,"searchResults":[],""" +
-            """"hasMoreRows":$hasMoreRows}"""
-    }
-
-    private fun collectionBody(vararg sections: String) =
-        """{"results":[${sections.joinToString(",")}]}"""
-
-    private fun emptyOkBody(cursorState: String? = null, hasMoreRows: Boolean = false): String {
-        val cursor = cursorState?.let {
-            "\"" + it.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-        } ?: "null"
-        return """{"name":null,"invalidDrive":false,"queryTime":0,"includeMetadataHeader":false,""" +
-            """"cursorState":$cursor,"searchResults":[],"hasMoreRows":$hasMoreRows}"""
-    }
-
     // ---------------------------------------------------------------------------------------------
     // Manager level
     // ---------------------------------------------------------------------------------------------
@@ -147,7 +71,7 @@ class DriveSyncCollectionTest {
                 }
             }
             val manager = buildManager(
-                db, buildCredentials(), eventBus, backgroundScope, engine,
+                db, buildCredentials(), eventBus, backgroundScope, mockEngine = engine,
                 mandatoryDrives = drives.associateWith { "Drive $it" },
             )
             val events = mutableListOf<BackendEvent>()
@@ -212,7 +136,7 @@ class DriveSyncCollectionTest {
                 }
             }
             val manager = buildManager(
-                db, buildCredentials(), eventBus, backgroundScope, engine,
+                db, buildCredentials(), eventBus, backgroundScope, mockEngine = engine,
                 mandatoryDrives = drives.associateWith { "Drive $it" },
             )
 
@@ -266,7 +190,7 @@ class DriveSyncCollectionTest {
                 }
             }
             val manager = buildManager(
-                db, buildCredentials(), eventBus, backgroundScope, engine,
+                db, buildCredentials(), eventBus, backgroundScope, mockEngine = engine,
                 mandatoryDrives = drives.associateWith { "Drive $it" },
             )
             val events = mutableListOf<BackendEvent>()
@@ -313,7 +237,7 @@ class DriveSyncCollectionTest {
                 }
             }
             val manager = buildManager(
-                db, buildCredentials(), eventBus, backgroundScope, engine,
+                db, buildCredentials(), eventBus, backgroundScope, mockEngine = engine,
                 mandatoryDrives = drives.associateWith { "Drive $it" },
             )
             val events = mutableListOf<BackendEvent>()
@@ -368,7 +292,7 @@ class DriveSyncCollectionTest {
                 }
             }
             val manager = buildManager(
-                db, buildCredentials(), eventBus, backgroundScope, engine,
+                db, buildCredentials(), eventBus, backgroundScope, mockEngine = engine,
                 mandatoryDrives = drives.associateWith { "Drive $it" },
             )
             val events = mutableListOf<BackendEvent>()
@@ -416,7 +340,7 @@ class DriveSyncCollectionTest {
                 }
             }
             val manager = buildManager(
-                db, buildCredentials(), eventBus, backgroundScope, engine,
+                db, buildCredentials(), eventBus, backgroundScope, mockEngine = engine,
                 mandatoryDrives = ownDrives.associateWith { "Own $it" },
             )
             // Mount the peer drive before start() so it isn't kicked at mount time.
@@ -463,7 +387,7 @@ class DriveSyncCollectionTest {
         val appEngine = MockEngine { respond(emptyOkBody(), HttpStatusCode.OK) }
         val appQuery = DriveQueryProvider(HttpClient(appEngine), buildCredentials())
         val manager = buildManager(
-            db, buildCredentials(), EventBus(), backgroundScope, engine,
+            db, buildCredentials(), EventBus(), backgroundScope, mockEngine = engine,
             mandatoryDrives = (ownDrives + appDrive).associateWith { "Drive $it" },
             appQuery = { if (it == appDrive) appQuery else null },
             appSignedIn = { appSignedIn || it != appDrive },
@@ -525,7 +449,7 @@ class DriveSyncCollectionTest {
                 }
             }
             val manager = buildManager(
-                db, buildCredentials(), EventBus(), backgroundScope, engine,
+                db, buildCredentials(), EventBus(), backgroundScope, mockEngine = engine,
                 mandatoryDrives = List(2) { Uuid.random() }.associateWith { "Drive $it" },
             )
             manager.start()
@@ -561,7 +485,7 @@ class DriveSyncCollectionTest {
             lateinit var engine: MockEngine
             engine = MockEngine { respond(emptyOkBody(), HttpStatusCode.OK) }
             val manager = buildManager(
-                db, buildCredentials(), eventBus, backgroundScope, engine,
+                db, buildCredentials(), eventBus, backgroundScope, mockEngine = engine,
                 mandatoryDrives = mapOf(driveId to "Only Drive"),
             )
 
@@ -602,7 +526,7 @@ class DriveSyncCollectionTest {
                 }
             }
             val manager = buildManager(
-                db, buildCredentials(), eventBus, backgroundScope, engine,
+                db, buildCredentials(), eventBus, backgroundScope, mockEngine = engine,
                 mandatoryDrives = drives.associateWith { "Drive $it" },
             )
 
@@ -622,16 +546,14 @@ class DriveSyncCollectionTest {
     }
 
     @Test
-    fun collectionHeadFirstAndTailLast() {
+    fun collectionHeadFirst() {
         val db = DatabaseManager({ createInMemoryDatabase() })
         runTest {
             val eventBus = EventBus()
             val chatLike = Uuid.random()
-            val feedLike = Uuid.random()
             val small = List(2) { Uuid.random() }
-            // Head and tail are mounted away from their final positions so the ordering is proven.
+            // The head is mounted away from its final position so the ordering is proven.
             val mounts = linkedMapOf(
-                feedLike to "Feed",
                 small[0] to "Contacts", small[1] to "Profile",
                 chatLike to "Chat",
             )
@@ -646,10 +568,9 @@ class DriveSyncCollectionTest {
                 } else respond(emptyOkBody(), HttpStatusCode.OK)
             }
             val manager = buildManager(
-                db, buildCredentials(), eventBus, backgroundScope, engine,
+                db, buildCredentials(), eventBus, backgroundScope, mockEngine = engine,
                 mandatoryDrives = mounts,
                 collectionHead = listOf(chatLike),
-                collectionTail = listOf(feedLike),
             )
 
             manager.start()
@@ -660,9 +581,9 @@ class DriveSyncCollectionTest {
             val parsed = engine.requestHistory.single { isCollectionPath(it) }.sent<QueryBatchCollectionRequest>()
             val names = parsed.queries.map { it.name }
             assertEquals(
-                listOf(chatLike.toString(), small[0].toString(), small[1].toString(), feedLike.toString()),
+                listOf(chatLike.toString(), small[0].toString(), small[1].toString()),
                 names,
-                "Head drive first, then small drives (mount order), then the tail"
+                "Head drive first, then small drives (mount order)"
             )
         }
         db.close()
@@ -688,7 +609,7 @@ class DriveSyncCollectionTest {
                 }
             }
             val manager = buildManager(
-                db, buildCredentials(), eventBus, backgroundScope, engine,
+                db, buildCredentials(), eventBus, backgroundScope, mockEngine = engine,
                 mandatoryDrives = (plain + windowed).associateWith { "Drive $it" },
                 driveSyncPolicies = mapOf(
                     windowed to DriveSyncPolicy(freshStart(8888))
@@ -736,7 +657,7 @@ class DriveSyncCollectionTest {
                 if (offline) throw kotlinx.io.IOException("offline") else respond(emptyOkBody(), HttpStatusCode.OK)
             }
             val manager = buildManager(
-                db, buildCredentials(), eventBus, backgroundScope, engine,
+                db, buildCredentials(), eventBus, backgroundScope, mockEngine = engine,
                 mandatoryDrives = mapOf(drive to "Chat"), driveSyncPolicies = mapOf(drive to DriveSyncPolicy(freshStart(8888))),
             )
             runCurrent()
@@ -767,7 +688,7 @@ class DriveSyncCollectionTest {
             lateinit var engine: MockEngine
             engine = MockEngine { respond(emptyOkBody(), HttpStatusCode.OK) }
             val manager = buildManager(
-                db, buildCredentials(), eventBus, backgroundScope, engine,
+                db, buildCredentials(), eventBus, backgroundScope, mockEngine = engine,
                 mandatoryDrives = mapOf(plain to "Plain", windowed to "Windowed"),
                 driveSyncPolicies = mapOf(
                     windowed to DriveSyncPolicy(freshStart(8888))
@@ -822,7 +743,7 @@ class DriveSyncCollectionTest {
                 }
             }
             val manager = buildManager(
-                db, buildCredentials(), eventBus, backgroundScope, engine,
+                db, buildCredentials(), eventBus, backgroundScope, mockEngine = engine,
                 mandatoryDrives = (plain + windowed).associateWith { "Drive $it" },
                 driveSyncPolicies = mapOf(
                     windowed to DriveSyncPolicy(freshStart(8888))

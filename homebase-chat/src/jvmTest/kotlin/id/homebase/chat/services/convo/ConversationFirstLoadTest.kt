@@ -7,24 +7,14 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.sync.FirstLoad
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
-import id.homebase.chat.services.ChatProtocol
-import id.homebase.chat.services.testContactService
-import id.homebase.chat.services.testOwnerSessionRepository
-import id.homebase.chat.unwired
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
@@ -35,7 +25,10 @@ class ConversationFirstLoadTest {
     private val alice = OdinId("alice.test")
     private val base = System.currentTimeMillis() + 60_000
 
-    private inner class App(val fixture: ConversationServiceTestFixture, val stream: ConversationStream, val firstLoad: MutableStateFlow<FirstLoad>) {
+    private inner class App(private val list: ConversationListHarness) {
+        val fixture get() = list.fixture
+        val stream get() = list.stream
+        val firstLoad get() = list.firstLoad
         val chatGroup: Uuid = Uuid.random()
 
         /** Every state the list had, in order. */
@@ -45,9 +38,11 @@ class ConversationFirstLoadTest {
 
         suspend fun awaitList(settled: (ConversationsData) -> Boolean) = withTimeout(5_000) { stream.conversations.first(settled) }
 
-        suspend fun awaitRow(settled: (ConversationUiModel) -> Boolean) = awaitList { data -> data.items.firstOrNull { it.id == chatGroup }?.let(settled) == true }
+        suspend fun awaitRow(of: Uuid = chatGroup, settled: (ConversationUiModel) -> Boolean) =
+            awaitList { data -> data.items.firstOrNull { it.id == of }?.let(settled) == true }
 
-        suspend fun seedChatGroup() = fixture.seedGroup(chatGroup, listOf(alice.domainName, "bob.test"), adminDomains = listOf(alice.domainName), author = alice.domainName)
+        suspend fun seedChatGroup(id: Uuid = chatGroup) =
+            fixture.seedGroup(id, listOf(alice.domainName, "bob.test"), adminDomains = listOf(alice.domainName), author = alice.domainName)
 
         /** In the list's memory, as a notification's tap puts it, without the list being shown. */
         suspend fun rowIsLoaded() = stream.loadConversation(chatGroup)
@@ -55,70 +50,52 @@ class ConversationFirstLoadTest {
         /** By the sync, which writes without a word. */
         suspend fun synced(file: HomebaseFile) = fixture.insertHomebaseFile(file)
 
-        suspend fun arrives(file: HomebaseFile) {
-            fixture.insertHomebaseFile(file)
-            fixture.eventBus.emit(BackendEvent.DataEvent.BatchReceived(fixture.chatDriveId, listOf(file)))
+        suspend fun arrives(file: HomebaseFile) = list.arrives(file)
+
+        /** Only hearing it live gives a row this message, and events are taken in one after the other: once the row has it, what came before is done. */
+        suspend fun everythingBeforeIsTakenIn() {
+            arrives(text())
+            awaitRow { it.lastMessage?.text == "hello" }
         }
 
-        fun textFrom(alice: OdinId, at: Long) = file(
-            Uuid.random(), ChatProtocol.MessageFileType, content = """{"message":"hello"}""", sender = alice, updated = at, groupId = chatGroup, userDate = at,
-        )
+        fun text() = list.textMessage(chatGroup, "hello", base, from = alice)
 
         suspend fun progress() = fixture.eventBus.emit(BackendEvent.DriveEvent.Progress(fixture.chatDriveId, 1))
 
         suspend fun stopped(files: Int, result: BackendEvent.DriveResult) = fixture.eventBus.emit(BackendEvent.DriveEvent.Stopped(fixture.chatDriveId, files, result))
     }
 
-    private fun app(firstLoad: FirstLoad = FirstLoad.Running, test: suspend App.() -> Unit) = runBlocking {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val fixture = ConversationServiceTestFixture(me.domainName)
-        try {
-            val state = MutableStateFlow(firstLoad)
-            lateinit var stream: ConversationStream
-            fixture.build(scope = scope, participantLookup = {
-                stream = ConversationStream(
-                    credentialsManager = fixture.credentialsManager,
-                    contactService = testContactService(fixture.dbm, fixture.credentialsManager, fixture.eventBus, scope),
-                    ownerSessionRepository = testOwnerSessionRepository(session = null),
-                    dbm = fixture.dbm,
-                    eventBus = fixture.eventBus,
-                    scope = scope,
-                    shareCacheWriter = unwired(),
-                    imageLoader = unwired(),
-                    cacheStorage = unwired(),
-                    optimisticWriter = fixture.optimisticWriter,
-                    optionalDriveActivation = unwired(),
-                    groupChanges = fixture.groupChanges,
-                    firstLoad = state,
-                )
-                stream
-            })
-            val app = App(fixture, stream, state)
-            // Unconfined: it sees each state as it is set, where a collector of its own would only see the last.
-            scope.launch(Dispatchers.Unconfined) { stream.conversations.collect { synchronized(app.shown) { app.shown += it } } }
-            try {
-                app.test()
-            } finally {
-                // Before the database closes under what still runs: that would fail whichever test comes next.
-                scope.coroutineContext.job.cancelAndJoin()
-            }
-        } finally {
-            scope.cancel()
-            fixture.close()
-        }
+    private fun app(firstLoad: FirstLoad = FirstLoad.Running(awaited = emptySet()), test: suspend App.() -> Unit) = conversationList(me, firstLoad = firstLoad) {
+        val app = App(this)
+        // Unconfined: it sees each state as it is set, where a collector of its own would only see the last.
+        scope.launch(Dispatchers.Unconfined) { stream.conversations.collect { synchronized(app.shown) { app.shown += it } } }
+        app.test()
     }
+
+    private val ready = FirstLoad.Ready(listWritten = true)
+    private val readyWithoutTheList = FirstLoad.Ready(listWritten = false)
 
     @Test
     fun whileItRunsTheListShowsNoRowsThoughItsFilesAreIn() = app {
         seedChatGroup()
         rowIsLoaded()
         progress()
-        // A message heard live is taken in after the progress: once its row has it, the progress has had its say.
-        arrives(textFrom(alice, base))
-        awaitRow { it.lastMessage?.text == "hello" }
+        everythingBeforeIsTakenIn()
 
         assertFalse(stream.conversations.value.dataReady, "its loading state, until the first load is ready")
         assertTrue(synchronized(shown) { shown.none { it.dataReady } })
+    }
+
+    @Test
+    fun whileItRunsASyncsProgressLoadsNothing() = app {
+        val notLoaded = Uuid.random()
+        seedChatGroup(notLoaded)
+        seedChatGroup()
+        rowIsLoaded()
+        progress()
+        everythingBeforeIsTakenIn()
+
+        assertNull(stream.getConversationById(notLoaded), "opening does the load that counts")
     }
 
     @Test
@@ -126,7 +103,7 @@ class ConversationFirstLoadTest {
         seedChatGroup()
         synced(message(removed(me), alice, base, chatGroup))
 
-        firstLoad.value = FirstLoad.Ready(listWritten = true)
+        firstLoad.value = ready
         awaitList { it.dataReady }
 
         val row = firstShown().items.single { it.id == chatGroup }
@@ -140,7 +117,7 @@ class ConversationFirstLoadTest {
         seedChatGroup()
         val removal = message(removed(me), alice, base, chatGroup)
         synced(removal)
-        firstLoad.value = FirstLoad.Ready(listWritten = true)
+        firstLoad.value = ready
         awaitRow { it.conversationState == ConversationState.Removed }
         val changes = fixture.changesTo(chatGroup)
         val queued = fixture.outboxRowCount()
@@ -158,7 +135,7 @@ class ConversationFirstLoadTest {
 
     @Test
     fun anIdentityWithNothingInItOpensAtOnceWithItsEmptyState() = app {
-        firstLoad.value = FirstLoad.Ready(listWritten = true)
+        firstLoad.value = ready
 
         val list = awaitList { it.dataReady }
         assertTrue(list.items.isEmpty())
@@ -168,7 +145,7 @@ class ConversationFirstLoadTest {
     @Test
     fun theListFailingShowsTryAgainOnceItIsReady() = app {
         stopped(files = 0, BackendEvent.DriveResult.Aborted("Sync failed", FailureKind.Network))
-        firstLoad.value = FirstLoad.Ready(listWritten = false)
+        firstLoad.value = readyWithoutTheList
 
         val list = awaitList { it.dataReady }
         assertTrue(list.items.isEmpty())
@@ -178,16 +155,12 @@ class ConversationFirstLoadTest {
     @Test
     fun aSyncThatEndsWhileItRunsDoesNotOpenTheList() = app {
         seedChatGroup()
-        // The list's files are in: they are loaded, and held back.
-        progress()
-        awaitRow { true }
+        rowIsLoaded()
         stopped(files = 0, BackendEvent.DriveResult.Aborted("Sync failed", FailureKind.Network))
-        // Only hearing it live gives the row this message, and that comes after the sync's end is taken in.
-        arrives(textFrom(alice, base))
-        awaitRow { it.lastMessage?.text == "hello" }
+        everythingBeforeIsTakenIn()
         assertFalse(stream.conversations.value.dataReady)
 
-        firstLoad.value = FirstLoad.Ready(listWritten = false)
+        firstLoad.value = readyWithoutTheList
         assertFalse(awaitList { it.dataReady }.initialSyncFailed, "there are rows to show")
     }
 
@@ -195,21 +168,21 @@ class ConversationFirstLoadTest {
     fun cutOffTheListShowsWhatItHas() = app {
         seedChatGroup()
         stopped(files = 1, BackendEvent.DriveResult.Cancelled)
-        firstLoad.value = FirstLoad.Ready(listWritten = false)
+        firstLoad.value = readyWithoutTheList
 
         awaitRow { it.conversationState == ConversationState.Active }
         assertTrue(awaitList { it.dataReady }.items.isNotEmpty())
     }
 
     @Test
-    fun aSyncThatEndedBeforeTheListOpenedStillGivesItsRowsTheirMessages() = app {
+    fun aSyncThatStoppedBeforeTheListOpenedIsLoadedWhenItOpens() = app {
         seedChatGroup()
-        synced(textFrom(alice, base))
-        stopped(files = 2, BackendEvent.DriveResult.Completed)
-        awaitList { it.enrichment.hasLastMessages && it.enrichment.hasUnreadCounts }
-        assertFalse(stream.conversations.value.dataReady, "held back with the rows")
+        rowIsLoaded()
+        stopped(files = 1, BackendEvent.DriveResult.Completed)
+        everythingBeforeIsTakenIn()
+        assertFalse(stream.conversations.value.enrichment.hasLastMessages, "held, the sync's end is only noted")
 
-        firstLoad.value = FirstLoad.Ready(listWritten = true)
+        firstLoad.value = ready
 
         val list = awaitList { it.dataReady && it.enrichment.hasLastMessages && it.enrichment.hasUnreadCounts }
         assertEquals(1, list.items.single { it.id == chatGroup }.unreadCount)
@@ -221,8 +194,9 @@ class ConversationFirstLoadTest {
         progress()
         awaitList { it.dataReady }
 
-        firstLoad.value = FirstLoad.Running
+        firstLoad.value = FirstLoad.Running(awaited = emptySet())
         stopped(files = 1, BackendEvent.DriveResult.Completed)
+        firstLoad.value = ready
         awaitList { it.enrichment.hasLastMessages }
 
         assertTrue(synchronized(shown) { shown.dropWhile { !it.dataReady }.all { it.dataReady } }, "a list that is open doesn't close again")
@@ -231,26 +205,25 @@ class ConversationFirstLoadTest {
     @Test
     fun afterASignOutTheNextFirstLoadHoldsTheListAgain() = app {
         seedChatGroup()
-        firstLoad.value = FirstLoad.Ready(listWritten = true)
+        firstLoad.value = ready
         awaitList { it.dataReady }
 
         firstLoad.value = FirstLoad.NotOne
         stream.reset()
-        firstLoad.value = FirstLoad.Running
+        firstLoad.value = FirstLoad.Running(awaited = emptySet())
         rowIsLoaded()
         progress()
-        arrives(textFrom(alice, base))
-        awaitRow { it.lastMessage?.text == "hello" }
+        everythingBeforeIsTakenIn()
         assertFalse(stream.conversations.value.dataReady)
 
-        firstLoad.value = FirstLoad.Ready(listWritten = true)
+        firstLoad.value = ready
         awaitList { it.dataReady }
     }
 
     @Test
     fun aListLoadedAnewOnceTheFirstLoadIsReadyWaitsAsWithoutOne() = app {
         seedChatGroup()
-        firstLoad.value = FirstLoad.Ready(listWritten = true)
+        firstLoad.value = ready
         awaitList { it.dataReady }
 
         stream.reset()
