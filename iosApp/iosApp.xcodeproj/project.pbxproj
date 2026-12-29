@@ -22,6 +22,7 @@
 		F1207A520000000000006B01 /* SharedContentSaverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1207A520000000000006A01 /* SharedContentSaverTests.swift */; };
 		F1207A520000000000007B01 /* PhotoLibraryCheckTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1207A520000000000007A01 /* PhotoLibraryCheckTests.swift */; };
 		F1207A520000000000007D01 /* DisplayDecodeCheckTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1207A520000000000007C01 /* DisplayDecodeCheckTests.swift */; };
+		F1207A530000000000007D01 /* NotificationKeysCheckTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1207A530000000000007C01 /* NotificationKeysCheckTests.swift */; };
 		F1207A520000000000007F01 /* MediaBenchmarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1207A520000000000007E01 /* MediaBenchmarkTests.swift */; };
 		F1207A520000000000006D01 /* SharedContentSaver.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1207A520000000000006C01 /* SharedContentSaver.swift */; };
 		F1207A520000000000008D01 /* ShareDestinationRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1207A520000000000008C01 /* ShareDestinationRow.swift */; };
@@ -76,6 +77,7 @@
 		F1207A520000000000006A01 /* SharedContentSaverTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SharedContentSaverTests.swift; sourceTree = "<group>"; };
 		F1207A520000000000007A01 /* PhotoLibraryCheckTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PhotoLibraryCheckTests.swift; sourceTree = "<group>"; };
 		F1207A520000000000007C01 /* DisplayDecodeCheckTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DisplayDecodeCheckTests.swift; sourceTree = "<group>"; };
+		F1207A530000000000007C01 /* NotificationKeysCheckTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NotificationKeysCheckTests.swift; sourceTree = "<group>"; };
 		F1207A520000000000007E01 /* MediaBenchmarkTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MediaBenchmarkTests.swift; sourceTree = "<group>"; };
 		F1207A520000000000006C01 /* SharedContentSaver.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SharedContentSaver.swift; path = ShareExtension/SharedContentSaver.swift; sourceTree = SOURCE_ROOT; };
 		F1207A520000000000008C01 /* ShareDestinationRow.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ShareDestinationRow.swift; path = ShareExtension/ShareDestinationRow.swift; sourceTree = SOURCE_ROOT; };
@@ -254,6 +256,7 @@
 				F1207A520000000000006A01 /* SharedContentSaverTests.swift */,
 				F1207A520000000000007A01 /* PhotoLibraryCheckTests.swift */,
 				F1207A520000000000007C01 /* DisplayDecodeCheckTests.swift */,
+				F1207A530000000000007C01 /* NotificationKeysCheckTests.swift */,
 				F1207A520000000000007E01 /* MediaBenchmarkTests.swift */,
 				F1207A520000000000006C01 /* SharedContentSaver.swift */,
 				F1207A520000000000008C01 /* ShareDestinationRow.swift */,
@@ -577,6 +580,7 @@
 				F1207A520000000000006B01 /* SharedContentSaverTests.swift in Sources */,
 				F1207A520000000000007B01 /* PhotoLibraryCheckTests.swift in Sources */,
 				F1207A520000000000007D01 /* DisplayDecodeCheckTests.swift in Sources */,
+				F1207A530000000000007D01 /* NotificationKeysCheckTests.swift in Sources */,
 				F1207A520000000000007F01 /* MediaBenchmarkTests.swift in Sources */,
 				F1207A520000000000006D01 /* SharedContentSaver.swift in Sources */,
 				F1207A520000000000008D01 /* ShareDestinationRow.swift in Sources */,

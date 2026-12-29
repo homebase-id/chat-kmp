@@ -29,6 +29,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import id.homebase.api.crypto.ShareKeys
@@ -195,23 +196,22 @@ class ZkDriveFilesTest {
         val sealedEncryptedAesKey = Base64.decode(
             "ARRSmXQEgEhVDqJf8V4wR/vfRnjuBiMDCgpqQ0EvwP8Sbhg/htjK6DPN0tPu9kf4VKIvY0JpI7ekZehCr+RJr6buacGObBkW+4KXwPFn4aNzze/w+3mTcGuj+8oKsvICcbFc5rPogLwn6Oz/OQuWmSn3xtY70ljeN7b6eV3wkBqmS0sKbr1o/iBvA+hgSlg/4KiDGsTq2pxlrCRLPvr2Vxjk"
         )
+        val fileKey get() = KeyHeader(iv, SecureByteArray(aesKey))
+        val sealed get() = EncryptedKeyHeader(type = EncryptionType.Sealed, iv = iv, encryptedAesKey = sealedEncryptedAesKey)
+        val zkDrive get() = EncryptedKeyHeader(type = EncryptionType.ZkDrive, iv = iv, encryptedAesKey = zkDriveEncryptedAesKey)
     }
 
     @Test
     fun theGoldenZkDriveAndSealedKeyHeadersOpenToTheSameFileKey() = runTest {
-        val fileKey = KeyHeader(Golden.iv, SecureByteArray(Golden.aesKey))
         assertContentEquals(Golden.iv + Golden.aesKey, ZkSeal.open(Golden.sealedEncryptedAesKey, Golden.writeOnlyPrivateKeyPkcs8))
-        val zkDrive = EncryptedKeyHeader(type = EncryptionType.ZkDrive, iv = Golden.iv, encryptedAesKey = Golden.zkDriveEncryptedAesKey)
-        assertEquals(fileKey, zkDrive.decryptAesToKeyHeader(SecureByteArray(Golden.driveKey)))
+        assertEquals(Golden.fileKey, Golden.zkDrive.decryptAesToKeyHeader(SecureByteArray(Golden.driveKey)))
 
         val email = unlockGoldenDrive()
-        val sealed = EncryptedKeyHeader(type = EncryptionType.Sealed, iv = Golden.iv, encryptedAesKey = Golden.sealedEncryptedAesKey)
-        assertEquals(fileKey, sealed.open(email, SecureByteArray(sharedSecret)))
-        assertEquals(fileKey, zkDrive.open(email, SecureByteArray(sharedSecret)))
+        assertEquals(Golden.fileKey, Golden.sealed.open(email, SecureByteArray(sharedSecret)))
+        assertEquals(Golden.fileKey, Golden.zkDrive.open(email, SecureByteArray(sharedSecret)))
     }
 
-    private suspend fun unlockGoldenDrive(): Uuid {
-        val drive = Uuid.random()
+    private suspend fun unlockGoldenDrive(drive: Uuid = Uuid.random()): Uuid {
         val grant = DriveGrant(
             permissionedDrive = PermissionedDrive(DriveReference(drive.toString(), Uuid.random().toString()), emptyList()),
             zkAppKeyEncryptedStorageKey = Base64.encode(ZkLock.lock(Golden.driveKey, appKey)),
@@ -220,6 +220,33 @@ class ZkDriveFilesTest {
         ZkKeyStore.saveAppKey(appKey)
         ZkKeyStore.openDriveKeys(SecurityContext(CallerContext(securityLevel = "app"), PermissionContext(listOf(PermissionGroup(driveGrants = listOf(grant))))))
         return drive
+    }
+
+    @Test
+    fun theNotificationExtensionOpensBothKeyHeadersWithOnlyTheSharedKeys() = runTest {
+        val chatDrive = unlockGoldenDrive(SystemDriveConstants.chatDrive.alias)
+        val shared = assertNotNull(ZkKeyStore.chatDriveKeys())
+        ZkKeyStore.clear()
+
+        assertEquals(Golden.fileKey, Golden.sealed.open(chatDrive, SecureByteArray(sharedSecret), keys = shared))
+        assertEquals(Golden.fileKey, Golden.zkDrive.open(chatDrive, SecureByteArray(sharedSecret), keys = shared))
+        assertFailsWith<FileDecryptionException.NoDriveKey> { Golden.zkDrive.open(vault, SecureByteArray(sharedSecret), keys = shared) }
+    }
+
+    @Test
+    fun onlyAPrivateChatDrivesKeysAreHeldForTheNotificationExtension() = runTest {
+        unlockGoldenDrive()
+        assertNull(ZkKeyStore.chatDriveKeys(), "another drive's keys")
+
+        unlockGoldenDrive(SystemDriveConstants.chatDrive.alias)
+        assertNotNull(ZkKeyStore.chatDriveKeys())
+
+        val changes = ZkKeyStore.keyChanges.value
+        ZkKeyStore.openDriveKeys(context())
+        assertNull(ZkKeyStore.chatDriveKeys(), "the Chat drive is no longer private")
+        assertEquals(changes + 1, ZkKeyStore.keyChanges.value)
+        ZkKeyStore.openDriveKeys(context())
+        assertEquals(changes + 1, ZkKeyStore.keyChanges.value, "the same keys again")
     }
 
     // odin-core's ATransformOpensTheSealedKeyHeaderAndLocksItsFileKeyWithTheDriveKey pins the same bytes.
