@@ -393,11 +393,8 @@ internal fun loginSyncEnded(firstLoad: FirstLoad, syncState: SyncState, isConnec
     FirstLoad.NotOne -> syncState is SyncState.Completed || syncState is SyncState.Failed || (syncState is SyncState.Idle && !isConnecting)
 }
 
-// Another app's drive is shown on its app's screen, as in the app-wide state; one waiting for its app to open would never finish here.
-internal val DriveStatus.shownAtLogin: Boolean get() = !ownedByApp && !waiting
-
-/** In a first load the drives it waits for, whoever's they are. */
-internal fun Collection<DriveStatus>.loginRows(): List<DriveStatus> = filter { it.firstLoadPart != null }.ifEmpty { filter { it.shownAtLogin } }
+/** The same rows in every session and from the start, so none comes or goes while the screen is up. */
+internal fun Collection<DriveStatus>.loginRows(): List<DriveStatus> = filter { it.inFirstLoad }
 
 internal fun DriveStatus.loginProgress(): DriveProgress {
     val id = driveId.toString()

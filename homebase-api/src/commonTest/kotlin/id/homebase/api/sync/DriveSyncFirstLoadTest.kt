@@ -167,6 +167,21 @@ class DriveSyncFirstLoadTest {
     }
 
     @Test
+    fun theDrivesAFirstLoadWaitsForAreMarkedFromTheMountInAnySession() = listOf(false, true).forEach { cursor ->
+        with(contacts, profile, stickers, photos, feed, peers, cursor = cursor) { app ->
+            fun marked() = app.manager.driveStatuses.value.values.filter { it.inFirstLoad }.map { it.driveId }
+
+            assertEquals(listOf(chat, contacts, profile, stickers), marked(), "before any sync, cursor=$cursor")
+            eventually { app.syncAll().join() }
+            runCurrent()
+            assertEquals(listOf(chat, contacts, profile, stickers), marked(), "cursor=$cursor")
+        }
+        with(contacts, profile, photos) { app ->
+            assertEquals(listOf(chat, contacts, profile), app.manager.driveStatuses.value.values.filter { it.inFirstLoad }.map { it.driveId }, "Stickers isn't mounted")
+        }
+    }
+
+    @Test
     fun aSessionWhoseFirstSyncFindsTheListsDriveWithoutACursorIsAFirstLoad() = with { app ->
         assertEquals(FirstLoad.NotOne, app.manager.firstLoad.value, "nothing says so before the first sync")
         app.hold(LIST, CONTACTS, PROFILE, STICKERS)

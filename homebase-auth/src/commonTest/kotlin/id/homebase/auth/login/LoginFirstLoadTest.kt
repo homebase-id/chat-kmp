@@ -15,8 +15,13 @@ import kotlin.uuid.Uuid
 class LoginFirstLoadTest {
     private val syncStates = listOf(SyncState.Idle, SyncState.Syncing, SyncState.Completed, SyncState.Failed)
 
-    private fun drive(label: String, state: DriveState = DriveState.Synchronizing(3), part: FirstLoadPart? = null, ofApp: Boolean = false) =
-        DriveStatus(Uuid.random(), label, state, ownedByApp = ofApp, firstLoadPart = part)
+    private fun drive(
+        label: String,
+        state: DriveState = DriveState.Synchronizing(3),
+        part: FirstLoadPart? = null,
+        ofApp: Boolean = false,
+        listed: Boolean = part != null,
+    ) = DriveStatus(Uuid.random(), label, state, ownedByApp = ofApp, inFirstLoad = listed, firstLoadPart = part)
 
     @Test
     fun aFirstLoadClosesTheScreenWhenItIsReadyAndNotBefore() {
@@ -40,24 +45,22 @@ class LoginFirstLoadTest {
     }
 
     @Test
-    fun inAFirstLoadTheRowsAreTheDrivesItWaitsFor() {
-        val chat = drive("Chat", part = FirstLoadPart.Written)
-        val contacts = drive("Contacts", part = FirstLoadPart.Awaited, ofApp = true)
-        val profile = drive("Profile", DriveState.Failed("refused"), FirstLoadPart.Ended, ofApp = true)
-        val stickers = drive("Stickers", DriveState.Completed(2), FirstLoadPart.Ended)
-        val photos = drive("Photos", DriveState.Initialized, ofApp = true)
-        val notAnApps = drive("Other", DriveState.Initialized)
-
-        assertEquals(
-            listOf("Chat", "Contacts", "Profile", "Stickers"),
-            listOf(chat, contacts, profile, stickers, photos, notAnApps).loginRows().map { it.label },
+    fun theRowsAreTheDrivesAFirstLoadWaitsForInEverySessionAndFromTheStart() {
+        val waitedFor = listOf(
+            drive("Chat", DriveState.Initialized, listed = true),
+            drive("Contacts", DriveState.Initialized, listed = true, ofApp = true),
+            drive("Profile", DriveState.Initialized, listed = true, ofApp = true),
+            drive("Stickers", DriveState.Initialized, listed = true),
         )
-    }
+        val others = listOf(drive("Photos", DriveState.Initialized, ofApp = true), drive("Other", DriveState.Initialized))
+        val names = listOf("Chat", "Contacts", "Profile", "Stickers")
 
-    @Test
-    fun inAnyOtherSessionTheRowsAreAsTheyWere() {
-        val rows = listOf(drive("Chat"), drive("Contacts", ofApp = true), drive("Stickers"), drive("Photos", ofApp = true)).loginRows()
-        assertEquals(listOf("Chat", "Stickers"), rows.map { it.label })
+        assertEquals(names, (waitedFor + others).loginRows().map { it.label }, "before the first sync has said what the session is")
+        val inAFirstLoad = waitedFor.map { it.copy(state = DriveState.Synchronizing(1), firstLoadPart = FirstLoadPart.Awaited) }
+        assertEquals(names, (inAFirstLoad + others).loginRows().map { it.label })
+        val withACursor = waitedFor.map { it.copy(state = DriveState.Completed(1)) }
+        assertEquals(names, (withACursor + others).loginRows().map { it.label }, "a session that is no first load")
+        assertEquals(names - "Stickers", (waitedFor - waitedFor.last() + others).loginRows().map { it.label }, "Stickers turned off")
     }
 
     @Test

@@ -638,6 +638,7 @@ class DriveSyncManager(
                 val waits = ownerOdinId == null && driveId in syncedOnceOpened
                 it + (driveId to DriveStatus(
                     driveId, label, DriveState.Initialized, ownerOdinId = ownerOdinId, ownedByApp = ownedByApp, waiting = waits, firstSyncEnded = !waits,
+                    inFirstLoad = ownerOdinId == null && driveId.opensTheList,
                 ))
             }
             Logger.i(tag = "DriveSync") {
