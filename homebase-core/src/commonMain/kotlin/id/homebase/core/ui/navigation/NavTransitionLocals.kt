@@ -21,6 +21,7 @@ import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.chat.miniapp.MiniAppScreens
 import id.homebase.chat.profilecard.LocalOpenProfileCard
 import id.homebase.chat.profilecard.ProfileCardDescriptor
+import id.homebase.core.image.HomebaseImageData
 
 /** [navController]'s NavHost goes in here so its destinations can share elements (see LocalSharedTransitionScope) and its mini apps' screens are known ([gateOf]). */
 @Composable
@@ -28,7 +29,7 @@ internal fun SharedTransitionHost(
     navController: NavController,
     modifier: Modifier = Modifier,
     gateOf: (NavBackStackEntry) -> MiniAppGate? = { null },
-    openProfileCard: ((odinId: String, sent: ProfileCardDescriptor) -> Unit)? = null,
+    openProfileCard: ((odinId: String, sent: ProfileCardDescriptor, picture: HomebaseImageData?) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     MiniAppScreens(navController, gateOf) {

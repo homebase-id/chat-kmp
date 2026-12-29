@@ -9,7 +9,12 @@ import androidx.compose.runtime.Composable
  * Light/Dark preference. [followsSystemTheme] must be true when the user picked
  * "System": iOS then clears the override — pinning a concrete style there would
  * freeze the trait collection and stop isSystemInDarkTheme() from tracking the
- * OS setting. Desktop/Web have no app-managed system chrome and no-op.
+ * OS setting. [darkIcons] is a screen's own choice of bar icons over the theme's;
+ * the app stays light or dark by [isDeviceInDarkTheme]. Desktop/Web have no app-managed system chrome and no-op.
  */
 @Composable
-internal expect fun UpdateEdgeToEdge(darkTheme: Boolean, followsSystemTheme: Boolean)
+internal expect fun UpdateEdgeToEdge(darkTheme: Boolean, followsSystemTheme: Boolean, darkIcons: Boolean?)
+
+/** Whether the phone or computer itself is dark, also while a [SystemBarIcons][id.homebase.core.ui.SystemBarIcons] on iOS has the app's window say otherwise. */
+@Composable
+expect fun isDeviceInDarkTheme(): Boolean

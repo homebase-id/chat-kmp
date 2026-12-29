@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.card
 
+import id.homebase.api.util.strictBoolean
 import id.homebase.api.util.strictDouble
 import id.homebase.api.util.strictLong
 import id.homebase.api.util.strictString
@@ -81,9 +82,13 @@ data class CardPayload(
 @Serializable
 data class CardAudiencePayload(val kind: String)
 
+internal val CardAudiencePayload.isCircle: Boolean get() = kind == CIRCLE_KIND
+
+private const val CIRCLE_KIND = "circle"
+
 fun CardAudience.toPayload(): CardAudiencePayload = when (this) {
     CardAudience.Public -> CardAudiencePayload(kind = "public")
-    is CardAudience.Circle -> CardAudiencePayload(kind = "circle")
+    is CardAudience.Circle -> CardAudiencePayload(kind = CIRCLE_KIND)
 }
 
 @Serializable
@@ -139,6 +144,9 @@ sealed interface CardEvent {
     data class Error(val message: String, val unsupported: Boolean = false) : CardEvent
     data class Edges(val topArgb: Int?, val bottomArgb: Int?) : CardEvent
     data object Painted : CardEvent
+
+    /** Where the page is scrolled to; [more] is false at its end, and when all of it fits. Never sent on web. */
+    data class Scrolled(val atTop: Boolean, val more: Boolean) : CardEvent
 }
 
 internal sealed interface CardCommand {
@@ -147,7 +155,9 @@ internal sealed interface CardCommand {
     data object ProbeEdges : CardCommand
     data object RequestPaint : CardCommand
     data object ScrollToTop : CardCommand
-    data class HostStyle(val bottomPx: Int) : CardCommand
+    data object WatchScroll : CardCommand
+    data object ScrollOn : CardCommand
+    data class HostStyle(val topPx: Int, val bottomPx: Int) : CardCommand
 }
 
 // Optional fields are omitted rather than sent as null; empty lists are always sent.
@@ -180,6 +190,10 @@ fun parseCardEvent(json: String): CardEvent? {
             bottomArgb = event.strictString("bottom")?.let(::parseCssColor),
         )
         "hostPainted" -> CardEvent.Painted
+        "hostScrolled" -> CardEvent.Scrolled(
+            atTop = event.strictBoolean("atTop") ?: return null,
+            more = event.strictBoolean("more") ?: return null,
+        )
         else -> null
     }
 }
@@ -192,15 +206,25 @@ internal fun CardCommand.script(): String = when (this) {
     CardCommand.ProbeEdges -> PROBE_EDGES_SCRIPT
     CardCommand.RequestPaint -> REQUEST_PAINT_SCRIPT
     CardCommand.ScrollToTop -> "window.scrollTo(0,0)"
-    is CardCommand.HostStyle -> hostStyleScript(bottomPx)
+    CardCommand.WatchScroll -> WATCH_SCROLL_SCRIPT
+    CardCommand.ScrollOn -> "window.scrollBy({top:innerHeight*0.7,behavior:'smooth'})"
+    is CardCommand.HostStyle -> hostStyleScript(topPx, bottomPx)
 }
 
-// The host's chrome floats over the page: no scrollbar beside it, and room to scroll the page's end above the toolbar.
+// The host's chrome floats over the page: no scrollbar beside it, and room at each end for what floats there.
 // The room is padding inside the card (border-box), so it carries the card's ground and a card that fits never scrolls.
-private fun hostStyleScript(bottomPx: Int) =
+private fun hostStyleScript(topPx: Int, bottomPx: Int) =
     "(function(){var s=document.getElementById('hb-chrome')||document.head.appendChild(document.createElement('style'));" +
         "s.id='hb-chrome';s.textContent='html,body{scrollbar-width:none}::-webkit-scrollbar{display:none}" +
-        "main>*{padding-bottom:${bottomPx}px}'})()"
+        "main>*{${if (topPx > 0) "padding-top:${topPx}px;" else ""}padding-bottom:${bottomPx}px}'})()"
+
+// Posts arriving, a font or a rotation can change the height without a scroll. Asked again, it answers again.
+private const val WATCH_SCROLL_SCRIPT =
+    "(function(){if(window.hbScrolled){window.hbScrolled(1);return}var last;function s(again){var d=document.scrollingElement," +
+        "m=JSON.stringify({type:'hostScrolled',atTop:d.scrollTop<8,more:d.scrollHeight-d.clientHeight-d.scrollTop>24});" +
+        "if(m===last&&again!==1)return;last=m;window.homebaseCardHost.post(m)}" +
+        "window.hbScrolled=s;addEventListener('scroll',s,{passive:true});addEventListener('resize',s);" +
+        "var o=new ResizeObserver(s),n=document.querySelector('main');while(n){o.observe(n);n=n.firstElementChild}s()})()"
 
 // Marks an element whose background the host painted (a frame's backdrop), which is not the page's colour.
 internal const val HOST_BACKDROP_ATTR = "data-hb-backdrop"

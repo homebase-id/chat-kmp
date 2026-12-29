@@ -1,6 +1,7 @@
 package id.homebase.core.ui.screens.card
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -47,7 +48,9 @@ import kotlinx.coroutines.withContext
 actual fun createCardHost(odinId: String): CardHost = DesktopCardHost(cardPageUrl(odinId))
 
 @Composable
-actual fun CardHostView(host: CardHost, modifier: Modifier, layoutWidth: Dp?, shape: Shape) {
+actual fun CardHostView(host: CardHost, modifier: Modifier, layoutWidth: Dp?, shape: Shape, visible: Boolean) {
+    // Without a view the host is parked, which loads and paints it.
+    if (!visible) return Box(modifier)
     val cardHost = host as DesktopCardHost
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
@@ -191,7 +194,7 @@ internal class DesktopCardHost(pageUrl: String) : CardHostBase(pageUrl) {
             CardCommand.ExportPng -> CardEvent.Png::class
             CardCommand.ProbeEdges -> CardEvent.Edges::class
             CardCommand.RequestPaint -> CardEvent.Painted::class
-            is CardCommand.HostStyle, CardCommand.ScrollToTop -> null
+            is CardCommand.HostStyle, CardCommand.ScrollToTop, CardCommand.WatchScroll, CardCommand.ScrollOn -> null
         }?.let(::awaitReply)
         val script = command.script()
         scope.launch(webView) { panel.evaluateJavaScript(script) {} }

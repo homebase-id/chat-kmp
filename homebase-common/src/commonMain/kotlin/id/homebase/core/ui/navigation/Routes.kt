@@ -38,7 +38,7 @@ sealed class Route {
 
     @Serializable
     @SerialName("profile-card-viewer")
-    data class ProfileCardViewer(val odinId: String, val sentCircleId: String? = null, val sentCardId: String? = null) : Route()
+    data class ProfileCardViewer(val odinId: String, val sentCircleId: String? = null, val sentCardId: String? = null, val pictureFileId: String? = null) : Route()
 
     @Serializable
     @SerialName("create-conversation")

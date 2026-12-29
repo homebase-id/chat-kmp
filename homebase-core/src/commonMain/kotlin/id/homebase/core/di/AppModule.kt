@@ -2,6 +2,7 @@
 
 package id.homebase.core.di
 
+import id.homebase.api.client.connections.ConnectionStatus
 import id.homebase.api.di.ContactsCredentials
 import id.homebase.api.client.contacts.ContactKeys
 import id.homebase.api.client.mail.MailProvider
@@ -1799,7 +1800,12 @@ val appModule = module {
     viewModel { params ->
         val loader = get<PeerCardLoader>()
         val sent = params.get<SentCard>()
-        CardViewerViewModel(OdinId(params.get<String>()), { loader.card(it, sent) }, loader::posts, ::createCardHost)
+        val owner = OdinId(params.get<String>())
+        CardViewerViewModel(
+            owner, { loader.card(it, sent) }, loader::posts, ::createCardHost,
+            isConnected = get<ConnectionService>().connections.map { it.map[owner]?.status == ConnectionStatus.Connected },
+            openChat = get<ConversationService>()::oneOnOneConversationId,
+        )
     }
     viewModel { ProfileCardViewModel(get(), get(), get(), ownPermissionCheck(CONTACTS_APP, getProfileWritePermissionExtensionConfig(), recheckOnAuthorizationFailure = false), get<ProfileCardSender>(), ::createCardHost) }
     viewModelOf(::NotificationSettingsViewModel)

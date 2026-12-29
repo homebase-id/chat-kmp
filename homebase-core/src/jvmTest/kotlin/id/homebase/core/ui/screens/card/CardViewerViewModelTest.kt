@@ -12,6 +12,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -19,6 +20,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -42,15 +44,23 @@ class CardViewerViewModelTest {
     private fun viewModel(
         isAnother: Boolean = false,
         posts: suspend (OdinId) -> List<CardPost> = { emptyList() },
+        connected: Boolean = true,
+        openChat: suspend (OdinId) -> Uuid = { Uuid.NIL },
+        hasStandIn: Boolean? = false,
         load: suspend (OdinId) -> CardPayload,
-    ) = CardViewerViewModel(owner, { PeerCard(load(it), isAnother) }, posts, { host })
+    ) = CardViewerViewModel(owner, { PeerCard(load(it), isAnother) }, posts, { host }, flowOf(connected), openChat)
+        .also { vm -> hasStandIn?.let(vm::start) }
 
     @Test
     fun theFetchedCardIsRenderedAndShownOnceThePageIsReady() = runTest {
-        val vm = viewModel { payload }
+        val vm = viewModel(hasStandIn = null) { payload }
+        assertTrue(host.rendered.isEmpty())
+
+        vm.start(hasStandIn = false)
         assertEquals(listOf(payload), host.rendered.toList())
         assertFalse(vm.uiState.value.shown)
 
+        host.onPaintRequest = { host.emitted.tryEmit(CardEvent.Painted) }
         host.emitted.emit(CardEvent.Ready("board", 10))
 
         assertTrue(vm.uiState.value.shown)
@@ -180,5 +190,58 @@ class CardViewerViewModelTest {
         vm.retry()
 
         assertEquals(listOf(payload), host.rendered.toList())
+    }
+
+    @Test
+    fun aPictureStandsInUntilTheCardHasItsPosts() = runTest {
+        host.onPaintRequest = { host.emitted.tryEmit(CardEvent.Painted) }
+        val posts = CompletableDeferred<List<CardPost>>()
+        val vm = viewModel(posts = { posts.await() }, hasStandIn = true) { payload }
+        host.emitted.emit(CardEvent.Ready("board", 10))
+        assertFalse(vm.uiState.value.shown)
+
+        posts.complete(emptyList())
+
+        assertTrue(vm.uiState.value.shown)
+    }
+
+    @Test
+    fun thePageSaysItsColourAndWhetherThereIsMoreBelow() = runTest {
+        val vm = viewModel { payload }
+
+        host.emitted.emit(CardEvent.Edges(topArgb = 0xFF102030.toInt(), bottomArgb = null))
+        host.emitted.emit(CardEvent.Scrolled(atTop = true, more = true))
+
+        assertEquals(0xFF102030.toInt(), vm.uiState.value.groundArgb)
+        assertTrue(vm.uiState.value.hasMoreBelow)
+    }
+
+    @Test
+    fun messagingIsForConnectionsAndStartsOnce() = runTest {
+        assertFalse(viewModel(connected = false) { payload }.uiState.value.canMessage)
+        val chat = CompletableDeferred<Uuid>()
+        var opens = 0
+        val vm = viewModel(openChat = { opens++; chat.await() }) { payload }
+        val opened = async(UnconfinedTestDispatcher(testScheduler)) { vm.events.first() }
+        assertTrue(vm.uiState.value.canMessage)
+
+        vm.message()
+        vm.message()
+        chat.complete(Uuid.NIL)
+
+        assertEquals(CardViewerEvent.OpenConversation(Uuid.NIL), opened.await())
+        assertEquals(1, opens)
+        assertFalse(vm.uiState.value.isOpeningChat)
+    }
+
+    @Test
+    fun aChatThatCannotOpenSaysSo() = runTest {
+        val vm = viewModel(openChat = { error("no chat") }) { payload }
+        val event = async(UnconfinedTestDispatcher(testScheduler)) { vm.events.first() }
+
+        vm.message()
+
+        assertEquals(CardViewerEvent.ChatFailed, event.await())
+        assertFalse(vm.uiState.value.isOpeningChat)
     }
 }

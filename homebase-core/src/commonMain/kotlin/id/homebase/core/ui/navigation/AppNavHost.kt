@@ -1,5 +1,6 @@
 package id.homebase.core.ui.navigation
 
+import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.util.failureText
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -608,7 +609,7 @@ fun AppNavHost(
     val isCallLabOpen = chromeDestination?.hasRoute(Route.DevCallLab::class) == true
     val isMediaViewerOpen by ViewerPresence.open.collectAsStateWithLifecycle()
     val paintsUnderNavigationBar =
-        chromeDestination.isCardRoute() || isVaultOverlayOpen || isViewOnceViewerOpen || isMediaViewerOpen
+        chromeDestination.isCardRoute() || chromeDestination?.hasRoute(Route.ProfileCardViewer::class) == true || isVaultOverlayOpen || isViewOnceViewerOpen || isMediaViewerOpen
     val showBottomNavigationBar = isOnTopLevelScreen && !showNavigationRail
     val railVisible = showNavigationRail && isAuthenticated && !chromeOwnedByScreen &&
         (isTopLevelRoute || (isExpanded && chromeDestination.isSidebarPlace()))
@@ -1185,11 +1186,15 @@ fun AppNavHost(
                     }
 
                     val ownOdinId = railOwner?.odinId?.domainName
-                    val openProfileCard: (String, ProfileCardDescriptor) -> Unit = remember(navController, ownOdinId, profileCardEnabled) {
-                        { odinId, sent ->
+                    var openedCardPicture by remember { mutableStateOf<HomebaseImageData?>(null) }
+                    val openProfileCard: (String, ProfileCardDescriptor, HomebaseImageData?) -> Unit = remember(navController, ownOdinId, profileCardEnabled) {
+                        { odinId, sent, picture ->
                             // Your own card is read from your own drive, which the owner's card screen does; others see what their access allows.
                             when {
-                                odinId != ownOdinId || !profileCardEnabled -> navController.navigate(Route.ProfileCardViewer(odinId, sent.circleId, sent.cardId))
+                                odinId != ownOdinId || !profileCardEnabled -> {
+                                    openedCardPicture = picture
+                                    navController.navigate(Route.ProfileCardViewer(odinId, sent.circleId, sent.cardId, picture?.fileId?.toString())) { launchSingleTop = true }
+                                }
                                 isDesktopOrWeb() -> {
                                     SettingsPaneRequest.openProfileCard(SentCard(sent.circleId))
                                     navController.navigate(Route.Settings)
@@ -2000,12 +2005,18 @@ fun AppNavHost(
                                 }
                             }
 
-                            composable<Route.ProfileCardViewer> { entry ->
+                            scoped<Route.ProfileCardViewer> { entry ->
                                 if (isAuthenticated) {
                                     val route = entry.toRoute<Route.ProfileCardViewer>()
                                     CardViewerScreen(
                                         viewModel = koinViewModel { parametersOf(route.odinId, SentCard(route.sentCircleId, route.sentCardId?.let(Uuid::parseOrNull))) },
-                                        onBack = { navController.popBackStack() },
+                                        // Gone after process death; the card then opens without it.
+                                        picture = openedCardPicture?.takeIf { it.fileId.toString() == route.pictureFileId },
+                                        onBack = { if (navController.currentBackStackEntry == entry) navController.popBackStack() },
+                                        onOpenConversation = { conversationId ->
+                                            navController.selectConversationOnChatList(conversationId)
+                                            openChats()
+                                        },
                                     )
                                 }
                             }

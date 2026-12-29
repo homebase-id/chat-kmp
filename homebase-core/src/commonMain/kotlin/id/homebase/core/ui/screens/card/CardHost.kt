@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.card
 
+import androidx.compose.ui.unit.dp
 import id.homebase.chat.profilecard.profileCardUrl
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
@@ -43,8 +44,11 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal val CARD_LOADED_TIMEOUT = 10.seconds
 
@@ -77,8 +81,12 @@ interface CardHost {
     // The page keeps the viewer's scroll, but a tile stands for the card's top.
     fun scrollToTop() {}
 
-    // Room at the page's end for chrome floating over its bottom, which the page itself knows nothing of.
-    fun reserveBottom(bottom: Dp) {}
+    // Room at the page's ends for chrome floating over them, which the page itself knows nothing of.
+    fun reserveEdges(top: Dp = 0.dp, bottom: Dp) {}
+
+    /** Reports [CardEvent.Scrolled] now and at every change, until the page reloads. */
+    fun watchScroll() {}
+    fun scrollOn() {}
 
     // A narrow page exports what it shows, so a host with no snapshot() is laid out at a tile's size while it captures tiles.
     fun sizeForTiles(on: Boolean) {}
@@ -92,6 +100,10 @@ interface CardHost {
     fun dispose()
 }
 
+/** Asks for a paint and waits for it; false when the page doesn't answer. */
+internal suspend fun CardHost.awaitPaint(): Boolean =
+    withTimeoutOrNull(PAINT_TIMEOUT) { events.onSubscription { requestPaint() }.first { it is CardEvent.Painted } } != null
+
 expect fun createCardHost(odinId: String): CardHost
 
 /**
@@ -99,9 +111,11 @@ expect fun createCardHost(odinId: String): CardHost
  * aspect ratio) and is drawn scaled down to fit, so a small preview reflows exactly like the full-size card.
  * Desktop lays out at the view's own size: wry exposes no zoom.
  * Desktop and web float a native view over Compose, which no Compose clip reaches, so they round it to [shape] themselves.
+ * Nor can Compose cover it there: while not [visible] they keep it out of sight, still loading and painting. Android and iOS
+ * draw the page under what Compose puts over it, and ignore [visible].
  */
 @Composable
-expect fun CardHostView(host: CardHost, modifier: Modifier = Modifier, layoutWidth: Dp? = null, shape: Shape = RectangleShape)
+expect fun CardHostView(host: CardHost, modifier: Modifier = Modifier, layoutWidth: Dp? = null, shape: Shape = RectangleShape, visible: Boolean = true)
 
 /**
  * Lays [content] out at its own size, as a Box would, drawn above any [CardHostView] beneath it and never above an
@@ -235,8 +249,16 @@ internal abstract class CardHostBase(protected val pageUrl: String, private val 
         if (_isLoaded.value) send(CardCommand.ScrollToTop)
     }
 
-    override fun reserveBottom(bottom: Dp) {
-        val style = CardCommand.HostStyle(bottom.value.roundToInt())
+    override fun watchScroll() {
+        if (_isLoaded.value) send(CardCommand.WatchScroll)
+    }
+
+    override fun scrollOn() {
+        if (_isLoaded.value) send(CardCommand.ScrollOn)
+    }
+
+    override fun reserveEdges(top: Dp, bottom: Dp) {
+        val style = CardCommand.HostStyle(top.value.roundToInt(), bottom.value.roundToInt())
         if (style == hostStyle) return
         hostStyle = style
         if (_isLoaded.value) send(style)
@@ -284,7 +306,7 @@ internal abstract class CardHostBase(protected val pageUrl: String, private val 
             is CardEvent.Png -> CardLog.info("png ${decodedSize(event.base64)}B ${event.width}x${event.height}")
             is CardEvent.Link -> CardLog.info("link ${event.href}")
             is CardEvent.Error -> CardLog.error(event.message)
-            is CardEvent.Edges -> Unit
+            is CardEvent.Edges, is CardEvent.Scrolled -> Unit
         }
         _events.tryEmit(event)
     }

@@ -1034,6 +1034,10 @@
     <string name="profile_card_viewer_page_failed">Couldn't open %1$s's card page. Check your connection and try again.</string>
     <string name="profile_card_viewer_another">The card that was sent can't be shown. This is another card from the same person.</string>
     <string name="profile_card_viewer_open_browser">Open in browser</string>
+    <string name="profile_card_viewer_share_title">Share %1$s's card</string>
+    <string name="profile_card_viewer_share_circle_note">Not everyone can see this card. Others who open the link see the card %1$s shows them.</string>
+    <string name="profile_card_viewer_qr_title">Scan to open %1$s's card</string>
+    <string name="profile_card_viewer_more">Show more of the card</string>
     <string name="chat_contact_unparseable">Unable to display this contact. Please update the app.</string>
     <string name="chat_contact_share">Contact</string>
     <string name="chat_contact_share_title">Send a contact</string>

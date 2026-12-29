@@ -24,6 +24,7 @@ import id.homebase.chat.widget.UnparseableTypedChip
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.image.uprightAspect
+import id.homebase.core.ui.navigation.navSharedListElement
 import id.homebase.resources.MR
 import id.homebase.resources.chat_profile_card_open
 import id.homebase.resources.chat_profile_card_picture
@@ -31,7 +32,7 @@ import id.homebase.resources.chat_profile_card_unparseable
 import org.jetbrains.compose.resources.stringResource
 
 // The card export's shape, for a picture whose preview carries no size.
-private const val CARD_ASPECT = 0.6f
+const val CARD_ASPECT = 0.6f
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -51,7 +52,7 @@ fun ProfileCardBubble(
     val uriHandler = LocalUriHandler.current
     val openInApp = LocalOpenProfileCard.current
     val aspect = remember(picture) { picture?.uprightAspect() ?: CARD_ASPECT }
-    val open = authorOdinId?.let { { openInApp?.invoke(it, descriptor) ?: uriHandler.openUri(profileCardUrl(it)) } }
+    val open = authorOdinId?.let { { openInApp?.invoke(it, descriptor, picture) ?: uriHandler.openUri(profileCardUrl(it)) } }
     Surface(
         modifier = modifier.width(260.dp),
         shape = MaterialTheme.shapes.large,
@@ -62,7 +63,7 @@ fun ProfileCardBubble(
             if (picture != null) {
                 HomebaseImage(
                     imageData = picture,
-                    modifier = Modifier.fillMaxWidth().aspectRatio(aspect),
+                    modifier = (if (open != null) Modifier.navSharedListElement(profileCardPictureKey(picture)) else Modifier).fillMaxWidth().aspectRatio(aspect),
                     contentDescription = stringResource(MR.string.chat_profile_card_picture),
                     contentScale = ContentScale.Crop,
                 )

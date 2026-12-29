@@ -5,9 +5,17 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 
 // What a screen needs to keep a piece of itself still across a NavHost transition (a shared element).
 val LocalSharedTransitionScope = staticCompositionLocalOf<SharedTransitionScope?> { null }
@@ -20,6 +28,49 @@ fun Modifier.navSharedElement(key: Any): Modifier {
     val shared = LocalSharedTransitionScope.current ?: return this
     val visibility = LocalNavAnimatedVisibilityScope.current ?: return this
     return with(shared) { this@navSharedElement.sharedElement(rememberSharedContentState(key), visibility) }
+}
+
+/** [navSharedElement] for an item of a scrolling list: coming back, it slides under the bars that cut the item off instead of over them. */
+@Composable
+fun Modifier.navSharedListElement(key: Any): Modifier {
+    val shared = LocalSharedTransitionScope.current ?: return this
+    val visibility = LocalNavAnimatedVisibilityScope.current ?: return this
+    val clip = remember { CutOffClip() }
+    return with(shared) {
+        this@navSharedListElement
+            .onPlaced { clip.item = it }
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) {
+                    clip.root = lookaheadScopeCoordinates
+                    placeable.place(0, 0)
+                }
+            }
+            .sharedElement(rememberSharedContentState(key), visibility, clipInOverlayDuringTransition = clip)
+    }
+}
+
+private class CutOffClip : SharedTransitionScope.OverlayClip {
+    var root: LayoutCoordinates? = null
+    var item: LayoutCoordinates? = null
+
+    override fun getClipPath(sharedContentState: SharedTransitionScope.SharedContentState, bounds: Rect, layoutDirection: LayoutDirection, density: Density): Path? {
+        val root = root?.takeIf { it.isAttached } ?: return null
+        val item = item?.takeIf { it.isAttached } ?: return null
+        val whole = root.localBoundingBoxOf(item, clipBounds = false)
+        val visible = root.localBoundingBoxOf(item, clipBounds = true)
+        if (visible.isEmpty) return null
+        return Path().apply {
+            addRect(
+                Rect(
+                    left = 0f,
+                    top = if (visible.top > whole.top) visible.top else 0f,
+                    right = root.size.width.toFloat(),
+                    bottom = if (visible.bottom < whole.bottom) visible.bottom else root.size.height.toFloat(),
+                ),
+            )
+        }
+    }
 }
 
 /** Grows from, or shrinks into, the element with the same [key] on the other route, fading one into the other. */
