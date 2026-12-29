@@ -13,4 +13,5 @@ actual fun PdfPageViewer(
     modifier: Modifier,
     contentPadding: PaddingValues,
     backdrop: Color,
+    onZoomedChanged: (Boolean) -> Unit,
 ) = RenderedPdfPageViewer(filePath, onTap, onFailed, modifier, contentPadding, backdrop)

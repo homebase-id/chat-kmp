@@ -179,7 +179,7 @@ internal fun splitMarkdownBlocks(text: String, maxLength: Int = MARKDOWN_BLOCK_M
 
 /**
  * The preview itself, with no chrome around it; [path] is a local file of [kind]. Documents scroll through
- * [contentPadding]; [backdrop] is painted around a PDF's pages.
+ * [contentPadding]; [backdrop] is painted around a PDF's pages, and [onZoomedChanged] is that of [PdfPageViewer].
  */
 @Composable
 fun FilePreviewContent(
@@ -192,6 +192,7 @@ fun FilePreviewContent(
     contentPadding: PaddingValues = PaddingValues(),
     contentType: String? = null,
     backdrop: Color = Color.Unspecified,
+    onZoomedChanged: (Boolean) -> Unit = {},
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when (kind) {
@@ -203,7 +204,7 @@ fun FilePreviewContent(
                 onError = onFailed,
             )
             FilePreviewKind.Video -> LocalVideoPlayerSurface(path, Modifier.fillMaxSize().padding(bottom = contentPadding.calculateBottomPadding()))
-            FilePreviewKind.Pdf -> PdfPageViewer(path, onTap, onFailed, Modifier.fillMaxSize(), contentPadding, backdrop)
+            FilePreviewKind.Pdf -> PdfPageViewer(path, onTap, onFailed, Modifier.fillMaxSize(), contentPadding, backdrop, onZoomedChanged)
             FilePreviewKind.Text -> TextPreview(path, isMonospacePreview(name, contentType), onTap, onFailed, contentPadding)
             FilePreviewKind.Markdown -> MarkdownPreview(path, onTap, onFailed, contentPadding)
             FilePreviewKind.Docx -> DocxPreview(path, onTap, onFailed, contentPadding)

@@ -12,10 +12,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
@@ -24,86 +24,112 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.widget.preview.FilePreviewContent
 import id.homebase.chat.widget.preview.FilePreviewKind
 import id.homebase.chat.widget.preview.PreviewFailed
+import id.homebase.chat.widget.preview.PreviewFile
+import id.homebase.core.media.MediaPager
+import id.homebase.core.media.pagerArrowKeys
 import id.homebase.core.ui.stableSystemBarsPadding
-import id.homebase.core.util.formatTimestamp
+import id.homebase.core.util.supportsHoverActions
+import id.homebase.core.widget.PageArrows
 import id.homebase.resources.MR
 import id.homebase.resources.chat_message_download_file
+import id.homebase.resources.file_preview_position
 import id.homebase.resources.menu_back
 import org.jetbrains.compose.resources.stringResource
-import kotlin.time.Instant
 
 /**
- * Fullscreen preview of a chat file attachment: [FullScreenMediaViewer]'s chrome (a name + date top bar that a tap
- * toggles, back-arrow to dismiss) around the shared [FilePreviewContent]. [filePath] is the already-decrypted
- * local file from the DecryptFile path; null while it's still decrypting → spinner.
+ * Fullscreen preview of a chat message's documents: [FullScreenMediaViewer]'s chrome (a name + date top bar that a tap
+ * toggles, back-arrow to dismiss) around the shared [FilePreviewContent], a page to each file. [filePath] is a file's
+ * already-decrypted local copy; null while it's still decrypting → spinner. [onReached] is told each file the viewer comes
+ * to rest on, the first one included: a file only swiped past is never asked for.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatFilePreview(
-    title: String,
-    kind: FilePreviewKind,
-    userDate: Instant,
-    filePath: String?,
-    isDownloading: Boolean,
-    onDownload: () -> Unit,
+    data: FullScreenOverlay.FilePreviewData,
+    filePath: (payloadKey: String) -> String?,
+    isDownloading: (payloadKey: String) -> Boolean,
+    onDownload: (payloadKey: String) -> Unit,
     onDismiss: () -> Unit,
     animatedVisibilityScope: AnimatedVisibilityScope?,
     modifier: Modifier = Modifier,
+    onReached: (payloadKey: String) -> Unit = {},
 ) {
+    val files = data.files
+    val pagerState = rememberPagerState(files.indexOfFirst { it.payloadKey == data.payloadKey }.coerceAtLeast(0)) { files.size }
+    val current = files[pagerState.currentPage]
     var showUI by remember { mutableStateOf(true) }
-    var failed by remember(filePath) { mutableStateOf(false) }
+    var zoomedPage by remember { mutableStateOf<Int?>(null) }
 
     val closing = animatedVisibilityScope?.transition?.targetState == EnterExitState.PostExit
-    val immersive = viewerBackdrop(showUI, barsMayHide = !closing, onBarsRevealed = { showUI = true })
-    val backdrop = when (kind) {
-        FilePreviewKind.Pdf, FilePreviewKind.Image, FilePreviewKind.Video -> immersive
-        // Their text is in theme colours, unreadable on black in the light theme.
-        FilePreviewKind.Text, FilePreviewKind.Markdown, FilePreviewKind.Docx -> MaterialTheme.colorScheme.surface
-    }
+    val backdrop = viewerBackdrop(showUI, barsMayHide = !closing, onBarsRevealed = { showUI = true })
     val systemBars = stableSystemBarsPadding()
     val direction = LocalLayoutDirection.current
 
+    val focusRequester = remember { FocusRequester() }
+    val currentOnReached by rememberUpdatedState(onReached)
+    LaunchedEffect(pagerState.settledPage) {
+        // Again on each page: a click into a text takes the focus, and leaves with the page it was on.
+        focusRequester.requestFocus()
+        currentOnReached(files[pagerState.settledPage].payloadKey)
+    }
+
     Box(
-        modifier = modifier.fillMaxSize().background(backdrop),
+        modifier = modifier
+            .fillMaxSize()
+            .background(backdrop)
+            .focusRequester(focusRequester)
+            .pagerArrowKeys(pagerState)
+            .focusTarget(),
     ) {
-        if (failed) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { PreviewFailed() }
-        } else if (filePath == null) {
-            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-        } else {
-            FilePreviewContent(
-                path = filePath,
-                name = title,
-                kind = kind,
-                modifier = Modifier.padding(start = systemBars.calculateStartPadding(direction), end = systemBars.calculateEndPadding(direction)),
-                onTap = { showUI = !showUI },
-                onFailed = {
-                    failed = true
-                    showUI = true
-                },
+        MediaPager(
+            pageCount = files.size,
+            state = pagerState,
+            userScrollEnabled = zoomedPage != pagerState.settledPage,
+            // A lone file gets no pager.
+            nested = true,
+        ) { page ->
+            val file = files[page]
+            DisposableEffect(page) { onDispose { if (zoomedPage == page) zoomedPage = null } }
+            FilePage(
+                file = file,
+                path = filePath(file.payloadKey),
+                fetchFailed = file.payloadKey in data.failedKeys,
+                isSettled = page == pagerState.settledPage,
+                backdrop = backdrop,
                 contentPadding = PaddingValues(
+                    start = systemBars.calculateStartPadding(direction),
                     top = systemBars.calculateTopPadding() + 64.dp,
+                    end = systemBars.calculateEndPadding(direction),
                     bottom = systemBars.calculateBottomPadding(),
                 ),
-                backdrop = backdrop,
+                onTap = { showUI = !showUI },
+                onFailed = { showUI = true },
+                onZoomedChanged = { zoomed -> if (zoomed) zoomedPage = page else if (zoomedPage == page) zoomedPage = null },
             )
         }
+
+        PageArrows(pagerState, visible = { showUI && supportsHoverActions() })
 
         AnimatedVisibility(
             visible = showUI,
@@ -113,19 +139,8 @@ fun ChatFilePreview(
         ) {
             TopAppBar(
                 title = {
-                    Column {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = formatTimestamp(userDate),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
+                    val position = if (files.size > 1) stringResource(MR.string.file_preview_position, pagerState.currentPage + 1, files.size) else null
+                    ViewerTitle(current.name, data.userDate, position)
                 },
                 navigationIcon = {
                     IconButton(onClick = onDismiss) {
@@ -136,8 +151,9 @@ fun ChatFilePreview(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onDownload, enabled = !isDownloading) {
-                        if (isDownloading) {
+                    val downloading = isDownloading(current.payloadKey)
+                    IconButton(onClick = { onDownload(current.payloadKey) }, enabled = !downloading) {
+                        if (downloading) {
                             CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                         } else {
                             Icon(
@@ -147,6 +163,50 @@ fun ChatFilePreview(
                         }
                     }
                 },
+            )
+        }
+    }
+}
+
+@Composable
+private fun FilePage(
+    file: PreviewFile,
+    path: String?,
+    fetchFailed: Boolean,
+    isSettled: Boolean,
+    backdrop: Color,
+    contentPadding: PaddingValues,
+    onTap: () -> Unit,
+    onFailed: () -> Unit,
+    onZoomedChanged: (Boolean) -> Unit,
+) {
+    var unreadable by remember(path) { mutableStateOf(false) }
+    val failed = fetchFailed || unreadable
+    val currentOnFailed by rememberUpdatedState(onFailed)
+    LaunchedEffect(failed, isSettled) { if (failed && isSettled) currentOnFailed() }
+
+    val pageBackdrop = when (file.kind) {
+        FilePreviewKind.Pdf, FilePreviewKind.Image, FilePreviewKind.Video -> if (failed) MaterialTheme.colorScheme.surface else backdrop
+        // Their text is in theme colours, unreadable on black in the light theme.
+        FilePreviewKind.Text, FilePreviewKind.Markdown, FilePreviewKind.Docx -> MaterialTheme.colorScheme.surface
+    }
+    val direction = LocalLayoutDirection.current
+    Box(Modifier.fillMaxSize().background(pageBackdrop), contentAlignment = Alignment.Center) {
+        if (failed) {
+            PreviewFailed()
+        } else if (path == null) {
+            CircularProgressIndicator()
+        } else {
+            FilePreviewContent(
+                path = path,
+                name = file.name,
+                kind = file.kind,
+                modifier = Modifier.padding(start = contentPadding.calculateStartPadding(direction), end = contentPadding.calculateEndPadding(direction)),
+                onTap = onTap,
+                onFailed = { unreadable = true },
+                contentPadding = PaddingValues(top = contentPadding.calculateTopPadding(), bottom = contentPadding.calculateBottomPadding()),
+                backdrop = pageBackdrop,
+                onZoomedChanged = onZoomedChanged,
             )
         }
     }

@@ -21,6 +21,7 @@ actual fun PdfPageViewer(
     modifier: Modifier,
     contentPadding: PaddingValues,
     backdrop: Color,
+    onZoomedChanged: (Boolean) -> Unit,
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Text(

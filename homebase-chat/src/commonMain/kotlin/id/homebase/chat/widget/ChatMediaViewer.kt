@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.core.clipboard.canCopyImageToClipboard
@@ -117,16 +118,18 @@ internal fun ChatMediaViewer(
             onDismiss = { onUiAction(CloseFullScreenOverlay) },
         )
 
-        is FullScreenOverlay.FilePreviewData -> ChatFilePreview(
-            title = data.title,
-            kind = data.kind,
-            userDate = data.userDate,
-            filePath = uiState.decryptedFiles[DecryptedFileKey(data.fileId, data.payloadKey)],
-            isDownloading = "${data.messageId}_${data.payloadKey}" in uiState.downloadingFiles,
-            onDownload = { onUiAction(DownloadMedia(data.messageId, data.payloadKey)) },
-            onDismiss = { onUiAction(CloseFullScreenOverlay) },
-            animatedVisibilityScope = animatedVisibilityScope,
-        )
+        // One opened while another still fades out would take over its page.
+        is FullScreenOverlay.FilePreviewData -> key(data.messageId, data.payloadKey) {
+            ChatFilePreview(
+                data = data,
+                filePath = { key -> uiState.decryptedFiles[DecryptedFileKey(data.fileId, key)] },
+                isDownloading = { key -> "${data.messageId}_$key" in uiState.downloadingFiles },
+                onDownload = { key -> onUiAction(DownloadMedia(data.messageId, key)) },
+                onReached = { key -> onUiAction(ConversationListUiAction.FilePreviewReached(data.messageId, key)) },
+                onDismiss = { onUiAction(CloseFullScreenOverlay) },
+                animatedVisibilityScope = animatedVisibilityScope,
+            )
+        }
     }
 }
 

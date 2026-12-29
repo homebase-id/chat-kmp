@@ -4,7 +4,7 @@ import id.homebase.chat.services.convo.ConversationService
 import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.api.image.SendQuality
 import id.homebase.core.settings.SendQualityApp
-import id.homebase.chat.widget.preview.FilePreviewKind
+import id.homebase.chat.widget.preview.PreviewFile
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Immutable
 import id.homebase.api.client.KeyHeader
@@ -481,11 +481,12 @@ sealed interface FullScreenOverlay {
     data class FilePreviewData(
         val messageId: Uuid,
         val fileId: Uuid,
+        val files: List<PreviewFile>,
+        /** The one of [files] it opens on. */
         val payloadKey: String,
-        val title: String,
-        val name: String,
-        val kind: FilePreviewKind,
         val userDate: Instant,
+        /** Those of several [files] that couldn't be fetched; a lone file closes the viewer instead. */
+        val failedKeys: Set<String> = emptySet(),
     ) : FullScreenOverlay.MediaViewer
 }
 

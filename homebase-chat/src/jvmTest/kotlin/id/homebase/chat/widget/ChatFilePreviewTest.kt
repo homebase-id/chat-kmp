@@ -5,12 +5,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
@@ -20,10 +22,17 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.widget.preview.FilePreviewKind
+import id.homebase.chat.widget.preview.PreviewFile
 import id.homebase.core.ui.SystemBars
 import id.homebase.core.ui.theme.HomebaseTheme
 import java.io.File
@@ -32,6 +41,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Instant
+import kotlin.uuid.Uuid
 
 @OptIn(ExperimentalTestApi::class)
 class ChatFilePreviewTest {
@@ -48,6 +58,9 @@ class ChatFilePreviewTest {
             append("trailer\n<< /Root 1 0 R /Size ${pages + 3} >>\n%%EOF\n")
         })
     }
+
+    private fun viewer(vararg files: PreviewFile, opened: String = files.first().payloadKey, failed: Set<String> = emptySet()) =
+        FullScreenOverlay.FilePreviewData(Uuid.random(), Uuid.random(), files.toList(), opened, Instant.fromEpochSeconds(0), failed)
 
     private fun ComposeUiTest.firstPage(): Rect =
         onNodeWithContentDescription("PDF page 1 of 3").fetchSemanticsNode().boundsInRoot
@@ -67,7 +80,7 @@ class ChatFilePreviewTest {
         setContent {
             HomebaseTheme(darkTheme = false) {
                 AnimatedVisibility(open, exit = fadeOut(tween(1_000))) {
-                    ChatFilePreview("a.pdf", FilePreviewKind.Pdf, Instant.fromEpochSeconds(0), file.path, false, {}, {}, this)
+                    ChatFilePreview(viewer(PreviewFile("a", "a.pdf", FilePreviewKind.Pdf)), { file.path }, { false }, {}, {}, this)
                 }
             }
         }
@@ -106,7 +119,7 @@ class ChatFilePreviewTest {
         setContent {
             HomebaseTheme(darkTheme = false) {
                 surface = MaterialTheme.colorScheme.surface
-                ChatFilePreview("a.txt", FilePreviewKind.Text, Instant.fromEpochSeconds(0), file.path, false, {}, {}, null)
+                ChatFilePreview(viewer(PreviewFile("a", "a.txt", FilePreviewKind.Text)), { file.path }, { false }, {}, {}, null)
             }
         }
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("readable").fetchSemanticsNodes().isNotEmpty() }
@@ -114,5 +127,74 @@ class ChatFilePreviewTest {
         tapToggle()
         assertTrue(SystemBars.hidden.value)
         assertEquals(surface, edgeColor())
+    }
+
+    private val threeTexts = arrayOf("a", "b", "c").map { PreviewFile(it, "$it.txt", FilePreviewKind.Text) }.toTypedArray()
+
+    @Test
+    fun aMessagesFilesArePagedFromTheOneTappedAndFetchedOnlyWhenReached() = runComposeUiTest {
+        val paths = threeTexts.associate { it.payloadKey to tempFile(".txt", "body of ${it.name}").path }
+        val reached = mutableStateListOf<String>()
+        val downloaded = mutableListOf<String>()
+        setContent {
+            HomebaseTheme {
+                ChatFilePreview(
+                    viewer(*threeTexts, opened = "b"), { key -> paths[key].takeIf { key in reached } }, { false }, { downloaded += it }, {}, null,
+                    onReached = { reached += it },
+                )
+            }
+        }
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("body of b.txt").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("b.txt").assertExists()
+        onNodeWithText("2 of 3", substring = true).assertExists()
+        assertEquals(listOf("b"), reached.toList())
+
+        onRoot().performTouchInput { swipeLeft() }
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("body of c.txt").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("c.txt").assertExists()
+        onNodeWithText("3 of 3", substring = true).assertExists()
+        assertEquals(listOf("b", "c"), reached.toList())
+        onNodeWithContentDescription("Download file").performClick()
+        assertEquals(listOf("c"), downloaded)
+
+        onRoot().performKeyInput { pressKey(Key.DirectionLeft) }
+        waitForIdle()
+        onNodeWithText("2 of 3", substring = true).assertExists()
+        onNodeWithContentDescription("Previous item").performClick()
+        waitForIdle()
+        onNodeWithText("1 of 3", substring = true).assertExists()
+        assertEquals(0, onAllNodesWithContentDescription("Previous item").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun aFileThatFailedShowsSoAndDoesNotStopTheSwipe() = runComposeUiTest {
+        val path = tempFile(".txt", "readable").path
+        setContent {
+            HomebaseTheme {
+                ChatFilePreview(viewer(*threeTexts, opened = "a", failed = setOf("b")), { key -> path.takeIf { key != "b" } }, { false }, {}, {}, null)
+            }
+        }
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("readable").fetchSemanticsNodes().isNotEmpty() }
+        tapToggle()
+        assertTrue(SystemBars.hidden.value)
+
+        onRoot().performTouchInput { swipeLeft() }
+        waitForIdle()
+        onNodeWithText("This file can't be shown here.").assertExists()
+        onNodeWithText("2 of 3", substring = true).assertExists()
+        assertFalse(SystemBars.hidden.value, "a page with nothing to tap needs its bar")
+
+        onRoot().performTouchInput { swipeLeft() }
+        waitForIdle()
+        onNodeWithText("3 of 3", substring = true).assertExists()
+    }
+
+    @Test
+    fun aLoneFileHasNoPositionAndNoArrows() = runComposeUiTest {
+        val path = tempFile(".txt", "readable").path
+        setContent { HomebaseTheme { ChatFilePreview(viewer(threeTexts[0]), { path }, { false }, {}, {}, null) } }
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("readable").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(0, onAllNodesWithText("1 of 1", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, onAllNodesWithContentDescription("Next item").fetchSemanticsNodes().size)
     }
 }

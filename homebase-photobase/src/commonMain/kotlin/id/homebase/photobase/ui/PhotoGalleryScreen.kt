@@ -20,13 +20,10 @@ import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
@@ -43,13 +40,11 @@ import co.touchlab.kermit.Logger
 import id.homebase.chat.widget.ViewerAction
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.showSaveFailed
-import id.homebase.core.widget.PageArrow
+import id.homebase.core.widget.PageArrows
 import id.homebase.core.widget.adaptiveSheetIsWide
 import id.homebase.photobase.info.PhotoInfoPanel
 import id.homebase.photobase.info.PhotoInfoSource
 import id.homebase.resources.error_unknown
-import id.homebase.resources.media_carousel_next
-import id.homebase.resources.media_carousel_previous
 import id.homebase.resources.photobase_action_add_to
 import id.homebase.resources.photobase_add_to_library
 import id.homebase.resources.photobase_bin_title
@@ -65,8 +60,6 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -776,7 +769,7 @@ internal fun GalleryViewer(
                     )
                 }
             }
-            PageArrows(pagerState) { wide && arrowsShown && showUI.value && !zoomed && !flying }
+            PageArrows(pagerState, visible = { wide && arrowsShown && showUI.value && !zoomed && !flying })
         }
         infoPanel?.let { panel ->
             AnimatedVisibility(panelOpen) {
@@ -798,24 +791,6 @@ private fun TileStandIn(
         // Cropped like the tile in a box of the video's shape, so the square tile uncrops; fitted when the shape isn't known.
         val scale = if (aspect != null) ContentScale.Crop else ContentScale.Fit
         item.rememberTileImageData()?.let { HomebaseImage(it, contentDescription = null, contentScale = scale, modifier = Modifier.fillMaxSize()) }
-    }
-}
-
-/** Not focusable: the arrow keys stay with the pager. */
-@Composable
-private fun PageArrows(pagerState: PagerState, visible: () -> Boolean) {
-    val scope = rememberCoroutineScope()
-    val turn = { step: Int -> scope.launch { pagerState.animateScrollToPage(pagerState.targetPage + step) } }
-    val unfocused = Modifier.focusProperties { canFocus = false }
-    AnimatedVisibility(visible(), Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
-        Box {
-            if (pagerState.targetPage > 0) {
-                PageArrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(MR.string.media_carousel_previous), unfocused.align(Alignment.CenterStart)) { turn(-1) }
-            }
-            if (pagerState.targetPage < pagerState.pageCount - 1) {
-                PageArrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(MR.string.media_carousel_next), unfocused.align(Alignment.CenterEnd)) { turn(1) }
-            }
-        }
     }
 }
 

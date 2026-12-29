@@ -11,7 +11,9 @@ import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -58,8 +60,10 @@ actual fun PdfPageViewer(
     modifier: Modifier,
     contentPadding: PaddingValues,
     backdrop: Color,
+    onZoomedChanged: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
+    val currentOnZoomedChanged by rememberUpdatedState(onZoomedChanged)
     // A Dialog's context isn't the Activity, and the Activity's fragments can't live in the Dialog's window.
     if (context !is FragmentActivity) return RenderedPdfPageViewer(filePath, onTap, onFailed, modifier, contentPadding, backdrop)
     val uri = remember(filePath) { Uri.fromFile(File(filePath)) }
@@ -97,6 +101,7 @@ actual fun PdfPageViewer(
             if (existing == null || orphaned) {
                 val fragment = ReportingPdfViewerFragment().also {
                     it.onFailed = onFailed
+                    it.onZoomedChanged = { zoomed -> currentOnZoomedChanged(zoomed) }
                     it.scrollInset = scrollInset
                 }
                 fm.beginTransaction()
@@ -121,6 +126,7 @@ actual fun PdfPageViewer(
 
 class ReportingPdfViewerFragment : PdfViewerFragment() {
     var onFailed: (() -> Unit)? = null
+    var onZoomedChanged: ((Boolean) -> Unit)? = null
     var scrollInset: Insets = Insets.NONE
         set(value) {
             field = value
@@ -135,6 +141,7 @@ class ReportingPdfViewerFragment : PdfViewerFragment() {
         pdfView.clipToPadding = false
         pdfView.applyScrollInset()
         pdfView.addOnViewportChangedListener(ZoomPivotFix(pdfView))
+        pdfView.addOnViewportChangedListener(ZoomReport(pdfView) { onZoomedChanged?.invoke(it) })
     }
 
     override fun onDestroyView() {
@@ -163,6 +170,17 @@ private class ZoomPivotFix(private val pdfView: PdfView) : PdfView.OnViewportCha
         zoom = zoomLevel
         // At the very top the library has already stopped short.
         if (pdfView.scrollY > 0) pdfView.scrollBy(0, -drift.roundToInt())
+    }
+}
+
+private class ZoomReport(private val pdfView: PdfView, private val onChanged: (Boolean) -> Unit) : PdfView.OnViewportChangedListener {
+    private var zoomed = false
+
+    override fun onViewportChanged(firstVisiblePage: Int, visiblePagesCount: Int, pageLocations: SparseArray<RectF>, zoomLevel: Float) {
+        val pansSideways = pdfView.canScrollHorizontally(1) || pdfView.canScrollHorizontally(-1)
+        if (pansSideways == zoomed) return
+        zoomed = pansSideways
+        onChanged(zoomed)
     }
 }
 

@@ -176,7 +176,7 @@ class FeedMediaOverlayTest {
         val overlay = assertIs<FullScreenOverlay.FilePreviewData>(feedMediaOverlay(item, 1, "Frodo"))
         assertEquals("pst_mdi1", overlay.payloadKey)
         assertEquals(item.fileId, overlay.fileId)
-        assertEquals(FilePreviewKind.Pdf, overlay.kind)
+        assertEquals(FilePreviewKind.Pdf, overlay.files.single().kind)
     }
 
     @Test

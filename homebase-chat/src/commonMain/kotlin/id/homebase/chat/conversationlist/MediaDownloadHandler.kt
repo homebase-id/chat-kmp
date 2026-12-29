@@ -34,6 +34,7 @@ import id.homebase.chat.widget.opened
 import id.homebase.chat.widget.preview.audioCopyNamedByItsBytes
 import id.homebase.chat.widget.preview.chatChipPreviewKind
 import id.homebase.chat.widget.preview.decryptedCopyName
+import id.homebase.chat.widget.preview.previewFiles
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.util.AlbumSaveResult
@@ -295,10 +296,31 @@ internal class MediaDownloadHandler(
         is AlbumSaveResult.Refused -> sendEvent(OfferRefusedSave(saved))
     }
 
-    private fun closePreviewOf(fileId: Uuid, payloadKey: String) {
+    private fun previewFailed(fileId: Uuid, payloadKey: String) {
         messagesUiState.update {
             val open = it.fullScreenOverlay as? FullScreenOverlay.FilePreviewData
-            if (open != null && open.fileId == fileId && open.payloadKey == payloadKey) it.closeMediaViewer() else it
+            when {
+                open == null || open.fileId != fileId || open.files.none { file -> file.payloadKey == payloadKey } -> it
+                open.files.size == 1 -> it.closeMediaViewer()
+                else -> it.copy(fullScreenOverlay = open.copy(failedKeys = open.failedKeys + payloadKey))
+            }
+        }
+    }
+
+    fun handleFilePreviewReached(action: ConversationListUiAction.FilePreviewReached) {
+        val message = messagesUiState.value.messageById(action.messageId) ?: return
+        val key = DecryptedFileKey(message.fileId, action.payloadKey)
+        scope.launch {
+            val known = messagesUiState.value.decryptedFiles[key]
+            if (known != null && fileOperationsProvider.sourceExists(known)) return@launch
+            messagesUiState.update {
+                val open = it.fullScreenOverlay
+                it.copy(
+                    decryptedFiles = (it.decryptedFiles - key).toPersistentMap(),
+                    fullScreenOverlay = if (open is FullScreenOverlay.FilePreviewData) open.copy(failedKeys = open.failedKeys - action.payloadKey) else open,
+                )
+            }
+            handleDecryptFile(ConversationListUiAction.DecryptFile(action.messageId, action.payloadKey))
         }
     }
 
@@ -343,13 +365,13 @@ internal class MediaDownloadHandler(
                         "stream returned false file=${message.fileId} key=${action.payloadKey} " +
                             "contentType=${payload.contentType} bytesWritten=${payload.bytesWritten} path=$filePath"
                     }
-                    closePreviewOf(message.fileId, action.payloadKey)
+                    previewFailed(message.fileId, action.payloadKey)
                     sendEvent(ShowErrorMessage(MR.string.chat_error_downloading_file))
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                closePreviewOf(message.fileId, action.payloadKey)
+                previewFailed(message.fileId, action.payloadKey)
                 if (e is FileTooLargeForMemoryException) {
                     sendEvent(ShowErrorMessage(MR.string.chat_error_file_too_large_here))
                     return@launch
@@ -458,33 +480,14 @@ internal class MediaDownloadHandler(
 
                     selectedPayload.isAudio() -> {}
                     chatChipPreviewKind(contentType, selectedPayload.filename() ?: selectedPayload.key, selectedPayload.bytesWritten) != null -> {
-                        val name = selectedPayload.filename() ?: selectedPayload.key
-                        val kind = chatChipPreviewKind(contentType, name, selectedPayload.bytesWritten) ?: return@launch
-                        val key = DecryptedFileKey(action.message.fileId, action.payloadKey)
-                        val known = messagesUiState.value.decryptedFiles[key]
-                        val needDecrypt = known == null || !fileOperationsProvider.sourceExists(known)
                         messagesUiState.update {
                             it.copy(
                                 fullScreenOverlay = FullScreenOverlay.FilePreviewData(
                                     messageId = action.message.id,
                                     fileId = action.message.fileId,
+                                    files = action.message.payloads.previewFiles(),
                                     payloadKey = action.payloadKey,
-                                    title = name,
-                                    name = name,
-                                    kind = kind,
                                     userDate = action.message.userDate,
-                                )
-                            )
-                        }
-                        if (needDecrypt) {
-                            if (known != null) {
-                                messagesUiState.update {
-                                    it.copy(decryptedFiles = it.decryptedFiles.toMutableMap().apply { remove(key) }.toPersistentMap())
-                                }
-                            }
-                            dispatch(
-                                ConversationListUiAction.DecryptFile(
-                                    action.message.id, action.payloadKey
                                 )
                             )
                         }

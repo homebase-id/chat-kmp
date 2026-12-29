@@ -5,6 +5,7 @@ package id.homebase.core.pdf
 import id.homebase.api.file.nsFileUrl
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -17,7 +18,10 @@ import androidx.compose.ui.viewinterop.UIKitView
 import id.homebase.core.util.toUIColor
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.PDFKit.PDFDocument
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSOperationQueue
 import platform.PDFKit.PDFView
+import platform.PDFKit.PDFViewScaleChangedNotification
 import platform.UIKit.UIEdgeInsetsMake
 import platform.UIKit.UIScrollView
 import platform.UIKit.UIScrollViewContentInsetAdjustmentBehavior
@@ -25,6 +29,9 @@ import platform.UIKit.UITapGestureRecognizer
 import platform.UIKit.UIView
 import platform.darwin.NSObject
 import platform.objc.sel_registerName
+
+// The fitted scale comes back from a pinch a hair off.
+private const val FIT_TOLERANCE = 1.01
 
 private class TapHandler(private val onTap: () -> Unit) : NSObject() {
     @Suppress("unused")
@@ -48,6 +55,7 @@ actual fun PdfPageViewer(
     modifier: Modifier,
     contentPadding: PaddingValues,
     backdrop: Color,
+    onZoomedChanged: (Boolean) -> Unit,
 ) {
     val document = remember(filePath) {
         runCatching { PDFDocument(nsFileUrl(filePath)) }.getOrNull()?.takeIf { !it.isLocked() && it.pageCount() > 0uL }
@@ -57,13 +65,27 @@ actual fun PdfPageViewer(
         LaunchedEffect(filePath) { currentOnFailed() }
         return
     }
+    val currentOnZoomedChanged by rememberUpdatedState(onZoomedChanged)
+    val pdfView = remember { PDFView() }
+    DisposableEffect(pdfView) {
+        var zoomed = false
+        val center = NSNotificationCenter.defaultCenter
+        val observer = center.addObserverForName(PDFViewScaleChangedNotification, pdfView, NSOperationQueue.mainQueue) {
+            val wider = pdfView.scaleFactor() > pdfView.scaleFactorForSizeToFit() * FIT_TOLERANCE
+            if (wider != zoomed) {
+                zoomed = wider
+                currentOnZoomedChanged(wider)
+            }
+        }
+        onDispose { center.removeObserver(observer) }
+    }
     val tapHandler = remember {
         if (onTap != null) TapHandler(onTap) else null
     }
 
     UIKitView<UIView>(
         factory = {
-            PDFView().apply {
+            pdfView.apply {
                 setAutoScales(true)
                 setDocument(document)
                 if (tapHandler != null) {
@@ -76,8 +98,7 @@ actual fun PdfPageViewer(
                 }
             }
         },
-        update = { view ->
-            val pdfView = view as PDFView
+        update = {
             if (pdfView.document() != document) {
                 pdfView.setDocument(document)
             }
