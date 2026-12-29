@@ -8,8 +8,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class ContactService(
     private val contactRepository: ContactRepository,
@@ -32,6 +33,7 @@ class ContactService(
     val names: StateFlow<Map<OdinId, String>> = _names.asStateFlow()
 
     private var started = false
+    private val publishing = Mutex()
 
     fun start() {
         if (started) return
@@ -41,24 +43,34 @@ class ContactService(
         connections.start()
 
         scope.launch {
-            combine(
-                contactRepository.contacts.map { list -> list.mapNotNull { it.toContactUiModel() } },
-                connections.connections
-            ) { contacts, connectionState ->
-                val savedIds = contacts.mapTo(HashSet()) { it.odinId }
-                val unsaved = connectionState
-                    .unsavedConnections(savedIds.mapTo(HashSet()) { it.domainName })
-                    .map { ContactUiModel.fallbackFor(it) }
-                savedIds to (contacts + unsaved).map { it.withConnection(connectionState) }
-            }.collect { (savedIds, merged) ->
-                _savedContactIdentities.value = savedIds
-                // Publish lookups before the list so an observer of contacts never resolves against a stale map.
-                contactByOdinId.value = merged.associateBy { it.odinId }
-                // Saved contacts only, and equal maps don't re-emit: connection changes leave names' readers alone.
-                _names.value = merged.filter { it.odinId in savedIds }.associate { it.odinId to it.name }
-                _contacts.value = merged
-            }
+            combine(contactRepository.contacts, connections.connections) { _, _ -> }.collect { publish() }
         }
+    }
+
+    /**
+     * Reads the contacts drive from this device again, and returns with [contacts], [names] and the lookups holding it: for a
+     * caller that shows names right after a sync wrote them, which the collector above would only catch up with later.
+     */
+    suspend fun reload() {
+        contactRepository.loadAll()
+        publish()
+    }
+
+    // From the values as they are under the lock, so what is published never goes back to an older list.
+    private suspend fun publish() = publishing.withLock {
+        val contacts = contactRepository.contacts.value.mapNotNull { it.toContactUiModel() }
+        val connectionState = connections.connections.value
+        val savedIds = contacts.mapTo(HashSet()) { it.odinId }
+        val unsaved = connectionState
+            .unsavedConnections(savedIds.mapTo(HashSet()) { it.domainName })
+            .map { ContactUiModel.fallbackFor(it) }
+        val merged = (contacts + unsaved).map { it.withConnection(connectionState) }
+        _savedContactIdentities.value = savedIds
+        // Publish lookups before the list so an observer of contacts never resolves against a stale map.
+        contactByOdinId.value = merged.associateBy { it.odinId }
+        // Saved contacts only, and equal maps don't re-emit: connection changes leave names' readers alone.
+        _names.value = merged.filter { it.odinId in savedIds }.associate { it.odinId to it.name }
+        _contacts.value = merged
     }
 
     private fun ContactUiModel.withConnection(connectionState: ConnectionState): ContactUiModel {

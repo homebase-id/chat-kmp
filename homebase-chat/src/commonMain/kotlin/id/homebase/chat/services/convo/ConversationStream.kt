@@ -208,10 +208,15 @@ class ConversationStream(
     private var statusScanJob: Job? = null
     private var groupChangesScanDone = false
 
-    // Per session: null until a sync of Chat's has stopped with files, then whether the last one got to its end. A list
-    // held by a first load is loaded for that sync when it opens.
+    // Per session: the last sync of Chat's that stopped with files, null until one has. A list held by a first load is
+    // loaded for that sync when it opens.
+    private class ChatSyncStop(val gotToItsEnd: Boolean)
+
     @Volatile
-    private var chatSyncGotToItsEnd: Boolean? = null
+    private var lastChatSyncStop: ChatSyncStop? = null
+
+    // A stop left to the opening, and the opening's last look for one, happen one at a time: neither misses the other.
+    private val openingLock = Mutex()
     // endregion
 
     // region Auto-unarchive: incoming message for archived conversation
@@ -387,9 +392,13 @@ class ConversationStream(
                                     "decision=${if (shouldRecount) "RECOUNT" else "SKIP"}"
                             }
                             groupChangesScanDone = true
-                            // Before the check: an opening that lands between the two still finds it.
-                            chatSyncGotToItsEnd = gotToItsEnd
-                            if (!waitsForFirstLoad()) scope.launch { reloadAfterSync(isAll = gotToItsEnd, recount = shouldRecount) }
+                            val leftToTheOpening = openingLock.withLock {
+                                lastChatSyncStop = ChatSyncStop(gotToItsEnd)
+                                waitsForFirstLoad()
+                            }
+                            if (!leftToTheOpening) {
+                                scope.launch { reloadAfterSync(recount = shouldRecount) { groupChanges.takeInSynced(isAll = gotToItsEnd) } }
+                            }
                         }
 
                         // Nothing synced, but the app may have been closed before it took in the last ones.
@@ -1453,7 +1462,7 @@ class ConversationStream(
         askedToClear.value = emptySet()
         statusScanDone = false
         groupChangesScanDone = false
-        chatSyncGotToItsEnd = null
+        lastChatSyncStop = null
     }
 
     fun start() {
@@ -1500,23 +1509,41 @@ class ConversationStream(
         }
     }
 
-    private suspend fun openAfterFirstLoad(ready: FirstLoad.Ready) {
-        // Its sync goes on to the messages: the list is whole without them.
-        if (ready.listWritten) initialLoad.syncRoundFinished(completed = true)
-        reloadAfterSync(isAll = chatSyncGotToItsEnd == true, recount = true, opensTheList = true)
+    private suspend fun openAfterFirstLoad(ready: FirstLoad.Ready) =
+        // A sync that wrote the list and still runs brings the messages: until it has, a row mustn't say it has none.
+        reloadAfterSync(recount = true, lastMessages = { !ready.listWritten || lastChatSyncStop != null }) {
+            // Its sync goes on to the messages: the list is whole without them.
+            if (ready.listWritten) initialLoad.syncRoundFinished(completed = true)
+            loadNames()
+            do {
+                val stop = lastChatSyncStop
+                groupChanges.takeInSynced(isAll = stop?.gotToItsEnd == true)
+                // A sync that stopped meanwhile left its reload to this: once more, for that one.
+            } while (!openingLock.withLock { (lastChatSyncStop === stop).also { if (it) openedAfterFirstLoad = true } })
+        }
+
+    // The list's view model takes the contacts as they are when the rows show, and their own reload after the sync may
+    // still be on its way. Never holds the list back.
+    private suspend fun loadNames() = try {
+        contactService.reload()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Logger.w(e) { "ConversationStream: the contacts couldn't be read before the list opened: ${e.message}" }
     }
 
-    /** What a sync of Chat's brought, chat group changes first: whoever left while we were offline must not get our next message. */
-    private suspend fun reloadAfterSync(isAll: Boolean, recount: Boolean, opensTheList: Boolean = false) =
+    /**
+     * What a sync of Chat's brought. [takeIn] comes first, with the chat group changes: whoever left while we were offline
+     * must not get our next message.
+     */
+    private suspend fun reloadAfterSync(recount: Boolean, lastMessages: () -> Boolean = { true }, takeIn: suspend () -> Unit) =
         runGuardedInitialLoad(onFailure = ::failInitialLoad) {
-            groupChanges.takeInSynced(isAll)
-            if (opensTheList) openedAfterFirstLoad = true
+            takeIn()
+            // The load drops what the two passes after it put on the rows, so neither may be left out for good.
             loadBasicConversations()
-            // Read after the load: a sync that stops meanwhile reloads for itself, and this load would undo its part.
-            if (chatSyncGotToItsEnd != null) {
-                enrichWithLastMessages()
-                if (recount) requestUnreadEnrichment("DriveSyncStopped")
-            }
+            // Asked after the load: a sync that stops meanwhile reloads for itself, and this load would undo its part.
+            if (lastMessages()) enrichWithLastMessages()
+            if (recount) requestUnreadEnrichment("DriveSyncStopped")
         }
 
     fun retryInitialLoad() {

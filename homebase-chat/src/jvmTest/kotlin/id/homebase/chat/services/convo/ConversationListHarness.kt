@@ -8,6 +8,7 @@ import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.testContactService
 import id.homebase.chat.services.testOwnerSessionRepository
 import id.homebase.chat.unwired
+import id.homebase.core.contacts.ContactService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,6 +25,7 @@ internal class ConversationListHarness(
     val stream: ConversationStream,
     val service: ConversationService,
     val firstLoad: MutableStateFlow<FirstLoad>,
+    val contacts: ContactService,
     val scope: CoroutineScope,
 ) {
     /** Heard live, as the socket's worker tells it. */
@@ -51,10 +53,12 @@ internal fun conversationList(
     try {
         val state = MutableStateFlow(firstLoad)
         lateinit var stream: ConversationStream
+        lateinit var contacts: ContactService
         val service = fixture.build(scope = scope, lastReadDebounceMs = lastReadDebounceMs, previewDebounceMs = previewDebounceMs, participantLookup = {
+            contacts = testContactService(fixture.dbm, fixture.credentialsManager, fixture.eventBus, scope)
             stream = ConversationStream(
                 credentialsManager = fixture.credentialsManager,
-                contactService = testContactService(fixture.dbm, fixture.credentialsManager, fixture.eventBus, scope),
+                contactService = contacts,
                 ownerSessionRepository = testOwnerSessionRepository(session = null),
                 dbm = fixture.dbm,
                 eventBus = fixture.eventBus,
@@ -70,7 +74,7 @@ internal fun conversationList(
             stream
         })
         try {
-            ConversationListHarness(fixture, stream, service, state, scope).test()
+            ConversationListHarness(fixture, stream, service, state, contacts, scope).test()
         } finally {
             // Before the database closes under what still runs: that would fail whichever test comes next.
             scope.coroutineContext.job.cancelAndJoin()
