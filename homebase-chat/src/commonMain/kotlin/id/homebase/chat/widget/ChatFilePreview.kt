@@ -20,6 +20,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -51,14 +52,20 @@ import id.homebase.chat.widget.preview.PreviewFailed
 import id.homebase.chat.widget.preview.PreviewFile
 import id.homebase.core.media.MediaPager
 import id.homebase.core.media.pagerArrowKeys
+import id.homebase.core.ui.assets.HomebaseIcons
+import id.homebase.core.ui.assets.MessageForward
 import id.homebase.core.ui.stableSystemBarsPadding
 import id.homebase.core.util.supportsHoverActions
+import id.homebase.core.widget.BusyIcon
 import id.homebase.core.widget.PageArrows
 import id.homebase.resources.MR
 import id.homebase.resources.chat_message_download_file
+import id.homebase.resources.chat_message_forward
+import id.homebase.resources.chat_moment_sharing
 import id.homebase.resources.file_preview_not_loaded
 import id.homebase.resources.file_preview_position
 import id.homebase.resources.menu_back
+import id.homebase.resources.share
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -78,6 +85,9 @@ fun ChatFilePreview(
     animatedVisibilityScope: AnimatedVisibilityScope?,
     modifier: Modifier = Modifier,
     onReached: (payloadKey: String) -> Unit = {},
+    shareFor: (payloadKey: String) -> (() -> Unit)? = { null },
+    isSharing: (payloadKey: String) -> Boolean = { false },
+    onForward: (() -> Unit)? = null,
 ) {
     val files = data.files
     val pagerState = rememberPagerState(files.indexOfFirst { it.payloadKey == data.reachedKey }.coerceAtLeast(0)) { files.size }
@@ -157,6 +167,18 @@ fun ChatFilePreview(
                     }
                 },
                 actions = {
+                    shareFor(current.payloadKey)?.let { share ->
+                        val sharing = isSharing(current.payloadKey)
+                        IconButton(onClick = share, enabled = !sharing) {
+                            if (sharing) BusyIcon(MR.string.chat_moment_sharing)
+                            else Icon(Icons.Default.Share, contentDescription = stringResource(MR.string.share))
+                        }
+                    }
+                    if (onForward != null) {
+                        IconButton(onClick = onForward) {
+                            Icon(HomebaseIcons.MessageForward, contentDescription = stringResource(MR.string.chat_message_forward))
+                        }
+                    }
                     val downloading = isDownloading(current.payloadKey)
                     IconButton(onClick = { onDownload(current.payloadKey) }, enabled = !downloading) {
                         if (downloading) {

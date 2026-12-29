@@ -45,6 +45,7 @@ import id.homebase.core.util.AlbumSaver
 import id.homebase.core.util.saveFileName
 import id.homebase.core.util.isMobile
 import id.homebase.core.util.saveReceived
+import id.homebase.core.util.stageForShare
 import id.homebase.core.vault.VaultFileSaver
 import id.homebase.resources.MR
 import id.homebase.resources.chat_error_convert_video
@@ -108,24 +109,14 @@ internal class MediaDownloadHandler(
     }
 
     fun handleShareMedia(action: ConversationListUiAction.ShareMedia) {
+        val message = messagesUiState.value.messageById(action.messageId) ?: return
+        val payload = message.payloads?.find { it.key == action.payloadKey } ?: return
+        val fileKey = "${message.id}_${payload.key}"
+        if (fileKey in messagesUiState.value.sharingFiles) return
+        messagesUiState.update { it.copy(sharingFiles = it.sharingFiles + fileKey) }
         scope.launch {
             try {
-                val messageModel =
-                    messagesUiState.value.messages.filterIsInstance<MessageListContentModel.Message>()
-                        .find { it.message.id == action.messageId } ?: return@launch
-                val message = messageModel.message
-                val payload =
-                    message.payloads?.find { it.key == action.payloadKey } ?: return@launch
-                val payloadIv = (payload.iv ?: throw IllegalStateException(
-                        "encrypted payload requires key header"
-                    )).bytes
-                val extension = extensionForContentType(payload.contentType)
-                val tempPath = chatMessageActionService.exportToShareOutbound(
-                    message.fileId,
-                    payload,
-                    KeyHeader(payloadIv, message.keyHeader.aesKey),
-                    ".$extension",
-                )
+                val tempPath = if (payload.isVisualMedia() || payload.isAudio()) exportForShare(message, payload) else exportDocumentForShare(message, payload)
                 if (tempPath != null) {
                     sendEvent(ShareFile(tempPath))
                 } else {
@@ -135,6 +126,8 @@ internal class MediaDownloadHandler(
                         )
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Logger.w(throwable = e, tag = "ConversationListViewModel") {
                     "Failed to share media: ${e.message}"
@@ -145,8 +138,29 @@ internal class MediaDownloadHandler(
                         e,
                     )
                 )
+            } finally {
+                messagesUiState.update { it.copy(sharingFiles = it.sharingFiles - fileKey) }
             }
         }
+    }
+
+    private suspend fun exportForShare(message: MessageUiModel, payload: PayloadDescriptor): String? {
+        val payloadIv = (payload.iv ?: throw IllegalStateException("encrypted payload requires key header")).bytes
+        return chatMessageActionService.exportToShareOutbound(
+            message.fileId,
+            payload,
+            KeyHeader(payloadIv, message.keyHeader.aesKey),
+            ".${extensionForContentType(payload.contentType)}",
+        )
+    }
+
+    private suspend fun exportDocumentForShare(message: MessageUiModel, payload: PayloadDescriptor): String? {
+        val name = saveFileName(payload.documentName().takeIf { it != payload.key }, payload.contentType, message.userDate.toEpochMilliseconds())
+        val opened = messagesUiState.value.decryptedFiles[DecryptedFileKey(message.fileId, payload.key)]
+        if (opened != null && fileOperationsProvider.sourceExists(opened)) {
+            return fileOperationsProvider.stageForShare(opened, name, giveAway = false)
+        }
+        return exportForShare(message, payload)?.let { fileOperationsProvider.stageForShare(it, name, giveAway = true) }
     }
 
     fun handleSaveMediaToVault(action: ConversationListUiAction.SaveMediaToVault) {
