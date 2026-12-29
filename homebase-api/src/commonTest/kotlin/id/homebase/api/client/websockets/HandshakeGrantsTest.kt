@@ -6,7 +6,6 @@ import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.youauth.DrivePermission
 import id.homebase.api.youauth.HomebaseApp
-import id.homebase.api.youauth.PermissionContext
 import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.api.youauth.driveGrants
 import kotlinx.coroutines.Dispatchers
@@ -35,7 +34,7 @@ class HandshakeGrantsTest {
     private var grantsRequests = 0
     private val steps = mutableListOf<String>()
     private var keyAtConnect: ByteArray? = null
-    private var handedOn: PermissionContext? = null
+    private var handedOn: HandshakeGrants? = null
 
     private val chat = ChatSocketApp(
         HomebaseApp("chat", Uuid.random()), drives = emptyList(), EventBus(),
@@ -86,7 +85,16 @@ class HandshakeGrantsTest {
         assertContentEquals(writeOnlyKey, ZkKeyStore.writeOnlyPrivateKey(chatDrive))
         assertEquals(listOf("$chatDrive starts over", "grants handed on", "connected"), steps)
         assertEquals(0, grantsRequests)
-        assertEquals(DrivePermission.ReadWrite, handedOn!!.driveGrants.single().permissionedDrive.permission)
+        assertEquals(DrivePermission.ReadWrite, handedOn!!.permissions.driveGrants.single().permissionedDrive.permission)
+    }
+
+    @Test
+    fun theGrantsAreHandedOnWithTheServersVersionOfThem() = runTest {
+        connectWith(handshakeAnswer(grantsWithKey(chatDrive, driveKey, writeOnlyKey, appKey)))
+        assertEquals("0123456789abcdef0123456789abcdef", handedOn!!.version)
+
+        connectWith(handshakeAnswer("""{"permissionContext":{"permissionGroups":[]}}"""))
+        assertEquals("", handedOn!!.version, "grants the server gave no version are all one version")
     }
 
     @Test

@@ -10,6 +10,7 @@ import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.peer.PeerWebSocketManager
 import id.homebase.api.client.websockets.OdinWebSocketClient
 import id.homebase.api.client.websockets.ChatSocketApp
+import id.homebase.api.client.websockets.HandshakeGrants
 import id.homebase.api.client.websockets.SocketApp
 import id.homebase.api.youauth.AppDrives
 import kotlinx.coroutines.CancellationException
@@ -48,6 +49,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlin.concurrent.Volatile
@@ -223,6 +225,9 @@ class AuthConnectionCoordinator(
 
     // Background grant-refresh + prune (#1079); cancel-and-relaunched by the next one.
     private var grantReconcileJob: Job? = null
+
+    // What the last handshake's reconcile that ran to its end started from; null before any this session.
+    @Volatile private var reconciledHandshake: ReconciledHandshake? = null
     // Background registry reconcile — the server half of the deferred bootstrap.
     private var registryReconcileJob: Job? = null
     // endregion
@@ -633,11 +638,7 @@ class AuthConnectionCoordinator(
                 (mandatorySyncDrives + optionalDrives).filter { it.ownerOdinId == null && !it.drive.alias.ownedByApp() }.map { it.drive },
                 eventBus,
                 resync = driveSyncManager::resyncDriveAtConnect,
-                // A handshake answer without grants leaves them to be read, in the background as before.
-                onGrants = { granted ->
-                    if (granted == null) scheduleGrantReconcile(isRecentFine = true)
-                    else scheduleGrantReconcile { granted.also(trimGrants) }
-                },
+                onGrants = ::reconcileHandshakeGrants,
             ),
             // Turned on: mounted on this device.
             added = appDrives.apps.map { (app, drives) ->
@@ -952,6 +953,7 @@ class AuthConnectionCoordinator(
         // which is exactly what a fresh connect wants: mount from the local registry and let
         // scheduleGrantReconcile prune in the background.
         grantedDriveIds = null
+        reconciledHandshake = null
         _loginMount.value = LoginMount.Idle
         refreshWsSubscription.cancel()
         driveRegistry.stop()
@@ -1000,14 +1002,27 @@ class AuthConnectionCoordinator(
         scheduleGrantReconcile { ZkKeyStore.reread(isRecentFine)?.permissionContext }
 
     /**
+     * The reconcile for a socket's handshake answer, once per version of its grants: the reconcile can rebuild the
+     * socket, and the next handshake's same grants must not start it again. An answer without usable grants leaves
+     * them to be read, in the background as before, once as well.
+     */
+    private fun reconcileHandshakeGrants(granted: HandshakeGrants?) {
+        val handshake = ReconciledHandshake(granted?.version)
+        if (handshake == reconciledHandshake) return
+        scheduleGrantReconcile(handshake) {
+            if (granted == null) ZkKeyStore.reread(isRecentFine = true)?.permissionContext else granted.permissions.also(trimGrants)
+        }
+    }
+
+    /**
      * Resolve read grants in the background, prune any *live* optional drive we've lost the grant for,
      * and mount again a drive a 403 took down this session once its grant is back. [grants] are those a
      * socket's handshake answer brought, or a read of them where there is none: a handshake answer without
      * grants, a start that opens no socket, and the return from the owner console. Never gates startup.
      * Cancel-and-relaunch: the latest grants win. Both use `persist = false`: the persisted DriveRegistry
-     * stays as it is.
+     * stays as it is. [handshake] is recorded once it ran to its end with grants.
      */
-    private fun scheduleGrantReconcile(grants: suspend () -> PermissionContext?) {
+    private fun scheduleGrantReconcile(handshake: ReconciledHandshake? = null, grants: suspend () -> PermissionContext?) {
         grantReconcileJob?.cancel()
         grantReconcileJob = scope.launch {
             takeGrantedDriveIds(grants())
@@ -1031,6 +1046,8 @@ class AuthConnectionCoordinator(
             if (wsClient?.apps?.opener?.excludedDriveIds?.any { normalizeDriveId(it.toString()) in granted } == true) {
                 refreshWsSubscription.trigger()
             }
+            // Not when cancelled meanwhile, as by a sign-out that has just forgotten it.
+            if (handshake != null && isActive) reconciledHandshake = handshake
         }
     }
 
@@ -1177,6 +1194,9 @@ internal const val DEAD_TOKEN_THRESHOLD = 3
  */
 internal fun nextUpgradeAuthFailureCount(previous: Int, error: Throwable): Int =
     if (error.isWebSocketUpgradeUnauthorized()) previous + 1 else 0
+
+// [grantsVersion] null: a handshake answer without usable grants.
+private data class ReconciledHandshake(val grantsVersion: String?)
 
 // Match compareStringUuId's normalization so drive ids compare regardless of hyphen/case format.
 internal fun normalizeDriveId(driveId: String): String = driveId.lowercase().replace("-", "")

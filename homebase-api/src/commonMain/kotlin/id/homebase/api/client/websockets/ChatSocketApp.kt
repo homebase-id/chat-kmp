@@ -10,8 +10,13 @@ import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.api.youauth.parsePermissionContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlin.concurrent.Volatile
 import kotlin.uuid.Uuid
+
+/** An app's grants as its socket's handshake answer carried them; [version] is the server's hash of them, empty when it sent none. */
+class HandshakeGrants(val version: String, val permissions: PermissionContext)
 
 /**
  * Chat on the socket: a refused drive is left out, and the UI is told so it can offer to extend permissions. Its grants
@@ -24,7 +29,8 @@ class ChatSocketApp(
     // For a drive whose key arrived or changed: returns once the sync about to start will read it from the start, or a later one will.
     private val resync: suspend (Uuid) -> Unit = {},
     // The grants once their drive keys are open; null when the handshake answer brought none to take, so they are still to be read.
-    private val onGrants: (PermissionContext?) -> Unit = {},
+    // At every handshake: whether the same ones need anything done again is the caller's.
+    private val onGrants: (HandshakeGrants?) -> Unit = {},
 ) : SocketApp(app.id, allDrives = drives) {
 
     @Volatile
@@ -36,12 +42,13 @@ class ChatSocketApp(
 
     override suspend fun granted(grants: JsonObject?) {
         if (closed) return
-        val taken = (grants?.get("permissionContext") as? JsonObject)?.let { take(it) }
+        val taken = grants?.let { take(it) }
         if (!closed) onGrants(taken)
     }
 
-    private suspend fun take(permissionContext: JsonObject): PermissionContext? = try {
-        parsePermissionContext(permissionContext).takeIf { ZkKeyStore.take(it, resync) }
+    private suspend fun take(grants: JsonObject): HandshakeGrants? = try {
+        (grants["permissionContext"] as? JsonObject)?.let(::parsePermissionContext)?.takeIf { ZkKeyStore.take(it, resync) }
+            ?.let { HandshakeGrants((grants["grantsVersion"] as? JsonPrimitive)?.contentOrNull.orEmpty(), it) }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
