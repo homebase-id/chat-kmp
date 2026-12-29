@@ -74,6 +74,10 @@ internal fun PayloadDescriptor.rendersAsDocumentCard(): Boolean {
     return ct.startsWith("text/") || (ct.startsWith("application/") && !isVisualMedia())
 }
 
+/** A link's or a place's picture is typed as an image too. */
+internal fun PayloadDescriptor.isPhotoOrVideo(): Boolean =
+    isVisualMedia() && key != ChatProtocol.PAYLOAD_KEY_LINKS && key != ChatProtocol.PAYLOAD_KEY_LOCATION
+
 /**
  * Media message component that decides between single item or gallery view.
  *
@@ -142,15 +146,16 @@ fun MediaMessage(
     // content — no media height (neither the maxHeight fill nor the minHeight floor),
     // or the card floats atop a grey void (#1103). It is too short for the upload scrim,
     // so it shows the progress in its own row instead.
-    val isDocument = remember(payloads) { payloads.singleOrNull()?.rendersAsDocumentCard() == true }
+    val hasDocuments = remember(payloads) { payloads.any { it.rendersAsDocumentCard() } }
+    val isDocument = hasDocuments && payloads.size == 1
 
     val soloBadgedQuality = remember(payloads) {
         payloads.singleOrNull()?.badgedQuality()
     }
 
     Box(modifier = Modifier.testTag(ChatBubbleTestTags.MEDIA).animateContentSize()) {
-        when (payloads.size) {
-            1 -> {
+        when {
+            payloads.size == 1 -> {
                 // Stickers drop the opaque surface fill so transparent pixels show the
                 // chat surface through; ordinary photos keep it as a loading/letterbox backdrop.
                 val widthModifier = if (isSticker) {
@@ -240,6 +245,28 @@ fun MediaMessage(
                     audioSender = audioSender,
                 )
             }
+
+            hasDocuments ->
+                DocumentGallery(
+                    payloads = payloads,
+                    decryptedFiles = decryptedFiles,
+                    fileId = fileId,
+                    driveId = driveId,
+                    keyHeader = keyHeader,
+                    modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    onMediaClick = onMediaClick,
+                    onMediaLongPress = onMediaLongPress,
+                    onMediaSecondaryPress = onMediaSecondaryPress,
+                    onRequestDecryptedFile = onRequestDecryptedFile,
+                    shape = shape,
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    messageId = messageId,
+                    downloadingFiles = downloadingFiles,
+                    isUploading = uploadStatus != null,
+                    fillWidth = fillWidth,
+                    audioSender = audioSender,
+                )
 
             else -> {
                 // Multiple media items - show gallery with fixed dimensions

@@ -49,15 +49,7 @@ class ChatFilePreviewTest {
     private fun tempFile(suffix: String, content: String) =
         File.createTempFile("viewer", suffix).apply { deleteOnExit(); writeText(content) }
 
-    private fun pdf(pages: Int): File {
-        val ids = List(pages) { it + 3 }
-        return tempFile(".pdf", buildString {
-            append("%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
-            append("2 0 obj\n<< /Type /Pages /Count $pages /Kids [${ids.joinToString(" ") { "$it 0 R" }}] >>\nendobj\n")
-            ids.forEach { append("$it 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>\nendobj\n") }
-            append("trailer\n<< /Root 1 0 R /Size ${pages + 3} >>\n%%EOF\n")
-        })
-    }
+    private fun pdf(pages: Int): File = tempFile(".pdf", blankPdf(pages))
 
     private fun viewer(vararg files: PreviewFile, opened: String = files.first().payloadKey, failed: Set<String> = emptySet()) =
         FullScreenOverlay.FilePreviewData(Uuid.random(), Uuid.random(), files.toList(), opened, Instant.fromEpochSeconds(0), failed)
@@ -202,5 +194,15 @@ class ChatFilePreviewTest {
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("readable").fetchSemanticsNodes().isNotEmpty() }
         assertEquals(0, onAllNodesWithText("1 of 1", substring = true).fetchSemanticsNodes().size)
         assertEquals(0, onAllNodesWithContentDescription("Next item").fetchSemanticsNodes().size)
+    }
+}
+
+internal fun blankPdf(pages: Int): String {
+    val ids = List(pages) { it + 3 }
+    return buildString {
+        append("%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+        append("2 0 obj\n<< /Type /Pages /Count $pages /Kids [${ids.joinToString(" ") { "$it 0 R" }}] >>\nendobj\n")
+        ids.forEach { append("$it 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>\nendobj\n") }
+        append("trailer\n<< /Root 1 0 R /Size ${pages + 3} >>\n%%EOF\n")
     }
 }

@@ -709,7 +709,7 @@ fun MessageBubbleRaw(
     }
     val isStickerBubble = isSticker && mediaOnly
     val isCard = remember(filteredPayloads) {
-        filteredPayloads.singleOrNull()?.let { it.isAudio() || it.rendersAsDocumentCard() } == true
+        filteredPayloads.singleOrNull()?.isAudio() == true || filteredPayloads.any { it.rendersAsDocumentCard() }
     }
 
     val backgroundColor =

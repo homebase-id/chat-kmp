@@ -29,6 +29,7 @@ import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.viewonce.ViewOnceActions
 import id.homebase.chat.viewonce.viewOnceViewerFor
+import id.homebase.chat.widget.isPhotoOrVideo
 import id.homebase.chat.widget.mediaPayloads
 import id.homebase.chat.widget.opened
 import id.homebase.chat.widget.preview.audioCopyNamedByItsBytes
@@ -38,6 +39,7 @@ import id.homebase.chat.widget.preview.documentName
 import id.homebase.chat.widget.preview.previewFiles
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.localization.TranslationUtil
+import id.homebase.core.pdf.generatePdfThumbnailFromFile
 import id.homebase.core.util.AlbumSaveResult
 import id.homebase.core.util.AlbumSaver
 import id.homebase.core.util.saveFileName
@@ -66,11 +68,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.compose.resources.StringResource
+
+private const val FIRST_PAGE_WIDTH = 640
 
 /**
  * Handles media-related action arms (share / download / decrypt / open in
@@ -322,7 +327,7 @@ internal class MediaDownloadHandler(
                 val overlay = it.fullScreenOverlay as? FullScreenOverlay.FilePreviewData
                 if (overlay?.messageId != action.messageId) return@update it
                 it.copy(
-                    decryptedFiles = if (fetch) (it.decryptedFiles - key).toPersistentMap() else it.decryptedFiles,
+                    decryptedFiles = if (fetch) (it.decryptedFiles - key - key.copy(firstPage = true)).toPersistentMap() else it.decryptedFiles,
                     fullScreenOverlay = overlay.copy(fileId = fileId, reachedKey = action.payloadKey, failedKeys = overlay.failedKeys - action.payloadKey),
                 )
             }
@@ -333,6 +338,22 @@ internal class MediaDownloadHandler(
                 return@launch
             }
             handleDecryptFile(ConversationListUiAction.DecryptFile(action.messageId, action.payloadKey))
+        }
+    }
+
+    /** For the bubble of several documents: a PDF sent without a first page gets one, from the copy just opened. */
+    private suspend fun drawFirstPage(copy: DecryptedFileKey, path: String) {
+        try {
+            val page = withContext(ioDispatcher) { generatePdfThumbnailFromFile(path, FIRST_PAGE_WIDTH)?.thumbnailBytes } ?: return
+            val pagePath = "$path.jpg"
+            fileOperationsProvider.writeDownload(pagePath, flowOf(page))
+            messagesUiState.update {
+                it.copy(decryptedFiles = (it.decryptedFiles + (copy.copy(firstPage = true) to pagePath)).toPersistentMap())
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(throwable = e, tag = "DecryptFile") { "no first page for file=${copy.fileId} key=${copy.payloadKey}" }
         }
     }
 
@@ -372,6 +393,9 @@ internal class MediaDownloadHandler(
                         messagesUiState.value.decryptedFiles.toMutableMap()
                     decryptedFiles[copyKey] = copyPath
                     messagesUiState.update { it.copy(decryptedFiles = decryptedFiles.toPersistentMap()) }
+                    if (payload.contentType == "application/pdf" && payload.previewThumbnail == null && message.payloads.mediaPayloads().size > 1) {
+                        drawFirstPage(copyKey, copyPath)
+                    }
                 } else {
                     Logger.e(tag = "DecryptFile") {
                         "stream returned false file=${message.fileId} key=${action.payloadKey} " +
@@ -588,10 +612,7 @@ internal fun mediaViewerFor(message: MessageUiModel, title: String, selectedPayl
         content = if (agentCard) "" else message.content,
         fileId = message.fileId,
         driveId = chatTargetDrive.alias,
-        // Neither the long text nor the picture of a link or a place is a page.
-        payloads = if (agentCard) message.agentUiImagePayloads() else message.payloads.mediaPayloads().filter {
-            it.isVisualMedia() && it.key != ChatProtocol.PAYLOAD_KEY_LINKS && it.key != ChatProtocol.PAYLOAD_KEY_LOCATION
-        },
+        payloads = if (agentCard) message.agentUiImagePayloads() else message.payloads.mediaPayloads().filter { it.isPhotoOrVideo() },
         selectedPayloadKey = selectedPayloadKey,
         keyHeader = message.keyHeader,
     )

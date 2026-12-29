@@ -30,6 +30,13 @@ class PdfContractTest {
     }
 
     @Test
+    fun aPageTooTallForMemoryIsDrawnNarrower() {
+        assertEquals(2.0, thumbnailScale(320.0, 480.0, 640))
+        assertEquals(1.6, thumbnailScale(595.0, 10_000.0, 1600))
+        assertFailsWith<IllegalArgumentException> { thumbnailScale(0.0, 842.0, 640) }
+    }
+
+    @Test
     fun rendererIsEmptyUntilOpened() {
         val renderer = PdfRenderer()
         assertEquals(0, renderer.pageCount)
