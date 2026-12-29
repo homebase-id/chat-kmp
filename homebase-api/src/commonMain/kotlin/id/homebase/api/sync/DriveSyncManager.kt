@@ -17,7 +17,6 @@ import id.homebase.api.sync.database.CursorStorage
 import id.homebase.api.sync.database.DatabaseManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -264,7 +263,11 @@ class DriveSyncManager(
     suspend fun lastSyncStoppedAtMs(driveId: Uuid): Long =
         driveSyncsMutex.withLock { driveSyncs[driveId] }?.lastStoppedAtMs() ?: 0L
 
-    suspend fun syncAll() {
+    /**
+     * [appsListening] returns once the live connection hears the other apps, or won't: an app's own drive is asked for only
+     * then, so nothing arrives unseen between the two (ARCHITECT.md, "Listen first, then catch up").
+     */
+    suspend fun syncAll(appsListening: suspend () -> Unit = {}) {
         if (!_isRunning) {
             Logger.w(tag = "DriveSync") {
                 "syncAll() skipped — not running (driveSyncs.size=${driveSyncs.size})"
@@ -288,25 +291,30 @@ class DriveSyncManager(
 
         val rounds = mutableListOf<BatchedDrive>()
         // Waited for, as the collection is; a remote drive isn't, so an offline owner never stalls the round.
-        val ownedByApps = mutableListOf<Job>()
+        val ownedByApps = mutableListOf<DriveSync>()
         for ((driveId, sync) in ordered) {
             if (sync.isRemote) {
                 sync.sync()
                 continue
             }
             if (appQuery(driveId) != null) {
-                sync.sync()?.let(ownedByApps::add)
+                ownedByApps += sync
                 continue
             }
             val round = sync.beginBatchedRound() ?: continue // busy (killroy set), paused or closed
             rounds += BatchedDrive(driveId, sync, round)
+        }
+        val appRounds = scope.launch {
+            if (ownedByApps.isEmpty()) return@launch
+            appsListening()
+            ownedByApps.mapNotNull { it.sync() }.joinAll()
         }
         if (rounds.isNotEmpty()) {
             // Manager scope, not the caller's coroutine: a cancelled caller (e.g. a ViewModel scope
             // going away mid-round) must not strand N drives holding their sync locks.
             scope.launch { runCollectionRound(rounds) }.join()
         }
-        ownedByApps.joinAll()
+        appRounds.join()
     }
 
     private class BatchedDrive(val driveId: Uuid, val sync: DriveSync, val round: DriveSync.BatchedRound)

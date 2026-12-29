@@ -226,7 +226,7 @@ class OdinWebSocketClient(
                 try {
                     establishConnectionRequest(connection)
                     connection.launch {
-                        delay(10_000L)
+                        delay(SERVER_ANSWER_DEADLINE_MS)
                         if (!connection.handshaken) {
                             // Not close(): its Close frame would wait on a dead socket too.
                             Logger.w { "Handshake timeout — hanging up to force reconnect" }
@@ -305,6 +305,7 @@ class OdinWebSocketClient(
 
             ClientNotificationType.error -> {
                 Logger.e(tag = "WebSocket") { "WS[$instanceId] server error for ${notification.appIds ?: "this app"}: ${notification.data.take(300)}" }
+                router.errored(connection)
             }
 
             else -> router.route(connection, notification)

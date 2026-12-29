@@ -5,7 +5,10 @@ import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.database.DatabaseManager
 import kotlin.concurrent.Volatile
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 
 /**
  * One socket's apps, built by its caller and closed with the socket: the app it opens with (a role: its token opens the
@@ -42,6 +45,18 @@ class SocketAppSet(
         waits = driveSyncManager::waits,
     )
     internal val identityEvents = IdentityEvents(eventBus, isInForeground)
+
+    // The connection's wait for its add's answer; done when there is none. [SocketRouter]'s to set.
+    @Volatile
+    internal var appsAnswered: Deferred<Unit> = CompletableDeferred(Unit)
+
+    // A drive unmounted since the socket opened has nothing to sync.
+    internal val syncNow: (Uuid) -> Unit = { drive -> if (drive in driveSyncManager.driveStatuses.value) driveSyncManager.syncDrive(drive) }
+
+    /** Returns once the live connection hears the apps it adds, or won't: only then are their drives asked for what they missed. */
+    suspend fun awaitApps() {
+        appsAnswered.await()
+    }
 
     internal fun close() {
         driveEvents.close()

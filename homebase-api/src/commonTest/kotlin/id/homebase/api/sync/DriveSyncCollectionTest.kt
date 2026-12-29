@@ -21,6 +21,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +29,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -442,13 +444,78 @@ class DriveSyncCollectionTest {
         db.close()
     }
 
+    /** Two drives of Chat's and one of an app with its own sign-in, started; [collectionAsked] is done when Chat's collection is. */
+    private class WithAppDrive(val manager: DriveSyncManager, val engine: MockEngine, val appEngine: MockEngine, val appDrive: Uuid, val collectionAsked: CompletableDeferred<Unit>)
+
+    private suspend fun TestScope.withAppDrive(db: DatabaseManager, appSignedIn: Boolean = true): WithAppDrive {
+        val ownDrives = List(2) { Uuid.random() }
+        val appDrive = Uuid.random()
+        val collectionAsked = CompletableDeferred<Unit>()
+        val engine = MockEngine { request ->
+            if (isCollectionPath(request)) {
+                collectionAsked.complete(Unit)
+                val req = request.sent<QueryBatchCollectionRequest>()
+                respond(collectionBody(*req.queries.map { sectionJson(it.name) }.toTypedArray()), HttpStatusCode.OK)
+            } else {
+                respond(emptyOkBody(), HttpStatusCode.OK)
+            }
+        }
+        val appEngine = MockEngine { respond(emptyOkBody(), HttpStatusCode.OK) }
+        val appQuery = DriveQueryProvider(HttpClient(appEngine), buildCredentials())
+        val manager = buildManager(
+            db, buildCredentials(), EventBus(), backgroundScope, engine,
+            mandatoryDrives = (ownDrives + appDrive).associateWith { "Drive $it" },
+            appQuery = { if (it == appDrive) appQuery else null },
+            appSignedIn = { appSignedIn || it != appDrive },
+        )
+        manager.start()
+        runCurrent()
+        return WithAppDrive(manager, engine, appEngine, appDrive, collectionAsked)
+    }
+
     // As Location's drive once Location is signed in: its own sign-in, not a section of Chat's collection.
     @Test
     fun aDriveOfASignedInAppSyncsOnItsOwnQueryApartFromTheCollection() {
         val db = DatabaseManager({ createInMemoryDatabase() })
         runTest {
-            val ownDrives = List(2) { Uuid.random() }
-            val appDrive = Uuid.random()
+            val with = withAppDrive(db)
+            // syncAll waits for the app's drive, as for the collection.
+            with.manager.syncAll()
+
+            val parsed = with.engine.requestHistory.single { isCollectionPath(it) }.sent<QueryBatchCollectionRequest>()
+            assertFalse(parsed.queries.any { it.name == with.appDrive.toString() }, "the app's drive isn't a section of Chat's collection")
+            assertTrue(with.engine.requestHistory.none { it.url.encodedPath.contains(with.appDrive.toString()) }, "nor queried on Chat's sign-in")
+            assertTrue(with.appEngine.requestHistory.isNotEmpty(), "it syncs on its own app's sign-in")
+        }
+        db.close()
+    }
+
+    // Listen first: the catch-up of an app's drive comes after the live connection hears the apps.
+    @Test
+    fun aDriveOfAnAppIsAskedForOnceTheAppsAreListening() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            val with = withAppDrive(db)
+            val listening = CompletableDeferred<Unit>()
+            val round = launch { with.manager.syncAll(appsListening = { listening.await() }) }
+            withContext(Dispatchers.Default) { withTimeout(10.seconds) { with.collectionAsked.await() } }
+            runCurrent()
+
+            assertTrue(with.appEngine.requestHistory.isEmpty(), "not asked for before the apps are listening")
+            assertTrue(round.isActive, "and the round waits for it, as before")
+
+            listening.complete(Unit)
+            withContext(Dispatchers.Default) { withTimeout(10.seconds) { round.join() } }
+            assertTrue(with.appEngine.requestHistory.isNotEmpty())
+        }
+        db.close()
+    }
+
+    // As with another app signed in whose drive is turned off here: its answer is nobody's to wait for.
+    @Test
+    fun withNoDriveOfAnAppNothingWaitsForTheApps() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
             val engine = MockEngine { request ->
                 if (isCollectionPath(request)) {
                     val req = request.sent<QueryBatchCollectionRequest>()
@@ -457,22 +524,14 @@ class DriveSyncCollectionTest {
                     respond(emptyOkBody(), HttpStatusCode.OK)
                 }
             }
-            val appEngine = MockEngine { respond(emptyOkBody(), HttpStatusCode.OK) }
-            val appQuery = DriveQueryProvider(HttpClient(appEngine), buildCredentials())
             val manager = buildManager(
                 db, buildCredentials(), EventBus(), backgroundScope, engine,
-                mandatoryDrives = (ownDrives + appDrive).associateWith { "Drive $it" },
-                appQuery = { if (it == appDrive) appQuery else null },
+                mandatoryDrives = List(2) { Uuid.random() }.associateWith { "Drive $it" },
             )
             manager.start()
             runCurrent()
-            // syncAll waits for the app's drive, as for the collection.
-            manager.syncAll()
 
-            val parsed = engine.requestHistory.single { isCollectionPath(it) }.sent<QueryBatchCollectionRequest>()
-            assertFalse(parsed.queries.any { it.name == appDrive.toString() }, "the app's drive isn't a section of Chat's collection")
-            assertTrue(engine.requestHistory.none { it.url.encodedPath.contains(appDrive.toString()) }, "nor queried on Chat's sign-in")
-            assertTrue(appEngine.requestHistory.isNotEmpty(), "it syncs on its own app's sign-in")
+            withContext(Dispatchers.Default) { withTimeout(10.seconds) { manager.syncAll(appsListening = { awaitCancellation() }) } }
         }
         db.close()
     }
@@ -482,32 +541,13 @@ class DriveSyncCollectionTest {
     fun aDriveOfASignedOutAppWaits() {
         val db = DatabaseManager({ createInMemoryDatabase() })
         runTest {
-            val ownDrives = List(2) { Uuid.random() }
-            val appDrive = Uuid.random()
-            val engine = MockEngine { request ->
-                if (isCollectionPath(request)) {
-                    val req = request.sent<QueryBatchCollectionRequest>()
-                    respond(collectionBody(*req.queries.map { sectionJson(it.name) }.toTypedArray()), HttpStatusCode.OK)
-                } else {
-                    respond(emptyOkBody(), HttpStatusCode.OK)
-                }
-            }
-            val appEngine = MockEngine { respond(emptyOkBody(), HttpStatusCode.OK) }
-            val appQuery = DriveQueryProvider(HttpClient(appEngine), buildCredentials())
-            val manager = buildManager(
-                db, buildCredentials(), EventBus(), backgroundScope, engine,
-                mandatoryDrives = (ownDrives + appDrive).associateWith { "Drive $it" },
-                appQuery = { if (it == appDrive) appQuery else null },
-                appSignedIn = { it != appDrive },
-            )
-            manager.start()
-            runCurrent()
-            manager.syncAll()
+            val with = withAppDrive(db, appSignedIn = false)
+            with.manager.syncAll()
             runCurrent()
 
-            assertTrue(appEngine.requestHistory.isEmpty())
-            assertTrue(engine.requestHistory.none { it.url.encodedPath.contains(appDrive.toString()) })
-            assertFalse(engine.requestHistory.single { isCollectionPath(it) }.sent<QueryBatchCollectionRequest>().queries.any { it.name == appDrive.toString() })
+            assertTrue(with.appEngine.requestHistory.isEmpty())
+            assertTrue(with.engine.requestHistory.none { it.url.encodedPath.contains(with.appDrive.toString()) })
+            assertFalse(with.engine.requestHistory.single { isCollectionPath(it) }.sent<QueryBatchCollectionRequest>().queries.any { it.name == with.appDrive.toString() })
         }
         db.close()
     }
