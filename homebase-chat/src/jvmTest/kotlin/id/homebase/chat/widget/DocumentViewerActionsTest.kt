@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
@@ -92,7 +91,8 @@ class DocumentViewerActionsTest {
         val message = message()
         show(message, sharing = setOf("${message.id}_chat_web0"))
         assertEquals(0, count("Share"))
-        onNodeWithContentDescription("Sharing…").assertIsNotEnabled()
+        onNodeWithContentDescription("Sharing…").performClick()
+        assertEquals(0, actions.count { it is ConversationListUiAction.ShareMedia })
     }
 
     @Test
