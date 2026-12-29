@@ -857,7 +857,6 @@ val appModule = module {
             // have no push path. Same capability that governs headless cold-wake.
             backgroundSyncViaPush = get<PlatformInfo>().supportsBackgroundWake,
             appDrives = get(),
-            trimGrants = { get<ChatGrantTrim>().trim(it) },
             onPostAuthenticated = {
                 // First: a reset below that throws must not leave the server without this device's token.
                 get<NotificationService>().registerCurrentToken()

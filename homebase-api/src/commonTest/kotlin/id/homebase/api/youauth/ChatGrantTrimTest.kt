@@ -15,7 +15,8 @@ class ChatGrantTrimTest {
     private fun grant(alias: Uuid, permission: List<DrivePermission> = listOf(DrivePermission.Read, DrivePermission.Write), storageKey: Boolean = true) =
         DriveGrant(PermissionedDrive(DriveReference(alias.toString(), Uuid.random().toString()), permission), hasStorageKey = storageKey)
 
-    private fun read(vararg grants: DriveGrant) = PermissionContext(listOf(PermissionGroup(driveGrants = grants.toList())))
+    private fun read(vararg grants: DriveGrant) =
+        SecurityContext(CallerContext(securityLevel = "app"), PermissionContext(listOf(PermissionGroup(driveGrants = grants.toList()))))
 
     @Test
     fun onlyTheMiniAppsDrivesThisAppStillHoldsAreDroppedAndNothingIsSentOnceItHoldsNone() = runTest {

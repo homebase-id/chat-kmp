@@ -49,9 +49,6 @@ object ZkKeyStore : DriveKeys {
     @Volatile private var generation = 0
     private val saving = SynchronizedObject()
 
-    // Counts the grants taken from a handshake answer: a read one of them overlapped has the older answer.
-    @Volatile private var takes = 0
-
     private class SignedOutDuringRead : IllegalStateException("Signed out while the drive keys were read")
 
     /** Any failed key read but a network one, which passes as it is: the server's answer to it isn't the upload's own. */
@@ -121,7 +118,6 @@ object ZkKeyStore : DriveKeys {
 
     private suspend fun readLocked(isRecentFine: Boolean = false): SecurityContext {
         val read = generation
-        val taken = takes
         val context = try {
             fetchGrant(isRecentFine)
         } catch (e: CancellationException) {
@@ -133,7 +129,7 @@ object ZkKeyStore : DriveKeys {
         }
         failedRead = null
         try {
-            takeIn(context.permissionContext, read, overtaken = { taken != takes }) { resync(it) }
+            takeIn(context.permissionContext, read) { resync(it) }
         } catch (e: SignedOutDuringRead) {
             throw DriveKeysNotRead(e)
         }
@@ -146,20 +142,20 @@ object ZkKeyStore : DriveKeys {
     /**
      * Takes in the grants a socket's handshake answer carries, as a read of them is taken in, with no request: their
      * drive keys are open when it returns, and [resync] has returned for each drive whose key arrived or changed. False
-     * after a sign-out since [signIn], the one the socket was opened for.
+     * after a sign-out since [signIn], the one the socket was opened for. These and a read in flight are taken in as
+     * they arrive: the last stands, also when it is the older answer.
      */
     suspend fun take(granted: PermissionContext, signIn: Int, resync: suspend (Uuid) -> Unit): Boolean = try {
-        synchronized(saving) { takes++ }
-        takeIn(granted, signIn, resync = resync)
+        takeIn(granted, signIn, resync)
         true
     } catch (e: SignedOutDuringRead) {
         Logger.i(tag = TAG) { e.message!! }
         false
     }
 
-    private suspend fun takeIn(granted: PermissionContext, signIn: Int, overtaken: () -> Boolean = { false }, resync: suspend (Uuid) -> Unit) {
+    private suspend fun takeIn(granted: PermissionContext, signIn: Int, resync: suspend (Uuid) -> Unit) {
         // A drive's files read before its key arrived or changed were hidden or skipped, and the cursor is past them.
-        openDriveKeys(granted, keep = { signIn == generation }, overtaken).forEach {
+        openDriveKeys(granted, keep = { signIn == generation }).forEach {
             Logger.i(tag = TAG) { "The key of zero-knowledge drive $it arrived or changed: syncing it again" }
             try {
                 resync(it)
@@ -196,14 +192,12 @@ object ZkKeyStore : DriveKeys {
     /** Opens the drive keys [context] carries, locked with the app's key; returns the drives whose key arrived or changed. */
     suspend fun openDriveKeys(context: SecurityContext): Set<Uuid> = openDriveKeys(context.permissionContext, keep = { true })
 
-    // [overtaken]: these grants are older than what the store took meanwhile, and nothing of them is saved.
-    private suspend fun openDriveKeys(granted: PermissionContext, keep: () -> Boolean, overtaken: () -> Boolean = { false }): Set<Uuid> {
+    private suspend fun openDriveKeys(granted: PermissionContext, keep: () -> Boolean): Set<Uuid> {
         val opened = openGrantedDriveKeys(granted, appKey())
         // Nothing is saved until every key is open, and not at all after a sign-out: clear() takes the same lock.
         // What arrived or changed is decided under it too, so two that save one after the other don't both say so.
         return synchronized(saving) {
             if (!keep()) throw SignedOutDuringRead()
-            if (overtaken()) return emptySet()
             val before = loadedDrives()
             val drivesChanged = save(opened.drives)
             val writeOnlyChanged = saveWriteOnly(opened.writeOnly)
