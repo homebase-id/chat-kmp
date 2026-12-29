@@ -24,9 +24,12 @@ internal fun chatChipPreviewKind(
 /** One document the file preview shows. */
 data class PreviewFile(val payloadKey: String, val name: String, val kind: FilePreviewKind)
 
+// An older markdown document's name is its whole descriptor content, which appContent() returns.
+internal fun PayloadDescriptor.documentName(): String = filename() ?: appContent()?.takeIf { it.isNotBlank() } ?: key
+
 /** The message's documents the preview can show, in its order. Photos and videos have a viewer of their own. */
 internal fun List<PayloadDescriptor>?.previewFiles(): List<PreviewFile> = mediaPayloads().filterNot { it.key in NOT_FILES }.mapNotNull {
-    val name = it.filename() ?: it.key
+    val name = it.documentName()
     val kind = filePreviewKind(it.contentType, name, it.bytesWritten)
     if (kind == null || kind == FilePreviewKind.Image || kind == FilePreviewKind.Video) null else PreviewFile(it.key, name, kind)
 }

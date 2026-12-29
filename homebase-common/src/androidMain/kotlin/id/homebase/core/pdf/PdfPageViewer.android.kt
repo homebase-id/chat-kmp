@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.Insets
+import androidx.core.util.valueIterator
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentContainerView
 import androidx.pdf.ExperimentalPdfApi
@@ -177,7 +178,8 @@ private class ZoomReport(private val pdfView: PdfView, private val onChanged: (B
     private var zoomed = false
 
     override fun onViewportChanged(firstVisiblePage: Int, visiblePagesCount: Int, pageLocations: SparseArray<RectF>, zoomLevel: Float) {
-        val pansSideways = pdfView.canScrollHorizontally(1) || pdfView.canScrollHorizontally(-1)
+        // Not canScrollHorizontally: the library's scroll range is the furthest offset, so it says no at the left edge.
+        val pansSideways = pageLocations.valueIterator().asSequence().any { it.width() > pdfView.width + 1 }
         if (pansSideways == zoomed) return
         zoomed = pansSideways
         onChanged(zoomed)

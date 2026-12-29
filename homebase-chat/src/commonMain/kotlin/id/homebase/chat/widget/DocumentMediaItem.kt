@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.chat.conversationlist.UploadStatus
+import id.homebase.chat.widget.preview.documentName
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.ui.theme.Dimens
@@ -56,8 +57,7 @@ fun DocumentMediaItem(
     showDownloadButton: Boolean = true,
     uploadStatus: UploadStatus? = null,
 ) {
-    // An older markdown document's name is its whole descriptor content, which appContent() returns.
-    val fileName = payload.filename() ?: payload.appContent()?.takeIf { it.isNotBlank() } ?: payload.key
+    val fileName = payload.documentName()
     val fileSize = payload.bytesWritten?.formatFileSize() ?: ""
     val fileIcon = fileKindOf(payload.contentType, fileName).icon
     val upload = uploadStatus?.takeIf { it.showsMediaOverlay(LocalUploadConnected.current) }

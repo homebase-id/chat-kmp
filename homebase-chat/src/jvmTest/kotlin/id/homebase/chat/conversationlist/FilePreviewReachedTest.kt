@@ -73,7 +73,7 @@ class FilePreviewReachedTest {
             payload(ChatProtocol.PAYLOAD_KEY_LINKS, "application/json"),
             payload("chat_web0", "application/pdf"),
             payload("chat_web1", "image/jpeg"),
-            payload("chat_web2", "text/markdown"),
+            payload("chat_web2", "text/markdown").copy(descriptorContent = "notes.md"),
             payload("chat_web3", "application/zip"),
             payload("chat_web4", "video/mp4"),
             payload("chat_web5", "text/plain"),
@@ -81,7 +81,7 @@ class FilePreviewReachedTest {
         assertEquals(
             listOf(
                 PreviewFile("chat_web0", "chat_web0", FilePreviewKind.Pdf),
-                PreviewFile("chat_web2", "chat_web2", FilePreviewKind.Markdown),
+                PreviewFile("chat_web2", "notes.md", FilePreviewKind.Markdown),
                 PreviewFile("chat_web5", "chat_web5", FilePreviewKind.Text),
             ),
             payloads.previewFiles(),
