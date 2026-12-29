@@ -30,6 +30,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -79,7 +80,7 @@ fun ChatFilePreview(
     val pagerState = rememberPagerState(files.indexOfFirst { it.payloadKey == data.payloadKey }.coerceAtLeast(0)) { files.size }
     val current = files[pagerState.currentPage]
     var showUI by remember { mutableStateOf(true) }
-    var zoomedPage by remember { mutableStateOf<Int?>(null) }
+    val zoomedPages = remember { mutableStateSetOf<Int>() }
 
     val closing = animatedVisibilityScope?.transition?.targetState == EnterExitState.PostExit
     val backdrop = viewerBackdrop(showUI, barsMayHide = !closing, onBarsRevealed = { showUI = true })
@@ -105,12 +106,12 @@ fun ChatFilePreview(
         MediaPager(
             pageCount = files.size,
             state = pagerState,
-            userScrollEnabled = zoomedPage != pagerState.settledPage,
+            userScrollEnabled = pagerState.settledPage !in zoomedPages,
             // A lone file gets no pager.
             nested = true,
         ) { page ->
             val file = files[page]
-            DisposableEffect(page) { onDispose { if (zoomedPage == page) zoomedPage = null } }
+            DisposableEffect(page) { onDispose { zoomedPages -= page } }
             FilePage(
                 file = file,
                 path = filePath(file.payloadKey),
@@ -125,7 +126,7 @@ fun ChatFilePreview(
                 ),
                 onTap = { showUI = !showUI },
                 onFailed = { showUI = true },
-                onZoomedChanged = { zoomed -> if (zoomed) zoomedPage = page else if (zoomedPage == page) zoomedPage = null },
+                onZoomedChanged = { zoomed -> if (zoomed) zoomedPages += page else zoomedPages -= page },
             )
         }
 
@@ -195,7 +196,8 @@ private fun FilePage(
         if (failed) {
             PreviewFailed()
         } else if (path == null) {
-            CircularProgressIndicator()
+            // A neighbour composed off screen would animate for as long as this page is read.
+            if (isSettled) CircularProgressIndicator()
         } else {
             FilePreviewContent(
                 path = path,

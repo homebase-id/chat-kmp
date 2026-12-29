@@ -38,6 +38,7 @@ import id.homebase.api.file.scratchDir
 import id.homebase.api.util.safeFileName
 import id.homebase.chat.widget.ChatFilePreview
 import id.homebase.chat.widget.preview.PreviewFile
+import id.homebase.chat.widget.preview.documentName
 import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.util.AlbumSaveResult
 import id.homebase.core.util.AlbumSaver
@@ -115,7 +116,7 @@ internal fun feedMediaOverlay(
     val source = post.mediaSource()
 
     if (payload.isFeedFile()) {
-        val name = payload.feedFileName()
+        val name = payload.documentName()
         val kind = payload.feedFilePreviewKind() ?: return null
         return FullScreenOverlay.FilePreviewData(
             messageId = post.id,

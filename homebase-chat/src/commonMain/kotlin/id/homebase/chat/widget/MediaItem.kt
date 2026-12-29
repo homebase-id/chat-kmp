@@ -4,6 +4,7 @@ import id.homebase.chat.services.builder.locationPreviews
 import id.homebase.chat.services.builder.linkPreviews
 import id.homebase.chat.widget.preview.FilePreviewKind
 import id.homebase.chat.widget.preview.chatChipPreviewKind
+import id.homebase.chat.widget.preview.documentName
 import id.homebase.chat.widget.video.VideoPreloadEffect
 import id.homebase.core.util.formatHms
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -525,7 +526,7 @@ fun MediaItem(
                 onDownloadClick = { onClick?.invoke() },
                 onLongPress = { onLongPress?.invoke(Offset.Zero) },
                 isDownloading = isDownloading,
-                showDownloadButton = chatChipPreviewKind(contentType, payload.filename() ?: payload.key, payload.bytesWritten).let { it != FilePreviewKind.Text && it != FilePreviewKind.Markdown },
+                showDownloadButton = chatChipPreviewKind(contentType, payload.documentName(), payload.bytesWritten).let { it != FilePreviewKind.Text && it != FilePreviewKind.Markdown },
                 uploadStatus = uploadStatus,
             )
         }

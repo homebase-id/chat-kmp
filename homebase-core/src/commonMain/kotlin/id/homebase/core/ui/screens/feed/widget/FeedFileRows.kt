@@ -17,6 +17,7 @@ import id.homebase.api.file.AppCacheDirs
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.scratchDir
 import id.homebase.chat.widget.preview.FilePreviewKind
+import id.homebase.chat.widget.preview.documentName
 import id.homebase.chat.widget.preview.filePreviewKind
 import id.homebase.core.util.AlbumSaveResult
 import id.homebase.core.util.AlbumSaver
@@ -40,12 +41,9 @@ import id.homebase.core.image.HomebaseImageData
 
 internal fun PayloadDescriptor.isFeedFile(): Boolean = !isVisualMedia() && !isAudio()
 
-internal fun PayloadDescriptor.feedFileName(): String =
-    filename() ?: appContent()?.takeIf { it.isNotBlank() } ?: key
-
 // A PDF is always previewable: where the viewer is missing (web) it offers Download.
 internal fun PayloadDescriptor.feedFilePreviewKind(): FilePreviewKind? =
-    filePreviewKind(contentType, feedFileName(), bytesWritten)
+    filePreviewKind(contentType, documentName(), bytesWritten)
         ?: FilePreviewKind.Pdf.takeIf { contentType == "application/pdf" }
 
 internal fun FeedPostItem.payloadKeyHeader(payload: PayloadDescriptor): KeyHeader =

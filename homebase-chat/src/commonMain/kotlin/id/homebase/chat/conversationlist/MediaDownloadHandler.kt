@@ -34,6 +34,7 @@ import id.homebase.chat.widget.opened
 import id.homebase.chat.widget.preview.audioCopyNamedByItsBytes
 import id.homebase.chat.widget.preview.chatChipPreviewKind
 import id.homebase.chat.widget.preview.decryptedCopyName
+import id.homebase.chat.widget.preview.documentName
 import id.homebase.chat.widget.preview.previewFiles
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.localization.TranslationUtil
@@ -479,7 +480,7 @@ internal class MediaDownloadHandler(
                     }
 
                     selectedPayload.isAudio() -> {}
-                    chatChipPreviewKind(contentType, selectedPayload.filename() ?: selectedPayload.key, selectedPayload.bytesWritten) != null -> {
+                    chatChipPreviewKind(contentType, selectedPayload.documentName(), selectedPayload.bytesWritten) != null -> {
                         messagesUiState.update {
                             it.copy(
                                 fullScreenOverlay = FullScreenOverlay.FilePreviewData(
