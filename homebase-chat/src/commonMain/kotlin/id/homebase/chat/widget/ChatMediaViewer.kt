@@ -75,7 +75,7 @@ internal fun ChatMediaViewer(
                     }
                 },
                 onForward = forward(viewed),
-                canShareVideo = { key -> viewed?.payloads?.find { it.key == key }?.iv != null },
+                canShareVideo = { key -> viewed.hasUploaded(key) },
                 onDismiss = { onUiAction(CloseFullScreenOverlay) },
                 animatedVisibilityScope = animatedVisibilityScope,
                 sharedTransitionScope = sharedTransitionScope,
@@ -94,8 +94,7 @@ internal fun ChatMediaViewer(
                     )
                 },
                 uploadStatus = data.uploadMessageId?.let { uiState.uploadProgress[it] },
-                // Only once uploaded: sharing reads the drive's copy.
-                onShare = viewed?.takeIf { m -> m.payloads?.find { it.key == data.payloadKey }?.iv != null }
+                onShare = viewed?.takeIf { it.hasUploaded(data.payloadKey) }
                     ?.let { { onUiAction(ShareMedia(it.id, data.payloadKey)) } },
                 onForward = forward(viewed),
                 sharedTransitionScope = sharedTransitionScope,
@@ -128,10 +127,11 @@ internal fun ChatMediaViewer(
                 filePath = { key -> uiState.decryptedFiles[DecryptedFileKey(data.fileId, key)] },
                 isDownloading = { key -> "${data.messageId}_$key" in uiState.downloadingFiles },
                 onDownload = { key -> onUiAction(DownloadMedia(data.messageId, key)) },
-                // Without an IV it isn't uploaded yet, and sharing one that failed to load would only fail again.
-                canShare = { key -> sharesFiles && key !in data.failedKeys && viewed?.payloads?.find { it.key == key }?.iv != null },
+                shareFor = { key ->
+                    { onUiAction(ShareMedia(data.messageId, key)) }
+                        .takeIf { sharesFiles && key !in data.failedKeys && viewed.hasUploaded(key) }
+                },
                 isSharing = { key -> "${data.messageId}_$key" in uiState.sharingFiles },
-                onShare = { key -> onUiAction(ShareMedia(data.messageId, key)) },
                 onForward = forward(viewed),
                 onReached = { key -> onUiAction(ConversationListUiAction.FilePreviewReached(data.messageId, key)) },
                 onDismiss = { onUiAction(CloseFullScreenOverlay) },
@@ -140,6 +140,9 @@ internal fun ChatMediaViewer(
         }
     }
 }
+
+/** Sharing reads the drive's copy, and a payload gets its IV once it's there. */
+private fun MessageUiModel?.hasUploaded(payloadKey: String): Boolean = this?.payloads?.find { it.key == payloadKey }?.iv != null
 
 /** Offered from the viewer's own payloads, so it holds for a message outside the loaded page. */
 internal fun FullScreenOverlay.ViewMessageData.canCopyImage(): Boolean =

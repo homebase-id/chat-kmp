@@ -11,41 +11,30 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.v2.runComposeUiTest
-import id.homebase.api.client.KeyHeader
-import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.common.OdinId
-import id.homebase.api.common.SecureByteArray
 import id.homebase.api.serialization.Base64Bytes
 import id.homebase.chat.conversationlist.ConversationListUiAction
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.conversationlist.MessageListContentModel
 import id.homebase.chat.conversationlist.MessageListUiState
 import id.homebase.chat.data.MessageUiModel
-import id.homebase.chat.services.MessageAppData
+import id.homebase.chat.data.chatMessage
+import id.homebase.chat.data.payload
 import id.homebase.chat.widget.preview.previewFiles
 import id.homebase.core.ui.theme.HomebaseTheme
 import kotlinx.collections.immutable.persistentListOf
-import kotlinx.collections.immutable.toPersistentList
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 @OptIn(ExperimentalTestApi::class)
 class DocumentViewerActionsTest {
 
     private val actions = mutableListOf<ConversationListUiAction>()
 
-    private fun message(uploaded: Boolean = true) = MessageUiModel(
-        id = Uuid.random(), globalTransitId = null, fileId = Uuid.random(), conversationId = Uuid.random(), content = "",
-        userDate = Instant.fromEpochMilliseconds(0), modified = null, created = Instant.fromEpochMilliseconds(0),
-        originalAuthor = OdinId("sam.example.com"), sender = OdinId("sam.example.com"), displayName = "Sam",
-        messageAppData = MessageAppData(), reactionPreview = null, previewThumbnail = null,
-        payloads = List(3) {
-            PayloadDescriptor(key = "chat_web$it", contentType = "text/plain", iv = if (uploaded) Base64Bytes(ByteArray(16)) else null)
-        }.toPersistentList(),
-        keyHeader = KeyHeader(iv = ByteArray(16), aesKey = SecureByteArray(ByteArray(16))),
-        versionTag = Uuid.random(), isPendingSend = !uploaded, hasMore = false,
+    private fun message(uploaded: Boolean = true, isDeleted: Boolean = false) = chatMessage(
+        author = OdinId("sam.example.com"),
+        payloads = List(3) { payload("text/plain", key = "chat_web$it").copy(iv = if (uploaded) Base64Bytes(ByteArray(16)) else null) },
+        isPendingSend = !uploaded, isDeleted = isDeleted,
     )
 
     private fun ComposeUiTest.show(message: MessageUiModel, failed: Set<String> = emptySet(), sharing: Set<String> = emptySet(), loaded: Boolean = true) {
@@ -113,9 +102,17 @@ class DocumentViewerActionsTest {
     }
 
     @Test
-    fun aDeletedOrUnloadedMessageOffersNeither() = runComposeUiTest {
+    fun aMessageThatIsNotLoadedOffersNeither() = runComposeUiTest {
         mainClock.autoAdvance = false
         show(message(), loaded = false)
+        assertEquals(0, count("Share"))
+        assertEquals(0, count("Forward"))
+    }
+
+    @Test
+    fun aDeletedMessageOffersNeither() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        show(message(isDeleted = true))
         assertEquals(0, count("Share"))
         assertEquals(0, count("Forward"))
     }

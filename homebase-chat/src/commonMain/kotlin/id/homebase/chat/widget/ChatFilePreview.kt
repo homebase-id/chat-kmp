@@ -42,11 +42,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.widget.preview.FilePreviewContent
@@ -59,6 +56,7 @@ import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.core.ui.assets.MessageForward
 import id.homebase.core.ui.stableSystemBarsPadding
 import id.homebase.core.util.supportsHoverActions
+import id.homebase.core.widget.BusyIcon
 import id.homebase.core.widget.PageArrows
 import id.homebase.resources.MR
 import id.homebase.resources.chat_message_download_file
@@ -87,9 +85,8 @@ fun ChatFilePreview(
     animatedVisibilityScope: AnimatedVisibilityScope?,
     modifier: Modifier = Modifier,
     onReached: (payloadKey: String) -> Unit = {},
-    canShare: (payloadKey: String) -> Boolean = { false },
+    shareFor: (payloadKey: String) -> (() -> Unit)? = { null },
     isSharing: (payloadKey: String) -> Boolean = { false },
-    onShare: (payloadKey: String) -> Unit = {},
     onForward: (() -> Unit)? = null,
 ) {
     val files = data.files
@@ -170,41 +167,31 @@ fun ChatFilePreview(
                     }
                 },
                 actions = {
-                    if (canShare(current.payloadKey)) {
-                        BusyIconButton(
-                            icon = Icons.Default.Share,
-                            label = stringResource(MR.string.share),
-                            busy = isSharing(current.payloadKey),
-                            busyLabel = stringResource(MR.string.chat_moment_sharing),
-                            onClick = { onShare(current.payloadKey) },
-                        )
+                    shareFor(current.payloadKey)?.let { share ->
+                        val sharing = isSharing(current.payloadKey)
+                        IconButton(onClick = share, enabled = !sharing) {
+                            if (sharing) BusyIcon(MR.string.chat_moment_sharing)
+                            else Icon(Icons.Default.Share, contentDescription = stringResource(MR.string.share))
+                        }
                     }
                     if (onForward != null) {
                         IconButton(onClick = onForward) {
                             Icon(HomebaseIcons.MessageForward, contentDescription = stringResource(MR.string.chat_message_forward))
                         }
                     }
-                    val downloadLabel = stringResource(MR.string.chat_message_download_file)
-                    BusyIconButton(
-                        icon = Icons.Default.Download,
-                        label = downloadLabel,
-                        busy = isDownloading(current.payloadKey),
-                        busyLabel = downloadLabel,
-                        onClick = { onDownload(current.payloadKey) },
-                    )
+                    val downloading = isDownloading(current.payloadKey)
+                    IconButton(onClick = { onDownload(current.payloadKey) }, enabled = !downloading) {
+                        if (downloading) {
+                            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Download,
+                                contentDescription = stringResource(MR.string.chat_message_download_file),
+                            )
+                        }
+                    }
                 },
             )
-        }
-    }
-}
-
-@Composable
-private fun BusyIconButton(icon: ImageVector, label: String, busy: Boolean, busyLabel: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = !busy) {
-        if (busy) {
-            CircularProgressIndicator(Modifier.size(24.dp).semantics { contentDescription = busyLabel }, strokeWidth = 2.dp)
-        } else {
-            Icon(icon, contentDescription = label)
         }
     }
 }

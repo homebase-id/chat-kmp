@@ -116,7 +116,7 @@ internal class MediaDownloadHandler(
         messagesUiState.update { it.copy(sharingFiles = it.sharingFiles + fileKey) }
         scope.launch {
             try {
-                val tempPath = if (payload.isVisualMedia()) exportForShare(message, payload) else namedForShare(message, payload)
+                val tempPath = if (payload.isVisualMedia() || payload.isAudio()) exportForShare(message, payload) else exportDocumentForShare(message, payload)
                 if (tempPath != null) {
                     sendEvent(ShareFile(tempPath))
                 } else {
@@ -154,8 +154,7 @@ internal class MediaDownloadHandler(
         )
     }
 
-    /** A document goes out under its own name, from the copy a viewer already opened when there is one. */
-    private suspend fun namedForShare(message: MessageUiModel, payload: PayloadDescriptor): String? {
+    private suspend fun exportDocumentForShare(message: MessageUiModel, payload: PayloadDescriptor): String? {
         val name = saveFileName(payload.documentName().takeIf { it != payload.key }, payload.contentType, message.userDate.toEpochMilliseconds())
         val opened = messagesUiState.value.decryptedFiles[DecryptedFileKey(message.fileId, payload.key)]
         if (opened != null && fileOperationsProvider.sourceExists(opened)) {
