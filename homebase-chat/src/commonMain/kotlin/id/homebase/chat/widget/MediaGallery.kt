@@ -33,7 +33,7 @@ import id.homebase.core.util.onSecondaryPress
 import kotlin.uuid.Uuid
 
 /** Spacing between gallery cells. */
-private val GALLERY_CELL_SPACING = 2.dp
+internal val GALLERY_CELL_SPACING = 2.dp
 
 /**
  * Composable that displays a grid of media items (2-4+).
@@ -172,7 +172,7 @@ fun MediaGallery(
     }
 }
 
-private fun Modifier.onCellSecondaryPress(
+internal fun Modifier.onCellSecondaryPress(
     payload: PayloadDescriptor,
     onPress: ((PayloadDescriptor) -> Unit)?,
 ): Modifier = if (onPress == null) this else onSecondaryPress { onPress(payload) }

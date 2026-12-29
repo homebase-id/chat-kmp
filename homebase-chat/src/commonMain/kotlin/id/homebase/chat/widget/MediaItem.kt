@@ -494,19 +494,7 @@ fun MediaItem(
         }
 
         contentType == "application/pdf" -> {
-            val pdfPreviewData =
-                remember(driveId, fileId, payload.key, payload.lastModified) {
-                    val previewThumb = payload.previewThumbnail?.toEmbeddedThumb() ?: previewThumbnail
-                    val payloadIv = payload.iv?.bytes
-                    if (previewThumb == null || payloadIv == null) return@remember null
-                    HomebaseImageData.from(
-                        driveId = driveId,
-                        fileId = fileId,
-                        descriptor = payload,
-                        previewThumbnail = previewThumb,
-                        keyHeader = KeyHeader(iv = payloadIv, aesKey = keyHeader.aesKey),
-                    )
-                }
+            val pdfPreviewData = rememberDocumentPage(payload, fileId, driveId, keyHeader, previewThumbnail)
             DocumentMediaItem(
                 payload = payload,
                 modifier = baseModifier,
@@ -542,6 +530,27 @@ fun MediaItem(
             )
         }
     }
+}
+
+/** A document's uploaded first page, or null when it has none or its key isn't known yet. */
+@Composable
+internal fun rememberDocumentPage(
+    payload: PayloadDescriptor,
+    fileId: Uuid,
+    driveId: Uuid,
+    keyHeader: KeyHeader,
+    fallbackThumbnail: EmbeddedThumb? = null,
+): HomebaseImageData? = remember(driveId, fileId, payload.key, payload.lastModified, payload.iv != null) {
+    val previewThumb = payload.previewThumbnail?.toEmbeddedThumb() ?: fallbackThumbnail
+    val payloadIv = payload.iv?.bytes
+    if (previewThumb == null || payloadIv == null) return@remember null
+    HomebaseImageData.from(
+        driveId = driveId,
+        fileId = fileId,
+        descriptor = payload,
+        previewThumbnail = previewThumb,
+        keyHeader = KeyHeader(iv = payloadIv, aesKey = keyHeader.aesKey),
+    )
 }
 
 /** Placeholder component for unsupported media types. Shows an emoji icon and label. */

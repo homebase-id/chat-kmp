@@ -304,6 +304,8 @@ internal fun processingStatus(current: UploadStatus?, phase: VideoProcessingPhas
 data class DecryptedFileKey(
     val fileId: Uuid,
     val payloadKey: String,
+    /** The picture of the document's first page drawn from the copy, not the copy itself. */
+    val firstPage: Boolean = false,
 )
 
 @Immutable

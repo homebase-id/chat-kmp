@@ -142,7 +142,8 @@ fun MediaMessage(
     // content — no media height (neither the maxHeight fill nor the minHeight floor),
     // or the card floats atop a grey void (#1103). It is too short for the upload scrim,
     // so it shows the progress in its own row instead.
-    val isDocument = remember(payloads) { payloads.singleOrNull()?.rendersAsDocumentCard() == true }
+    val hasDocuments = remember(payloads) { payloads.any { it.rendersAsDocumentCard() } }
+    val isDocument = hasDocuments && payloads.size == 1
 
     val soloBadgedQuality = remember(payloads) {
         payloads.singleOrNull()?.badgedQuality()
@@ -241,7 +242,28 @@ fun MediaMessage(
                 )
             }
 
-            else -> {
+            else -> if (hasDocuments) {
+                DocumentGallery(
+                    payloads = payloads,
+                    decryptedFiles = decryptedFiles,
+                    fileId = fileId,
+                    driveId = driveId,
+                    keyHeader = keyHeader,
+                    modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    onMediaClick = onMediaClick,
+                    onMediaLongPress = onMediaLongPress,
+                    onMediaSecondaryPress = onMediaSecondaryPress,
+                    onRequestDecryptedFile = onRequestDecryptedFile,
+                    shape = shape,
+                    sharedTransitionScope = sharedTransitionScope,
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    messageId = messageId,
+                    downloadingFiles = downloadingFiles,
+                    isUploading = uploadStatus != null,
+                    fillWidth = fillWidth,
+                    audioSender = audioSender,
+                )
+            } else {
                 // Multiple media items - show gallery with fixed dimensions
                 MediaGallery(
                     payloads = payloads,

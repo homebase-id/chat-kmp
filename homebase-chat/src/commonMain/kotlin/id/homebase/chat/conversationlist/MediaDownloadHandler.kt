@@ -38,6 +38,7 @@ import id.homebase.chat.widget.preview.documentName
 import id.homebase.chat.widget.preview.previewFiles
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.localization.TranslationUtil
+import id.homebase.core.pdf.generatePdfThumbnailFromFile
 import id.homebase.core.util.AlbumSaveResult
 import id.homebase.core.util.AlbumSaver
 import id.homebase.core.util.saveFileName
@@ -66,11 +67,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.compose.resources.StringResource
+
+private const val FIRST_PAGE_WIDTH = 640
 
 /**
  * Handles media-related action arms (share / download / decrypt / open in
@@ -336,6 +340,22 @@ internal class MediaDownloadHandler(
         }
     }
 
+    /** Gives the bubble a first page for a PDF sent without one, from the copy just opened. */
+    private suspend fun drawFirstPage(copy: DecryptedFileKey, path: String) {
+        try {
+            val page = withContext(ioDispatcher) { generatePdfThumbnailFromFile(path, FIRST_PAGE_WIDTH)?.thumbnailBytes } ?: return
+            val pagePath = "$path.jpg"
+            fileOperationsProvider.writeDownload(pagePath, flowOf(page))
+            messagesUiState.update {
+                it.copy(decryptedFiles = (it.decryptedFiles + (copy.copy(firstPage = true) to pagePath)).toPersistentMap())
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(throwable = e, tag = "DecryptFile") { "no first page for file=${copy.fileId} key=${copy.payloadKey}" }
+        }
+    }
+
     private val decryptsInFlight = mutableSetOf<DecryptedFileKey>()
 
     fun handleDecryptFile(action: ConversationListUiAction.DecryptFile) {
@@ -372,6 +392,7 @@ internal class MediaDownloadHandler(
                         messagesUiState.value.decryptedFiles.toMutableMap()
                     decryptedFiles[copyKey] = copyPath
                     messagesUiState.update { it.copy(decryptedFiles = decryptedFiles.toPersistentMap()) }
+                    if (payload.contentType == "application/pdf" && payload.previewThumbnail == null) drawFirstPage(copyKey, copyPath)
                 } else {
                     Logger.e(tag = "DecryptFile") {
                         "stream returned false file=${message.fileId} key=${action.payloadKey} " +

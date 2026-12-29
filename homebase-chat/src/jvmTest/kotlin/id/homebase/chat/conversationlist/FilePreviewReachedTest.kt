@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import java.io.File
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -50,10 +52,11 @@ class FilePreviewReachedTest {
         message: MessageUiModel,
         opened: String,
         status: HttpStatusCode,
+        server: ViewOnceFakeServer = ViewOnceFakeServer(),
         block: suspend (MediaDownloadHandler, MutableStateFlow<MessageListUiState>, ViewOnceFakeServer) -> Unit,
     ) = runTest {
         val messages = MutableStateFlow(MessageListUiState(messages = persistentListOf(MessageListContentModel.Message(message))))
-        val server = ViewOnceFakeServer().start().also { it.status = status }
+        server.start().status = status
         ChatMessageActionServiceTestFixture().use { fixture ->
             val handler = mediaDownloadHandler(this, fixture, messages, server)
             handler.handleMediaClicked(ConversationListUiAction.MediaClicked(message, opened))
@@ -99,6 +102,26 @@ class FilePreviewReachedTest {
             handler.handleFilePreviewReached(ConversationListUiAction.FilePreviewReached(message.id, "chat_web1"))
             messages.until { it.decryptedFiles.isNotEmpty() }
             assertEquals(setOf(DecryptedFileKey(message.fileId, "chat_web1")), messages.value.decryptedFiles.keys)
+        }
+    }
+
+    @Test
+    fun `an opened PDF that was sent without a first page gets one from the copy`() {
+        val pdf = """
+            %PDF-1.4
+            1 0 obj <</Type/Catalog/Pages 2 0 R>> endobj
+            2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>> endobj
+            3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]>> endobj
+            trailer <</Root 1 0 R/Size 4>>
+            %%EOF
+        """.trimIndent().encodeToByteArray()
+        val message = message(payload("chat_web0", "application/pdf"), payload("chat_web1", "application/pdf"))
+        viewing(message, "chat_web0", HttpStatusCode.OK, ViewOnceFakeServer(plainImage = pdf)) { handler, messages, _ ->
+            handler.handleFilePreviewReached(ConversationListUiAction.FilePreviewReached(message.id, "chat_web1"))
+            val page = DecryptedFileKey(message.fileId, "chat_web1", firstPage = true)
+            messages.until { page in it.decryptedFiles }
+            val image = ImageIO.read(File(messages.value.decryptedFiles.getValue(page)))
+            assertEquals(4f / 3f, image.height.toFloat() / image.width, 0.01f)
         }
     }
 
