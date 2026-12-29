@@ -135,7 +135,8 @@ class SocketConnectionTest {
                         connectedAfter = sent.size
                         appsWaitedForAtConnect = !appsAnswered.isCompleted
                     }
-                ClientNotificationType.error -> throw CancellationException("a handler's own")
+                ClientNotificationType.statisticsChanged -> throw CancellationException("a handler's own")
+                ClientNotificationType.error -> apps.errored(on)
                 ClientNotificationType.appTokensAdded -> apps.added(on, n.apps)
                 ClientNotificationType.liveRelay, ClientNotificationType.pendingEnrollmentsAwaiting -> apps.route(on, n)
                 ClientNotificationType.inboxItemReceived -> on.command("processInbox", "{}")
@@ -159,6 +160,70 @@ class SocketConnectionTest {
         advanceTimeBy(100)
         runCurrent()
         assertEquals(listOf(ClientNotificationType.fileAdded, ClientNotificationType.fileModified), dispatched)
+    }
+
+    private fun anAnswerIsDispatchedWhenRead(answer: ClientNotificationType) = runTest {
+        connection().receive(notification(answer))
+        runCurrent()
+
+        assertEquals(listOf(answer), dispatched)
+        assertEquals(0, testScheduler.currentTime)
+    }
+
+    @Test
+    fun theHandshakeAnswerIsDispatchedWhenRead() = anAnswerIsDispatchedWhenRead(ClientNotificationType.deviceHandshakeSuccess)
+
+    @Test
+    fun theAppsAddedAnswerIsDispatchedWhenRead() = anAnswerIsDispatchedWhenRead(ClientNotificationType.appTokensAdded)
+
+    @Test
+    fun aServerErrorIsDispatchedWhenRead() = anAnswerIsDispatchedWhenRead(ClientNotificationType.error)
+
+    @Test
+    fun anAnswerIsDispatchedWithWhatWasHeldBeforeItInTheOrderOfArrival() = runTest {
+        val c = connection()
+        c.receive(notification(ClientNotificationType.fileAdded))
+        advanceTimeBy(150)
+        c.receive(notification(ClientNotificationType.fileModified))
+        c.receive(notification(ClientNotificationType.appTokensAdded))
+        runCurrent()
+        assertEquals(listOf(ClientNotificationType.fileAdded, ClientNotificationType.fileModified, ClientNotificationType.appTokensAdded), dispatched)
+        assertEquals(150, testScheduler.currentTime)
+
+        advanceTimeBy(250)
+        runCurrent()
+        assertEquals(3, dispatched.size, "what went with the answer isn't dispatched again when its burst time is up")
+    }
+
+    @Test
+    fun anAnswerStaysAfterABatchStillBeingHandled() = runTest {
+        val c = connection(slowFirst = 5_000)
+        c.receive(notification(ClientNotificationType.fileAdded))
+        advanceTimeBy(1_000)
+        c.receive(notification(ClientNotificationType.appTokensAdded))
+        runCurrent()
+        assertTrue(dispatched.isEmpty())
+
+        advanceTimeBy(4_200)
+        runCurrent()
+        assertEquals(listOf(ClientNotificationType.fileAdded, ClientNotificationType.appTokensAdded), dispatched)
+        assertEquals(5_200, testScheduler.currentTime)
+    }
+
+    @Test
+    fun notificationsAfterAnAnswerStillWaitForTheirBurstToGoQuiet() = runTest {
+        val c = connection()
+        c.receive(notification(ClientNotificationType.appTokensAdded))
+        c.receive(notification(ClientNotificationType.fileAdded))
+        advanceTimeBy(150)
+        c.receive(notification(ClientNotificationType.fileModified))
+        advanceTimeBy(199)
+        runCurrent()
+        assertEquals(listOf(ClientNotificationType.appTokensAdded), dispatched, "the second one restarted the wait")
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(listOf(ClientNotificationType.appTokensAdded, ClientNotificationType.fileAdded, ClientNotificationType.fileModified), dispatched)
     }
 
     // An auth error, a call's signalling or a send's result happens once: what was read is still handled.
@@ -265,11 +330,11 @@ class SocketConnectionTest {
     @Test
     fun aHandlersOwnCancellationDoesntDropTheRestOfItsBatch() = runTest {
         val c = connection()
-        c.receive(notification(ClientNotificationType.error))
+        c.receive(notification(ClientNotificationType.statisticsChanged))
         c.receive(notification(ClientNotificationType.fileAdded))
         settle()
 
-        assertEquals(listOf(ClientNotificationType.error, ClientNotificationType.fileAdded), dispatched)
+        assertEquals(listOf(ClientNotificationType.statisticsChanged, ClientNotificationType.fileAdded), dispatched)
     }
 
     @Test
