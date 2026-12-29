@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -40,6 +41,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import id.homebase.chat.conversationlist.FullScreenOverlay
@@ -77,7 +79,7 @@ fun ChatFilePreview(
     onReached: (payloadKey: String) -> Unit = {},
 ) {
     val files = data.files
-    val pagerState = rememberPagerState(files.indexOfFirst { it.payloadKey == data.payloadKey }.coerceAtLeast(0)) { files.size }
+    val pagerState = rememberPagerState(files.indexOfFirst { it.payloadKey == data.reachedKey }.coerceAtLeast(0)) { files.size }
     val current = files[pagerState.currentPage]
     var showUI by remember { mutableStateOf(true) }
     val zoomedPages = remember { mutableStateSetOf<Int>() }
@@ -184,6 +186,7 @@ private fun FilePage(
     var unreadable by remember(path) { mutableStateOf(false) }
     val failed = fetchFailed || unreadable
     val currentOnFailed by rememberUpdatedState(onFailed)
+    val currentOnTap by rememberUpdatedState(onTap)
     LaunchedEffect(failed, isSettled) { if (failed && isSettled) currentOnFailed() }
 
     val pageBackdrop = when (file.kind) {
@@ -196,8 +199,10 @@ private fun FilePage(
         if (failed) {
             PreviewFailed()
         } else if (path == null) {
-            // A neighbour composed off screen would animate for as long as this page is read.
-            if (isSettled) CircularProgressIndicator()
+            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { currentOnTap() } }, contentAlignment = Alignment.Center) {
+                // A neighbour composed off screen would animate for as long as this page is read.
+                if (isSettled) CircularProgressIndicator()
+            }
         } else {
             FilePreviewContent(
                 path = path,

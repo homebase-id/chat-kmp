@@ -487,6 +487,8 @@ sealed interface FullScreenOverlay {
         val userDate: Instant,
         /** Those of several [files] that couldn't be fetched; a lone file closes the viewer instead. */
         val failedKeys: Set<String> = emptySet(),
+        /** The one it last came to rest on: another layout's viewer picks up from it. */
+        val reachedKey: String = payloadKey,
     ) : FullScreenOverlay.MediaViewer
 }
 

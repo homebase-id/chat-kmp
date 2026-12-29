@@ -20,7 +20,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.Insets
-import androidx.core.util.valueIterator
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentContainerView
 import androidx.pdf.ExperimentalPdfApi
@@ -34,6 +33,7 @@ private class TapDetectingFrameLayout(
     ctx: Context,
     private val onSingleTap: (() -> Unit)?,
 ) : FrameLayout(ctx) {
+    var pansSideways = false
 
     private val detector = onSingleTap?.let {
         GestureDetector(
@@ -50,6 +50,11 @@ private class TapDetectingFrameLayout(
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.pointerCount == 1) detector?.onTouchEvent(ev)
         return super.dispatchTouchEvent(ev)
+    }
+
+    // At its left or right edge the library gives a sideways drag to its parent, and Compose then cancels it.
+    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+        super.requestDisallowInterceptTouchEvent(disallowIntercept || pansSideways)
     }
 }
 
@@ -102,7 +107,10 @@ actual fun PdfPageViewer(
             if (existing == null || orphaned) {
                 val fragment = ReportingPdfViewerFragment().also {
                     it.onFailed = onFailed
-                    it.onZoomedChanged = { zoomed -> currentOnZoomedChanged(zoomed) }
+                    it.onZoomedChanged = { zoomed ->
+                        frameLayout.pansSideways = zoomed
+                        currentOnZoomedChanged(zoomed)
+                    }
                     it.scrollInset = scrollInset
                 }
                 fm.beginTransaction()
@@ -174,12 +182,22 @@ private class ZoomPivotFix(private val pdfView: PdfView) : PdfView.OnViewportCha
     }
 }
 
+// The library answers with how far it can pan, which canScrollHorizontally misreads as "no" at the left edge.
+private val horizontalRange = View::class.java.getDeclaredMethod("computeHorizontalScrollRange").apply { isAccessible = true }
+
 private class ZoomReport(private val pdfView: PdfView, private val onChanged: (Boolean) -> Unit) : PdfView.OnViewportChangedListener {
     private var zoomed = false
+    private var zoom = pdfView.zoom
 
     override fun onViewportChanged(firstVisiblePage: Int, visiblePagesCount: Int, pageLocations: SparseArray<RectF>, zoomLevel: Float) {
-        // Not canScrollHorizontally: the library's scroll range is the furthest offset, so it says no at the left edge.
-        val pansSideways = pageLocations.valueIterator().asSequence().any { it.width() > pdfView.width + 1 }
+        val range = horizontalRange.invoke(pdfView) as Int
+        // The library fits the pages it has read so far, so a wider one read later overflows without anyone zooming.
+        if (range > 0 && !zoomed && zoomLevel == zoom) {
+            pdfView.post { pdfView.zoom = zoomLevel * pdfView.width / (pdfView.width + range) }
+            return
+        }
+        zoom = zoomLevel
+        val pansSideways = range > 0
         if (pansSideways == zoomed) return
         zoomed = pansSideways
         onChanged(zoomed)

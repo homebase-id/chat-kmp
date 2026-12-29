@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -125,6 +126,30 @@ class FilePreviewReachedTest {
             handler.handleFilePreviewReached(ConversationListUiAction.FilePreviewReached(message.id, "chat_web0"))
             messages.until { it.fullScreenOverlay == null }
             assertNull(messages.value.fullScreenOverlay)
+        }
+    }
+
+    @Test
+    fun `a message sent while its viewer is open is read under the server's file id`() {
+        val pending = message(payload("chat_web0", "text/plain"), payload("chat_web1", "text/plain"))
+        viewing(pending, "chat_web0", HttpStatusCode.OK) { handler, messages, _ ->
+            val sent = pending.copy(fileId = Uuid.random())
+            messages.update { it.copy(messages = persistentListOf(MessageListContentModel.Message(sent))) }
+            handler.handleFilePreviewReached(ConversationListUiAction.FilePreviewReached(pending.id, "chat_web1"))
+            messages.until { it.decryptedFiles.isNotEmpty() }
+            val open = assertNotNull(messages.value.preview)
+            assertEquals(setOf(DecryptedFileKey(open.fileId, "chat_web1")), messages.value.decryptedFiles.keys)
+            assertEquals("chat_web1", open.reachedKey)
+        }
+    }
+
+    @Test
+    fun `a file whose message is gone fails instead of loading for ever`() {
+        val message = message(payload("chat_web0", "text/plain"), payload("chat_web1", "text/plain"))
+        viewing(message, "chat_web0", HttpStatusCode.OK) { handler, messages, _ ->
+            messages.update { it.copy(messages = persistentListOf()) }
+            handler.handleFilePreviewReached(ConversationListUiAction.FilePreviewReached(message.id, "chat_web1"))
+            messages.until { it.preview?.failedKeys == setOf("chat_web1") }
         }
     }
 }

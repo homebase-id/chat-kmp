@@ -297,11 +297,11 @@ internal class MediaDownloadHandler(
         is AlbumSaveResult.Refused -> sendEvent(OfferRefusedSave(saved))
     }
 
-    private fun previewFailed(fileId: Uuid, payloadKey: String) {
+    private fun previewFailed(messageId: Uuid, payloadKey: String) {
         messagesUiState.update {
             val open = it.fullScreenOverlay as? FullScreenOverlay.FilePreviewData
             when {
-                open == null || open.fileId != fileId || open.files.none { file -> file.payloadKey == payloadKey } -> it
+                open == null || open.messageId != messageId || open.files.none { file -> file.payloadKey == payloadKey } -> it
                 open.files.size == 1 -> it.closeMediaViewer()
                 else -> it.copy(fullScreenOverlay = open.copy(failedKeys = open.failedKeys + payloadKey))
             }
@@ -309,17 +309,27 @@ internal class MediaDownloadHandler(
     }
 
     fun handleFilePreviewReached(action: ConversationListUiAction.FilePreviewReached) {
-        val message = messagesUiState.value.messageById(action.messageId) ?: return
-        val key = DecryptedFileKey(message.fileId, action.payloadKey)
+        val open = messagesUiState.value.fullScreenOverlay as? FullScreenOverlay.FilePreviewData ?: return
+        if (open.messageId != action.messageId) return
+        val message = messagesUiState.value.messageById(action.messageId)
+        // A message sent while its viewer is open swaps its own file id for the server's.
+        val fileId = message?.fileId ?: open.fileId
+        val key = DecryptedFileKey(fileId, action.payloadKey)
         scope.launch {
             val known = messagesUiState.value.decryptedFiles[key]
-            if (known != null && fileOperationsProvider.sourceExists(known)) return@launch
+            val fetch = known == null || !fileOperationsProvider.sourceExists(known)
             messagesUiState.update {
-                val open = it.fullScreenOverlay
+                val overlay = it.fullScreenOverlay as? FullScreenOverlay.FilePreviewData ?: return@update it
                 it.copy(
-                    decryptedFiles = (it.decryptedFiles - key).toPersistentMap(),
-                    fullScreenOverlay = if (open is FullScreenOverlay.FilePreviewData) open.copy(failedKeys = open.failedKeys - action.payloadKey) else open,
+                    decryptedFiles = if (fetch) (it.decryptedFiles - key).toPersistentMap() else it.decryptedFiles,
+                    fullScreenOverlay = overlay.copy(fileId = fileId, reachedKey = action.payloadKey, failedKeys = overlay.failedKeys - action.payloadKey),
                 )
+            }
+            if (!fetch) return@launch
+            if (message?.payloads?.any { it.key == action.payloadKey } != true) {
+                previewFailed(action.messageId, action.payloadKey)
+                sendEvent(ShowErrorMessage(MR.string.chat_error_downloading_file))
+                return@launch
             }
             handleDecryptFile(ConversationListUiAction.DecryptFile(action.messageId, action.payloadKey))
         }
@@ -366,13 +376,13 @@ internal class MediaDownloadHandler(
                         "stream returned false file=${message.fileId} key=${action.payloadKey} " +
                             "contentType=${payload.contentType} bytesWritten=${payload.bytesWritten} path=$filePath"
                     }
-                    previewFailed(message.fileId, action.payloadKey)
+                    previewFailed(message.id, action.payloadKey)
                     sendEvent(ShowErrorMessage(MR.string.chat_error_downloading_file))
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                previewFailed(message.fileId, action.payloadKey)
+                previewFailed(message.id, action.payloadKey)
                 if (e is FileTooLargeForMemoryException) {
                     sendEvent(ShowErrorMessage(MR.string.chat_error_file_too_large_here))
                     return@launch

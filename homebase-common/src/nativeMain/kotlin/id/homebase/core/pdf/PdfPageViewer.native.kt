@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.UIKitView
 import id.homebase.core.util.toUIColor
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.readValue
+import platform.CoreGraphics.CGRectZero
 import platform.PDFKit.PDFDocument
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
@@ -38,6 +40,23 @@ private class TapHandler(private val onTap: () -> Unit) : NSObject() {
     @kotlinx.cinterop.ObjCAction
     fun handleTap() {
         onTap()
+    }
+}
+
+private class ZoomReportingPdfView(private val onZoomedChanged: (Boolean) -> Unit) : PDFView(CGRectZero.readValue()) {
+    private var zoomed = false
+
+    // A rotation changes what fits, and leaves a pinched scale alone.
+    override fun layoutSubviews() {
+        super.layoutSubviews()
+        reportZoom()
+    }
+
+    fun reportZoom() {
+        val wider = scaleFactor() > scaleFactorForSizeToFit() * FIT_TOLERANCE
+        if (wider == zoomed) return
+        zoomed = wider
+        onZoomedChanged(wider)
     }
 }
 
@@ -66,17 +85,10 @@ actual fun PdfPageViewer(
         return
     }
     val currentOnZoomedChanged by rememberUpdatedState(onZoomedChanged)
-    val pdfView = remember { PDFView() }
+    val pdfView = remember { ZoomReportingPdfView { currentOnZoomedChanged(it) } }
     DisposableEffect(pdfView) {
-        var zoomed = false
         val center = NSNotificationCenter.defaultCenter
-        val observer = center.addObserverForName(PDFViewScaleChangedNotification, pdfView, NSOperationQueue.mainQueue) {
-            val wider = pdfView.scaleFactor() > pdfView.scaleFactorForSizeToFit() * FIT_TOLERANCE
-            if (wider != zoomed) {
-                zoomed = wider
-                currentOnZoomedChanged(wider)
-            }
-        }
+        val observer = center.addObserverForName(PDFViewScaleChangedNotification, pdfView, NSOperationQueue.mainQueue) { pdfView.reportZoom() }
         onDispose { center.removeObserver(observer) }
     }
     val tapHandler = remember {
