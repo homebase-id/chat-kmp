@@ -46,10 +46,7 @@ open class SocketApp internal constructor(
         connection.processEnrollments(id)
     }
 
-    /**
-     * This app's grants as the handshake answer of the socket it opened carries them, null when it carries none. The
-     * client hears it's connected once this returns.
-     */
+    /** Its grants from the handshake answer of the socket it opened, null when there are none; "connected" waits for this. */
     internal open suspend fun granted(grants: JsonObject?) {}
 
     /** What the server addressed to this app; false when it has no consumer for it. */

@@ -136,13 +136,16 @@ object ZkKeyStore : DriveKeys {
         return context
     }
 
+    /** The sign-in the keys held now belong to: another one after a sign-out. */
+    internal val signIn: Int get() = generation
+
     /**
      * Takes in the grants a socket's handshake answer carries, as a read of them is taken in, with no request: their
      * drive keys are open when it returns, and [resync] has returned for each drive whose key arrived or changed. False
-     * after a sign-out meanwhile.
+     * after a sign-out since [signIn], the one the socket was opened for.
      */
-    suspend fun take(granted: PermissionContext, resync: suspend (Uuid) -> Unit): Boolean = try {
-        takeIn(granted, generation, resync)
+    suspend fun take(granted: PermissionContext, signIn: Int, resync: suspend (Uuid) -> Unit): Boolean = try {
+        takeIn(granted, signIn, resync)
         true
     } catch (e: SignedOutDuringRead) {
         Logger.i(tag = TAG) { e.message!! }

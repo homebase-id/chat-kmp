@@ -38,7 +38,9 @@ import id.homebase.core.sync.DriveRegistry
 import id.homebase.core.avatars.AppConnectionStatus
 import id.homebase.core.session.IdentitySessionScope
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -225,7 +227,7 @@ class AuthConnectionCoordinator(
     @Volatile private var grantedDriveIds: Set<String>? = null
 
     // Background grant-refresh + prune; cancel-and-relaunched by the next one.
-    private var grantReconcileJob: Job? = null
+    private val grantReconcileJob = atomic<Job?>(null)
 
     // What the last handshake's reconcile that ran to its end started from; null before any this session.
     @Volatile private var reconciledHandshake: ReconciledHandshake? = null
@@ -940,10 +942,11 @@ class AuthConnectionCoordinator(
         // Before driveRegistry.stop() clears the baseline this job diffs against.
         registryReconcileJob?.cancel()
         registryReconcileJob = null
+        // First: a handshake answer handled once the reconcile is cancelled would start it again. Not nulled yet, so none opens another.
+        wsClient?.close()
         // Before refreshWsSubscription.cancel(): its prune path calls trigger(), which would re-arm
         // the debouncer — and unmount drives — against a session already being torn down (#1237).
-        grantReconcileJob?.cancel()
-        grantReconcileJob = null
+        grantReconcileJob.getAndSet(null)?.cancel()
         // Forget which drives this identity could read. The field is a snapshot of ONE app
         // token's grants, and it outlived the session it belonged to: on the next login
         // retainGrantedDrives() applied the previous token's answer and silently dropped a drive
@@ -967,7 +970,6 @@ class AuthConnectionCoordinator(
         // StartupState.Loading.  While logged out the auth state is Unauthenticated,
         // so isConnecting has no visible effect on the UI.
         _connectionState.update { it.copy(isConnected = false, isConnecting = true) }
-        wsClient?.close()
         wsClient = null
         driveSyncManager.stop()
         Logger.i(tag = "AuthLifecycle") { "AuthCC: disconnect() end (wsClient nulled)" }
@@ -995,7 +997,7 @@ class AuthConnectionCoordinator(
     /**
      * The reconcile for a socket's handshake answer, once per version of its grants: the reconcile can rebuild the
      * socket, and the next handshake's same grants must not start it again. An answer without usable grants leaves
-     * them to be read, in the background as before, once as well.
+     * them to be read, in the background, once as well.
      */
     private fun reconcileHandshakeGrants(granted: HandshakeGrants?) {
         val handshake = ReconciledHandshake(granted?.version)
@@ -1012,8 +1014,8 @@ class AuthConnectionCoordinator(
      * stays as it is.
      */
     private fun scheduleGrantReconcile(handshake: ReconciledHandshake? = null, grants: suspend () -> PermissionContext?) {
-        grantReconcileJob?.cancel()
-        grantReconcileJob = scope.launch {
+        // Lazy: the one before is cancelled and this one cancellable before it runs, whoever else schedules one now.
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             takeGrantedDriveIds(grants())
             val granted = grantedDriveIds ?: return@launch // grants unknown → prune nothing
             val mandatory = mandatorySyncDrives.mapTo(HashSet()) { it.drive.alias }
@@ -1038,6 +1040,8 @@ class AuthConnectionCoordinator(
             // Not when cancelled meanwhile, as by a sign-out that has just forgotten it.
             if (handshake != null && isActive) reconciledHandshake = handshake
         }
+        grantReconcileJob.getAndSet(job)?.cancel()
+        job.start()
     }
 
     /**

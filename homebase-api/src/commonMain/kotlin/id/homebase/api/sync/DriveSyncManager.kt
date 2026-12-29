@@ -483,11 +483,7 @@ class DriveSyncManager(
     /** Reads [driveId] again from the start: files it couldn't read before may be readable now. */
     suspend fun resyncDrive(driveId: Uuid) = resync(driveId, waitForRound = true)
 
-    /**
-     * [resyncDrive] for a connect about to start the sync: with no round of [driveId] in flight its cursor is forgotten
-     * before this returns, so that sync reads the drive once. With one in flight it is [resyncDriveLater]: that round
-     * read without what changed, and nothing here waits for it.
-     */
+    /** [resyncDrive] that never waits for a round, as a connect can't: one in flight is left to [resyncDriveLater]. */
     suspend fun resyncDriveAtConnect(driveId: Uuid) = resync(driveId, waitForRound = false)
 
     private suspend fun resync(driveId: Uuid, waitForRound: Boolean) {

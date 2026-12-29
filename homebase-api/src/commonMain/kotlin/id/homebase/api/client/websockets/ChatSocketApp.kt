@@ -31,6 +31,8 @@ class ChatSocketApp(
     @Volatile
     private var closed = false
 
+    private val signIn = ZkKeyStore.signIn
+
     override fun close() {
         closed = true
     }
@@ -44,7 +46,11 @@ class ChatSocketApp(
     private suspend fun take(grants: JsonObject): HandshakeGrants? {
         try {
             val permissions = parsePermissionContext(grants["permissionContext"] as? JsonObject ?: return null)
-            if (!ZkKeyStore.take(permissions, resync)) return null
+            if (!ZkKeyStore.take(permissions, signIn, resync)) {
+                // Signed out since the socket was opened: the grants are nobody's, and none are left to be read.
+                closed = true
+                return null
+            }
             return HandshakeGrants(grants.strictString("grantsVersion").orEmpty(), permissions)
         } catch (e: CancellationException) {
             throw e

@@ -24,6 +24,7 @@ class HandshakeGrantsTest {
     private val writeOnlyKey = ByteArrayUtil.getRndByteArray(32)
     private val chatDrive = Uuid.random()
 
+    private val store = MemoryStore()
     private var grantsRequests = 0
     private val steps = mutableListOf<String>()
     private var keyAtConnect: ByteArray? = null
@@ -40,7 +41,7 @@ class HandshakeGrantsTest {
 
     @BeforeTest
     fun setUp() {
-        ZkKeyStore.storage = MemoryStore()
+        ZkKeyStore.storage = store
         ZkKeyStore.saveAppKey(appKey)
         ZkKeyStore.useServer(fetchGrant = { grantsRequests++; error("no server in this test") }, resync = { steps += "$it starts over later" })
     }
@@ -98,6 +99,17 @@ class HandshakeGrantsTest {
         connectWith(handshakeAnswer(unreadable))
 
         assertEquals(listOf("grants left to be read", "connected", "grants left to be read", "connected"), steps)
+    }
+
+    // The socket is closed some steps after the key store is cleared: an answer handled in between is the last identity's.
+    @Test
+    fun aHandshakeAnswerHandledAfterASignOutIsTakenByNobody() = runTest {
+        ZkKeyStore.clear()
+
+        connectWith(handshakeAnswer(grantsWithKey(chatDrive, driveKey, writeOnlyKey, appKey)))
+
+        assertEquals(emptyMap(), store.values, "the next sign-in doesn't start with this one's drives, locked")
+        assertEquals(listOf("connected"), steps, "no drive starts over, and no grants are handed on or left to be read")
     }
 
     @Test
