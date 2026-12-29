@@ -109,12 +109,19 @@ class FilePreviewReachedTest {
     @Test
     fun `an opened PDF that was sent without a first page gets one from the copy`() {
         val message = message(payload("chat_web0", "application/pdf"), payload("chat_web1", "application/pdf"))
-        viewing(message, "chat_web0", HttpStatusCode.OK, ViewOnceFakeServer(plainImage = blankPdf(1).encodeToByteArray())) { handler, messages, _ ->
+        viewing(message, "chat_web0", HttpStatusCode.OK, ViewOnceFakeServer(plainImage = blankPdf(1).encodeToByteArray())) { handler, messages, server ->
             handler.handleFilePreviewReached(ConversationListUiAction.FilePreviewReached(message.id, "chat_web1"))
             val page = DecryptedFileKey(message.fileId, "chat_web1", firstPage = true)
             messages.until { page in it.decryptedFiles }
             val image = ImageIO.read(File(messages.value.decryptedFiles.getValue(page)))
             assertEquals(4f / 3f, image.height.toFloat() / image.width, 0.01f)
+
+            File(messages.value.decryptedFiles.getValue(page.copy(firstPage = false))).delete()
+            server.status = HttpStatusCode.NotFound
+            // The handler lets go of the file just after it draws the page.
+            withContext(Dispatchers.Default) { delay(200) }
+            handler.handleFilePreviewReached(ConversationListUiAction.FilePreviewReached(message.id, "chat_web1"))
+            messages.until { page !in it.decryptedFiles }
         }
     }
 

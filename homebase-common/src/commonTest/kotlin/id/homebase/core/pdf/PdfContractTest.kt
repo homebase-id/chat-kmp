@@ -30,10 +30,10 @@ class PdfContractTest {
     }
 
     @Test
-    fun aPageTooTallForMemoryIsRefused() {
-        assertEquals(905, thumbnailHeight(595.0, 842.0, 640))
-        assertFailsWith<IllegalArgumentException> { thumbnailHeight(1.0, 14_400.0, 640) }
-        assertFailsWith<IllegalArgumentException> { thumbnailHeight(0.0, 842.0, 640) }
+    fun aPageTooTallForMemoryIsDrawnNarrower() {
+        assertEquals(2.0, thumbnailScale(320.0, 480.0, 640))
+        assertEquals(1.6, thumbnailScale(595.0, 10_000.0, 1600))
+        assertFailsWith<IllegalArgumentException> { thumbnailScale(0.0, 842.0, 640) }
     }
 
     @Test

@@ -14,8 +14,7 @@ actual suspend fun generatePdfThumbnailFromFile(filePath: String, maxWidth: Int)
             val pageCount = document.numberOfPages
             val renderer = PDFRenderer(document)
             val page = document.getPage(0)
-            thumbnailHeight(page.mediaBox.width.toDouble(), page.mediaBox.height.toDouble(), maxWidth)
-            val scale = maxWidth.toFloat() / page.mediaBox.width
+            val scale = thumbnailScale(page.mediaBox.width.toDouble(), page.mediaBox.height.toDouble(), maxWidth).toFloat()
             val dpi = scale * 72f
             val image = renderer.renderImageWithDPI(0, dpi, ImageType.RGB)
             val output = ByteArrayOutputStream()
@@ -37,8 +36,7 @@ actual suspend fun generatePdfThumbnail(bytes: ByteArray, maxWidth: Int): PdfThu
             val pageCount = document.numberOfPages
             val renderer = PDFRenderer(document)
             val page = document.getPage(0)
-            thumbnailHeight(page.mediaBox.width.toDouble(), page.mediaBox.height.toDouble(), maxWidth)
-            val scale = maxWidth.toFloat() / page.mediaBox.width
+            val scale = thumbnailScale(page.mediaBox.width.toDouble(), page.mediaBox.height.toDouble(), maxWidth).toFloat()
             val dpi = scale * 72f
             val image = renderer.renderImageWithDPI(0, dpi, ImageType.RGB)
             val output = ByteArrayOutputStream()

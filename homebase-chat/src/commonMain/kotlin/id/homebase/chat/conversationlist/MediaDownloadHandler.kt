@@ -327,7 +327,7 @@ internal class MediaDownloadHandler(
                 val overlay = it.fullScreenOverlay as? FullScreenOverlay.FilePreviewData
                 if (overlay?.messageId != action.messageId) return@update it
                 it.copy(
-                    decryptedFiles = if (fetch) (it.decryptedFiles - key).toPersistentMap() else it.decryptedFiles,
+                    decryptedFiles = if (fetch) (it.decryptedFiles - key - key.copy(firstPage = true)).toPersistentMap() else it.decryptedFiles,
                     fullScreenOverlay = overlay.copy(fileId = fileId, reachedKey = action.payloadKey, failedKeys = overlay.failedKeys - action.payloadKey),
                 )
             }

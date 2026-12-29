@@ -4,13 +4,14 @@ import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
 import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlin.math.roundToInt
 import android.graphics.pdf.PdfRenderer as AndroidPdfRenderer
 
 private fun generatePdfThumbnail(renderer: AndroidPdfRenderer, maxWidth: Int): PdfThumbnailResult {
     val page = renderer.openPage(0)
     val bitmap = try {
-        val height = thumbnailHeight(page.width.toDouble(), page.height.toDouble(), maxWidth)
-        Bitmap.createBitmap(maxWidth, height, Bitmap.Config.ARGB_8888).also {
+        val scale = thumbnailScale(page.width.toDouble(), page.height.toDouble(), maxWidth)
+        Bitmap.createBitmap((page.width * scale).roundToInt(), (page.height * scale).roundToInt(), Bitmap.Config.ARGB_8888).also {
             it.eraseColor(android.graphics.Color.WHITE)
             page.render(it, null, null, AndroidPdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
         }

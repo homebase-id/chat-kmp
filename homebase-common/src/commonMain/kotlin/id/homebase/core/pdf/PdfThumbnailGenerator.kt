@@ -28,20 +28,19 @@ data class PdfThumbnailResult(
 
 /**
  * JPEG thumbnail of page one of the PDF in [bytes], [maxWidth] pixels wide with the page's
- * aspect ratio, at about 80% quality, plus the document's page count. Blocking except on web,
+ * aspect ratio (narrower for a page that would be too tall for memory), at about 80% quality, plus the document's page count. Blocking except on web,
  * which suspends while pdf.js renders: call off the main thread. Returns null instead of
  * throwing for anything unusable: empty or non-PDF bytes, a PDF with no pages, a
- * password-protected PDF, a page too tall to hold in memory at that width, a [maxWidth] of 0 or less.
+ * password-protected PDF, a [maxWidth] of 0 or less.
  */
 expect suspend fun generatePdfThumbnail(bytes: ByteArray, maxWidth: Int): PdfThumbnailResult?
 
-private const val MAX_PIXELS = 40_000_000
+private const val MAX_HEIGHT = 16_000
 
-/** Throws for a page that at [maxWidth] would take more memory than a phone has: running out is an error no renderer catches. */
-internal fun thumbnailHeight(pageWidth: Double, pageHeight: Double, maxWidth: Int): Int {
-    val height = pageHeight * maxWidth / pageWidth
-    require(pageWidth > 0 && height >= 1 && height * maxWidth <= MAX_PIXELS) { "Page of $pageWidth x $pageHeight" }
-    return height.toInt()
+/** Bounds the height: running out of memory is an error, which no renderer catches. */
+internal fun thumbnailScale(pageWidth: Double, pageHeight: Double, maxWidth: Int): Double {
+    require(pageWidth > 0 && pageHeight > 0) { "Page of $pageWidth x $pageHeight" }
+    return minOf(maxWidth / pageWidth, MAX_HEIGHT / pageHeight)
 }
 
 /** As [generatePdfThumbnail] for the PDF at [filePath]; a missing or unreadable file also gives null. */
