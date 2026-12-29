@@ -18,6 +18,7 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -29,6 +30,7 @@ import java.io.File
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.seconds
@@ -54,12 +56,13 @@ class FilePreviewReachedTest {
         opened: String,
         status: HttpStatusCode,
         server: ViewOnceFakeServer = ViewOnceFakeServer(),
+        sendEvent: (ConversationListUiEvent) -> Unit = {},
         block: suspend (MediaDownloadHandler, MutableStateFlow<MessageListUiState>, ViewOnceFakeServer) -> Unit,
     ) = runTest {
         val messages = MutableStateFlow(MessageListUiState(messages = persistentListOf(MessageListContentModel.Message(message))))
         server.start().status = status
         ChatMessageActionServiceTestFixture().use { fixture ->
-            val handler = mediaDownloadHandler(this, fixture, messages, server)
+            val handler = mediaDownloadHandler(this, fixture, messages, server, sendEvent = sendEvent)
             handler.handleMediaClicked(ConversationListUiAction.MediaClicked(message, opened))
             messages.until { it.fullScreenOverlay != null }
             block(handler, messages, server)
@@ -165,6 +168,44 @@ class FilePreviewReachedTest {
             val open = assertNotNull(messages.value.preview)
             assertEquals(sent.fileId, open.fileId)
             assertEquals("chat_web1", open.reachedKey)
+        }
+    }
+
+    @Test
+    fun `sharing hands over the copy already opened, under the document's own name, once`() {
+        val message = message(
+            payload("chat_web0", "application/pdf").copy(descriptorContent = "cover.pdf"),
+            payload("chat_web1", "application/pdf").copy(descriptorContent = "invoice.pdf"),
+        )
+        val content = blankPdf(1)
+        val events = Channel<ConversationListUiEvent>(Channel.UNLIMITED)
+        viewing(message, "chat_web0", HttpStatusCode.OK, ViewOnceFakeServer(plainImage = content.encodeToByteArray()), { events.trySend(it) }) { handler, messages, server ->
+            handler.handleFilePreviewReached(ConversationListUiAction.FilePreviewReached(message.id, "chat_web1"))
+            messages.until { it.decryptedFiles.isNotEmpty() }
+            val fetched = server.requests
+
+            val share = ConversationListUiAction.ShareMedia(message.id, "chat_web1")
+            handler.handleShareMedia(share)
+            assertEquals(setOf("${message.id}_chat_web1"), messages.value.sharingFiles)
+            handler.handleShareMedia(share)
+            messages.until { it.sharingFiles.isEmpty() }
+
+            val shared = File(assertIs<ConversationListUiEvent.ShareFile>(events.tryReceive().getOrNull()).filePath)
+            assertEquals("invoice.pdf", shared.name)
+            assertEquals(content, shared.readText())
+            assertNull(events.tryReceive().getOrNull(), "a second tap started a second share")
+            assertEquals(fetched, server.requests)
+        }
+    }
+
+    @Test
+    fun `a share that fails says so and can be started again`() {
+        val message = message(payload("chat_web0", "application/pdf").copy(iv = null))
+        val events = Channel<ConversationListUiEvent>(Channel.UNLIMITED)
+        viewing(message, "chat_web0", HttpStatusCode.OK, sendEvent = { events.trySend(it) }) { handler, messages, _ ->
+            handler.handleShareMedia(ConversationListUiAction.ShareMedia(message.id, "chat_web0"))
+            messages.until { it.sharingFiles.isEmpty() }
+            assertIs<ConversationListUiEvent.ShowErrorMessage>(events.tryReceive().getOrNull())
         }
     }
 

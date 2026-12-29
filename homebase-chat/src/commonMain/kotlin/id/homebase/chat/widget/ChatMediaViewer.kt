@@ -19,6 +19,7 @@ import id.homebase.chat.conversationlist.FullScreenOverlay
 import id.homebase.chat.conversationlist.MessageListUiState
 import id.homebase.chat.conversationlist.messageById
 import id.homebase.chat.data.isImage
+import id.homebase.core.util.getUriHandler
 import id.homebase.core.widget.quickReactions
 import id.homebase.chat.viewonce.ViewOnceViewer
 
@@ -120,11 +121,18 @@ internal fun ChatMediaViewer(
 
         // One opened while another still fades out would take over its page.
         is FullScreenOverlay.FilePreviewData -> key(data.messageId, data.payloadKey) {
+            val viewed = uiState.messageById(data.messageId)?.takeIf { !it.isDeleted }
+            val sharesFiles = getUriHandler().sharesFiles
             ChatFilePreview(
                 data = data,
                 filePath = { key -> uiState.decryptedFiles[DecryptedFileKey(data.fileId, key)] },
                 isDownloading = { key -> "${data.messageId}_$key" in uiState.downloadingFiles },
                 onDownload = { key -> onUiAction(DownloadMedia(data.messageId, key)) },
+                // Without an IV it isn't uploaded yet, and sharing one that failed to load would only fail again.
+                canShare = { key -> sharesFiles && key !in data.failedKeys && viewed?.payloads?.find { it.key == key }?.iv != null },
+                isSharing = { key -> "${data.messageId}_$key" in uiState.sharingFiles },
+                onShare = { key -> onUiAction(ShareMedia(data.messageId, key)) },
+                onForward = forward(viewed),
                 onReached = { key -> onUiAction(ConversationListUiAction.FilePreviewReached(data.messageId, key)) },
                 onDismiss = { onUiAction(CloseFullScreenOverlay) },
                 animatedVisibilityScope = animatedVisibilityScope,

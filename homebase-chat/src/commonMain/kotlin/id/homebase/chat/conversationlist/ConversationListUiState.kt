@@ -128,6 +128,8 @@ data class MessageListUiState(
     val stickerOptionsSheet: StickerOptionsSheetState? = null,
     val pendingGifPaste: PendingGifPaste? = null,
     val downloadingFiles: Set<String> = emptySet(),
+    /** Being fetched or copied for the share sheet, as "messageId_payloadKey". */
+    val sharingFiles: Set<String> = emptySet(),
     val recordingData: RecordingData? = null,
     val uiSheet: MessageListUiSheet? = null,
     val isSendingMessage: Boolean = false,

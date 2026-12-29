@@ -91,9 +91,9 @@ internal class ViewOnceFakeServer(
     val fileOps = object : FileOperationsProvider {
         override fun getCacheDirectory() = tempDir
         override fun openFileInput(path: String): InputProvider = error("unused")
-        override suspend fun readFileBytes(path: String): ByteArray = error("unused")
+        override suspend fun readFileBytes(path: String): ByteArray = java.io.File(path).readBytes()
         override fun deleteTempFile(path: String) = java.io.File(path).let { it.delete() || !it.exists() }
-        override fun getFileSize(path: String) = 0L
+        override fun getFileSize(path: String) = java.io.File(path).length()
         override suspend fun writeBytesToTempFile(bytes: ByteArray, prefix: String, suffix: String): String = error("unused")
         override suspend fun writeBytesToShareOutboundFile(bytes: ByteArray, suffix: String): String = error("unused")
         override suspend fun writeStream(path: String, data: Flow<ByteArray>) {
