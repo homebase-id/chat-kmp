@@ -2467,6 +2467,7 @@
     <string name="circle_delete_failed">Kunne ikke slette kredsen. Prøv igen.</string>
     <string name="file_preview_position">%1$d af %2$d</string>
     <string name="file_preview_failed">Filen kan ikke vises her.</string>
+    <string name="file_preview_not_loaded">Filen kunne ikke hentes.</string>
     <string name="file_preview_truncated">Viser de første %1$s.</string>
     <string name="filesync_too_large_here">Filen er for stor til at hente i browseren.</string>
     <string name="chat_error_file_too_large_here">Filen er for stor til at åbne i browseren.</string>

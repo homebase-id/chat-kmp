@@ -66,6 +66,7 @@ import id.homebase.resources.file_preview_failed
 import id.homebase.resources.file_preview_markdown_formatted
 import id.homebase.resources.file_preview_markdown_raw
 import id.homebase.resources.file_preview_truncated
+import id.homebase.resources.video_error_try_again
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import okio.Path.Companion.toPath
@@ -341,7 +342,7 @@ private fun TruncatedNote() {
 }
 
 @Composable
-internal fun PreviewFailed() {
+internal fun PreviewFailed(text: String = stringResource(MR.string.file_preview_failed), onRetry: (() -> Unit)? = null) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
         Icon(
             Icons.Outlined.ErrorOutline,
@@ -350,7 +351,8 @@ internal fun PreviewFailed() {
             modifier = Modifier.size(48.dp),
         )
         Spacer(Modifier.height(12.dp))
-        Text(stringResource(MR.string.file_preview_failed), style = MaterialTheme.typography.bodyLarge)
+        Text(text, style = MaterialTheme.typography.bodyLarge)
+        if (onRetry != null) TextButton(onClick = onRetry) { Text(stringResource(MR.string.video_error_try_again)) }
     }
 }
 

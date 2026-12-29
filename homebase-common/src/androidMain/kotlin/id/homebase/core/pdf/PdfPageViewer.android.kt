@@ -189,20 +189,16 @@ private val horizontalRange = View::class.java.getDeclaredMethod("computeHorizon
 private class ZoomReport(private val pdfView: PdfView, private val onChanged: (Boolean) -> Unit) : PdfView.OnViewportChangedListener {
     private var zoomed = false
     private var zoom = pdfView.zoom
+    private var refitting = false
 
     override fun onViewportChanged(firstVisiblePage: Int, visiblePagesCount: Int, pageLocations: SparseArray<RectF>, zoomLevel: Float) {
-        val width = pdfView.width
         // Before its first layout everything overflows.
-        if (width == 0) return
+        if (pdfView.width == 0) return
         val range = horizontalRange.invoke(pdfView) as Int
         // The library fits the pages it has read so far, so a wider one read later overflows without anyone zooming.
         if (range > 0 && !zoomed && zoomLevel == zoom) {
-            val shrink = width.toFloat() / (width + range)
-            pdfView.post {
-                val top = pdfView.scrollY + pdfView.paddingTop
-                pdfView.zoom = zoomLevel * shrink
-                pdfView.scrollTo(0, (top * shrink).roundToInt() - pdfView.paddingTop)
-            }
+            if (!refitting) pdfView.post(::refit)
+            refitting = true
             return
         }
         zoom = zoomLevel
@@ -211,6 +207,16 @@ private class ZoomReport(private val pdfView: PdfView, private val onChanged: (B
         if (pansSideways == zoomed) return
         zoomed = pansSideways
         onChanged(zoomed)
+    }
+
+    private fun refit() {
+        refitting = false
+        // Pinched in the meantime.
+        if (pdfView.zoom != zoom) return
+        val shrink = pdfView.width.toFloat() / (pdfView.width + horizontalRange.invoke(pdfView) as Int)
+        val top = pdfView.scrollY + pdfView.paddingTop
+        pdfView.zoom = zoom * shrink
+        pdfView.scrollTo(0, (top * shrink).roundToInt() - pdfView.paddingTop)
     }
 }
 

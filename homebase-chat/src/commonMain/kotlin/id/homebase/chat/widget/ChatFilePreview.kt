@@ -56,6 +56,7 @@ import id.homebase.core.util.supportsHoverActions
 import id.homebase.core.widget.PageArrows
 import id.homebase.resources.MR
 import id.homebase.resources.chat_message_download_file
+import id.homebase.resources.file_preview_not_loaded
 import id.homebase.resources.file_preview_position
 import id.homebase.resources.menu_back
 import org.jetbrains.compose.resources.stringResource
@@ -129,6 +130,7 @@ fun ChatFilePreview(
                 ),
                 onTap = { showUI = !showUI },
                 onFailed = { showUI = true },
+                onRetry = { onReached(file.payloadKey) },
                 onZoomedChanged = { zoomed -> if (zoomed) zoomedPages += page else zoomedPages -= page },
             )
         }
@@ -182,6 +184,7 @@ private fun FilePage(
     contentPadding: PaddingValues,
     onTap: () -> Unit,
     onFailed: () -> Unit,
+    onRetry: () -> Unit,
     onZoomedChanged: (Boolean) -> Unit,
 ) {
     var unreadable by remember(path) { mutableStateOf(false) }
@@ -198,7 +201,7 @@ private fun FilePage(
     val direction = LocalLayoutDirection.current
     Box(Modifier.fillMaxSize().background(pageBackdrop), contentAlignment = Alignment.Center) {
         if (failed) {
-            PreviewFailed()
+            if (fetchFailed) PreviewFailed(stringResource(MR.string.file_preview_not_loaded), onRetry) else PreviewFailed()
         } else if (path == null) {
             Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { currentOnTap() } }, contentAlignment = Alignment.Center) {
                 // A neighbour composed off screen would animate for as long as this page is read.

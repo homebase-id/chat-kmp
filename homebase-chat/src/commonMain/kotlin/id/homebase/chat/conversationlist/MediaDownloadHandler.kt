@@ -297,11 +297,11 @@ internal class MediaDownloadHandler(
         is AlbumSaveResult.Refused -> sendEvent(OfferRefusedSave(saved))
     }
 
-    private fun previewFailed(messageId: Uuid, payloadKey: String) {
+    private fun previewFailed(fileId: Uuid, payloadKey: String) {
         messagesUiState.update {
             val open = it.fullScreenOverlay as? FullScreenOverlay.FilePreviewData
             when {
-                open == null || open.messageId != messageId || open.files.none { file -> file.payloadKey == payloadKey } -> it
+                open == null || open.fileId != fileId || open.files.none { file -> file.payloadKey == payloadKey } -> it
                 open.files.size == 1 -> it.closeMediaViewer()
                 else -> it.copy(fullScreenOverlay = open.copy(failedKeys = open.failedKeys + payloadKey))
             }
@@ -328,7 +328,7 @@ internal class MediaDownloadHandler(
             }
             if (!fetch) return@launch
             if (message?.payloads?.any { it.key == action.payloadKey } != true) {
-                previewFailed(action.messageId, action.payloadKey)
+                previewFailed(fileId, action.payloadKey)
                 sendEvent(ShowErrorMessage(MR.string.chat_error_downloading_file))
                 return@launch
             }
@@ -377,13 +377,13 @@ internal class MediaDownloadHandler(
                         "stream returned false file=${message.fileId} key=${action.payloadKey} " +
                             "contentType=${payload.contentType} bytesWritten=${payload.bytesWritten} path=$filePath"
                     }
-                    previewFailed(message.id, action.payloadKey)
+                    previewFailed(message.fileId, action.payloadKey)
                     sendEvent(ShowErrorMessage(MR.string.chat_error_downloading_file))
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                previewFailed(message.id, action.payloadKey)
+                previewFailed(message.fileId, action.payloadKey)
                 if (e is FileTooLargeForMemoryException) {
                     sendEvent(ShowErrorMessage(MR.string.chat_error_file_too_large_here))
                     return@launch

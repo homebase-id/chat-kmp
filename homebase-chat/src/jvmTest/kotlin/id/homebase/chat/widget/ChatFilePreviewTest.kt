@@ -169,9 +169,13 @@ class ChatFilePreviewTest {
     @Test
     fun aFileThatFailedShowsSoAndDoesNotStopTheSwipe() = runComposeUiTest {
         val path = tempFile(".txt", "readable").path
+        val reached = mutableListOf<String>()
         setContent {
             HomebaseTheme {
-                ChatFilePreview(viewer(*threeTexts, opened = "a", failed = setOf("b")), { key -> path.takeIf { key != "b" } }, { false }, {}, {}, null)
+                ChatFilePreview(
+                    viewer(*threeTexts, opened = "a", failed = setOf("b")), { key -> path.takeIf { key != "b" } }, { false }, {}, {}, null,
+                    onReached = { reached += it },
+                )
             }
         }
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("readable").fetchSemanticsNodes().isNotEmpty() }
@@ -180,7 +184,9 @@ class ChatFilePreviewTest {
 
         onRoot().performTouchInput { swipeLeft() }
         waitForIdle()
-        onNodeWithText("This file can't be shown here.").assertExists()
+        onNodeWithText("Couldn't load this file.").assertExists()
+        onNodeWithText("Try again").performClick()
+        assertEquals(listOf("a", "b", "b"), reached)
         onNodeWithText("2 of 3", substring = true).assertExists()
         assertFalse(SystemBars.hidden.value, "a page with nothing to tap needs its bar")
 
