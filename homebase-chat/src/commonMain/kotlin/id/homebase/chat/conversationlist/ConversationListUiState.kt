@@ -4,7 +4,7 @@ import id.homebase.chat.services.convo.ConversationService
 import id.homebase.api.client.payload.PeerFileRef
 import id.homebase.api.image.SendQuality
 import id.homebase.core.settings.SendQualityApp
-import id.homebase.chat.widget.preview.FilePreviewKind
+import id.homebase.chat.widget.preview.PreviewFile
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Immutable
 import id.homebase.api.client.KeyHeader
@@ -304,6 +304,8 @@ internal fun processingStatus(current: UploadStatus?, phase: VideoProcessingPhas
 data class DecryptedFileKey(
     val fileId: Uuid,
     val payloadKey: String,
+    /** The picture of the document's first page drawn from the copy, not the copy itself. */
+    val firstPage: Boolean = false,
 )
 
 @Immutable
@@ -481,11 +483,14 @@ sealed interface FullScreenOverlay {
     data class FilePreviewData(
         val messageId: Uuid,
         val fileId: Uuid,
+        val files: List<PreviewFile>,
+        /** The one of [files] it opens on. */
         val payloadKey: String,
-        val title: String,
-        val name: String,
-        val kind: FilePreviewKind,
         val userDate: Instant,
+        /** Those of several [files] that couldn't be fetched; a lone file closes the viewer instead. */
+        val failedKeys: Set<String> = emptySet(),
+        /** The one it last came to rest on: another layout's viewer picks up from it. */
+        val reachedKey: String = payloadKey,
     ) : FullScreenOverlay.MediaViewer
 }
 

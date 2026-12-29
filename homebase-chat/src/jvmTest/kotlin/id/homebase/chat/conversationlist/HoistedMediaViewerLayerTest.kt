@@ -1,6 +1,7 @@
 package id.homebase.chat.conversationlist
 
 import id.homebase.chat.widget.preview.FilePreviewKind
+import id.homebase.chat.widget.preview.PreviewFile
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -53,10 +54,8 @@ class HoistedMediaViewerLayerTest {
                         fullScreenOverlay = FullScreenOverlay.FilePreviewData(
                             messageId = Uuid.random(),
                             fileId = Uuid.random(),
+                            files = listOf(PreviewFile("chat_web0", title, FilePreviewKind.Pdf)),
                             payloadKey = "chat_web0",
-                            title = title,
-                            name = title,
-                            kind = FilePreviewKind.Pdf,
                             userDate = Instant.fromEpochMilliseconds(1_700_000_000_000),
                         )
                     )

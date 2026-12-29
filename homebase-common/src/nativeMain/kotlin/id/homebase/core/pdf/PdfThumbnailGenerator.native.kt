@@ -32,6 +32,7 @@ import platform.CoreGraphics.kCGPDFMediaBox
 import platform.Foundation.NSData
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageJPEGRepresentation
+import kotlin.math.roundToInt
 
 actual suspend fun generatePdfThumbnailFromFile(filePath: String, maxWidth: Int): PdfThumbnailResult? {
     return try {
@@ -94,9 +95,10 @@ private fun renderFirstPageThumbnail(
     val page = CGPDFDocumentGetPage(document, 1u) ?: return null
     val mediaBox = CGPDFPageGetBoxRect(page, kCGPDFMediaBox)
     val pageWidth = mediaBox.useContents { size.width }
-    val scale = maxWidth.toDouble() / pageWidth
-    val bitmapWidth = (pageWidth * scale).toInt()
-    val bitmapHeight = (mediaBox.useContents { size.height } * scale).toInt()
+    val pageHeight = mediaBox.useContents { size.height }
+    val scale = thumbnailScale(pageWidth, pageHeight, maxWidth)
+    val bitmapWidth = (pageWidth * scale).roundToInt()
+    val bitmapHeight = (pageHeight * scale).roundToInt()
 
     val colorSpace = CGColorSpaceCreateDeviceRGB()
     try {

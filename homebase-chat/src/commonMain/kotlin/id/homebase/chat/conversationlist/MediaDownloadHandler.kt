@@ -29,13 +29,17 @@ import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.viewonce.ViewOnceActions
 import id.homebase.chat.viewonce.viewOnceViewerFor
+import id.homebase.chat.widget.isPhotoOrVideo
 import id.homebase.chat.widget.mediaPayloads
 import id.homebase.chat.widget.opened
 import id.homebase.chat.widget.preview.audioCopyNamedByItsBytes
 import id.homebase.chat.widget.preview.chatChipPreviewKind
 import id.homebase.chat.widget.preview.decryptedCopyName
+import id.homebase.chat.widget.preview.documentName
+import id.homebase.chat.widget.preview.previewFiles
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.localization.TranslationUtil
+import id.homebase.core.pdf.generatePdfThumbnailFromFile
 import id.homebase.core.util.AlbumSaveResult
 import id.homebase.core.util.AlbumSaver
 import id.homebase.core.util.saveFileName
@@ -64,11 +68,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.compose.resources.StringResource
+
+private const val FIRST_PAGE_WIDTH = 640
 
 /**
  * Handles media-related action arms (share / download / decrypt / open in
@@ -295,21 +302,70 @@ internal class MediaDownloadHandler(
         is AlbumSaveResult.Refused -> sendEvent(OfferRefusedSave(saved))
     }
 
-    private fun closePreviewOf(fileId: Uuid, payloadKey: String) {
+    private fun previewFailed(fileId: Uuid, payloadKey: String) {
         messagesUiState.update {
             val open = it.fullScreenOverlay as? FullScreenOverlay.FilePreviewData
-            if (open != null && open.fileId == fileId && open.payloadKey == payloadKey) it.closeMediaViewer() else it
+            when {
+                open == null || open.fileId != fileId || open.files.none { file -> file.payloadKey == payloadKey } -> it
+                open.files.size == 1 -> it.closeMediaViewer()
+                else -> it.copy(fullScreenOverlay = open.copy(failedKeys = open.failedKeys + payloadKey))
+            }
         }
     }
 
-    private val decryptsInFlight = mutableSetOf<String>()
+    fun handleFilePreviewReached(action: ConversationListUiAction.FilePreviewReached) {
+        val open = messagesUiState.value.fullScreenOverlay as? FullScreenOverlay.FilePreviewData ?: return
+        if (open.messageId != action.messageId) return
+        val message = messagesUiState.value.messageById(action.messageId)
+        // A message sent while its viewer is open swaps its own file id for the server's.
+        val fileId = message?.fileId ?: open.fileId
+        val key = DecryptedFileKey(fileId, action.payloadKey)
+        scope.launch {
+            val known = messagesUiState.value.decryptedFiles[key]
+            val fetch = known == null || !fileOperationsProvider.sourceExists(known)
+            messagesUiState.update {
+                val overlay = it.fullScreenOverlay as? FullScreenOverlay.FilePreviewData
+                if (overlay?.messageId != action.messageId) return@update it
+                it.copy(
+                    decryptedFiles = if (fetch) (it.decryptedFiles - key - key.copy(firstPage = true)).toPersistentMap() else it.decryptedFiles,
+                    fullScreenOverlay = overlay.copy(fileId = fileId, reachedKey = action.payloadKey, failedKeys = overlay.failedKeys - action.payloadKey),
+                )
+            }
+            if (!fetch) return@launch
+            if (message?.payloads?.any { it.key == action.payloadKey } != true) {
+                previewFailed(fileId, action.payloadKey)
+                sendEvent(ShowErrorMessage(MR.string.chat_error_downloading_file))
+                return@launch
+            }
+            handleDecryptFile(ConversationListUiAction.DecryptFile(action.messageId, action.payloadKey))
+        }
+    }
+
+    /** For the bubble of several documents: a PDF sent without a first page gets one, from the copy just opened. */
+    private suspend fun drawFirstPage(copy: DecryptedFileKey, path: String) {
+        try {
+            val page = withContext(ioDispatcher) { generatePdfThumbnailFromFile(path, FIRST_PAGE_WIDTH)?.thumbnailBytes } ?: return
+            val pagePath = "$path.jpg"
+            fileOperationsProvider.writeDownload(pagePath, flowOf(page))
+            messagesUiState.update {
+                it.copy(decryptedFiles = (it.decryptedFiles + (copy.copy(firstPage = true) to pagePath)).toPersistentMap())
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(throwable = e, tag = "DecryptFile") { "no first page for file=${copy.fileId} key=${copy.payloadKey}" }
+        }
+    }
+
+    private val decryptsInFlight = mutableSetOf<DecryptedFileKey>()
 
     fun handleDecryptFile(action: ConversationListUiAction.DecryptFile) {
         val message =
             messagesUiState.value.messageById(action.messageId) ?: return
 
         val fileKey = "${message.id}_${action.payloadKey}"
-        if (!decryptsInFlight.add(fileKey)) return
+        val copyKey = DecryptedFileKey(message.fileId, action.payloadKey)
+        if (!decryptsInFlight.add(copyKey)) return
 
         scope.launch {
             try {
@@ -335,21 +391,23 @@ internal class MediaDownloadHandler(
                     val copyPath = if (payload.isAudio()) audioCopyNamedByItsBytes(filePath, fileOperationsProvider) else filePath
                     val decryptedFiles =
                         messagesUiState.value.decryptedFiles.toMutableMap()
-                    decryptedFiles[DecryptedFileKey(message.fileId, action.payloadKey)] =
-                        copyPath
+                    decryptedFiles[copyKey] = copyPath
                     messagesUiState.update { it.copy(decryptedFiles = decryptedFiles.toPersistentMap()) }
+                    if (payload.contentType == "application/pdf" && payload.previewThumbnail == null && message.payloads.mediaPayloads().size > 1) {
+                        drawFirstPage(copyKey, copyPath)
+                    }
                 } else {
                     Logger.e(tag = "DecryptFile") {
                         "stream returned false file=${message.fileId} key=${action.payloadKey} " +
                             "contentType=${payload.contentType} bytesWritten=${payload.bytesWritten} path=$filePath"
                     }
-                    closePreviewOf(message.fileId, action.payloadKey)
+                    previewFailed(message.fileId, action.payloadKey)
                     sendEvent(ShowErrorMessage(MR.string.chat_error_downloading_file))
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                closePreviewOf(message.fileId, action.payloadKey)
+                previewFailed(message.fileId, action.payloadKey)
                 if (e is FileTooLargeForMemoryException) {
                     sendEvent(ShowErrorMessage(MR.string.chat_error_file_too_large_here))
                     return@launch
@@ -363,7 +421,7 @@ internal class MediaDownloadHandler(
                 }
                 sendEvent(ShowErrorMessage(MR.string.chat_error_downloading_file_detail, e))
             } finally {
-                decryptsInFlight.remove(fileKey)
+                decryptsInFlight.remove(copyKey)
                 // 4. Remove from downloadingFiles set
                 uiState.update {
                     it.copy(downloadingFiles = it.downloadingFiles - fileKey)
@@ -457,34 +515,15 @@ internal class MediaDownloadHandler(
                     }
 
                     selectedPayload.isAudio() -> {}
-                    chatChipPreviewKind(contentType, selectedPayload.filename() ?: selectedPayload.key, selectedPayload.bytesWritten) != null -> {
-                        val name = selectedPayload.filename() ?: selectedPayload.key
-                        val kind = chatChipPreviewKind(contentType, name, selectedPayload.bytesWritten) ?: return@launch
-                        val key = DecryptedFileKey(action.message.fileId, action.payloadKey)
-                        val known = messagesUiState.value.decryptedFiles[key]
-                        val needDecrypt = known == null || !fileOperationsProvider.sourceExists(known)
+                    chatChipPreviewKind(contentType, selectedPayload.documentName(), selectedPayload.bytesWritten) != null -> {
                         messagesUiState.update {
                             it.copy(
                                 fullScreenOverlay = FullScreenOverlay.FilePreviewData(
                                     messageId = action.message.id,
                                     fileId = action.message.fileId,
+                                    files = action.message.payloads.previewFiles(),
                                     payloadKey = action.payloadKey,
-                                    title = name,
-                                    name = name,
-                                    kind = kind,
                                     userDate = action.message.userDate,
-                                )
-                            )
-                        }
-                        if (needDecrypt) {
-                            if (known != null) {
-                                messagesUiState.update {
-                                    it.copy(decryptedFiles = it.decryptedFiles.toMutableMap().apply { remove(key) }.toPersistentMap())
-                                }
-                            }
-                            dispatch(
-                                ConversationListUiAction.DecryptFile(
-                                    action.message.id, action.payloadKey
                                 )
                             )
                         }
@@ -573,10 +612,7 @@ internal fun mediaViewerFor(message: MessageUiModel, title: String, selectedPayl
         content = if (agentCard) "" else message.content,
         fileId = message.fileId,
         driveId = chatTargetDrive.alias,
-        // Neither the long text nor the picture of a link or a place is a page.
-        payloads = if (agentCard) message.agentUiImagePayloads() else message.payloads.mediaPayloads().filter {
-            it.isVisualMedia() && it.key != ChatProtocol.PAYLOAD_KEY_LINKS && it.key != ChatProtocol.PAYLOAD_KEY_LOCATION
-        },
+        payloads = if (agentCard) message.agentUiImagePayloads() else message.payloads.mediaPayloads().filter { it.isPhotoOrVideo() },
         selectedPayloadKey = selectedPayloadKey,
         keyHeader = message.keyHeader,
     )

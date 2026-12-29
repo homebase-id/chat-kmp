@@ -11,7 +11,9 @@ import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -31,6 +33,7 @@ private class TapDetectingFrameLayout(
     ctx: Context,
     private val onSingleTap: (() -> Unit)?,
 ) : FrameLayout(ctx) {
+    var pansSideways = false
 
     private val detector = onSingleTap?.let {
         GestureDetector(
@@ -48,6 +51,11 @@ private class TapDetectingFrameLayout(
         if (ev.pointerCount == 1) detector?.onTouchEvent(ev)
         return super.dispatchTouchEvent(ev)
     }
+
+    // At its left or right edge the library gives a sideways drag to its parent, and Compose then cancels it.
+    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+        super.requestDisallowInterceptTouchEvent(disallowIntercept || pansSideways)
+    }
 }
 
 @Composable
@@ -58,8 +66,10 @@ actual fun PdfPageViewer(
     modifier: Modifier,
     contentPadding: PaddingValues,
     backdrop: Color,
+    onZoomedChanged: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
+    val currentOnZoomedChanged by rememberUpdatedState(onZoomedChanged)
     // A Dialog's context isn't the Activity, and the Activity's fragments can't live in the Dialog's window.
     if (context !is FragmentActivity) return RenderedPdfPageViewer(filePath, onTap, onFailed, modifier, contentPadding, backdrop)
     val uri = remember(filePath) { Uri.fromFile(File(filePath)) }
@@ -95,8 +105,13 @@ actual fun PdfPageViewer(
             // tag. Host a fresh one whenever the one we find isn't in the container we just built.
             val orphaned = existing != null && existing.view?.parent !== container
             if (existing == null || orphaned) {
+                frameLayout.pansSideways = false
                 val fragment = ReportingPdfViewerFragment().also {
                     it.onFailed = onFailed
+                    it.onZoomedChanged = { zoomed ->
+                        frameLayout.pansSideways = zoomed
+                        currentOnZoomedChanged(zoomed)
+                    }
                     it.scrollInset = scrollInset
                 }
                 fm.beginTransaction()
@@ -121,6 +136,7 @@ actual fun PdfPageViewer(
 
 class ReportingPdfViewerFragment : PdfViewerFragment() {
     var onFailed: (() -> Unit)? = null
+    var onZoomedChanged: ((Boolean) -> Unit)? = null
     var scrollInset: Insets = Insets.NONE
         set(value) {
             field = value
@@ -135,6 +151,7 @@ class ReportingPdfViewerFragment : PdfViewerFragment() {
         pdfView.clipToPadding = false
         pdfView.applyScrollInset()
         pdfView.addOnViewportChangedListener(ZoomPivotFix(pdfView))
+        pdfView.addOnViewportChangedListener(ZoomReport(pdfView) { onZoomedChanged?.invoke(it) })
     }
 
     override fun onDestroyView() {
@@ -163,6 +180,43 @@ private class ZoomPivotFix(private val pdfView: PdfView) : PdfView.OnViewportCha
         zoom = zoomLevel
         // At the very top the library has already stopped short.
         if (pdfView.scrollY > 0) pdfView.scrollBy(0, -drift.roundToInt())
+    }
+}
+
+// The library answers with how far it can pan, which canScrollHorizontally misreads as "no" at the left edge.
+private val horizontalRange = View::class.java.getDeclaredMethod("computeHorizontalScrollRange").apply { isAccessible = true }
+
+private class ZoomReport(private val pdfView: PdfView, private val onChanged: (Boolean) -> Unit) : PdfView.OnViewportChangedListener {
+    private var zoomed = false
+    private var zoom = pdfView.zoom
+    private var refitting = false
+
+    override fun onViewportChanged(firstVisiblePage: Int, visiblePagesCount: Int, pageLocations: SparseArray<RectF>, zoomLevel: Float) {
+        // Before its first layout everything overflows.
+        if (pdfView.width == 0) return
+        val range = horizontalRange.invoke(pdfView) as Int
+        // The library fits the pages it has read so far, so a wider one read later overflows without anyone zooming.
+        if (range > 0 && !zoomed && zoomLevel == zoom) {
+            if (!refitting) pdfView.post(::refit)
+            refitting = true
+            return
+        }
+        zoom = zoomLevel
+        // A page too wide to fit even at the lowest zoom would never let go.
+        val pansSideways = range > 0 && zoomLevel > pdfView.minZoom
+        if (pansSideways == zoomed) return
+        zoomed = pansSideways
+        onChanged(zoomed)
+    }
+
+    private fun refit() {
+        refitting = false
+        // Pinched in the meantime.
+        if (pdfView.zoom != zoom) return
+        val shrink = pdfView.width.toFloat() / (pdfView.width + horizontalRange.invoke(pdfView) as Int)
+        val top = pdfView.scrollY + pdfView.paddingTop
+        pdfView.zoom = zoom * shrink
+        pdfView.scrollTo(0, (top * shrink).roundToInt() - pdfView.paddingTop)
     }
 }
 

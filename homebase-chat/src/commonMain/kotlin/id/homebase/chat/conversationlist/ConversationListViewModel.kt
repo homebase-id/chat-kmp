@@ -1456,6 +1456,8 @@ class ConversationListViewModel(
 
             is ConversationListUiAction.DecryptFile -> mediaDownloadHandler.handleDecryptFile(action)
 
+            is ConversationListUiAction.FilePreviewReached -> mediaDownloadHandler.handleFilePreviewReached(action)
+
             is ConversationListUiAction.JumpToNextMention -> {
                 _messagesUiState.value.nextMention?.let { target ->
                     advancePastMention(target)

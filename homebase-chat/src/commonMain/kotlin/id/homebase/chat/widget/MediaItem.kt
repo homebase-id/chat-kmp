@@ -4,6 +4,7 @@ import id.homebase.chat.services.builder.locationPreviews
 import id.homebase.chat.services.builder.linkPreviews
 import id.homebase.chat.widget.preview.FilePreviewKind
 import id.homebase.chat.widget.preview.chatChipPreviewKind
+import id.homebase.chat.widget.preview.documentName
 import id.homebase.chat.widget.video.VideoPreloadEffect
 import id.homebase.core.util.formatHms
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -493,19 +494,7 @@ fun MediaItem(
         }
 
         contentType == "application/pdf" -> {
-            val pdfPreviewData =
-                remember(driveId, fileId, payload.key, payload.lastModified) {
-                    val previewThumb = payload.previewThumbnail?.toEmbeddedThumb() ?: previewThumbnail
-                    val payloadIv = payload.iv?.bytes
-                    if (previewThumb == null || payloadIv == null) return@remember null
-                    HomebaseImageData.from(
-                        driveId = driveId,
-                        fileId = fileId,
-                        descriptor = payload,
-                        previewThumbnail = previewThumb,
-                        keyHeader = KeyHeader(iv = payloadIv, aesKey = keyHeader.aesKey),
-                    )
-                }
+            val pdfPreviewData = rememberDocumentPage(payload, fileId, driveId, keyHeader, previewThumbnail)
             DocumentMediaItem(
                 payload = payload,
                 modifier = baseModifier,
@@ -525,7 +514,7 @@ fun MediaItem(
                 onDownloadClick = { onClick?.invoke() },
                 onLongPress = { onLongPress?.invoke(Offset.Zero) },
                 isDownloading = isDownloading,
-                showDownloadButton = chatChipPreviewKind(contentType, payload.filename() ?: payload.key, payload.bytesWritten).let { it != FilePreviewKind.Text && it != FilePreviewKind.Markdown },
+                showDownloadButton = chatChipPreviewKind(contentType, payload.documentName(), payload.bytesWritten).let { it != FilePreviewKind.Text && it != FilePreviewKind.Markdown },
                 uploadStatus = uploadStatus,
             )
         }
@@ -541,6 +530,26 @@ fun MediaItem(
             )
         }
     }
+}
+
+@Composable
+internal fun rememberDocumentPage(
+    payload: PayloadDescriptor,
+    fileId: Uuid,
+    driveId: Uuid,
+    keyHeader: KeyHeader,
+    fallbackThumbnail: EmbeddedThumb? = null,
+): HomebaseImageData? = remember(driveId, fileId, payload.key, payload.lastModified, payload.iv != null) {
+    val previewThumb = payload.previewThumbnail?.toEmbeddedThumb() ?: fallbackThumbnail
+    val payloadIv = payload.iv?.bytes
+    if (previewThumb == null || payloadIv == null) return@remember null
+    HomebaseImageData.from(
+        driveId = driveId,
+        fileId = fileId,
+        descriptor = payload,
+        previewThumbnail = previewThumb,
+        keyHeader = KeyHeader(iv = payloadIv, aesKey = keyHeader.aesKey),
+    )
 }
 
 /** Placeholder component for unsupported media types. Shows an emoji icon and label. */
