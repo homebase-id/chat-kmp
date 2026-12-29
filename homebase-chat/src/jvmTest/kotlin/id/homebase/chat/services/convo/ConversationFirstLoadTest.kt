@@ -178,10 +178,11 @@ class ConversationFirstLoadTest {
     @Test
     fun aSyncThatEndsWhileItRunsDoesNotOpenTheList() = app {
         seedChatGroup()
-        // Cut off with the list's files in: they are loaded, and held back.
-        stopped(files = 1, BackendEvent.DriveResult.Cancelled)
+        // The list's files are in: they are loaded, and held back.
+        progress()
         awaitRow { true }
         stopped(files = 0, BackendEvent.DriveResult.Aborted("Sync failed", FailureKind.Network))
+        // Only hearing it live gives the row this message, and that comes after the sync's end is taken in.
         arrives(textFrom(alice, base))
         awaitRow { it.lastMessage?.text == "hello" }
         assertFalse(stream.conversations.value.dataReady)

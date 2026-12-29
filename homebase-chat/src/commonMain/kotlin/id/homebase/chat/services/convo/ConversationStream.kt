@@ -439,7 +439,7 @@ class ConversationStream(
 
                     // A first sync writes the conversations before it asks for any message.
                     is BackendEvent.DriveEvent.Progress ->
-                        if (event.driveId == chatDrive && !_conversations.value.dataReady && !waitsForFirstLoad()) {
+                        if (event.driveId == chatDrive && !_conversations.value.dataReady) {
                             runGuardedInitialLoad(onFailure = {}) { loadBasicConversations() }
                         }
 
