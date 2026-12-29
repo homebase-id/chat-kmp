@@ -158,6 +158,13 @@ class DocumentGalleryTest {
     }
 
     @Test
+    fun aRightClickOnTheCountNamesTheDocumentItOpens() = runComposeUiTest {
+        show((1..9).map { file(it) })
+        onNodeWithTag(MORE_DOCUMENTS_TAG).performMouseInput { rightClick() }
+        assertEquals("file5", rightClicked)
+    }
+
+    @Test
     fun aDrawnPageThatIsGoneFromTheCacheIsAFileRowAgain() = runComposeUiTest {
         show(
             listOf(file(1, hasPage = false), file(2)),

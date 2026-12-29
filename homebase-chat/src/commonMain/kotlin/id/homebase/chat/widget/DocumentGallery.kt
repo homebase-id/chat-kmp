@@ -115,11 +115,14 @@ internal fun DocumentGallery(
 
     @Composable
     fun More(moreModifier: Modifier, color: Color) = Box(
-        modifier = moreModifier.testTag(MORE_DOCUMENTS_TAG).combinedClickable(
-            role = Role.Button,
-            onLongClick = { onMediaLongPress?.invoke(hidden.first(), Offset.Zero) },
-            onClick = { onMediaClick?.invoke(hidden.first()) },
-        ),
+        modifier = moreModifier
+            .testTag(MORE_DOCUMENTS_TAG)
+            .onCellSecondaryPress(hidden.first(), onMediaSecondaryPress)
+            .combinedClickable(
+                role = Role.Button,
+                onLongClick = { onMediaLongPress?.invoke(hidden.first(), Offset.Zero) },
+                onClick = { onMediaClick?.invoke(hidden.first()) },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Text(
