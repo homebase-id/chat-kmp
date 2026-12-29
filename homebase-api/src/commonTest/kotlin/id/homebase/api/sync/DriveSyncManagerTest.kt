@@ -132,38 +132,6 @@ class DriveSyncManagerTest {
         db.close()
     }
 
-    private fun buildManager(
-        db: DatabaseManager,
-        credentialsManager: CredentialsManager,
-        eventBus: EventBus,
-        scope: CoroutineScope,
-        mandatoryDrives: Map<Uuid, String> = emptyMap(),
-    ): DriveSyncManager {
-        val mockEngine = MockEngine { awaitCancellation() }
-        val httpClient = HttpClient(mockEngine)
-        val driveQueryProvider = DriveQueryProvider(httpClient, credentialsManager)
-        return DriveSyncManager(
-            driveQueryProvider = driveQueryProvider,
-            credentialsManager = credentialsManager,
-            eventBus = eventBus,
-            scope = scope,
-            databaseManager = db,
-            mandatoryDrives = mandatoryDrives,
-        )
-    }
-
-    private suspend fun buildCredentials(): CredentialsManager {
-        val credentialsManager = CredentialsManager()
-        credentialsManager.setActiveCredentials(
-            ApiCredentials.create(
-                domain = OdinId("test.homebase.id"),
-                clientAccessToken = "fake-token",
-                sharedSecret = SecureByteArray(ByteArray(16))
-            )
-        )
-        return credentialsManager
-    }
-
     @Test
     fun onlyFailuresThatClearUpByThemselvesSyncAgainAndAPeerComingOnlineOnlyItsDrives() {
         val owner = OdinId("owner.dotyou.cloud")

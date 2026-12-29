@@ -104,6 +104,11 @@ sealed interface BackendEvent {
             val totalCount: Int,
         ) : DriveEvent
 
+        /** A fresh start has written all it reads before the drive's newest changes, which it goes on to ask for. */
+        data class FirstPartWritten(
+            override val driveId: Uuid,
+        ) : DriveEvent
+
         data class Stopped(
             override val driveId: Uuid,
             val totalCount: Int,  // records fetched so far — always present (0 if failed immediately)

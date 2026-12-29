@@ -1,20 +1,13 @@
 package id.homebase.api.sync
 
 import id.homebase.api.client.FailureKind
-import id.homebase.api.client.auth.ApiCredentials
-import id.homebase.api.client.auth.CredentialsManager
-import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.eventbus.BackendEvent.DriveEvent
 import id.homebase.api.client.eventbus.BackendEvent.DriveResult
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
-import id.homebase.api.common.SecureByteArray
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.createInMemoryDatabase
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -38,16 +31,10 @@ class DriveSyncedOnceOpenedTest {
     private fun managed(syncedOnceOpened: Set<Uuid> = setOf(vault), block: suspend TestScope.(DriveSyncManager) -> Unit) {
         val db = DatabaseManager({ createInMemoryDatabase() })
         runTest {
-            val credentials = CredentialsManager()
-            credentials.setActiveCredentials(ApiCredentials.create(OdinId("test.homebase.id"), "token", SecureByteArray(ByteArray(16))))
             backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 eventBus.events.collect { if (it is DriveEvent.Started) rounds += it.driveId }
             }
-            val manager = DriveSyncManager(
-                DriveQueryProvider(HttpClient(MockEngine { awaitCancellation() }), credentials), credentials, eventBus, backgroundScope, db,
-                mandatoryDrives = mapOf(chat to "Chat"),
-                syncedOnceOpened = syncedOnceOpened,
-            )
+            val manager = buildManager(db, buildCredentials(), eventBus, backgroundScope, mapOf(chat to "Chat"), syncedOnceOpened = syncedOnceOpened)
             manager.mountDrive(vault, "Vault")
             manager.start()
             runCurrent()

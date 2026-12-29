@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -54,16 +55,17 @@ class DriveSyncManager(
     // homebase-core's AppModule where chat-specific fileTypes are visible; this layer
     // stays drive-agnostic.
     private val driveSyncPolicies: Map<Uuid, DriveSyncPolicy> = emptyMap(),
-    // Ordered drives placed FIRST in the syncAll collection (first claim on the greedy budget) and
-    // LAST (only the remainder; a big backlog continues per-drive). Same key space as
+    // Ordered drives placed FIRST in the syncAll collection (first claim on the greedy budget). Same key space as
     // [mandatoryDrives], assembled in AppModule; this layer stays drive-agnostic.
     private val collectionHead: List<Uuid> = emptyList(),
-    private val collectionTail: List<Uuid> = emptyList(),
     // An app's own drive: synced on its sign-in, outside Chat's collection.
     private val appQuery: (Uuid) -> DriveQueryProvider? = { null },
     private val appSignedIn: (Uuid) -> Boolean = { true },
     private val loadAppSignIns: suspend () -> Unit = {},
     private val syncedOnceOpened: Set<Uuid> = emptySet(),
+    // The drive whose missing cursor makes a session a first load, and the drives the chat list waits for besides it.
+    private val firstLoadOf: Uuid? = null,
+    firstLoadAlso: Set<Uuid> = emptySet(),
 ) {
     // Immutable map reference — always replaced, never mutated in-place, preventing CME.
     // All writes are serialized via driveSyncsMutex, which provides the happens-before
@@ -107,6 +109,13 @@ class DriveSyncManager(
         driveIds.filter { it in syncedOnceOpened }.map {
             statuses[it]?.firstSync ?: if (it in denied) FirstSync.Failed(FailureKind.PermissionDenied) else FirstSync.NotMounted
         }.together()
+
+    private val firstLoadGate = FirstLoadGate(firstLoadOf, firstLoadAlso)
+
+    /** The one place that says whether this session is a first load, and whether it is ready. */
+    val firstLoad: StateFlow<FirstLoad> = firstLoadGate.state
+
+    val firstLoadDrives: Set<Uuid> get() = firstLoadGate.drives
 
     val syncState: StateFlow<SyncState> = _driveStatuses
         .map { computeSyncState(it) }
@@ -155,6 +164,7 @@ class DriveSyncManager(
                             }
                         }
                     }
+                    is BackendEvent.DriveEvent.FirstPartWritten -> firstLoadGate.written(event.driveId)
                     is BackendEvent.DriveEvent.Stopped -> when (val r = event.result) {
                         is BackendEvent.DriveResult.Completed -> {
                             updateState(event.driveId) {
@@ -183,7 +193,7 @@ class DriveSyncManager(
                                 }
                             }
                         }
-                    }
+                    }.also { firstLoadGate.ended(event.driveId) }
                     // Our own reconnect runs syncAll already.
                     is BackendEvent.PeerOnline -> if (_isRunning) scope.launch { syncAllFailed(owner = event.ownerOdinId) }
                     else -> Unit
@@ -191,6 +201,9 @@ class DriveSyncManager(
             }
         }
     }
+
+    // What every round of an own drive needs, whoever asks for it.
+    private fun mayStart(driveId: Uuid) = appSignedIn(driveId) && !waits(driveId)
 
     private fun updateState(driveId: Uuid, transform: (DriveStatus) -> DriveStatus) {
         _driveStatuses.update { current ->
@@ -241,7 +254,12 @@ class DriveSyncManager(
         // drives uniformly.
         ensureMandatoryMounted()
 
-        _isRunning = true
+        loadAppSignIns()
+        driveSyncsMutex.withLock {
+            // With the flip below: no round runs before it is said, so none of an awaited drive is missed.
+            firstLoadGate.decide(startsFresh = firstLoadOf?.let { driveSyncs[it] }?.hasCursor == false) { driveSyncs[it]?.isRemote == false && mayStart(it) }
+            _isRunning = true
+        }
         expectFreshCursors = false
         Logger.i(tag = "DriveSync") {
             "start() done (isRunning=true, driveSyncs.size=${driveSyncs.size})"
@@ -277,28 +295,39 @@ class DriveSyncManager(
         loadAppSignIns()
         val snapshot = driveSyncsMutex.withLock { driveSyncs.toList() }
 
+        // [collectionHead] drives go first so they get first claim on the collection's greedy budget.
+        val headOrder = collectionHead.withIndex().associate { (i, id) -> id to i - collectionHead.size }
+        val ordered = snapshot.sortedBy { (driveId, _) -> headOrder[driveId] ?: 0 }
+
+        // What a first load holds starts once the chat list is open, a drive mounted meanwhile too. Waited for all the same.
+        val held = scope.launch {
+            if (firstLoadGate.state.value !is FirstLoad.Running) return@launch
+            firstLoadGate.state.first { it !is FirstLoad.Running }
+            val mounted = driveSyncsMutex.withLock { driveSyncs.toList() }
+            syncRound(mounted.filter { (driveId, sync) -> !sync.isRemote && driveId !in firstLoadGate.drives }, appsListening)
+        }
+        syncRound(ordered, appsListening)
+        held.join()
+    }
+
+    private suspend fun syncRound(drives: List<Pair<Uuid, DriveSync>>, appsListening: suspend () -> Unit) {
         // Fold the own-host drives' page-1 pulls into ONE query-batch-collection call (#1102).
         // beginBatchedRound holds each drive's sync lock across the round trip, so killroy
         // coalescing and cursor confinement keep exactly sync()'s semantics; every fallback —
         // whole-call failure, failed section, missing section — is resumeBatchedRound(null),
-        // which IS today's per-drive round. [collectionHead] drives go first so they get first
-        // claim on the greedy budget; [collectionTail] drives go last, after every small drive.
+        // which IS today's per-drive round.
         // Remote (owner-hosted) drives can't join an own-host collection: kicked fire-and-forget
         // as before, so an offline owner never stalls the aggregate round.
-        val headOrder = collectionHead.withIndex().associate { (i, id) -> id to i - collectionHead.size }
-        val tailOrder = collectionTail.withIndex().associate { (i, id) -> id to i + 1 }
-        val ordered = snapshot.sortedBy { (driveId, _) -> headOrder[driveId] ?: tailOrder[driveId] ?: 0 }
-
         val rounds = mutableListOf<BatchedDrive>()
         // Waited for, as the collection is; a remote drive isn't, so an offline owner never stalls the round.
-        val ownedByApps = mutableListOf<DriveSync>()
-        for ((driveId, sync) in ordered) {
+        val ownedByApps = mutableListOf<Pair<Uuid, DriveSync>>()
+        for ((driveId, sync) in drives) {
             if (sync.isRemote) {
                 sync.sync()
                 continue
             }
             if (appQuery(driveId) != null) {
-                ownedByApps += sync
+                ownedByApps += driveId to sync
                 continue
             }
             val round = sync.beginBatchedRound() ?: continue // busy (killroy set), paused or closed
@@ -307,7 +336,10 @@ class DriveSyncManager(
         val appRounds = scope.launch {
             if (ownedByApps.isEmpty()) return@launch
             appsListening()
-            ownedByApps.mapNotNull { it.sync() }.joinAll()
+            ownedByApps.mapNotNull { (driveId, sync) ->
+                // Signed out meanwhile: no round of it will end.
+                sync.sync().also { if (it == null && !sync.isSyncing()) firstLoadGate.ended(driveId) }
+            }.joinAll()
         }
         if (rounds.isNotEmpty()) {
             // Manager scope, not the caller's coroutine: a cancelled caller (e.g. a ViewModel scope
@@ -474,6 +506,8 @@ class DriveSyncManager(
                 else status
             }
         }
+        // A round that hadn't begun is cut off like one that had.
+        firstLoadGate.endedAll()
     }
 
     suspend fun stop() {
@@ -487,6 +521,7 @@ class DriveSyncManager(
             _deniedDrives.value = emptyMap()
             _driveStatuses.value = emptyMap()
             opened.value = emptySet()
+            firstLoadGate.reset()
             snapshot
         }
 
@@ -552,7 +587,7 @@ class DriveSyncManager(
                     expectFreshCursor = freshLogin,
                     policy = driveSyncPolicies[driveId] ?: DriveSyncPolicy(),
                     ownerOdinId = ownerOdinId,
-                    running = { _isRunning && (ownerOdinId != null || appSignedIn(driveId) && !waits(driveId)) },
+                    running = { _isRunning && (ownerOdinId != null || mayStart(driveId) && !firstLoadGate.holds(driveId)) },
                 )
             } catch (e: CancellationException) {
                 // Don't swallow cancellation — let the caller's scope tear down cleanly.
@@ -618,6 +653,7 @@ class DriveSyncManager(
         }
         sync ?: return false
         sync.close()
+        firstLoadGate.ended(driveId)
         Logger.i(tag = "DriveSync") { "unmountDrive($driveId${if (denied) ", denied" else ""})" }
         return denied && own != null
     }

@@ -1,20 +1,13 @@
 package id.homebase.api.sync
 
-import id.homebase.api.client.auth.ApiCredentials
-import id.homebase.api.client.auth.CredentialsManager
-import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.eventbus.EventBus
-import id.homebase.api.common.OdinId
-import id.homebase.api.common.SecureByteArray
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.createInMemoryDatabase
-import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.client.engine.mock.respond
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -62,7 +55,7 @@ class LogoutLoginRoundTripTest {
                     headers = headersOf("Content-Type", "application/json"),
                 )
             }
-            val manager = buildManagerWith(db, credentials, eventBus, backgroundScope, cleanServerEngine)
+            val manager = buildManager(db, credentials, eventBus, backgroundScope, mockEngine = cleanServerEngine)
 
             val driveId = Uuid.random()
             val identityId = credentials.requireActiveCredentials().getIdentityId()
@@ -162,37 +155,5 @@ class LogoutLoginRoundTripTest {
             },
             parameters = 0,
         ).value
-    }
-
-    private fun buildManagerWith(
-        db: DatabaseManager,
-        credentialsManager: CredentialsManager,
-        eventBus: EventBus,
-        scope: CoroutineScope,
-        engine: MockEngine,
-        mandatoryDrives: Map<Uuid, String> = emptyMap(),
-    ): DriveSyncManager {
-        val httpClient = HttpClient(engine)
-        val driveQueryProvider = DriveQueryProvider(httpClient, credentialsManager)
-        return DriveSyncManager(
-            driveQueryProvider = driveQueryProvider,
-            credentialsManager = credentialsManager,
-            eventBus = eventBus,
-            scope = scope,
-            databaseManager = db,
-            mandatoryDrives = mandatoryDrives,
-        )
-    }
-
-    private suspend fun buildCredentials(): CredentialsManager {
-        val credentialsManager = CredentialsManager()
-        credentialsManager.setActiveCredentials(
-            ApiCredentials.create(
-                domain = OdinId("test.homebase.id"),
-                clientAccessToken = "fake-token",
-                sharedSecret = SecureByteArray(ByteArray(16))
-            )
-        )
-        return credentialsManager
     }
 }

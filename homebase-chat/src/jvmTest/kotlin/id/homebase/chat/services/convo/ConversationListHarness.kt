@@ -1,0 +1,86 @@
+package id.homebase.chat.services.convo
+
+import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.eventbus.BackendEvent
+import id.homebase.api.common.OdinId
+import id.homebase.api.sync.FirstLoad
+import id.homebase.chat.services.ChatProtocol
+import id.homebase.chat.services.testContactService
+import id.homebase.chat.services.testOwnerSessionRepository
+import id.homebase.chat.unwired
+import id.homebase.core.contacts.ContactService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
+import kotlin.uuid.Uuid
+
+/** The real list and the real service on [ConversationServiceTestFixture], with a real database; a test says what [firstLoad] is. */
+internal class ConversationListHarness(
+    val fixture: ConversationServiceTestFixture,
+    val stream: ConversationStream,
+    val service: ConversationService,
+    val firstLoad: MutableStateFlow<FirstLoad>,
+    val contacts: ContactService,
+    val scope: CoroutineScope,
+) {
+    /** Heard live, as the socket's worker tells it. */
+    suspend fun arrives(file: HomebaseFile) {
+        fixture.insertHomebaseFile(file)
+        fixture.eventBus.emit(BackendEvent.DataEvent.BatchReceived(fixture.chatDriveId, listOf(file)))
+    }
+
+    fun textMessage(conversationId: Uuid, text: String, sentAt: Long, from: OdinId, pending: Boolean = false) = file(
+        Uuid.random(), ChatProtocol.MessageFileType, content = """{"message":"$text"}""", sender = from, updated = sentAt,
+        groupId = conversationId, userDate = sentAt, versionTag = Uuid.random().takeUnless { pending },
+        localTags = if (pending) listOf(ChatProtocol.isPendingSendTag) else emptyList(),
+    )
+}
+
+internal fun conversationList(
+    owner: OdinId,
+    lastReadDebounceMs: Long = Long.MAX_VALUE / 2,
+    previewDebounceMs: Long = lastReadDebounceMs,
+    firstLoad: FirstLoad = FirstLoad.NotOne,
+    test: suspend ConversationListHarness.() -> Unit,
+) = runBlocking {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val fixture = ConversationServiceTestFixture(owner.domainName)
+    try {
+        val state = MutableStateFlow(firstLoad)
+        lateinit var stream: ConversationStream
+        lateinit var contacts: ContactService
+        val service = fixture.build(scope = scope, lastReadDebounceMs = lastReadDebounceMs, previewDebounceMs = previewDebounceMs, participantLookup = {
+            contacts = testContactService(fixture.dbm, fixture.credentialsManager, fixture.eventBus, scope)
+            stream = ConversationStream(
+                credentialsManager = fixture.credentialsManager,
+                contactService = contacts,
+                ownerSessionRepository = testOwnerSessionRepository(session = null),
+                dbm = fixture.dbm,
+                eventBus = fixture.eventBus,
+                scope = scope,
+                shareCacheWriter = unwired(),
+                imageLoader = unwired(),
+                cacheStorage = unwired(),
+                optimisticWriter = fixture.optimisticWriter,
+                optionalDriveActivation = unwired(),
+                groupChanges = fixture.groupChanges,
+                firstLoad = state,
+            )
+            stream
+        })
+        try {
+            ConversationListHarness(fixture, stream, service, state, contacts, scope).test()
+        } finally {
+            // Before the database closes under what still runs: that would fail whichever test comes next.
+            scope.coroutineContext.job.cancelAndJoin()
+        }
+    } finally {
+        scope.cancel()
+        fixture.close()
+    }
+}

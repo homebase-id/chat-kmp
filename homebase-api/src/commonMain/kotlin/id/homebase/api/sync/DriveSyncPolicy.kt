@@ -22,13 +22,14 @@ data class DriveSyncPolicy(
     data class CatchUp(val doneKey: Uuid, val queries: List<FileQueryParams>)
 
     /**
-     * [first] whole, then the newest changes of the drive, [maxFiles] at most, then what of [neverLeftOut] those didn't
-     * reach. Later syncs go on from the newest change received. Until the last answer is written nothing says it's done, so
-     * one cut off starts over.
+     * [first] whole, then all of [neverLeftOut] since the starting point, then the newest changes of the drive, [maxFiles]
+     * at most. Later syncs go on from the newest change received. Until the last answer is written nothing says it's done,
+     * so one cut off starts over.
      *
      * @param startingPoint From the files of [first]: up to when the drive's changes are known elsewhere, by our server's
      *   clock; null when nothing says so.
      * @param stopsAtStartingPoint Whether the newest changes end there, or only at [maxFiles].
+     * @param neverLeftOut What the newest changes may not cut off. Received a second time among those, which is harmless.
      * @param neverLeftOutSince How far back [neverLeftOut] goes without a starting point.
      * @param onNewestWritten In the transaction that writes the newest changes: every file changed at or after `completeSince`
      *   is here now, [UnixTimeUtc.ZeroTime] for all there are. `began` is when this attempt did, by this device's clock.

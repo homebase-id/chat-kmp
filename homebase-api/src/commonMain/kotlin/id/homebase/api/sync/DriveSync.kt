@@ -35,6 +35,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import id.homebase.api.common.time.UnixTimeUtc
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -148,6 +149,8 @@ class DriveSync internal constructor(
 
     /** True when this drive is hosted on a peer (community owner) — excluded from the own-host collection. */
     internal val isRemote: Boolean get() = ownerOdinId != null
+
+    internal val hasCursor: Boolean get() = cursor != null
 
     /** Witness that [beginBatchedRound] holds the sync lock; must be handed back to [resumeBatchedRound]. */
     internal class BatchedRound(val request: QueryBatchRequest?, val cancelsAtBegin: Int)
@@ -442,32 +445,36 @@ class DriveSync internal constructor(
         }
 
         val from = start.startingPoint(first)
+        val neverLeftOutFrom = QueryBatchCursor(paging = TimeRowCursor.startOf(from ?: start.neverLeftOutSince))
+        query.eachPage(start.neverLeftOut, neverLeftOutFrom, start.maxFiles) { page ->
+            round.writeMeanwhile {
+                write(page.searchResults)
+                round.report(page.searchResults.size)
+            }
+        }
+
         val end = from?.takeIf { start.stopsAtStartingPoint }
-        val newest = query.ask(
-            FileQueryParams(), from = end?.let { QueryBatchCursor(stop = TimeRowCursor.startOf(it)) }, start.maxFiles, QueryBatchSortOrder.NewestFirst,
-        )
-        round.awaitWrite()
+        // Supervisor: a request that fails at once must not cut off the write, nor the word that it is done.
+        val newest = supervisorScope {
+            val asked = async {
+                query.ask(FileQueryParams(), from = end?.let { QueryBatchCursor(stop = TimeRowCursor.startOf(it)) }, start.maxFiles, QueryBatchSortOrder.NewestFirst)
+            }
+            round.awaitWrite()
+            eventBus.emit(BackendEvent.DriveEvent.FirstPartWritten(driveId))
+            asked.await()
+        }
         val files = newest.searchResults
         val cutAt = if (newest.hasMoreRows) checkNotNull(newest.cursor()?.paging).time else null
         // Never our own clock: our server leaves out what changed in this same millisecond. Received twice is harmless.
         val goOnFrom = QueryBatchCursor.fromStartPoint(
             maxOf((first + files).maxOfOrNull { it.fileMetadata.updated } ?: UnixTimeUtc.ZeroTime, from ?: UnixTimeUtc.ZeroTime),
         )
-        val leftOutSince = from ?: start.neverLeftOutSince
-        val leftSomeOut = cutAt != null && leftOutSince <= cutAt
 
-        write(files, goOnFrom.takeUnless { leftSomeOut }) { db ->
+        write(files, goOnFrom) { db ->
             // Of the millisecond it was cut off in, some may be missing.
             start.onNewestWritten(db, cutAt?.addMilliseconds(1) ?: end ?: UnixTimeUtc.ZeroTime, began)
         }
         round.report(files.size)
-        if (leftSomeOut) {
-            val leftOut = QueryBatchCursor(paging = TimeRowCursor.startOf(leftOutSince), stop = TimeRowCursor.endOf(cutAt))
-            query.eachPage(start.neverLeftOut, leftOut, start.maxFiles) { page ->
-                write(page.searchResults, goOnFrom.takeUnless { page.hasMoreRows })
-                round.report(page.searchResults.size)
-            }
-        }
         cursor = goOnFrom
         Logger.i("DriveSync: fresh start on $driveId done, ${round.totalCount} records, cut off at ${cutAt?.milliseconds}, goes on from $goOnFrom")
     }

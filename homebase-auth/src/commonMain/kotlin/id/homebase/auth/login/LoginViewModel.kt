@@ -10,6 +10,7 @@ import id.homebase.api.isIos
 import id.homebase.api.sync.DriveState
 import id.homebase.api.sync.DriveStatus
 import id.homebase.api.sync.DriveSyncManager
+import id.homebase.api.sync.FirstLoad
 import id.homebase.api.sync.SyncState
 import id.homebase.api.youauth.UsernameStorage
 import id.homebase.api.youauth.YouAuthFlowManager
@@ -116,7 +117,6 @@ class LoginViewModel(
 
     fun onCallbackUrl(url: String) {
         viewModelScope.launch {
-            Logger.i("Is this line hit?")
             youAuthFlowManager.handleCallback(url)
         }
     }
@@ -281,39 +281,10 @@ class LoginViewModel(
 
     private fun observeDriveStatuses() {
         viewModelScope.launch {
-            driveSyncManager.driveStatuses.collect { statuses ->
-                val progresses = statuses.values.filter { it.shownAtLogin }.map { status ->
-                    when (val state = status.state) {
-                        is DriveState.Initialized -> DriveProgress(
-                            driveId = status.driveId.toString(),
-                            name = status.label,
-                        )
-
-                        is DriveState.Synchronizing -> DriveProgress(
-                            driveId = status.driveId.toString(),
-                            name = status.label,
-                            count = state.count,
-                            total = state.count,
-                        )
-
-                        is DriveState.Completed -> DriveProgress(
-                            driveId = status.driveId.toString(),
-                            name = status.label,
-                            completed = true,
-                            progress = 1f,
-                            count = state.totalCount,
-                            total = state.totalCount,
-                        )
-
-                        is DriveState.Failed -> DriveProgress(
-                            driveId = status.driveId.toString(),
-                            name = status.label,
-                            error = state.message,
-                        )
-                    }
-                }
-                _uiState.update { it.copy(driveProgresses = progresses.toImmutableList()) }
-            }
+            // The same rows in every session and from the start, so none comes or goes while the screen is up.
+            combine(driveSyncManager.driveStatuses, driveSyncManager.firstLoad) { statuses, firstLoad ->
+                statuses.values.filter { it.driveId in driveSyncManager.firstLoadDrives }.map { it.loginProgress(written = it.driveId in firstLoad.written) }
+            }.collect { progresses -> _uiState.update { it.copy(driveProgresses = progresses.toImmutableList()) } }
         }
     }
 
@@ -325,9 +296,10 @@ class LoginViewModel(
             combine(
                 youAuthFlowManager.authState,
                 authConnectionCoordinator.connectionState,
-                driveSyncManager.syncState
-            ) { authState, connectionState, syncState ->
-                Triple(authState, connectionState.isConnecting, syncState)
+                driveSyncManager.syncState,
+                driveSyncManager.firstLoad,
+            ) { authState, connectionState, syncState, firstLoad ->
+                Triple(authState, connectionState.isConnecting, loginSyncEnded(firstLoad, syncState, connectionState.isConnecting))
             }
                 .distinctUntilChanged() // Ensures only unique combined results are emitted
                 .catch { error ->
@@ -339,25 +311,15 @@ class LoginViewModel(
                         )
                     }
                 }
-                .collectLatest { (authState, isConnecting, syncState) ->
+                .collectLatest { (authState, isConnecting, syncEnded) ->
                     Logger.i(
                         tag = "LoginViewModel",
                         messageString = "AuthState: ${authState::class.simpleName} " +
-                            "sync=${syncState::class.simpleName} connecting=$isConnecting"
+                            "syncEnded=$syncEnded connecting=$isConnecting"
                     )
                     when (authState) {
                         is YouAuthState.Authenticated -> {
-                            // Hold the initial loading screen until the drive sync has STOPPED —
-                            // Completed OR Failed (a drive "Stopped" event). A premature churn
-                            // (e.g. network drop) still yields a terminal state, so we close the
-                            // screen and the running client resumes syncing on WS reconnect. If the
-                            // sync can't even start (Idle once the connection has settled), skip the
-                            // loading screen entirely. Identical on every platform — driven only by
-                            // the shared DriveSyncManager.syncState + connection state.
-                            val syncStopped =
-                                syncState is SyncState.Completed || syncState is SyncState.Failed
-                            val syncCannotStart = syncState is SyncState.Idle && !isConnecting
-                            if (syncStopped || syncCannotStart) {
+                            if (syncEnded) {
                                 handleAuthenticatedUser()
                             } else {
                                 _uiState.update {
@@ -418,5 +380,42 @@ class LoginViewModel(
     }
 }
 
-// Another app's drive is shown on its app's screen, as in the app-wide state; one waiting for its app to open would never finish here.
-internal val DriveStatus.shownAtLogin: Boolean get() = !ownedByApp && !waiting
+/** Outside a first load a sync that has stopped, well or badly, or can't even start (idle once connecting is over) doesn't hold the screen. */
+internal fun loginSyncEnded(firstLoad: FirstLoad, syncState: SyncState, isConnecting: Boolean): Boolean = when (firstLoad) {
+    is FirstLoad.Running -> false
+    is FirstLoad.Ready -> true
+    FirstLoad.NotOne -> syncState is SyncState.Completed || syncState is SyncState.Failed || (syncState is SyncState.Idle && !isConnecting)
+}
+
+/** [written]: what the first load waits for of it is here, though its round goes on. */
+internal fun DriveStatus.loginProgress(written: Boolean): DriveProgress {
+    val syncing = state as? DriveState.Synchronizing
+    return when (val state = if (written && syncing != null) DriveState.Completed(syncing.count) else state) {
+        is DriveState.Initialized -> DriveProgress(
+            driveId = driveId.toString(),
+            name = label,
+        )
+
+        is DriveState.Synchronizing -> DriveProgress(
+            driveId = driveId.toString(),
+            name = label,
+            count = state.count,
+            total = state.count,
+        )
+
+        is DriveState.Completed -> DriveProgress(
+            driveId = driveId.toString(),
+            name = label,
+            completed = true,
+            progress = 1f,
+            count = state.totalCount,
+            total = state.totalCount,
+        )
+
+        is DriveState.Failed -> DriveProgress(
+            driveId = driveId.toString(),
+            name = label,
+            error = state.message,
+        )
+    }
+}

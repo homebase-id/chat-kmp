@@ -1,15 +1,11 @@
 package id.homebase.api.sync
 
-import id.homebase.api.client.auth.ApiCredentials
-import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
-import id.homebase.api.common.OdinId
-import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.sync.database.CursorStorage
 import id.homebase.api.sync.database.DatabaseManager
@@ -40,10 +36,6 @@ private const val CONVERSATION_FILE_TYPE = 8888
 
 class DriveSyncTest {
 
-    // All credentials in this test use a 16-byte zero shared secret; the MockEngine
-    // decrypts captured request bodies with it to inspect the QueryBatchRequest.
-    private val sharedSecret = ByteArray(16)
-
     private suspend fun buildSync(
         db: DatabaseManager,
         mockEngine: MockEngine,
@@ -53,14 +45,7 @@ class DriveSyncTest {
         policy: DriveSyncPolicy = DriveSyncPolicy(),
         running: () -> Boolean = { true },
     ): DriveSync {
-        val credentialsManager = CredentialsManager()
-        credentialsManager.setActiveCredentials(
-            ApiCredentials.create(
-                domain = OdinId("test.homebase.id"),
-                clientAccessToken = "fake-token",
-                sharedSecret = SecureByteArray(sharedSecret.copyOf())
-            )
-        )
+        val credentialsManager = buildCredentials()
         val httpClient = HttpClient(mockEngine)
         val driveQueryProvider = DriveQueryProvider(httpClient, credentialsManager)
         return DriveSync(
@@ -74,12 +59,6 @@ class DriveSyncTest {
             running = running,
         )
     }
-
-    /** Plaintext query-batch response with no rows. Not an {iv,data} envelope, so the
-     *  client returns it as-is without attempting decryption. */
-    private fun emptyOkBody(): String =
-        """{"name":null,"invalidDrive":false,"queryTime":0,"includeMetadataHeader":false,""" +
-            """"cursorState":null,"searchResults":[],"hasMoreRows":false}"""
 
     /** Same, but advertises another page and echoes [cursorState] so the caller paginates. */
     private fun morePagesOkBody(cursorState: String): String {
@@ -169,10 +148,6 @@ class DriveSyncTest {
 
         assertEquals(listOf<BackendEvent.DriveResult>(BackendEvent.DriveResult.Cancelled), stopped.map { it.result })
     }
-
-    // The mock engine answers on its own thread: virtual time doesn't wait for it.
-    private suspend fun <T> realWait(block: suspend () -> T): T =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { kotlinx.coroutines.withTimeout(10_000) { block() } }
 
     @Test
     fun aClosedDriveNeverStartsOrReportsARoundEvenOneBegunBeforeTheClose() {
@@ -386,7 +361,7 @@ class DriveSyncTest {
     private fun isConversationQuery(req: QueryBatchRequest) =
         req.queryParams.fileType?.contains(CONVERSATION_FILE_TYPE) == true
 
-    private fun isWholeDrive(req: QueryBatchRequest) = req.queryParams.fileType == null
+    private fun isWholeDrive(req: QueryBatchRequest) = req.queryParams == FileQueryParams()
 
     @Test
     fun incrementalSyncGoesOnFromItsCursorWithoutAFreshStart() {
