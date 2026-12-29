@@ -342,7 +342,10 @@ import id.homebase.core.ui.screens.feed.following.FollowingViewModel
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.sync.database.KeyHeaderTransformQueue
 import id.homebase.core.config.chatLabeledDrive
+import id.homebase.core.config.contactLabeledDrive
 import id.homebase.core.config.feedLabeledDrive
+import id.homebase.core.config.profileLabeledDrive
+import id.homebase.core.config.stickerLabeledDrive
 import id.homebase.core.config.labeledDrives
 import id.homebase.core.sync.DriveRegistry
 import id.homebase.core.sync.OptionalDriveActivation
@@ -715,6 +718,8 @@ val appModule = module {
             appSignedIn = { drive -> appDrives.value.appOf(drive)?.session?.signedIn != false },
             loadAppSignIns = { appDrives.value.load() },
             syncedOnceOpened = if (databaseIsKept) emptySet() else drivesSyncedOnceOpened,
+            firstLoadOf = chatLabeledDrive.drive.alias,
+            firstLoadAlso = setOf(contactLabeledDrive.drive.alias, profileLabeledDrive.drive.alias, stickerLabeledDrive.drive.alias),
         )
     }
 
@@ -1050,7 +1055,9 @@ val appModule = module {
     singleOf(::EmergencyContactReceiveService)
     singleOf(::ContactService)
     singleOf(::GroupChangesService)
-    singleOf(::ConversationStream) bind ConversationLoader::class
+    single {
+        ConversationStream(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), firstLoad = get<DriveSyncManager>().firstLoad)
+    } bind ConversationLoader::class
     single<id.homebase.chat.services.convo.ConversationParticipantLookup> { get<ConversationStream>() }
     // Manual `single` (not `singleOf(::ConversationService)`) because the
     // ctor carries a `lastReadDebounceMs: Long = 1_000L` test affordance

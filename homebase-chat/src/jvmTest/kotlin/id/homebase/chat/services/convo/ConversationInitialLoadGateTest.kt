@@ -189,4 +189,36 @@ class ConversationInitialLoadGateTest {
         gate.seed(DriveState.Failed("stale"))
         assertFalse(gate.settle(gate.loaded(emptyList(), wasReady = false)).initialSyncFailed)
     }
+
+    @Test
+    fun heldNothingShowsThatDidNotAlready() {
+        val gate = InitialLoadGate()
+        assertFalse(gate.loaded(listOf(row), wasReady = false, held = true).dataReady, "rows that are here")
+        gate.syncRoundFinished(completed = false)
+        val failed = gate.loaded(emptyList(), wasReady = false, held = true)
+        assertFalse(failed.dataReady, "nor a sync that ended")
+        assertFalse(failed.initialSyncFailed)
+
+        assertTrue(gate.loaded(listOf(row), wasReady = true, held = true).dataReady, "what showed before stays")
+    }
+
+    @Test
+    fun onceTheListIsWrittenAnEmptyOneIsReadyHoweverItsSyncGoesOn() {
+        val gate = InitialLoadGate()
+        gate.listWritten()
+        val data = gate.loaded(emptyList(), wasReady = false)
+        assertTrue(data.dataReady)
+        assertFalse(data.initialSyncFailed)
+
+        gate.syncRoundFinished(completed = false)
+        assertFalse(gate.settle(data).initialSyncFailed, "the messages failing is not the list failing")
+    }
+
+    @Test
+    fun theListWrittenAfterItsSyncFailedIsNoFailure() {
+        val gate = InitialLoadGate()
+        gate.syncRoundFinished(completed = false)
+        gate.listWritten()
+        assertFalse(gate.loaded(emptyList(), wasReady = false).initialSyncFailed)
+    }
 }

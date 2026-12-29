@@ -8,6 +8,7 @@ import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.sync.FirstLoad
 import com.mohamedrejeb.richeditor.model.RichTextState
 import id.homebase.chat.conversationlist.ConversationLifecycleHandler
 import id.homebase.chat.conversationlist.ConversationListUiAction
@@ -201,6 +202,7 @@ class ConversationPreviewWriteTest {
                 optimisticWriter = fixture.optimisticWriter,
                 optionalDriveActivation = unwired(),
                 groupChanges = fixture.groupChanges,
+                firstLoad = MutableStateFlow(FirstLoad.NotOne),
             )
             stream
         })

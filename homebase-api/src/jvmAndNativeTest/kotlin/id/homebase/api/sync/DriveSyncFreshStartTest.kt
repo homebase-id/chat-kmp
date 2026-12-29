@@ -52,7 +52,7 @@ import kotlin.uuid.Uuid
 private const val LIST = 8888
 private const val REGISTRY = 4242
 private const val MESSAGE = 7878
-private const val COMMAND = 202
+private const val STATUS_MESSAGE = 202
 
 /** [DriveSyncPolicy.FreshStart] against a drive that answers as odin-core's QueryBatchAsync does. */
 class DriveSyncFreshStartTest {
@@ -123,6 +123,7 @@ class DriveSyncFreshStartTest {
         val began = mutableListOf<UnixTimeUtc>()
         val stopped = mutableListOf<BackendEvent.DriveEvent.Stopped>()
         val progress = mutableListOf<Int>()
+        var firstPartsWritten = 0
         var whileWriting: () -> Unit = {}
         private val eventBus = EventBus()
         private val credentials = CredentialsManager()
@@ -136,6 +137,7 @@ class DriveSyncFreshStartTest {
                 eventBus.events.collect {
                     if (it is BackendEvent.DriveEvent.Stopped) stopped += it
                     if (it is BackendEvent.DriveEvent.Progress) progress += it.totalCount
+                    if (it is BackendEvent.DriveEvent.FirstPartWritten) firstPartsWritten++
                 }
             }
             val query = DriveQueryProvider(HttpClient(drive.engine), credentials)
@@ -149,7 +151,7 @@ class DriveSyncFreshStartTest {
                         first = FileQueryParams(fileType = listOf(LIST, REGISTRY)),
                         startingPoint = { files -> startingPoint?.takeIf { files.isNotEmpty() }?.let(::UnixTimeUtc) },
                         stopsAtStartingPoint = !keeps,
-                        neverLeftOut = FileQueryParams(dataType = listOf(COMMAND)),
+                        neverLeftOut = FileQueryParams(dataType = listOf(STATUS_MESSAGE)),
                         neverLeftOutSince = UnixTimeUtc(50),
                         onNewestWritten = { _: OdinDatabase, since, attemptBegan -> whileWriting(); completeSince += since.milliseconds; began += attemptBegan },
                         maxFiles = atMost,
@@ -188,8 +190,14 @@ class DriveSyncFreshStartTest {
         assertNull(request.cursor())
     }
 
+    private fun assertAsksForTheStatusMessageCatchUp(request: QueryBatchRequest, since: Long) {
+        assertEquals(FileQueryParams(dataType = listOf(STATUS_MESSAGE)), request.queryParams)
+        assertEquals(QueryBatchSortOrder.OldestFirst, request.resultOptionsRequest.ordering)
+        assertEquals(QueryBatchCursor(paging = TimeRowCursor.startOf(UnixTimeUtc(since))), request.cursor(), "all of them: nothing ends it")
+    }
+
     @Test
-    fun aDeviceThatKeepsNothingAsksForTheListThenForWhatChangedSinceTheStartingPoint() {
+    fun aDeviceThatKeepsNothingAsksForTheListThenTheChatGroupStatusMessagesThenWhatChangedSinceTheStartingPoint() {
         val drive = Drive()
         val conversation = drive.add(300, LIST)
         val before = drive.add(499)
@@ -198,9 +206,10 @@ class DriveSyncFreshStartTest {
         with(drive) { app ->
             app.mount(startingPoint = 500, keeps = false).round()
 
-            assertEquals(2, drive.asked.size)
+            assertEquals(3, drive.asked.size)
             assertAsksForTheList(drive.asked[0])
-            val messages = drive.asked[1]
+            assertAsksForTheStatusMessageCatchUp(drive.asked[1], since = 500)
+            val messages = drive.asked[2]
             assertEquals(FileQueryParams(), messages.queryParams)
             assertEquals(QueryBatchSortOrder.NewestFirst, messages.resultOptionsRequest.ordering)
             assertEquals(1000, messages.resultOptionsRequest.maxRecords)
@@ -221,9 +230,10 @@ class DriveSyncFreshStartTest {
         with(drive) { app ->
             app.mount(startingPoint = 500, keeps = true).round()
 
-            assertEquals(2, drive.asked.size)
+            assertEquals(3, drive.asked.size)
             assertAsksForTheList(drive.asked[0])
-            assertNull(drive.asked[1].cursor())
+            assertAsksForTheStatusMessageCatchUp(drive.asked[1], since = 500)
+            assertNull(drive.asked[2].cursor())
             app.assertHas(*all)
             assertEquals(listOf(0L), app.completeSince, "the server had no more: there is no gap at all")
         }
@@ -239,7 +249,7 @@ class DriveSyncFreshStartTest {
         with(drive) { app ->
             app.mount(startingPoint = null, keeps, atMost = 2).round()
 
-            assertNull(drive.asked[1].cursor())
+            assertNull(drive.asked[2].cursor())
             app.assertHas(cut, newest)
             assertTrue(!app.has(old))
             assertEquals(listOf(401L), app.completeSince)
@@ -247,69 +257,99 @@ class DriveSyncFreshStartTest {
     }
 
     @Test
-    fun whatTheCutLeavesOutOfTheCommandsComesInARequestOfItsOwn() = listOf(true, false).forEach { keeps ->
+    fun theChatGroupStatusMessagesTheNewestCutOffCameBeforeThemAndNothingIsAskedForAfter() = listOf(true, false).forEach { keeps ->
         val drive = Drive()
         drive.add(200, LIST)
-        val beforeStart = drive.add(299, dataType = COMMAND)
-        val commands = arrayOf(drive.add(300, dataType = COMMAND), drive.add(350, dataType = COMMAND), drive.add(400, dataType = COMMAND))
+        val beforeStart = drive.add(299, dataType = STATUS_MESSAGE)
+        val statusMessages = arrayOf(drive.add(300, dataType = STATUS_MESSAGE), drive.add(350, dataType = STATUS_MESSAGE), drive.add(400, dataType = STATUS_MESSAGE))
         val leftOut = drive.add(380)
         val newest = arrayOf(drive.add(500), drive.add(600), drive.add(700))
         with(drive) { app ->
             app.mount(startingPoint = 300, keeps, atMost = 3).round()
 
             assertEquals(3, drive.asked.size)
-            val late = drive.asked[2]
-            assertEquals(FileQueryParams(dataType = listOf(COMMAND)), late.queryParams)
-            assertEquals(QueryBatchSortOrder.OldestFirst, late.resultOptionsRequest.ordering)
-            assertEquals(
-                QueryBatchCursor(paging = TimeRowCursor.startOf(UnixTimeUtc(300)), stop = TimeRowCursor.endOf(UnixTimeUtc(500))),
-                late.cursor(),
-            )
-            app.assertHas(*commands, *newest)
+            assertAsksForTheList(drive.asked[0])
+            assertAsksForTheStatusMessageCatchUp(drive.asked[1], since = 300)
+            assertEquals(QueryBatchSortOrder.NewestFirst, drive.asked[2].resultOptionsRequest.ordering)
+            app.assertHas(*statusMessages, *newest)
             assertTrue(!app.has(leftOut) && !app.has(beforeStart))
             assertEquals(listOf(501L), app.completeSince)
             assertEquals(700, app.cursor()?.paging?.time?.milliseconds)
+            assertEquals(1, app.firstPartsWritten)
         }
     }
 
     @Test
-    fun commandsThatDontFitOneAnswerArePaged() {
+    fun aChatGroupStatusMessageTheNewestBringASecondTimeChangesNothing() {
         val drive = Drive()
         drive.add(200, LIST)
-        val commands = Array(5) { drive.add(300L + it, dataType = COMMAND) }
+        val statusMessage = drive.add(300, dataType = STATUS_MESSAGE)
+        val message = drive.add(700)
+        with(drive) { app ->
+            app.mount(startingPoint = 250, keeps = true).round()
+
+            assertEquals(3, drive.asked.size)
+            app.assertHas(statusMessage, message)
+            assertEquals(BackendEvent.DriveResult.Completed, app.stopped.single().result)
+            assertEquals(3, app.db.driveMainIndex.countAll().toInt(), "the list file, the status message and the message, once each")
+            assertEquals(1 + 1 + 3, app.stopped.single().totalCount, "the newest brought the list file and the status message again")
+        }
+    }
+
+    @Test
+    fun whatTheListWaitsForIsWrittenBeforeTheNewestAreAskedFor() {
+        val drive = Drive()
+        val conversation = drive.add(200, LIST)
+        val statusMessage = drive.add(300, dataType = STATUS_MESSAGE)
+        val message = drive.add(700)
+        with(drive) { app ->
+            app.mount(startingPoint = 250, keeps = true)
+            val answer = CompletableDeferred<Unit>()
+            drive.holds = { nth -> if (nth == 2) answer.await() }
+            val round = app.sync.sync()
+            withContext(Dispatchers.Default) { withTimeout(5_000) { while (drive.asked.size < 3) delay(5) } }
+            runCurrent()
+
+            app.assertHas(conversation, statusMessage)
+            assertTrue(!app.has(message))
+            assertEquals(1, app.firstPartsWritten, "said once the list and the chat group status messages are written, while the round goes on")
+            assertEquals(emptyList(), app.stopped)
+            assertNull(app.cursor())
+
+            answer.complete(Unit)
+            round?.join()
+            runCurrent()
+            app.assertHas(message)
+            assertEquals(1, app.firstPartsWritten)
+        }
+    }
+
+    @Test
+    fun chatGroupStatusMessagesThatDontFitOneAnswerArePaged() {
+        val drive = Drive()
+        drive.add(200, LIST)
+        val statusMessages = Array(5) { drive.add(300L + it, dataType = STATUS_MESSAGE) }
         drive.add(600)
         drive.add(700)
         with(drive) { app ->
             app.mount(startingPoint = 250, keeps = false, atMost = 2).round()
-            app.assertHas(*commands)
-            assertEquals(2 + 3, drive.asked.size)
+            app.assertHas(*statusMessages)
+            assertEquals(1 + 3 + 1, drive.asked.size)
         }
     }
 
     @Test
-    fun withNothingEverReadTheCommandsGoBackToWhenTheyBeganToCount() {
+    fun withNothingEverReadTheChatGroupStatusMessagesGoBackToWhenTheyBeganToCount() {
         val drive = Drive()
         drive.add(200, LIST)
-        val tooOld = drive.add(49, dataType = COMMAND)
-        val counts = drive.add(50, dataType = COMMAND)
+        val tooOld = drive.add(49, dataType = STATUS_MESSAGE)
+        val counts = drive.add(50, dataType = STATUS_MESSAGE)
         drive.add(600)
         drive.add(700)
         with(drive) { app ->
             app.mount(startingPoint = null, keeps = true, atMost = 2).round()
             app.assertHas(counts)
             assertTrue(!app.has(tooOld))
-        }
-    }
-
-    @Test
-    fun aStartingPointTheNewestReachPastNeedsNoThirdRequest() {
-        val drive = Drive()
-        drive.add(200, LIST)
-        repeat(4) { drive.add(300L + it) }
-        with(drive) { app ->
-            app.mount(startingPoint = 303, keeps = true, atMost = 2).round()
-            assertEquals(2, drive.asked.size)
-            assertEquals(listOf(303L), app.completeSince)
         }
     }
 
@@ -329,9 +369,9 @@ class DriveSyncFreshStartTest {
             app.round()
 
             app.assertHas(justNow, sameMillisecond)
-            assertEquals(3, drive.asked.size, "with a cursor a sync is one request")
-            assertEquals(QueryBatchSortOrder.OldestFirst, drive.asked[2].resultOptionsRequest.ordering)
-            assertEquals(QueryBatchCursor.fromStartPoint(UnixTimeUtc(699)), drive.asked[2].cursor())
+            assertEquals(4, drive.asked.size, "with a cursor a sync is one request")
+            assertEquals(QueryBatchSortOrder.OldestFirst, drive.asked[3].resultOptionsRequest.ordering)
+            assertEquals(QueryBatchCursor.fromStartPoint(UnixTimeUtc(699)), drive.asked[3].cursor())
             assertEquals(1, app.completeSince.size)
         }
     }
@@ -344,7 +384,7 @@ class DriveSyncFreshStartTest {
             app.mount(startingPoint = 100, keeps = false)
             lateinit var late: File
             drive.onAsked = { nth ->
-                if (nth == 1) {
+                if (nth == 2) {
                     late = drive.add(drive.now + 1)
                     drive.now += 10
                     app.sync.sync()
@@ -353,7 +393,7 @@ class DriveSyncFreshStartTest {
             app.round()
             withContext(Dispatchers.Default) { withTimeout(5_000) { while (app.sync.isSyncing()) delay(5) } }
             app.assertHas(late)
-            assertEquals(3, drive.asked.size)
+            assertEquals(4, drive.asked.size)
         }
     }
 
@@ -377,7 +417,7 @@ class DriveSyncFreshStartTest {
             assertEquals(listOf(0L), app.completeSince)
             val first = drive.add(100)
             app.round()
-            assertEquals(3, drive.asked.size)
+            assertEquals(4, drive.asked.size)
             app.assertHas(first)
         }
     }
@@ -386,7 +426,7 @@ class DriveSyncFreshStartTest {
     fun oneCutOffAtAnyRequestSavesNoCursorAndStartsOver() = (0..2).forEach { failing ->
         val drive = Drive()
         drive.add(200, LIST)
-        val command = drive.add(300, dataType = COMMAND)
+        val statusMessage = drive.add(300, dataType = STATUS_MESSAGE)
         drive.add(600)
         drive.add(700)
         with(drive) { app ->
@@ -398,7 +438,8 @@ class DriveSyncFreshStartTest {
             assertTrue(result is BackendEvent.DriveResult.Aborted, "request $failing: $result")
             assertNull(app.cursor(), "request $failing")
             assertNull(app.db.keyValue.selectByKey(doneKey))
-            assertEquals(if (failing == 2) listOf(601L) else emptyList(), app.completeSince, "only once those messages are written")
+            assertEquals(emptyList(), app.completeSince, "only once the newest are written")
+            assertEquals(if (failing == 2) 1 else 0, app.firstPartsWritten, "request $failing")
             advanceTimeBy(1.hours)
             runCurrent()
             assertEquals(failing + 1, drive.asked.size, "nothing asks again by itself")
@@ -412,8 +453,11 @@ class DriveSyncFreshStartTest {
             assertTrue(app.began.last() in startedOver..firstAnswer, "each attempt says when it began itself, before it asks")
             assertEquals(3, drive.asked.size)
             assertAsksForTheList(drive.asked[0])
-            assertNull(drive.asked[1].cursor())
-            app.assertHas(command)
+            assertAsksForTheStatusMessageCatchUp(drive.asked[1], since = 250)
+            assertNull(drive.asked[2].cursor())
+            app.assertHas(statusMessage)
+            assertEquals(listOf(601L), app.completeSince)
+            assertEquals(BackendEvent.DriveResult.Completed, app.stopped.last().result)
             assertEquals(700, app.cursor()?.paging?.time?.milliseconds)
             assertNotNull(app.db.keyValue.selectByKey(doneKey))
         }
@@ -441,9 +485,9 @@ class DriveSyncFreshStartTest {
         with(drive) { app ->
             app.mount(startingPoint = 100, keeps = false)
             val answer = CompletableDeferred<Unit>()
-            drive.holds = { nth -> if (nth == 1) answer.await() }
+            drive.holds = { nth -> if (nth == 2) answer.await() }
             val round = app.sync.sync()
-            withContext(Dispatchers.Default) { withTimeout(5_000) { while (drive.asked.size < 2 || !app.has(conversation)) delay(5) } }
+            withContext(Dispatchers.Default) { withTimeout(5_000) { while (drive.asked.size < 3 || !app.has(conversation)) delay(5) } }
             runCurrent()
             assertEquals(listOf(1), app.progress)
             assertTrue(!app.has(message))
@@ -475,7 +519,7 @@ class DriveSyncFreshStartTest {
             app.mount(startingPoint = 100, keeps = false)
             val round = checkNotNull(app.sync.sync())
             writing.await()
-            // The messages were answered: it waits for the write.
+            // The chat group status message catch-up was answered: it waits for the write.
             withContext(Dispatchers.Default) { withTimeout(5_000) { while (drive.asked.size < 2) delay(5); delay(100) } }
             runCurrent()
 
@@ -499,7 +543,7 @@ class DriveSyncFreshStartTest {
         val conversation = drive.add(200, LIST)
         with(drive) { app ->
             app.mount(startingPoint = 100, keeps = false)
-            drive.fails = { if (it == 1) HttpStatusCode.InternalServerError else null }
+            drive.fails = { if (it == 2) HttpStatusCode.InternalServerError else null }
             app.round()
             app.assertHas(conversation)
             assertEquals(listOf(1), app.progress)
@@ -554,8 +598,8 @@ class DriveSyncFreshStartTest {
         with(drive) { app ->
             app.mount(startingPoint = null, keeps = true).round()
             App(this, drive, app.db).mount(startingPoint = null, keeps = true).round()
-            assertEquals(3, drive.asked.size)
-            assertEquals(QueryBatchCursor.fromStartPoint(UnixTimeUtc(700)), drive.asked[2].cursor())
+            assertEquals(4, drive.asked.size)
+            assertEquals(QueryBatchCursor.fromStartPoint(UnixTimeUtc(700)), drive.asked[3].cursor())
         }
     }
 }

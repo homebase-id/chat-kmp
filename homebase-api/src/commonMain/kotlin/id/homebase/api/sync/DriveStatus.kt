@@ -21,6 +21,8 @@ data class DriveStatus(
     val waiting: Boolean = false,
     // False only for a drive that waited, until a round completes.
     val firstSyncEnded: Boolean = true,
+    /** Null for a drive the session's [FirstLoad] doesn't wait for. */
+    val firstLoadPart: FirstLoadPart? = null,
 ) {
     /** True when this drive is hosted on a peer (owner-hosted), false for own drives. */
     val isRemote: Boolean get() = ownerOdinId != null

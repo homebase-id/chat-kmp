@@ -386,7 +386,7 @@ class DriveSyncTest {
     private fun isConversationQuery(req: QueryBatchRequest) =
         req.queryParams.fileType?.contains(CONVERSATION_FILE_TYPE) == true
 
-    private fun isWholeDrive(req: QueryBatchRequest) = req.queryParams.fileType == null
+    private fun isWholeDrive(req: QueryBatchRequest) = req.queryParams == FileQueryParams()
 
     @Test
     fun incrementalSyncGoesOnFromItsCursorWithoutAFreshStart() {

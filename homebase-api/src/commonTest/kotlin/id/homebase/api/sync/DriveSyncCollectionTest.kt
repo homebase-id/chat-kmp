@@ -708,14 +708,14 @@ class DriveSyncCollectionTest {
             )
 
             val perDrive = engine.requestHistory.filterNot { isCollectionPath(it) }
-            assertEquals(2, perDrive.size, "Policy drive: its first files, then the newest")
+            assertEquals(3, perDrive.size, "Policy drive: its first files, what is never left out, then the newest")
             perDrive.forEach {
                 assertTrue(it.url.encodedPath.contains(windowed.toString()))
             }
             val initialQuery = perDrive[0].sent<QueryBatchRequest>()
             assertEquals(listOf(8888), initialQuery.queryParams.fileType)
             assertEquals(null, initialQuery.resultOptionsRequest.cursorState)
-            val newest = perDrive[1].sent<QueryBatchRequest>()
+            val newest = perDrive[2].sent<QueryBatchRequest>()
             assertEquals(null, newest.queryParams.fileType)
             assertEquals(QueryBatchSortOrder.NewestFirst, newest.resultOptionsRequest.ordering)
         }
@@ -751,7 +751,7 @@ class DriveSyncCollectionTest {
             manager.syncAllFailed()
             runCurrent()
 
-            assertEquals(listOf(listOf(8888), listOf(8888), null), asked)
+            assertEquals(listOf(listOf(8888), listOf(8888), null, null), asked)
             assertTrue(manager.driveStatuses.value.getValue(drive).state is DriveState.Completed)
         }
         db.close()
