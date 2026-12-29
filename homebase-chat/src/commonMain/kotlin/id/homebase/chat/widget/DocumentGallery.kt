@@ -17,7 +17,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,7 +87,9 @@ internal fun DocumentGallery(
     val (documents, rest) = remember(payloads) { payloads.partition { it.rendersAsDocumentCard() } }
     val (photos, others) = remember(rest) { rest.partition { it.isPhotoOrVideo() } }
     val (shown, hidden) = remember(documents) { documents.splitDocuments() }
-    fun localPage(payload: PayloadDescriptor) = decryptedFiles[DecryptedFileKey(fileId, payload.key, firstPage = true)]
+    // The system may clear the cache a drawn page is in; its document is a file row again.
+    var lostPages by remember(decryptedFiles) { mutableStateOf(emptySet<String>()) }
+    fun localPage(payload: PayloadDescriptor) = decryptedFiles[DecryptedFileKey(fileId, payload.key, firstPage = true)]?.takeIf { it !in lostPages }
     val (pages, rows) = shown.partition { it.previewThumbnail != null || localPage(it) != null }
     val moreOn = if (hidden.isEmpty()) null else pages.lastOrNull() ?: rows.last()
 
@@ -160,7 +165,7 @@ internal fun DocumentGallery(
                             ),
                     ) {
                         Box(Modifier.fillMaxWidth().height(PAGE_HEIGHT)) {
-                            FirstPage(payload, localPage(payload), fileId, driveId, keyHeader)
+                            FirstPage(payload, localPage(payload), fileId, driveId, keyHeader, onLocalPageLost = { lostPages += it })
                             if (payload == moreOn) {
                                 More(
                                     Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.5f)),
@@ -198,7 +203,14 @@ internal fun DocumentGallery(
 }
 
 @Composable
-private fun FirstPage(payload: PayloadDescriptor, localPage: String?, fileId: Uuid, driveId: Uuid, keyHeader: KeyHeader) {
+private fun FirstPage(
+    payload: PayloadDescriptor,
+    localPage: String?,
+    fileId: Uuid,
+    driveId: Uuid,
+    keyHeader: KeyHeader,
+    onLocalPageLost: (String) -> Unit,
+) {
     val description = stringResource(MR.string.chat_message_pdf_preview)
     val imageData = rememberDocumentPage(payload, fileId, driveId, keyHeader)
     if (imageData != null) {
@@ -210,7 +222,7 @@ private fun FirstPage(payload: PayloadDescriptor, localPage: String?, fileId: Uu
             contentDescription = description,
         )
     } else if (localPage != null) {
-        LocalFileImage(localPage, description, Modifier.fillMaxSize(), ContentScale.Crop, Alignment.TopCenter)
+        LocalFileImage(localPage, description, Modifier.fillMaxSize(), ContentScale.Crop, Alignment.TopCenter, onError = { onLocalPageLost(localPage) })
     }
 }
 

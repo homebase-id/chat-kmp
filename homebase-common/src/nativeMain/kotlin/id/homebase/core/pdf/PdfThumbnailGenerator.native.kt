@@ -95,8 +95,8 @@ private fun renderFirstPageThumbnail(
     val mediaBox = CGPDFPageGetBoxRect(page, kCGPDFMediaBox)
     val pageWidth = mediaBox.useContents { size.width }
     val scale = maxWidth.toDouble() / pageWidth
-    val bitmapWidth = (pageWidth * scale).toInt()
-    val bitmapHeight = (mediaBox.useContents { size.height } * scale).toInt()
+    val bitmapWidth = maxWidth
+    val bitmapHeight = thumbnailHeight(pageWidth, mediaBox.useContents { size.height }, maxWidth)
 
     val colorSpace = CGColorSpaceCreateDeviceRGB()
     try {

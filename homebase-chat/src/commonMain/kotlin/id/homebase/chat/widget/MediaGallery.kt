@@ -106,7 +106,7 @@ fun MediaGallery(
                         keyHeader = keyHeader,
                         previewThumbnail = previewThumbnail
                             ?: payloads[0].previewThumbnail?.toEmbeddedThumb(),
-                        modifier = Modifier.fillMaxWidth().height(Dimens.MediaBubble.maxHeight),
+                        modifier = Modifier.fillMaxWidth().height(Dimens.MediaBubble.maxHeight).onCellSecondaryPress(payloads[0], onMediaSecondaryPress),
                         onClick = { onMediaClick?.invoke(payloads[0]) },
                         onLongPress = { offset -> onMediaLongPress?.invoke(payloads[0], offset) },
                         sharedTransitionScope = sharedTransitionScope,

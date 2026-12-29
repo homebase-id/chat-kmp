@@ -12,12 +12,15 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
@@ -29,9 +32,10 @@ import id.homebase.api.client.drives.files.ThumbnailDescriptor
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.serialization.Base64Bytes
+import id.homebase.chat.conversationlist.DecryptedFileKey
 import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.core.ui.theme.HomebaseTheme
-import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import org.koin.compose.KoinIsolatedContext
@@ -64,16 +68,18 @@ class DocumentGalleryTest {
 
     private var tapped: String? = null
     private var pressed: String? = null
+    private var rightClicked: String? = null
+    private val fileId = Uuid.random()
 
     /** The bubble's media on a 360 dp phone. */
-    private fun ComposeUiTest.show(payloads: List<PayloadDescriptor>) = setContent {
+    private fun ComposeUiTest.show(payloads: List<PayloadDescriptor>, decryptedFiles: Map<DecryptedFileKey, String> = emptyMap()) = setContent {
         KoinIsolatedContext(koin) {
             HomebaseTheme(darkTheme = false) {
                 Box(Modifier.width(312.dp)) {
                     MediaMessage(
-                        payloads = payloads, decryptedFiles = persistentMapOf(), fileId = Uuid.random(), driveId = Uuid.random(),
+                        payloads = payloads, decryptedFiles = decryptedFiles.toPersistentMap(), fileId = fileId, driveId = Uuid.random(),
                         keyHeader = KeyHeader(iv = ByteArray(16), aesKey = SecureByteArray(ByteArray(16))),
-                        onMediaClick = { tapped = it.key }, onMediaLongPress = { payload, _ -> pressed = payload.key },
+                        onMediaClick = { tapped = it.key }, onMediaLongPress = { payload, _ -> pressed = payload.key }, onMediaSecondaryPress = { rightClicked = it.key },
                         sharedTransitionScope = null, animatedVisibilityScope = null, messageId = Uuid.random(), downloadingFiles = emptySet(),
                     )
                 }
@@ -140,5 +146,24 @@ class DocumentGalleryTest {
         assertTrue(bounds("Quarterly plan 1.pdf").top > 156.dp + 120.dp)
         onNodeWithTag(ChatBubbleTestTags.MEDIA).performTouchInput { click(Offset(width * 0.75f, 20f)) }
         assertEquals("photo2", tapped)
+    }
+
+    @Test
+    fun aRightClickOnALonePhotoOrADocumentNamesIt() = runComposeUiTest {
+        show(listOf(file(1), photo(1)))
+        onNodeWithTag(ChatBubbleTestTags.MEDIA).performMouseInput { rightClick(Offset(width / 2f, 20f)) }
+        assertEquals("photo1", rightClicked)
+        onNodeWithText("Quarterly plan 1.pdf").performMouseInput { rightClick() }
+        assertEquals("file1", rightClicked)
+    }
+
+    @Test
+    fun aDrawnPageThatIsGoneFromTheCacheIsAFileRowAgain() = runComposeUiTest {
+        show(
+            listOf(file(1, hasPage = false), file(2)),
+            mapOf(DecryptedFileKey(fileId, "file1", firstPage = true) to "/no/such/page.jpg"),
+        )
+        waitUntil(timeoutMillis = 10_000) { onAllNodesWithContentDescription("File type icon", useUnmergedTree = true).fetchSemanticsNodes().size == 1 }
+        assertTrue(bounds("Quarterly plan 1.pdf").top > bounds("Quarterly plan 2.pdf").bottom)
     }
 }
