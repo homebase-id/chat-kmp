@@ -434,7 +434,7 @@ The rule on phones: native code wherever it's measurably better in quality, spee
 
 Same decode-once pipeline and the same quality bar, on Skia. The last scaling step is the shared Kotlin Lanczos (`LanczosResampler`, in the `kotlinResamplerMain` source set that JVM and web share). Speed matters less here.
 
-A PDF's first page is rendered by PDFBox on desktop, `PdfRenderer` on Android, Core Graphics on iOS and pdf.js on web (`generatePdfThumbnail`). pdf.js is vendored in `webApp/src/wasmJsMain/resources/pdfjs/` and loaded on the first PDF through `odin-pdf.js`; it draws page one on a white canvas and encodes JPEG at quality 0.8, so the call suspends where the other platforms block. A password-protected or damaged PDF gets no page, as everywhere.
+A PDF's first page is rendered by PDFBox on desktop, `PdfRenderer` on Android, Core Graphics on iOS and pdf.js on web (`generatePdfThumbnail`). All but web draw a very tall page narrower, at most 16,000 px high, so it fits in memory. pdf.js is vendored in `webApp/src/wasmJsMain/resources/pdfjs/` and loaded on the first PDF through `odin-pdf.js`; it draws page one on a white canvas and encodes JPEG at quality 0.8, so the call suspends where the other platforms block. A password-protected or damaged PDF gets no page, as everywhere.
 
 ### Reading from a file
 
