@@ -47,6 +47,7 @@ private const val PROFILE = "profile"
 private const val STICKERS = "stickers"
 private const val PHOTOS = "photos"
 private const val FEED = "feed"
+private const val PEERS = "a peer's"
 
 /** [DriveSyncManager.firstLoad]: what makes a session one, what it waits for, and what waits for it. */
 class DriveSyncFirstLoadTest {
@@ -57,10 +58,19 @@ class DriveSyncFirstLoadTest {
     private val stickers = Uuid.random()
     private val photos = Uuid.random()
     private val feed = Uuid.random()
-    private val names = mapOf(chat to CATCH_UP, contacts to CONTACTS, profile to PROFILE, stickers to STICKERS, photos to PHOTOS, feed to FEED)
+    private val peers = Uuid.random()
+    private val names = mapOf(
+        chat to CATCH_UP, contacts to CONTACTS, profile to PROFILE, stickers to STICKERS, photos to PHOTOS, feed to FEED, peers to PEERS,
+    )
 
     /** Chat, Contacts and Profile on every device, as in the app; Contacts', Profile's and Photos' drives are their apps'. */
-    private inner class App(val scope: TestScope, val db: DatabaseManager, mounted: List<Uuid>, signedOut: Set<Uuid> = emptySet()) {
+    private inner class App(
+        val scope: TestScope,
+        val db: DatabaseManager,
+        mounted: List<Uuid>,
+        signedOut: Set<Uuid> = emptySet(),
+        private val syncedOnceOpened: Set<Uuid> = emptySet(),
+    ) {
         val asked = MutableStateFlow(emptyList<String>())
         val held = MutableStateFlow(emptySet<String>())
         val failing = MutableStateFlow(emptySet<String>())
@@ -106,12 +116,15 @@ class DriveSyncFirstLoadTest {
                 driveSyncPolicies = mapOf(chat to DriveSyncPolicy(freshStart(8888))),
                 appQuery = { if (it in ofApps) query else null },
                 appSignedIn = { it !in signedOutNow.value },
+                syncedOnceOpened = syncedOnceOpened,
                 firstLoadOf = chat,
                 firstLoadAlso = setOf(contacts, profile, stickers),
             )
             scope.runCurrent()
             manager.ensureMandatoryMounted()
-            toMount.filter { it != contacts && it != profile }.forEach { manager.mountDrive(it, names.getValue(it)) }
+            toMount.filter { it != contacts && it != profile }.forEach {
+                manager.mountDrive(it, names.getValue(it), ownerOdinId = OdinId("peer.test").takeIf { _ -> it == peers })
+            }
             manager.start()
             scope.runCurrent()
             return this
@@ -142,12 +155,13 @@ class DriveSyncFirstLoadTest {
         vararg mounted: Uuid = arrayOf(contacts, profile, stickers, photos, feed),
         signedOut: Set<Uuid> = emptySet(),
         cursor: Boolean = false,
+        syncedOnceOpened: Set<Uuid> = emptySet(),
         check: suspend TestScope.(App) -> Unit,
     ) {
         val db = DatabaseManager({ createInMemoryDatabase() })
         runTest {
             if (cursor) CursorStorage(db, chat).saveCursor(QueryBatchCursor.fromStartPoint(UnixTimeUtc(1_000)))
-            check(App(this, db, mounted.toList(), signedOut).start())
+            check(App(this, db, mounted.toList(), signedOut, syncedOnceOpened).start())
         }
         db.close()
     }
@@ -245,6 +259,24 @@ class DriveSyncFirstLoadTest {
         app.awaitReady()
         app.awaitAsked(PHOTOS)
         eventually { round.join() }
+    }
+
+    @Test
+    fun aPeersDriveAndOneThatSyncsOnceItsAppIsOpenedAreAsWithoutAFirstLoad() = with(contacts, profile, photos, peers, syncedOnceOpened = setOf(photos)) { app ->
+        app.hold(LIST)
+        val round = app.syncAll()
+        app.awaitAsked(LIST)
+
+        app.awaitAsked(PEERS)
+        assertEquals(FirstLoad.Running, app.manager.firstLoad.value, "a peer's drive doesn't wait for the list")
+
+        app.release(LIST)
+        app.awaitReady()
+        eventually { round.join() }
+        assertFalse(PHOTOS in app.asked.value, "ready is not its app being opened")
+
+        app.manager.openDrive(photos)
+        app.awaitAsked(PHOTOS)
     }
 
     @Test
