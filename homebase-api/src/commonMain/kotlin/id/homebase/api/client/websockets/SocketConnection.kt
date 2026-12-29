@@ -55,11 +55,11 @@ internal class SocketConnection(
         flushJob?.cancel()
         if (notification.notificationType in ANSWERS_A_START_WAITS_FOR) {
             flush()
-            return
-        }
-        flushJob = parent.launch {
-            delay(NOTIFICATION_BURST_MS)
-            flush()
+        } else {
+            flushJob = parent.launch {
+                delay(NOTIFICATION_BURST_MS)
+                flush()
+            }
         }
     }
 
@@ -170,7 +170,7 @@ internal suspend fun SocketConnection.handshakeAnswered(
 
 private const val NOTIFICATION_BURST_MS = 200L
 
-// Dispatched when read, with what is held before them: a burst after one mustn't hold the start back.
+// Not held for the burst, and dispatched with what is held before them: a burst after one mustn't hold the start back.
 private val ANSWERS_A_START_WAITS_FOR = setOf(
     ClientNotificationType.deviceHandshakeSuccess,
     ClientNotificationType.appTokensAdded,

@@ -266,7 +266,7 @@ class OdinWebSocketClient(
                 .copy(appIds = envelope.appIds)
 
             connection.receive(notification)
-            // Read, not yet dispatched, counts: the batch delay mustn't decide how long the connection stayed up.
+            // Read, not yet dispatched, counts: an earlier batch still being handled mustn't decide how long the connection stayed up.
             if (connection.handshaken) loop.answered()
 
         } catch (e: CancellationException) {

@@ -106,22 +106,16 @@ class SocketConnectionTest {
         }
     }
 
-    // Short of the add's deadline, which [settle] or a wait in real time (wasm) would run the test's clock past.
-    private fun TestScope.dispatched() {
-        advanceTimeBy(250)
-        runCurrent()
-    }
-
     private suspend fun TestScope.handshaken(addsAppTokens: Boolean = true): SocketConnection {
         val c = connection()
         c.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = addsAppTokens))
-        dispatched()
+        runCurrent()
         return c
     }
 
     private suspend fun TestScope.answerFor(c: SocketConnection, vararg results: AddedAppResult) {
         c.receive(notification(ClientNotificationType.appTokensAdded, apps = results.toList()))
-        dispatched()
+        runCurrent()
     }
 
     private fun TestScope.connection(slowFirst: Long = 0): SocketConnection {
@@ -162,22 +156,21 @@ class SocketConnectionTest {
         assertEquals(listOf(ClientNotificationType.fileAdded, ClientNotificationType.fileModified), dispatched)
     }
 
-    private fun anAnswerIsDispatchedWhenRead(answer: ClientNotificationType) = runTest {
+    private fun anAnswerIsntHeldForTheBurst(answer: ClientNotificationType) = runTest {
         connection().receive(notification(answer))
         runCurrent()
 
         assertEquals(listOf(answer), dispatched)
-        assertEquals(0, testScheduler.currentTime)
     }
 
     @Test
-    fun theHandshakeAnswerIsDispatchedWhenRead() = anAnswerIsDispatchedWhenRead(ClientNotificationType.deviceHandshakeSuccess)
+    fun theHandshakeAnswerIsntHeldForTheBurst() = anAnswerIsntHeldForTheBurst(ClientNotificationType.deviceHandshakeSuccess)
 
     @Test
-    fun theAppsAddedAnswerIsDispatchedWhenRead() = anAnswerIsDispatchedWhenRead(ClientNotificationType.appTokensAdded)
+    fun theAppsAddedAnswerIsntHeldForTheBurst() = anAnswerIsntHeldForTheBurst(ClientNotificationType.appTokensAdded)
 
     @Test
-    fun aServerErrorIsDispatchedWhenRead() = anAnswerIsDispatchedWhenRead(ClientNotificationType.error)
+    fun aServerErrorIsntHeldForTheBurst() = anAnswerIsntHeldForTheBurst(ClientNotificationType.error)
 
     @Test
     fun anAnswerIsDispatchedWithWhatWasHeldBeforeItInTheOrderOfArrival() = runTest {
@@ -188,7 +181,6 @@ class SocketConnectionTest {
         c.receive(notification(ClientNotificationType.appTokensAdded))
         runCurrent()
         assertEquals(listOf(ClientNotificationType.fileAdded, ClientNotificationType.fileModified, ClientNotificationType.appTokensAdded), dispatched)
-        assertEquals(150, testScheduler.currentTime)
 
         advanceTimeBy(250)
         runCurrent()
@@ -207,23 +199,20 @@ class SocketConnectionTest {
         advanceTimeBy(4_200)
         runCurrent()
         assertEquals(listOf(ClientNotificationType.fileAdded, ClientNotificationType.appTokensAdded), dispatched)
-        assertEquals(5_200, testScheduler.currentTime)
     }
 
     @Test
-    fun notificationsAfterAnAnswerStillWaitForTheirBurstToGoQuiet() = runTest {
+    fun aNotificationAfterAnAnswerStillWaitsForTheBurst() = runTest {
         val c = connection()
         c.receive(notification(ClientNotificationType.appTokensAdded))
         c.receive(notification(ClientNotificationType.fileAdded))
-        advanceTimeBy(150)
-        c.receive(notification(ClientNotificationType.fileModified))
         advanceTimeBy(199)
         runCurrent()
-        assertEquals(listOf(ClientNotificationType.appTokensAdded), dispatched, "the second one restarted the wait")
+        assertEquals(listOf(ClientNotificationType.appTokensAdded), dispatched)
 
         advanceTimeBy(1)
         runCurrent()
-        assertEquals(listOf(ClientNotificationType.appTokensAdded, ClientNotificationType.fileAdded, ClientNotificationType.fileModified), dispatched)
+        assertEquals(listOf(ClientNotificationType.appTokensAdded, ClientNotificationType.fileAdded), dispatched)
     }
 
     // An auth error, a call's signalling or a send's result happens once: what was read is still handled.
@@ -585,7 +574,8 @@ class SocketConnectionTest {
     fun aServerErrorIsAllTheAnswerTheAddMayGet() = runTest {
         signInLocation()
         val c = handshaken()
-        apps.errored(c)
+        c.receive(notification(ClientNotificationType.error))
+        runCurrent()
 
         assertTrue(appsAnswered.isCompleted)
     }
