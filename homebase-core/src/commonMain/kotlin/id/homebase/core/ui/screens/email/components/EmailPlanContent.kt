@@ -5,11 +5,9 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.TextAutoSize
@@ -31,15 +28,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -51,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.storage.HostingProvider
+import id.homebase.core.ui.screens.card.CookieBadge
 import id.homebase.core.ui.screens.email.EmailLostNotice
 import id.homebase.core.util.formatLongDateNoYear
 import id.homebase.resources.MR
@@ -92,17 +89,7 @@ internal fun EmailPlanContent(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(modifier = Modifier.widthIn(max = ContentMaxWidth), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    modifier = Modifier.size(128.dp).background(colors.primaryContainer, MaterialShapes.Cookie9Sided.toShape()),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.MailOutline,
-                        contentDescription = null,
-                        tint = colors.onPrimaryContainer,
-                        modifier = Modifier.size(64.dp),
-                    )
-                }
+                CookieBadge(Icons.Outlined.MailOutline, colors.primaryContainer, colors.onPrimaryContainer, 128.dp, 64.dp)
                 Spacer(modifier = Modifier.height(32.dp))
                 Text(
                     text = stringResource(MR.string.email_plan_title),
@@ -191,19 +178,21 @@ internal fun EmailPlanNotice(notice: EmailLostNotice?, provider: HostingProvider
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EmailLostCard(notice: EmailLostNotice, provider: HostingProvider?, onOpen: (String) -> Unit, modifier: Modifier) {
+    val icon: ImageVector
     val title: String
     val body: String
     val offer: String
     when (notice) {
         is EmailLostNotice.StillReceiving -> {
+            icon = Icons.Outlined.Schedule
             title = stringResource(MR.string.email_plan_lost_title)
             body = stringResource(MR.string.email_plan_lost_body, formatLongDateNoYear(notice.until))
             offer = stringResource(if (provider != null) MR.string.email_plan_lost_offer else MR.string.email_plan_lost_ask_host)
         }
         EmailLostNotice.Off -> {
+            icon = Icons.Outlined.Unsubscribe
             title = stringResource(MR.string.email_plan_off_title)
             body = stringResource(MR.string.email_plan_off_body)
             offer = stringResource(if (provider != null) MR.string.email_plan_off_offer else MR.string.email_plan_ask_host)
@@ -216,16 +205,12 @@ private fun EmailLostCard(notice: EmailLostNotice, provider: HostingProvider?, o
         shape = MaterialTheme.shapes.medium,
     ) {
         Row(modifier = Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Icon(
-                imageVector = if (notice is EmailLostNotice.StillReceiving) Icons.Outlined.Schedule else Icons.Outlined.Unsubscribe,
-                contentDescription = null,
-            )
+            Icon(imageVector = icon, contentDescription = null)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(text = title, style = MaterialTheme.typography.titleMedium)
                 Text(text = body, style = MaterialTheme.typography.bodyMedium)
                 Text(text = offer, style = MaterialTheme.typography.bodyMedium)
                 if (provider != null) {
-                    // Wraps on a narrow phone.
                     FlowRow(modifier = Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { provider.verifyUrl?.let(onOpen) }) { Text(stringResource(MR.string.email_plan_verify)) }
                         TextButton(onClick = { provider.upgradeUrl?.let(onOpen) }) { Text(stringResource(MR.string.email_plan_see_plans)) }

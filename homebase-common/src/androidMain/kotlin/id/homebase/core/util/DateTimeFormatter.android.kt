@@ -25,16 +25,13 @@ actual fun formatMediumDate(instant: Instant): String {
     return DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.getDefault()).format(date)
 }
 
-actual fun formatMonthYear(instant: Instant): String {
-    val pattern = AndroidDateFormat.getBestDateTimePattern(Locale.getDefault(), "yMMM")
-    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date.from(instant.toJavaInstant()))
-}
+actual fun formatMonthYear(instant: Instant): String = formatTemplate(instant, "yMMM")
 
-actual fun formatMediumDateNoYear(instant: Instant): String = formatNoYear(instant, "MMMd")
+actual fun formatMediumDateNoYear(instant: Instant): String = formatTemplate(instant, "MMMd")
 
-actual fun formatLongDateNoYear(instant: Instant): String = formatNoYear(instant, "MMMMd")
+actual fun formatLongDateNoYear(instant: Instant): String = formatTemplate(instant, "MMMMd")
 
-private fun formatNoYear(instant: Instant, template: String): String {
+private fun formatTemplate(instant: Instant, template: String): String {
     // Android has a skeleton-pattern API that returns the locale's preferred
     // day/month ordering: "MMM d" for en-US, "d MMM" for fr-FR, "d. MMM" for de-DE.
     val pattern = AndroidDateFormat.getBestDateTimePattern(Locale.getDefault(), template)

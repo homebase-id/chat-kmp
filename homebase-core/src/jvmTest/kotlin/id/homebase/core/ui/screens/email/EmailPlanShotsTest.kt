@@ -21,14 +21,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
-import id.homebase.api.client.mail.MailAppHealth
-import id.homebase.api.client.mail.MailAppStatus
-import id.homebase.api.client.mail.MailHealthSeverity
-import id.homebase.api.client.mail.MailboxStatusResult
-import id.homebase.api.client.storage.HostingProvider
-import id.homebase.core.ui.screens.email.components.EmailHomeContent
 import id.homebase.core.ui.screens.email.components.EmailPlanContent
-import id.homebase.core.ui.screens.email.components.EmailPlanNotice
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.resources.MR
 import id.homebase.resources.email_label
@@ -39,7 +32,6 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertTrue
-import kotlin.time.Instant
 import org.jetbrains.compose.resources.stringResource
 
 /** Renders the plan screen and both notices to PNGs under CARD_SHOTS_DIR for design review. */
@@ -50,18 +42,15 @@ class EmailPlanShotsTest {
 
     private class Size(val name: String, val width: Int, val height: Int, val fontScale: Float = 1f)
 
-    private val phone = Size("phone", 393, 800)
-    private val sizes = listOf(phone, Size("desktop", 1120, 800), Size("small-phone-large-text", 360, 640, fontScale = 1.8f))
-    private val raven = HostingProvider("Raven Hosting", "https://invites.example.com/upgrade?id=frodo.dotyou.cloud")
-    private val receiving = EmailLostNotice.StillReceiving(Instant.parse("2027-01-28T12:00:00Z"))
+    private val sizes = listOf(Size("phone", 393, 800), Size("desktop", 1120, 800), Size("small-phone-large-text", 360, 640, fontScale = 1.8f))
 
     private val screens = mapOf<String, @Composable () -> Unit>(
         "plan" to { EmailPlanContent("mail@frodo.dotyou.cloud", raven, {}) },
         "plan-no-provider" to { EmailPlanContent("mail@frodo.dotyou.cloud", null, {}) },
-        "lost-receiving" to { Home(receiving, raven) },
-        "lost-off" to { Home(EmailLostNotice.Off, raven) },
-        "lost-receiving-no-provider" to { Home(receiving, null) },
-        "lost-off-no-provider" to { Home(EmailLostNotice.Off, null) },
+        "lost-receiving" to { LostEmailHome(receiving, raven) },
+        "lost-off" to { LostEmailHome(EmailLostNotice.Off, raven) },
+        "lost-receiving-no-provider" to { LostEmailHome(receiving, null) },
+        "lost-off-no-provider" to { LostEmailHome(EmailLostNotice.Off, null) },
     )
 
     @BeforeTest
@@ -90,7 +79,7 @@ class EmailPlanShotsTest {
             }
             waitForIdle()
             save(name)
-            if (size.fontScale > 1f && name.startsWith("plan-small")) {
+            if (name.startsWith("plan-small")) {
                 onNodeWithText("See plans").performScrollTo().assertIsDisplayed()
                 save("$name-scrolled")
             }
@@ -101,17 +90,6 @@ class EmailPlanShotsTest {
         assertTrue(image.width > 0 && image.height > 0)
         outDir?.let { ImageIO.write(image.toAwtImage(), "png", File(it, "$name.png")) }
     }
-
-    @Composable
-    private fun Home(notice: EmailLostNotice, provider: HostingProvider?) = EmailHomeContent(
-        status = MailAppStatus(tenantMailEnabled = true, mailboxProvisioned = true, activated = true, primaryEmailAddress = "mail@frodo.dotyou.cloud"),
-        mailbox = MailboxStatusResult(available = true, inboxUnread = 3),
-        onOpenSecrets = {}, onOpenThunderbirdSetup = {}, onRefresh = {}, onOpenMailClient = {}, isRefreshing = false,
-        health = MailAppHealth(tenantMailEnabled = true, activated = true, severity = MailHealthSeverity.Ok),
-        isCheckingHealth = false, healthUnavailable = false, onCheckHealth = {}, onCopy = {}, onOpenOwnerConsole = {}, onOpenOwnerDnsSettings = {},
-        isOff = notice == EmailLostNotice.Off,
-        notice = { EmailPlanNotice(notice, provider, {}) },
-    )
 
     private companion object {
         const val SCALE = 2f

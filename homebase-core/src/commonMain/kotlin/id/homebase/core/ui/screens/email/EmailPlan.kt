@@ -3,7 +3,6 @@ package id.homebase.core.ui.screens.email
 import id.homebase.api.client.mail.MailAppStatus
 import kotlin.time.Instant
 
-/** What the identity's hosting plan says about email. */
 internal sealed interface EmailPlan {
     data object Included : EmailPlan
 
@@ -20,7 +19,7 @@ internal sealed interface EmailLostNotice {
 }
 
 internal fun MailAppStatus?.emailPlan(): EmailPlan = when {
-    this == null || emailAllowed != false -> EmailPlan.Included
+    this == null || !tenantMailEnabled || emailAllowed != false -> EmailPlan.Included
     !mailboxProvisioned -> EmailPlan.NotIncluded
     // Without an end the server refuses nothing yet.
     else -> emailEndsAt?.let { EmailPlan.Lost(Instant.fromEpochMilliseconds(it)) } ?: EmailPlan.Included

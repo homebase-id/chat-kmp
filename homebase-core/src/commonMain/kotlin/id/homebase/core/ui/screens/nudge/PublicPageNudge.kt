@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 internal fun StorageUsage?.publicPageProvider(): HostingProvider? =
-    this?.takeIf { it.publicWebPresence == false }?.hostingProvider?.takeIf { it.upgradeUrl != null }
+    this?.takeIf { it.publicWebPresence == false }?.upgradeProvider
 
 class PublicPageNudgeViewModel(
     private val plan: StorageUsageProvider,

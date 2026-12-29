@@ -91,8 +91,9 @@ fun EmailScreen(
     val uriHandler = getUriHandler()
     val signIn = rememberSignInAgainLauncher(viewModel.setUp)
     val plan = uiState.serverStatus.emailPlan()
-    if (plan != EmailPlan.Included) {
-        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onAction(EmailUiAction.CameBack) }
+    // Not inside the if: added to a screen already resumed it runs at once, and would ask twice.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (plan != EmailPlan.Included) viewModel.onAction(EmailUiAction.CameBack)
     }
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -164,10 +165,11 @@ fun EmailScreen(
                         )
 
                         EmailBody.Home -> {
+                            val notice = plan.notice(Clock.System.now())
+                            val isOff = notice == EmailLostNotice.Off
                             // On entry: a domain's DNS changes outside the app. The ViewModel
                             // reuses a recent answer.
-                            LaunchedEffect(Unit) { viewModel.onAction(EmailUiAction.HomeShown) }
-                            val notice = plan.notice(Clock.System.now())
+                            LaunchedEffect(isOff) { if (!isOff) viewModel.onAction(EmailUiAction.HomeShown) }
                             EmailHomeContent(
                                 status = uiState.serverStatus,
                                 mailbox = uiState.mailboxStatus,
@@ -187,7 +189,7 @@ fun EmailScreen(
                                 onOpenOwnerDnsSettings = {
                                     viewModel.ownerDnsSettingsUrl()?.let { uriHandler.openUrl(it) }
                                 },
-                                isOff = notice == EmailLostNotice.Off,
+                                isOff = isOff,
                                 notice = {
                                     EmailPlanNotice(
                                         notice = notice,
@@ -260,10 +262,8 @@ internal fun emailBody(
     noServer -> EmailBody.NoServer
     plan == EmailPlan.NotIncluded -> EmailBody.NotInPlan
     !installed -> EmailBody.Onboarding
-    step == EmailSetupStep.Complete -> EmailBody.Home
-    // Its remaining steps are ones the server refuses.
-    plan is EmailPlan.Lost && step.driveMounted -> EmailBody.Home
-    step.driveMounted -> EmailBody.Setup
+    // For someone who lost email, the remaining steps are ones the server refuses.
+    step.driveMounted -> if (step == EmailSetupStep.Complete || plan is EmailPlan.Lost) EmailBody.Home else EmailBody.Setup
     missing -> EmailBody.Setup
     hookRan && step == EmailSetupStep.NeedsDrive -> EmailBody.Setup
     else -> EmailBody.Busy

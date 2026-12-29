@@ -26,16 +26,13 @@ actual fun formatMediumDate(instant: Instant): String {
     return DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.getDefault()).format(date)
 }
 
-actual fun formatMonthYear(instant: Instant): String =
-    java.time.format.DateTimeFormatter.ofLocalizedPattern("yMMM")
-        .withLocale(Locale.getDefault())
-        .format(instant.toJavaInstant().atZone(ZoneId.systemDefault()))
+actual fun formatMonthYear(instant: Instant): String = formatTemplate(instant, "yMMM")
 
-actual fun formatMediumDateNoYear(instant: Instant): String = formatNoYear(instant, "MMMd")
+actual fun formatMediumDateNoYear(instant: Instant): String = formatTemplate(instant, "MMMd")
 
-actual fun formatLongDateNoYear(instant: Instant): String = formatNoYear(instant, "MMMMd")
+actual fun formatLongDateNoYear(instant: Instant): String = formatTemplate(instant, "MMMMd")
 
-private fun formatNoYear(instant: Instant, template: String): String =
+private fun formatTemplate(instant: Instant, template: String): String =
     java.time.format.DateTimeFormatter.ofLocalizedPattern(template)
         .withLocale(Locale.getDefault())
         .format(instant.toJavaInstant().atZone(ZoneId.systemDefault()))

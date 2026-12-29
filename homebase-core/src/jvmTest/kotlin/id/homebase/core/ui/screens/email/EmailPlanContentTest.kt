@@ -9,12 +9,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
-import id.homebase.api.client.mail.MailAppHealth
-import id.homebase.api.client.mail.MailAppStatus
-import id.homebase.api.client.mail.MailHealthSeverity
-import id.homebase.api.client.mail.MailboxStatusResult
-import id.homebase.api.client.storage.HostingProvider
-import id.homebase.core.ui.screens.email.components.EmailHomeContent
 import id.homebase.core.ui.screens.email.components.EmailPlanContent
 import id.homebase.core.ui.screens.email.components.EmailPlanNotice
 import id.homebase.core.ui.theme.HomebaseTheme
@@ -23,12 +17,9 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.time.Instant
 
 @OptIn(ExperimentalTestApi::class)
 class EmailPlanContentTest {
-    private val raven = HostingProvider("Raven Hosting", "https://invites.example.com/upgrade?id=frodo.dotyou.cloud")
-    private val receiving = EmailLostNotice.StillReceiving(Instant.parse("2027-01-28T12:00:00Z"))
     private val opened = mutableListOf<String>()
     private val originalLocale = Locale.getDefault()
 
@@ -97,9 +88,8 @@ class EmailPlanContentTest {
 
     @Test
     fun onceEmailIsOffTheHomeDoesNotSayAllIsWell() {
-        for (off in listOf(false, true)) {
-            shows({ Home(isOff = off) }) {
-                val cards = if (off) 0 else 1
+        for ((notice, cards) in listOf(receiving to 1, EmailLostNotice.Off to 0)) {
+            shows({ LostEmailHome(notice, raven) }) {
                 onAllNodesWithText("Your email server is running").assertCountEquals(cards)
                 onAllNodesWithText("Your email setup is correct").assertCountEquals(cards)
                 onNodeWithText("mail@frodo.dotyou.cloud").assertExists()
@@ -107,14 +97,4 @@ class EmailPlanContentTest {
             }
         }
     }
-
-    @Composable
-    private fun Home(isOff: Boolean) = EmailHomeContent(
-        status = MailAppStatus(tenantMailEnabled = true, mailboxProvisioned = true, activated = true, primaryEmailAddress = "mail@frodo.dotyou.cloud"),
-        mailbox = MailboxStatusResult(available = true),
-        onOpenSecrets = {}, onOpenThunderbirdSetup = {}, onRefresh = {}, onOpenMailClient = {}, isRefreshing = false,
-        health = MailAppHealth(tenantMailEnabled = true, activated = true, severity = MailHealthSeverity.Ok),
-        isCheckingHealth = false, healthUnavailable = false, onCheckHealth = {}, onCopy = {}, onOpenOwnerConsole = {}, onOpenOwnerDnsSettings = {},
-        isOff = isOff,
-    )
 }

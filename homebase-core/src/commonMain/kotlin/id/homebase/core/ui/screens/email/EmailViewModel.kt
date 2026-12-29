@@ -6,8 +6,7 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.mail.MailProvider
 import id.homebase.api.client.mail.MailboxStatusResult
-import id.homebase.api.client.storage.HostingProvider
-import id.homebase.api.client.storage.StorageUsageProvider
+import id.homebase.api.client.storage.StorageQuota
 import id.homebase.api.youauth.AppSession
 import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.core.config.emailLabeledDrive
@@ -54,7 +53,7 @@ class EmailViewModel(
     private val emailPreferences: EmailPreferences,
     private val optionalDriveActivation: OptionalDriveActivation,
     private val mailProvider: MailProvider,
-    private val plan: StorageUsageProvider,
+    private val storageQuota: StorageQuota,
     private val emailStream: EmailStream,
     private val credentialsManager: CredentialsManager,
     private val privateDriveOptIn: PrivateDriveOptIn,
@@ -217,7 +216,7 @@ class EmailViewModel(
             try {
                 val status = mailProvider.getStatus()
                 // Before the status shows, so the buttons don't come in after the text.
-                val provider = if (status.emailPlan() == EmailPlan.Included) null else hostingProvider()
+                val provider = if (status.emailPlan() == EmailPlan.Included) null else storageQuota.refresh()?.upgradeProvider
                 _uiState.update { it.copy(serverStatus = status, hostingProvider = provider, isCheckingServer = false) }
                 // Remembered for the toolbar, which has to decide before this call can finish.
                 emailPreferences.setServerSupportsMail(status.tenantMailEnabled)
@@ -247,19 +246,9 @@ class EmailViewModel(
                 _uiState.update {
                     it.copy(
                         isCheckingServer = false,
-                        statusError = EmailError.StatusUnavailable.takeUnless { _ -> keepShownOnFailure && it.serverStatus != null },
+                        statusError = if (keepShownOnFailure && it.serverStatus != null) null else EmailError.StatusUnavailable,
                     )
                 }
             }
         }
-
-    // Its own request, not StorageQuota's, as PublicPageNudge's.
-    private suspend fun hostingProvider(): HostingProvider? = try {
-        plan.getUsage()?.hostingProvider?.takeIf { it.upgradeUrl != null }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Logger.w(tag = TAG, throwable = e) { "hosting provider unavailable" }
-        _uiState.value.hostingProvider
-    }
 }
