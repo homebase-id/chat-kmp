@@ -66,4 +66,13 @@ class EmailFirstSyncTest {
             assertEquals(true, body in drawn, "$body at $step")
         }
     }
+
+    @Test
+    fun theHomeOfSomeoneWhoLostEmailWaitsForItsKeysToo() = shows {
+        state = EmailBody.Home to EmailSetup(EmailSetupStep.NeedsAppPassword, FirstSync.Failed(FailureKind.Other))
+        waitForIdle()
+
+        onNodeWithText("Try again").assertExists()
+        assertEquals(emptyList(), drawn)
+    }
 }

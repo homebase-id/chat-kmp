@@ -53,6 +53,7 @@ import id.homebase.resources.email_sign_in_again_title
 import id.homebase.resources.email_unreachable_body
 import id.homebase.resources.email_unreachable_title
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Clock
 
@@ -99,6 +100,7 @@ fun EmailScreen(
         viewModel.events.collect { event ->
             when (event) {
                 is EmailUiEvent.OpenOwnerConsole -> uriHandler.openUrl(event.url)
+                EmailUiEvent.ServerUnreachable -> launch { snackbarHostState.showSnackbar(getString(MR.string.email_unreachable_title)) }
                 // Not inline: showSnackbar suspends until dismissed, holding the next sign-in back past its click.
                 EmailUiEvent.CloseOnboarding, is EmailUiEvent.MailClientUnavailable -> Unit
             }
@@ -157,7 +159,7 @@ fun EmailScreen(
                             offer = uiState.offer,
                             checking = uiState.isCheckingServer,
                             onOpen = uriHandler::openUrl,
-                            onCheckAgain = { viewModel.onAction(EmailUiAction.CameBack) },
+                            onCheckAgain = { viewModel.onAction(EmailUiAction.CheckPlanAgainClicked) },
                         )
 
                         EmailBody.Onboarding -> EmailOnboardingContent(
@@ -198,7 +200,7 @@ fun EmailScreen(
                                         offer = uiState.offer,
                                         checking = uiState.isCheckingServer,
                                         onOpen = uriHandler::openUrl,
-                                        onCheckAgain = { viewModel.onAction(EmailUiAction.CameBack) },
+                                        onCheckAgain = { viewModel.onAction(EmailUiAction.CheckPlanAgainClicked) },
                                     )
                                 },
                             )
@@ -231,13 +233,16 @@ fun EmailScreen(
 // Around the crossfade, not in it: there the checklist would show while it fades out for the home.
 @Composable
 internal fun EmailBodies(body: EmailBody, setup: EmailSetup, onSyncAgain: () -> Unit, content: @Composable (EmailBody) -> Unit) =
-    AfterFirstSync(setup.firstSync, nothing = body == EmailBody.Setup && setup.step.driveMounted, MR.string.email_label, onSyncAgain) {
+    AfterFirstSync(setup.firstSync, nothing = body.waitsForDrive && setup.step.driveMounted && setup.step != EmailSetupStep.Complete, MR.string.email_label, onSyncAgain) {
         Crossfade(body, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) { content(it) }
     }
 
 private val EmailSetupStep.driveMounted get() = this != EmailSetupStep.NeedsPermissions && this != EmailSetupStep.NeedsDrive
 
 internal enum class EmailBody { Busy, StatusUnavailable, NoServer, NotInPlan, Onboarding, Home, Setup }
+
+// Home too: someone who lost email gets it before the steps are done.
+private val EmailBody.waitsForDrive get() = this == EmailBody.Setup || this == EmailBody.Home
 
 internal enum class EmailRun { AskAgain, Reinstall, RunSetup }
 

@@ -7,6 +7,7 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.mail.MailProvider
 import id.homebase.api.client.mail.MailboxStatusResult
 import id.homebase.api.client.storage.StorageQuota
+import id.homebase.api.client.storage.StorageUsage
 import id.homebase.api.youauth.AppSession
 import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.core.config.emailLabeledDrive
@@ -152,6 +153,11 @@ class EmailViewModel(
 
             EmailUiAction.CameBack -> viewModelScope.launch { refreshStatusNow(keepShownOnFailure = true) }
 
+            EmailUiAction.CheckPlanAgainClicked -> viewModelScope.launch {
+                val answered = refreshStatusNow(keepShownOnFailure = true)
+                if (!answered || _uiState.value.offer == EmailOffer.Unread) _events.tryEmit(EmailUiEvent.ServerUnreachable)
+            }
+
             EmailUiAction.CheckHealthClicked -> checkHealth()
 
             // The home re-enters composition on every return from a sub-screen; each check costs
@@ -218,21 +224,17 @@ class EmailViewModel(
         viewModelScope.launch { refreshStatusNow() }
     }
 
-    /** Awaitable form: setup needs the new status before deciding what to do next. */
-    suspend fun refreshStatusNow(keepShownOnFailure: Boolean = false) {
+    /** Awaitable form: setup needs the new status before deciding what to do next. False when the server didn't answer. */
+    suspend fun refreshStatusNow(keepShownOnFailure: Boolean = false): Boolean {
             val refresh = ++refreshes
             _uiState.update { it.copy(isCheckingServer = true, statusError = null) }
             try {
                 val status = mailProvider.getStatus()
                 // Before the status shows, so the buttons don't come in after the text.
-                val usage = if (status.emailPlan() == EmailPlan.Included) null else withTimeoutOrNull(PLAN_WAIT) { storageQuota.refresh() }
-                if (refresh < landed) return
+                if (status.emailPlan() != EmailPlan.Included) withTimeoutOrNull(PLAN_WAIT) { readOffer().join() }
+                if (refresh < landed) return true
                 landed = refresh
-                _uiState.update {
-                    // Kept once email is in the plan too: the screen that offered it is still fading out.
-                    val offer = if (usage == null) it.offer else usage.upgradeProvider?.let(EmailOffer::Provider) ?: EmailOffer.AskHost
-                    it.copy(serverStatus = status, offer = offer, isCheckingServer = false)
-                }
+                _uiState.update { it.copy(serverStatus = status, statusError = null, isCheckingServer = false) }
                 // Remembered for the toolbar, which has to decide before this call can finish.
                 emailPreferences.setServerSupportsMail(status.tenantMailEnabled)
 
@@ -252,13 +254,14 @@ class EmailViewModel(
                     // Not one from a sign-in since gone: the bar's unread badge reads it.
                     _uiState.update { it.copy(mailboxStatus = null) }
                 }
+                return true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // A failed call is not the same answer as "this server has no email" — the user
                 // is told to retry rather than told their server does not support it.
                 Logger.w(tag = TAG, throwable = e) { "mail status failed" }
-                if (refresh < landed) return
+                if (refresh < landed) return false
                 _uiState.update {
                     it.copy(
                         isCheckingServer = false,
@@ -266,5 +269,16 @@ class EmailViewModel(
                     )
                 }
             }
+            return false
         }
+
+    // Its own job: a caller that stops waiting still gets the offer when it lands. It stays once email is in the plan,
+    // as the screen that offered it is still fading out.
+    private fun readOffer(): Job {
+        fun show(usage: StorageUsage?) {
+            if (usage != null) _uiState.update { it.copy(offer = usage.upgradeProvider?.let(EmailOffer::Provider) ?: EmailOffer.AskHost) }
+        }
+        show(storageQuota.state.value.usage)
+        return viewModelScope.launch { show(storageQuota.refresh()) }
+    }
 }

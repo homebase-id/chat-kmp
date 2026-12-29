@@ -19,8 +19,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -142,7 +145,12 @@ class EmailPlanRefreshTest {
     @Test
     fun aSlowPlanDoesNotHoldTheStatusBack() {
         planGate = CompletableDeferred()
-        signedIn { viewModel -> assertEquals(EmailOffer.Unread, viewModel.await { it.serverStatus != null }.offer) }
+        signedIn { viewModel ->
+            assertEquals(EmailOffer.Unread, viewModel.await { it.serverStatus != null }.offer)
+
+            planGate?.complete(Unit)
+            viewModel.await { it.offer.upgradeUrl == upgradeUrl }
+        }
     }
 
     @Test
@@ -159,5 +167,34 @@ class EmailPlanRefreshTest {
         gate.complete(Unit)
         withContext(Dispatchers.Default) { delay(500) }
         assertEquals(true, viewModel.uiState.value.serverStatus?.emailAllowed)
+    }
+
+    @Test
+    fun checkAgainSaysWhenThereIsStillNoAnswer() {
+        plan = null
+        signedIn { viewModel ->
+            viewModel.await { it.serverStatus != null }
+            for (down in listOf(true, false)) {
+                status = notInPlan.takeUnless { down }
+                val said = CoroutineScope(Dispatchers.Default).async(start = CoroutineStart.UNDISPATCHED) { viewModel.events.first() }
+                viewModel.onAction(EmailUiAction.CheckPlanAgainClicked)
+                assertEquals(EmailUiEvent.ServerUnreachable, withContext(Dispatchers.Default) { withTimeout(10_000) { said.await() } })
+            }
+        }
+    }
+
+    @Test
+    fun anAnswerClearsTheErrorOfARefreshThatFailedMeanwhile() = signedIn { viewModel ->
+        viewModel.await { it.serverStatus != null }
+
+        val gate = CompletableDeferred<Unit>().also { planGate = it }
+        viewModel.onAction(EmailUiAction.CameBack)
+        withContext(Dispatchers.Default) { withTimeout(10_000) { while (planCalls < 2) delay(5) } }
+        status = null
+        viewModel.onAction(EmailUiAction.RefreshStatusClicked)
+        viewModel.await { it.statusError != null }
+
+        gate.complete(Unit)
+        viewModel.await { it.statusError == null }
     }
 }

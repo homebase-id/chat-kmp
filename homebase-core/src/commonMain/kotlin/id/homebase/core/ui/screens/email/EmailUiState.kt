@@ -59,6 +59,9 @@ sealed interface EmailUiAction {
     /** Back on a screen that sends people to their hosting provider: they may have email now. */
     data object CameBack : EmailUiAction
 
+    /** "Check again" where the plan couldn't be read. */
+    data object CheckPlanAgainClicked : EmailUiAction
+
     /** Opens Thunderbird, if this platform knows how. */
     data object OpenMailClientClicked : EmailUiAction
 
@@ -77,6 +80,9 @@ sealed interface EmailUiEvent {
 
     /** Thunderbird could not be launched — almost always because it is not installed. */
     data class MailClientUnavailable(val displayName: String) : EmailUiEvent
+
+    /** "Check again" got no answer, and the screen stays as it was. */
+    data object ServerUnreachable : EmailUiEvent
 
     data class OpenOwnerConsole(val url: String) : EmailUiEvent
 }
