@@ -53,21 +53,30 @@ internal class SocketConnection(
         if (notification.notificationType == ClientNotificationType.deviceHandshakeSuccess) handshaken = true
         bufferLock.withLock { buffer += notification }
         flushJob?.cancel()
-        flushJob = parent.launch {
-            delay(NOTIFICATION_BURST_MS)
-            bufferLock.withLock {
-                val batch = buffer.toList()
-                buffer.clear()
-                if (batch.isEmpty()) return@launch
-                chain.then(parent) {
-                    for (n in batch) {
-                        try {
-                            dispatch(this@SocketConnection, n)
-                        } catch (e: Exception) {
-                            // A handler's own cancellation mustn't drop the rest of the batch; the client's must.
-                            if (e is CancellationException) currentCoroutineContext().ensureActive()
-                            Logger.e(e) { "Failed to dispatch notification type=${n.notificationType}, data=${n.data.take(200)}" }
-                        }
+        if (notification.notificationType in ANSWERS_A_START_WAITS_FOR || !isOpen) {
+            // Not the reader's own work, which is cancelled with it; not kept as flushJob, which the next frame cancels.
+            parent.launch { flush() }
+        } else {
+            flushJob = parent.launch {
+                delay(NOTIFICATION_BURST_MS)
+                flush()
+            }
+        }
+    }
+
+    private suspend fun flush() {
+        bufferLock.withLock {
+            val batch = buffer.toList()
+            buffer.clear()
+            if (batch.isEmpty()) return
+            chain.then(parent) {
+                for (n in batch) {
+                    try {
+                        dispatch(this@SocketConnection, n)
+                    } catch (e: Exception) {
+                        // A handler's own cancellation mustn't drop the rest of the batch; the client's must.
+                        if (e is CancellationException) currentCoroutineContext().ensureActive()
+                        Logger.e(e) { "Failed to dispatch notification type=${n.notificationType}, data=${n.data.take(200)}" }
                     }
                 }
             }
@@ -108,7 +117,11 @@ internal class SocketConnection(
 
     suspend fun decrypt(envelope: WebSocketClientNotificationPayload) = decryptPayload(envelope, sharedSecret.unsafeBytes)
 
-    fun close() = scope.cancel()
+    /** What it holds, and what it still reads, goes to the chain at once, so a newer connection's answer isn't taken before it. */
+    fun close() {
+        scope.cancel()
+        parent.launch { flush() }
+    }
 }
 
 internal suspend fun encryptCommand(command: WebsocketCommand, key: ByteArray): SharedSecretEncryptedPayload =
@@ -161,3 +174,10 @@ internal suspend fun SocketConnection.handshakeAnswered(
 }
 
 private const val NOTIFICATION_BURST_MS = 200L
+
+// Not held for the burst, and dispatched with what is held before them: a burst after one mustn't hold the start back.
+private val ANSWERS_A_START_WAITS_FOR = setOf(
+    ClientNotificationType.deviceHandshakeSuccess,
+    ClientNotificationType.appTokensAdded,
+    ClientNotificationType.error,
+)

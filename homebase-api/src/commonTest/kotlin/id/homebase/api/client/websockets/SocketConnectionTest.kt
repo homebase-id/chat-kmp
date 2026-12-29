@@ -20,7 +20,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -106,22 +108,16 @@ class SocketConnectionTest {
         }
     }
 
-    // Short of the add's deadline, which [settle] or a wait in real time (wasm) would run the test's clock past.
-    private fun TestScope.dispatched() {
-        advanceTimeBy(250)
-        runCurrent()
-    }
-
     private suspend fun TestScope.handshaken(addsAppTokens: Boolean = true): SocketConnection {
         val c = connection()
         c.receive(notification(ClientNotificationType.deviceHandshakeSuccess, addsAppTokens = addsAppTokens))
-        dispatched()
+        runCurrent()
         return c
     }
 
     private suspend fun TestScope.answerFor(c: SocketConnection, vararg results: AddedAppResult) {
         c.receive(notification(ClientNotificationType.appTokensAdded, apps = results.toList()))
-        dispatched()
+        runCurrent()
     }
 
     private fun TestScope.connection(slowFirst: Long = 0): SocketConnection {
@@ -135,7 +131,8 @@ class SocketConnectionTest {
                         connectedAfter = sent.size
                         appsWaitedForAtConnect = !appsAnswered.isCompleted
                     }
-                ClientNotificationType.error -> throw CancellationException("a handler's own")
+                ClientNotificationType.statisticsChanged -> throw CancellationException("a handler's own")
+                ClientNotificationType.error -> apps.errored(on)
                 ClientNotificationType.appTokensAdded -> apps.added(on, n.apps)
                 ClientNotificationType.liveRelay, ClientNotificationType.pendingEnrollmentsAwaiting -> apps.route(on, n)
                 ClientNotificationType.inboxItemReceived -> on.command("processInbox", "{}")
@@ -159,6 +156,89 @@ class SocketConnectionTest {
         advanceTimeBy(100)
         runCurrent()
         assertEquals(listOf(ClientNotificationType.fileAdded, ClientNotificationType.fileModified), dispatched)
+    }
+
+    private fun anAnswerIsntHeldForTheBurst(answer: ClientNotificationType) = runTest {
+        connection().receive(notification(answer))
+        runCurrent()
+
+        assertEquals(listOf(answer), dispatched)
+    }
+
+    @Test
+    fun theHandshakeAnswerIsntHeldForTheBurst() = anAnswerIsntHeldForTheBurst(ClientNotificationType.deviceHandshakeSuccess)
+
+    @Test
+    fun theAppsAddedAnswerIsntHeldForTheBurst() = anAnswerIsntHeldForTheBurst(ClientNotificationType.appTokensAdded)
+
+    @Test
+    fun aServerErrorIsntHeldForTheBurst() = anAnswerIsntHeldForTheBurst(ClientNotificationType.error)
+
+    @Test
+    fun anAnswerIsDispatchedWithWhatWasHeldBeforeItInTheOrderOfArrival() = runTest {
+        val c = connection()
+        c.receive(notification(ClientNotificationType.fileAdded))
+        advanceTimeBy(150)
+        c.receive(notification(ClientNotificationType.fileModified))
+        c.receive(notification(ClientNotificationType.appTokensAdded))
+        runCurrent()
+        assertEquals(listOf(ClientNotificationType.fileAdded, ClientNotificationType.fileModified, ClientNotificationType.appTokensAdded), dispatched)
+
+        advanceTimeBy(250)
+        runCurrent()
+        assertEquals(3, dispatched.size, "what went with the answer isn't dispatched again when its burst time is up")
+    }
+
+    @Test
+    fun anAnswerIsDispatchedThoughItsReaderIsCancelledOnceItIsRead() = runTest {
+        val c = connection()
+        launch {
+            c.receive(notification(ClientNotificationType.fileAdded))
+            c.receive(notification(ClientNotificationType.appTokensAdded))
+            cancel()
+        }
+        runCurrent()
+
+        assertEquals(listOf(ClientNotificationType.fileAdded, ClientNotificationType.appTokensAdded), dispatched)
+    }
+
+    @Test
+    fun anAnswerIsntHeldForTheBurstOfANotificationReadRightBehindIt() = runTest {
+        val c = connection()
+        c.receive(notification(ClientNotificationType.appTokensAdded))
+        c.receive(notification(ClientNotificationType.fileAdded))
+        runCurrent()
+
+        assertEquals(listOf(ClientNotificationType.appTokensAdded, ClientNotificationType.fileAdded), dispatched)
+    }
+
+    @Test
+    fun anAnswerStaysAfterABatchStillBeingHandled() = runTest {
+        val c = connection(slowFirst = 5_000)
+        c.receive(notification(ClientNotificationType.fileAdded))
+        advanceTimeBy(1_000)
+        c.receive(notification(ClientNotificationType.appTokensAdded))
+        runCurrent()
+        assertTrue(dispatched.isEmpty())
+
+        advanceTimeBy(4_200)
+        runCurrent()
+        assertEquals(listOf(ClientNotificationType.fileAdded, ClientNotificationType.appTokensAdded), dispatched)
+    }
+
+    @Test
+    fun aNotificationAfterAnAnswerStillWaitsForTheBurst() = runTest {
+        val c = connection()
+        c.receive(notification(ClientNotificationType.appTokensAdded))
+        runCurrent()
+        c.receive(notification(ClientNotificationType.fileAdded))
+        advanceTimeBy(199)
+        runCurrent()
+        assertEquals(listOf(ClientNotificationType.appTokensAdded), dispatched)
+
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(listOf(ClientNotificationType.appTokensAdded, ClientNotificationType.fileAdded), dispatched)
     }
 
     // An auth error, a call's signalling or a send's result happens once: what was read is still handled.
@@ -265,11 +345,11 @@ class SocketConnectionTest {
     @Test
     fun aHandlersOwnCancellationDoesntDropTheRestOfItsBatch() = runTest {
         val c = connection()
-        c.receive(notification(ClientNotificationType.error))
+        c.receive(notification(ClientNotificationType.statisticsChanged))
         c.receive(notification(ClientNotificationType.fileAdded))
         settle()
 
-        assertEquals(listOf(ClientNotificationType.error, ClientNotificationType.fileAdded), dispatched)
+        assertEquals(listOf(ClientNotificationType.statisticsChanged, ClientNotificationType.fileAdded), dispatched)
     }
 
     @Test
@@ -282,6 +362,29 @@ class SocketConnectionTest {
         settle()
 
         assertEquals(listOf(ClientNotificationType.fileModified, ClientNotificationType.fileAdded), dispatched)
+    }
+
+    @Test
+    fun whatAConnectionHeldWhenItClosedIsHandledBeforeANewOnesAnswer() = runTest {
+        val old = connection()
+        old.receive(notification(ClientNotificationType.fileModified))
+        old.close()
+        connection().receive(notification(ClientNotificationType.deviceHandshakeSuccess))
+        runCurrent()
+
+        assertEquals(listOf(ClientNotificationType.fileModified, ClientNotificationType.deviceHandshakeSuccess), dispatched)
+    }
+
+    @Test
+    fun whatAClosedConnectionReadsIsHandledBeforeANewOnesAnswer() = runTest {
+        val old = connection()
+        old.close()
+        runCurrent()
+        old.receive(notification(ClientNotificationType.fileModified))
+        connection().receive(notification(ClientNotificationType.deviceHandshakeSuccess))
+        runCurrent()
+
+        assertEquals(listOf(ClientNotificationType.fileModified, ClientNotificationType.deviceHandshakeSuccess), dispatched)
     }
 
     // Adds Location on a fresh connection and answers with [results]; returns the connection, with what was sent before cleared.
@@ -520,7 +623,8 @@ class SocketConnectionTest {
     fun aServerErrorIsAllTheAnswerTheAddMayGet() = runTest {
         signInLocation()
         val c = handshaken()
-        apps.errored(c)
+        c.receive(notification(ClientNotificationType.error))
+        runCurrent()
 
         assertTrue(appsAnswered.isCompleted)
     }
