@@ -39,6 +39,8 @@ import id.homebase.core.avatars.AppConnectionStatus
 import id.homebase.core.session.IdentitySessionScope
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.atomicfu.atomic
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +54,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -225,6 +228,11 @@ class AuthConnectionCoordinator(
      * hiding drives.
      */
     @Volatile private var grantedDriveIds: Set<String>? = null
+
+    // The grant state is one session's: a sign-out starts the next, and what was scheduled or handed over for the one
+    // before writes nothing into it. Written under [grantState].
+    @Volatile private var grantSession = 0
+    private val grantState = SynchronizedObject()
 
     // Background grant-refresh + prune; cancel-and-relaunched by the next one.
     private val grantReconcileJob = atomic<Job?>(null)
@@ -633,6 +641,7 @@ class AuthConnectionCoordinator(
         // WebSocket subscription where it would make the server close the socket.
         val optionalDrives = (extraDrives ?: driveRegistry.loadDrives()).retainGrantedDrives()
         _connectionState.update { it.copy(isConnecting = true) }
+        val session = grantSession
         val apps = SocketAppSet(
             // Own-host WebSocket subscribes to own drives only. Peer (owner-hosted) drives get
             // their own per-owner connection via [startPeerConnections] / [PeerWebSocketManager].
@@ -641,7 +650,7 @@ class AuthConnectionCoordinator(
                 (mandatorySyncDrives + optionalDrives).filter { it.ownerOdinId == null && !it.drive.alias.ownedByApp() }.map { it.drive },
                 eventBus,
                 resync = driveSyncManager::resyncDriveAtConnect,
-                onGrants = ::reconcileHandshakeGrants,
+                onGrants = { reconcileHandshakeGrants(it, session) },
             ),
             // Turned on: mounted on this device.
             added = appDrives.apps.map { (app, drives) ->
@@ -855,6 +864,7 @@ class AuthConnectionCoordinator(
             // an add-on activates from a viewModelScope that may die with the screen. A failed
             // fetch leaves the set null, which disables the filter entirely — the drive is
             // included rather than dropped, so the socket is rebuilt either way.
+            val session = grantSession
             scope.launch {
                 // Rare and consequential (it closes and reopens the socket), so it says so.
                 Logger.i(tag = "AuthLifecycle") {
@@ -862,7 +872,7 @@ class AuthConnectionCoordinator(
                         "drive grants, then rebuilding the WS subscription"
                 }
                 try {
-                    takeGrantedDriveIds(readGrants(isRecentFine = false))
+                    takeGrantedDriveIds(readGrants(isRecentFine = false), session)
                 } finally {
                     refreshWsSubscription.trigger()
                 }
@@ -942,11 +952,8 @@ class AuthConnectionCoordinator(
         // Before driveRegistry.stop() clears the baseline this job diffs against.
         registryReconcileJob?.cancel()
         registryReconcileJob = null
-        // First: a handshake answer handled once the reconcile is cancelled would start it again. Not nulled yet, so none opens another.
-        wsClient?.close()
         // Before refreshWsSubscription.cancel(): its prune path calls trigger(), which would re-arm
         // the debouncer — and unmount drives — against a session already being torn down (#1237).
-        grantReconcileJob.getAndSet(null)?.cancel()
         // Forget which drives this identity could read. The field is a snapshot of ONE app
         // token's grants, and it outlived the session it belonged to: on the next login
         // retainGrantedDrives() applied the previous token's answer and silently dropped a drive
@@ -956,8 +963,12 @@ class AuthConnectionCoordinator(
         // Null is the documented "grants unknown" state that makes retainGrantedDrives a no-op,
         // which is exactly what a fresh connect wants: mount from the local registry and let
         // scheduleGrantReconcile prune in the background.
-        grantedDriveIds = null
-        reconciledHandshake = null
+        synchronized(grantState) {
+            grantSession++
+            grantReconcileJob.getAndSet(null)?.cancel()
+            grantedDriveIds = null
+            reconciledHandshake = null
+        }
         _loginMount.value = LoginMount.Idle
         refreshWsSubscription.cancel()
         driveRegistry.stop()
@@ -970,6 +981,7 @@ class AuthConnectionCoordinator(
         // StartupState.Loading.  While logged out the auth state is Unauthenticated,
         // so isConnecting has no visible effect on the UI.
         _connectionState.update { it.copy(isConnected = false, isConnecting = true) }
+        wsClient?.close()
         wsClient = null
         driveSyncManager.stop()
         Logger.i(tag = "AuthLifecycle") { "AuthCC: disconnect() end (wsClient nulled)" }
@@ -978,20 +990,27 @@ class AuthConnectionCoordinator(
 
     private suspend fun readGrants(isRecentFine: Boolean) = ZkKeyStore.reread(isRecentFine)?.permissionContext
 
-    // Null, as from a read that failed: the filter is off and nothing is pruned.
-    private fun takeGrantedDriveIds(granted: PermissionContext?) {
+    /** Whether [write] ran: only for a caller still active, in the session it was started for. */
+    private suspend inline fun writeGrantState(session: Int, write: () -> Unit): Boolean {
+        val active = currentCoroutineContext().isActive
+        return synchronized(grantState) { (active && session == grantSession).also { if (it) write() } }
+    }
+
+    // Null, as from a read that failed: the filter is off and nothing is pruned. Null too when it wasn't written.
+    private suspend fun takeGrantedDriveIds(granted: PermissionContext?, session: Int): Set<String>? {
         if (granted == null) {
             Logger.w(tag = "AuthLifecycle") {
                 "AuthCC: security context unavailable — drive-grant filter disabled this cycle"
             }
-            grantedDriveIds = null
-            return
+            writeGrantState(session) { grantedDriveIds = null }
+            return null
         }
         val readable = granted.driveGrants
             .filter { (it.permissionedDrive.permission.sumOf { p -> p.value } and DrivePermission.Read.value) != 0 }
             .mapTo(mutableSetOf()) { normalizeDriveId(it.permissionedDrive.drive.alias) }
-        grantedDriveIds = readable
+        if (!writeGrantState(session) { grantedDriveIds = readable }) return null
         Logger.i(tag = "AuthLifecycle") { "AuthCC: readable drive grants resolved (count=${readable.size})" }
+        return readable
     }
 
     /**
@@ -999,10 +1018,10 @@ class AuthConnectionCoordinator(
      * socket, and the next handshake's same grants must not start it again. An answer without usable grants leaves
      * them to be read, in the background, once as well.
      */
-    private fun reconcileHandshakeGrants(granted: HandshakeGrants?) {
+    private fun reconcileHandshakeGrants(granted: HandshakeGrants?, session: Int) {
         val handshake = ReconciledHandshake(granted?.version)
         if (handshake == reconciledHandshake) return
-        scheduleGrantReconcile(handshake) {
+        scheduleGrantReconcile(session, handshake) {
             if (granted == null) readGrants(isRecentFine = true) else granted.permissions.also(trimGrants)
         }
     }
@@ -1013,11 +1032,10 @@ class AuthConnectionCoordinator(
      * Cancel-and-relaunch: the latest grants win. Both use `persist = false`: the persisted DriveRegistry
      * stays as it is.
      */
-    private fun scheduleGrantReconcile(handshake: ReconciledHandshake? = null, grants: suspend () -> PermissionContext?) {
+    private fun scheduleGrantReconcile(session: Int = grantSession, handshake: ReconciledHandshake? = null, grants: suspend () -> PermissionContext?) {
         // Lazy: the one before is cancelled and this one cancellable before it runs, whoever else schedules one now.
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            takeGrantedDriveIds(grants())
-            val granted = grantedDriveIds ?: return@launch // grants unknown → prune nothing
+            val granted = takeGrantedDriveIds(grants(), session) ?: return@launch // grants unknown → prune nothing
             val mandatory = mandatorySyncDrives.mapTo(HashSet()) { it.drive.alias }
             val active = driveSyncManager.driveStatuses.value.keys
             val toPrune = drivesToPrune(active, mandatory, granted).filterNot { it.ownedByApp() }
@@ -1037,11 +1055,10 @@ class AuthConnectionCoordinator(
             if (wsClient?.apps?.opener?.excludedDriveIds?.any { normalizeDriveId(it.toString()) in granted } == true) {
                 refreshWsSubscription.trigger()
             }
-            // Not when cancelled meanwhile, as by a sign-out that has just forgotten it.
-            if (handshake != null && isActive) reconciledHandshake = handshake
+            if (handshake != null) writeGrantState(session) { reconciledHandshake = handshake }
         }
-        grantReconcileJob.getAndSet(job)?.cancel()
-        job.start()
+        val isThisSessions = synchronized(grantState) { (session == grantSession).also { if (it) grantReconcileJob.getAndSet(job)?.cancel() } }
+        if (isThisSessions) job.start() else job.cancel()
     }
 
     /**

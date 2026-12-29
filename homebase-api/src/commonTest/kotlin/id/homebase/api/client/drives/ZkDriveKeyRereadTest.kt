@@ -30,6 +30,7 @@ import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
@@ -252,6 +253,25 @@ class ZkDriveKeyRereadTest {
         assertTrue(lock.await().exceptionOrNull() is ZkKeyStore.DriveKeysNotRead, "not the photo's or the upload's failure")
         assertEquals(null, ZkKeyStore.driveKey(photos))
         assertEquals(false, ZkKeyStore.isZeroKnowledge(photos))
+    }
+
+    // A read's answer is as old as its request: grants a socket's handshake answer brought since are the newer.
+    @Test
+    fun aReadThatAHandshakesGrantsOvertookDoesNotPutItsOlderAnswerOverThem() = runTest {
+        ZkKeyStore.saveAppKey(appKey)
+        val answer = CompletableDeferred<SecurityContext>()
+        ZkKeyStore.useServer(fetchGrant = { answer.await() }, resync = { resynced += it })
+        val read = async { ZkKeyStore.reread() }
+        yield()
+
+        val startedOver = mutableListOf<Uuid>()
+        ZkKeyStore.take(grant(newKey).permissionContext, ZkKeyStore.signIn) { startedOver += it }
+        answer.complete(grant(null, zeroKnowledge = false))
+        read.await()
+
+        assertContentEquals(newKey, ZkKeyStore.driveKey(photos), "a file for the drive is still locked with its key")
+        assertEquals(listOf(photos), startedOver)
+        assertEquals(emptyList(), resynced, "the drive starts over once, for the handshake")
     }
 
     @Test
