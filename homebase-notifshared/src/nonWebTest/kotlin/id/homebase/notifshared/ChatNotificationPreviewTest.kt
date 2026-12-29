@@ -349,15 +349,16 @@ class ChatNotificationPreviewTest {
     )
     private val writeOnlyPoint = writeOnlyKey.copyOfRange(writeOnlyKey.size - 97, writeOnlyKey.size)
 
-    private suspend fun lockedWithDriveKey(keyHeader: KeyHeader) =
-        EncryptedKeyHeader.encryptKeyHeaderAes(keyHeader, keyHeader.iv, SecureByteArray(driveKey.copyOf())).apply { type = EncryptionType.ZkDrive }
+    private suspend fun lockedWithDriveKey(keyHeader: KeyHeader, key: ByteArray = driveKey) =
+        EncryptedKeyHeader.encryptKeyHeaderAes(keyHeader, keyHeader.iv, SecureByteArray(key.copyOf())).apply { type = EncryptionType.ZkDrive }
 
     /** A group's message as a deposit leaves it (sealed), its conversation as the owner's app does (locked with the drive key). */
-    private suspend fun privateChatDriveFiles() = found(
+    private suspend fun privateChatDriveFiles(conversationKey: ByteArray = driveKey) = found(
         header("""{"message":"over the pass"}""", driveId = chatDrive, lockKeyHeader = { sealKeyHeader(it, writeOnlyPoint) }),
         header(
             """{"title":"Fellowship","recipients":["frodo.dotyou.cloud","samwise.gamgee.demo.rocks"]}""", uniqueId = conversationId,
-            fileType = 8888, tags = """["b4e3c2d1-7f6a-4e8b-9c5d-1a2b3c4d5e6f"]""", driveId = chatDrive, lockKeyHeader = ::lockedWithDriveKey,
+            fileType = 8888, tags = """["b4e3c2d1-7f6a-4e8b-9c5d-1a2b3c4d5e6f"]""", driveId = chatDrive,
+            lockKeyHeader = { lockedWithDriveKey(it, conversationKey) },
         ),
     )
 
@@ -383,8 +384,16 @@ class ChatNotificationPreviewTest {
         assertEquals("over the pass", result.text, result.missReason)
         assertEquals("Fellowship", result.group?.title)
 
-        val ownDevice = found(header("""{"message":"hi"}""", driveId = chatDrive, lockKeyHeader = ::lockedWithDriveKey))
+        val ownDevice = found(header("""{"message":"hi"}""", driveId = chatDrive, lockKeyHeader = { lockedWithDriveKey(it) }))
         assertEquals("hi", withoutTheAppsKeyStore { preview(ownDevice, driveKeys = ChatDriveKeys(driveKey, writeOnlyKey)) }.text)
+    }
+
+    @Test
+    fun aGroupFileLockedWithAnOlderDriveKeyCostsOnlyTheGroupsName() = realTimeTest {
+        val files = privateChatDriveFiles(conversationKey = ByteArray(16) { (driveKey[it] + 1).toByte() })
+        val result = preview(files, driveKeys = ChatDriveKeys(driveKey, writeOnlyKey))
+        assertEquals("over the pass", result.text, result.missReason)
+        assertNull(result.group)
     }
 
     @Test

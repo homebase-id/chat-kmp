@@ -121,7 +121,8 @@ private suspend fun fetchedPreview(
         QueryBatchResultOptionsRequest(maxRecords = uniqueIds.size, includeMetadataHeader = true),
     )
     val response = step("query", queryTimeout) {
-        DriveQueryProvider(httpClient, credentialsManager, driveKeys).queryBatch(SystemDriveConstants.chatDrive.alias, request)
+        DriveQueryProvider(httpClient, credentialsManager, driveKeys)
+            .queryBatch(SystemDriveConstants.chatDrive.alias, request, skipUnreadable = true)
     }
     if (response.invalidDrive) return ChatNotificationPreview.missed("query answered invalidDrive")
     val files = response.searchResults.associateBy { it.fileMetadata.appData.uniqueId }
