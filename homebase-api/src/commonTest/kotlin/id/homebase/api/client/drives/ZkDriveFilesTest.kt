@@ -12,6 +12,7 @@ import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.EC
 import dev.whyoleg.cryptography.algorithms.ECDH
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.share.ChatDriveKeys
 import id.homebase.api.youauth.CallerContext
 import id.homebase.api.youauth.DriveGrant
 import id.homebase.api.youauth.DrivePermission
@@ -29,6 +30,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import id.homebase.api.crypto.ShareKeys
@@ -210,8 +212,7 @@ class ZkDriveFilesTest {
         assertEquals(fileKey, zkDrive.open(email, SecureByteArray(sharedSecret)))
     }
 
-    private suspend fun unlockGoldenDrive(): Uuid {
-        val drive = Uuid.random()
+    private suspend fun unlockGoldenDrive(drive: Uuid = Uuid.random()): Uuid {
         val grant = DriveGrant(
             permissionedDrive = PermissionedDrive(DriveReference(drive.toString(), Uuid.random().toString()), emptyList()),
             zkAppKeyEncryptedStorageKey = Base64.encode(ZkLock.lock(Golden.driveKey, appKey)),
@@ -220,6 +221,34 @@ class ZkDriveFilesTest {
         ZkKeyStore.saveAppKey(appKey)
         ZkKeyStore.openDriveKeys(SecurityContext(CallerContext(securityLevel = "app"), PermissionContext(listOf(PermissionGroup(driveGrants = listOf(grant))))))
         return drive
+    }
+
+    @Test
+    fun theNotificationExtensionOpensBothKeyHeadersWithOnlyTheSharedKeys() = runTest {
+        val chatDrive = unlockGoldenDrive(SystemDriveConstants.chatDrive.alias)
+        val shared = assertNotNull(ChatDriveKeys.held())
+        ZkKeyStore.clear()
+
+        val fileKey = KeyHeader(Golden.iv, SecureByteArray(Golden.aesKey))
+        val sealed = EncryptedKeyHeader(type = EncryptionType.Sealed, iv = Golden.iv, encryptedAesKey = Golden.sealedEncryptedAesKey)
+        val zkDrive = EncryptedKeyHeader(type = EncryptionType.ZkDrive, iv = Golden.iv, encryptedAesKey = Golden.zkDriveEncryptedAesKey)
+        assertEquals(fileKey, sealed.open(chatDrive, SecureByteArray(sharedSecret), keys = shared))
+        assertEquals(fileKey, zkDrive.open(chatDrive, SecureByteArray(sharedSecret), keys = shared))
+        assertFailsWith<FileDecryptionException.NoDriveKey> { zkDrive.open(vault, SecureByteArray(sharedSecret), keys = shared) }
+    }
+
+    @Test
+    fun onlyAPrivateChatDrivesKeysAreHeldForTheNotificationExtension() = runTest {
+        unlockGoldenDrive()
+        assertNull(ChatDriveKeys.held(), "another drive's keys")
+
+        unlockGoldenDrive(SystemDriveConstants.chatDrive.alias)
+        assertNotNull(ChatDriveKeys.held())
+
+        val timesOpened = ZkKeyStore.timesOpened.value
+        ZkKeyStore.openDriveKeys(context())
+        assertNull(ChatDriveKeys.held(), "the Chat drive is no longer private")
+        assertEquals(timesOpened + 1, ZkKeyStore.timesOpened.value)
     }
 
     // odin-core's ATransformOpensTheSealedKeyHeaderAndLocksItsFileKeyWithTheDriveKey pins the same bytes.

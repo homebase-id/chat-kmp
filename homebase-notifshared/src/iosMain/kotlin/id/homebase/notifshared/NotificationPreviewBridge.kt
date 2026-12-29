@@ -28,7 +28,8 @@ object NotificationPreviewBridge {
         val credentials = NotificationExtensionStore.readCredentials()
             ?: return completion(null, null, "no shared credentials")
         scope.launch {
-            val preview = fetchChatNotificationPreview(credentials, conversationId, messageId)
+            val keys = NotificationExtensionStore.readChatDriveKeys(credentials.domain)
+            val preview = fetchChatNotificationPreview(credentials, keys, conversationId, messageId)
             completion(preview.text, preview.group, preview.missReason)
         }
     }

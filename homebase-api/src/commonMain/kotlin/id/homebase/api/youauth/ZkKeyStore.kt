@@ -154,6 +154,11 @@ object ZkKeyStore : DriveKeys {
     val zeroKnowledgeDrives: StateFlow<Set<Uuid>>
         get() = zeroKnowledge.also { loadedDrives() }
 
+    private val opens = MutableStateFlow(0)
+
+    /** Goes up each time the server's keys were opened and kept, a write-only key's change or a drive no longer private included. */
+    val timesOpened: StateFlow<Int> = opens
+
     /** Opens the drive keys [context] carries, locked with the app's key; returns the drives whose key arrived or changed. */
     suspend fun openDriveKeys(context: SecurityContext, keep: () -> Boolean = { true }): Set<Uuid> {
         val before = loadedDrives()
@@ -164,6 +169,7 @@ object ZkKeyStore : DriveKeys {
             save(opened.drives)
             saveWriteOnly(opened.writeOnly)
             rereadAt = timeSource.markNow()
+            opens.value++
         }
         return opened.drives.filter { (alias, key) -> key != null && !(key contentEquals before[alias]) }.keys
     }
