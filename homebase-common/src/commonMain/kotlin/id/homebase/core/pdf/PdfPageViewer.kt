@@ -57,7 +57,9 @@ val pdfPageViewerAvailable: Boolean get() = !isWeb()
  * The viewer fills its bounds. [contentPadding]'s top and bottom are room to scroll into: the first page starts and the last
  * one ends clear of them, and pages in between scroll through them. [backdrop] is painted around the pages; unspecified
  * leaves the platform's own.
- * Where [pdfPageViewerAvailable] is false (web) it draws a "not supported" message and never calls [onFailed] or [onTap].
+ * [onZoomedChanged] says whether the pages are zoomed wider than the viewer, so that a sideways drag pans them: a pager around
+ * the viewer must leave that drag alone. It fires when that changes, and never where the viewer has no zoom (desktop, and Android in a dialog).
+ * Where [pdfPageViewerAvailable] is false (web) it draws a "not supported" message and never calls back.
  */
 @Composable
 expect fun PdfPageViewer(
@@ -67,6 +69,7 @@ expect fun PdfPageViewer(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     backdrop: Color = Color.Unspecified,
+    onZoomedChanged: (Boolean) -> Unit = {},
 )
 
 // Bitmap-based viewer used by Android, JVM, and Web actuals

@@ -37,6 +37,8 @@ import id.homebase.api.file.extensionForContentType
 import id.homebase.api.file.scratchDir
 import id.homebase.api.util.safeFileName
 import id.homebase.chat.widget.ChatFilePreview
+import id.homebase.chat.widget.preview.PreviewFile
+import id.homebase.chat.widget.preview.documentName
 import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.util.AlbumSaveResult
 import id.homebase.core.util.AlbumSaver
@@ -114,15 +116,13 @@ internal fun feedMediaOverlay(
     val source = post.mediaSource()
 
     if (payload.isFeedFile()) {
-        val name = payload.feedFileName()
+        val name = payload.documentName()
         val kind = payload.feedFilePreviewKind() ?: return null
         return FullScreenOverlay.FilePreviewData(
             messageId = post.id,
             fileId = post.fileId,
+            files = listOf(PreviewFile(payload.key, name, kind)),
             payloadKey = payload.key,
-            title = name,
-            name = name,
-            kind = kind,
             userDate = Instant.fromEpochMilliseconds(post.userDateMs),
         )
     }
@@ -188,18 +188,16 @@ private fun FeedFilePreview(
 
     Box(Modifier.fillMaxSize()) {
         ChatFilePreview(
-            title = data.title,
-            kind = data.kind,
-            userDate = data.userDate,
-            filePath = filePath,
-            isDownloading = isSaving,
+            data = data,
+            filePath = { filePath },
+            isDownloading = { isSaving },
             onDownload = {
                 val file = filePath ?: return@ChatFilePreview
                 if (isSaving) return@ChatFilePreview
                 isSaving = true
                 scope.launch {
                     try {
-                        when (val saved = albumSaver.saveFile(file, safeFileName(data.name), asked = true, fileOps = fileOps)) {
+                        when (val saved = albumSaver.saveFile(file, safeFileName(data.files.single().name), asked = true, fileOps = fileOps)) {
                             is AlbumSaveResult.Saved -> snackbarHostState.showSavedTo(saved.location)
                             is AlbumSaveResult.Refused -> fileSystemHandler.offerRefused(
                                 saved,

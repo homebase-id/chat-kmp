@@ -66,6 +66,7 @@ import id.homebase.resources.file_preview_failed
 import id.homebase.resources.file_preview_markdown_formatted
 import id.homebase.resources.file_preview_markdown_raw
 import id.homebase.resources.file_preview_truncated
+import id.homebase.resources.video_error_try_again
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import okio.Path.Companion.toPath
@@ -179,7 +180,7 @@ internal fun splitMarkdownBlocks(text: String, maxLength: Int = MARKDOWN_BLOCK_M
 
 /**
  * The preview itself, with no chrome around it; [path] is a local file of [kind]. Documents scroll through
- * [contentPadding]; [backdrop] is painted around a PDF's pages.
+ * [contentPadding]; [backdrop] is painted around a PDF's pages, and [onZoomedChanged] is that of [PdfPageViewer].
  */
 @Composable
 fun FilePreviewContent(
@@ -192,6 +193,7 @@ fun FilePreviewContent(
     contentPadding: PaddingValues = PaddingValues(),
     contentType: String? = null,
     backdrop: Color = Color.Unspecified,
+    onZoomedChanged: (Boolean) -> Unit = {},
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when (kind) {
@@ -203,7 +205,7 @@ fun FilePreviewContent(
                 onError = onFailed,
             )
             FilePreviewKind.Video -> LocalVideoPlayerSurface(path, Modifier.fillMaxSize().padding(bottom = contentPadding.calculateBottomPadding()))
-            FilePreviewKind.Pdf -> PdfPageViewer(path, onTap, onFailed, Modifier.fillMaxSize(), contentPadding, backdrop)
+            FilePreviewKind.Pdf -> PdfPageViewer(path, onTap, onFailed, Modifier.fillMaxSize(), contentPadding, backdrop, onZoomedChanged)
             FilePreviewKind.Text -> TextPreview(path, isMonospacePreview(name, contentType), onTap, onFailed, contentPadding)
             FilePreviewKind.Markdown -> MarkdownPreview(path, onTap, onFailed, contentPadding)
             FilePreviewKind.Docx -> DocxPreview(path, onTap, onFailed, contentPadding)
@@ -340,7 +342,7 @@ private fun TruncatedNote() {
 }
 
 @Composable
-internal fun PreviewFailed() {
+internal fun PreviewFailed(text: String = stringResource(MR.string.file_preview_failed), onRetry: (() -> Unit)? = null) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
         Icon(
             Icons.Outlined.ErrorOutline,
@@ -349,7 +351,8 @@ internal fun PreviewFailed() {
             modifier = Modifier.size(48.dp),
         )
         Spacer(Modifier.height(12.dp))
-        Text(stringResource(MR.string.file_preview_failed), style = MaterialTheme.typography.bodyLarge)
+        Text(text, style = MaterialTheme.typography.bodyLarge)
+        if (onRetry != null) TextButton(onClick = onRetry) { Text(stringResource(MR.string.video_error_try_again)) }
     }
 }
 

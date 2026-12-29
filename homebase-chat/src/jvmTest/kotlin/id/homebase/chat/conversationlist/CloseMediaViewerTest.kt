@@ -1,6 +1,7 @@
 package id.homebase.chat.conversationlist
 
 import id.homebase.chat.widget.preview.FilePreviewKind
+import id.homebase.chat.widget.preview.PreviewFile
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import kotlin.test.Test
@@ -35,10 +36,8 @@ class CloseMediaViewerTest {
     private fun pdfViewer() = FullScreenOverlay.FilePreviewData(
         messageId = Uuid.random(),
         fileId = Uuid.random(),
+        files = listOf(PreviewFile("chat_web0", "spec.pdf", FilePreviewKind.Pdf)),
         payloadKey = "chat_web0",
-        title = "spec.pdf",
-        name = "spec.pdf",
-        kind = FilePreviewKind.Pdf,
         userDate = Instant.fromEpochMilliseconds(0),
     )
 
