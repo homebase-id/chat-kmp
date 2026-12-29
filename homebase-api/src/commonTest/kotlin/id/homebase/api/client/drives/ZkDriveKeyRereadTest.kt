@@ -274,6 +274,28 @@ class ZkDriveKeyRereadTest {
         assertEquals(emptyList(), resynced)
     }
 
+    // The server's answer of seconds ago is older than a handshake's grants that differ from what the device held.
+    @Test
+    fun aHandshakesGrantsThatChangeTheKeysForgetTheRecentAnswerAndOnesThatChangeNothingKeepIt() = runTest {
+        ZkKeyStore.saveAppKey(appKey)
+        var forgotten = 0
+        ZkKeyStore.useServer(fetchGrant = { server!! }, resync = {}, forgetRecentGrant = { forgotten++ })
+        val signIn = ZkKeyStore.signIn
+
+        ZkKeyStore.take(grant(newKey).permissionContext, signIn) {}
+        assertEquals(1, forgotten, "a key arrived")
+
+        ZkKeyStore.take(grant(newKey).permissionContext, signIn) {}
+        assertEquals(1, forgotten, "the same grants again: a start makes no request for them")
+
+        ZkKeyStore.take(grant(null).permissionContext, signIn) {}
+        assertEquals(2, forgotten, "a key went")
+
+        server = grant(oldKey)
+        ZkKeyStore.reread()
+        assertEquals(2, forgotten, "a read's own answer is the recent one")
+    }
+
     @Test
     fun aResyncThatFailsDoesNotFailTheRead() = runTest {
         savedFromAnEarlierRun(oldKey)

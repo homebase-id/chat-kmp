@@ -52,6 +52,7 @@ object AppStartup {
         ZkKeyStore.useServer(
             fetchGrant = { koin.get<SecurityContextProvider>().readSecurityContext(isRecentFine = it).also(koin.get<ChatGrantTrim>()::trim) },
             resync = { koin.get<DriveSyncManager>().resyncDriveLater(it) },
+            forgetRecentGrant = { koin.get<SecurityContextProvider>().forgetRecent() },
         )
         val info = koin.get<PlatformInfo>()
         StartupLogger.logAppStartupInfo(info.versionName, info.versionCode, BuildConfig.APP_BUILD_TIME)

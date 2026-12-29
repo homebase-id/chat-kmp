@@ -69,6 +69,11 @@ class SecurityContextProvider(
         return latest?.takeIf { it.token == token && clock.now() - it.at in Duration.ZERO..RECENT }?.context
     }
 
+    /** Drops the [recentSecurityContext]: the grants have changed since. */
+    fun forgetRecent() {
+        latest = null
+    }
+
     /** Gives up this app's grants on [driveIds]; never adds, and the server skips any it must keep. */
     suspend fun dropGrants(driveIds: List<Uuid>) {
         val creds = requireCreds()
@@ -79,7 +84,7 @@ class SecurityContextProvider(
             secret = creds.secret,
         )
         throwForFailure(response)
-        latest = null
+        forgetRecent()
     }
 
     /**

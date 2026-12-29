@@ -41,6 +41,7 @@ object ZkKeyStore : DriveKeys {
 
     @Volatile private var fetchGrant: suspend (isRecentFine: Boolean) -> SecurityContext = { error("ZkKeyStore.useServer wasn't called") }
     @Volatile private var resync: (Uuid) -> Unit = {}
+    @Volatile private var forgetRecentGrant: () -> Unit = {}
     @Volatile private var rereadAt: TimeMark? = null
     @Volatile private var failedRead: Pair<TimeMark, Exception>? = null
     private val rereading = Mutex()
@@ -54,10 +55,14 @@ object ZkKeyStore : DriveKeys {
     /** Any failed key read but a network one, which passes as it is: the server's answer to it isn't the upload's own. */
     class DriveKeysNotRead(cause: Exception) : Exception("The drive keys couldn't be read from the server: ${cause.message}", cause)
 
-    /** Set once per process at startup: [fetchGrant] throws its failure as it is; [resync] doesn't wait. */
-    fun useServer(fetchGrant: suspend (isRecentFine: Boolean) -> SecurityContext, resync: (Uuid) -> Unit) {
+    /**
+     * Set once per process at startup: [fetchGrant] throws its failure as it is; [resync] doesn't wait;
+     * [forgetRecentGrant] drops the answer [fetchGrant] would give again when a recent one is fine.
+     */
+    fun useServer(fetchGrant: suspend (isRecentFine: Boolean) -> SecurityContext, resync: (Uuid) -> Unit, forgetRecentGrant: () -> Unit = {}) {
         this.fetchGrant = fetchGrant
         this.resync = resync
+        this.forgetRecentGrant = forgetRecentGrant
     }
 
     // Every zero-knowledge drive granted to the app, with its key, or null when this device can't open it.
@@ -143,19 +148,20 @@ object ZkKeyStore : DriveKeys {
      * Takes in the grants a socket's handshake answer carries, as a read of them is taken in, with no request: their
      * drive keys are open when it returns, and [resync] has returned for each drive whose key arrived or changed. False
      * after a sign-out since [signIn], the one the socket was opened for. These and a read in flight are taken in as
-     * they arrive: the last stands, also when it is the older answer.
+     * they arrive: the last stands, also when it is the older answer. A recent answer kept from before is older than
+     * grants that change what is held, and is forgotten.
      */
     suspend fun take(granted: PermissionContext, signIn: Int, resync: suspend (Uuid) -> Unit): Boolean = try {
-        takeIn(granted, signIn, resync)
+        takeIn(granted, signIn, changed = forgetRecentGrant, resync)
         true
     } catch (e: SignedOutDuringRead) {
         Logger.i(tag = TAG) { e.message!! }
         false
     }
 
-    private suspend fun takeIn(granted: PermissionContext, signIn: Int, resync: suspend (Uuid) -> Unit) {
+    private suspend fun takeIn(granted: PermissionContext, signIn: Int, changed: () -> Unit = {}, resync: suspend (Uuid) -> Unit) {
         // A drive's files read before its key arrived or changed were hidden or skipped, and the cursor is past them.
-        openDriveKeys(granted, keep = { signIn == generation }).forEach {
+        openDriveKeys(granted, keep = { signIn == generation }, changed).forEach {
             Logger.i(tag = TAG) { "The key of zero-knowledge drive $it arrived or changed: syncing it again" }
             try {
                 resync(it)
@@ -192,7 +198,7 @@ object ZkKeyStore : DriveKeys {
     /** Opens the drive keys [context] carries, locked with the app's key; returns the drives whose key arrived or changed. */
     suspend fun openDriveKeys(context: SecurityContext): Set<Uuid> = openDriveKeys(context.permissionContext, keep = { true })
 
-    private suspend fun openDriveKeys(granted: PermissionContext, keep: () -> Boolean): Set<Uuid> {
+    private suspend fun openDriveKeys(granted: PermissionContext, keep: () -> Boolean, changed: () -> Unit = {}): Set<Uuid> {
         val opened = openGrantedDriveKeys(granted, appKey())
         // Nothing is saved until every key is open, and not at all after a sign-out: clear() takes the same lock.
         // What arrived or changed is decided under it too, so two that save one after the other don't both say so.
@@ -202,7 +208,10 @@ object ZkKeyStore : DriveKeys {
             val drivesChanged = save(opened.drives)
             val writeOnlyChanged = saveWriteOnly(opened.writeOnly)
             rereadAt = timeSource.markNow()
-            if (drivesChanged || writeOnlyChanged) changes.value++
+            if (drivesChanged || writeOnlyChanged) {
+                changes.value++
+                changed()
+            }
             opened.drives.filter { (alias, key) -> key != null && !(key contentEquals before[alias]) }.keys
         }
     }
