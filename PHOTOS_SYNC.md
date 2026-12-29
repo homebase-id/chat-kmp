@@ -239,8 +239,8 @@ backup outbox, because it would duplicate `OutboxSync`'s retry, storage-full and
   `filesyncAppRegistration` in `AppConfig.kt`. Sharing UI is out of scope.
 - Gallery, on all four platforms and read-only: tiny thumbnail first, then larger sizes.
 - **Data:** the Photos drive is mounted like any add-on's drive, and only `DriveSyncManager` syncs it.
-  The gallery reads the device's copy, so it works offline. It's in `collectionTail`, so a first sync of
-  a big library comes after the small drives on every wake-up. (v1 queried the server and never
+  The gallery reads the device's copy, so it works offline. It syncs on Photos' own sign-in, in a round
+  of its own beside Chat's, so a first sync of a big library holds up no other drive. (v1 queried the server and never
   mounted the drive, to keep tens of thousands of records off the device and out of wake-ups;
   2026-11-23 reversed that so the gallery can scroll the whole library.)
 - **Updates:** a sync round writes without events and sends `Stopped` once it's done; after that each
