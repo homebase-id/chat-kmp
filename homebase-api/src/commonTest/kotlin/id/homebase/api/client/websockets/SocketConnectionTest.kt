@@ -20,7 +20,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -188,6 +190,29 @@ class SocketConnectionTest {
     }
 
     @Test
+    fun anAnswerIsDispatchedThoughItsReaderIsCancelledOnceItIsRead() = runTest {
+        val c = connection()
+        launch {
+            c.receive(notification(ClientNotificationType.fileAdded))
+            c.receive(notification(ClientNotificationType.appTokensAdded))
+            cancel()
+        }
+        runCurrent()
+
+        assertEquals(listOf(ClientNotificationType.fileAdded, ClientNotificationType.appTokensAdded), dispatched)
+    }
+
+    @Test
+    fun anAnswerIsntHeldForTheBurstOfANotificationReadRightBehindIt() = runTest {
+        val c = connection()
+        c.receive(notification(ClientNotificationType.appTokensAdded))
+        c.receive(notification(ClientNotificationType.fileAdded))
+        runCurrent()
+
+        assertEquals(listOf(ClientNotificationType.appTokensAdded, ClientNotificationType.fileAdded), dispatched)
+    }
+
+    @Test
     fun anAnswerStaysAfterABatchStillBeingHandled() = runTest {
         val c = connection(slowFirst = 5_000)
         c.receive(notification(ClientNotificationType.fileAdded))
@@ -205,6 +230,7 @@ class SocketConnectionTest {
     fun aNotificationAfterAnAnswerStillWaitsForTheBurst() = runTest {
         val c = connection()
         c.receive(notification(ClientNotificationType.appTokensAdded))
+        runCurrent()
         c.receive(notification(ClientNotificationType.fileAdded))
         advanceTimeBy(199)
         runCurrent()
@@ -336,6 +362,29 @@ class SocketConnectionTest {
         settle()
 
         assertEquals(listOf(ClientNotificationType.fileModified, ClientNotificationType.fileAdded), dispatched)
+    }
+
+    @Test
+    fun whatAConnectionHeldWhenItClosedIsHandledBeforeANewOnesAnswer() = runTest {
+        val old = connection()
+        old.receive(notification(ClientNotificationType.fileModified))
+        old.close()
+        connection().receive(notification(ClientNotificationType.deviceHandshakeSuccess))
+        runCurrent()
+
+        assertEquals(listOf(ClientNotificationType.fileModified, ClientNotificationType.deviceHandshakeSuccess), dispatched)
+    }
+
+    @Test
+    fun whatAClosedConnectionReadsIsHandledBeforeANewOnesAnswer() = runTest {
+        val old = connection()
+        old.close()
+        runCurrent()
+        old.receive(notification(ClientNotificationType.fileModified))
+        connection().receive(notification(ClientNotificationType.deviceHandshakeSuccess))
+        runCurrent()
+
+        assertEquals(listOf(ClientNotificationType.fileModified, ClientNotificationType.deviceHandshakeSuccess), dispatched)
     }
 
     // Adds Location on a fresh connection and answers with [results]; returns the connection, with what was sent before cleared.

@@ -53,8 +53,9 @@ internal class SocketConnection(
         if (notification.notificationType == ClientNotificationType.deviceHandshakeSuccess) handshaken = true
         bufferLock.withLock { buffer += notification }
         flushJob?.cancel()
-        if (notification.notificationType in ANSWERS_A_START_WAITS_FOR) {
-            flush()
+        if (notification.notificationType in ANSWERS_A_START_WAITS_FOR || !isOpen) {
+            // Not the reader's own work, which is cancelled with it; not kept as flushJob, which the next frame cancels.
+            parent.launch { flush() }
         } else {
             flushJob = parent.launch {
                 delay(NOTIFICATION_BURST_MS)
@@ -116,7 +117,11 @@ internal class SocketConnection(
 
     suspend fun decrypt(envelope: WebSocketClientNotificationPayload) = decryptPayload(envelope, sharedSecret.unsafeBytes)
 
-    fun close() = scope.cancel()
+    /** What it holds, and what it still reads, goes to the chain at once, so a newer connection's answer isn't taken before it. */
+    fun close() {
+        scope.cancel()
+        parent.launch { flush() }
+    }
 }
 
 internal suspend fun encryptCommand(command: WebsocketCommand, key: ByteArray): SharedSecretEncryptedPayload =
