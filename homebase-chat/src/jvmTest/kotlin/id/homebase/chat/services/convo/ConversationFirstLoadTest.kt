@@ -328,6 +328,52 @@ class ConversationFirstLoadTest {
     }
 
     @Test
+    fun rowsTheDeviceHadAtTheSessionsStartShowAtOnceThoughAFirstLoadAlreadyRuns() = app {
+        seedChatGroup()
+        stream.runInitialLoad(atStart = true)
+
+        assertTrue(stream.conversations.value.dataReady, "a restart after a first load that was cut off shows the chats it has")
+        assertEquals(listOf(chatGroup), stream.conversations.value.items.map { it.id })
+
+        synced(list.textMessage(chatGroup, "later", base, from = alice))
+        stopped(files = 1, BackendEvent.DriveResult.Completed)
+        awaitRow { it.lastMessage?.text == "later" }
+        assertEquals(FirstLoad.Running(awaited = emptySet()), firstLoad.value, "nor is it held after: the sync's end is loaded at once")
+    }
+
+    @Test
+    fun aListOpenFromTheStartKeepsItsRowsLastMessagesWhenTheFirstLoadIsReady() = app {
+        seedChatGroup()
+        synced(text())
+        syncedContact(alice, "Alice Liddell")
+        stream.runInitialLoad(atStart = true)
+        assertTrue(stream.conversations.value.enrichment.hasLastMessages)
+
+        firstLoad.value = ready
+        // The opening's load takes the rows' enrichment with it, and its last step puts the unread counts back.
+        awaitList { !it.enrichment.hasUnreadCounts }
+        val opened = awaitList { it.enrichment.hasUnreadCounts }
+
+        assertTrue(opened.enrichment.hasLastMessages, "though the sync that wrote the list still asks for the newest")
+        assertEquals("hello", opened.items.single { it.id == chatGroup }.lastMessage?.text)
+    }
+
+    @Test
+    fun aListThatFoundNoRowsAtTheSessionsStartIsHeld() = app {
+        stream.runInitialLoad(atStart = true)
+        assertFalse(stream.conversations.value.dataReady)
+
+        seedChatGroup()
+        rowIsLoaded()
+        progress()
+        everythingBeforeIsTakenIn()
+        assertFalse(stream.conversations.value.dataReady)
+
+        firstLoad.value = ready
+        awaitList { it.dataReady }
+    }
+
+    @Test
     fun rowsThatShowedBeforeAFirstLoadBeganStay() = app(FirstLoad.NotOne) {
         seedChatGroup()
         progress()

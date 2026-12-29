@@ -50,6 +50,23 @@ class LoginFirstLoadTest {
         assertEquals(12, awaited.count)
     }
 
+    /** Contacts' or Profile's, when its app has no sign-in on this device: the engine doesn't wait for it ([FirstLoad.Running.awaited]). */
+    @Test
+    fun aListedDriveThatCantStartShowsAsNotStartedAndDoesNotKeepTheScreenUp() {
+        val contacts = drive("Contacts", DriveState.Initialized)
+        val row = contacts.loginProgress(written = false)
+        assertFalse(row.completed)
+        assertNull(row.error)
+        assertNull(row.progress)
+        assertEquals(0, row.count)
+
+        val waitsForChatOnly = FirstLoad.Running(awaited = setOf(Uuid.random()))
+        assertFalse(contacts.driveId in waitsForChatOnly.awaited)
+        for (syncState in syncStates) {
+            assertTrue(loginSyncEnded(FirstLoad.Ready(listWritten = true), syncState, isConnecting = true), "$syncState: closed with the row still not started")
+        }
+    }
+
     @Test
     fun aRowThatEndedShowsHowItDid() {
         for (written in listOf(true, false)) {

@@ -983,7 +983,7 @@ class ConversationStream(
      * fast first-paint path; every added cost here delays tap-to-render
      * latency on cold start.
      */
-    private suspend fun loadBasicConversations() {
+    private suspend fun loadBasicConversations(atStart: Boolean = false) {
         val startedAt = Clock.System.now().toEpochMilliseconds()
         val c = credentialsManager.requireActiveCredentials()
 
@@ -1027,6 +1027,8 @@ class ConversationStream(
 
         // Reconcile against the list as it is at write time, not before the query: a row
         // inserted or advanced while the query ran (a notification's Mark as read) must survive.
+        // Rows the device had when the session began are never held back by a first load, then or later.
+        if (atStart && disk.isNotEmpty()) openedAfterFirstLoad = true
         lateinit var reload: ReloadedRows
         _conversations.update { current ->
             reload = reloadedRows(current.items, disk)
@@ -1470,7 +1472,7 @@ class ConversationStream(
         started = true
         Logger.d("ConversationStream: start() — loading full conversation list from DB")
         initialLoad.seed(optionalDriveActivation.syncState(chatLabeledDrive))
-        scope.launch { runInitialLoad() }
+        scope.launch { runInitialLoad(atStart = true) }
 
         // Reactively update share cache when conversations, contacts or the share apps switched on change,
         // so the iOS share extension always has resolved display names.
@@ -1494,10 +1496,10 @@ class ConversationStream(
         }
     }
 
-    private suspend fun runInitialLoad() {
+    internal suspend fun runInitialLoad(atStart: Boolean) {
         runGuardedInitialLoad(onFailure = ::failInitialLoad) {
             // MANDATORY — flips dataReady=true for the UI once rows or a finished sync exist.
-            loadBasicConversations()
+            loadBasicConversations(atStart)
 
             // ENRICHMENT — two passes run sequentially. Both go through
             // the single-threaded DB dispatcher anyway, so there's no benefit
@@ -1509,9 +1511,11 @@ class ConversationStream(
         }
     }
 
-    private suspend fun openAfterFirstLoad(ready: FirstLoad.Ready) =
+    private suspend fun openAfterFirstLoad(ready: FirstLoad.Ready) {
+        // Open from the start: its rows came with the messages the device had, and keep them.
+        val hadRows = openedAfterFirstLoad
         // A sync that wrote the list and still runs brings the messages: until it has, a row mustn't say it has none.
-        reloadAfterSync(recount = true, lastMessages = { !ready.listWritten || lastChatSyncStop != null }) {
+        reloadAfterSync(recount = true, lastMessages = { hadRows || !ready.listWritten || lastChatSyncStop != null }) {
             // Its sync goes on to the messages: the list is whole without them.
             if (ready.listWritten) initialLoad.syncRoundFinished(completed = true)
             loadNames()
@@ -1521,6 +1525,7 @@ class ConversationStream(
                 // A sync that stopped meanwhile left its reload to this: once more, for that one.
             } while (!openingLock.withLock { (lastChatSyncStop === stop).also { if (it) openedAfterFirstLoad = true } })
         }
+    }
 
     // The list's view model takes the contacts as they are when the rows show, and their own reload after the sync may
     // still be on its way. Never holds the list back.
@@ -1549,7 +1554,7 @@ class ConversationStream(
     fun retryInitialLoad() {
         if (!started) return
         _conversations.update(initialLoad::retry)
-        scope.launch { runInitialLoad() }
+        scope.launch { runInitialLoad(atStart = false) }
     }
 
     private fun noteChatSyncRound(result: BackendEvent.DriveResult, reloadFollows: Boolean) {

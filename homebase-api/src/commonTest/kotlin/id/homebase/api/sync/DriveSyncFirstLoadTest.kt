@@ -353,8 +353,10 @@ class DriveSyncFirstLoadTest {
         app.hold(NEWEST)
         val round = app.syncAll()
 
-        assertTrue(app.awaitReady().listWritten)
+        assertTrue(app.awaitReady().listWritten, "ready, so the login screen closes")
         assertFalse(CONTACTS in app.asked.value)
+        assertTrue(contacts in app.manager.firstLoadDrives && profile in app.manager.firstLoadDrives, "listed all the same")
+        listOf(contacts, profile).forEach { assertEquals(DriveState.Initialized, app.state(it), "its row shows as not started") }
 
         app.release(NEWEST)
         realWait { round.join() }
