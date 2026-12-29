@@ -17,7 +17,7 @@ class AppLabeledDrivesTest {
     fun everyDriveButThoseChatNeedsWaitsForItsApp() {
         val needed = mandatorySyncDrives.map { it.drive.alias }.toSet()
         // Drive's screens read the server: its drive is never mounted.
-        val ofApps = MINI_APPS.flatMap { it.app.labeledDrives } - filesyncLabeledDrive + momentsLabeledDrive
+        val ofApps = MINI_APPS.flatMap { it.app.labeledDrives } - filesyncLabeledDrive
         assertEquals(ofApps.map { it.drive.alias }.toSet() - needed, drivesSyncedOnceOpened)
         assertFalse(stickerLabeledDrive.drive.alias in drivesSyncedOnceOpened, "a sticker not known to be saved is saved twice")
     }

@@ -25,6 +25,7 @@ import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.MainIndexMetaHelpers
 import id.homebase.api.coroutines.supervisedScope
 import id.homebase.core.config.LabeledDrive
+import id.homebase.core.config.retiredDrives
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -113,9 +114,13 @@ class DriveRegistry(
      */
     suspend fun loadDrives(): List<LabeledDrive> = loadLocalRegistry() ?: emptyList()
 
+    private fun List<LabeledDrive>.inUse() = filter { it.drive.alias !in retiredDrives }
+
     // Null = no registry row locally, which is "not synced yet", never "no drives": the file is
     // never deleted.
-    private suspend fun loadLocalRegistry(): List<LabeledDrive>? {
+    private suspend fun loadLocalRegistry(): List<LabeledDrive>? = loadWholeLocalRegistry()?.inUse()
+
+    private suspend fun loadWholeLocalRegistry(): List<LabeledDrive>? {
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null
         val file = databaseManager.driveMainIndex.selectHomebaseFileByUnique(
             identityId, SystemDriveConstants.chatDrive.alias, REGISTRY_UNIQUE_ID,
@@ -145,11 +150,11 @@ class DriveRegistry(
      * (so the observer doesn't fire spurious onMount when the chat-drive sync later writes
      * the same file into the local index).
      *
-     * [deferServerReconcile] serves the local set immediately when it is non-empty and
-     * does NO network at all, leaving the reconciliation to a later
+     * [deferServerReconcile] serves the local set immediately when the local registry lists any drive, a
+     * retired one too, and does NO network at all, leaving the reconciliation to a later
      * [reconcileWithServer]. Only the connect sequence passes it — everything downstream
      * of `bootstrap()` there (WS connect, profile load) is otherwise queued behind a
-     * round-trip on every single login. An empty local set still blocks: there is nothing
+     * round-trip on every single login. An empty local registry still blocks: there is nothing
      * to serve, and a genuine first run has to ask the server.
      *
      * Concurrent callers (AuthConnectionCoordinator and VaultViewModel both fire
@@ -161,8 +166,9 @@ class DriveRegistry(
      */
     suspend fun bootstrap(deferServerReconcile: Boolean = false): Bootstrap {
         if (deferServerReconcile) {
-            val local = loadDrives()
-            if (local.isNotEmpty()) {
+            val listed = loadWholeLocalRegistry()
+            if (!listed.isNullOrEmpty()) {
+                val local = listed.inUse()
                 Logger.i(tag = TAG) {
                     "bootstrap() served ${local.size} local drive(s), server reconcile deferred"
                 }
@@ -217,7 +223,7 @@ class DriveRegistry(
         val answer = fetchServerRegistryFile()
         val serverFile = answer.getOrNull()
         if (serverFile != null && localOrNull == null) storeLocally(serverFile)
-        val server = serverFile?.let { parseRegistryContent(it) }
+        val server = serverFile?.let { parseDrivesInUse(it) }
 
         if (server == null) {
             // Offline / fetch error / no registry file on the server yet. Trust the local
@@ -247,7 +253,7 @@ class DriveRegistry(
     }
 
     private suspend fun fetchServerRegistry(): List<LabeledDrive>? =
-        fetchServerRegistryFile().getOrNull()?.let { parseRegistryContent(it) }
+        fetchServerRegistryFile().getOrNull()?.let { parseDrivesInUse(it) }
 
     /** Null in it when the server has none. */
     private suspend fun fetchServerRegistryFile(): Result<HomebaseFile?> = try {
@@ -572,6 +578,8 @@ class DriveRegistry(
         )
         updateFileByUniqueId(request)
     }
+
+    private fun parseDrivesInUse(file: HomebaseFile): List<LabeledDrive> = parseRegistryContent(file).inUse()
 
     private fun parseRegistryContent(file: HomebaseFile): List<LabeledDrive> {
         val content = file.fileMetadata.appData.content ?: return emptyList()

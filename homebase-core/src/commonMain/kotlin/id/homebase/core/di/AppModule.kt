@@ -343,7 +343,6 @@ import id.homebase.api.sync.database.KeyHeaderTransformQueue
 import id.homebase.core.config.chatLabeledDrive
 import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.config.labeledDrives
-import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.sync.DriveRegistry
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
@@ -704,11 +703,10 @@ val appModule = module {
             mandatoryDrives = mandatorySyncDrives.associate { it.drive.alias to it.label },
             driveSyncPolicies = mapOf(SystemDriveConstants.chatDrive.alias to chatDriveSyncPolicy(keepsMessages = databaseIsKept)),
             // Chat is the landing screen (and web's first paint): first claim on the greedy budget.
-            // Feed, Moments and Photos are large and not visible on first paint: after every small drive.
+            // Feed and Photos are large and not visible on first paint: after every small drive.
             collectionHead = listOf(chatLabeledDrive.drive.alias),
             collectionTail = listOf(
                 feedLabeledDrive.drive.alias,
-                momentsLabeledDrive.drive.alias,
                 photosLabeledDrive.drive.alias,
             ),
             // Resolved on first use: AppDrives' sign-ins come from the auth flow, built after this.

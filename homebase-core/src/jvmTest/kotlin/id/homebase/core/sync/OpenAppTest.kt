@@ -6,7 +6,6 @@ import id.homebase.core.config.MINI_APPS
 import id.homebase.core.config.VAULT_APP
 import id.homebase.core.config.drivesSyncedOnceOpened
 import id.homebase.core.config.labeledDrives
-import id.homebase.core.config.momentsLabeledDrive
 import id.homebase.core.config.vaultLabeledDrive
 import id.homebase.core.feed.newInMemoryJdbcDriver
 import kotlin.test.assertFails
@@ -21,8 +20,7 @@ class OpenAppTest {
 
     @Test
     fun openingAnAppSyncsItsDrivesAndNoOther() = runTest {
-        // The old Moments app's: nothing opens it.
-        assertEquals(drivesSyncedOnceOpened - momentsLabeledDrive.drive.alias, all.map { it.drive.alias }.toSet(), "an app opens each drive that waits")
+        assertEquals(drivesSyncedOnceOpened, all.map { it.drive.alias }.toSet(), "an app opens each drive that waits")
         for (app in MINI_APPS.map { it.app }) {
             val drives = WaitingDrives(backgroundScope, DatabaseManager({ newInMemoryJdbcDriver() }), *all)
             drives.start()
