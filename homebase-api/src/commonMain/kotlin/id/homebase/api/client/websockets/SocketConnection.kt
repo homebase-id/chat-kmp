@@ -75,7 +75,7 @@ internal class SocketConnection(
     }
 
     /** Work of this connection's, cancelled with it; nothing once it's closed. */
-    fun launch(block: suspend CoroutineScope.() -> Unit): Job = scope.launch(block = block)
+    fun launch(start: CoroutineStart = CoroutineStart.DEFAULT, block: suspend CoroutineScope.() -> Unit): Job = scope.launch(start = start, block = block)
 
     suspend fun command(command: String, data: String, appId: Uuid? = null) {
         if (!isOpen) {
@@ -142,7 +142,7 @@ internal class DispatchChain {
 /**
  * The server's handshake answer on this connection: [alive] first, so a send stalling on a dying socket is still
  * caught; the socket's own app's catch-up, so the sync [connected] starts finds the backlog on the drives; then
- * [connected] and the other apps. Nothing once it's closed, even midway.
+ * [connected] and the other apps, which that sync is told to wait for first. Nothing once it's closed, even midway.
  */
 internal suspend fun SocketConnection.handshakeAnswered(
     answer: ClientNotificationPayload,
@@ -155,8 +155,9 @@ internal suspend fun SocketConnection.handshakeAnswered(
     alive()
     router.opener.catchUp(this)
     if (!isOpen) return
+    router.expectApps(this, answer)
     connected()
-    router.handshaken(this, answer, socketToken)
+    router.handshaken(this, socketToken)
 }
 
 private const val NOTIFICATION_BURST_MS = 200L

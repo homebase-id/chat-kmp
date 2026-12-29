@@ -21,11 +21,13 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
@@ -473,6 +475,52 @@ class DriveSyncCollectionTest {
             assertFalse(parsed.queries.any { it.name == appDrive.toString() }, "the app's drive isn't a section of Chat's collection")
             assertTrue(engine.requestHistory.none { it.url.encodedPath.contains(appDrive.toString()) }, "nor queried on Chat's sign-in")
             assertTrue(appEngine.requestHistory.isNotEmpty(), "it syncs on its own app's sign-in")
+        }
+        db.close()
+    }
+
+    // Listen first: the catch-up of an app's drive comes after the live connection hears the app.
+    @Test
+    fun aDriveOfAnAppIsAskedForOnceItsAppIsListening() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            val ownDrives = List(2) { Uuid.random() }
+            val appDrive = Uuid.random()
+            val engine = MockEngine { request ->
+                if (isCollectionPath(request)) {
+                    val req = request.sent<QueryBatchCollectionRequest>()
+                    respond(collectionBody(*req.queries.map { sectionJson(it.name) }.toTypedArray()), HttpStatusCode.OK)
+                } else {
+                    respond(emptyOkBody(), HttpStatusCode.OK)
+                }
+            }
+            val appEngine = MockEngine { respond(emptyOkBody(), HttpStatusCode.OK) }
+            val appQuery = DriveQueryProvider(HttpClient(appEngine), buildCredentials())
+            val manager = buildManager(
+                db, buildCredentials(), EventBus(), backgroundScope, engine,
+                mandatoryDrives = (ownDrives + appDrive).associateWith { "Drive $it" },
+                appQuery = { if (it == appDrive) appQuery else null },
+            )
+            manager.start()
+            runCurrent()
+            val listening = CompletableDeferred<Unit>()
+            val asked = mutableListOf<Uuid>()
+            val round = launch {
+                manager.syncAll(listening = { drive ->
+                    asked += drive
+                    listening.await()
+                })
+            }
+            withContext(Dispatchers.Default) { withTimeout(10.seconds) { while (engine.requestHistory.none { isCollectionPath(it) }) delay(10) } }
+            runCurrent()
+
+            assertEquals(listOf(appDrive), asked, "only an app's own drive waits")
+            assertTrue(appEngine.requestHistory.isEmpty(), "not asked for before its app is listening")
+            assertTrue(round.isActive, "and the round waits for it, as before")
+
+            listening.complete(Unit)
+            withContext(Dispatchers.Default) { withTimeout(10.seconds) { round.join() } }
+            assertTrue(appEngine.requestHistory.isNotEmpty())
         }
         db.close()
     }

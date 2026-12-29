@@ -264,7 +264,11 @@ class DriveSyncManager(
     suspend fun lastSyncStoppedAtMs(driveId: Uuid): Long =
         driveSyncsMutex.withLock { driveSyncs[driveId] }?.lastStoppedAtMs() ?: 0L
 
-    suspend fun syncAll() {
+    /**
+     * [listening] returns once the live connection hears a drive's app, or won't: an app's own drive is asked for only then,
+     * so nothing arrives unseen between the two (ARCHITECT.md, "Listen first, then catch up").
+     */
+    suspend fun syncAll(listening: suspend (driveId: Uuid) -> Unit = {}) {
         if (!_isRunning) {
             Logger.w(tag = "DriveSync") {
                 "syncAll() skipped — not running (driveSyncs.size=${driveSyncs.size})"
@@ -295,7 +299,10 @@ class DriveSyncManager(
                 continue
             }
             if (appQuery(driveId) != null) {
-                sync.sync()?.let(ownedByApps::add)
+                ownedByApps += scope.launch {
+                    listening(driveId)
+                    sync.sync()?.join()
+                }
                 continue
             }
             val round = sync.beginBatchedRound() ?: continue // busy (killroy set), paused or closed

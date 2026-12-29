@@ -8,7 +8,11 @@ import id.homebase.api.crypto.uuidOfDotNetBytes
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.youauth.AppSession
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.combine
 import kotlinx.serialization.Serializable
@@ -33,6 +37,9 @@ data class AddedAppResult(val appId: Uuid? = null, val error: String? = null)
 
 internal const val MAX_APPS_PER_ADD = 15
 
+// As long as the handshake's own answer gets.
+internal const val ADD_ANSWER_DEADLINE_MS = 10_000L
+
 /** The id of a `ClientAuthenticationToken`: its first 16 bytes, a Guid in .NET's byte order. */
 internal fun clientAuthenticationTokenId(token64: String): Uuid = uuidOfDotNetBytes(Base64.decode(token64).copyOfRange(0, 16))
 
@@ -48,12 +55,16 @@ internal class SocketHandler(val name: String, val handle: suspend (SocketConnec
  * the [added] apps by their sign-ins after the handshake, again whenever one arrives or changes (the server replaces an
  * app's entry). It keeps no list of what the server added: the server sends an app's notifications only to a socket
  * that carries it, so any app one names is on this socket.
+ *
+ * Listen first, then catch up: an added app's drives are asked for once the server has answered for it
+ * ([SocketApp.settled]). An app added with nothing waiting for it has them asked for then, through [catchUp].
  */
 internal class SocketRouter(
     val opener: SocketApp,
     private val added: List<SocketApp>,
     private val socketHandlers: List<SocketHandler>,
     private val label: String,
+    private val catchUp: (drive: Uuid) -> Unit = {},
 ) {
     // A drive event comes once per socket, naming every app on it that hears the drive; the identity's news, once, naming
     // none or the one app it's for.
@@ -64,6 +75,7 @@ internal class SocketRouter(
             SocketHandler("identity events") { _, n -> apps.identityEvents.addressed(n) },
         ),
         label,
+        apps.catchUp,
     )
 
     private val signingIn = added.mapNotNull { app -> app.session?.let { app to it } }
@@ -72,7 +84,14 @@ internal class SocketRouter(
     private fun other(id: Uuid) = byId[id] ?: SocketApp(id)
 
     // One connection's adds: the tokens of its last, not sent again until a sign-in changes or the server refuses one.
-    private class Adds(val connection: SocketConnection) {
+    private class Adds(val connection: SocketConnection, val waiting: Map<SocketApp, CompletableDeferred<Unit>>) {
+        @Volatile
+        var started = false
+
+        // The apps the server has answered for with no error.
+        @Volatile
+        var confirmed: Set<Uuid> = emptySet()
+
         @Volatile
         var lastSent: List<String>? = null
 
@@ -84,10 +103,31 @@ internal class SocketRouter(
     @Volatile
     private var current: Adds? = null
 
-    /** On the server's handshake answer, off the ordered dispatch, since reading the sign-ins may wait on storage. */
-    fun handshaken(connection: SocketConnection, answer: ClientNotificationPayload, socketToken: String) {
+    /**
+     * Before the client hears it's connected: the sync that starts then waits for each app's [SocketApp.settled]. One the
+     * server leaves unanswered past [ADD_ANSWER_DEADLINE_MS], or whose connection closes, is waited for no longer.
+     */
+    @OptIn(DelicateCoroutinesApi::class)
+    fun expectApps(connection: SocketConnection, answer: ClientNotificationPayload) {
         if (!answer.addsAppTokens || signingIn.isEmpty() || current?.connection === connection) return
-        val adds = Adds(connection).also { current = it }
+        val adds = Adds(connection, signingIn.associate { (app, _) -> app to CompletableDeferred<Unit>().also { app.settled = it } })
+        current = adds
+        // ATOMIC: on a connection closed meanwhile it still runs to its finally.
+        connection.launch(CoroutineStart.ATOMIC) {
+            try {
+                delay(ADD_ANSWER_DEADLINE_MS)
+                val unanswered = adds.waiting.filterValues { !it.isCompleted }.keys
+                if (unanswered.isNotEmpty()) Logger.w(tag = "WebSocket") { "$label no answer for ${unanswered.map { it.id }}: their drives sync without it" }
+            } finally {
+                adds.waiting.values.forEach { it.complete(Unit) }
+            }
+        }
+    }
+
+    /** On the server's handshake answer, off the ordered dispatch, since reading the sign-ins may wait on storage. */
+    fun handshaken(connection: SocketConnection, socketToken: String) {
+        val adds = current?.takeIf { it.connection === connection && !it.started } ?: return
+        adds.started = true
         connection.launch {
             combine(signingIn.map { (_, session) -> session.credentials.credentialsFlow }) { }.collect { add(adds, socketToken) }
         }
@@ -97,6 +137,8 @@ internal class SocketRouter(
         val (signedIn, options) = try {
             // The server's cap, with the socket's own app making 16.
             val signedIn = signingIn.mapNotNull { (app, session) -> signedIn(session)?.let { app to it } }.take(MAX_APPS_PER_ADD)
+            // Not signed in, unreadable or over the cap: the server gets no token for it, so it answers nothing.
+            adds.waiting.forEach { (app, waiting) -> if (signedIn.none { it.first === app }) waiting.complete(Unit) }
             val tokens = signedIn.map { it.second.clientAccessToken }
             // Also the same sign-ins again, as when a start's locked keychain loads them during the first add.
             if (tokens.isEmpty() || tokens == adds.lastSent) {
@@ -111,6 +153,7 @@ internal class SocketRouter(
             throw e
         } catch (e: Exception) {
             Logger.w(e, tag = "WebSocket") { "$label the other apps not added: the socket carries its own app only" }
+            adds.waiting.values.forEach { it.complete(Unit) }
             return
         }
         adds.lastSent = signedIn.map { it.second.clientAccessToken }
@@ -133,6 +176,20 @@ internal class SocketRouter(
         if (refused.isNotEmpty()) adds?.lastSent = null
         Logger.i(tag = "WebSocket") { "$label added ${added.size} of ${results.size} app(s) to the socket" }
         added.forEach { other(it.appId!!).catchUp(connection) }
+        if (adds != null) settle(adds, results)
+    }
+
+    private fun settle(adds: Adds, results: List<AddedAppResult>) {
+        // A refusal names no app: it's the one at its place in the last add.
+        results.withIndex().filter { it.value.error != null || it.value.appId == null }
+            .forEach { (i, _) -> adds.lastApps.getOrNull(i)?.let { adds.waiting[it]?.complete(Unit) } }
+        for (id in results.filter { it.error == null }.mapNotNull { it.appId }) {
+            val app = byId[id] ?: continue
+            val waitedFor = adds.waiting[app]?.complete(Unit) == true
+            // Listening only now, with no sync waiting on it: one that signed in later, or was answered for late.
+            if (!waitedFor && id !in adds.confirmed) app.drives.forEach { catchUp(it.alias) }
+            adds.confirmed += id
+        }
     }
 
     // One session's failure leaves the others to be added.
