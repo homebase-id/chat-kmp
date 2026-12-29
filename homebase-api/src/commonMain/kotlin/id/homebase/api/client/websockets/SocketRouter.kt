@@ -90,7 +90,7 @@ internal class SocketRouter(
         // Done once the server has answered an add, or won't.
         val answered = CompletableDeferred<Unit>()
 
-        // The apps the server has answered for with no error.
+        // The apps the server has on this connection, by its answers: one refused or taken off is on it no longer.
         @Volatile
         var confirmed: Set<Uuid> = emptySet()
 
@@ -162,8 +162,12 @@ internal class SocketRouter(
         // A token answered with no app has its sign-in checked; the check, not the answer's wording, decides. An answer to an
         // earlier add can point at the wrong app, which the check clears.
         results.withIndex().filter { it.value.appId == null }.forEach { (i, _) ->
-            adds?.lastApps?.getOrNull(i)?.let { app -> connection.launch { app.refused() } }
+            adds?.lastApps?.getOrNull(i)?.let { app ->
+                adds.confirmed -= app.id
+                connection.launch { app.refused() }
+            }
         }
+        adds?.let { it.confirmed -= refused.mapNotNull { r -> r.appId }.toSet() }
         // A refused app is tried again with its next sign-in, even the same one.
         if (refused.isNotEmpty()) adds?.lastSent = null
         Logger.i(tag = "WebSocket") { "$label added ${added.size} of ${results.size} app(s) to the socket" }
@@ -173,6 +177,11 @@ internal class SocketRouter(
         // An app that is on the socket only now, with no sync waiting on this answer: signed in later, or answered for late.
         if (!adds.answered.complete(Unit)) ids.filter { it !in adds.confirmed }.forEach { id -> byId[id]?.drives?.forEach { syncNow(it.alias) } }
         adds.confirmed += ids
+    }
+
+    /** The server's error frame may be all the answer an add gets: nothing waits for another. */
+    fun errored(connection: SocketConnection) {
+        current?.takeIf { it.connection === connection }?.answered?.complete(Unit)
     }
 
     // One session's failure leaves the others to be added.
@@ -206,6 +215,7 @@ internal class SocketRouter(
     private fun grantsChanged(connection: SocketConnection, notification: ClientNotificationPayload) {
         if (!OdinSystemSerializer.deserialize<AppGrantsChanged>(notification.data).removed) return
         val named = notification.appIds.orEmpty().singleOrNull() ?: opener.id
+        current?.takeIf { it.connection === connection }?.let { it.confirmed -= named }
         val app = byId[named]
         // The opener's is the server's last word before it closes the socket.
         if (app == null) Logger.w(tag = "WebSocket") { "$label the server took app $named off the socket" } else connection.launch { app.refused() }

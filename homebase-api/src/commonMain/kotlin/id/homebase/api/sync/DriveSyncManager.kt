@@ -305,6 +305,7 @@ class DriveSyncManager(
             rounds += BatchedDrive(driveId, sync, round)
         }
         val appRounds = scope.launch {
+            if (ownedByApps.isEmpty()) return@launch
             appsListening()
             ownedByApps.mapNotNull { it.sync() }.joinAll()
         }

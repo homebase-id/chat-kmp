@@ -511,6 +511,31 @@ class DriveSyncCollectionTest {
         db.close()
     }
 
+    // As with another app signed in whose drive is turned off here: its answer is nobody's to wait for.
+    @Test
+    fun withNoDriveOfAnAppNothingWaitsForTheApps() {
+        val db = DatabaseManager({ createInMemoryDatabase() })
+        runTest {
+            val engine = MockEngine { request ->
+                if (isCollectionPath(request)) {
+                    val req = request.sent<QueryBatchCollectionRequest>()
+                    respond(collectionBody(*req.queries.map { sectionJson(it.name) }.toTypedArray()), HttpStatusCode.OK)
+                } else {
+                    respond(emptyOkBody(), HttpStatusCode.OK)
+                }
+            }
+            val manager = buildManager(
+                db, buildCredentials(), EventBus(), backgroundScope, engine,
+                mandatoryDrives = List(2) { Uuid.random() }.associateWith { "Drive $it" },
+            )
+            manager.start()
+            runCurrent()
+
+            withContext(Dispatchers.Default) { withTimeout(10.seconds) { manager.syncAll(appsListening = { awaitCancellation() }) } }
+        }
+        db.close()
+    }
+
     // An app missing has no drives: while it's signed out, its drive waits, on neither sign-in.
     @Test
     fun aDriveOfASignedOutAppWaits() {

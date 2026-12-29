@@ -305,6 +305,7 @@ class OdinWebSocketClient(
 
             ClientNotificationType.error -> {
                 Logger.e(tag = "WebSocket") { "WS[$instanceId] server error for ${notification.appIds ?: "this app"}: ${notification.data.take(300)}" }
+                router.errored(connection)
             }
 
             else -> router.route(connection, notification)

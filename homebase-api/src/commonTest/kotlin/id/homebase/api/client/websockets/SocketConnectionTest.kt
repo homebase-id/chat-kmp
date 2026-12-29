@@ -515,6 +515,31 @@ class SocketConnectionTest {
         assertTrue(appsAnswered.isCompleted, "an older server adds no apps")
     }
 
+    // As when the server can't read the add: it says so and sends no other answer.
+    @Test
+    fun aServerErrorIsAllTheAnswerTheAddMayGet() = runTest {
+        signInLocation()
+        val c = handshaken()
+        apps.errored(c)
+
+        assertTrue(appsAnswered.isCompleted)
+    }
+
+    @Test
+    fun anAppTheServerTookOffIsCaughtUpWhenItIsAddedAgain() = runTest {
+        val locationId = locationSession.app.id
+        signInLocation()
+        val c = handshaken()
+        answerFor(c, AddedAppResult(locationId))
+        apps.route(c, ClientNotificationPayload(ClientNotificationType.appGrantsChanged, data = """{"removed":true}""", appIds = listOf(locationId)))
+        answerFor(c, AddedAppResult(locationId))
+        assertEquals(listOf(locationDrive.alias), syncedNow, "off the socket in between: it heard nothing then")
+
+        answerFor(c, AddedAppResult(locationId, "the token was refused"))
+        answerFor(c, AddedAppResult(locationId))
+        assertEquals(listOf(locationDrive.alias, locationDrive.alias), syncedNow, "a refusal takes it off too")
+    }
+
     @Test
     fun aConnectionThatClosesIsWaitedForNoLonger() = runTest {
         signInLocation()
