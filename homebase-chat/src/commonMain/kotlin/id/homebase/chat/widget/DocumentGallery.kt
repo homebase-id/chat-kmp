@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.chat.conversationlist.DecryptedFileKey
-import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.widget.preview.chatChipPreviewKind
 import id.homebase.chat.widget.preview.documentName
 import id.homebase.core.image.HomebaseImage
@@ -51,15 +50,10 @@ import kotlin.uuid.Uuid
 private const val MAX_DOCUMENTS = 4
 private val PAGE_HEIGHT = 120.dp
 
-/** The documents a bubble draws, and those behind its "+N". */
-internal data class DocumentSplit(val shown: List<PayloadDescriptor>, val hidden: List<PayloadDescriptor>)
-
-/** Hides only what the document viewer opens: a later file it can't show would be out of reach behind "+N". */
-internal fun List<PayloadDescriptor>.splitDocuments(
-    opensInViewer: (PayloadDescriptor) -> Boolean = { chatChipPreviewKind(it.contentType, it.documentName(), it.bytesWritten) != null },
-): DocumentSplit {
-    val hidden = drop(MAX_DOCUMENTS).filter(opensInViewer)
-    return DocumentSplit(this - hidden.toSet(), hidden)
+/** Shown to hidden. Hides only what a tap opens in the viewer: a later file it can't show would be out of reach behind "+N". */
+internal fun List<PayloadDescriptor>.splitDocuments(): Pair<List<PayloadDescriptor>, List<PayloadDescriptor>> {
+    val (hidden, downloads) = drop(MAX_DOCUMENTS).partition { chatChipPreviewKind(it.contentType, it.documentName(), it.bytesWritten) != null }
+    return take(MAX_DOCUMENTS) + downloads to hidden
 }
 
 /**
@@ -88,12 +82,11 @@ internal fun DocumentGallery(
     audioSender: VoiceNoteSender?,
 ) {
     val (documents, rest) = remember(payloads) { payloads.partition { it.rendersAsDocumentCard() } }
-    val (photos, others) = remember(rest) {
-        rest.partition { it.isVisualMedia() && it.key != ChatProtocol.PAYLOAD_KEY_LINKS && it.key != ChatProtocol.PAYLOAD_KEY_LOCATION }
-    }
+    val (photos, others) = remember(rest) { rest.partition { it.isPhotoOrVideo() } }
     val (shown, hidden) = remember(documents) { documents.splitDocuments() }
     fun localPage(payload: PayloadDescriptor) = decryptedFiles[DecryptedFileKey(fileId, payload.key, firstPage = true)]
     val (pages, rows) = shown.partition { it.previewThumbnail != null || localPage(it) != null }
+    val moreOn = if (hidden.isEmpty()) null else pages.lastOrNull() ?: rows.last()
 
     @Composable
     fun FileRow(payload: PayloadDescriptor, rowModifier: Modifier) = MediaItem(
@@ -168,7 +161,7 @@ internal fun DocumentGallery(
                     ) {
                         Box(Modifier.fillMaxWidth().height(PAGE_HEIGHT)) {
                             FirstPage(payload, localPage(payload), fileId, driveId, keyHeader)
-                            if (hidden.isNotEmpty() && payload == pages.last()) {
+                            if (payload == moreOn) {
                                 More(
                                     Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.5f)),
                                     Color.White,
@@ -196,13 +189,9 @@ internal fun DocumentGallery(
             }
         }
         rows.forEach { payload ->
-            if (hidden.isNotEmpty() && pages.isEmpty() && payload == rows.last()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    FileRow(payload, Modifier.weight(1f))
-                    More(Modifier.size(72.dp), MaterialTheme.colorScheme.onSurface)
-                }
-            } else {
-                FileRow(payload, Modifier.fillMaxWidth())
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FileRow(payload, Modifier.weight(1f))
+                if (payload == moreOn) More(Modifier.size(72.dp), MaterialTheme.colorScheme.onSurface)
             }
         }
     }

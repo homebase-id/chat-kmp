@@ -74,6 +74,10 @@ internal fun PayloadDescriptor.rendersAsDocumentCard(): Boolean {
     return ct.startsWith("text/") || (ct.startsWith("application/") && !isVisualMedia())
 }
 
+/** A link's or a place's picture is typed as an image too. */
+internal fun PayloadDescriptor.isPhotoOrVideo(): Boolean =
+    isVisualMedia() && key != ChatProtocol.PAYLOAD_KEY_LINKS && key != ChatProtocol.PAYLOAD_KEY_LOCATION
+
 /**
  * Media message component that decides between single item or gallery view.
  *
@@ -150,8 +154,8 @@ fun MediaMessage(
     }
 
     Box(modifier = Modifier.testTag(ChatBubbleTestTags.MEDIA).animateContentSize()) {
-        when (payloads.size) {
-            1 -> {
+        when {
+            payloads.size == 1 -> {
                 // Stickers drop the opaque surface fill so transparent pixels show the
                 // chat surface through; ordinary photos keep it as a loading/letterbox backdrop.
                 val widthModifier = if (isSticker) {
@@ -242,7 +246,7 @@ fun MediaMessage(
                 )
             }
 
-            else -> if (hasDocuments) {
+            hasDocuments ->
                 DocumentGallery(
                     payloads = payloads,
                     decryptedFiles = decryptedFiles,
@@ -263,7 +267,8 @@ fun MediaMessage(
                     fillWidth = fillWidth,
                     audioSender = audioSender,
                 )
-            } else {
+
+            else -> {
                 // Multiple media items - show gallery with fixed dimensions
                 MediaGallery(
                     payloads = payloads,

@@ -532,7 +532,6 @@ fun MediaItem(
     }
 }
 
-/** A document's uploaded first page, or null when it has none or its key isn't known yet. */
 @Composable
 internal fun rememberDocumentPage(
     payload: PayloadDescriptor,

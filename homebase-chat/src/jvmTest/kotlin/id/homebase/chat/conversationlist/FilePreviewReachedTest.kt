@@ -10,6 +10,7 @@ import id.homebase.chat.services.ChatMessageActionServiceTestFixture
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.MessageAppData
 import id.homebase.chat.viewonce.ViewOnceFakeServer
+import id.homebase.chat.widget.blankPdf
 import id.homebase.chat.widget.preview.FilePreviewKind
 import id.homebase.chat.widget.preview.PreviewFile
 import id.homebase.chat.widget.preview.previewFiles
@@ -107,16 +108,8 @@ class FilePreviewReachedTest {
 
     @Test
     fun `an opened PDF that was sent without a first page gets one from the copy`() {
-        val pdf = """
-            %PDF-1.4
-            1 0 obj <</Type/Catalog/Pages 2 0 R>> endobj
-            2 0 obj <</Type/Pages/Kids[3 0 R]/Count 1>> endobj
-            3 0 obj <</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]>> endobj
-            trailer <</Root 1 0 R/Size 4>>
-            %%EOF
-        """.trimIndent().encodeToByteArray()
         val message = message(payload("chat_web0", "application/pdf"), payload("chat_web1", "application/pdf"))
-        viewing(message, "chat_web0", HttpStatusCode.OK, ViewOnceFakeServer(plainImage = pdf)) { handler, messages, _ ->
+        viewing(message, "chat_web0", HttpStatusCode.OK, ViewOnceFakeServer(plainImage = blankPdf(1).encodeToByteArray())) { handler, messages, _ ->
             handler.handleFilePreviewReached(ConversationListUiAction.FilePreviewReached(message.id, "chat_web1"))
             val page = DecryptedFileKey(message.fileId, "chat_web1", firstPage = true)
             messages.until { page in it.decryptedFiles }

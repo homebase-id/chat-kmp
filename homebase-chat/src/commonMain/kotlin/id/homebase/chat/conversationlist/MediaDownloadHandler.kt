@@ -29,6 +29,7 @@ import id.homebase.chat.services.LocalAttachmentContextStore
 import id.homebase.chat.services.content.MessageContent
 import id.homebase.chat.viewonce.ViewOnceActions
 import id.homebase.chat.viewonce.viewOnceViewerFor
+import id.homebase.chat.widget.isPhotoOrVideo
 import id.homebase.chat.widget.mediaPayloads
 import id.homebase.chat.widget.opened
 import id.homebase.chat.widget.preview.audioCopyNamedByItsBytes
@@ -340,7 +341,7 @@ internal class MediaDownloadHandler(
         }
     }
 
-    /** Gives the bubble a first page for a PDF sent without one, from the copy just opened. */
+    /** For the bubble of several documents: a PDF sent without a first page gets one, from the copy just opened. */
     private suspend fun drawFirstPage(copy: DecryptedFileKey, path: String) {
         try {
             val page = withContext(ioDispatcher) { generatePdfThumbnailFromFile(path, FIRST_PAGE_WIDTH)?.thumbnailBytes } ?: return
@@ -392,7 +393,9 @@ internal class MediaDownloadHandler(
                         messagesUiState.value.decryptedFiles.toMutableMap()
                     decryptedFiles[copyKey] = copyPath
                     messagesUiState.update { it.copy(decryptedFiles = decryptedFiles.toPersistentMap()) }
-                    if (payload.contentType == "application/pdf" && payload.previewThumbnail == null) drawFirstPage(copyKey, copyPath)
+                    if (payload.contentType == "application/pdf" && payload.previewThumbnail == null && message.payloads.mediaPayloads().size > 1) {
+                        drawFirstPage(copyKey, copyPath)
+                    }
                 } else {
                     Logger.e(tag = "DecryptFile") {
                         "stream returned false file=${message.fileId} key=${action.payloadKey} " +
@@ -609,10 +612,7 @@ internal fun mediaViewerFor(message: MessageUiModel, title: String, selectedPayl
         content = if (agentCard) "" else message.content,
         fileId = message.fileId,
         driveId = chatTargetDrive.alias,
-        // Neither the long text nor the picture of a link or a place is a page.
-        payloads = if (agentCard) message.agentUiImagePayloads() else message.payloads.mediaPayloads().filter {
-            it.isVisualMedia() && it.key != ChatProtocol.PAYLOAD_KEY_LINKS && it.key != ChatProtocol.PAYLOAD_KEY_LOCATION
-        },
+        payloads = if (agentCard) message.agentUiImagePayloads() else message.payloads.mediaPayloads().filter { it.isPhotoOrVideo() },
         selectedPayloadKey = selectedPayloadKey,
         keyHeader = message.keyHeader,
     )

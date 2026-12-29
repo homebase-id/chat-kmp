@@ -120,9 +120,9 @@ class DocumentGalleryTest {
     @Test
     fun aFileTheViewerCannotShowIsNeverHidden() {
         val files = (1..4).map { file(it) } + file(5, "application/zip", hasPage = false) + file(6)
-        val split = files.splitDocuments { it.contentType == "application/pdf" }
-        assertEquals(listOf("file1", "file2", "file3", "file4", "file5"), split.shown.map { it.key })
-        assertEquals(listOf("file6"), split.hidden.map { it.key })
+        val (shown, hidden) = files.splitDocuments()
+        assertEquals(listOf("file1", "file2", "file3", "file4", "file5"), shown.map { it.key })
+        assertEquals(listOf("file6"), hidden.map { it.key })
     }
 
     @Test
