@@ -190,4 +190,18 @@ class HomepageViewModelTest {
         assertFalse(model.uiState.value.hasChanges)
         assertEquals("Hello", model.uiState.value.edited.headline)
     }
+
+    @Test
+    fun aDiscardedPickNeverComesBack() {
+        val model = viewModel()
+        val slow = CompletableDeferred<HomepageImage.Picked>()
+        model.picked({ slow.await() }) { settings, image -> settings.copy(photo = image) }
+        model.discard()
+        assertFalse(model.uiState.value.isBusy)
+        val next = CompletableDeferred<HomepageImage.Picked>()
+        model.picked({ next.await() }) { settings, image -> settings.copy(photo = image) }
+        slow.complete(HomepageImage.Picked(byteArrayOf(1)))
+        assertTrue(model.uiState.value.picking)
+        assertNull(model.uiState.value.edited.photo)
+    }
 }

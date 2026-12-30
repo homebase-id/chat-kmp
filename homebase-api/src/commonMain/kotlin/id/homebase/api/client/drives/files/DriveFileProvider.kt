@@ -232,15 +232,16 @@ public class DriveFileProvider(
      * served byte stream. Required for payloads whose IV the server rotates on rewrite (e.g. a
      * contact's `ext_data`), where a separately-queried `descriptor.iv` is a stale snapshot and the
      * file content IV is the wrong IV. Goes to the network because the disk cache doesn't persist
-     * that header. Returns null on 404.
+     * that header. Returns null on 404. [lastModified] versions the URL, for a browser's own cache.
      */
     internal suspend fun getPayloadBytesDecryptedViaResponseHeader(
         driveId: Uuid,
         fileId: Uuid,
         key: String,
+        lastModified: Long? = null,
     ): ByteArray? {
         val raw = try {
-            driveCache.getPayloadBytesRawFromNetwork(driveId, fileId, key, via = network)
+            driveCache.getPayloadBytesRawFromNetwork(driveId, fileId, key, lastModified, via = network)
         } catch (e: NotFoundException) {
             return null
         }

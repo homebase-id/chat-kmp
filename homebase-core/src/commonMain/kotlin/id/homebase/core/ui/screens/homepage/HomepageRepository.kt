@@ -80,7 +80,10 @@ class HomepageRepository(
     private val payloadReader: PayloadReader,
 ) : HomepageStore {
     override suspend fun load(): HomepageTheme {
-        val (file, attribute) = shownTheme(themeFiles(skipUnreadable = true), ::attributeOf) ?: (null to newThemeAttribute())
+        val shown = shownTheme(themeFiles(skipUnreadable = true), ::attributeOf)
+        // One that only can't be read here fails the load: a save would refuse to make a second one.
+        if (shown == null) themeFiles()
+        val (file, attribute) = shown ?: (null to newThemeAttribute())
         return HomepageTheme(file, attribute, homepageSettings(attribute.data()) { key -> file?.homepageImage(key) })
     }
 
@@ -104,7 +107,11 @@ class HomepageRepository(
 
     private suspend fun attributeOf(file: HomebaseFile): JsonObject {
         val content = file.fileMetadata.appData.content?.takeIf { it.isNotBlank() }
-            ?: payloadReader.bytesWithServerKey(PayloadLocation.Own(HomepageDriveId, file.fileId), CONTENT_PAYLOAD_KEY)?.decodeToString()
+            ?: payloadReader.bytesWithServerKey(
+                PayloadLocation.Own(HomepageDriveId, file.fileId),
+                CONTENT_PAYLOAD_KEY,
+                version = file.fileMetadata.getPayloadDescriptor(CONTENT_PAYLOAD_KEY)?.version,
+            )?.decodeToString()
         return Json.parseToJsonElement(checkNotNull(content) { "the home page's settings file ${file.fileId} has no content" }).jsonObject
     }
 

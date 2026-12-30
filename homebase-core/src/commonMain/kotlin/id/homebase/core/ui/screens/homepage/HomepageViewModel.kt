@@ -11,8 +11,10 @@ import id.homebase.resources.homepage_image_unreadable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,15 +62,20 @@ class HomepageViewModel(
     val events: Flow<HomepageUiEvent> = _events.receiveAsFlow()
 
     private var loading = false
+    private var pick: Job? = null
 
     /** The screen shows, or its access just came: reads the home page, unless there are edits to keep. */
     fun open() {
         if (!_uiState.value.isBusy) load()
     }
 
-    fun discard() = _uiState.update { it.copy(edited = it.stored ?: it.edited) }
+    fun discard() {
+        pick?.cancel()
+        _uiState.update { it.copy(edited = it.stored ?: it.edited, picking = false) }
+    }
 
     fun reload() {
+        pick?.cancel()
         _uiState.value = HomepageUiState()
         load()
     }
@@ -111,18 +118,19 @@ class HomepageViewModel(
     fun picked(read: suspend () -> HomepageImage.Picked, change: (HomepageSettings, HomepageImage) -> HomepageSettings) {
         if (_uiState.value.picking || _uiState.value.saving) return
         _uiState.update { it.copy(picking = true) }
-        viewModelScope.launch {
+        pick = viewModelScope.launch {
             try {
                 val image = read()
+                ensureActive()
                 edit { change(it, image) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Logger.w(throwable = e, tag = TAG) { "reading the picked image failed" }
                 _events.trySend(HomepageUiEvent.PickFailed(e.failureReason()))
-            } finally {
-                _uiState.update { it.copy(picking = false) }
             }
+            // Not after a cancel: another pick may be running by then.
+            _uiState.update { it.copy(picking = false) }
         }
     }
 
