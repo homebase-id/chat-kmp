@@ -3,6 +3,7 @@ package id.homebase.chat.conversationlist
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -16,6 +17,7 @@ import kotlinx.collections.immutable.persistentListOf
 import org.koin.compose.KoinIsolatedContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class NewUserWelcomeTest {
@@ -31,7 +33,7 @@ class NewUserWelcomeTest {
             persistentListOf(ConversationListContentModel.Conversation(noteToSelf)),
         ),
         ownerSession = OwnerSession(OdinId(identity), "Frodo Baggins", "Frodo", "Baggins", null, null, null, null),
-        chatSyncCompleted = true,
+        hasSyncedRows = true,
     )
 
     private fun ComposeUiTest.show(state: ConversationListUiState, dark: Boolean = false) {
@@ -77,6 +79,15 @@ class NewUserWelcomeTest {
         save("desktop")
         onNodeWithText("End-to-end encrypted, on a server you own").assertExists()
         assertWelcomeShownOnce("frodo.baggins.demo.rocks")
+    }
+
+    @Test
+    fun shortWideWindow_keepsThePrivacyNoteBelowTheButtons() = runDesktopComposeUiTest(900, 560) {
+        show(newUser())
+        save("desktop-short")
+        val lastButton = onNodeWithText("Add someone already on Homebase").getUnclippedBoundsInRoot()
+        val note = onNodeWithText("End-to-end encrypted, on a server you own").getUnclippedBoundsInRoot()
+        assertTrue(note.top >= lastButton.bottom, "note at ${note.top}, button ends at ${lastButton.bottom}")
     }
 
     @Test

@@ -19,7 +19,7 @@ class WelcomesNewUserTest {
     private fun state(vararg rows: EnrichedConversationUiModel) = ConversationListUiState(
         activeConversations = rows.toList().toPersistentList(),
         conversationsContent = ConversationListContentState.Empty,
-        chatSyncCompleted = true,
+        hasSyncedRows = true,
     )
 
     @Test
@@ -37,7 +37,7 @@ class WelcomesNewUserTest {
 
     @Test
     fun beforeASyncHasSaidWhatTheServerHas_doesNot() {
-        assertFalse(state(noteToSelf).copy(chatSyncCompleted = false).welcomesNewUser)
+        assertFalse(state(noteToSelf).copy(hasSyncedRows = false).welcomesNewUser)
         assertFalse(state().copy(initialSyncFailed = true).welcomesNewUser)
         assertFalse(state().copy(conversationsContent = ConversationListContentState.Loading).welcomesNewUser)
     }

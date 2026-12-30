@@ -67,7 +67,7 @@ data class ConversationListUiState(
     val driveIsSyncing: Boolean = false,
     val hasDriveError: Boolean = false,
     val initialSyncFailed: Boolean = false,
-    val chatSyncCompleted: Boolean = false,
+    val hasSyncedRows: Boolean = false,
     /**
      * Deadline of the chat-list top-bar sharing pin, else null: the later of my outgoing shares
      * (#816) and anyone sharing their live location with me (#1012, quantized live-relay
@@ -94,7 +94,7 @@ data class ConversationListUiState(
 ) {
     /** Nobody to chat with yet, as far as a completed sync can say: before one, a new device looks the same. */
     val welcomesNewUser: Boolean
-        get() = chatSyncCompleted && !initialSyncFailed && !filterByUnread &&
+        get() = hasSyncedRows && !initialSyncFailed && !filterByUnread &&
             conversationsContent !is ConversationListContentState.Loading &&
             activeConversations.none { !it.conversation.isWithSelf && !it.conversation.conversationState.isPlaceholder }
 }

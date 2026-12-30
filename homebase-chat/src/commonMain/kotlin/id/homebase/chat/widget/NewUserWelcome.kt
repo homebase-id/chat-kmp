@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -130,12 +131,13 @@ fun NewUserWelcomePane(
         contentAlignment = Alignment.Center,
     ) {
         val haloSide = paneHaloSide()
-        // Full height, or the scroll's edge cuts the halo's outer rings.
         Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
+            // The halo's rings reach past its size; the scroll's edge would cut them.
+            Spacer(Modifier.height(44.dp))
             NewUserWelcome(
                 owner = owner,
                 large = true,
@@ -146,9 +148,7 @@ fun NewUserWelcomePane(
                 onAddContact = onAddContact,
                 modifier = Modifier.widthIn(max = 520.dp).padding(32.dp).graphicsLayer { alpha = enter.value },
             )
-        }
-        if (maxHeight >= 560.dp) {
-            PanePrivacyNote(Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = enter.value })
+            PanePrivacyNote(Modifier.graphicsLayer { alpha = enter.value })
         }
     }
 }
