@@ -27,10 +27,12 @@ class HomepageViewModelTest {
         var settings = HomepageSettings(layout = HomepageLayout.Vertical, headline = "Hello")
         var loads = 0
         var loadError: Exception? = null
+        var beforeLoad: suspend () -> Unit = {}
         var save: suspend (HomepageSettings) -> Boolean = { settings = it; true }
 
         override suspend fun load(): HomepageTheme {
             loads++
+            beforeLoad()
             loadError?.let { throw it }
             return HomepageTheme(null, newThemeAttribute(), settings)
         }
@@ -154,5 +156,38 @@ class HomepageViewModelTest {
         model.edit { it.copy(headline = "Hi") }
         model.save()
         assertEquals(HomepageUiEvent.SaveFailed(FailureReason.Known(MR.string.homepage_image_unreadable)), model.events.first())
+    }
+
+    @Test
+    fun aReturnWithoutEditsShowsWhatChangedMeanwhile() {
+        val model = viewModel()
+        store.settings = store.settings.copy(headline = "Theirs")
+        model.open()
+        assertEquals("Theirs", model.uiState.value.edited.headline)
+        store.loadError = IllegalStateException("offline")
+        model.open()
+        assertEquals("Theirs", model.uiState.value.edited.headline)
+        assertNull(model.uiState.value.loadFailure)
+    }
+
+    @Test
+    fun anEditMadeWhileTheReturnReadsIsKept() {
+        val model = viewModel()
+        val answer = CompletableDeferred<Unit>()
+        store.beforeLoad = { answer.await() }
+        model.open()
+        model.edit { it.copy(headline = "Hi") }
+        answer.complete(Unit)
+        assertEquals("Hi", model.uiState.value.edited.headline)
+        assertTrue(model.uiState.value.canSave)
+    }
+
+    @Test
+    fun discardedEditsAreGoneOnTheReturn() {
+        val model = viewModel()
+        model.edit { it.copy(headline = "Hi") }
+        model.discard()
+        assertFalse(model.uiState.value.hasChanges)
+        assertEquals("Hello", model.uiState.value.edited.headline)
     }
 }

@@ -21,6 +21,15 @@ class HomepageSwitchTest {
     }
 
     @Test
+    fun aSignOutThatWipedItLeavesHomepageOutOfTheNextSignIn() = runBlocking {
+        val preferences = DeveloperPreferences(db)
+        preferences.setHomepageEnabled(true)
+        db.keyValue.deleteByKey(DeveloperPreferences.HOMEPAGE_KEY)
+        preferences.reload()
+        assertEquals(apps - HOMEPAGE_APP, apps.filter(preferences::offers))
+    }
+
+    @Test
     fun onIsKeptAndSignsHomepageInToo() = runBlocking {
         DeveloperPreferences(db).setHomepageEnabled(true)
         val nextStart = DeveloperPreferences(db)

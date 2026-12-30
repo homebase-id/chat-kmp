@@ -143,7 +143,7 @@ fun HomepageScreen(
         }
     }
     ScreenBackHandler(enabled = state.hasChanges) { if (!state.saving) discarding = true }
-    if (discarding) DiscardChangesDialog(onKeepEditing = { discarding = false }, onDiscard = { discarding = false; onLeave() })
+    if (discarding) DiscardChangesDialog(onKeepEditing = { discarding = false }, onDiscard = { discarding = false; viewModel.discard(); onLeave() })
     if (state.changedElsewhere) ConfirmDialog(
         title = stringResource(MR.string.homepage_changed_title),
         text = stringResource(MR.string.homepage_changed_body),

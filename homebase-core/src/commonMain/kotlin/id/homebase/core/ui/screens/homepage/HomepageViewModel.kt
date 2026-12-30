@@ -3,12 +3,15 @@ package id.homebase.core.ui.screens.homepage
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
+import id.homebase.core.session.IdentityScoped
 import id.homebase.core.util.FailureReason
 import id.homebase.core.util.failureReason
 import id.homebase.resources.MR
 import id.homebase.resources.homepage_image_unreadable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +33,7 @@ data class HomepageUiState(
 ) {
     val stored: HomepageSettings? get() = theme?.settings
     val hasChanges: Boolean get() = stored != null && edited != stored
+    val isBusy: Boolean get() = hasChanges || saving || picking
     val canSave: Boolean get() = hasChanges && !saving && !picking
 }
 
@@ -39,11 +43,15 @@ sealed interface HomepageUiEvent {
     data class PickFailed(val reason: FailureReason) : HomepageUiEvent
 }
 
+/** Where saves run: past the window, but not past the identity, or one could land on the next one's home page. */
+class HomepageSaves : IdentityScoped {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+}
+
 class HomepageViewModel(
     private val store: HomepageStore,
-    /** A save finishes even if the screen goes. */
     private val saveScope: CoroutineScope,
-) : ViewModel() {
+) : ViewModel(), IdentityScoped {
     private val _uiState = MutableStateFlow(HomepageUiState())
     val uiState: StateFlow<HomepageUiState> = _uiState.asStateFlow()
 
@@ -53,10 +61,12 @@ class HomepageViewModel(
 
     private var loading = false
 
-    /** The screen shows, or its access just came: reads the home page unless it's there, so a return keeps the edits. */
+    /** The screen shows, or its access just came: reads the home page, unless there are edits to keep. */
     fun open() {
-        if (_uiState.value.theme == null) load()
+        if (!_uiState.value.isBusy) load()
     }
+
+    fun discard() = _uiState.update { it.copy(edited = it.stored ?: it.edited) }
 
     fun reload() {
         _uiState.value = HomepageUiState()
@@ -69,22 +79,28 @@ class HomepageViewModel(
         _uiState.update { it.copy(loadFailure = null) }
         viewModelScope.launch {
             try {
-                read()
+                refresh()
             } finally {
                 loading = false
             }
         }
     }
 
-    private suspend fun read() {
+    // What came meanwhile stays: an edit, or a save's own newer read. So does what's shown when the read fails.
+    private suspend fun refresh() {
+        val shown = _uiState.value.theme
+        read { it.theme == null || (it.theme === shown && !it.isBusy) }
+    }
+
+    private suspend fun read(replaces: (HomepageUiState) -> Boolean = { true }) {
         try {
             val loaded = store.load()
-            _uiState.value = HomepageUiState(theme = loaded, edited = loaded.settings)
+            _uiState.update { if (replaces(it)) HomepageUiState(theme = loaded, edited = loaded.settings) else it }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Logger.w(throwable = e, tag = TAG) { "reading the home page's settings failed" }
-            _uiState.value = HomepageUiState(loadFailure = e.failureReason())
+            _uiState.update { if (it.theme == null || it.saving) HomepageUiState(loadFailure = e.failureReason()) else it }
         }
     }
 

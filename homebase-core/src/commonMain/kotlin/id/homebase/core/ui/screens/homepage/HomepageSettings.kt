@@ -71,7 +71,8 @@ data class HomepageColours(val id: String, val name: String, val light: Map<Stri
     fun with(part: HomepageColour, inDark: Boolean, hex: String): HomepageColours =
         if (inDark) copy(dark = dark + (part.key to hexToRgb(hex))) else copy(light = light + (part.key to hexToRgb(hex)))
 
-    fun asCustom(): HomepageColours = copy(id = CUSTOM_COLOURS_ID, name = "Custom")
+    /** From what the site shows: for the default set that's its own colours, not the stored ones, which may be older. */
+    fun asCustom(): HomepageColours = (if (id == DefaultColours.id) DefaultColours else this).copy(id = CUSTOM_COLOURS_ID, name = "Custom")
 
     private fun of(inDark: Boolean) = if (inDark) dark else light
 }

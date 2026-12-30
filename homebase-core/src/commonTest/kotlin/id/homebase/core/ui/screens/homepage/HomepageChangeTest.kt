@@ -195,6 +195,13 @@ class HomepageChangeTest {
     }
 
     @Test
+    fun customStartsFromTheDefaultColoursTheSiteShowsNotTheOlderStoredOnes() {
+        val old = HomepageColours(DefaultColours.id, "Default", light = mapOf("button" to "99 101 241"), dark = emptyMap())
+        assertEquals(DefaultColours.light, old.asCustom().light)
+        assertEquals(PinkColours.light, PinkColours.asCustom().light)
+    }
+
+    @Test
     fun coloursGoToHexAndBack() {
         assertEquals("#2C58C3", rgbToHex("44 88 195"))
         assertEquals("44 88 195", hexToRgb("#2C58C3"))

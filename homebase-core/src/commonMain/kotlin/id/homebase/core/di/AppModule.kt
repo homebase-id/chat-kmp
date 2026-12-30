@@ -34,6 +34,7 @@ import id.homebase.api.coroutines.ioDispatcher
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.upload.DriveUploadProvider
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.StateFlow
@@ -219,6 +220,7 @@ import id.homebase.core.ui.screens.webdrop.WebDropService
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
 import id.homebase.core.ui.screens.homepage.HomepageRepository
 import id.homebase.core.ui.screens.homepage.HomepageStore
+import id.homebase.core.ui.screens.homepage.HomepageSaves
 import id.homebase.core.ui.screens.homepage.HomepageViewModel
 import id.homebase.core.ui.screens.webdrop.WebDropStream
 import id.homebase.core.ui.screens.webdrop.WebDropViewModel
@@ -813,6 +815,8 @@ val appModule = module {
                 pendingUpgradeManager.reset()
                 // A singleton, and a failed refresh keeps what it had: the next identity must not see this one's plan.
                 storageQuota.reset()
+                // Before the next sign-in, which asks it for the apps to name.
+                get<DeveloperPreferences>().reload()
             },
         )
     }
@@ -834,6 +838,8 @@ val appModule = module {
         scoped { KeptArticlePage() }.onClose { dropKeptFeedWebView() }
         viewModelOf(::DriveSyncPromptViewModel)
         viewModelOf(::PublicPageNudgeViewModel)
+        scoped { HomepageSaves() }.onClose { it?.scope?.cancel() }
+        viewModel { HomepageViewModel(get(), get<HomepageSaves>().scope) }
     }
 
     single {
@@ -1679,7 +1685,6 @@ val appModule = module {
         val app = get<AppClients>().of(HOMEPAGE_APP.slug)
         HomepageRepository(app, get(), get(), PayloadReader(app.files, app.peerFiles, get()))
     }
-    viewModel { HomepageViewModel(get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(FeedAppQualifier) { AppSetUp(FEED_MINI_APP, feed().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(FeedAppQualifier) { gateOf(FEED_APP, getFeedAppPermissionExtensionConfig(), FeedAppQualifier) { get<FeedTimelineService>().refresh() } }
     single(ContactsAppQualifier) { AppSetUp(CONTACTS_MINI_APP, contacts().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }

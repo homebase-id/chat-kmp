@@ -2391,7 +2391,7 @@ fun AppNavHost(
                                             )
                                         },
                                     ) { access ->
-                                        val homepageViewModel: HomepageViewModel = koinViewModel()
+                                        val homepageViewModel = identityViewModels.identityViewModel<HomepageViewModel>() ?: return@MiniAppGateHost
                                         LaunchedEffect(homepageViewModel, access.granted) { homepageViewModel.open() }
                                         HomepageScreen(
                                             viewModel = homepageViewModel,
