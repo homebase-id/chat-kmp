@@ -45,23 +45,39 @@ class ConversationInitialLoadGateTest {
     @Test
     fun syncThatBroughtRows_countsOnceTheyAreRead() {
         val gate = InitialLoadGate()
+        val beforeTheRound = gate.roundsWithRows
         val before = gate.loaded(listOf(row), wasReady = false)
-        gate.syncRoundFinished(completed = true, reloadFollows = true)
+        gate.rowsLanded()
+        gate.syncRoundFinished(completed = true)
         assertFalse(gate.settle(before).hasSyncedRows, "the round's rows are still to be read")
-        assertFalse(gate.loaded(listOf(row), wasReady = true, readAfterSync = false).hasSyncedRows, "a read from before the round")
-        assertTrue(gate.loaded(listOf(row), wasReady = true, readAfterSync = true).hasSyncedRows)
-        assertTrue(gate.loaded(listOf(row), wasReady = true).hasSyncedRows, "it stays so")
+        assertFalse(gate.loaded(listOf(row), wasReady = true, roundsRead = beforeTheRound).hasSyncedRows, "a read from before the round")
+        assertTrue(gate.loaded(listOf(row), wasReady = true).hasSyncedRows)
+        gate.rowsLanded()
+        assertTrue(gate.settle(before).hasSyncedRows, "it stays so")
         gate.reset()
         assertFalse(gate.loaded(listOf(row), wasReady = false).hasSyncedRows, "another session")
+    }
+
+    @Test
+    fun syncThatBroughtNothing_waitsForAnEarlierRoundsRows() {
+        for (firstCompleted in listOf(true, false)) {
+            val gate = InitialLoadGate()
+            val before = gate.loaded(listOf(row), wasReady = false)
+            gate.rowsLanded()
+            gate.syncRoundFinished(completed = firstCompleted)
+            gate.syncRoundFinished(completed = true)
+            assertFalse(gate.settle(before).hasSyncedRows)
+            assertTrue(gate.loaded(listOf(row), wasReady = true).hasSyncedRows)
+        }
     }
 
     @Test
     fun syncThatBroughtNothing_countsAtOnce_andAFailedOneNever() {
         val gate = InitialLoadGate()
         val loaded = gate.loaded(listOf(row), wasReady = false)
-        gate.syncRoundFinished(completed = false, reloadFollows = false)
+        gate.syncRoundFinished(completed = false)
         assertFalse(gate.settle(loaded).hasSyncedRows)
-        gate.syncRoundFinished(completed = true, reloadFollows = false)
+        gate.syncRoundFinished(completed = true)
         assertTrue(gate.settle(loaded).hasSyncedRows)
     }
 
