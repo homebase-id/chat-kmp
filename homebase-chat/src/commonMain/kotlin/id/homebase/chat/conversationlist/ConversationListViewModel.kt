@@ -51,6 +51,7 @@ import id.homebase.core.location.liveShareEndTimeMs
 import id.homebase.chat.services.convo.ConversationEnricher
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.convo.ConversationStream
+import id.homebase.chat.services.convo.ConversationsData
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
 import id.homebase.chat.services.convo.matchesConversationQuery
 import id.homebase.core.contacts.ConnectionService
@@ -218,6 +219,25 @@ class ConversationListViewModel(
         private const val DRAFT_IDLE_MS = 2_000L
 
         private val NEW_CHAT_WAIT = 10.seconds
+
+        internal suspend fun ensureNoteToSelfAfterSync(
+            syncCompleted: Flow<Boolean>,
+            conversations: Flow<ConversationsData>,
+            ensure: suspend () -> Unit,
+        ) {
+            // Until a sync has completed, a Note to Self made here would be written over the server's.
+            syncCompleted.first { it }
+            // A reload still on its way to opening the list would drop the new row.
+            conversations.first { it.dataReady }
+            try {
+                ensure()
+            } catch (e: Throwable) {
+                // Its launch has no exception handler: a throw from here, as after a sign-out, would end the app.
+                Logger.w(tag = TAG, throwable = e) {
+                    "ensureNoteToSelfExists failed; will retry on next launch"
+                }
+            }
+        }
     }
 
     private val enricher = ConversationEnricher()
@@ -820,29 +840,11 @@ class ConversationListViewModel(
         }
 
         viewModelScope.launch {
-            // The note-to-self bootstrap needs *credentials*, not just a renderable
-            // list. `dataReady` can fire from cached conversations + a synthesized
-            // session (see the leading-edge debounce note above) before
-            // CredentialsManager has its active credentials — and the first thing
-            // ensureNoteToSelfExists() does is requireActiveDomain(), which throws
-            // "No active credentials set" in that window. An empty/just-wiped DB (e.g.
-            // a legacy install landing on a fresh odin-2.db, or the stale-schema
-            // self-heal) makes the cached list resolve faster, widening that window.
-            //
-            // This launch runs on the bare viewModelScope (no CoroutineExceptionHandler),
-            // so an uncaught throw here reaches the global crash handler and kills the
-            // app right as the overview appears. Gate on credentials so we don't run too
-            // early, and contain any residual failure — this is a best-effort bootstrap
-            // that is retried on every launch, never worth crashing over.
-            conversationStream.conversations.first { it.dataReady }
-            credentialsManager.credentialsFlow.first { it != null }
-            try {
-                conversationService.ensureNoteToSelfExists()
-            } catch (e: Throwable) {
-                Logger.w(tag = TAG, throwable = e) {
-                    "ensureNoteToSelfExists failed; will retry on next launch"
-                }
-            }
+            ensureNoteToSelfAfterSync(
+                conversationStream.syncCompleted,
+                conversationStream.conversations,
+                conversationService::ensureNoteToSelfExists,
+            )
         }
 
         // Listen for search query changes

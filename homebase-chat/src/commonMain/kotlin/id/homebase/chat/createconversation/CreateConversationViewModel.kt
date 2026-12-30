@@ -16,11 +16,13 @@ import id.homebase.api.client.auth.initials
 import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.core.contacts.ContactUiModel
+import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.selectmembers.filterAndGroup
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.convo.ConversationStream
+import id.homebase.chat.services.convo.ConversationsData
 import id.homebase.core.contacts.ConnectionService
 import id.homebase.core.contacts.ContactService
 import id.homebase.chat.services.convo.matchesSelfQuery
@@ -60,7 +62,7 @@ class CreateConversationViewModel(
                 conversationStream.conversations,
             ) { contacts, query, self, conversations ->
                 val groups = conversations.items.filter { it.isGroupConversation }
-                filterAndGroup(contacts, groups, query, self)
+                filterAndGroup(contacts, groups, query, self, conversations.opensNoteToSelf())
             }
                 .catch {
                     sendEvent(
@@ -152,26 +154,24 @@ class CreateConversationViewModel(
 /**
  * Builds the new-conversation list for [query]: the standing actions when idle, or — when the query
  * matches the signed-in user — a self "Name (you)" row backed by [CreateConversationListItem.SelfRef],
- * followed by the matching contacts. Self is excluded from the contact rows (Note to Self is the
- * canonical self path). Pure function of its inputs so the self-search seam is unit-testable.
+ * followed by the matching contacts. Self is excluded from the contact rows. Pure function of its
+ * inputs so the self-search seam is unit-testable.
  */
 internal fun filterAndGroup(
     contacts: List<ContactUiModel>,
     groupConversations: List<ConversationUiModel>,
     query: String,
     self: OwnerSession?,
+    hasNoteToSelf: Boolean,
 ): List<CreateConversationListItem> {
     val result = mutableListOf<CreateConversationListItem>()
 
-    // Only display new group and note to self options if not showing search results
     if (query.isEmpty()) {
-        result.add(CreateConversationListItem.NoteToSelf())
+        if (hasNoteToSelf) result.add(CreateConversationListItem.NoteToSelf())
         result.add(CreateConversationListItem.NewContact)
         result.add(CreateConversationListItem.NewGroup)
-    } else if (self != null && self.matchesQuery(query)) {
-        // Searching your own name/handle would otherwise be a dead end (self isn't a
-        // contact) — surface Note to Self as a contact row (your avatar + "Name (you)")
-        // so the result reads as you, not a generic note.
+    } else if (hasNoteToSelf && self != null && self.matchesQuery(query)) {
+        // Self isn't a contact: your own name finds Note to Self, shown as you.
         result.add(
             CreateConversationListItem.NoteToSelf(
                 CreateConversationListItem.SelfRef(
@@ -183,7 +183,7 @@ internal fun filterAndGroup(
         )
     }
 
-    // Never list the signed-in user as a normal contact — self routes to Note to Self above.
+    // Never list the signed-in user as a contact row.
     val groups = contacts.filter { it.odinId != self?.odinId }.filterAndGroup(query)
     result.add(CreateConversationListItem.Contacts(groups))
 
@@ -216,6 +216,10 @@ internal fun filterAndGroup(
     }
     return result
 }
+
+// The chat list takes its rows only from a list that is ready: before that the entry's tap opens nothing.
+internal fun ConversationsData.opensNoteToSelf(): Boolean =
+    dataReady && items.any { it.isWithSelf && it.conversationState != ConversationState.Deleted }
 
 /** True when [query] hits the signed-in user's own display name or handle (case-insensitive). */
 internal fun OwnerSession?.matchesQuery(query: String): Boolean = matchesSelfQuery(query)

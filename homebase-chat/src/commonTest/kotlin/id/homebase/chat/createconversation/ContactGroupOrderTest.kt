@@ -30,7 +30,7 @@ class ContactGroupOrderTest {
 
     @Test
     fun newConversation_sortsNamesWithinEachLetter_ignoringCase() {
-        val groups = filterAndGroup(contacts = contacts, groupConversations = emptyList(), query = "", self = null)
+        val groups = filterAndGroup(contacts = contacts, groupConversations = emptyList(), query = "", self = null, hasNoteToSelf = true)
             .filterIsInstance<CreateConversationListItem.Contacts>().single().contactGroups
         assertEquals(expected, groups.names())
     }

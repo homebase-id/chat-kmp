@@ -127,6 +127,39 @@ class ConversationInitialLoadGateTest {
     }
 
     @Test
+    fun onlyARoundThatCompletedSaysTheSyncCompleted() {
+        val gate = InitialLoadGate()
+        gate.seed(DriveState.Completed(totalCount = 0))
+        gate.syncRoundFinished(completed = false)
+        assertFalse(gate.syncCompleted.value, "a round that was cut off leaves its drive Completed too")
+
+        gate.syncRoundFinished(completed = true)
+        assertTrue(gate.syncCompleted.value)
+
+        gate.retry(ConversationsData())
+        gate.syncRoundFinished(completed = false)
+        assertTrue(gate.syncCompleted.value, "what the server had is still here")
+
+        gate.reset()
+        assertFalse(gate.syncCompleted.value)
+    }
+
+    @Test
+    fun afterTryAgainOnlyARoundThatCompletesSaysTheSyncCompleted() {
+        val gate = InitialLoadGate()
+        gate.syncRoundFinished(completed = false)
+        val retrying = gate.retry(gate.settle(gate.loaded(emptyList(), wasReady = false)))
+
+        gate.settle(gate.loaded(listOf(row), wasReady = retrying.dataReady))
+        assertFalse(gate.syncCompleted.value, "a row says nothing of the rest")
+        gate.syncRoundFinished(completed = false)
+        assertFalse(gate.syncCompleted.value)
+
+        gate.syncRoundFinished(completed = true)
+        assertTrue(gate.syncCompleted.value)
+    }
+
+    @Test
     fun reset_returnsToPending() {
         val gate = InitialLoadGate()
         gate.syncRoundFinished(completed = true)

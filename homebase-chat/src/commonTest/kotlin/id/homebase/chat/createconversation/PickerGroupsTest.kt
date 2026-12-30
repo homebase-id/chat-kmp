@@ -41,63 +41,48 @@ class PickerGroupsTest {
     private fun groupRows(items: List<CreateConversationListItem>) =
         items.filterIsInstance<CreateConversationListItem.Groups>().singleOrNull()?.groups.orEmpty()
 
+    private fun itemsFor(query: String, groups: List<ConversationUiModel> = emptyList(), contacts: List<ContactUiModel> = emptyList()) =
+        filterAndGroup(contacts = contacts, groupConversations = groups, query = query, self = null, hasNoteToSelf = true)
+
     // ---- picker: filterAndGroup group rows ----
 
     @Test
     fun idle_listsAllGroups() {
-        val items = filterAndGroup(
-            contacts = emptyList(),
-            groupConversations = listOf(group("Fellowship", listOf("frodo.demo.rocks"))),
-            query = "",
-            self = null,
-        )
+        val items = itemsFor("", groups = listOf(group("Fellowship", listOf("frodo.demo.rocks"))))
         assertEquals(listOf("Fellowship"), groupRows(items).map { it.name })
     }
 
     @Test
     fun noGroups_omitsGroupsSection() {
-        val items = filterAndGroup(
-            contacts = emptyList(),
-            groupConversations = emptyList(),
-            query = "",
-            self = null,
-        )
+        val items = itemsFor("")
         assertTrue(items.none { it is CreateConversationListItem.Groups })
     }
 
     @Test
     fun search_matchesGroupByName() {
-        val items = filterAndGroup(
-            contacts = emptyList(),
-            groupConversations = listOf(
+        val items = itemsFor(
+            "fellow",
+            groups = listOf(
                 group("Fellowship", listOf("frodo.demo.rocks")),
                 group("Council", listOf("elrond.demo.rocks")),
             ),
-            query = "fellow",
-            self = null,
         )
         assertEquals(listOf("Fellowship"), groupRows(items).map { it.name })
     }
 
     @Test
     fun search_matchesGroupByMemberName_whenTitleDoesnt() {
-        val items = filterAndGroup(
+        val items = itemsFor(
+            "frodo",
+            groups = listOf(group("Second Breakfast", listOf("frodo.demo.rocks"))),
             contacts = listOf(contact("Frodo Baggins", "frodo.demo.rocks")),
-            groupConversations = listOf(group("Second Breakfast", listOf("frodo.demo.rocks"))),
-            query = "frodo",
-            self = null,
         )
         assertEquals(listOf("Second Breakfast"), groupRows(items).map { it.name })
     }
 
     @Test
     fun search_noGroupMatch_omitsSection() {
-        val items = filterAndGroup(
-            contacts = emptyList(),
-            groupConversations = listOf(group("Fellowship", listOf("frodo.demo.rocks"))),
-            query = "mordor",
-            self = null,
-        )
+        val items = itemsFor("mordor", groups = listOf(group("Fellowship", listOf("frodo.demo.rocks"))))
         assertTrue(items.none { it is CreateConversationListItem.Groups })
     }
 
