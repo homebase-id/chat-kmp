@@ -94,7 +94,7 @@ data class ConversationListUiState(
 ) {
     /** Nobody to chat with yet, as far as a completed sync can say: before one, a new device looks the same. */
     val welcomesNewUser: Boolean
-        get() = chatSyncCompleted && !initialSyncFailed &&
+        get() = chatSyncCompleted && !initialSyncFailed && !filterByUnread &&
             conversationsContent !is ConversationListContentState.Loading &&
             activeConversations.none { !it.conversation.isWithSelf && !it.conversation.conversationState.isPlaceholder }
 }

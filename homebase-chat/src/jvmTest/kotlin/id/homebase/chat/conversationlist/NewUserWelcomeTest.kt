@@ -1,30 +1,19 @@
 package id.homebase.chat.conversationlist
 
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.remember
-import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
-import com.mohamedrejeb.richeditor.model.rememberRichTextState
 import id.homebase.api.client.auth.OwnerSession
 import id.homebase.api.common.OdinId
-import id.homebase.chat.archivedconversations.ArchivedConversationsUiState
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.widget.OfflineAvatarKoin
 import id.homebase.chat.widget.conversationRow
-import id.homebase.core.ui.theme.HomebaseTheme
 import kotlinx.collections.immutable.persistentListOf
 import org.koin.compose.KoinIsolatedContext
-import java.io.File
-import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -48,30 +37,13 @@ class NewUserWelcomeTest {
     private fun ComposeUiTest.show(state: ConversationListUiState, dark: Boolean = false) {
         setContent {
             KoinIsolatedContext(OfflineAvatarKoin) {
-                HomebaseTheme(darkTheme = dark, followsSystemTheme = false) {
-                    ConversationListUi(
-                        snackbarHostState = remember { SnackbarHostState() },
-                        uiState = state,
-                        messagesUiState = MessageListUiState(),
-                        archivedConversationsUiState = ArchivedConversationsUiState(),
-                        conversationSearchTextFieldState = rememberTextFieldState(),
-                        messageInputTextFieldState = rememberRichTextState(),
-                        messagesSearchTextState = rememberTextFieldState(),
-                        onUiAction = {},
-                        onNavigateToSettingsScreen = {},
-                        onInviteFriend = { invited += it },
-                        onAddContact = { added++ },
-                    )
-                }
+                ChatTab(state, dark, onInviteFriend = { invited += it }, onAddContact = { added++ })
             }
         }
         waitForIdle()
     }
 
-    private fun ComposeUiTest.save(name: String) {
-        val dir = File("build/welcome-shots").apply { mkdirs() }
-        ImageIO.write(onAllNodes(isRoot())[0].captureToImage().toAwtImage(), "png", File(dir, "$name.png"))
-    }
+    private fun ComposeUiTest.save(name: String) = saveShot("welcome-shots", name)
 
     private fun ComposeUiTest.assertWelcomeShownOnce(identity: String) {
         onAllNodesWithText("Invite a friend").assertCountEquals(1)
@@ -111,6 +83,7 @@ class NewUserWelcomeTest {
     fun wideWindow_dark() = runDesktopComposeUiTest(1100, 720) {
         show(newUser(), dark = true)
         save("desktop-dark")
+        assertWelcomeShownOnce("frodo.baggins.demo.rocks")
     }
 
     @Test
@@ -125,6 +98,13 @@ class NewUserWelcomeTest {
         show(newUser().copy(filterByUnread = true, conversationsContent = ConversationListContentState.Empty))
         onNodeWithText("Invite a friend").assertDoesNotExist()
         onNodeWithText("No unread conversations").assertExists()
+    }
+
+    @Test
+    fun wideWindow_unreadFilter_hasNoWelcome() = runDesktopComposeUiTest(1100, 720) {
+        show(newUser().copy(filterByUnread = true, conversationsContent = ConversationListContentState.Empty))
+        onNodeWithText("Invite a friend").assertDoesNotExist()
+        onNodeWithText("Select a conversation").assertExists()
     }
 
     @Test

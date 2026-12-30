@@ -525,7 +525,6 @@
     <string name="chat_welcome_home_named">Welcome home, %1$s</string>
     <string name="chat_welcome_body">This is you on Homebase. Share it, and friends can find you.</string>
     <string name="chat_welcome_add_contact">Add someone already on Homebase</string>
-    <string name="chat_welcome_copy_identity">Copy your identity</string>
     <string name="chat_search_placeholder">Search</string>
     <string name="chat_mark_all_as_read">Mark all as read</string>
     <string name="chat_pin">Pin</string>

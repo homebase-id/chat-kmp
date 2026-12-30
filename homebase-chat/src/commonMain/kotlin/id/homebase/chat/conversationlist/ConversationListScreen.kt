@@ -971,8 +971,6 @@ fun ConversationListUi(
                                 {
                                     NewUserWelcome(
                                         owner = owner,
-                                        large = false,
-                                        haloSide = 136.dp,
                                         onCopyIdentity = copyIdentity,
                                         onInvite = onInviteFriend,
                                         onAddContact = onAddContact,

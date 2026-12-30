@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -68,7 +69,7 @@ fun EmptyDetailPane(
             .background(scheme.surfaceContainerLowest),
         contentAlignment = Alignment.Center,
     ) {
-        val artSide = minOf(maxWidth * 0.5f, maxHeight * 0.34f, 244.dp)
+        val artSide = paneHaloSide()
         val showArt = artSide >= 132.dp
         val showPrivacyNote = maxHeight >= 400.dp && maxWidth >= 320.dp
         val textWidth = (maxWidth - Dimens.Spacing.gutter * 4).coerceIn(0.dp, 360.dp)
@@ -153,8 +154,9 @@ internal fun PanePrivacyNote(modifier: Modifier = Modifier) {
     }
 }
 
-/** The disc's share of the halo's side. */
-internal const val HALO_DISC = 0.44f
+internal fun BoxWithConstraintsScope.paneHaloSide(): Dp = minOf(maxWidth * 0.5f, maxHeight * 0.34f, 244.dp)
+
+internal const val HALO_DISC_FRACTION = 0.44f
 
 @Composable
 internal fun ConversationHalo(
@@ -201,7 +203,7 @@ internal fun ConversationHalo(
             drawNode(c, r * 0.97f, -128f, 4.dp.toPx(), hue.copy(alpha = 0.78f))
             drawNode(c, r * 0.97f, 68f, 2.5.dp.toPx(), hue.copy(alpha = 0.42f))
 
-            val medallion = r * HALO_DISC
+            val medallion = r * HALO_DISC_FRACTION
             drawCircle(disc, radius = medallion, center = c)
             drawCircle(hue.copy(alpha = 0.2f), radius = medallion, center = c)
             drawCircle(

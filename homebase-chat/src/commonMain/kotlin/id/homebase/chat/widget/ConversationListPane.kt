@@ -593,7 +593,7 @@ fun ConversationListPane(
                                         }
                                     }
                                 }
-                            } else if (uiState.filterByUnread || !uiState.welcomesNewUser) {
+                            } else if (!uiState.welcomesNewUser) {
                                 item {
                                     Row(
                                         modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
@@ -660,7 +660,7 @@ fun ConversationListPane(
                             }
                         }
 
-                        if (newUserWelcome != null && !searchActive && !uiState.filterByUnread) {
+                        if (newUserWelcome != null && !searchActive) {
                             item(key = NEW_USER_WELCOME) {
                                 // The bottom room keeps the last button clear of the floating ones.
                                 Box(Modifier.animateItem().padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 152.dp)) {

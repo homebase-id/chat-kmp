@@ -38,9 +38,9 @@ import id.homebase.api.client.auth.initials
 import id.homebase.core.avatars.AvatarOptions
 import id.homebase.core.avatars.OwnerAvatar
 import id.homebase.resources.MR
+import id.homebase.resources.chat_contact_card_copy_identity
 import id.homebase.resources.chat_welcome_add_contact
 import id.homebase.resources.chat_welcome_body
-import id.homebase.resources.chat_welcome_copy_identity
 import id.homebase.resources.chat_welcome_home
 import id.homebase.resources.chat_welcome_home_named
 import id.homebase.resources.contactbook_empty_invite
@@ -49,12 +49,12 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun NewUserWelcome(
     owner: OwnerSession,
-    large: Boolean,
-    haloSide: Dp,
     onCopyIdentity: (String) -> Unit,
     onInvite: (String) -> Unit,
     onAddContact: () -> Unit,
     modifier: Modifier = Modifier,
+    large: Boolean = false,
+    haloSide: Dp = 136.dp,
     enter: Float = 1f,
 ) {
     val identity = owner.odinId.domainName
@@ -64,7 +64,7 @@ fun NewUserWelcome(
                 odinId = owner.odinId,
                 profileImageData = null,
                 initials = owner.initials(),
-                options = AvatarOptions(size = haloSide * HALO_DISC, fontSize = if (large) 34.sp else 24.sp),
+                options = AvatarOptions(size = haloSide * HALO_DISC_FRACTION, fontSize = if (large) 34.sp else 24.sp),
                 sharedTransitionScope = null,
                 animatedVisibilityScope = null,
             )
@@ -89,7 +89,7 @@ fun NewUserWelcome(
             IconButton(onClick = { onCopyIdentity(identity) }) {
                 Icon(
                     Icons.Outlined.ContentCopy,
-                    contentDescription = stringResource(MR.string.chat_welcome_copy_identity),
+                    contentDescription = stringResource(MR.string.chat_contact_card_copy_identity, identity),
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp),
                 )
@@ -129,7 +129,7 @@ fun NewUserWelcomePane(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLowest),
         contentAlignment = Alignment.Center,
     ) {
-        val haloSide = minOf(maxWidth * 0.5f, maxHeight * 0.34f, 244.dp)
+        val haloSide = paneHaloSide()
         // Full height, or the scroll's edge cuts the halo's outer rings.
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
