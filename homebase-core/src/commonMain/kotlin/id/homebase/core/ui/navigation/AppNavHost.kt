@@ -307,6 +307,7 @@ import id.homebase.core.ui.screens.contactbook.ContactBookUiEvent
 import id.homebase.core.ui.screens.contactbook.ContactBookViewModel
 import id.homebase.core.ui.screens.contactbook.ShareContactPickerScreen
 import id.homebase.core.ui.screens.contactbook.components.ContactCardDescriptorSaver
+import id.homebase.core.ui.screens.contactbook.components.InviteFriendSheet
 import id.homebase.core.ui.screens.contactbook.components.ContactCardSaveHost
 import id.homebase.core.ui.screens.contactbook.detail.ContactDetailScreen
 import id.homebase.core.ui.screens.contactbook.CallsTabSlot
@@ -1603,6 +1604,8 @@ fun AppNavHost(
                                             navController.navigate(Route.AccountSettings)
                                         }
                                     }) {
+                                        var inviteFrom by rememberSaveable { mutableStateOf<String?>(null) }
+                                        inviteFrom?.let { InviteFriendSheet(identity = it, onDismiss = { inviteFrom = null }) }
                                         DriveSyncPromptHost {
                                             ConversationListScreen(
                                                 viewModel = conversationListViewModel,
@@ -1684,6 +1687,8 @@ fun AppNavHost(
                                                         Route.ChatMoments(conversationId.toString(), momentIds.map(Uuid::toString))
                                                     )
                                                 },
+                                                onInviteFriend = { inviteFrom = it },
+                                                onAddContact = { navController.navigate(Route.AddContact(identityOnly = true)) },
                                                 newConversationPane = { onDismiss, onConversationOpened ->
                                                     NewConversationPaneHost(
                                                         onDismiss = onDismiss,

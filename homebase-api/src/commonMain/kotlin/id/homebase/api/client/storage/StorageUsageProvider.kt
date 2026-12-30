@@ -18,7 +18,10 @@ data class StorageUsage(
     val publicWebPresence: Boolean? = null,
     /** Who hosts the identity; null when the server names no hosting provider */
     val hostingProvider: HostingProvider? = null,
-)
+) {
+    /** The hosting provider when it has a page to verify or upgrade on */
+    val upgradeProvider: HostingProvider? get() = hostingProvider?.takeIf { it.upgradeUrl != null }
+}
 
 /** The company that hosts the identity, and its page for a bigger plan, ready to open (null when it has none). */
 @Serializable

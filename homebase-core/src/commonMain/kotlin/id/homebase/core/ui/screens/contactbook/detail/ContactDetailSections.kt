@@ -97,6 +97,7 @@ import id.homebase.resources.circle_member_pending
 import id.homebase.resources.contactbook_detail_bio
 import id.homebase.resources.contactbook_detail_social
 import id.homebase.resources.contactbook_detail_circles
+import id.homebase.resources.edit
 import id.homebase.resources.contactbook_detail_circles_connect
 import id.homebase.resources.contactbook_detail_circles_empty
 import id.homebase.resources.contactbook_detail_contact_details
@@ -226,13 +227,20 @@ fun CirclesSection(
     circles: List<ContactCircleUi>,
     isConnected: Boolean,
     onCircleClicked: (String) -> Unit,
+    onEdit: (() -> Unit)? = null,
 ) {
     Spacer(modifier = Modifier.height(20.dp))
-    Text(
-        text = stringResource(MR.string.contactbook_detail_circles),
-        style = MaterialTheme.typography.titleSmall,
+    Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-    )
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(MR.string.contactbook_detail_circles),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.weight(1f),
+        )
+        if (onEdit != null) TextButton(onClick = onEdit) { Text(stringResource(MR.string.edit)) }
+    }
     Spacer(modifier = Modifier.height(8.dp))
     when {
         circles.isNotEmpty() -> FlowRow(

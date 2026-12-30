@@ -102,6 +102,8 @@ import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.connections.ConnectRequestAction
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.connections.ConnectRequestBottomSheet
+import id.homebase.core.ui.screens.contactbook.components.ChangeAccessSheet
+import id.homebase.core.ui.screens.contactbook.components.joinedCircleNames
 import id.homebase.core.ui.screens.contactbook.components.CircleMembersSheet
 import id.homebase.core.connections.ConnectRequestViewModel
 import id.homebase.core.ui.screens.contactbook.components.ContactBookAvatar
@@ -181,7 +183,6 @@ import id.homebase.resources.contact_unreview_remove_and_confirm
 import id.homebase.resources.contact_unreview_busy
 import id.homebase.resources.contact_unreview_failed
 import id.homebase.resources.contact_unreview_title
-import id.homebase.resources.contact_unreview_unnamed_circle
 import id.homebase.resources.contact_unreview_remove_failed
 import id.homebase.resources.contact_unreview_remove_failed_title
 import org.jetbrains.compose.resources.StringResource
@@ -350,6 +351,21 @@ fun ContactDetailScreen(
             } else null,
             onSubmit = { ids -> viewModel.onAction(ContactDetailAction.ReviewSubmitted(ids)) },
             onDismiss = { viewModel.onAction(ContactDetailAction.ReviewDismissed) },
+        )
+    }
+
+    uiState.access?.let { access ->
+        val entry = uiState.entry
+        ChangeAccessSheet(
+            displayName = entry?.displayName.orEmpty(),
+            odinId = entry?.odinId,
+            avatar = entry?.let { { ContactBookAvatar(entry = it, size = 52.dp) } },
+            groups = uiState.reviewCircleGroups,
+            unlistedCircles = uiState.unlistedCircles,
+            connectedAtMs = uiState.connectedAtMs,
+            introducedBy = uiState.introducedByName,
+            state = access,
+            onAction = { viewModel.onAction(ContactDetailAction.AccessChanged(it)) },
         )
     }
 
@@ -551,6 +567,9 @@ private fun ContactDetailContent(
                                                             onCircleClicked = {
                                                                 onAction(ContactDetailAction.CircleClicked(it))
                                                             },
+                                                            onEdit = if (uiState.canEditAccess) {
+                                                                { onAction(ContactDetailAction.EditAccessClicked) }
+                                                            } else null,
                                                         )
                                                     }
                                                 }
@@ -1000,8 +1019,7 @@ private fun UnreviewDialog(
     onDismiss: () -> Unit,
 ) {
     val blocked = state.blockingCircles.isNotEmpty()
-    val unnamed = stringResource(MR.string.contact_unreview_unnamed_circle)
-    val circleNames = state.blockingCircles.joinToString { it.name?.ifBlank { null } ?: unnamed }
+    val circleNames = joinedCircleNames(state.blockingCircles.map { it.name.orEmpty() })
     val cancel: @Composable () -> Unit = {
         TextButton(onClick = onDismiss, enabled = !state.isSubmitting) { Text(stringResource(MR.string.cancel)) }
     }

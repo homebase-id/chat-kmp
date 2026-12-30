@@ -78,5 +78,9 @@ fun contactStateOf(
     }
 }
 
+/** Reviewed, and what they have is known: a connection from the cache, or one just accepted, has no access grant yet. */
+fun canEditAccess(connection: RedactedIdentityConnectionRegistration?, state: ContactState?, circlesLoaded: Boolean): Boolean =
+    circlesLoaded && connection?.accessGrant != null && (state == ContactState.Chat || state == ContactState.Circle)
+
 /** True for a circle whose owning app enrols members itself, rather than one the user curates. */
 fun RedactedCircleDefinition.isAppDefaultCircle(): Boolean = grantOn != CircleGrantOn.None

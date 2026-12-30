@@ -78,6 +78,28 @@ class MailModelsSerializationTest {
         assertTrue(status.dkimRecords.isEmpty())
     }
 
+    @Test
+    fun emailInThePlanAndWhenItEndsParse() {
+        val lost = OdinSystemSerializer.deserialize<MailAppStatus>(
+            """{ "tenantMailEnabled": true, "emailAllowed": false, "emailEndsAt": 1801094400000, "maxAliases": 0 }"""
+        )
+        assertEquals(false, lost.emailAllowed)
+        assertEquals(1801094400000L, lost.emailEndsAt)
+
+        val allowed = OdinSystemSerializer.deserialize<MailAppStatus>("""{ "emailAllowed": true, "emailEndsAt": null }""")
+        assertEquals(true, allowed.emailAllowed)
+        assertNull(allowed.emailEndsAt)
+    }
+
+    /** An older server says neither: not the same as a no. */
+    @Test
+    fun emailInThePlanIsNullFromAnOlderServer() {
+        val status = OdinSystemSerializer.deserialize<MailAppStatus>("""{ "tenantMailEnabled": true, "mailboxProvisioned": true }""")
+
+        assertNull(status.emailAllowed)
+        assertNull(status.emailEndsAt)
+    }
+
     /** odin-core writes enums camelCase; the request bodies must match, or setup quietly makes an encrypted mailbox. */
     @Test
     fun modeRoundTripsInTheServerSpelling() {

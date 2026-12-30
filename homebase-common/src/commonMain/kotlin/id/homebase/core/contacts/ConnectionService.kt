@@ -8,6 +8,7 @@ import id.homebase.api.client.BlockingCircle
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.blockingCircles
+import id.homebase.api.client.lostConnection
 import id.homebase.api.client.connections.CircleEnrollmentCandidates
 import id.homebase.api.client.connections.CircleWithMembers
 import id.homebase.api.client.connections.CreateAppCircleRequest
@@ -52,6 +53,9 @@ class UnreviewBlockedException(
     val circles: List<BlockingCircle>,
     cause: Throwable? = null,
 ) : RuntimeException("Un-review blocked by ${circles.size} circle(s)", cause)
+
+/** What [ConnectionService.changeAccess] left as it was, and why the first of it was refused. */
+class AccessChangeFailure(val circleIds: Set<Uuid>, val cause: Exception)
 
 data class ConnectionState(
     val isLoaded: Boolean,
@@ -404,6 +408,44 @@ class ConnectionService(
         asContacts { reviewConnection(odinId, circleIds) }
         refresh()
     }
+
+    private fun holdsOrAwaits(odinId: OdinId, circleId: Uuid): Boolean {
+        val circle = _circles.value.circle(circleId.toHexString())
+        val grant = get(odinId)?.accessGrant
+        return circle != null && (odinId in circle.members || circle.pendingMembers.any { it.odinId == odinId }) ||
+            grant != null && (circleId in grant.pendingCircleIds || grant.awaitingApps.any { it.circleIdHex == circleId.toHexString() })
+    }
+
+    /** In the service's scope, so leaving the screen doesn't stop it halfway. Null when all of it was done. */
+    suspend fun changeAccess(odinId: OdinId, add: List<Uuid>, remove: List<Uuid>): AccessChangeFailure? = scope.async {
+        val refused = linkedMapOf<Uuid, Exception>()
+        suspend fun attempt(circleIds: List<Uuid>, change: suspend () -> Unit): Exception? = try {
+            change()
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Changing $odinId's access to $circleIds failed" }
+            circleIds.associateWithTo(refused) { e }
+            e
+        }
+        // A registration from the cache never has a stamp, so a missing one is read again.
+        if (get(odinId)?.reviewedAt == null) refresh()
+        // Someone only their circles counted as reviewed would be New again once out of them, so the stamp comes first.
+        val reviewed = get(odinId)?.reviewedAt != null
+        val notStamped = if (add.isNotEmpty() || !reviewed) attempt(add) { asContacts { reviewConnection(odinId, add) } } else null
+        var stop = notStamped?.takeIf { !reviewed || it.lostConnection() }
+        for (circleId in remove) {
+            val stopped = stop
+            if (stopped != null) refused[circleId] = stopped
+            else stop = attempt(listOf(circleId)) { changeCircle(circleId, takesAway = true) { removeFromCircle(circleId, odinId) } }
+                ?.takeIf { it.lostConnection() }
+        }
+        refresh()
+        // A call whose answer was lost may still have been carried out.
+        val unchanged = refused.filterKeys { holdsOrAwaits(odinId, it) != (it in add) }
+        unchanged.values.firstOrNull()?.let { AccessChangeFailure(unchanged.keys, it) }
+    }.await()
 
     /**
      * Clear [odinId]'s review stamp, dropping them back to New.

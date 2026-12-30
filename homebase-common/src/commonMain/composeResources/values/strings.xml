@@ -521,6 +521,10 @@
     <string name="chat_select_a_conversation">Select a conversation</string>
     <string name="chat_select_a_conversation_hint">Open one from the list, or start something new.</string>
     <string name="chat_select_a_conversation_privacy">End-to-end encrypted, on a server you own</string>
+    <string name="chat_welcome_home">Welcome home</string>
+    <string name="chat_welcome_home_named">Welcome home, %1$s</string>
+    <string name="chat_welcome_body">This is you on Homebase. Share it, and friends can find you.</string>
+    <string name="chat_welcome_add_contact">Add someone already on Homebase</string>
     <string name="chat_search_placeholder">Search</string>
     <string name="chat_mark_all_as_read">Mark all as read</string>
     <string name="chat_pin">Pin</string>
@@ -1260,6 +1264,19 @@
     <string name="email_no_server_note">We asked your server and it answered no — this isn't a network problem, and there is nothing wrong with your identity.</string>
     <string name="email_no_server_retry">Check again</string>
     <string name="email_no_server_close">Close</string>
+    <string name="email_plan_title">Your plan doesn't include email</string>
+    <string name="email_plan_address">Get an address at your own identity, like %1$s.</string>
+    <string name="email_plan_offer">Verify with a card for free, or choose a bigger plan.</string>
+    <string name="email_plan_ask_host">Ask whoever runs your server to turn it on.</string>
+    <string name="email_plan_verify">Verify for free</string>
+    <string name="email_plan_see_plans">See plans</string>
+    <string name="email_plan_lost_title">You can't send email anymore.</string>
+    <string name="email_plan_lost_body">You'll still receive mail until %1$s.</string>
+    <string name="email_plan_lost_ask_host">Ask whoever runs your server to keep your email on.</string>
+    <string name="email_plan_lost_offer">Verify or upgrade to keep your email.</string>
+    <string name="email_plan_off_title">Your email is off.</string>
+    <string name="email_plan_off_body">New mail is being turned away. You can still read your old mail.</string>
+    <string name="email_plan_off_offer">Verify or upgrade to turn it back on.</string>
     <string name="email_checking">Checking with your server…</string>
     <string name="email_unreachable_title">Could not reach your server</string>
     <string name="email_unreachable_body">This is not the same as your server having no email — we simply did not get an answer.</string>
@@ -2217,6 +2234,16 @@
     <string name="contact_review_requested_on">Requested %1$s</string>
     <string name="contact_review_accept_failed">Couldn't accept the request. Please try again.</string>
 
+    <string name="contact_access_current">Current</string>
+    <string name="contact_access_choose">Choose access</string>
+    <string name="contact_access_choose_desc">Change their circles, your location, or app access.</string>
+    <string name="contact_access_group_apps_caption">What these apps share with them.</string>
+    <string name="contact_access_just_chat_unlisted">Takes them out of every circle you can change here. They stay in: %1$s.</string>
+    <string name="contact_access_unlisted">They're also in circles you can't change here: %1$s.</string>
+    <string name="contact_access_remove_title">Remove access?</string>
+    <string name="contact_access_remove_body">%1$s will be taken out of: %2$s. Anything you share with them through these circles, such as Drive files or your location, stops at once.</string>
+    <string name="contact_access_sign_in_first">Sign in to Contacts first.</string>
+    <string name="contact_access_failed">Couldn't change: %1$s. %2$s</string>
     <string name="contact_unreview_title">Mark as new?</string>
     <string name="contact_unreview_body">%1$s keeps every circle and every bit of access they already have. This only clears your record of having reviewed them.</string>
     <string name="contact_unreview_confirm">Mark as new</string>

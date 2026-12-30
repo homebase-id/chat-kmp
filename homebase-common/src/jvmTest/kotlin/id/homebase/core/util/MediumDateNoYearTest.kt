@@ -14,12 +14,16 @@ class MediumDateNoYearTest {
     @AfterTest
     fun restoreLocale() = Locale.setDefault(originalLocale)
 
-    private fun format(locale: Locale): String {
+    private fun format(
+        locale: Locale,
+        date: LocalDate = LocalDate.of(2026, 5, 8),
+        formatter: (Instant) -> String = ::formatMediumDateNoYear,
+    ): String {
         Locale.setDefault(locale)
         val instant = Instant.fromEpochMilliseconds(
-            LocalDate.of(2026, 5, 8).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+            date.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
         )
-        return formatMediumDateNoYear(instant)
+        return formatter(instant)
     }
 
     @Test
@@ -30,4 +34,12 @@ class MediumDateNoYearTest {
 
     @Test
     fun danishIsDayFirst() = assertEquals("8. maj", format(Locale.of("da", "DK")))
+
+    @Test
+    fun theLongFormSpellsTheMonthOut() {
+        fun january(locale: Locale) = format(locale, LocalDate.of(2027, 1, 28), ::formatLongDateNoYear)
+        assertEquals("January 28", january(Locale.US))
+        assertEquals("28 January", january(Locale.UK))
+        assertEquals("28. januar", january(Locale.of("da", "DK")))
+    }
 }

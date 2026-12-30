@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,14 +61,7 @@ fun EmptyDetailPane(
 ) {
     val scheme = MaterialTheme.colorScheme
 
-    // One-shot only: a looping animation here pins the Skiko render loop for as long as the
-    // pane is empty, which on desktop is most of the session.
-    var entered by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { entered = true }
-    val enter by animateFloatAsState(
-        targetValue = if (entered) 1f else 0f,
-        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
-    )
+    val enter by rememberPaneEnterAlpha()
 
     BoxWithConstraints(
         modifier = modifier
@@ -74,7 +69,7 @@ fun EmptyDetailPane(
             .background(scheme.surfaceContainerLowest),
         contentAlignment = Alignment.Center,
     ) {
-        val artSide = minOf(maxWidth * 0.5f, maxHeight * 0.34f, 244.dp)
+        val artSide = paneHaloSide()
         val showArt = artSide >= 132.dp
         val showPrivacyNote = maxHeight >= 400.dp && maxWidth >= 320.dp
         val textWidth = (maxWidth - Dimens.Spacing.gutter * 4).coerceIn(0.dp, 360.dp)
@@ -89,7 +84,14 @@ fun EmptyDetailPane(
                     side = artSide,
                     enter = enter,
                     modifier = Modifier.padding(bottom = 28.dp),
-                )
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.Chat,
+                        contentDescription = null,
+                        tint = scheme.onPrimaryContainer,
+                        modifier = Modifier.size(artSide * 0.19f),
+                    )
+                }
             }
             Text(
                 text = title,
@@ -111,44 +113,62 @@ fun EmptyDetailPane(
         }
 
         if (showPrivacyNote) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(Dimens.Spacing.gutter * 2)
-                    .graphicsLayer { alpha = enter },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Lock,
-                    contentDescription = null,
-                    tint = scheme.onSurfaceVariant.copy(alpha = 0.65f),
-                    modifier = Modifier.size(13.dp),
-                )
-                Spacer(Modifier.size(Dimens.Spacing.item))
-                Text(
-                    text = stringResource(MR.string.chat_select_a_conversation_privacy),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant.copy(alpha = 0.65f),
-                    textAlign = TextAlign.Center,
-                )
-            }
+            PanePrivacyNote(Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = enter })
         }
     }
 }
 
 @Composable
-private fun ConversationHalo(
+internal fun rememberPaneEnterAlpha(): State<Float> {
+    // One-shot only: a looping animation here pins the Skiko render loop for as long as the
+    // pane is empty, which on desktop is most of the session.
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    return animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+    )
+}
+
+@Composable
+internal fun PanePrivacyNote(modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+    Row(
+        modifier = modifier.fillMaxWidth().padding(Dimens.Spacing.gutter * 2),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Lock,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(13.dp),
+        )
+        Spacer(Modifier.size(Dimens.Spacing.item))
+        Text(
+            text = stringResource(MR.string.chat_select_a_conversation_privacy),
+            style = MaterialTheme.typography.labelMedium,
+            color = color,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+internal fun BoxWithConstraintsScope.paneHaloSide(): Dp = minOf(maxWidth * 0.5f, maxHeight * 0.34f, 244.dp)
+
+internal const val HALO_DISC_FRACTION = 0.44f
+
+@Composable
+internal fun ConversationHalo(
     side: Dp,
     enter: Float,
     modifier: Modifier = Modifier,
+    center: @Composable () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val hue = scheme.primary
     val hairline = scheme.outlineVariant
     val disc = scheme.primaryContainer
-    val glyph = scheme.onPrimaryContainer
 
     Box(
         modifier = modifier
@@ -183,7 +203,7 @@ private fun ConversationHalo(
             drawNode(c, r * 0.97f, -128f, 4.dp.toPx(), hue.copy(alpha = 0.78f))
             drawNode(c, r * 0.97f, 68f, 2.5.dp.toPx(), hue.copy(alpha = 0.42f))
 
-            val medallion = r * 0.44f
+            val medallion = r * HALO_DISC_FRACTION
             drawCircle(disc, radius = medallion, center = c)
             drawCircle(hue.copy(alpha = 0.2f), radius = medallion, center = c)
             drawCircle(
@@ -194,12 +214,7 @@ private fun ConversationHalo(
             )
         }
 
-        Icon(
-            imageVector = Icons.AutoMirrored.Outlined.Chat,
-            contentDescription = null,
-            tint = glyph,
-            modifier = Modifier.size(side * 0.19f),
-        )
+        center()
     }
 }
 

@@ -70,10 +70,16 @@ data class ContactDetailUiState(
     val review: ReviewSheetState? = null,
     /** Non-null exactly while an incoming request is pending; it is reviewed in place, and submitting accepts it. */
     val requestReview: ReviewSheetState? = null,
+    /** When the connection was made, epoch-millis; null while only the cached connection is known, which has no such date. */
+    val connectedAtMs: Long? = null,
+    val canEditAccess: Boolean = false,
+    val access: AccessEditState? = null,
     /** Non-null while the un-review confirmation is open. */
     val unreview: UnreviewState? = null,
     /** User-defined circles this contact belongs to, real or pending (system circles excluded), A–Z. */
     val circles: List<ContactCircleUi> = emptyList(),
+    /** Names of the personal circles they are in that this app doesn't list. */
+    val unlistedCircles: List<String> = emptyList(),
     /** Open circle-detail dialog (tapped a chip in [circles]), or null when dismissed. View-only
      *  from this screen — [CircleMembersUi.manageable] is always false here. */
     val circleDetail: CircleMembersUi? = null,
@@ -205,6 +211,8 @@ sealed interface ContactDetailAction {
     /** Clear the review stamp, dropping the contact back to New. */
     /** Accept the pending incoming request with the circles picked in its review. */
     data class RequestReviewSubmitted(val circleIds: Set<String>) : ContactDetailAction
+    data object EditAccessClicked : ContactDetailAction
+    data class AccessChanged(val action: AccessEditAction) : ContactDetailAction
     data object UnreviewClicked : ContactDetailAction
     data object UnreviewConfirmed : ContactDetailAction
     data object UnreviewLeavingCirclesConfirmed : ContactDetailAction

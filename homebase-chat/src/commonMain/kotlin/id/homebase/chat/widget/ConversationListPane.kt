@@ -165,13 +165,13 @@ fun ConversationListPane(
     searchFocusRequester: FocusRequester? = null,
     archivedUiState: ArchivedConversationsUiState = ArchivedConversationsUiState(),
     listPaneVisible: Boolean = true,
+    newUserWelcome: (@Composable () -> Unit)? = null,
     onProfileClick: () -> Unit,
     onUiAction: (ConversationListUiAction) -> Unit,
 ) {
     val twoPaneWindow = isExpandedLayout()
     val persistentSearch = usesPointerUx() && !uiState.showArchived
-    val searchTyping by remember(searchTextState) { derivedStateOf { searchTextState.text.isNotEmpty() } }
-    val searchActive = uiState.isSearchActive || (persistentSearch && searchTyping)
+    val searchActive = isSearchingConversations(uiState, searchTextState)
     val paneContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest
     val topBarState = rememberTopAppBarState()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(topBarState)
@@ -592,7 +592,7 @@ fun ConversationListPane(
                                         }
                                     }
                                 }
-                            } else {
+                            } else if (!uiState.welcomesNewUser) {
                                 item {
                                     Row(
                                         modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
@@ -655,6 +655,15 @@ fun ConversationListPane(
                                             onUiAction = onUiAction,
                                         )
                                     }
+                                }
+                            }
+                        }
+
+                        if (newUserWelcome != null) {
+                            item(key = NEW_USER_WELCOME) {
+                                // The bottom room keeps the last button clear of the floating ones.
+                                Box(Modifier.animateItem().padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 152.dp)) {
+                                    newUserWelcome()
                                 }
                             }
                         }
@@ -917,6 +926,7 @@ private fun ActionButton(
 }
 
 private const val UNREAD_FILTER = "unread-filter"
+private const val NEW_USER_WELCOME = "new-user-welcome"
 
 private val ConversationListContentModel.listKey: Any
     get() = when (this) {
@@ -924,3 +934,10 @@ private val ConversationListContentModel.listKey: Any
         is ConversationListContentModel.Message -> message.id
         is ConversationListContentModel.Header -> resource.key
     }
+
+/** On a desktop the search field is always there, so typing in it is what starts a search. */
+@Composable
+internal fun isSearchingConversations(uiState: ConversationListUiState, searchTextState: TextFieldState): Boolean {
+    val typing by remember(searchTextState) { derivedStateOf { searchTextState.text.isNotEmpty() } }
+    return uiState.isSearchActive || (usesPointerUx() && !uiState.showArchived && typing)
+}

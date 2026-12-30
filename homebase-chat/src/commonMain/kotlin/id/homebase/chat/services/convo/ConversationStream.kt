@@ -991,6 +991,7 @@ class ConversationStream(
         val startedAt = Clock.System.now().toEpochMilliseconds()
         val c = credentialsManager.requireActiveCredentials()
 
+        val roundsRead = initialLoad.roundsWithRows
         val files = dbm.chatReadCount.selectAllConversations(c.getIdentityId())
         val afterQuery = Clock.System.now().toEpochMilliseconds()
 
@@ -1036,7 +1037,7 @@ class ConversationStream(
         lateinit var reload: ReloadedRows
         _conversations.update { current ->
             reload = reloadedRows(current.items, disk)
-            initialLoad.loaded(reload.items, current.dataReady)
+            initialLoad.loaded(reload.items, current.dataReady, roundsRead)
         }
         _conversations.update(initialLoad::settle)
         reload.remoteLastReadAdvancedIds.forEach(::markUnreadDirty)
@@ -1521,7 +1522,10 @@ class ConversationStream(
         // A sync that wrote the list and still runs brings the messages: until it has, a row mustn't say it has none.
         reloadAfterSync(recount = true, lastMessages = { hadRows || !ready.listWritten || lastChatSyncStop != null }) {
             // Its sync goes on to the messages: the list is whole without them.
-            if (ready.listWritten) initialLoad.syncRoundFinished(completed = true)
+            if (ready.listWritten) {
+                initialLoad.rowsLanded()
+                initialLoad.syncRoundFinished(completed = true)
+            }
             loadNames()
             do {
                 val stop = lastChatSyncStop
@@ -1563,6 +1567,7 @@ class ConversationStream(
 
     private fun noteChatSyncRound(result: BackendEvent.DriveResult, reloadFollows: Boolean) {
         // A paused round says nothing about the first sync: it stays pending, not failed.
+        if (reloadFollows) initialLoad.rowsLanded()
         if (result !is BackendEvent.DriveResult.Cancelled) initialLoad.syncRoundFinished(result is BackendEvent.DriveResult.Completed)
         if (!reloadFollows) _conversations.update(initialLoad::settle)
     }
@@ -1741,6 +1746,8 @@ data class ConversationsData(
     val items: List<ConversationUiModel> = emptyList(),
     val enrichment: EnrichmentState = EnrichmentState(),
     val initialSyncFailed: Boolean = false,
+    /** A sync of Chat's has completed and [items] has what it brought; [ConversationStream.syncCompleted] comes before the rows. */
+    val hasSyncedRows: Boolean = false,
 )
 
 /**
@@ -1786,16 +1793,27 @@ internal class InitialLoadGate(private val held: () -> Boolean = { false }) {
     @Volatile
     private var loadDone = false
 
+    @Volatile
+    private var roundsRead = -1
+
+    private val _roundsWithRows = MutableStateFlow(0)
+
+    /** Taken before a load's query, for [loaded]: rows that land while it runs may not be in it. */
+    val roundsWithRows: Int get() = _roundsWithRows.value
+
     // Never by seed: a round that was cut off leaves its drive Completed too.
     private val _syncCompleted = MutableStateFlow(false)
     val syncCompleted: StateFlow<Boolean> = _syncCompleted.asStateFlow()
 
-    fun loaded(items: List<ConversationUiModel>, wasReady: Boolean): ConversationsData {
+    fun loaded(items: List<ConversationUiModel>, wasReady: Boolean, roundsRead: Int = roundsWithRows): ConversationsData {
+        // Not the highest: a load that began earlier but ends last puts its older rows in the list.
+        this.roundsRead = roundsRead
         val ready = wasReady || (!held() && (items.isNotEmpty() || sync != Sync.Pending))
         val data = ConversationsData(
             dataReady = ready,
             items = items,
             initialSyncFailed = ready && items.isEmpty() && sync == Sync.Failed,
+            hasSyncedRows = hasSyncedRows(),
         )
         loadDone = true
         return data
@@ -1809,6 +1827,10 @@ internal class InitialLoadGate(private val held: () -> Boolean = { false }) {
             else -> Unit
         }
     }
+
+    fun rowsLanded() = _roundsWithRows.update { it + 1 }
+
+    private fun hasSyncedRows() = _syncCompleted.value && roundsRead == roundsWithRows
 
     fun syncRoundFinished(completed: Boolean) {
         sync = if (completed || sync == Sync.Done) Sync.Done else Sync.Failed
@@ -1825,6 +1847,7 @@ internal class InitialLoadGate(private val held: () -> Boolean = { false }) {
         return current.copy(
             dataReady = true,
             initialSyncFailed = current.items.isEmpty() && sync == Sync.Failed,
+            hasSyncedRows = hasSyncedRows(),
         )
     }
 
@@ -1836,6 +1859,8 @@ internal class InitialLoadGate(private val held: () -> Boolean = { false }) {
     fun reset() {
         sync = Sync.Pending
         loadDone = false
+        // Counts on, so a load the last session left running can't pass for this one's.
+        rowsLanded()
         _syncCompleted.value = false
     }
 }

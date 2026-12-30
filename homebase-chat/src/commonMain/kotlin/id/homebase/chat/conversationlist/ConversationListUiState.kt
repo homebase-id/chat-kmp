@@ -17,6 +17,7 @@ import id.homebase.api.image.ImageMetadata
 import id.homebase.chat.event.EventDescriptor
 import id.homebase.api.video.VideoProcessingPhase
 import id.homebase.core.contacts.ContactUiModel
+import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.EmergencyLocateNotice
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.moments.ConversationMoments
@@ -67,6 +68,7 @@ data class ConversationListUiState(
     val driveIsSyncing: Boolean = false,
     val hasDriveError: Boolean = false,
     val initialSyncFailed: Boolean = false,
+    val hasSyncedRows: Boolean = false,
     /**
      * Deadline of the chat-list top-bar sharing pin, else null: the later of my outgoing shares
      * (#816) and anyone sharing their live location with me (#1012, quantized live-relay
@@ -90,7 +92,13 @@ data class ConversationListUiState(
      *  [id.homebase.core.settings.UserPreferences.conversationListTopId]. Compared against the
      *  current #1 by [shouldScrollToTop] on every return to the list. */
     val listTopSnapshotId: Uuid? = null,
-)
+) {
+    /** Nobody to chat with yet, as far as a completed sync can say: before one, a new device looks the same. */
+    val welcomesNewUser: Boolean
+        get() = hasSyncedRows && !initialSyncFailed && !filterByUnread &&
+            conversationsContent !is ConversationListContentState.Loading &&
+            activeConversations.none { !it.conversation.isWithSelf && it.conversation.conversationState != ConversationState.Deleted }
+}
 
 @Immutable
 data class NextMention(val messageId: Uuid, val userDateMs: Long, val pendingCount: Int)
