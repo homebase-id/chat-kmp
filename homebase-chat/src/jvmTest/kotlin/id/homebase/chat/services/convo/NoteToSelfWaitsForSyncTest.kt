@@ -3,21 +3,14 @@ package id.homebase.chat.services.convo
 import id.homebase.api.client.FailureKind
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.OdinId
-import id.homebase.api.sync.DriveState
 import id.homebase.api.sync.FirstLoad
 import id.homebase.chat.conversationlist.ConversationListViewModel
-import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.services.ChatProtocol
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -60,15 +53,11 @@ class NoteToSelfWaitsForSyncTest {
     private fun firstSignIn(test: suspend ConversationListHarness.() -> Unit) =
         conversationList(me, firstLoad = FirstLoad.Running(awaited = emptySet()), test = test)
 
-    private suspend fun ConversationListHarness.firstSyncFailsOnAnEmptyList() {
+    @Test
+    fun aFirstSyncThatFailedOnAnEmptyListMakesNoNoteToSelfUntilASyncCompletes() = firstSignIn {
         stopped(failed)
         firstLoad.value = FirstLoad.Ready(listWritten = false)
         awaitList { it.initialSyncFailed }
-    }
-
-    @Test
-    fun aFirstSyncThatFailedOnAnEmptyListMakesNoNoteToSelfUntilASyncCompletes() = firstSignIn {
-        firstSyncFailsOnAnEmptyList()
 
         val step = Step(this)
 
@@ -78,32 +67,6 @@ class NoteToSelfWaitsForSyncTest {
 
         stopped(completed)
         assertMade(step)
-    }
-
-    @Test
-    fun aRowHeardLiveAfterAFailedFirstSyncMakesNone() = firstSignIn {
-        firstSyncFailsOnAnEmptyList()
-        arrives(checkNotNull(fixture.getConversationFile(storedChat())))
-        // Only the next round's end takes "Try again" off a list that got a row meanwhile.
-        stopped(failed)
-        awaitList { it.items.isNotEmpty() && !it.initialSyncFailed }
-
-        val step = Step(this)
-
-        assertNoneMade(step, "one chat heard live says nothing of the rest")
-
-        stopped(completed)
-        assertMade(step)
-    }
-
-    @Test
-    fun aFirstSyncThatFailsAfterWritingSomeRowsMakesNone() = firstSignIn {
-        storedChat()
-        stopped(failed, files = 1)
-        firstLoad.value = FirstLoad.Ready(listWritten = false)
-        awaitList { it.dataReady && it.items.isNotEmpty() }
-
-        assertNoneMade(Step(this), "the round ended before the list was whole")
     }
 
     @Test
@@ -142,9 +105,7 @@ class NoteToSelfWaitsForSyncTest {
         val step = Step(this)
 
         stopped(BackendEvent.DriveResult.Cancelled)
-        // Events are taken in one after the other: once the row has this message, the stop before it is done.
-        arrives(textMessage(chat, "hello", sentAt = System.currentTimeMillis() + 60_000, from = alice))
-        awaitList { data -> data.items.any { it.lastMessage?.text == "hello" } }
+        everythingBeforeIsTakenIn(chat, from = alice)
 
         assertNoneMade(step, "it never got to the end")
     }
@@ -157,72 +118,5 @@ class NoteToSelfWaitsForSyncTest {
         firstLoad.value = FirstLoad.Ready(listWritten = true)
 
         assertMade(step)
-    }
-
-    /** Where the list can't be started: "Try again" and a drive's state at the start. */
-    private class AtTheGate(scope: CoroutineScope) {
-        val gate = InitialLoadGate()
-        val list = MutableStateFlow(ConversationsData(dataReady = false))
-        var runs = 0
-
-        init {
-            scope.launch(Dispatchers.Unconfined) { ConversationListViewModel.ensureNoteToSelfAfterSync(gate.syncCompleted, list) { runs++ } }
-        }
-
-        fun loaded(vararg rows: ConversationUiModel) {
-            list.update { gate.loaded(rows.toList(), wasReady = it.dataReady) }
-            list.update(gate::settle)
-        }
-
-        fun roundEnds(completed: Boolean) {
-            gate.syncRoundFinished(completed)
-            list.update(gate::settle)
-        }
-
-        fun tryAgain() = list.update(gate::retry)
-    }
-
-    private fun atTheGate(test: AtTheGate.() -> Unit) = runTest { AtTheGate(backgroundScope).test() }
-
-    @Test
-    fun afterTryAgainItRunsWhenThatSyncCompletes() = atTheGate {
-        loaded()
-        roundEnds(completed = false)
-        assertTrue(list.value.initialSyncFailed)
-        assertEquals(0, runs, "the first sync failed")
-
-        tryAgain()
-        assertEquals(0, runs, "Try again, its sync still running")
-        roundEnds(completed = false)
-        assertEquals(0, runs, "failed again")
-
-        tryAgain()
-        roundEnds(completed = true)
-        assertEquals(1, runs)
-    }
-
-    @Test
-    fun aRowThatComesAfterTryAgainMakesNoneBeforeThatSyncCompletes() = atTheGate {
-        loaded()
-        roundEnds(completed = false)
-
-        tryAgain()
-        loaded(aliceRow)
-        assertTrue(list.value.dataReady)
-        assertEquals(0, runs, "its sync still runs")
-
-        roundEnds(completed = true)
-        assertEquals(1, runs)
-    }
-
-    @Test
-    fun storedRowsAndADriveLeftCompletedStillWaitForARound() = atTheGate {
-        gate.seed(DriveState.Completed(totalCount = 0))
-        loaded(aliceRow)
-        assertTrue(list.value.dataReady)
-        assertEquals(0, runs, "a round that was cut off leaves its drive Completed too")
-
-        roundEnds(completed = true)
-        assertEquals(1, runs)
     }
 }

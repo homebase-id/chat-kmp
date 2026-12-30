@@ -99,13 +99,9 @@ class ConversationFirstLoadTest {
 
         suspend fun arrives(file: HomebaseFile) = list.arrives(file)
 
-        /** Only hearing it live gives a row this message, and events are taken in one after the other: once the row has it, what came before is done. */
-        suspend fun everythingBeforeIsTakenIn() {
-            arrives(text())
-            awaitRow { it.lastMessage?.text == "hello" }
-        }
+        suspend fun everythingBeforeIsTakenIn() = list.everythingBeforeIsTakenIn(chatGroup, alice, base)
 
-        fun text() = list.textMessage(chatGroup, "hello", base, from = alice)
+        fun text() = list.text(chatGroup, alice, base)
 
         suspend fun progress() = fixture.eventBus.emit(BackendEvent.DriveEvent.Progress(fixture.chatDriveId, 1))
 

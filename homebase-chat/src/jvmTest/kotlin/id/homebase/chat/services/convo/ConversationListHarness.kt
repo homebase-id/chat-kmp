@@ -41,6 +41,14 @@ internal class ConversationListHarness(
     suspend fun stopped(result: BackendEvent.DriveResult, files: Int = 0) =
         fixture.eventBus.emit(BackendEvent.DriveEvent.Stopped(fixture.chatDriveId, files, result))
 
+    /** Only hearing it live gives a row this message, and events are taken in one after the other: once the row has it, what came before is done. */
+    suspend fun everythingBeforeIsTakenIn(conversationId: Uuid, from: OdinId, sentAt: Long = System.currentTimeMillis() + 60_000) {
+        arrives(text(conversationId, from, sentAt))
+        awaitList { data -> data.items.firstOrNull { it.id == conversationId }?.lastMessage?.text == "hello" }
+    }
+
+    fun text(conversationId: Uuid, from: OdinId, sentAt: Long) = textMessage(conversationId, "hello", sentAt, from)
+
     fun textMessage(conversationId: Uuid, text: String, sentAt: Long, from: OdinId, pending: Boolean = false) = file(
         Uuid.random(), ChatProtocol.MessageFileType, content = """{"message":"$text"}""", sender = from, updated = sentAt,
         groupId = conversationId, userDate = sentAt, versionTag = Uuid.random().takeUnless { pending },

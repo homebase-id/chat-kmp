@@ -232,6 +232,7 @@ class ConversationListViewModel(
             try {
                 ensure()
             } catch (e: Throwable) {
+                // Its launch has no exception handler: a throw from here, as after a sign-out, would end the app.
                 Logger.w(tag = TAG, throwable = e) {
                     "ensureNoteToSelfExists failed; will retry on next launch"
                 }
@@ -839,8 +840,6 @@ class ConversationListViewModel(
         }
 
         viewModelScope.launch {
-            // After a sign-out between the sync and this, ensureNoteToSelfExists() throws, and this launch has no
-            // exception handler: the step contains it.
             ensureNoteToSelfAfterSync(
                 conversationStream.syncCompleted,
                 conversationStream.conversations,

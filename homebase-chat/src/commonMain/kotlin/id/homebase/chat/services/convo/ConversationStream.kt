@@ -127,7 +127,7 @@ class ConversationStream(
     val conversations: StateFlow<ConversationsData> = _conversations.asStateFlow()
 
     /** A sync of Chat's has completed in this session: what the server has is here. */
-    val syncCompleted: StateFlow<Boolean> get() = initialLoad.syncCompleted
+    val syncCompleted: StateFlow<Boolean> = initialLoad.syncCompleted
 
     val shareableConversations: StateFlow<List<ShareableConversation>> =
         _shareableConversations.asStateFlow()

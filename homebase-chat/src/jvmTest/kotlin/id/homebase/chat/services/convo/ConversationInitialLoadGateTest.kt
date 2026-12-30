@@ -15,24 +15,24 @@ import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-internal val aliceRow = ConversationUiModel(
-    id = Uuid.parse("11111111-1111-1111-1111-111111111111"),
-    name = "alice",
-    newestMessage = textMessageHere("hi"),
-    latestMessageTimestamp = Instant.fromEpochMilliseconds(1_000L),
-    unreadCount = 0,
-    avatarInitials = "",
-    avatarTiny = null,
-    participants = listOf(OdinId("owner.test"), OdinId("alice.test")),
-    lastRead = Instant.fromEpochMilliseconds(0L),
-    admins = emptySet(),
-    avatarModel = ConversationAvatarModel(
-        type = ConversationAvatarModel.Type.Connection,
-        odinId = OdinId("alice.test"),
-    ),
-)
-
 class ConversationInitialLoadGateTest {
+
+    private val row = ConversationUiModel(
+        id = Uuid.parse("11111111-1111-1111-1111-111111111111"),
+        name = "alice",
+        newestMessage = textMessageHere("hi"),
+        latestMessageTimestamp = Instant.fromEpochMilliseconds(1_000L),
+        unreadCount = 0,
+        avatarInitials = "",
+        avatarTiny = null,
+        participants = listOf(OdinId("owner.test"), OdinId("alice.test")),
+        lastRead = Instant.fromEpochMilliseconds(0L),
+        admins = emptySet(),
+        avatarModel = ConversationAvatarModel(
+            type = ConversationAvatarModel.Type.Connection,
+            odinId = OdinId("alice.test"),
+        ),
+    )
 
     @Test
     fun emptyDbBeforeSync_isNotReady() {
@@ -86,7 +86,7 @@ class ConversationInitialLoadGateTest {
     @Test
     fun nonEmptyDb_isReadyImmediately_beforeAnySync() {
         val gate = InitialLoadGate()
-        val data = gate.settle(gate.loaded(listOf(aliceRow), wasReady = false))
+        val data = gate.settle(gate.loaded(listOf(row), wasReady = false))
         assertTrue(data.dataReady)
         assertFalse(data.initialSyncFailed)
     }
@@ -95,7 +95,7 @@ class ConversationInitialLoadGateTest {
     fun failedSyncWithRows_isNotFailedState() {
         val gate = InitialLoadGate()
         gate.syncRoundFinished(completed = false)
-        val data = gate.settle(gate.loaded(listOf(aliceRow), wasReady = false))
+        val data = gate.settle(gate.loaded(listOf(row), wasReady = false))
         assertTrue(data.dataReady)
         assertFalse(data.initialSyncFailed)
     }
@@ -142,6 +142,21 @@ class ConversationInitialLoadGateTest {
 
         gate.reset()
         assertFalse(gate.syncCompleted.value)
+    }
+
+    @Test
+    fun afterTryAgainOnlyARoundThatCompletesSaysTheSyncCompleted() {
+        val gate = InitialLoadGate()
+        gate.syncRoundFinished(completed = false)
+        val retrying = gate.retry(gate.settle(gate.loaded(emptyList(), wasReady = false)))
+
+        gate.settle(gate.loaded(listOf(row), wasReady = retrying.dataReady))
+        assertFalse(gate.syncCompleted.value, "a row says nothing of the rest")
+        gate.syncRoundFinished(completed = false)
+        assertFalse(gate.syncCompleted.value)
+
+        gate.syncRoundFinished(completed = true)
+        assertTrue(gate.syncCompleted.value)
     }
 
     @Test
@@ -212,13 +227,13 @@ class ConversationInitialLoadGateTest {
     fun heldNothingShowsThatDidNotAlready() {
         var held = true
         val gate = InitialLoadGate { held }
-        assertFalse(gate.loaded(listOf(aliceRow), wasReady = false).dataReady, "rows that are here")
+        assertFalse(gate.loaded(listOf(row), wasReady = false).dataReady, "rows that are here")
         gate.syncRoundFinished(completed = false)
         val failed = gate.loaded(emptyList(), wasReady = false)
         assertFalse(failed.dataReady, "nor a sync that ended")
         assertFalse(failed.initialSyncFailed)
         assertEquals(failed, gate.settle(failed), "nor when it settles")
-        assertTrue(gate.loaded(listOf(aliceRow), wasReady = true).dataReady, "what showed before stays")
+        assertTrue(gate.loaded(listOf(row), wasReady = true).dataReady, "what showed before stays")
 
         held = false
         assertTrue(gate.settle(failed).initialSyncFailed, "the sync that failed meanwhile shows once nothing holds it")
