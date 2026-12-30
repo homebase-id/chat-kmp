@@ -1794,10 +1794,7 @@ internal class InitialLoadGate(private val held: () -> Boolean = { false }) {
     private var loadDone = false
 
     @Volatile
-    private var hasSyncedRows = false
-
-    @Volatile
-    private var roundsRead = 0
+    private var roundsRead = -1
 
     private val _roundsWithRows = MutableStateFlow(0)
 
@@ -1809,14 +1806,14 @@ internal class InitialLoadGate(private val held: () -> Boolean = { false }) {
     val syncCompleted: StateFlow<Boolean> = _syncCompleted.asStateFlow()
 
     fun loaded(items: List<ConversationUiModel>, wasReady: Boolean, roundsRead: Int = roundsWithRows): ConversationsData {
-        this.roundsRead = maxOf(this.roundsRead, roundsRead)
-        noteSyncedRows()
+        // Not the highest: a load that began earlier but ends last puts its older rows in the list.
+        this.roundsRead = roundsRead
         val ready = wasReady || (!held() && (items.isNotEmpty() || sync != Sync.Pending))
         val data = ConversationsData(
             dataReady = ready,
             items = items,
             initialSyncFailed = ready && items.isEmpty() && sync == Sync.Failed,
-            hasSyncedRows = hasSyncedRows,
+            hasSyncedRows = hasSyncedRows(),
         )
         loadDone = true
         return data
@@ -1833,16 +1830,11 @@ internal class InitialLoadGate(private val held: () -> Boolean = { false }) {
 
     fun rowsLanded() = _roundsWithRows.update { it + 1 }
 
-    private fun noteSyncedRows() {
-        if (_syncCompleted.value && roundsRead == roundsWithRows) hasSyncedRows = true
-    }
+    private fun hasSyncedRows() = _syncCompleted.value && roundsRead == roundsWithRows
 
     fun syncRoundFinished(completed: Boolean) {
         sync = if (completed || sync == Sync.Done) Sync.Done else Sync.Failed
-        if (completed) {
-            _syncCompleted.value = true
-            noteSyncedRows()
-        }
+        if (completed) _syncCompleted.value = true
     }
 
     fun loadFailed() {
@@ -1855,7 +1847,7 @@ internal class InitialLoadGate(private val held: () -> Boolean = { false }) {
         return current.copy(
             dataReady = true,
             initialSyncFailed = current.items.isEmpty() && sync == Sync.Failed,
-            hasSyncedRows = hasSyncedRows,
+            hasSyncedRows = hasSyncedRows(),
         )
     }
 
@@ -1867,9 +1859,8 @@ internal class InitialLoadGate(private val held: () -> Boolean = { false }) {
     fun reset() {
         sync = Sync.Pending
         loadDone = false
-        hasSyncedRows = false
-        roundsRead = 0
-        _roundsWithRows.value = 0
+        // Counts on, so a load the last session left running can't pass for this one's.
+        rowsLanded()
         _syncCompleted.value = false
     }
 }

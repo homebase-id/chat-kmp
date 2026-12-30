@@ -33,6 +33,7 @@ class WelcomesNewUserTest {
     fun withAnyOtherConversation_doesNot() {
         assertFalse(state(noteToSelf, row()).welcomesNewUser)
         assertFalse(state(noteToSelf, row(state = ConversationState.Archived)).welcomesNewUser)
+        assertFalse(state(noteToSelf, row(state = ConversationState.Invalid)).welcomesNewUser, "one that couldn't be read")
     }
 
     @Test

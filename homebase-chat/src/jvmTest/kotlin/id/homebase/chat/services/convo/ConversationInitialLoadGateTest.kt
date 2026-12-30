@@ -52,10 +52,28 @@ class ConversationInitialLoadGateTest {
         assertFalse(gate.settle(before).hasSyncedRows, "the round's rows are still to be read")
         assertFalse(gate.loaded(listOf(row), wasReady = true, roundsRead = beforeTheRound).hasSyncedRows, "a read from before the round")
         assertTrue(gate.loaded(listOf(row), wasReady = true).hasSyncedRows)
+    }
+
+    @Test
+    fun loadThatBeganEarlierAndEndsLast_takesTheSyncedRowsBack() {
+        val gate = InitialLoadGate()
+        val early = gate.roundsWithRows
         gate.rowsLanded()
-        assertTrue(gate.settle(before).hasSyncedRows, "it stays so")
+        gate.syncRoundFinished(completed = true)
+        assertTrue(gate.loaded(listOf(row), wasReady = true).hasSyncedRows)
+        assertFalse(gate.loaded(emptyList(), wasReady = true, roundsRead = early).hasSyncedRows)
+    }
+
+    @Test
+    fun anotherSession_isNotVouchedForByTheLastOnesLoad() {
+        val gate = InitialLoadGate()
+        gate.rowsLanded()
+        gate.syncRoundFinished(completed = true)
+        val stillRunning = gate.roundsWithRows
         gate.reset()
-        assertFalse(gate.loaded(listOf(row), wasReady = false).hasSyncedRows, "another session")
+        gate.syncRoundFinished(completed = true)
+        assertFalse(gate.loaded(listOf(row), wasReady = false, roundsRead = stillRunning).hasSyncedRows)
+        assertTrue(gate.loaded(listOf(row), wasReady = false).hasSyncedRows)
     }
 
     @Test
