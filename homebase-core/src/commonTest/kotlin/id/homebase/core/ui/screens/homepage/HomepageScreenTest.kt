@@ -27,13 +27,13 @@ class HomepageScreenTest {
     }
     private val fired = mutableListOf<String>()
 
-    private fun ComposeUiTest.show() {
+    private fun ComposeUiTest.show(onOpenCard: (() -> Unit)? = { fired += "card" }) {
         val model = HomepageViewModel(store, CoroutineScope(Dispatchers.Unconfined))
         runOnUiThread { model.open() }
         setContent {
-            MaterialTheme { HomepageScreen(model, onOpenSite = { fired += "site" }, onOpenCard = { fired += "card" }, onLeave = {}) }
+            MaterialTheme { HomepageScreen(model, onOpenSite = { fired += "site" }, onOpenCard = onOpenCard, onLeave = {}) }
         }
-        waitUntil { onAllNodesWithTag("homepage_card").fetchSemanticsNodes().isNotEmpty() }
+        waitUntil { onAllNodesWithTag("homepage_open_site").fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun ComposeUiTest.tap(tag: String) {
@@ -77,6 +77,12 @@ class HomepageScreenTest {
         tap("homepage_open_site")
         tap("homepage_card")
         assertEquals(listOf("site", "card"), fired)
+    }
+
+    @Test
+    fun theCardHasNoRowWhileItsSwitchIsOff() = runComposeUiTest {
+        show(onOpenCard = null)
+        onNodeWithTag("homepage_card").assertDoesNotExist()
     }
 
     @Test

@@ -124,7 +124,7 @@ private val ContentMaxWidth = 640.dp
 fun HomepageScreen(
     viewModel: HomepageViewModel,
     onOpenSite: () -> Unit,
-    onOpenCard: () -> Unit,
+    onOpenCard: (() -> Unit)?,
     onLeave: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -193,7 +193,7 @@ private fun HomepageLoading(failure: FailureReason?, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun HomepageEditor(state: HomepageUiState, viewModel: HomepageViewModel, onOpenSite: () -> Unit, onOpenCard: () -> Unit) {
+private fun HomepageEditor(state: HomepageUiState, viewModel: HomepageViewModel, onOpenSite: () -> Unit, onOpenCard: (() -> Unit)?) {
     val settings = state.edited
     val enabled = !state.saving
     val canPick = enabled && !state.picking
@@ -209,7 +209,7 @@ private fun HomepageEditor(state: HomepageUiState, viewModel: HomepageViewModel,
                     action = SettingsRowAction.External(onOpenSite),
                     modifier = Modifier.testTag("homepage_open_site"),
                 )
-                SettingsRow(
+                if (onOpenCard != null) SettingsRow(
                     icon = Icons.Outlined.AccountBox,
                     title = stringResource(MR.string.homepage_card),
                     action = SettingsRowAction.Navigate(onOpenCard),

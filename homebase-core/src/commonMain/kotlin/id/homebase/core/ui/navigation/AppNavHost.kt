@@ -2396,7 +2396,7 @@ fun AppNavHost(
                                         HomepageScreen(
                                             viewModel = homepageViewModel,
                                             onOpenSite = { owner?.let { uriHandler.openUrl("https://${it.odinId.domainName}/") } },
-                                            onOpenCard = { navController.navigate(Route.ProfileCardEditor()) },
+                                            onOpenCard = { navController.navigate(Route.ProfileCardEditor()) }.takeIf { profileCardEnabled },
                                             onLeave = { navController.popBackStack() },
                                         )
                                     }

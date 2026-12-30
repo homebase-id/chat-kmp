@@ -5,14 +5,16 @@ import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import id.homebase.core.util.FailureReason
 import id.homebase.core.util.failureReason
+import id.homebase.resources.MR
+import id.homebase.resources.homepage_image_unreadable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -45,8 +47,9 @@ class HomepageViewModel(
     private val _uiState = MutableStateFlow(HomepageUiState())
     val uiState: StateFlow<HomepageUiState> = _uiState.asStateFlow()
 
-    private val _events = MutableSharedFlow<HomepageUiEvent>(extraBufferCapacity = 4)
-    val events: SharedFlow<HomepageUiEvent> = _events.asSharedFlow()
+    // Kept until the screen is there: a save can end while another tab shows.
+    private val _events = Channel<HomepageUiEvent>(Channel.BUFFERED)
+    val events: Flow<HomepageUiEvent> = _events.receiveAsFlow()
 
     private var loading = false
 
@@ -100,7 +103,7 @@ class HomepageViewModel(
                 throw e
             } catch (e: Exception) {
                 Logger.w(throwable = e, tag = TAG) { "reading the picked image failed" }
-                _events.tryEmit(HomepageUiEvent.PickFailed(e.failureReason()))
+                _events.trySend(HomepageUiEvent.PickFailed(e.failureReason()))
             } finally {
                 _uiState.update { it.copy(picking = false) }
             }
@@ -118,14 +121,14 @@ class HomepageViewModel(
                     _uiState.update { it.copy(changedElsewhere = true) }
                     return@launch
                 }
-                _events.tryEmit(HomepageUiEvent.Saved)
+                _events.trySend(HomepageUiEvent.Saved)
                 // What was read is out of date now: its version tag, and where its images are.
                 read()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Logger.w(throwable = e, tag = TAG) { "saving the home page's settings failed" }
-                _events.tryEmit(HomepageUiEvent.SaveFailed(e.failureReason()))
+                _events.trySend(HomepageUiEvent.SaveFailed(if (e is UnreadableImage) FailureReason.Known(MR.string.homepage_image_unreadable) else e.failureReason()))
             } finally {
                 _uiState.update { it.copy(saving = false) }
             }

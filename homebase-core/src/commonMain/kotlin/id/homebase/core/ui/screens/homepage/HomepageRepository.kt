@@ -65,6 +65,13 @@ interface HomepageStore {
     suspend fun save(theme: HomepageTheme, to: HomepageSettings): Boolean
 }
 
+/** An image this platform can't decode: sent as it is, visitors' browsers may not show it. */
+class UnreadableImage(key: String) : Exception("$key can't be decoded here")
+
+// The builder makes a preview of every image it can decode. An SVG goes as it is, and browsers draw it themselves.
+internal fun List<PayloadFile>.requireReadable() =
+    forEach { if (it.previewThumbnail == null && it.contentType != "image/svg+xml") throw UnreadableImage(it.key) }
+
 /** The home page's Theme attribute on the Homepage Config drive, in the owner console's format; the server republishes the site after a write. */
 class HomepageRepository(
     private val app: AppClient,
@@ -73,12 +80,12 @@ class HomepageRepository(
     private val payloadReader: PayloadReader,
 ) : HomepageStore {
     override suspend fun load(): HomepageTheme {
-        val (file, attribute) = shownTheme(themeFiles(), ::attributeOf) ?: (null to newThemeAttribute())
+        val (file, attribute) = shownTheme(themeFiles(skipUnreadable = true), ::attributeOf) ?: (null to newThemeAttribute())
         return HomepageTheme(file, attribute, homepageSettings(attribute.data()) { key -> file?.homepageImage(key) })
     }
 
     // In the order the server publishes them (odin-core ProfilePublishService).
-    private suspend fun themeFiles(): List<HomebaseFile> = app.query.queryBatch(
+    private suspend fun themeFiles(skipUnreadable: Boolean = false): List<HomebaseFile> = app.query.queryBatch(
         driveId = HomepageDriveId,
         request = QueryBatchRequest(
             queryParams = FileQueryParams(
@@ -92,6 +99,7 @@ class HomepageRepository(
                 sorting = QueryBatchSortField.CreatedDate,
             ),
         ),
+        skipUnreadable = skipUnreadable,
     ).searchResults.filter { it.fileState == FileState.Active }
 
     private suspend fun attributeOf(file: HomebaseFile): JsonObject {
@@ -112,6 +120,7 @@ class HomepageRepository(
                 options = UploadOptions(quality = MediaQuality.STANDARD, metadata = MetadataPolicy.STRIP),
                 fileOps = fileOps,
             ) { change.images[it].first }
+            images.payloads.requireReadable()
             val overflow = change.overflow?.let { PayloadFile(CONTENT_PAYLOAD_KEY, temp(it.encodeToByteArray(), ".json"), contentType = "application/json") }
             val picked = images.payloads.firstOrNull { it.key == PHOTO_PAYLOAD_KEY }
             val metadata = change.metadata.let {

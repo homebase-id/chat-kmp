@@ -4266,6 +4266,7 @@
     <string name="homepage_saved">Home page saved.</string>
     <string name="homepage_save_failed">Couldn't save your home page: %1$s</string>
     <string name="homepage_load_failed">Couldn't load your home page: %1$s</string>
+    <string name="homepage_image_unreadable">The image can't be read on this device. Choose a JPEG or PNG.</string>
     <string name="homepage_pick_failed">Couldn't read that image: %1$s</string>
     <string name="homepage_changed_title">Changed somewhere else</string>
     <string name="homepage_changed_body">Your home page was changed after you opened it here, so nothing was saved. Reload it to continue. Your changes here will be lost.</string>

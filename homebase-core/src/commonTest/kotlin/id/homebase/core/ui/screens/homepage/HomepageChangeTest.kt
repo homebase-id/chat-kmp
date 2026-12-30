@@ -10,6 +10,7 @@ import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.client.drives.files.AppFileMetaData
 import id.homebase.api.client.drives.files.FileMetadata
 import id.homebase.api.client.drives.files.PayloadDescriptor
+import id.homebase.api.client.drives.files.PayloadFile
 import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.api.serialization.Base64Bytes
 import kotlin.test.Test
@@ -184,6 +185,13 @@ class HomepageChangeTest {
         val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) + ByteArray(16)
         assertEquals("image/png", HomepageImage.Picked(png, "image/jpeg").contentType)
         assertEquals("image/svg+xml", HomepageImage.Picked("<svg/>".encodeToByteArray(), "image/svg+xml").contentType)
+    }
+
+    @Test
+    fun anImageThisDeviceCannotDecodeIsRefused() {
+        fun payload(type: String, preview: EmbeddedThumb?) = PayloadFile(key = PHOTO_PAYLOAD_KEY, filePath = "p", contentType = type, previewThumbnail = preview)
+        assertFailsWith<UnreadableImage> { listOf(payload("image/heic", null)).requireReadable() }
+        listOf(payload("image/webp", thumb), payload("image/svg+xml", null)).requireReadable()
     }
 
     @Test

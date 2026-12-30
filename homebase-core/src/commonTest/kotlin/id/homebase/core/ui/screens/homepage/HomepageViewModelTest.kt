@@ -1,5 +1,8 @@
 package id.homebase.core.ui.screens.homepage
 
+import id.homebase.core.util.FailureReason
+import id.homebase.resources.MR
+import id.homebase.resources.homepage_image_unreadable
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -12,8 +15,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -140,5 +145,14 @@ class HomepageViewModelTest {
         assertTrue(model.uiState.value.canSave)
         assertEquals(image, model.uiState.value.edited.photo)
         assertEquals("Hi", model.uiState.value.edited.headline)
+    }
+
+    @Test
+    fun aSaveThatFailsAwayFromTheScreenIsToldOnTheReturn() = runTest {
+        val model = viewModel()
+        store.save = { throw UnreadableImage(PHOTO_PAYLOAD_KEY) }
+        model.edit { it.copy(headline = "Hi") }
+        model.save()
+        assertEquals(HomepageUiEvent.SaveFailed(FailureReason.Known(MR.string.homepage_image_unreadable)), model.events.first())
     }
 }
