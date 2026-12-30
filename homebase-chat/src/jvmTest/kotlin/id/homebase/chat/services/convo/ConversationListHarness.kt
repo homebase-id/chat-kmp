@@ -15,8 +15,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlin.uuid.Uuid
 
 /** The real list and the real service on [ConversationServiceTestFixture], with a real database; a test says what [firstLoad] is. */
@@ -33,6 +35,11 @@ internal class ConversationListHarness(
         fixture.insertHomebaseFile(file)
         fixture.eventBus.emit(BackendEvent.DataEvent.BatchReceived(fixture.chatDriveId, listOf(file)))
     }
+
+    suspend fun awaitList(settled: (ConversationsData) -> Boolean) = withTimeout(5_000) { stream.conversations.first(settled) }
+
+    suspend fun stopped(result: BackendEvent.DriveResult, files: Int = 0) =
+        fixture.eventBus.emit(BackendEvent.DriveEvent.Stopped(fixture.chatDriveId, files, result))
 
     fun textMessage(conversationId: Uuid, text: String, sentAt: Long, from: OdinId, pending: Boolean = false) = file(
         Uuid.random(), ChatProtocol.MessageFileType, content = """{"message":"$text"}""", sender = from, updated = sentAt,

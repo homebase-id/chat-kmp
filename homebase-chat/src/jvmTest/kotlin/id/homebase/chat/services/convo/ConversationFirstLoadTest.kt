@@ -54,7 +54,7 @@ class ConversationFirstLoadTest {
 
         fun firstShown(): ConversationsData = synchronized(shown) { shown.first { it.dataReady } }
 
-        suspend fun awaitList(settled: (ConversationsData) -> Boolean) = withTimeout(5_000) { stream.conversations.first(settled) }
+        suspend fun awaitList(settled: (ConversationsData) -> Boolean) = list.awaitList(settled)
 
         suspend fun awaitRow(of: Uuid = chatGroup, settled: (ConversationUiModel) -> Boolean) =
             awaitList { data -> data.items.firstOrNull { it.id == of }?.let(settled) == true }
@@ -109,7 +109,7 @@ class ConversationFirstLoadTest {
 
         suspend fun progress() = fixture.eventBus.emit(BackendEvent.DriveEvent.Progress(fixture.chatDriveId, 1))
 
-        suspend fun stopped(files: Int, result: BackendEvent.DriveResult) = fixture.eventBus.emit(BackendEvent.DriveEvent.Stopped(fixture.chatDriveId, files, result))
+        suspend fun stopped(files: Int, result: BackendEvent.DriveResult) = list.stopped(result, files)
     }
 
     private fun app(firstLoad: FirstLoad = FirstLoad.Running(awaited = emptySet()), test: suspend App.() -> Unit) = conversationList(me, firstLoad = firstLoad) {
