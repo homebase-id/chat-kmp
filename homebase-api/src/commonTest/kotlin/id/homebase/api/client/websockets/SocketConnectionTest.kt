@@ -19,7 +19,6 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -27,7 +26,6 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -90,23 +88,8 @@ class SocketConnectionTest {
     private var appsWaitedForAtConnect: Boolean? = null
     private var onSend: (SocketConnection?) -> Unit = {}
 
-    // advanceUntilIdle leaves backgroundScope's work, where the connections live, alone.
-    private fun TestScope.settle() {
-        advanceTimeBy(60_000)
-        runCurrent()
-    }
-
-    // On wasm the proof's AES runs in WebCrypto, which completes in real time, not on the test's clock.
     private suspend fun TestScope.settleUntilSent(command: String, times: Int = 1) =
         settleUntil { sent.count { it.command == command } >= times }
-
-    private suspend fun TestScope.settleUntil(done: () -> Boolean) {
-        repeat(500) {
-            settle()
-            if (done()) return
-            withContext(Dispatchers.Default) { delay(10) }
-        }
-    }
 
     private suspend fun TestScope.handshaken(addsAppTokens: Boolean = true): SocketConnection {
         val c = connection()

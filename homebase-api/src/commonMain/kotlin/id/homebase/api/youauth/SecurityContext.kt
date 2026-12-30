@@ -44,7 +44,10 @@ private fun DriveGrant.isFor(alias: String, type: String): Boolean =
     compareStringUuId(permissionedDrive.drive.alias, alias) && compareStringUuId(permissionedDrive.drive.type, type)
 
 internal val SecurityContext.driveGrants: List<DriveGrant>
-    get() = permissionContext.permissionGroups.flatMap { it.driveGrants.orEmpty() }
+    get() = permissionContext.driveGrants
+
+internal val PermissionContext.driveGrants: List<DriveGrant>
+    get() = permissionGroups.flatMap { it.driveGrants.orEmpty() }
 
 /**
  * The server grants Read on every anonymous drive without its storage key, so only a keyed Read decrypts. On a

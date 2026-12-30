@@ -30,6 +30,7 @@ import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
@@ -252,6 +253,47 @@ class ZkDriveKeyRereadTest {
         assertTrue(lock.await().exceptionOrNull() is ZkKeyStore.DriveKeysNotRead, "not the photo's or the upload's failure")
         assertEquals(null, ZkKeyStore.driveKey(photos))
         assertEquals(false, ZkKeyStore.isZeroKnowledge(photos))
+    }
+
+    // The grants request at connect is in flight when the socket's handshake answer brings the same grants.
+    @Test
+    fun aReadThatBringsTheKeyAHandshakeBroughtBeforeItDoesNotSyncTheDriveAgain() = runTest {
+        ZkKeyStore.saveAppKey(appKey)
+        val answer = CompletableDeferred<SecurityContext>()
+        ZkKeyStore.useServer(fetchGrant = { answer.await() }, resync = { resynced += it })
+        val read = async { ZkKeyStore.reread() }
+        yield()
+
+        val startedOver = mutableListOf<Uuid>()
+        assertTrue(ZkKeyStore.take(grant(newKey).permissionContext, ZkKeyStore.signIn) { startedOver += it })
+        answer.complete(grant(newKey))
+        read.await()
+
+        assertContentEquals(newKey, ZkKeyStore.driveKey(photos))
+        assertEquals(listOf(photos), startedOver, "the drive starts over once, for the handshake")
+        assertEquals(emptyList(), resynced)
+    }
+
+    // The server's answer of seconds ago is older than a handshake's grants that differ from what the device held.
+    @Test
+    fun aHandshakesGrantsThatChangeTheKeysForgetTheRecentAnswerAndOnesThatChangeNothingKeepIt() = runTest {
+        ZkKeyStore.saveAppKey(appKey)
+        var forgotten = 0
+        ZkKeyStore.useServer(fetchGrant = { server!! }, resync = {}, forgetRecentGrant = { forgotten++ })
+        val signIn = ZkKeyStore.signIn
+
+        ZkKeyStore.take(grant(newKey).permissionContext, signIn) {}
+        assertEquals(1, forgotten, "a key arrived")
+
+        ZkKeyStore.take(grant(newKey).permissionContext, signIn) {}
+        assertEquals(1, forgotten, "the same grants again: a start makes no request for them")
+
+        ZkKeyStore.take(grant(null).permissionContext, signIn) {}
+        assertEquals(2, forgotten, "a key went")
+
+        server = grant(oldKey)
+        ZkKeyStore.reread()
+        assertEquals(2, forgotten, "a read's own answer is the recent one")
     }
 
     @Test

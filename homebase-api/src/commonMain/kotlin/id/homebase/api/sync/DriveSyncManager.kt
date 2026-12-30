@@ -481,15 +481,20 @@ class DriveSyncManager(
     }
 
     /** Reads [driveId] again from the start: files it couldn't read before may be readable now. */
-    suspend fun resyncDrive(driveId: Uuid) {
+    suspend fun resyncDrive(driveId: Uuid) = resync(driveId, waitForRound = true)
+
+    /** [resyncDrive] that never waits for a round, as a connect can't: one in flight is left to [resyncDriveLater]. */
+    suspend fun resyncDriveAtConnect(driveId: Uuid) = resync(driveId, waitForRound = false)
+
+    private suspend fun resync(driveId: Uuid, waitForRound: Boolean) {
         // Not mounted in this process: the next mount still has to start from the beginning.
         val sync = driveSyncsMutex.withLock { driveSyncs[driveId] } ?: run {
             CursorStorage(databaseManager, driveId).deleteCursor()
             return
         }
-        sync.forgetCursor()
-        // Remounted while the round held the cursor: the new one may have loaded the old cursor.
-        if (driveSyncsMutex.withLock { driveSyncs[driveId] } !== sync) return resyncDrive(driveId)
+        if (!sync.forgetCursor(wait = waitForRound)) return resyncDriveLater(driveId)
+        // Remounted meanwhile: the new one may have loaded the old cursor.
+        if (driveSyncsMutex.withLock { driveSyncs[driveId] } !== sync) return resync(driveId, waitForRound)
         if (_isRunning) sync.sync()
     }
 

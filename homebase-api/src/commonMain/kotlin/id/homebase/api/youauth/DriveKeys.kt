@@ -49,9 +49,9 @@ internal val FAILED_READ_HOLD = 10.seconds
 
 internal class OpenedDriveKeys(val drives: Map<Uuid, ByteArray?>, val writeOnly: Map<Uuid, ByteArray>)
 
-/** Every zero-knowledge drive [context] grants, with its key opened by [appKey] (null: no copy for this app yet), and their write-only keys. */
-internal suspend fun openGrantedDriveKeys(context: SecurityContext, appKey: ByteArray?): OpenedDriveKeys {
-    val drives = context.driveGrants
+/** Every zero-knowledge drive [granted], with its key opened by [appKey] (null: no copy for this app yet), and their write-only keys. */
+internal suspend fun openGrantedDriveKeys(granted: PermissionContext, appKey: ByteArray?): OpenedDriveKeys {
+    val drives = granted.driveGrants
         // A write-only grant gets no copy however often the device signs in: it isn't locked, it deposits.
         .filter { it.zkAppKeyEncryptedStorageKey != null || (it.isZeroKnowledge && DrivePermission.Read in it.permissionedDrive.permission) }
         .associate { grant ->
@@ -59,7 +59,7 @@ internal suspend fun openGrantedDriveKeys(context: SecurityContext, appKey: Byte
             // A zero-knowledge drive the app has no copy for yet stays locked until a sign-in brings one.
             alias to grant.zkAppKeyEncryptedStorageKey?.let { locked -> appKey?.let { openLocked(alias, locked, it, "this device's app key") } }
         }
-    val writeOnly = context.driveGrants.mapNotNull { grant ->
+    val writeOnly = granted.driveGrants.mapNotNull { grant ->
         val locked = grant.zkStorageKeyEncryptedWriteOnlyPrivateKey ?: return@mapNotNull null
         val alias = Uuid.parse(grant.permissionedDrive.drive.alias)
         val driveKey = drives[alias] ?: return@mapNotNull null
@@ -151,7 +151,7 @@ class AppDriveKeys(
                     throw e
                 }
                 failedRead = null
-                val keys = openGrantedDriveKeys(grant, appKey)
+                val keys = openGrantedDriveKeys(grant.permissionContext, appKey)
                 // A sign-out or another sign-in while the grant was read: these keys aren't the session's now.
                 if (!isCurrent(token, appKey)) throw AppNotSignedIn(session.app.slug)
                 held = Held(token, appKey, timeSource.markNow(), keys)

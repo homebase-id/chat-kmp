@@ -200,6 +200,7 @@ kotlin {
     // lands — at that point every excluded class should start passing on wasm.
     val wasmJsDbBackedTestClasses = listOf(
         "id.homebase.api.client.diagnostics.ServerIpStoreTest",
+        "id.homebase.api.client.websockets.HandshakeKeyResyncTest",
         "id.homebase.api.sync.database.ChatMentionIndexWrapperTest",
         "id.homebase.api.sync.database.ChatReadCountWrapperTest",
         "id.homebase.api.sync.database.CursorSyncTest",

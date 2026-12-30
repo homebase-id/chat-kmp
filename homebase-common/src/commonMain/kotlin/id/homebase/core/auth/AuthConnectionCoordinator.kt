@@ -632,6 +632,7 @@ class AuthConnectionCoordinator(
                 AppConfig.APP,
                 (mandatorySyncDrives + optionalDrives).filter { it.ownerOdinId == null && !it.drive.alias.ownedByApp() }.map { it.drive },
                 eventBus,
+                resync = driveSyncManager::resyncDriveAtConnect,
             ),
             // Turned on: mounted on this device.
             added = appDrives.apps.map { (app, drives) ->

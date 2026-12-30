@@ -99,4 +99,22 @@ class SecurityContextProviderTest {
         now += 11.seconds
         assertNull(provider.recentSecurityContext())
     }
+
+    @Test
+    fun aForgottenAnswerIsAskedForAgainWhereARecentOneWouldDo() = runTest {
+        var asked = 0
+        val credentials = CredentialsManager().apply {
+            setActiveCredentials(ApiCredentials.create(OdinId("frodo.test"), "token", SecureByteArray(ByteArray(16) { 1 })))
+        }
+        val engine = MockEngine { asked++; respond("{}", headers = headersOf(HttpHeaders.ContentType, "application/json")) }
+        val provider = SecurityContextProvider(HttpClient(engine), credentials)
+
+        provider.readSecurityContext()
+        provider.readSecurityContext(isRecentFine = true)
+        assertEquals(1, asked, "seconds old: it will do")
+
+        provider.forgetRecent()
+        provider.readSecurityContext(isRecentFine = true)
+        assertEquals(2, asked)
+    }
 }
