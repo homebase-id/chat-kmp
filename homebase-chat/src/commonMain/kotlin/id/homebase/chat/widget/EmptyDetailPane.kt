@@ -83,7 +83,14 @@ fun EmptyDetailPane(
                     side = artSide,
                     enter = enter,
                     modifier = Modifier.padding(bottom = 28.dp),
-                )
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.Chat,
+                        contentDescription = null,
+                        tint = scheme.onPrimaryContainer,
+                        modifier = Modifier.size(artSide * 0.19f),
+                    )
+                }
             }
             Text(
                 text = title,
@@ -146,17 +153,20 @@ internal fun PanePrivacyNote(modifier: Modifier = Modifier) {
     }
 }
 
+/** The disc's share of the halo's side. */
+internal const val HALO_DISC = 0.44f
+
 @Composable
-private fun ConversationHalo(
+internal fun ConversationHalo(
     side: Dp,
     enter: Float,
     modifier: Modifier = Modifier,
+    center: @Composable () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val hue = scheme.primary
     val hairline = scheme.outlineVariant
     val disc = scheme.primaryContainer
-    val glyph = scheme.onPrimaryContainer
 
     Box(
         modifier = modifier
@@ -191,7 +201,7 @@ private fun ConversationHalo(
             drawNode(c, r * 0.97f, -128f, 4.dp.toPx(), hue.copy(alpha = 0.78f))
             drawNode(c, r * 0.97f, 68f, 2.5.dp.toPx(), hue.copy(alpha = 0.42f))
 
-            val medallion = r * 0.44f
+            val medallion = r * HALO_DISC
             drawCircle(disc, radius = medallion, center = c)
             drawCircle(hue.copy(alpha = 0.2f), radius = medallion, center = c)
             drawCircle(
@@ -202,12 +212,7 @@ private fun ConversationHalo(
             )
         }
 
-        Icon(
-            imageVector = Icons.AutoMirrored.Outlined.Chat,
-            contentDescription = null,
-            tint = glyph,
-            modifier = Modifier.size(side * 0.19f),
-        )
+        center()
     }
 }
 

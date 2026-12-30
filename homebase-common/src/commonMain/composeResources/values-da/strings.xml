@@ -2698,9 +2698,9 @@
     <string name="settings_notifications_denied_browser_body">Notifikationer er blokeret for dette websted. Tillad dem i din browsers webstedsindstillinger for denne side, og genindlæs derefter.</string>
     <string name="chat_select_a_conversation_hint">Åbn en fra listen, eller start noget nyt.</string>
     <string name="chat_select_a_conversation_privacy">End-to-end-krypteret, på en server, du ejer</string>
-    <string name="chat_welcome_identity">Din Homebase-identitet</string>
-    <string name="chat_welcome_title">Homebase er bedre med venner.</string>
-    <string name="chat_welcome_body">Inviter nogen for at begynde at chatte.</string>
+    <string name="chat_welcome_home">Velkommen hjem</string>
+    <string name="chat_welcome_home_named">Velkommen hjem, %1$s</string>
+    <string name="chat_welcome_body">Det er dig på Homebase. Del det, så venner kan finde dig.</string>
     <string name="chat_welcome_add_contact">Tilføj en, der allerede er på Homebase</string>
     <string name="chat_welcome_copy_identity">Kopiér din identitet</string>
     <string name="chat_introduce_preflight_check_again">Tjek igen</string>

@@ -663,7 +663,7 @@ fun ConversationListPane(
                         if (newUserWelcome != null && !searchActive && !uiState.filterByUnread) {
                             item(key = NEW_USER_WELCOME) {
                                 // The bottom room keeps the last button clear of the floating ones.
-                                Box(Modifier.animateItem().padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 88.dp)) {
+                                Box(Modifier.animateItem().padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 152.dp)) {
                                     newUserWelcome()
                                 }
                             }

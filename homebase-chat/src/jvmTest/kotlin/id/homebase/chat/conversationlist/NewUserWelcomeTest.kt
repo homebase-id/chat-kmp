@@ -76,6 +76,7 @@ class NewUserWelcomeTest {
     private fun ComposeUiTest.assertWelcomeShownOnce(identity: String) {
         onAllNodesWithText("Invite a friend").assertCountEquals(1)
         onAllNodesWithText(identity).assertCountEquals(1)
+        onNodeWithText("Welcome home, Frodo").assertExists()
         onNodeWithText("Select a conversation").assertDoesNotExist()
         onNodeWithText("Invite a friend").performClick()
         onNodeWithText("Add someone already on Homebase").performClick()
@@ -110,6 +111,13 @@ class NewUserWelcomeTest {
     fun wideWindow_dark() = runDesktopComposeUiTest(1100, 720) {
         show(newUser(), dark = true)
         save("desktop-dark")
+    }
+
+    @Test
+    fun withoutAName_welcomesAnyway() = runDesktopComposeUiTest(390, 800) {
+        val state = newUser()
+        show(state.copy(ownerSession = state.ownerSession?.copy(firstName = null)))
+        onNodeWithText("Welcome home").assertExists()
     }
 
     @Test

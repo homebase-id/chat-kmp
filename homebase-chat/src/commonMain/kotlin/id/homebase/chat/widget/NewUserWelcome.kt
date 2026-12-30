@@ -1,7 +1,7 @@
 package id.homebase.chat.widget
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.homebase.api.client.auth.OwnerSession
@@ -40,8 +41,8 @@ import id.homebase.resources.MR
 import id.homebase.resources.chat_welcome_add_contact
 import id.homebase.resources.chat_welcome_body
 import id.homebase.resources.chat_welcome_copy_identity
-import id.homebase.resources.chat_welcome_identity
-import id.homebase.resources.chat_welcome_title
+import id.homebase.resources.chat_welcome_home
+import id.homebase.resources.chat_welcome_home_named
 import id.homebase.resources.contactbook_empty_invite
 import org.jetbrains.compose.resources.stringResource
 
@@ -49,32 +50,39 @@ import org.jetbrains.compose.resources.stringResource
 fun NewUserWelcome(
     owner: OwnerSession,
     large: Boolean,
+    haloSide: Dp,
     onCopyIdentity: (String) -> Unit,
     onInvite: (String) -> Unit,
     onAddContact: () -> Unit,
     modifier: Modifier = Modifier,
+    enter: Float = 1f,
 ) {
     val identity = owner.odinId.domainName
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        OwnerAvatar(
-            odinId = owner.odinId,
-            profileImageData = null,
-            initials = owner.initials(),
-            options = if (large) AvatarOptions(size = 104.dp, fontSize = 34.sp) else AvatarOptions(size = 72.dp, fontSize = 24.sp),
-            sharedTransitionScope = null,
-            animatedVisibilityScope = null,
-        )
-        Spacer(Modifier.height(16.dp))
+        ConversationHalo(side = haloSide, enter = enter) {
+            OwnerAvatar(
+                odinId = owner.odinId,
+                profileImageData = null,
+                initials = owner.initials(),
+                options = AvatarOptions(size = haloSide * HALO_DISC, fontSize = if (large) 34.sp else 24.sp),
+                sharedTransitionScope = null,
+                animatedVisibilityScope = null,
+            )
+        }
+        Spacer(Modifier.height(if (large) 28.dp else 12.dp))
+        val firstName = owner.firstName?.takeIf { it.isNotBlank() }
         Text(
-            text = stringResource(MR.string.chat_welcome_identity),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = if (firstName == null) stringResource(MR.string.chat_welcome_home)
+            else stringResource(MR.string.chat_welcome_home_named, firstName),
+            style = if (large) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = identity,
-                style = if (large) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
+                style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f, fill = false).padding(vertical = 4.dp),
             )
@@ -87,17 +95,10 @@ fun NewUserWelcome(
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
-        val pitch = if (large) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium
-        Text(
-            text = stringResource(MR.string.chat_welcome_title),
-            style = pitch,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
-        )
+        Spacer(Modifier.height(4.dp))
         Text(
             text = stringResource(MR.string.chat_welcome_body),
-            style = pitch,
+            style = if (large) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
@@ -128,10 +129,18 @@ fun NewUserWelcomePane(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLowest),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.verticalScroll(rememberScrollState())) {
+        val haloSide = minOf(maxWidth * 0.5f, maxHeight * 0.34f, 244.dp)
+        // Full height, or the scroll's edge cuts the halo's outer rings.
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
             NewUserWelcome(
                 owner = owner,
                 large = true,
+                haloSide = haloSide,
+                enter = enter.value,
                 onCopyIdentity = onCopyIdentity,
                 onInvite = onInvite,
                 onAddContact = onAddContact,
