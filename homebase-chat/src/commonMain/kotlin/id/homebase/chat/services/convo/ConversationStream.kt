@@ -125,6 +125,10 @@ class ConversationStream(
     )
 
     val conversations: StateFlow<ConversationsData> = _conversations.asStateFlow()
+
+    /** A sync of Chat's has completed in this session: what the server has is here. */
+    val syncCompleted: StateFlow<Boolean> get() = initialLoad.syncCompleted
+
     val shareableConversations: StateFlow<List<ShareableConversation>> =
         _shareableConversations.asStateFlow()
 
@@ -1782,6 +1786,10 @@ internal class InitialLoadGate(private val held: () -> Boolean = { false }) {
     @Volatile
     private var loadDone = false
 
+    // Never by seed: a round that was cut off leaves its drive Completed too.
+    private val _syncCompleted = MutableStateFlow(false)
+    val syncCompleted: StateFlow<Boolean> = _syncCompleted.asStateFlow()
+
     fun loaded(items: List<ConversationUiModel>, wasReady: Boolean): ConversationsData {
         val ready = wasReady || (!held() && (items.isNotEmpty() || sync != Sync.Pending))
         val data = ConversationsData(
@@ -1804,6 +1812,7 @@ internal class InitialLoadGate(private val held: () -> Boolean = { false }) {
 
     fun syncRoundFinished(completed: Boolean) {
         sync = if (completed || sync == Sync.Done) Sync.Done else Sync.Failed
+        if (completed) _syncCompleted.value = true
     }
 
     fun loadFailed() {
@@ -1827,5 +1836,6 @@ internal class InitialLoadGate(private val held: () -> Boolean = { false }) {
     fun reset() {
         sync = Sync.Pending
         loadDone = false
+        _syncCompleted.value = false
     }
 }

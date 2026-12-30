@@ -51,7 +51,6 @@ import id.homebase.core.location.liveShareEndTimeMs
 import id.homebase.chat.services.convo.ConversationEnricher
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.convo.ConversationStream
-import id.homebase.chat.services.convo.ConversationsData
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
 import id.homebase.chat.services.convo.matchesConversationQuery
 import id.homebase.core.contacts.ConnectionService
@@ -220,14 +219,9 @@ class ConversationListViewModel(
 
         private val NEW_CHAT_WAIT = 10.seconds
 
-        internal suspend fun ensureNoteToSelfOnceReady(
-            conversations: Flow<ConversationsData>,
-            credentials: Flow<ApiCredentials?>,
-            ensure: suspend () -> Unit,
-        ) {
-            // A first sync that failed on an empty list: a Note to Self made now would be written over the server's.
-            conversations.first { it.dataReady && !it.initialSyncFailed }
-            credentials.first { it != null }
+        internal suspend fun ensureNoteToSelfAfterSync(syncCompleted: Flow<Boolean>, ensure: suspend () -> Unit) {
+            // Until a sync has completed, a Note to Self made here would be written over the server's.
+            syncCompleted.first { it }
             try {
                 ensure()
             } catch (e: Throwable) {
@@ -838,25 +832,9 @@ class ConversationListViewModel(
         }
 
         viewModelScope.launch {
-            // The note-to-self bootstrap needs *credentials*, not just a renderable
-            // list. `dataReady` can fire from cached conversations + a synthesized
-            // session (see the leading-edge debounce note above) before
-            // CredentialsManager has its active credentials — and the first thing
-            // ensureNoteToSelfExists() does is requireActiveDomain(), which throws
-            // "No active credentials set" in that window. An empty/just-wiped DB (e.g.
-            // a legacy install landing on a fresh odin-2.db, or the stale-schema
-            // self-heal) makes the cached list resolve faster, widening that window.
-            //
-            // This launch runs on the bare viewModelScope (no CoroutineExceptionHandler),
-            // so an uncaught throw here reaches the global crash handler and kills the
-            // app right as the overview appears. Gate on credentials so we don't run too
-            // early, and contain any residual failure — this is a best-effort bootstrap
-            // that is retried on every launch, never worth crashing over.
-            ensureNoteToSelfOnceReady(
-                conversationStream.conversations,
-                credentialsManager.credentialsFlow,
-                conversationService::ensureNoteToSelfExists,
-            )
+            // After a sign-out between the sync and this, ensureNoteToSelfExists() throws, and this launch has no
+            // exception handler: the step contains it.
+            ensureNoteToSelfAfterSync(conversationStream.syncCompleted, conversationService::ensureNoteToSelfExists)
         }
 
         // Listen for search query changes

@@ -15,24 +15,24 @@ import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
-class ConversationInitialLoadGateTest {
+internal val aliceRow = ConversationUiModel(
+    id = Uuid.parse("11111111-1111-1111-1111-111111111111"),
+    name = "alice",
+    newestMessage = textMessageHere("hi"),
+    latestMessageTimestamp = Instant.fromEpochMilliseconds(1_000L),
+    unreadCount = 0,
+    avatarInitials = "",
+    avatarTiny = null,
+    participants = listOf(OdinId("owner.test"), OdinId("alice.test")),
+    lastRead = Instant.fromEpochMilliseconds(0L),
+    admins = emptySet(),
+    avatarModel = ConversationAvatarModel(
+        type = ConversationAvatarModel.Type.Connection,
+        odinId = OdinId("alice.test"),
+    ),
+)
 
-    private val row = ConversationUiModel(
-        id = Uuid.parse("11111111-1111-1111-1111-111111111111"),
-        name = "alice",
-        newestMessage = textMessageHere("hi"),
-        latestMessageTimestamp = Instant.fromEpochMilliseconds(1_000L),
-        unreadCount = 0,
-        avatarInitials = "",
-        avatarTiny = null,
-        participants = listOf(OdinId("owner.test"), OdinId("alice.test")),
-        lastRead = Instant.fromEpochMilliseconds(0L),
-        admins = emptySet(),
-        avatarModel = ConversationAvatarModel(
-            type = ConversationAvatarModel.Type.Connection,
-            odinId = OdinId("alice.test"),
-        ),
-    )
+class ConversationInitialLoadGateTest {
 
     @Test
     fun emptyDbBeforeSync_isNotReady() {
@@ -86,7 +86,7 @@ class ConversationInitialLoadGateTest {
     @Test
     fun nonEmptyDb_isReadyImmediately_beforeAnySync() {
         val gate = InitialLoadGate()
-        val data = gate.settle(gate.loaded(listOf(row), wasReady = false))
+        val data = gate.settle(gate.loaded(listOf(aliceRow), wasReady = false))
         assertTrue(data.dataReady)
         assertFalse(data.initialSyncFailed)
     }
@@ -95,7 +95,7 @@ class ConversationInitialLoadGateTest {
     fun failedSyncWithRows_isNotFailedState() {
         val gate = InitialLoadGate()
         gate.syncRoundFinished(completed = false)
-        val data = gate.settle(gate.loaded(listOf(row), wasReady = false))
+        val data = gate.settle(gate.loaded(listOf(aliceRow), wasReady = false))
         assertTrue(data.dataReady)
         assertFalse(data.initialSyncFailed)
     }
@@ -124,6 +124,24 @@ class ConversationInitialLoadGateTest {
         val failed = gate.settle(loaded)
         gate.syncRoundFinished(completed = true)
         assertFalse(gate.settle(failed).initialSyncFailed)
+    }
+
+    @Test
+    fun onlyARoundThatCompletedSaysTheSyncCompleted() {
+        val gate = InitialLoadGate()
+        gate.seed(DriveState.Completed(totalCount = 0))
+        gate.syncRoundFinished(completed = false)
+        assertFalse(gate.syncCompleted.value, "a round that was cut off leaves its drive Completed too")
+
+        gate.syncRoundFinished(completed = true)
+        assertTrue(gate.syncCompleted.value)
+
+        gate.retry(ConversationsData())
+        gate.syncRoundFinished(completed = false)
+        assertTrue(gate.syncCompleted.value, "what the server had is still here")
+
+        gate.reset()
+        assertFalse(gate.syncCompleted.value)
     }
 
     @Test
@@ -194,13 +212,13 @@ class ConversationInitialLoadGateTest {
     fun heldNothingShowsThatDidNotAlready() {
         var held = true
         val gate = InitialLoadGate { held }
-        assertFalse(gate.loaded(listOf(row), wasReady = false).dataReady, "rows that are here")
+        assertFalse(gate.loaded(listOf(aliceRow), wasReady = false).dataReady, "rows that are here")
         gate.syncRoundFinished(completed = false)
         val failed = gate.loaded(emptyList(), wasReady = false)
         assertFalse(failed.dataReady, "nor a sync that ended")
         assertFalse(failed.initialSyncFailed)
         assertEquals(failed, gate.settle(failed), "nor when it settles")
-        assertTrue(gate.loaded(listOf(row), wasReady = true).dataReady, "what showed before stays")
+        assertTrue(gate.loaded(listOf(aliceRow), wasReady = true).dataReady, "what showed before stays")
 
         held = false
         assertTrue(gate.settle(failed).initialSyncFailed, "the sync that failed meanwhile shows once nothing holds it")
