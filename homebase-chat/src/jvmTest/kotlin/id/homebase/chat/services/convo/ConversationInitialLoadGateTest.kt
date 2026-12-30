@@ -43,6 +43,63 @@ class ConversationInitialLoadGateTest {
     }
 
     @Test
+    fun syncThatBroughtRows_countsOnceTheyAreRead() {
+        val gate = InitialLoadGate()
+        val beforeTheRound = gate.roundsWithRows
+        val before = gate.loaded(listOf(row), wasReady = false)
+        gate.rowsLanded()
+        gate.syncRoundFinished(completed = true)
+        assertFalse(gate.settle(before).hasSyncedRows, "the round's rows are still to be read")
+        assertFalse(gate.loaded(listOf(row), wasReady = true, roundsRead = beforeTheRound).hasSyncedRows, "a read from before the round")
+        assertTrue(gate.loaded(listOf(row), wasReady = true).hasSyncedRows)
+    }
+
+    @Test
+    fun loadThatBeganEarlierAndEndsLast_takesTheSyncedRowsBack() {
+        val gate = InitialLoadGate()
+        val early = gate.roundsWithRows
+        gate.rowsLanded()
+        gate.syncRoundFinished(completed = true)
+        assertTrue(gate.loaded(listOf(row), wasReady = true).hasSyncedRows)
+        assertFalse(gate.loaded(emptyList(), wasReady = true, roundsRead = early).hasSyncedRows)
+    }
+
+    @Test
+    fun anotherSession_isNotVouchedForByTheLastOnesLoad() {
+        val gate = InitialLoadGate()
+        gate.rowsLanded()
+        gate.syncRoundFinished(completed = true)
+        val stillRunning = gate.roundsWithRows
+        gate.reset()
+        gate.syncRoundFinished(completed = true)
+        assertFalse(gate.loaded(listOf(row), wasReady = false, roundsRead = stillRunning).hasSyncedRows)
+        assertTrue(gate.loaded(listOf(row), wasReady = false).hasSyncedRows)
+    }
+
+    @Test
+    fun syncThatBroughtNothing_waitsForAnEarlierRoundsRows() {
+        for (firstCompleted in listOf(true, false)) {
+            val gate = InitialLoadGate()
+            val before = gate.loaded(listOf(row), wasReady = false)
+            gate.rowsLanded()
+            gate.syncRoundFinished(completed = firstCompleted)
+            gate.syncRoundFinished(completed = true)
+            assertFalse(gate.settle(before).hasSyncedRows)
+            assertTrue(gate.loaded(listOf(row), wasReady = true).hasSyncedRows)
+        }
+    }
+
+    @Test
+    fun syncThatBroughtNothing_countsAtOnce_andAFailedOneNever() {
+        val gate = InitialLoadGate()
+        val loaded = gate.loaded(listOf(row), wasReady = false)
+        gate.syncRoundFinished(completed = false)
+        assertFalse(gate.settle(loaded).hasSyncedRows)
+        gate.syncRoundFinished(completed = true)
+        assertTrue(gate.settle(loaded).hasSyncedRows)
+    }
+
+    @Test
     fun emptyDb_syncCompletesWithZeroConversations_isReadyAndEmpty() {
         val gate = InitialLoadGate()
         val loaded = gate.loaded(emptyList(), wasReady = false)

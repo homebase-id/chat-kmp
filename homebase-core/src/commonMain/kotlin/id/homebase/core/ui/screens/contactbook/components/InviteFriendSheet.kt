@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -14,10 +16,8 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.dp
 import id.homebase.core.clipboard.clipEntryOf
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.isDesktopOrWeb
-import id.homebase.core.widget.rememberExpandedSheetState
+import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.resources.MR
 import id.homebase.resources.contactbook_empty_invite
 import id.homebase.resources.contactbook_invite_body
@@ -45,17 +45,19 @@ import id.homebase.resources.contactbook_invite_copy
 import id.homebase.resources.contactbook_invite_email
 import id.homebase.resources.contactbook_invite_email_failed
 import id.homebase.resources.contactbook_invite_email_subject
+import id.homebase.resources.contactbook_invite_message
 import id.homebase.resources.share
 import io.ktor.http.encodeURLParameter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
+private const val INVITE_SIGN_UP_URL = "https://homebase.id/sign-up"
 private const val COPIED_CONFIRMATION_MS = 2000L
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InviteFriendSheet(message: String, onDismiss: () -> Unit) {
+fun InviteFriendSheet(identity: String, onDismiss: () -> Unit) {
+    val message = stringResource(MR.string.contactbook_invite_message, INVITE_SIGN_UP_URL, identity)
     val clipboard = LocalClipboard.current
     val uriHandler = LocalUriHandler.current
     val shareHandler = getUriHandler()
@@ -80,36 +82,38 @@ fun InviteFriendSheet(message: String, onDismiss: () -> Unit) {
         Unit
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberExpandedSheetState(),
-    ) {
+    AdaptiveSheet(onDismiss = onDismiss, expandFully = true) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = stringResource(MR.string.contactbook_empty_invite),
-                style = MaterialTheme.typography.titleLarge,
-            )
-            Text(
-                text = stringResource(MR.string.contactbook_invite_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
+            Column(
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                SelectionContainer {
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(16.dp),
-                    )
+                Text(
+                    text = stringResource(MR.string.contactbook_empty_invite),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Text(
+                    text = stringResource(MR.string.contactbook_invite_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    SelectionContainer {
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    }
                 }
             }
             val copyIcon = if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy

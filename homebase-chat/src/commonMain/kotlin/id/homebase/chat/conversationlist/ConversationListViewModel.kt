@@ -761,14 +761,14 @@ class ConversationListViewModel(
                             "effectiveSession=${effectiveSession != null} dataReady=${conversationState.dataReady} items=${conversationState.items.size}"
                     }
                 }
-                if (effectiveSession == null) return@combine Pair(false, emptyList())
+                if (effectiveSession == null) return@combine Triple(false, false, emptyList())
 
                 val contactMap = contacts.associateBy { it.odinId }
 
-                Pair(conversationState.dataReady, conversationState.items.map {
+                Triple(conversationState.dataReady, conversationState.hasSyncedRows, conversationState.items.map {
                     enricher.enrich(it, contactMap, effectiveSession, connectionCtx)
                 })
-            }.debounce { (dataReady, _) ->
+            }.debounce { (dataReady) ->
                 // Leading-edge debounce: render the FIRST ready list immediately, then
                 // coalesce the burst that follows. The cached conversations + a
                 // credentials-synthesized session make a complete list available within
@@ -779,13 +779,14 @@ class ConversationListViewModel(
                 // connection settled ("blocked until it goes green"). See
                 // [ConversationListDebounce] / ConversationListDebounceTest.
                 listDebounce.timeoutMillisFor(dataReady)
-            }.collect { (dataReady: Boolean, enriched: List<EnrichedConversationUiModel>) ->
+            }.collect { (dataReady: Boolean, hasSyncedRows: Boolean, enriched: List<EnrichedConversationUiModel>) ->
                 Logger.i(tag = "ConversationListViewModel") {
                     "conversationStream emit: dataReady=$dataReady enrichedCount=${enriched.size}"
                 }
                 if (dataReady) {
                     _uiState.update {
                         it.copy(
+                            hasSyncedRows = hasSyncedRows,
                             activeConversations = enriched
                                 .sortedByDescending { conversation -> conversation.conversation.latestMessageTimestamp }
                                 .toPersistentList()
@@ -793,8 +794,14 @@ class ConversationListViewModel(
                     }
                     updateListContent()
                     refreshLiveMention()
-                } else if (uiState.value.conversationsContent is ConversationListContentState.Empty) {
-                    _uiState.update { it.copy(conversationsContent = ConversationListContentState.Loading) }
+                } else {
+                    _uiState.update {
+                        val wasEmpty = it.conversationsContent is ConversationListContentState.Empty
+                        it.copy(
+                            hasSyncedRows = false,
+                            conversationsContent = if (wasEmpty) ConversationListContentState.Loading else it.conversationsContent,
+                        )
+                    }
                 }
             }
         }

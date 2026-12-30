@@ -2721,6 +2721,10 @@
     <string name="settings_notifications_denied_browser_body">Notifikationer er blokeret for dette websted. Tillad dem i din browsers webstedsindstillinger for denne side, og genindlæs derefter.</string>
     <string name="chat_select_a_conversation_hint">Åbn en fra listen, eller start noget nyt.</string>
     <string name="chat_select_a_conversation_privacy">End-to-end-krypteret, på en server, du ejer</string>
+    <string name="chat_welcome_home">Velkommen hjem</string>
+    <string name="chat_welcome_home_named">Velkommen hjem, %1$s</string>
+    <string name="chat_welcome_body">Det er dig på Homebase. Del det, så venner kan finde dig.</string>
+    <string name="chat_welcome_add_contact">Tilføj en, der allerede er på Homebase</string>
     <string name="chat_introduce_preflight_check_again">Tjek igen</string>
     <string name="chat_introduce_preflight_reason_not_confirmed">%1$s har ikke gennemgået jeres forbindelse endnu — introduktioner virker, når de har.</string>
     <string name="chat_introduce_preflight_reason_not_recognized">Din forbindelse med %1$s er ikke aktiv på deres side.</string>
