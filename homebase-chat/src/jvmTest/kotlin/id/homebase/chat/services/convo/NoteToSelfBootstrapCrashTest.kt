@@ -25,7 +25,7 @@ import kotlin.test.assertTrue
  *
  * ```
  * viewModelScope.launch {
- *     conversationStream.conversations.first { it.dataReady }
+ *     conversationStream.conversations.awaitReadyForNoteToSelf()
  *     conversationService.ensureNoteToSelfExists()
  * }
  * ```
@@ -33,7 +33,7 @@ import kotlin.test.assertTrue
  * `dataReady` does **not** imply "credentials are ready". Per the debounce comment
  * a few lines above that launch, the first ready list is produced "within a few ms
  * of vmInit" from **cached conversations + a credentials-synthesized session** — so
- * `first { it.dataReady }` can unblock *before* `CredentialsManager.activeCredentials`
+ * `awaitReadyForNoteToSelf()` can unblock *before* `CredentialsManager.activeCredentials`
  * has been populated by the real auth/connect lifecycle. A freshly-wiped or
  * just-created DB (e.g. after the stale-schema self-heal) makes the cached list
  * resolve even faster, widening that window.

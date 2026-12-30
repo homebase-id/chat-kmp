@@ -51,6 +51,7 @@ import id.homebase.core.location.liveShareEndTimeMs
 import id.homebase.chat.services.convo.ConversationEnricher
 import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.convo.ConversationStream
+import id.homebase.chat.services.convo.ConversationsData
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
 import id.homebase.chat.services.convo.matchesConversationQuery
 import id.homebase.core.contacts.ConnectionService
@@ -834,7 +835,7 @@ class ConversationListViewModel(
             // app right as the overview appears. Gate on credentials so we don't run too
             // early, and contain any residual failure — this is a best-effort bootstrap
             // that is retried on every launch, never worth crashing over.
-            conversationStream.conversations.first { it.dataReady }
+            conversationStream.conversations.awaitReadyForNoteToSelf()
             credentialsManager.credentialsFlow.first { it != null }
             try {
                 conversationService.ensureNoteToSelfExists()
@@ -2405,6 +2406,11 @@ class ConversationListViewModel(
 
 /** With when the person left or was removed, null while they're in; again when that changes, as it decides what shows. */
 internal fun <T> Flow<T>.withExit(exitedAt: Flow<Instant?>): Flow<Pair<T, Instant?>> = combine(exitedAt.distinctUntilChanged(), ::Pair)
+
+// A first sync that failed on an empty list: a Note to Self made now would be written over the server's.
+internal suspend fun Flow<ConversationsData>.awaitReadyForNoteToSelf() {
+    first { it.dataReady && !it.initialSyncFailed }
+}
 
 /**
  * Leading-edge debounce policy for the conversation-list combine. The list's sources
