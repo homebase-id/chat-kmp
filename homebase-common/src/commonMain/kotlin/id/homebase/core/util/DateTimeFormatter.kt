@@ -26,6 +26,12 @@ expect fun formatMediumDate(instant: Instant): String
 expect fun formatMediumDateNoYear(instant: Instant): String
 
 /**
+ * Locale-aware full month + day with no year, e.g. "January 28" / "28 January" / "28. januar", in the device time zone.
+ * Use inside a sentence. All platforms honor the locale's day/month ordering. Never blank.
+ */
+expect fun formatLongDateNoYear(instant: Instant): String
+
+/**
  * Locale-aware short month and year of [instant] in the device time zone, e.g. "Mar 2019" / "mar. 2019" /
  * "März 2019". All platforms honor the locale's order and month form. Never blank.
  */

@@ -20,6 +20,8 @@ data class EmailUiState(
     val serverStatus: MailAppStatus? = null,
     val isCheckingServer: Boolean = false,
     val statusError: EmailError? = null,
+    /** Read with a status that says email isn't in the plan. */
+    val offer: EmailOffer = EmailOffer.Unread,
     /** null while the drive mount state is still resolving. */
     val driveActivated: Boolean? = null,
     /** null until email is on and the mailbox has been asked; a failed ask is `available = false`. */
@@ -51,8 +53,14 @@ sealed interface EmailUiAction {
     /** "Dismiss" on onboarding: hide the toolbar icon; Home keeps the entry. */
     data object DismissOnboardingClicked : EmailUiAction
 
-    /** Re-ask the server; used by the retry on the no-email screen and on resume. */
+    /** Re-ask the server; used by the retry on the no-email screen. */
     data object RefreshStatusClicked : EmailUiAction
+
+    /** Back on a screen that sends people to their hosting provider: they may have email now. */
+    data object CameBack : EmailUiAction
+
+    /** "Check again" where the plan couldn't be read. */
+    data object CheckPlanAgainClicked : EmailUiAction
 
     /** Opens Thunderbird, if this platform knows how. */
     data object OpenMailClientClicked : EmailUiAction
@@ -72,6 +80,9 @@ sealed interface EmailUiEvent {
 
     /** Thunderbird could not be launched — almost always because it is not installed. */
     data class MailClientUnavailable(val displayName: String) : EmailUiEvent
+
+    /** "Check again" got no answer, and the screen stays as it was. */
+    data object ServerUnreachable : EmailUiEvent
 
     data class OpenOwnerConsole(val url: String) : EmailUiEvent
 }
