@@ -4,10 +4,12 @@ import id.homebase.api.client.connections.CircleDesignation
 import id.homebase.api.client.connections.CircleGrantOn
 import id.homebase.api.client.connections.ConnectionRequestOrigin
 import id.homebase.api.client.connections.ConnectionStatus
+import id.homebase.api.client.connections.RedactedAccessExchangeGrant
 import id.homebase.api.client.connections.RedactedCircleDefinition
 import id.homebase.api.client.connections.RedactedIdentityConnectionRegistration
 import id.homebase.api.common.OdinId
 import id.homebase.core.ui.screens.contactbook.ContactState
+import id.homebase.core.ui.screens.contactbook.canEditAccess
 import id.homebase.core.ui.screens.contactbook.contactStateOf
 import id.homebase.core.ui.screens.contactbook.isPersonalCircle
 import id.homebase.core.ui.screens.contactbook.isAmbientCircle
@@ -42,6 +44,17 @@ class ContactStateTest {
     @Test
     fun anUnreviewedConnectionIsNew() {
         assertEquals(ContactState.New, contactStateOf(connection(), emptyList()))
+    }
+
+    @Test
+    fun accessIsEditedOnlyOnceReviewedAndWhatTheyHaveIsKnown() {
+        val known = connection(reviewedAt = 99).copy(accessGrant = RedactedAccessExchangeGrant(isRevoked = false))
+        assertTrue(canEditAccess(known, ContactState.Chat, circlesLoaded = true))
+        assertTrue(canEditAccess(known, ContactState.Circle, circlesLoaded = true))
+        assertFalse(canEditAccess(known, ContactState.New, circlesLoaded = true))
+        assertFalse(canEditAccess(known, null, circlesLoaded = true))
+        assertFalse(canEditAccess(known, ContactState.Circle, circlesLoaded = false))
+        assertFalse(canEditAccess(connection(reviewedAt = 99), ContactState.Chat, circlesLoaded = true), "just accepted, or from the cache")
     }
 
     @Test

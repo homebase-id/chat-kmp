@@ -1,6 +1,8 @@
 package id.homebase.core.ui.screens.contactbook
 
+import id.homebase.api.client.connections.AwaitingAppEntry
 import id.homebase.api.client.connections.CircleGrantOn
+import id.homebase.api.util.compareStringUuId
 import id.homebase.api.client.connections.RedactedCircleDefinition
 import id.homebase.api.client.connections.CircleWithMembers
 import id.homebase.core.contacts.CircleMembershipState
@@ -29,12 +31,21 @@ data class ReviewCircleGroups(
 ) {
     val isEmpty: Boolean get() = yours.isEmpty() && special.isEmpty() && appDefaults.isEmpty()
 
+    private val all = yours + special + appDefaults
+
+    /** The offered circles among [circles], under the ids they are offered by. */
+    fun heldAmong(circles: List<ContactCircleUi>): Set<String> =
+        idsIn(all.filter { offered -> circles.any { compareStringUuId(it.id, offered.id) } })
+
+    /** Blank for a circle no longer offered. */
+    fun namesOf(ids: Collection<String>): List<String> = ids.map { id -> all.firstOrNull { compareStringUuId(it.id, id) }?.name.orEmpty() }
+
     fun idsIn(group: List<ContactCircleUi>): Set<String> = group.map { it.id }.toSet()
 
     /** Only circles this review offers count: every connection also sits in ambient ones. */
     fun holdsAnyOffered(heldCircleIds: Set<String>): Boolean =
         heldCircleIds.isNotEmpty() &&
-            listOf(yours, special, appDefaults).any { group -> group.any { it.id in heldCircleIds } }
+            all.any { it.id in heldCircleIds }
 
     /**
      * What the sheet opens with: the app defaults, checked. The owning app nominated them and the
@@ -89,11 +100,23 @@ private fun RedactedCircleDefinition.isSpecialAccessCircle(): Boolean =
 /** The circles the contact book lists: its own, and Location's emergency circle, which a contact is enrolled in from here. */
 internal fun RedactedCircleDefinition.isListedInContactBook(): Boolean = isPresentedByThisApp() || isSpecialAccessCircle()
 
+private fun RedactedCircleDefinition.isOffered(): Boolean = name.isNotBlank() && isListedInContactBook()
+
+/** Names of the personal circles [odinId] is in, or about to be, that this app doesn't list; [awaiting] are those an app has yet to finish. */
+internal fun CircleMembershipState.unlistedCirclesOf(odinId: String, awaiting: List<AwaitingAppEntry>): List<String> = circles
+    .filter { it.circle.isPersonalKind() && !it.circle.isOffered() }
+    .filter { c ->
+        (c.members + c.pendingMembers.map { it.odinId }).any { it.domainName.equals(odinId, ignoreCase = true) } ||
+            awaiting.any { compareStringUuId(it.circleIdHex, c.circle.id) }
+    }
+    .map { it.circle.name }
+    .sortedBy { it.lowercase() }
+
 fun CircleMembershipState.reviewCircleGroups(): ReviewCircleGroups {
     // Kept as CircleWithMembers rather than reduced to definitions: the row shows how many people
     // are already in a circle, which is the cheapest answer to "what is this one for".
     val personal = circles
-        .filter { it.circle.isPersonalKind() && it.circle.name.isNotBlank() && it.circle.isListedInContactBook() }
+        .filter { it.circle.isPersonalKind() && it.circle.isOffered() }
         .distinctBy { it.circle.id.lowercase() }
         .sortedBy { it.circle.name.lowercase() }
 
