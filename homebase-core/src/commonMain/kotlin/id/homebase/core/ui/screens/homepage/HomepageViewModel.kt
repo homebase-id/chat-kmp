@@ -18,13 +18,13 @@ import kotlinx.coroutines.launch
 
 data class HomepageUiState(
     /** Null until the home page is read. */
-    val stored: HomepageSettings? = null,
+    val theme: HomepageTheme? = null,
     val edited: HomepageSettings = HomepageSettings(),
     val loadFailure: FailureReason? = null,
     val saving: Boolean = false,
-    /** The home page was changed elsewhere since it was read, so the save was refused. */
     val changedElsewhere: Boolean = false,
 ) {
+    val stored: HomepageSettings? get() = theme?.settings
     val hasChanges: Boolean get() = stored != null && edited != stored
     val canSave: Boolean get() = hasChanges && !saving
 }
@@ -46,18 +46,15 @@ class HomepageViewModel(
     private val _events = MutableSharedFlow<HomepageUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<HomepageUiEvent> = _events.asSharedFlow()
 
-    private var theme: HomepageTheme? = null
     private var loading = false
 
     /** The screen shows, or its access just came: reads the home page unless it's there, so a return keeps the edits. */
     fun open() {
-        if (theme == null) load()
+        if (_uiState.value.theme == null) load()
     }
 
-    /** Reads the home page again, dropping the edits. */
     fun reload() {
-        theme = null
-        _uiState.update { HomepageUiState() }
+        _uiState.value = HomepageUiState()
         load()
     }
 
@@ -76,22 +73,18 @@ class HomepageViewModel(
 
     private suspend fun read() {
         try {
-            show(store.load())
+            val loaded = store.load()
+            _uiState.value = HomepageUiState(theme = loaded, edited = loaded.settings)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Logger.w(throwable = e, tag = TAG) { "reading the home page's settings failed" }
-            _uiState.update { HomepageUiState(loadFailure = e.failureReason()) }
+            _uiState.value = HomepageUiState(loadFailure = e.failureReason())
         }
     }
 
-    private fun show(loaded: HomepageTheme) {
-        theme = loaded
-        _uiState.update { HomepageUiState(stored = loaded.settings, edited = loaded.settings) }
-    }
-
     fun edit(change: (HomepageSettings) -> HomepageSettings) = _uiState.update {
-        if (it.stored == null || it.saving) it else it.copy(edited = change(it.edited))
+        if (it.theme == null || it.saving) it else it.copy(edited = change(it.edited))
     }
 
     fun picked(read: suspend () -> ByteArray, change: (HomepageSettings, HomepageImage) -> HomepageSettings) {
@@ -109,8 +102,8 @@ class HomepageViewModel(
     }
 
     fun save() {
-        val from = theme ?: return
         val state = _uiState.value
+        val from = state.theme ?: return
         if (!state.canSave) return
         _uiState.update { it.copy(saving = true) }
         saveScope.launch {
@@ -121,7 +114,6 @@ class HomepageViewModel(
                 }
                 _events.tryEmit(HomepageUiEvent.Saved)
                 // What was read is out of date now: its version tag, and where its images are.
-                theme = null
                 read()
             } catch (e: CancellationException) {
                 throw e

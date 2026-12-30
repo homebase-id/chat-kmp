@@ -55,9 +55,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.localization.TranslationUtil
+import id.homebase.core.ui.screens.card.moved
 import id.homebase.core.ui.screens.card.ColourRow
 import id.homebase.core.ui.screens.card.HsvColourPicker
 import id.homebase.core.util.FailureReason
+import id.homebase.core.util.shownText
 import id.homebase.core.util.text
 import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.core.widget.BusyLabel
@@ -74,11 +76,6 @@ import id.homebase.resources.MR
 import id.homebase.resources.homepage_card
 import id.homebase.resources.homepage_changed_body
 import id.homebase.resources.homepage_changed_title
-import id.homebase.resources.homepage_colour_button
-import id.homebase.resources.homepage_colour_button_text
-import id.homebase.resources.homepage_colour_card
-import id.homebase.resources.homepage_colour_page
-import id.homebase.resources.homepage_colour_text
 import id.homebase.resources.homepage_colours
 import id.homebase.resources.homepage_colours_custom
 import id.homebase.resources.homepage_colours_dark
@@ -91,16 +88,6 @@ import id.homebase.resources.homepage_favicon_none
 import id.homebase.resources.homepage_headline
 import id.homebase.resources.homepage_label
 import id.homebase.resources.homepage_layout
-import id.homebase.resources.homepage_layout_cover
-import id.homebase.resources.homepage_layout_cover_desc
-import id.homebase.resources.homepage_layout_horizontal
-import id.homebase.resources.homepage_layout_horizontal_desc
-import id.homebase.resources.homepage_layout_links
-import id.homebase.resources.homepage_layout_links_desc
-import id.homebase.resources.homepage_layout_off
-import id.homebase.resources.homepage_layout_off_desc
-import id.homebase.resources.homepage_layout_vertical
-import id.homebase.resources.homepage_layout_vertical_desc
 import id.homebase.resources.homepage_load_failed
 import id.homebase.resources.homepage_open_site
 import id.homebase.resources.homepage_page
@@ -198,11 +185,7 @@ private fun HomepageLoading(failure: FailureReason?, onRetry: () -> Unit) {
         if (failure == null) {
             CircularProgressIndicator()
         } else {
-            val reason = when (failure) {
-                is FailureReason.Known -> stringResource(failure.res)
-                is FailureReason.Quoted -> failure.text
-            }
-            Text(stringResource(MR.string.homepage_load_failed, reason), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+            Text(stringResource(MR.string.homepage_load_failed, failure.shownText()), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
             TextButton(onClick = onRetry) { Text(stringResource(MR.string.mini_app_try_again)) }
         }
     }
@@ -250,9 +233,7 @@ private fun HomepageEditor(settings: HomepageSettings, viewModel: HomepageViewMo
 @Composable
 private fun LayoutSettings(layout: HomepageLayout, settings: HomepageSettings, viewModel: HomepageViewModel) {
     if (layout.hasPhoto) SettingsGroup(title = stringResource(MR.string.homepage_page)) {
-        val picker = rememberFilePickerLauncher(type = FileKitType.Image) { file ->
-            if (file != null) viewModel.picked({ file.readBytes() }) { current, image -> current.copy(photo = image) }
-        }
+        val picker = rememberImagePicker(viewModel) { current, image -> current.copy(photo = image) }
         SettingsRow(
             icon = Icons.Outlined.Image,
             title = stringResource(MR.string.homepage_photo),
@@ -290,7 +271,7 @@ private fun LayoutSettings(layout: HomepageLayout, settings: HomepageSettings, v
 private fun TabsOrder(order: List<String>, onOrder: (List<String>) -> Unit) {
     ReorderableColumn(
         list = order,
-        onSettle = { from, to -> onOrder(order.toMutableList().apply { add(to, removeAt(from)) }) },
+        onSettle = { from, to -> onOrder(order.moved(from, to)) },
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) { _, tab, _ ->
@@ -364,9 +345,7 @@ private fun colourLabel(part: HomepageColour, inDark: Boolean): String =
 @Composable
 private fun Favicon(favicon: HomepageFavicon?, viewModel: HomepageViewModel) {
     var pickingEmoji by remember { mutableStateOf(false) }
-    val picker = rememberFilePickerLauncher(type = FileKitType.Image) { file ->
-        if (file != null) viewModel.picked({ file.readBytes() }) { current, image -> current.copy(favicon = HomepageFavicon.Image(image)) }
-    }
+    val picker = rememberImagePicker(viewModel) { current, image -> current.copy(favicon = HomepageFavicon.Image(image)) }
     SettingsGroup(title = stringResource(MR.string.homepage_favicon)) {
         SettingsOptionRow(
             label = stringResource(MR.string.homepage_favicon_none),
@@ -384,8 +363,8 @@ private fun Favicon(favicon: HomepageFavicon?, viewModel: HomepageViewModel) {
             selected = favicon is HomepageFavicon.Image,
             onClick = { picker.launch() },
         )
-        (favicon as? HomepageFavicon.Image)?.let {
-            Box(Modifier.fillMaxWidth().background(settingsRowColor()).padding(start = 56.dp, bottom = 16.dp)) { ImagePreview(it.image, 48.dp) }
+        if (favicon is HomepageFavicon.Image) {
+            Box(Modifier.fillMaxWidth().background(settingsRowColor()).padding(start = 56.dp, bottom = 16.dp)) { ImagePreview(favicon.image, 48.dp) }
         }
     }
     if (pickingEmoji) EmojiSelectorDialog(
@@ -395,6 +374,12 @@ private fun Favicon(favicon: HomepageFavicon?, viewModel: HomepageViewModel) {
 }
 
 @Composable
+private fun rememberImagePicker(viewModel: HomepageViewModel, change: (HomepageSettings, HomepageImage) -> HomepageSettings) =
+    rememberFilePickerLauncher(type = FileKitType.Image) { file ->
+        if (file != null) viewModel.picked({ file.readBytes() }, change)
+    }
+
+@Composable
 private fun ImagePreview(image: HomepageImage, size: Dp) {
     val modifier = Modifier.size(size).clip(MaterialTheme.shapes.small)
     when (image) {
@@ -402,30 +387,3 @@ private fun ImagePreview(image: HomepageImage, size: Dp) {
         is HomepageImage.Stored -> image.image?.let { HomebaseImage(imageData = it, contentScale = ContentScale.Crop, modifier = modifier) }
     }
 }
-
-private val HomepageLayout.label: StringResource
-    get() = when (this) {
-        HomepageLayout.Vertical -> MR.string.homepage_layout_vertical
-        HomepageLayout.Horizontal -> MR.string.homepage_layout_horizontal
-        HomepageLayout.Cover -> MR.string.homepage_layout_cover
-        HomepageLayout.Links -> MR.string.homepage_layout_links
-        HomepageLayout.Off -> MR.string.homepage_layout_off
-    }
-
-private val HomepageLayout.description: StringResource
-    get() = when (this) {
-        HomepageLayout.Vertical -> MR.string.homepage_layout_vertical_desc
-        HomepageLayout.Horizontal -> MR.string.homepage_layout_horizontal_desc
-        HomepageLayout.Cover -> MR.string.homepage_layout_cover_desc
-        HomepageLayout.Links -> MR.string.homepage_layout_links_desc
-        HomepageLayout.Off -> MR.string.homepage_layout_off_desc
-    }
-
-private val HomepageColour.label: StringResource
-    get() = when (this) {
-        HomepageColour.Page -> MR.string.homepage_colour_page
-        HomepageColour.Card -> MR.string.homepage_colour_card
-        HomepageColour.Text -> MR.string.homepage_colour_text
-        HomepageColour.Button -> MR.string.homepage_colour_button
-        HomepageColour.ButtonText -> MR.string.homepage_colour_button_text
-    }

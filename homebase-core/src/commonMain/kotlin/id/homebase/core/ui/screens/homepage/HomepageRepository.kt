@@ -17,6 +17,7 @@ import id.homebase.api.client.drives.upload.UpdateManifest
 import id.homebase.api.client.drives.upload.UploadAppFileMetaData
 import id.homebase.api.client.drives.upload.UploadFileMetadata
 import id.homebase.api.client.drives.upload.headerOnlyUpdate
+import id.homebase.api.client.drives.upload.updateUnlessChangedElsewhere
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.client.profile.ProfileProvider
@@ -26,7 +27,6 @@ import id.homebase.api.file.fileSuffixFromBytes
 import id.homebase.api.image.MediaQuality
 import id.homebase.api.youauth.AppClient
 import id.homebase.core.image.HomebaseImageData
-import id.homebase.core.ui.screens.filesync.updateUnlessChangedElsewhere
 import id.homebase.upload.MediaUploadSpec
 import id.homebase.upload.MetadataPolicy
 import id.homebase.upload.PayloadBundle
@@ -49,7 +49,8 @@ internal const val CONTENT_PAYLOAD_KEY = "dflt_key"
 // odin-js's toGuidId of "theme_attribute", "section_not_applicable" and "homepage_drive".
 internal val THEME_ATTRIBUTE_TYPE = Uuid.parse("8f7eb1c3-2fc7-2c0a-bf0c-ee09be588f26")
 private val THEME_SECTION = Uuid.parse("ce23fd9d-07e1-2673-9c13-2210d5ae189b")
-private val HOMEPAGE_PROFILE = SystemDriveConstants.homePageConfigDrive.alias
+// The site's profile has the drive's own id.
+private val HomepageDriveId = SystemDriveConstants.homePageConfigDrive.alias
 
 /** The stored Theme attribute as it was read: [file] is null while the identity has none. */
 class HomepageTheme(val file: HomebaseFile?, val attribute: JsonObject, val settings: HomepageSettings)
@@ -68,11 +69,9 @@ class HomepageRepository(
     private val fileOps: FileOperationsProvider,
     private val payloadReader: PayloadReader,
 ) : HomepageStore {
-    private val driveId = SystemDriveConstants.homePageConfigDrive.alias
-
     override suspend fun load(): HomepageTheme {
         val found = app.query.queryBatch(
-            driveId = driveId,
+            driveId = HomepageDriveId,
             request = QueryBatchRequest(
                 queryParams = FileQueryParams(
                     fileType = listOf(ProfileProvider.PROFILE_ATTRIBUTE_FILE_TYPE),
@@ -81,13 +80,13 @@ class HomepageRepository(
                 resultOptionsRequest = QueryBatchResultOptionsRequest(maxRecords = 100, includeMetadataHeader = true),
             ),
         ).searchResults.filter { it.fileState == FileState.Active }.map { it to attributeOf(it) }
-        val (file, attribute) = shownTheme(found) ?: return HomepageTheme(null, newThemeAttribute(), HomepageSettings(layout = HomepageLayout.Off))
-        return HomepageTheme(file, attribute, homepageSettings(attribute.data()) { key -> file.homepageImage(key) })
+        val (file, attribute) = shownTheme(found) ?: (null to newThemeAttribute())
+        return HomepageTheme(file, attribute, homepageSettings(attribute.data()) { key -> file?.homepageImage(key) })
     }
 
     private suspend fun attributeOf(file: HomebaseFile): JsonObject {
         val content = file.fileMetadata.appData.content?.takeIf { it.isNotBlank() }
-            ?: payloadReader.bytesWithServerKey(PayloadLocation.Own(driveId, file.fileId), CONTENT_PAYLOAD_KEY)?.decodeToString()
+            ?: payloadReader.bytesWithServerKey(PayloadLocation.Own(HomepageDriveId, file.fileId), CONTENT_PAYLOAD_KEY)?.decodeToString()
         return Json.parseToJsonElement(checkNotNull(content) { "the home page's settings file ${file.fileId} has no content" }).jsonObject
     }
 
@@ -109,7 +108,7 @@ class HomepageRepository(
             val keyHeader = if (metadata.isEncrypted) checkNotNull(theme.file).keyHeader.withNewIv() else KeyHeader.empty()
             val prepared = uploadService.prepare(
                 MediaUploadSpec(
-                    driveId = driveId,
+                    driveId = HomepageDriveId,
                     uniqueId = checkNotNull(metadata.appData.uniqueId),
                     keyHeader = keyHeader,
                     bundle = PayloadBundle(images.payloads + listOfNotNull(overflow), images.thumbnails, images.previewThumbs),
@@ -125,7 +124,7 @@ class HomepageRepository(
                 } else {
                     app.uploads.updateUnlessChangedElsewhere(
                         UpdateFileByFileIdRequest(
-                            driveId = driveId,
+                            driveId = HomepageDriveId,
                             fileId = theme.file.fileId,
                             keyHeader = keyHeader.takeIf { metadata.isEncrypted },
                             instructions = headerOnlyUpdate().copy(
@@ -164,7 +163,7 @@ internal fun JsonObject.data(): JsonObject = this["data"] as? JsonObject ?: Json
 internal fun newThemeAttribute(id: Uuid = Uuid.random()) = JsonObject(
     mapOf(
         "id" to JsonPrimitive(id.toString()),
-        "profileId" to JsonPrimitive(HOMEPAGE_PROFILE.toString()),
+        "profileId" to JsonPrimitive(HomepageDriveId.toString()),
         "type" to JsonPrimitive(THEME_ATTRIBUTE_TYPE.toString()),
         "priority" to JsonPrimitive(1000),
         "sectionId" to JsonPrimitive(THEME_SECTION.toString()),
@@ -172,7 +171,7 @@ internal fun newThemeAttribute(id: Uuid = Uuid.random()) = JsonObject(
     ),
 )
 
-/** What one save sends: [images] by payload key, [overflow] when the content is too big for the header, [removed] payloads. */
+/** [overflow]: the content when it's too big for the header. */
 internal class HomepageChange(
     val metadata: UploadFileMetadata,
     val images: List<Pair<String, ByteArray>>,
@@ -187,7 +186,7 @@ internal fun homepageChange(theme: HomepageTheme, to: HomepageSettings): Homepag
     val fits = HomebaseProtocol.fitsHeaderContent(content)
     val gone = listOfNotNull(
         CONTENT_PAYLOAD_KEY.takeIf { fits },
-        ((from.favicon as? HomepageFavicon.Image)?.image as? HomepageImage.Stored)?.key.takeIf { to.favicon !is HomepageFavicon.Image },
+        (from.faviconImage as? HomepageImage.Stored)?.key.takeIf { to.favicon !is HomepageFavicon.Image },
         (from.photo as? HomepageImage.Stored)?.key.takeIf { to.photo == null },
     )
     val app = file?.fileMetadata?.appData
@@ -211,14 +210,14 @@ internal fun homepageChange(theme: HomepageTheme, to: HomepageSettings): Homepag
         ),
         images = listOfNotNull(
             (to.photo as? HomepageImage.Picked)?.let { PHOTO_PAYLOAD_KEY to it.bytes },
-            ((to.favicon as? HomepageFavicon.Image)?.image as? HomepageImage.Picked)?.let { FAVICON_PAYLOAD_KEY to it.bytes },
+            (to.faviconImage as? HomepageImage.Picked)?.let { FAVICON_PAYLOAD_KEY to it.bytes },
         ),
         overflow = content.takeIf { !fits },
         removed = gone.filter { file?.fileMetadata?.getPayloadDescriptor(it) != null },
     )
 }
 
-private fun JsonObject.uuid(key: String): Uuid = Uuid.parse(checkNotNull((this[key] as? JsonPrimitive)?.content) { "the home page's settings have no $key" })
+private fun JsonObject.uuid(key: String): Uuid = Uuid.parse(checkNotNull(text(key)) { "the home page's settings have no $key" })
 
 internal fun HomebaseFile.homepageImage(key: String): HomebaseImageData? {
     val descriptor = fileMetadata.getPayloadDescriptor(key) ?: return null

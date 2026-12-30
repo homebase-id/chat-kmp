@@ -69,7 +69,9 @@ class HomepageViewModelTest {
         model.edit { it.copy(headline = "Hi") }
         model.save()
         assertEquals(2, store.loads)
-        assertEquals(HomepageUiState(stored = store.settings, edited = store.settings), model.uiState.value)
+        val state = model.uiState.value
+        assertEquals(HomepageUiState(theme = state.theme, edited = store.settings), state)
+        assertEquals(store.settings, state.stored)
         assertEquals("Hi", store.settings.headline)
     }
 

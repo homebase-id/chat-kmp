@@ -2,26 +2,44 @@ package id.homebase.core.ui.screens.homepage
 
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.ui.screens.card.argbToHex
+import id.homebase.resources.MR
+import id.homebase.resources.homepage_colour_button
+import id.homebase.resources.homepage_colour_button_text
+import id.homebase.resources.homepage_colour_card
+import id.homebase.resources.homepage_colour_page
+import id.homebase.resources.homepage_colour_text
+import id.homebase.resources.homepage_layout_cover
+import id.homebase.resources.homepage_layout_cover_desc
+import id.homebase.resources.homepage_layout_horizontal
+import id.homebase.resources.homepage_layout_horizontal_desc
+import id.homebase.resources.homepage_layout_links
+import id.homebase.resources.homepage_layout_links_desc
+import id.homebase.resources.homepage_layout_off
+import id.homebase.resources.homepage_layout_off_desc
+import id.homebase.resources.homepage_layout_vertical
+import id.homebase.resources.homepage_layout_vertical_desc
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import org.jetbrains.compose.resources.StringResource
 
 /** The site's layouts and their ids in the Theme attribute (odin-js `HomePageTheme`). */
-enum class HomepageLayout(val themeId: String) {
-    Vertical("222"),
-    Horizontal("333"),
-    Cover("111"),
-    Links("444"),
-    Off("0");
+enum class HomepageLayout(val themeId: String, val label: StringResource, val description: StringResource) {
+    Vertical("222", MR.string.homepage_layout_vertical, MR.string.homepage_layout_vertical_desc),
+    Horizontal("333", MR.string.homepage_layout_horizontal, MR.string.homepage_layout_horizontal_desc),
+    Cover("111", MR.string.homepage_layout_cover, MR.string.homepage_layout_cover_desc),
+    Links("444", MR.string.homepage_layout_links, MR.string.homepage_layout_links_desc),
+    Off("0", MR.string.homepage_layout_off, MR.string.homepage_layout_off_desc);
 
     val hasPhoto: Boolean get() = this == Vertical || this == Horizontal || this == Links
     val hasTabs: Boolean get() = this == Vertical || this == Horizontal
     val hasHeadline: Boolean get() = this == Cover
 
     companion object {
-        fun of(themeId: String?): HomepageLayout? = entries.firstOrNull { it.themeId == themeId }
+        /** The site treats a missing layout as switched off; null is one this app doesn't know. */
+        fun of(themeId: String?): HomepageLayout? = if (themeId.isNullOrEmpty()) Off else entries.firstOrNull { it.themeId == themeId }
     }
 }
 
@@ -52,12 +70,12 @@ data class HomepageColours(val id: String, val name: String, val light: Map<Stri
     private fun of(inDark: Boolean) = if (inDark) dark else light
 }
 
-enum class HomepageColour(val key: String) {
-    Page("page-background"),
-    Card("background"),
-    Text("foreground"),
-    Button("button"),
-    ButtonText("button-text"),
+enum class HomepageColour(val key: String, val label: StringResource) {
+    Page("page-background", MR.string.homepage_colour_page),
+    Card("background", MR.string.homepage_colour_card),
+    Text("foreground", MR.string.homepage_colour_text),
+    Button("button", MR.string.homepage_colour_button),
+    ButtonText("button-text", MR.string.homepage_colour_button_text),
 }
 
 private const val CUSTOM_COLOURS_ID = "custom"
@@ -78,8 +96,10 @@ val PinkColours = HomepageColours(
     dark = colours("17 24 39", "0 0 0", "250 250 250", "255 105 180", "255 255 255"),
 )
 
+private val RgbSeparator = Regex("[\\s,]+")
+
 internal fun rgbToHex(rgb: String?): String? {
-    val parts = rgb?.trim()?.split(Regex("[\\s,]+"))?.map { it.toIntOrNull()?.takeIf { value -> value in 0..255 } ?: return null } ?: return null
+    val parts = rgb?.trim()?.split(RgbSeparator)?.map { it.toIntOrNull()?.takeIf { value -> value in 0..255 } ?: return null } ?: return null
     if (parts.size != 3) return null
     return argbToHex(0xFF shl 24 or (parts[0] shl 16) or (parts[1] shl 8) or parts[2])
 }
@@ -96,7 +116,9 @@ data class HomepageSettings(
     val showTabs: Boolean = true,
     val tabsOrder: List<String> = DefaultTabsOrder,
     val headline: String = "",
-)
+) {
+    val faviconImage: HomepageImage? get() = (favicon as? HomepageFavicon.Image)?.image
+}
 
 val DefaultTabsOrder = listOf("Posts", "Links", "About", "Connections")
 
@@ -108,15 +130,13 @@ private const val TABS = "tabs"
 private const val TABS_ORDER = "tabsOrder"
 private const val TAG_LINE = "tagLine"
 
-private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+internal fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
 private fun JsonObject.colourMap(key: String): Map<String, String> =
-    (this[key] as? JsonObject).orEmpty().mapNotNull { (name, value) -> (value as? JsonPrimitive)?.contentOrNull?.let { name to it } }.toMap()
+    (this[key] as? JsonObject)?.let { set -> set.keys.mapNotNull { name -> set.text(name)?.let { name to it } }.toMap() }.orEmpty()
 
-/** [image] finds a payload of the file by its key. */
 internal fun homepageSettings(data: JsonObject, image: (key: String) -> HomebaseImageData?): HomepageSettings = HomepageSettings(
-    // The site treats a missing layout as switched off.
-    layout = data.text(THEME_ID)?.takeIf { it.isNotEmpty() }.let { if (it == null) HomepageLayout.Off else HomepageLayout.of(it) },
+    layout = HomepageLayout.of(data.text(THEME_ID)),
     colours = (data[COLORS] as? JsonObject)?.let {
         HomepageColours(it.text("id").orEmpty(), it.text("name").orEmpty(), it.colourMap("light"), it.colourMap("dark"))
     },

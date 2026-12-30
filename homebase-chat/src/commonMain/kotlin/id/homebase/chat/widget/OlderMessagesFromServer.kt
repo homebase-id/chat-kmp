@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 import id.homebase.chat.conversationlist.MessageListUiState
 import id.homebase.chat.services.LoadFailure
 import id.homebase.chat.services.PaginatedConversationState
-import id.homebase.core.util.FailureReason
+import id.homebase.core.util.shownText
 import id.homebase.core.util.boundedFirstVisibleItemIndex
 import id.homebase.resources.MR
 import id.homebase.resources.chat_error_load_older_messages
@@ -63,12 +63,8 @@ internal fun MoreMessagesRow(isLoading: Boolean, modifier: Modifier = Modifier, 
         when {
             isLoading -> CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
             failure != null -> Column(Modifier.padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                val reason = when (val reason = failure.reason) {
-                    is FailureReason.Known -> stringResource(reason.res)
-                    is FailureReason.Quoted -> reason.text
-                }
                 Text(
-                    text = stringResource(MR.string.chat_error_load_older_messages, reason),
+                    text = stringResource(MR.string.chat_error_load_older_messages, failure.reason.shownText()),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,

@@ -1,5 +1,6 @@
 package id.homebase.core.util
 
+import androidx.compose.runtime.Composable
 import id.homebase.api.client.FailureKind
 import id.homebase.api.client.OdinApiException
 import id.homebase.api.client.causes
@@ -21,6 +22,7 @@ import id.homebase.resources.msg_waiting_last_attempt_failed
 import id.homebase.resources.msg_waiting_server_busy
 import id.homebase.resources.msg_waiting_unreachable
 import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 /** Why a step failed, for its "%1$s" (UI_BEHAVIORS.md §3): never the engine's text for a lost connection or a server answer. */
 sealed interface FailureReason {
@@ -69,6 +71,12 @@ fun UploadFailure.waitingToSendReason(): FailureReason = when {
 
 suspend fun FailureReason.text(): String = when (this) {
     is FailureReason.Known -> TranslationUtil.getString(res)
+    is FailureReason.Quoted -> text
+}
+
+@Composable
+fun FailureReason.shownText(): String = when (this) {
+    is FailureReason.Known -> stringResource(res)
     is FailureReason.Quoted -> text
 }
 
