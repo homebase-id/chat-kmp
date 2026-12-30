@@ -72,7 +72,6 @@ data class ContactDetailUiState(
     val requestReview: ReviewSheetState? = null,
     /** When the connection was made, epoch-millis; null while only the cached connection is known, which has no such date. */
     val connectedAtMs: Long? = null,
-    /** Connected and not New, with their circles known. */
     val canEditAccess: Boolean = false,
     val access: AccessEditState? = null,
     /** Non-null while the un-review confirmation is open. */

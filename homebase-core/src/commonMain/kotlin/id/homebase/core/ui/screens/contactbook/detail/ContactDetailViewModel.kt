@@ -64,6 +64,7 @@ import id.homebase.resources.contact_access_sign_in_first
 import id.homebase.core.ui.screens.contactbook.CircleAccessState
 import id.homebase.core.ui.screens.contactbook.ContactState
 import id.homebase.core.ui.screens.contactbook.circleAccessState
+import id.homebase.core.ui.screens.contactbook.canEditAccess
 import id.homebase.core.ui.screens.contactbook.contactStateOf
 import id.homebase.core.ui.screens.contactbook.personalCirclesFor
 import id.homebase.core.ui.screens.contactbook.reviewCircleGroups
@@ -389,7 +390,7 @@ class ContactDetailViewModel(
                         isAccessRevoked = registration?.isAccessRevoked() == true,
                         needsReview = contactState == ContactState.New,
                         reviewCircleGroups = groups,
-                        canEditAccess = contactState != null && contactState != ContactState.New && circ.isLoaded,
+                        canEditAccess = canEditAccess(registration, contactState, circ.isLoaded),
                         access = it.access?.takeIf { status == ConnectionStatus.Connected }
                             ?.copy(held = groups.heldAmong(circleItems)),
                         unlistedCircles = domain?.let { d -> circ.unlistedCirclesOf(d, registration?.accessGrant?.awaitingApps.orEmpty()) }.orEmpty(),
