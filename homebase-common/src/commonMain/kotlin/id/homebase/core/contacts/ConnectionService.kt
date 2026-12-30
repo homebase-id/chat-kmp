@@ -409,35 +409,42 @@ class ConnectionService(
         refresh()
     }
 
+    private fun holdsOrAwaits(odinId: OdinId, circleId: Uuid): Boolean {
+        val circle = _circles.value.circle(circleId.toHexString())
+        val grant = get(odinId)?.accessGrant
+        return circle != null && (odinId in circle.members || circle.pendingMembers.any { it.odinId == odinId }) ||
+            grant != null && (circleId in grant.pendingCircleIds || grant.awaitingApps.any { it.circleIdHex == circleId.toHexString() })
+    }
+
     /** In the service's scope, so leaving the screen doesn't stop it halfway. Null when all of it was done. */
     suspend fun changeAccess(odinId: OdinId, add: List<Uuid>, remove: List<Uuid>): AccessChangeFailure? = scope.async {
-        val unchanged = mutableSetOf<Uuid>()
-        var cause: Exception? = null
-        var lost = false
-        suspend fun attempt(circleIds: List<Uuid>, change: suspend () -> Unit) {
-            try {
-                change()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Logger.w(e) { "Changing $odinId's access to $circleIds failed" }
-                cause = cause ?: e
-                lost = lost || e.lostConnection()
-                unchanged += circleIds
-            }
+        val refused = linkedMapOf<Uuid, Exception>()
+        suspend fun attempt(circleIds: List<Uuid>, change: suspend () -> Unit): Exception? = try {
+            change()
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(e) { "Changing $odinId's access to $circleIds failed" }
+            circleIds.associateWithTo(refused) { e }
+            e
         }
-        // Someone only their circles counted as reviewed would be New again once out of them, so the stamp comes first.
-        // A registration from the cache never has one, so a missing stamp is read again.
+        // A registration from the cache never has a stamp, so a missing one is read again.
         if (get(odinId)?.reviewedAt == null) refresh()
+        // Someone only their circles counted as reviewed would be New again once out of them, so the stamp comes first.
         val reviewed = get(odinId)?.reviewedAt != null
-        if (add.isNotEmpty() || !reviewed) attempt(add) { asContacts { reviewConnection(odinId, add) } }
-        val unstamped = !reviewed && cause != null
+        val notStamped = if (add.isNotEmpty() || !reviewed) attempt(add) { asContacts { reviewConnection(odinId, add) } } else null
+        var stop = notStamped?.takeIf { !reviewed || it.lostConnection() }
         for (circleId in remove) {
-            if (unstamped || lost) unchanged += circleId
-            else attempt(listOf(circleId)) { changeCircle(circleId, takesAway = true) { removeFromCircle(circleId, odinId) } }
+            val stopped = stop
+            if (stopped != null) refused[circleId] = stopped
+            else stop = attempt(listOf(circleId)) { changeCircle(circleId, takesAway = true) { removeFromCircle(circleId, odinId) } }
+                ?.takeIf { it.lostConnection() }
         }
         refresh()
-        cause?.let { AccessChangeFailure(unchanged, it) }
+        // A call whose answer was lost may still have been carried out.
+        val unchanged = refused.filterKeys { holdsOrAwaits(odinId, it) != (it in add) }
+        unchanged.values.firstOrNull()?.let { AccessChangeFailure(unchanged.keys, it) }
     }.await()
 
     /**

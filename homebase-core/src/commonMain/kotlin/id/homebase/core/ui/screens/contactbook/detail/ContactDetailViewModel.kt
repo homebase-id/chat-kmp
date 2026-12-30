@@ -391,7 +391,7 @@ class ContactDetailViewModel(
                         reviewCircleGroups = groups,
                         canEditAccess = contactState != null && contactState != ContactState.New && circ.isLoaded,
                         access = it.access?.takeIf { status == ConnectionStatus.Connected }
-                            ?.withHeld(groups.heldAmong(circleItems)),
+                            ?.copy(held = groups.heldAmong(circleItems)),
                         unlistedCircles = domain?.let { d -> circ.unlistedCirclesOf(d, registration?.accessGrant?.awaitingApps.orEmpty()) }.orEmpty(),
                         connectedAtMs = registration?.takeIf { r -> r.accessGrant != null }?.created,
                         circles = circleItems,

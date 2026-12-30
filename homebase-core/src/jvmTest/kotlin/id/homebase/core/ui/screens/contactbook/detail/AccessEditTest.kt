@@ -76,18 +76,26 @@ class AccessEditTest {
     @Test
     fun aChangeFromElsewhereKeepsTheOwnersSwitches() {
         val edited = open.after(AccessEditAction.Toggle("friends"), AccessEditAction.Toggle("family"))
-        val updated = edited.withHeld(setOf("friends", "work"))
+        val updated = edited.copy(held = setOf("friends", "work"))
         assertEquals(setOf("work", "family"), updated.selected)
     }
 
     @Test
     fun aYesCoversACircleThatArrivedWhileAsking() {
-        val asked = open.after(AccessEditAction.JustChat).withHeld(open.held + "family")
+        val asked = open.after(AccessEditAction.JustChat).copy(held = open.held + "family")
         assertEquals(AccessChange(remove = open.held + "family"), asked.on(AccessEditAction.ConfirmRemoval).second)
 
-        val nothingLeft = open.after(AccessEditAction.JustChat).withHeld(emptySet()).on(AccessEditAction.ConfirmRemoval)
-        assertNull(nothingLeft.second)
-        assertTrue(nothingLeft.first!!.done)
+        val gone = open.after(AccessEditAction.JustChat).copy(held = emptySet()).after(AccessEditAction.ConfirmRemoval)
+        assertNull(gone.asking)
+        assertFalse(gone.done, "nothing was sent, so it doesn't close as done")
+    }
+
+    @Test
+    fun aCircleMissingForAMomentDuringARefreshStaysSwitchedOff() {
+        val off = open.after(AccessEditAction.Toggle("friends"))
+        val back = off.copy(held = setOf("moments")).copy(held = open.held)
+        assertEquals(setOf("moments"), back.selected)
+        assertEquals(AccessChange(remove = setOf("friends")), back.change)
     }
 
     @Test
@@ -95,7 +103,7 @@ class AccessEditTest {
         val failure = AccessFailure(listOf("Friends"), "why")
         val sent = open.after(AccessEditAction.Toggle("friends"), AccessEditAction.Toggle("moments"), AccessEditAction.Save, AccessEditAction.ConfirmRemoval)
         val nowHeld = setOf("friends")
-        for (state in listOf(sent.withHeld(nowHeld).failed(failure), sent.failed(failure).withHeld(nowHeld))) {
+        for (state in listOf(sent.copy(held = nowHeld).failed(failure), sent.failed(failure).copy(held = nowHeld))) {
             assertEquals(nowHeld, state.selected)
             assertEquals(failure, state.failure)
             assertFalse(state.isSubmitting)

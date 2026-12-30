@@ -16,7 +16,9 @@ data class AccessFailure(val names: List<String>, val reason: String)
 data class AccessEditState(
     /** The circles the sheet lists that the contact is in now, or about to be. */
     val held: Set<String> = emptySet(),
-    val selected: Set<String> = held,
+    /** The owner's own switches, kept apart from [held]: a refresh can leave a circle out of it for a moment. */
+    val switchedOn: Set<String> = emptySet(),
+    val switchedOff: Set<String> = emptySet(),
     val showingCircles: Boolean = false,
     /** What the owner still has to say yes to, because it takes something away. */
     val asking: AccessRequest? = null,
@@ -24,6 +26,8 @@ data class AccessEditState(
     val failure: AccessFailure? = null,
     val done: Boolean = false,
 ) {
+    val selected: Set<String> get() = held + switchedOn - switchedOff
+
     val change: AccessChange get() = AccessChange(add = selected - held, remove = held - selected)
 
     /** Worked out from [held] each time, so a yes covers a circle that arrived while the question was up. */
@@ -34,12 +38,12 @@ data class AccessEditState(
         AccessRequest.Save -> change
     }
 
-    /** The contact's circles changed under the sheet: the owner's own switches stay switched. */
-    fun withHeld(now: Set<String>): AccessEditState =
-        copy(held = now, selected = now + change.add - change.remove)
-
     fun failed(failure: AccessFailure): AccessEditState =
-        copy(isSubmitting = false, selected = held, failure = failure)
+        copy(isSubmitting = false, switchedOn = emptySet(), switchedOff = emptySet(), failure = failure)
+
+    fun switch(circleId: String, on: Boolean): AccessEditState =
+        if (on) copy(switchedOn = switchedOn + circleId, switchedOff = switchedOff - circleId)
+        else copy(switchedOn = switchedOn - circleId, switchedOff = switchedOff + circleId)
 }
 
 enum class AccessRequest { JustChat, Save }
@@ -60,12 +64,13 @@ internal fun AccessEditState.on(action: AccessEditAction): Pair<AccessEditState?
     if ((isSubmitting || done) && action != AccessEditAction.Dismissed) return this to null
     return when (action) {
         is AccessEditAction.ShowCircles -> copy(showingCircles = action.show, failure = null) to null
-        is AccessEditAction.Toggle ->
-            copy(selected = if (action.circleId in selected) selected - action.circleId else selected + action.circleId) to null
-        is AccessEditAction.CircleCreated -> copy(selected = selected + action.circleId) to null
+        is AccessEditAction.Toggle -> switch(action.circleId, on = action.circleId !in selected) to null
+        is AccessEditAction.CircleCreated -> switch(action.circleId, on = true) to null
         AccessEditAction.JustChat -> ask(AccessRequest.JustChat)
         AccessEditAction.Save -> ask(AccessRequest.Save)
-        AccessEditAction.ConfirmRemoval -> confirming?.let(::send) ?: (this to null)
+        // Nothing left to take away: back to the sheet, which shows what they have, rather than closing as if it was done.
+        AccessEditAction.ConfirmRemoval ->
+            confirming?.takeIf { it.remove.isNotEmpty() }?.let(::send) ?: (copy(asking = null) to null)
         AccessEditAction.CancelRemoval -> copy(asking = null) to null
         AccessEditAction.Dismissed -> null to null
     }

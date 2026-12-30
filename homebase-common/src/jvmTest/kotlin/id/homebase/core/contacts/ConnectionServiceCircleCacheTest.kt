@@ -198,12 +198,12 @@ class ConnectionServiceCircleCacheTest {
         val friends = Uuid.random()
         val family = Uuid.random()
         val work = Uuid.random()
-        val circles = listOf(friends to "Friends", family to "Family", work to "Work").joinToString(prefix = "[", postfix = "]") { (id, name) ->
-            """{"circle":{"id":"${id.toHexString()}","name":"$name","appId":"${CONTACTS_APP.id}"},"members":[]}"""
+        fun circles(samIsIn: Set<Uuid>) = listOf(friends, family, work).joinToString(prefix = "[", postfix = "]") { id ->
+            """{"circle":{"id":"${id.toHexString()}","name":"c","appId":"${CONTACTS_APP.id}"},"members":[${if (id in samIsIn) "\"$sam\"" else ""}]}"""
         }
-        suspend fun change(refused: Set<String>, reviewed: Boolean = true, add: List<Uuid> = listOf(friends)): Pair<List<String>, Set<Uuid>?> {
+        suspend fun change(refused: Set<String>, reviewed: Boolean = true, add: List<Uuid> = listOf(friends), samIsIn: Set<Uuid> = setOf(family, work)): Pair<List<String>, Set<Uuid>?> {
             val onContacts = mutableListOf<String>()
-            val service = h.service(circles, onContacts = onContacts, refused = refused)
+            val service = h.service(circles(samIsIn), onContacts = onContacts, refused = refused)
             if (reviewed) service.showConnected(sam, reviewed = true)
             return onContacts to service.changeAccess(sam, add, listOf(family, work))?.circleIds
         }
@@ -212,6 +212,12 @@ class ConnectionServiceCircleCacheTest {
         assertEquals(all to null, change(refused = emptySet()))
         assertEquals(all to setOf(friends), change(refused = setOf("/review")))
         assertEquals(all to setOf(family, work), change(refused = setOf("/circles/revoke")))
+
+        assertEquals(
+            all to setOf(work),
+            change(refused = setOf("/review", "/circles/revoke"), samIsIn = setOf(friends, work)),
+            "carried out although the answer was lost",
+        )
 
         assertEquals(all.drop(1) to null, change(refused = emptySet(), add = emptyList()), "already reviewed: nothing to stamp")
         assertEquals(all to null, change(refused = emptySet(), reviewed = false, add = emptyList()), "stamped before leaving the circles")

@@ -187,7 +187,7 @@ internal fun ChangeAccessContent(
         }
     }
 
-    state.confirming?.let { change ->
+    state.confirming?.takeIf { it.remove.isNotEmpty() }?.let { change ->
         AlertDialog(
             onDismissRequest = { onAction(AccessEditAction.CancelRemoval) },
             title = { Text(stringResource(MR.string.contact_access_remove_title)) },
