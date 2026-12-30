@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,7 +62,7 @@ class HomepageViewModel(
     private val _events = Channel<HomepageUiEvent>(Channel.BUFFERED)
     val events: Flow<HomepageUiEvent> = _events.receiveAsFlow()
 
-    private var loading = false
+    private var loading: Job? = null
     private var pick: Job? = null
 
     /** The screen shows, or its access just came: reads the home page, unless there are edits to keep. */
@@ -76,21 +77,15 @@ class HomepageViewModel(
 
     fun reload() {
         pick?.cancel()
+        loading?.cancel()
         _uiState.value = HomepageUiState()
         load()
     }
 
     private fun load() {
-        if (loading) return
-        loading = true
+        if (loading?.isActive == true) return
         _uiState.update { it.copy(loadFailure = null) }
-        viewModelScope.launch {
-            try {
-                refresh()
-            } finally {
-                loading = false
-            }
-        }
+        loading = viewModelScope.launch { refresh() }
     }
 
     // What came meanwhile stays: an edit, or a save's own newer read. So does what's shown when the read fails.
@@ -102,10 +97,12 @@ class HomepageViewModel(
     private suspend fun read(replaces: (HomepageUiState) -> Boolean = { true }) {
         try {
             val loaded = store.load()
+            currentCoroutineContext().ensureActive()
             _uiState.update { if (replaces(it)) HomepageUiState(theme = loaded, edited = loaded.settings) else it }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             Logger.w(throwable = e, tag = TAG) { "reading the home page's settings failed" }
             _uiState.update { if (it.theme == null || it.saving) HomepageUiState(loadFailure = e.failureReason()) else it }
         }
@@ -138,6 +135,8 @@ class HomepageViewModel(
         val state = _uiState.value
         val from = state.theme ?: return
         if (!state.canSave) return
+        // A read still running is older than this save, whichever way it ends.
+        loading?.cancel()
         _uiState.update { it.copy(saving = true) }
         saveScope.launch {
             try {

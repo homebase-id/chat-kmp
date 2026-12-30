@@ -14,6 +14,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -203,5 +204,35 @@ class HomepageViewModelTest {
         slow.complete(HomepageImage.Picked(byteArrayOf(1)))
         assertTrue(model.uiState.value.picking)
         assertNull(model.uiState.value.edited.photo)
+    }
+
+    @Test
+    fun aReadThatFailsDuringASaveKeepsTheEdits() {
+        val model = viewModel()
+        val slowRead = CompletableDeferred<Unit>()
+        store.beforeLoad = { slowRead.await() }
+        model.open()
+        val answer = CompletableDeferred<Boolean>()
+        store.save = { answer.await() }
+        model.edit { it.copy(headline = "Hi") }
+        model.save()
+        slowRead.completeExceptionally(IllegalStateException("offline"))
+        assertTrue(model.uiState.value.saving)
+        assertNull(model.uiState.value.loadFailure)
+        answer.completeExceptionally(IllegalStateException("offline"))
+        assertEquals("Hi", model.uiState.value.edited.headline)
+        assertTrue(model.uiState.value.canSave)
+    }
+
+    @Test
+    fun aReloadAsksAgainWhileAnOlderReadStillRuns() {
+        val model = viewModel()
+        store.beforeLoad = { awaitCancellation() }
+        model.open()
+        store.beforeLoad = {}
+        store.settings = store.settings.copy(headline = "Theirs")
+        model.reload()
+        assertEquals(3, store.loads)
+        assertEquals("Theirs", model.uiState.value.edited.headline)
     }
 }
