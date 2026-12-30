@@ -12,7 +12,6 @@ data class AccessChange(val add: Set<String> = emptySet(), val remove: Set<Strin
 @Immutable
 data class AccessFailure(val names: List<String>, val reason: String)
 
-/** Open state for the change-access sheet. */
 @Immutable
 data class AccessEditState(
     val introducedBy: String? = null,
@@ -21,10 +20,7 @@ data class AccessEditState(
     /** The circles the sheet lists that the contact is in now, or about to be. */
     val held: Set<String> = emptySet(),
     val selected: Set<String> = held,
-    /** Names of the circles they are in that the sheet doesn't list. */
-    val unlisted: List<String> = emptyList(),
-    /** On the circle list, past the first two choices. */
-    val choosing: Boolean = false,
+    val showingCircles: Boolean = false,
     /** Takes something away, so it waits for the owner's yes. */
     val confirming: AccessChange? = null,
     val isSubmitting: Boolean = false,
@@ -42,7 +38,7 @@ data class AccessEditState(
 }
 
 sealed interface AccessEditAction {
-    data class ChooseAccess(val choosing: Boolean) : AccessEditAction
+    data class ShowCircles(val show: Boolean) : AccessEditAction
     data class Toggle(val circleId: String) : AccessEditAction
     data class CircleCreated(val circleId: String) : AccessEditAction
     data object JustChat : AccessEditAction
@@ -54,10 +50,9 @@ sealed interface AccessEditAction {
 
 /** The state after [action], and the change to send, if it asks for one now. */
 internal fun AccessEditState.on(action: AccessEditAction): Pair<AccessEditState?, AccessChange?> {
-    if (action == AccessEditAction.Dismissed) return null to null
-    if (isSubmitting || done) return this to null
+    if ((isSubmitting || done) && action != AccessEditAction.Dismissed) return this to null
     return when (action) {
-        is AccessEditAction.ChooseAccess -> copy(choosing = action.choosing, failure = null) to null
+        is AccessEditAction.ShowCircles -> copy(showingCircles = action.show, failure = null) to null
         is AccessEditAction.Toggle ->
             copy(selected = if (action.circleId in selected) selected - action.circleId else selected + action.circleId) to null
         is AccessEditAction.CircleCreated -> copy(selected = selected + action.circleId) to null

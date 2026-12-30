@@ -46,7 +46,7 @@ class ChangeAccessContentTest {
 
     private val sent = mutableListOf<AccessChange>()
 
-    private fun ComposeUiTest.open(initial: AccessEditState) {
+    private fun ComposeUiTest.open(initial: AccessEditState, unlisted: List<String> = emptyList()) {
         var state by mutableStateOf(initial)
         setContent {
             MaterialTheme {
@@ -55,6 +55,7 @@ class ChangeAccessContentTest {
                     odinId = "sam.homebase.id",
                     avatar = null,
                     groups = groups,
+                    unlistedCircles = unlisted,
                     state = state,
                     onAction = { action ->
                         val (next, change) = state.on(action)
@@ -87,7 +88,7 @@ class ChangeAccessContentTest {
 
     @Test
     fun switchingOffACircleAsksNamingItThenSendsOnlyThat() = runComposeUiTest {
-        open(AccessEditState(held = setOf("aa", "bb"), choosing = true))
+        open(AccessEditState(held = setOf("aa", "bb"), showingCircles = true))
         switch("Friends").performScrollTo().performClick()
         onNodeWithText("Save").performScrollTo().performClick()
 
@@ -99,7 +100,7 @@ class ChangeAccessContentTest {
 
     @Test
     fun aCircleTheSheetDoesntListIsNamedInsteadOfClaimingOnlyThePublicProfile() = runComposeUiTest {
-        open(AccessEditState(unlisted = listOf("Vault", "")))
+        open(AccessEditState(), unlisted = listOf("Vault", ""))
         onNodeWithText("Vault, Unnamed circle", substring = true).assertExists()
         onAllNodesWithText("public profile only", substring = true).assertCountEquals(0)
         onNodeWithText("Choose access").performClick()

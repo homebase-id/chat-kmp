@@ -227,7 +227,6 @@ fun CirclesSection(
     circles: List<ContactCircleUi>,
     isConnected: Boolean,
     onCircleClicked: (String) -> Unit,
-    /** Null while the contact's access can't be changed from here. */
     onEdit: (() -> Unit)? = null,
 ) {
     Spacer(modifier = Modifier.height(20.dp))

@@ -72,12 +72,13 @@ data class ContactDetailUiState(
     val requestReview: ReviewSheetState? = null,
     /** Connected and not New, with their circles known. */
     val canEditAccess: Boolean = false,
-    /** Non-null while the change-access sheet is open. */
     val access: AccessEditState? = null,
     /** Non-null while the un-review confirmation is open. */
     val unreview: UnreviewState? = null,
     /** User-defined circles this contact belongs to, real or pending (system circles excluded), A–Z. */
     val circles: List<ContactCircleUi> = emptyList(),
+    /** Names of the personal circles they are in that this app doesn't list. */
+    val unlistedCircles: List<String> = emptyList(),
     /** Open circle-detail dialog (tapped a chip in [circles]), or null when dismissed. View-only
      *  from this screen — [CircleMembersUi.manageable] is always false here. */
     val circleDetail: CircleMembersUi? = null,

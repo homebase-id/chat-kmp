@@ -191,15 +191,7 @@ fun ReviewConnectionContent(
                     formatMomentDate(Instant.fromEpochMilliseconds(it)),
                 )
             },
-            connectedAtMs?.takeIf { it > 0 }?.let {
-                stringResource(
-                    MR.string.contact_review_connected_since,
-                    formatMomentDate(Instant.fromEpochMilliseconds(it)),
-                )
-            },
-            introducedBy?.let {
-                stringResource(MR.string.contact_review_introduced_by, it)
-            },
+            connectionFacts(connectedAtMs, introducedBy).ifEmpty { null },
         ).joinToString(" · ")
 
         if (showIdentity) {
@@ -294,7 +286,14 @@ fun ReviewConnectionContent(
     }
 }
 
-/** The person is the heading: their avatar, name and Homebase ID, over [subtitle]. */
+@Composable
+internal fun connectionFacts(connectedAtMs: Long?, introducedBy: String?): String = listOfNotNull(
+    connectedAtMs?.takeIf { it > 0 }?.let {
+        stringResource(MR.string.contact_review_connected_since, formatMomentDate(Instant.fromEpochMilliseconds(it)))
+    },
+    introducedBy?.let { stringResource(MR.string.contact_review_introduced_by, it) },
+).joinToString(" · ")
+
 @Composable
 internal fun ReviewPersonHeader(
     displayName: String,
@@ -446,7 +445,7 @@ internal fun CircleSections(
     onToggle: (String) -> Unit,
     onNewCircle: () -> Unit,
     removable: Boolean = false,
-    chatOnlyHint: String = stringResource(MR.string.contact_review_chat_only_hint),
+    footnote: String? = if (selected.isEmpty()) stringResource(MR.string.contact_review_chat_only_hint) else null,
 ) {
     fun isOn(circle: ContactCircleUi) = circle.id in selected || (!removable && circle.id in alreadyHeldCircleIds)
 
@@ -504,9 +503,9 @@ internal fun CircleSections(
         }
     }
 
-    if (selected.isEmpty()) {
+    if (footnote != null) {
         Text(
-            text = chatOnlyHint,
+            text = footnote,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp),

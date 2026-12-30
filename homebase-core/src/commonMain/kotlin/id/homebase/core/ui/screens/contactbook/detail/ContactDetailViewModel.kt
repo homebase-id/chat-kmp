@@ -391,8 +391,8 @@ class ContactDetailViewModel(
                         reviewCircleGroups = groups,
                         canEditAccess = contactState != null && contactState != ContactState.New && circ.isLoaded,
                         access = it.access?.takeIf { status == ConnectionStatus.Connected }
-                            ?.withHeld(groups.heldAmong(circleItems))
-                            ?.copy(unlisted = domain?.let(circ::unlistedCirclesOf).orEmpty()),
+                            ?.withHeld(groups.heldAmong(circleItems)),
+                        unlistedCircles = domain?.let(circ::unlistedCirclesOf).orEmpty(),
                         circles = circleItems,
                         circleDetail = it.circleDetail?.let { open ->
                             open.withCircle(circ.circles.firstOrNull { c -> c.circle.id.equals(open.circleId, ignoreCase = true) }?.circle, connectionService::changesHere)
@@ -715,13 +715,8 @@ class ContactDetailViewModel(
         }
     }
 
-    private fun registrationOf(domain: String) = connectionService.connections.value.map.entries
-        .firstOrNull { it.key.domainName.equals(domain, ignoreCase = true) }?.value
-
     private fun openAccess() {
-        val domain = _uiState.value.entry?.odinId ?: return
-        val registration = registrationOf(domain)
-        val unlisted = connectionService.circles.value.unlistedCirclesOf(domain)
+        val registration = connectionService.get(OdinId(_uiState.value.entry?.odinId ?: return))
         _uiState.update {
             if (!it.canEditAccess) return@update it
             it.copy(
@@ -729,7 +724,6 @@ class ContactDetailViewModel(
                     introducedBy = registration?.introducerOdinId?.domainName,
                     connectedAtMs = registration?.created,
                     held = it.reviewCircleGroups.heldAmong(it.circles),
-                    unlisted = unlisted,
                 ),
             )
         }
@@ -743,10 +737,15 @@ class ContactDetailViewModel(
 
     private fun submitAccess(change: AccessChange) {
         val odinId = OdinId(_uiState.value.entry?.odinId ?: return)
-        val names = _uiState.value.reviewCircleGroups
+        val groups = _uiState.value.reviewCircleGroups
         viewModelScope.launch {
             val failure = connectionService.changeAccess(odinId, change.add.toCircleUuids(), change.remove.toCircleUuids())
-                ?.let { AccessFailure(names.namesOf(it.circleIds.mapTo(mutableSetOf()) { id -> id.toHexString() }), it.cause.accessFailureText()) }
+                ?.let { failed ->
+                    AccessFailure(
+                        names = groups.namesOf(failed.circleIds.map { it.toHexString() }),
+                        reason = failed.cause.accessFailureText(),
+                    )
+                }
             _uiState.update { s ->
                 s.copy(access = s.access?.let { if (failure == null) it.copy(isSubmitting = false, done = true) else it.failed(failure) })
             }
@@ -761,7 +760,7 @@ class ContactDetailViewModel(
 
     private fun openReview() {
         val domain = _uiState.value.entry?.odinId?.lowercase() ?: return
-        val registration = registrationOf(domain)
+        val registration = connectionService.get(OdinId(domain))
         _uiState.update {
             it.copy(
                 review = ReviewSheetState(

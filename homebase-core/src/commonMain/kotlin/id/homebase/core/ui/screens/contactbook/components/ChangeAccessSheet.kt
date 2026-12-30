@@ -29,7 +29,6 @@ import id.homebase.core.ui.screens.contactbook.ReviewCircleGroups
 import id.homebase.core.ui.screens.contactbook.detail.AccessEditAction
 import id.homebase.core.ui.screens.contactbook.detail.AccessEditState
 import id.homebase.core.ui.screens.contactbook.rememberNewCircleAction
-import id.homebase.core.util.formatMomentDate
 import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.core.widget.BusyLabel
 import id.homebase.resources.MR
@@ -40,17 +39,14 @@ import id.homebase.resources.contact_access_current
 import id.homebase.resources.contact_access_failed
 import id.homebase.resources.contact_access_just_chat_unlisted
 import id.homebase.resources.contact_access_remove_body
-import id.homebase.resources.contact_access_remove_confirm
 import id.homebase.resources.contact_access_remove_title
 import id.homebase.resources.contact_access_unlisted
 import id.homebase.resources.contact_review_chat_only_hint
-import id.homebase.resources.contact_review_connected_since
-import id.homebase.resources.contact_review_introduced_by
 import id.homebase.resources.contact_review_just_chat
 import id.homebase.resources.contact_unreview_unnamed_circle
 import id.homebase.resources.contactbook_edit_saving
+import id.homebase.resources.remove
 import id.homebase.resources.save
-import kotlin.time.Instant
 import org.jetbrains.compose.resources.stringResource
 
 /** The review's sheet for a contact already reviewed: what they have can be taken away as well as added to. */
@@ -60,6 +56,7 @@ fun ChangeAccessSheet(
     odinId: String?,
     avatar: (@Composable () -> Unit)?,
     groups: ReviewCircleGroups,
+    unlistedCircles: List<String>,
     state: AccessEditState,
     onAction: (AccessEditAction) -> Unit,
 ) {
@@ -75,6 +72,7 @@ fun ChangeAccessSheet(
             odinId = odinId,
             avatar = avatar,
             groups = groups,
+            unlistedCircles = unlistedCircles,
             state = state,
             onAction = onAction,
             onNewCircle = rememberNewCircleAction { onAction(AccessEditAction.CircleCreated(it)) },
@@ -93,6 +91,7 @@ internal fun ChangeAccessContent(
     odinId: String?,
     avatar: (@Composable () -> Unit)?,
     groups: ReviewCircleGroups,
+    unlistedCircles: List<String>,
     state: AccessEditState,
     onAction: (AccessEditAction) -> Unit,
     onNewCircle: () -> Unit,
@@ -100,21 +99,16 @@ internal fun ChangeAccessContent(
     modifier: Modifier = Modifier,
 ) {
     val enabled = !state.isSubmitting
-    val unlisted = circleNames(state.unlisted)
+    val unlisted = joinedCircleNames(unlistedCircles)
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ReviewPersonHeader(
             displayName = displayName,
             odinId = odinId,
             avatar = avatar,
-            subtitle = listOfNotNull(
-                state.connectedAtMs?.takeIf { it > 0 }?.let {
-                    stringResource(MR.string.contact_review_connected_since, formatMomentDate(Instant.fromEpochMilliseconds(it)))
-                },
-                state.introducedBy?.let { stringResource(MR.string.contact_review_introduced_by, it) },
-            ).joinToString(" · "),
+            subtitle = connectionFacts(state.connectedAtMs, state.introducedBy),
         )
 
-        if (!state.choosing) {
+        if (!state.showingCircles) {
             ReviewChoiceCard(
                 icon = Icons.Outlined.ChatBubbleOutline,
                 title = stringResource(MR.string.contact_review_just_chat),
@@ -137,7 +131,7 @@ internal fun ChangeAccessContent(
                 title = stringResource(MR.string.contact_access_choose),
                 description = stringResource(MR.string.contact_access_choose_desc),
                 enabled = enabled,
-                onClick = { onAction(AccessEditAction.ChooseAccess(true)) },
+                onClick = { onAction(AccessEditAction.ShowCircles(true)) },
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (state.held.isNotEmpty()) CurrentLabel()
@@ -146,8 +140,7 @@ internal fun ChangeAccessContent(
                 },
             )
         } else {
-            ReviewBackButton(enabled = enabled, onClick = { onAction(AccessEditAction.ChooseAccess(false)) })
-            val unlistedNote = if (unlisted.isEmpty()) null else stringResource(MR.string.contact_access_unlisted, unlisted)
+            ReviewBackButton(enabled = enabled, onClick = { onAction(AccessEditAction.ShowCircles(false)) })
             CircleSections(
                 displayName = displayName,
                 groups = groups,
@@ -157,28 +150,24 @@ internal fun ChangeAccessContent(
                 onToggle = { onAction(AccessEditAction.Toggle(it)) },
                 onNewCircle = onNewCircle,
                 removable = true,
-                chatOnlyHint = unlistedNote ?: stringResource(MR.string.contact_review_chat_only_hint),
+                footnote = when {
+                    unlisted.isNotEmpty() -> stringResource(MR.string.contact_access_unlisted, unlisted)
+                    state.selected.isEmpty() -> stringResource(MR.string.contact_review_chat_only_hint)
+                    else -> null
+                },
             )
-            if (unlistedNote != null && state.selected.isNotEmpty()) {
-                Text(
-                    text = unlistedNote,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-            }
         }
 
         state.failure?.let { failure ->
             Text(
-                text = stringResource(MR.string.contact_access_failed, circleNames(failure.names), failure.reason),
+                text = stringResource(MR.string.contact_access_failed, joinedCircleNames(failure.names), failure.reason),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
 
-        if (state.choosing) {
+        if (state.showingCircles) {
             Button(
                 onClick = { onAction(AccessEditAction.Save) },
                 enabled = enabled && !state.change.isEmpty,
@@ -198,7 +187,7 @@ internal fun ChangeAccessContent(
             title = { Text(stringResource(MR.string.contact_access_remove_title)) },
             text = {
                 Text(
-                    text = stringResource(MR.string.contact_access_remove_body, displayName, circleNames(groups.namesOf(change.remove))),
+                    text = stringResource(MR.string.contact_access_remove_body, displayName, joinedCircleNames(groups.namesOf(change.remove))),
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                 )
             },
@@ -206,7 +195,7 @@ internal fun ChangeAccessContent(
                 TextButton(
                     onClick = { onAction(AccessEditAction.ConfirmRemoval) },
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                ) { Text(stringResource(MR.string.contact_access_remove_confirm)) }
+                ) { Text(stringResource(MR.string.remove)) }
             },
             dismissButton = {
                 TextButton(onClick = { onAction(AccessEditAction.CancelRemoval) }) { Text(stringResource(MR.string.cancel)) }
@@ -225,7 +214,7 @@ private fun CurrentLabel() {
 }
 
 @Composable
-private fun circleNames(names: List<String>): String {
+internal fun joinedCircleNames(names: List<String>): String {
     val unnamed = stringResource(MR.string.contact_unreview_unnamed_circle)
     return names.joinToString { it.ifBlank { unnamed } }
 }

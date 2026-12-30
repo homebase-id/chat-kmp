@@ -409,42 +409,28 @@ class ConnectionService(
         refresh()
     }
 
-    /**
-     * Put [odinId] in the circles [add] and take them out of [remove]; they are reviewed afterwards. In the service's
-     * scope, so leaving the screen doesn't stop it halfway. One refused removal doesn't stop the others.
-     *
-     * @return null when all of it was done.
-     */
+    /** In the service's scope, so leaving the screen doesn't stop it halfway. Null when all of it was done. */
     suspend fun changeAccess(odinId: OdinId, add: List<Uuid>, remove: List<Uuid>): AccessChangeFailure? = scope.async {
         val unchanged = mutableSetOf<Uuid>()
         var cause: Exception? = null
-        // Someone only their circles counted as reviewed would be New again once out of them, so the stamp comes first.
-        val reviewed = get(odinId)?.reviewedAt != null
-        if (add.isNotEmpty() || !reviewed) {
+        suspend fun attempt(circleIds: List<Uuid>, change: suspend () -> Unit) {
             try {
-                asContacts { reviewConnection(odinId, add) }
+                change()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Logger.w(e) { "Adding $odinId to $add failed" }
+                Logger.w(e) { "Changing $odinId's access to $circleIds failed" }
                 cause = e
-                unchanged += add
+                unchanged += circleIds
             }
         }
+        // Someone only their circles counted as reviewed would be New again once out of them, so the stamp comes first.
+        val reviewed = get(odinId)?.reviewedAt != null
+        if (add.isNotEmpty() || !reviewed) attempt(add) { asContacts { reviewConnection(odinId, add) } }
         for (circleId in remove) {
-            if (cause != null && (!reviewed || cause.lostConnection())) {
-                unchanged += circleId
-                continue
-            }
-            try {
-                changeCircle(circleId, takesAway = true) { removeFromCircle(circleId, odinId) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Logger.w(e) { "Taking $odinId out of $circleId failed" }
-                cause = e
-                unchanged += circleId
-            }
+            val stopped = cause?.let { !reviewed || it.lostConnection() } == true
+            if (stopped) unchanged += circleId
+            else attempt(listOf(circleId)) { changeCircle(circleId, takesAway = true) { removeFromCircle(circleId, odinId) } }
         }
         refresh()
         cause?.let { AccessChangeFailure(unchanged, it) }
