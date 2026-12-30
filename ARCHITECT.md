@@ -3,6 +3,9 @@
 What Michael has said about where the apps are going (2026-12-26, unless a line says otherwise). A design that goes
 against one of these says so, and why. How the architect works is in `../ARCHITECT.md`, in the folder above the repos.
 
+After the principles: the pages a design reads before it is written, and what the app's one-of-each rule asks of a
+design.
+
 ## Principles
 
 - **Starting in the background is the same on iOS and Android,** preferably 100%. A push or the system wakes the app,
@@ -20,6 +23,43 @@ that differ per platform and why each has to, and doesn't add one when the same 
 
 One difference is agreed: the web app keeps its database in memory, so it starts with nothing and may load Chat its own
 way (#3555).
+
+## The pages a design reads first
+
+How the app is built is written per topic, and nothing loads these pages for you. Read the ones the change touches
+before writing the design. The developer reads the same ones before building: `CLAUDE.md` names them under "Rules by
+topic". What each means for a design:
+
+| The change has | Read | The design then says |
+|---|---|---|
+| A screen, or a change to how one looks | [`UI_DESIGN.md`](UI_DESIGN.md) | Which shared surface each part uses (sheet, dialog, pane, menu, viewer: the table in section 3) and how it adapts on a phone, a tablet and the desktop. A layout follows the three gates (room for a dialog, room for two panes, pointer or touch), never the platform. |
+| A field, picker or viewer for a value | [`SPECIAL_FIELDS.md`](SPECIAL_FIELDS.md) | The shared component for each: Homebase ID, phone, email, time zone, emoji, people and their names, avatars, images, video, timestamps, sign-in. |
+| Something that starts work, names a recipient, can fail or takes text | [`UI_BEHAVIORS.md`](UI_BEHAVIORS.md) | What shows while it runs and when it ends. For a recipient: whether a pending one is queued or told to try again later. Each failure that can be foreseen, with its check and its words. |
+| An upload, an image size or a thumbnail | [`UPLOADS.md`](UPLOADS.md), [`THUMBNAILS.md`](THUMBNAILS.md) | That it goes through the one builder and the size table, or which of their rules it changes. |
+| Platform code | `CLAUDE.md`, "Platform-specific code" | The one contract all four platforms meet. |
+| A new add-on app or kind of message | [`ADDING_ADDON_APPS.md`](ADDING_ADDON_APPS.md), [`ADDING_TYPED_MESSAGE_KIND.md`](ADDING_TYPED_MESSAGE_KIND.md) | Where it leaves the recipe, and why. |
+
+[`UI_CODE.md`](UI_CODE.md) is the developer's checklist for writing UI code: a design decides nothing in it.
+
+## One of each
+
+The app keeps one component for each job, so every screen looks and behaves like the others. For a design:
+
+- **It names what it reuses.** For each surface, field, picker and viewer: the shared component, by name.
+- **A new one is a decision, and it is made in the design.** When no shared component fits, the design says which came
+  closest, why it doesn't fit, and whether the new one replaces it or stands beside it. That goes under "Not decided"
+  until it is agreed. The same holds for everything those pages say to stop and ask about: a second upload builder,
+  detector, name rule or sealing step; a format the documents don't describe; a new entry on a guard's allowed list;
+  something with an image that opens without the one transition.
+- **The developer doesn't meet that choice while building.** One who does stops and reports: the design missed it, and
+  the design changes first.
+- **A known gap is no precedent.** `UI_DESIGN.md` lists the screens that still use a raw sheet or dialog. A design
+  doesn't copy them, and says when it fixes one it touches.
+- **The states are part of the screen.** A design lists what the user sees while it loads, when it is empty, when it
+  fails (the words, and whether trying again can help) and while someone is pending.
+- **What an issue names is the bar.** A placement or a reference app named in the issue decides pass or fail. Chat
+  follows Signal, and Feed and other ported features follow the web client (`UI_DESIGN.md`, section 4): read the real
+  component before describing what it does.
 
 ## Words
 
