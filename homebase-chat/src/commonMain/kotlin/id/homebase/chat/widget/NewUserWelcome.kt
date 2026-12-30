@@ -69,7 +69,7 @@ fun NewUserWelcome(
                 animatedVisibilityScope = null,
             )
         }
-        Spacer(Modifier.height(if (large) 28.dp else 12.dp))
+        Spacer(Modifier.height(if (large) 56.dp else 32.dp))
         val firstName = owner.firstName?.takeIf { it.isNotBlank() }
         Text(
             text = if (firstName == null) stringResource(MR.string.chat_welcome_home)

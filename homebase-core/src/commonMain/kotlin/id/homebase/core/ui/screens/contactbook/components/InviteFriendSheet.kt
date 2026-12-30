@@ -31,7 +31,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
-import id.homebase.auth.login.CREATE_ACCOUNT_URL
 import id.homebase.core.clipboard.clipEntryOf
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.isDesktopOrWeb
@@ -51,11 +50,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
+private const val INVITE_SIGN_UP_URL = "https://homebase.id/sign-up"
 private const val COPIED_CONFIRMATION_MS = 2000L
 
 @Composable
 fun InviteFriendSheet(identity: String, onDismiss: () -> Unit) {
-    val message = stringResource(MR.string.contactbook_invite_message, CREATE_ACCOUNT_URL, identity)
+    val message = stringResource(MR.string.contactbook_invite_message, INVITE_SIGN_UP_URL, identity)
     val clipboard = LocalClipboard.current
     val uriHandler = LocalUriHandler.current
     val shareHandler = getUriHandler()
