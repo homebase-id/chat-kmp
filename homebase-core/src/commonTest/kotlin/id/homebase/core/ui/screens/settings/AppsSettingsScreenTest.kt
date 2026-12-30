@@ -40,8 +40,8 @@ class AppsSettingsScreenTest {
         onOpenPage = { fired += it.name },
     )
 
-    private fun ComposeUiTest.apps(screenActions: AppsSettingsActions = actions) = setContent {
-        MaterialTheme { AppsSettingsScreen(screenActions) }
+    private fun ComposeUiTest.apps(screenActions: AppsSettingsActions = actions, homepageEnabled: Boolean = true) = setContent {
+        MaterialTheme { AppsSettingsScreen(screenActions, homepageEnabled) }
     }
 
     private fun ComposeUiTest.tap(tag: String) {
@@ -49,13 +49,13 @@ class AppsSettingsScreenTest {
     }
 
     @Test
-    fun allTenRowsAreThereInOrder() = runComposeUiTest {
+    fun allElevenRowsAreThereInOrder() = runComposeUiTest {
         apps()
         assertEquals(
             listOf(
                 "chatSettingsButton", "photobaseSettingsButton", "feedSettingsButton", "vaultSettingsButton",
                 "filesyncSettingsButton", "locationSettingsButton", "emailSettingsButton",
-                "callsSettingsButton", "contactBookSettingsButton", "webDropButton",
+                "callsSettingsButton", "contactBookSettingsButton", "webDropButton", "homepageSettingsButton",
             ),
             AppsSettingsRowTags,
         )
@@ -65,10 +65,17 @@ class AppsSettingsScreenTest {
     }
 
     @Test
+    fun homepageHasNoRowWhileItsDeveloperSwitchIsOff() = runComposeUiTest {
+        apps(homepageEnabled = false)
+        onNodeWithTag("homepageSettingsButton").assertDoesNotExist()
+        onNodeWithTag("webDropButton").assertExists()
+    }
+
+    @Test
     fun rowsStopAtTheContentCapOnAWideWindow() = runComposeUiTest {
         setContent {
             MaterialTheme {
-                Box(Modifier.requiredWidth(1000.dp)) { AppsSettingsScreen(actions) }
+                Box(Modifier.requiredWidth(1000.dp)) { AppsSettingsScreen(actions, homepageEnabled = true) }
             }
         }
         val bounds = onNodeWithTag("contactBookSettingsButton").getUnclippedBoundsInRoot()
@@ -141,7 +148,7 @@ class AppsSettingsScreenTest {
     }
 
     @Test
-    fun theTenNavigationRowsOpenTheirPages() = runComposeUiTest {
+    fun theElevenNavigationRowsOpenTheirPages() = runComposeUiTest {
         apps()
         listOf(
             "chatSettingsButton" to "Chat",
@@ -151,6 +158,7 @@ class AppsSettingsScreenTest {
             "photobaseSettingsButton" to "Photobase",
             "emailSettingsButton" to "Email",
             "webDropButton" to "WebDrop",
+            "homepageSettingsButton" to "Homepage",
             "locationSettingsButton" to "Location",
             "contactBookSettingsButton" to "Contacts",
             "callsSettingsButton" to "Calls",
@@ -158,7 +166,7 @@ class AppsSettingsScreenTest {
             tap(tag)
             assertEquals(route, fired.last(), tag)
         }
-        assertEquals(10, fired.size)
+        assertEquals(11, fired.size)
     }
 
     @Test
@@ -178,16 +186,17 @@ class AppsSettingsScreenTest {
                     1 -> FeedSettingsUi(FeedSettingsUiState(), {}, {}, onOpenFeed = { fired += "open feed" })
                     2 -> FilesyncSettingsUi(FilesyncSettingsUiState(), {}, {}, onOpenDrive = { fired += "open drive" })
                     3 -> WebDropSettingsUi(onBack = {}, onOpenWebDrop = { fired += "open webdrop" })
+                    4 -> HomepageSettingsUi(onBack = {}, onOpenHomepage = { fired += "open homepage" })
                     else -> CallsSettingsUi(onBack = {}, onOpenCalls = { fired += "open calls" })
                 }
             }
         }
-        listOf("chatOpenButton", "feedOpenButton", "filesyncOpenButton", "webDropOpenButton", "callsOpenButton").forEachIndexed { i, tag ->
+        listOf("chatOpenButton", "feedOpenButton", "filesyncOpenButton", "webDropOpenButton", "homepageOpenButton", "callsOpenButton").forEachIndexed { i, tag ->
             page = i
             waitForIdle()
             tap(tag)
         }
-        assertEquals(listOf("open chat", "open feed", "open drive", "open webdrop", "open calls"), fired)
+        assertEquals(listOf("open chat", "open feed", "open drive", "open webdrop", "open homepage", "open calls"), fired)
     }
 
     @Test

@@ -43,7 +43,7 @@ class TopLevelRoutesTest {
             filesyncVisible = false, photobaseVisible = false, feedVisible = false,
             everyApp = true, emailAvailable = emailAvailable,
         ).map { it.route }
-        assertEquals(AppsPage.entries.map { it.appRoute }.filter { it != Route.WebDrop }.distinct() + Route.Home, rail(true))
+        assertEquals(AppsPage.entries.map { it.appRoute }.filter { it != Route.WebDrop && it != Route.Homepage }.distinct() + Route.Home, rail(true))
         assertEquals(setOf(Route.Email), (rail(true) - rail(false).toSet()).toSet())
     }
 

@@ -217,6 +217,9 @@ import id.homebase.core.ui.screens.vault.VaultViewModel
 import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.ui.screens.webdrop.WebDropService
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
+import id.homebase.core.ui.screens.homepage.HomepageRepository
+import id.homebase.core.ui.screens.homepage.HomepageStore
+import id.homebase.core.ui.screens.homepage.HomepageViewModel
 import id.homebase.core.ui.screens.webdrop.WebDropStream
 import id.homebase.core.ui.screens.webdrop.WebDropViewModel
 import id.homebase.core.ui.screens.filesync.FilesyncRepository
@@ -423,7 +426,10 @@ import id.homebase.core.config.getFeedAppPermissionExtensionConfig
 import id.homebase.core.config.getContactsAppPermissionExtensionConfig
 import id.homebase.core.config.getProfileWritePermissionExtensionConfig
 import id.homebase.core.config.CONTACTS_APP
+import id.homebase.core.config.HOMEPAGE_APP
+import id.homebase.core.config.HOMEPAGE_MINI_APP
 import id.homebase.core.config.MINI_APPS
+import id.homebase.core.config.getHomepagePermissionExtensionConfig
 import id.homebase.core.config.contactsDrivesChatStillHolds
 import id.homebase.core.config.VAULT_APP
 import id.homebase.core.location.LocationEmergencyShares
@@ -468,6 +474,7 @@ val FilesyncAppQualifier = named("filesyncApp")
 val PhotosAppQualifier = named("photosApp")
 val VaultAppQualifier = named("vaultApp")
 val WebDropAppQualifier = named("webDropApp")
+val HomepageAppQualifier = named("homepageApp")
 val EmailAppQualifier = named("emailApp")
 val FeedAppQualifier = named("feedApp")
 val ContactsAppQualifier = named("contactsApp")
@@ -753,6 +760,7 @@ val appModule = module {
             driveFileProviderCached = get(),
             contactInfo = get(),
             alsoApps = MINI_APPS.map { AppSession(it.app) },
+            signsInWith = { get<DeveloperPreferences>().offers(it) },
             readOldSignIns = FilesyncSession::readOld,
             removeOldSignIns = FilesyncSession::removeOld,
             beforeLogout = { hasSession ->
@@ -1662,6 +1670,10 @@ val appModule = module {
     }
     single(WebDropAppQualifier) { AppSetUp(WEBDROP_MINI_APP, get<AppClients>().of(WEBDROP_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(WebDropAppQualifier) { gateOf(WEBDROP_APP, getWebDropPermissionExtensionConfig(), WebDropAppQualifier) { get<WebDropStream>().loadAll() } }
+    single(HomepageAppQualifier) { AppSetUp(HOMEPAGE_MINI_APP, get<AppClients>().of(HOMEPAGE_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
+    single(HomepageAppQualifier) { gateOf(HOMEPAGE_APP, getHomepagePermissionExtensionConfig(), HomepageAppQualifier) }
+    factory<HomepageStore> { HomepageRepository(get<AppClients>().of(HOMEPAGE_APP.slug), get(), get(), get()) }
+    viewModel { HomepageViewModel(get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(FeedAppQualifier) { AppSetUp(FEED_MINI_APP, feed().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(FeedAppQualifier) { gateOf(FEED_APP, getFeedAppPermissionExtensionConfig(), FeedAppQualifier) { get<FeedTimelineService>().refresh() } }
     single(ContactsAppQualifier) { AppSetUp(CONTACTS_MINI_APP, contacts().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }

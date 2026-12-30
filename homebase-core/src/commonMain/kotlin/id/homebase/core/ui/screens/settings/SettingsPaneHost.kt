@@ -68,6 +68,7 @@ internal fun SettingsPaneHost(
     onDismiss: () -> Unit,
     actions: SettingsPaneActions,
     profileCardEnabled: Boolean,
+    homepageEnabled: Boolean,
     emailMailboxMode: MailboxMode?,
 ) {
     // Plain remember, not rememberSaveable: the pane exists only on desktop/web, which have no
@@ -156,6 +157,7 @@ internal fun SettingsPaneHost(
                             onProfileAvatarEdit = { profilePage = ProfilePage.Avatar },
                             onProfileCard = { profilePage = ProfilePage.Card }.takeIf { cardViewModel != null },
                             actions = actions,
+                            homepageEnabled = homepageEnabled,
                             emailMailboxMode = emailMailboxMode,
                         )
                     }
@@ -213,6 +215,7 @@ private fun CategoryPage(
     onProfileAvatarEdit: () -> Unit,
     onProfileCard: (() -> Unit)?,
     actions: SettingsPaneActions,
+    homepageEnabled: Boolean,
     emailMailboxMode: MailboxMode?,
 ) {
     when (category) {
@@ -262,6 +265,7 @@ private fun CategoryPage(
                         onBack = onDismiss,
                         onOpenPage = onSelectAppsPage,
                     ),
+                    homepageEnabled = homepageEnabled,
                 )
             },
             page = { shown ->

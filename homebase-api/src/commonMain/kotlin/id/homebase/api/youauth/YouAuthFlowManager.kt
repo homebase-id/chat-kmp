@@ -113,6 +113,8 @@ class YouAuthFlowManager(
     private val beforeLogout: suspend (hasSession: Boolean) -> Unit = {},
     // The other apps this one acts for: their tokens come with this app's own sign-in, and go with its sign-out.
     val alsoApps: List<AppSession> = emptyList(),
+    // Asked at the start of each sign-in: false leaves the app out of it.
+    private val signsInWith: (HomebaseApp) -> Boolean = { true },
     appSignInStore: KeyValueStore = SecureKeyValueStore,
     // Sign-ins an older version kept elsewhere: read at the first start without any, removed once kept.
     readOldSignIns: (OdinId) -> Map<String, AppSignIn>? = { null },
@@ -339,7 +341,7 @@ class YouAuthFlowManager(
                     state = state,
                     redirectUri = redirectUri,
                     zkAppKey = true,
-                    alsoApps = alsoApps.map { it.app.slug },
+                    alsoApps = alsoApps.map { it.app }.filter(signsInWith).map { it.slug },
                 )
 
             val authorizeEndpoint = "https://$identity/api/v2/youauth/authorize"

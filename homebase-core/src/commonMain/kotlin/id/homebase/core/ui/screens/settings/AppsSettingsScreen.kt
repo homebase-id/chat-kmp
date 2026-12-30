@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.MailOutline
@@ -57,6 +58,8 @@ import id.homebase.resources.photobase_label
 import id.homebase.resources.settings_vault_desc
 import id.homebase.resources.vault_settings_section
 import id.homebase.resources.webdrop_home_subtitle
+import id.homebase.resources.homepage_home_subtitle
+import id.homebase.resources.homepage_label
 import id.homebase.resources.webdrop_label
 import org.jetbrains.compose.resources.stringResource
 
@@ -76,13 +79,14 @@ private fun AppsPage.row(): AppsRow = when (this) {
     AppsPage.Calls -> AppsRow(this, "callsSettingsButton", Icons.Outlined.Call, MR.string.nav_calls, MR.string.calls_home_subtitle)
     AppsPage.Contacts -> AppsRow(this, "contactBookSettingsButton", Icons.Outlined.People, MR.string.contactbook_settings_section, MR.string.settings_contactbook_desc)
     AppsPage.WebDrop -> AppsRow(this, "webDropButton", Icons.Outlined.Redeem, MR.string.webdrop_label, MR.string.webdrop_home_subtitle)
+    AppsPage.Homepage -> AppsRow(this, "homepageSettingsButton", Icons.Outlined.Language, MR.string.homepage_label, MR.string.homepage_home_subtitle)
 }
 
 internal val AppsSettingsRowTags = AppsRows.map { it.tag }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AppsSettingsScreen(actions: AppsSettingsActions) {
+internal fun AppsSettingsScreen(actions: AppsSettingsActions, homepageEnabled: Boolean) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     Scaffold(
@@ -114,6 +118,7 @@ internal fun AppsSettingsScreen(actions: AppsSettingsActions) {
                 // The heading's top inset centres it on the pane sidebar's first row.
                 SettingsGroup(Modifier.padding(top = 26.dp), stringResource(MR.string.settings_apps_section_pages)) {
                     AppsRows.forEach { row ->
+                        if (row.page == AppsPage.Homepage && !homepageEnabled) return@forEach
                         SettingsRow(
                             modifier = Modifier.testTag(row.tag),
                             icon = row.icon,

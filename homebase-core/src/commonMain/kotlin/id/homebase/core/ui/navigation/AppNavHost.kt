@@ -239,6 +239,9 @@ import id.homebase.core.ui.screens.email.auth.EmailBiometricGate
 import id.homebase.core.ui.screens.email.auth.EmailSessionTracker
 import id.homebase.core.ui.screens.vault.VaultUiEvent
 import id.homebase.core.ui.screens.vault.VaultViewModel
+import id.homebase.core.ui.screens.homepage.HomepageOnboardingScreen
+import id.homebase.core.ui.screens.homepage.HomepageScreen
+import id.homebase.core.ui.screens.homepage.HomepageViewModel
 import id.homebase.core.ui.screens.webdrop.WebDropScreen
 import id.homebase.core.ui.screens.webdrop.WebDropUiEvent
 import id.homebase.core.ui.screens.webdrop.WebDropViewModel
@@ -374,9 +377,11 @@ import androidx.navigation.toRoute
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import id.homebase.core.di.FilesyncAppQualifier
+import id.homebase.core.di.HomepageAppQualifier
 import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.resources.MR
 import id.homebase.resources.filesync_share_waits_for_access
+import id.homebase.resources.homepage_label
 import id.homebase.resources.webdrop_label
 import org.jetbrains.compose.resources.StringResource
 import kotlin.uuid.Uuid
@@ -397,6 +402,7 @@ import id.homebase.resources.upgrade_running_message
 import id.homebase.core.session.IdentitySessionScope
 import id.homebase.core.session.identityViewModel
 import id.homebase.core.session.rememberIdentityViewModelStoreOwner
+import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import id.homebase.core.ui.screens.privatedrive.AppSetUpScreen
 import id.homebase.core.config.LOCATION_MINI_APP
 import id.homebase.core.config.CONTACTS_MINI_APP
@@ -478,7 +484,9 @@ fun AppNavHost(
     val emailSignedIn = emailViewModel?.setUp?.signedIn?.collectAsStateWithLifecycle()?.value == true
     val emailNeedsSetUp = emailViewModel?.setUp?.needsSetUp?.collectAsStateWithLifecycle()?.value == true
     val emailMailboxMode = emailUiState?.serverStatus?.takeIf { it.mailboxProvisioned && emailSignedIn }?.mode
-    val profileCardEnabled by koinInject<DeveloperPreferences>().profileCardEnabled.collectAsStateWithLifecycle()
+    val developerPreferences = koinInject<DeveloperPreferences>()
+    val profileCardEnabled by developerPreferences.profileCardEnabled.collectAsStateWithLifecycle()
+    val homepageEnabled by developerPreferences.homepageEnabled.collectAsStateWithLifecycle()
     val emailUnreadCount = emailUiState?.mailboxStatus
         ?.takeIf { it.available }
         ?.inboxUnread ?: 0
@@ -1246,6 +1254,7 @@ fun AppNavHost(
                                         viewModel = koinViewModel(),
                                         onOpenApp = appsPageLinks.onOpenApp,
                                         callsAvailable = callsAvailable,
+                                        homepageEnabled = homepageEnabled,
                                         onNavigateToExamples = { navController.navigate(Route.Examples) },
                                     )
                                 }
@@ -1936,6 +1945,7 @@ fun AppNavHost(
                                                 },
                                             ),
                                             profileCardEnabled = profileCardEnabled,
+                                            homepageEnabled = homepageEnabled,
                                             emailMailboxMode = emailMailboxMode,
                                         )
                                     }
@@ -2356,6 +2366,32 @@ fun AppNavHost(
                                 }
                             }
 
+                            tab<Route.Homepage>(tabRoot) {
+                                // A web address can still name it.
+                                if (!homepageEnabled) {
+                                    LaunchedEffect(Unit) { navController.popBackStack() }
+                                } else if (isAuthenticated) {
+                                    val homepageGate: MiniAppGate = koinInject(HomepageAppQualifier)
+                                    val homepageSetUp: AppSetUp = koinInject(HomepageAppQualifier)
+                                    val owner = koinInject<OwnerSessionRepository>().user.collectAsStateWithLifecycle().value
+                                    MiniAppGateHost(
+                                        gate = homepageGate,
+                                        appLabel = MR.string.homepage_label,
+                                        browser = rememberSignInAgainLauncher(homepageSetUp),
+                                        setUp = { HomepageOnboardingScreen(homepageGate, homepageSetUp, onDismiss = { navController.popBackStack() }) },
+                                    ) { access ->
+                                        val homepageViewModel: HomepageViewModel = koinViewModel()
+                                        LaunchedEffect(homepageViewModel, access.granted) { homepageViewModel.open() }
+                                        HomepageScreen(
+                                            viewModel = homepageViewModel,
+                                            onOpenSite = { owner?.let { uriHandler.openUrl("https://${it.odinId.domainName}/") } },
+                                            onOpenCard = { navController.navigate(Route.ProfileCardEditor()) },
+                                            onLeave = { navController.popBackStack() },
+                                        )
+                                    }
+                                }
+                            }
+
                             tab<Route.Photobase>(tabRoot) {
                                 if (isAuthenticated) {
                                     PhotobaseSetupGate(onDismiss = { navController.popBackStack() }) {
@@ -2664,6 +2700,7 @@ fun AppNavHost(
                                             onBack = { navController.popBackStack() },
                                             onOpenPage = { navController.navigate(it.route) },
                                         ),
+                                        homepageEnabled = homepageEnabled,
                                     )
                                 }
                             }

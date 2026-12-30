@@ -1,0 +1,128 @@
+package id.homebase.core.ui.screens.homepage
+
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class HomepageViewModelTest {
+    private class FakeStore : HomepageStore {
+        var settings = HomepageSettings(layout = HomepageLayout.Vertical, headline = "Hello")
+        var loads = 0
+        var loadError: Exception? = null
+        var save: suspend (HomepageSettings) -> Boolean = { settings = it; true }
+
+        override suspend fun load(): HomepageTheme {
+            loads++
+            loadError?.let { throw it }
+            return HomepageTheme(null, newThemeAttribute(), settings)
+        }
+
+        override suspend fun save(theme: HomepageTheme, to: HomepageSettings) = save(to)
+    }
+
+    private val dispatcher = UnconfinedTestDispatcher()
+    private val store = FakeStore()
+
+    @BeforeTest
+    fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @AfterTest
+    fun tearDown() = Dispatchers.resetMain()
+
+    private fun viewModel() = HomepageViewModel(store, CoroutineScope(dispatcher)).also { it.open() }
+
+    @Test
+    fun aReturnToTheScreenKeepsTheEdits() {
+        val model = viewModel()
+        model.edit { it.copy(headline = "Hi") }
+        model.open()
+        assertEquals("Hi", model.uiState.value.edited.headline)
+        assertEquals(1, store.loads)
+    }
+
+    @Test
+    fun savingIsOfferedOnlyForAChange() {
+        val model = viewModel()
+        assertFalse(model.uiState.value.canSave)
+        model.edit { it.copy(headline = "Hi") }
+        assertTrue(model.uiState.value.canSave)
+        model.edit { it.copy(headline = "Hello") }
+        assertFalse(model.uiState.value.canSave)
+    }
+
+    @Test
+    fun aSaveReadsTheHomePageAgain() {
+        val model = viewModel()
+        model.edit { it.copy(headline = "Hi") }
+        model.save()
+        assertEquals(2, store.loads)
+        assertEquals(HomepageUiState(stored = store.settings, edited = store.settings), model.uiState.value)
+        assertEquals("Hi", store.settings.headline)
+    }
+
+    @Test
+    fun aRefusedSaveKeepsTheEditsUntilTheReload() {
+        val model = viewModel()
+        store.save = { false }
+        model.edit { it.copy(headline = "Hi") }
+        model.save()
+        assertTrue(model.uiState.value.changedElsewhere)
+        assertEquals("Hi", model.uiState.value.edited.headline)
+        store.settings = store.settings.copy(headline = "Theirs")
+        model.reload()
+        assertEquals("Theirs", model.uiState.value.edited.headline)
+        assertFalse(model.uiState.value.changedElsewhere)
+    }
+
+    @Test
+    fun aFailedSaveKeepsTheEditsAndCanBeTriedAgain() {
+        val model = viewModel()
+        store.save = { throw IllegalStateException("full") }
+        model.edit { it.copy(headline = "Hi") }
+        model.save()
+        assertEquals("Hi", model.uiState.value.edited.headline)
+        assertTrue(model.uiState.value.canSave)
+    }
+
+    @Test
+    fun whileASaveRunsNothingChangesAndNoSecondOneStarts() {
+        val model = viewModel()
+        val answer = CompletableDeferred<Boolean>()
+        var saves = 0
+        store.save = { saves++; answer.await() }
+        model.edit { it.copy(headline = "Hi") }
+        model.save()
+        model.save()
+        model.edit { it.copy(headline = "Later") }
+        assertEquals(1, saves)
+        assertTrue(model.uiState.value.saving)
+        assertEquals("Hi", model.uiState.value.edited.headline)
+        answer.complete(true)
+        assertFalse(model.uiState.value.saving)
+    }
+
+    @Test
+    fun aFailedLoadSaysWhyAndCanBeTriedAgain() {
+        store.loadError = IllegalStateException("broken")
+        val model = viewModel()
+        assertNotNull(model.uiState.value.loadFailure)
+        assertNull(model.uiState.value.stored)
+        store.loadError = null
+        model.open()
+        assertNull(model.uiState.value.loadFailure)
+        assertEquals("Hello", model.uiState.value.edited.headline)
+    }
+}

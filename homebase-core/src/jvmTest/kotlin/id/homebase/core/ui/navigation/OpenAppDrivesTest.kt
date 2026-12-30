@@ -10,6 +10,7 @@ import androidx.navigation.compose.rememberNavController
 import id.homebase.api.youauth.HomebaseApp
 import id.homebase.core.config.EMAIL_APP
 import id.homebase.core.config.FEED_APP
+import id.homebase.core.config.HOMEPAGE_APP
 import id.homebase.core.config.LOCATION_APP
 import id.homebase.core.config.VAULT_APP
 import id.homebase.core.config.WEBDROP_APP
@@ -33,6 +34,7 @@ class OpenAppDrivesTest {
         ),
         EMAIL_APP to listOf(Route.Email, Route.EmailModeSwitch, Route.EmailSecrets, Route.EmailThunderbirdSetup),
         WEBDROP_APP to listOf(Route.WebDrop),
+        HOMEPAGE_APP to listOf(Route.Homepage),
         PhotobaseProtocol.App to listOf(Route.Photobase, Route.PhotoBackupKeepOpen, Route.PhotoBackupStatus, Route.PhotoGalleryView("k"), Route.PhotoLibrary, Route.PhotoMomentAlbums),
     )
 
@@ -52,6 +54,7 @@ class OpenAppDrivesTest {
                 composable<Route.Location> {}
                 composable<Route.Email> {}
                 composable<Route.WebDrop> {}
+                composable<Route.Homepage> {}
                 composable<Route.Photobase> {}
                 composable<Route.PostDetail> {}
                 composable<Route.PostCompose> {}

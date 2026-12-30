@@ -277,7 +277,7 @@ existing range. Current owners:
 | `0000...0a06xx` | Event reminders |
 | `0000...0a07xx` | Email |
 | `0000...0a08xx` | Dice rolls, and `DeveloperPreferences.CONNECTION_REVIEW_KEY` (both use `0a0801`) |
-| `0000...0a09xx` | `DeveloperPreferences` (profile card) |
+| `0000...0a09xx` | `DeveloperPreferences` (profile card, Homepage) |
 | `0000...0a0axx` | Filesync |
 | `0000...0a0bxx` | Profile card |
 | `0000...0a0cxx` | Calls |

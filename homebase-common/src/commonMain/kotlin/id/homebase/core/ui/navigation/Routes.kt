@@ -158,6 +158,10 @@ sealed class Route {
     data object WebDrop : Route() { @JvmField internal val Companion = this }
 
     @Serializable
+    @SerialName("homepage")
+    data object Homepage : Route() { @JvmField internal val Companion = this }
+
+    @Serializable
     @SerialName("filesync")
     data object Filesync : Route() { @JvmField internal val Companion = this }
 

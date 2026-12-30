@@ -11,6 +11,7 @@ class PermissionRequesterTest {
         getFilesyncPermissionExtensionConfig(),
         getPhotobasePermissionExtensionConfig(),
         getWebDropPermissionExtensionConfig(),
+        getHomepagePermissionExtensionConfig(),
         getFeedAppPermissionExtensionConfig(),
         getContactsAppPermissionExtensionConfig(),
         getLocationPermissionExtensionConfig(),
