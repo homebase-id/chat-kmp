@@ -167,7 +167,7 @@ fun AccountSettingsUi(
 ) {
     if (uiState.showUpgradeDialog) {
         UpgradeDialog(
-            hostingProvider = uiState.usage?.hostingProvider,
+            provider = uiState.usage?.upgradeProvider,
             onContinue = { onAction(AccountSettingsUiAction.UpgradeContinueClicked) },
             onDismiss = { onAction(AccountSettingsUiAction.UpgradeDialogDismissed) },
         )
@@ -258,7 +258,7 @@ private fun PlanAndStorage(uiState: AccountSettingsUiState, onAction: (AccountSe
             onClick = { onAction(AccountSettingsUiAction.PublicPageClicked) },
         )
     }
-    val provider = usage.hostingProvider?.takeIf { it.upgradeUrl != null }
+    val provider = usage.upgradeProvider
     PlanSection(
         title = stringResource(MR.string.plan_more_title),
         body = provider?.let { stringResource(MR.string.plan_more_body_provider, it.displayName) }
@@ -291,8 +291,7 @@ private fun PlanSection(title: String, body: String, button: String, onClick: ()
  * provider (or no upgrade page) there is nowhere to send them: say who to ask instead.
  */
 @Composable
-private fun UpgradeDialog(hostingProvider: HostingProvider?, onContinue: () -> Unit, onDismiss: () -> Unit) {
-    val provider = hostingProvider?.takeIf { it.upgradeUrl != null }
+private fun UpgradeDialog(provider: HostingProvider?, onContinue: () -> Unit, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
         DialogCard(
             modifier = Modifier.testTag("upgradeDialog"),

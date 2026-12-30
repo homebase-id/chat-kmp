@@ -27,11 +27,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.chat.miniapp.AfterFirstSync
 import id.homebase.core.clipboard.rememberCopyToClipboard
 import id.homebase.core.ui.screens.email.components.EmailHomeContent
 import id.homebase.core.ui.screens.email.components.EmailNoServerContent
+import id.homebase.core.ui.screens.email.components.EmailPlanContent
+import id.homebase.core.ui.screens.email.components.EmailPlanNotice
 import id.homebase.core.ui.screens.email.onboarding.EmailOnboardingContent
 import id.homebase.core.ui.screens.email.setup.EmailSetupContent
 import id.homebase.core.ui.screens.email.setup.EmailSetupStep
@@ -49,7 +53,9 @@ import id.homebase.resources.email_sign_in_again_title
 import id.homebase.resources.email_unreachable_body
 import id.homebase.resources.email_unreachable_title
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
+import kotlin.time.Clock
 
 /**
  * The add-on's single entry screen. Which body it shows is derived, never stored:
@@ -57,6 +63,7 @@ import org.jetbrains.compose.resources.stringResource
  *  - still asking            -> spinner
  *  - the status call failed  -> retry (NOT "your server has no email" — a different answer)
  *  - server says no email    -> [EmailNoServerContent]
+ *  - plan without email      -> [EmailPlanContent], or the home with a notice for someone who lost it
  *  - drive not mounted yet   -> onboarding
  *  - drive mounted           -> setup, which continues in the steps that follow
  *
@@ -84,10 +91,16 @@ fun EmailScreen(
     val copyToClipboard = rememberCopyToClipboard(snackbarHostState)
     val uriHandler = getUriHandler()
     val signIn = rememberSignInAgainLauncher(viewModel.setUp)
+    val plan = uiState.serverStatus.emailPlan()
+    // Not inside the if: added to a screen already resumed it runs at once, and would ask twice.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (plan != EmailPlan.Included) viewModel.onAction(EmailUiAction.CameBack)
+    }
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
                 is EmailUiEvent.OpenOwnerConsole -> uriHandler.openUrl(event.url)
+                EmailUiEvent.ServerUnreachable -> launch { snackbarHostState.showSnackbar(getString(MR.string.email_unreachable_title)) }
                 // Not inline: showSnackbar suspends until dismissed, holding the next sign-in back past its click.
                 EmailUiEvent.CloseOnboarding, is EmailUiEvent.MailClientUnavailable -> Unit
             }
@@ -122,6 +135,7 @@ fun EmailScreen(
                     resolving = uiState.isResolving,
                     statusUnavailable = uiState.statusError != null,
                     noServer = uiState.serverHasNoEmail,
+                    plan = plan,
                     installed = installed,
                     step = setup.step,
                     missing = gateState.missing,
@@ -140,6 +154,14 @@ fun EmailScreen(
                             onClose = onNavigateBack,
                         )
 
+                        EmailBody.NotInPlan -> EmailPlanContent(
+                            address = setupState.primaryEmailAddress,
+                            offer = uiState.offer,
+                            checking = uiState.isCheckingServer,
+                            onOpen = uriHandler::openUrl,
+                            onCheckAgain = { viewModel.onAction(EmailUiAction.CheckPlanAgainClicked) },
+                        )
+
                         EmailBody.Onboarding -> EmailOnboardingContent(
                             onAction = viewModel::onAction,
                             setUpFailed = setUpFailed,
@@ -147,9 +169,11 @@ fun EmailScreen(
                         )
 
                         EmailBody.Home -> {
+                            val notice = plan.notice(Clock.System.now())
+                            val isOff = notice == EmailLostNotice.Off
                             // On entry: a domain's DNS changes outside the app. The ViewModel
                             // reuses a recent answer.
-                            LaunchedEffect(Unit) { viewModel.onAction(EmailUiAction.HomeShown) }
+                            LaunchedEffect(isOff) { if (!isOff) viewModel.onAction(EmailUiAction.HomeShown) }
                             EmailHomeContent(
                                 status = uiState.serverStatus,
                                 mailbox = uiState.mailboxStatus,
@@ -168,6 +192,16 @@ fun EmailScreen(
                                 },
                                 onOpenOwnerDnsSettings = {
                                     viewModel.ownerDnsSettingsUrl()?.let { uriHandler.openUrl(it) }
+                                },
+                                isOff = isOff,
+                                notice = {
+                                    EmailPlanNotice(
+                                        notice = notice,
+                                        offer = uiState.offer,
+                                        checking = uiState.isCheckingServer,
+                                        onOpen = uriHandler::openUrl,
+                                        onCheckAgain = { viewModel.onAction(EmailUiAction.CheckPlanAgainClicked) },
+                                    )
                                 },
                             )
                         }
@@ -199,13 +233,16 @@ fun EmailScreen(
 // Around the crossfade, not in it: there the checklist would show while it fades out for the home.
 @Composable
 internal fun EmailBodies(body: EmailBody, setup: EmailSetup, onSyncAgain: () -> Unit, content: @Composable (EmailBody) -> Unit) =
-    AfterFirstSync(setup.firstSync, nothing = body == EmailBody.Setup && setup.step.driveMounted, MR.string.email_label, onSyncAgain) {
+    AfterFirstSync(setup.firstSync, nothing = body.waitsForDrive && setup.step.driveMounted && setup.step != EmailSetupStep.Complete, MR.string.email_label, onSyncAgain) {
         Crossfade(body, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) { content(it) }
     }
 
 private val EmailSetupStep.driveMounted get() = this != EmailSetupStep.NeedsPermissions && this != EmailSetupStep.NeedsDrive
 
-internal enum class EmailBody { Busy, StatusUnavailable, NoServer, Onboarding, Home, Setup }
+internal enum class EmailBody { Busy, StatusUnavailable, NoServer, NotInPlan, Onboarding, Home, Setup }
+
+// Home too: someone who lost email gets it before the steps are done.
+private val EmailBody.waitsForDrive get() = this == EmailBody.Setup || this == EmailBody.Home
 
 internal enum class EmailRun { AskAgain, Reinstall, RunSetup }
 
@@ -223,6 +260,7 @@ internal fun emailBody(
     resolving: Boolean,
     statusUnavailable: Boolean,
     noServer: Boolean,
+    plan: EmailPlan,
     installed: Boolean,
     step: EmailSetupStep,
     missing: Boolean,
@@ -231,9 +269,10 @@ internal fun emailBody(
     resolving -> EmailBody.Busy
     statusUnavailable -> EmailBody.StatusUnavailable
     noServer -> EmailBody.NoServer
+    plan == EmailPlan.NotIncluded -> EmailBody.NotInPlan
     !installed -> EmailBody.Onboarding
-    step == EmailSetupStep.Complete -> EmailBody.Home
-    step.driveMounted -> EmailBody.Setup
+    // For someone who lost email, the remaining steps are ones the server refuses.
+    step.driveMounted -> if (step == EmailSetupStep.Complete || plan is EmailPlan.Lost) EmailBody.Home else EmailBody.Setup
     missing -> EmailBody.Setup
     hookRan && step == EmailSetupStep.NeedsDrive -> EmailBody.Setup
     else -> EmailBody.Busy

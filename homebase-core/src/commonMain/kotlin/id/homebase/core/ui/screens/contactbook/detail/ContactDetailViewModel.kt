@@ -53,9 +53,18 @@ import id.homebase.core.ui.screens.contactbook.ConnectionRequestFailure
 import id.homebase.core.ui.screens.contactbook.connectionRequestFailure
 import id.homebase.core.ui.screens.contactbook.isTerminal
 import id.homebase.core.ui.screens.contactbook.toCircleUuids
+import id.homebase.core.ui.screens.contactbook.toCircleAddFailureReason
+import id.homebase.core.ui.screens.contactbook.CircleAddFailureReason
+import id.homebase.core.ui.screens.contactbook.unlistedCirclesOf
+import id.homebase.core.localization.TranslationUtil
+import id.homebase.core.util.failureText
+import id.homebase.resources.MR
+import id.homebase.resources.circle_member_add_drive_access_denied
+import id.homebase.resources.contact_access_sign_in_first
 import id.homebase.core.ui.screens.contactbook.CircleAccessState
 import id.homebase.core.ui.screens.contactbook.ContactState
 import id.homebase.core.ui.screens.contactbook.circleAccessState
+import id.homebase.core.ui.screens.contactbook.canEditAccess
 import id.homebase.core.ui.screens.contactbook.contactStateOf
 import id.homebase.core.ui.screens.contactbook.personalCirclesFor
 import id.homebase.core.ui.screens.contactbook.reviewCircleGroups
@@ -372,17 +381,20 @@ class ContactDetailViewModel(
                     .distinctBy { it.id.lowercase() }
                     .sortedBy { it.name.lowercase() }
                 val requestUnderReview = incomingRequest.takeIf { pendingIncoming }
+                val contactState = contactStateOf(registration, domain?.let { d -> circ.personalCirclesFor(d) }.orEmpty())
+                val groups = circ.reviewCircleGroups()
                 _uiState.update {
                     it.copy(
                         entry = entry,
                         connectionStatus = status,
                         isAccessRevoked = registration?.isAccessRevoked() == true,
-                        needsReview = registration != null &&
-                            contactStateOf(
-                                registration,
-                                domain.let { d -> circ.personalCirclesFor(d) }.orEmpty(),
-                            ) == ContactState.New,
-                        reviewCircleGroups = circ.reviewCircleGroups(),
+                        needsReview = contactState == ContactState.New,
+                        reviewCircleGroups = groups,
+                        canEditAccess = canEditAccess(registration, contactState, circ.isLoaded),
+                        access = it.access?.takeIf { status == ConnectionStatus.Connected }
+                            ?.copy(held = groups.heldAmong(circleItems)),
+                        unlistedCircles = domain?.let { d -> circ.unlistedCirclesOf(d, registration?.accessGrant?.awaitingApps.orEmpty()) }.orEmpty(),
+                        connectedAtMs = registration?.takeIf { r -> r.accessGrant != null }?.created,
                         circles = circleItems,
                         circleDetail = it.circleDetail?.let { open ->
                             open.withCircle(circ.circles.firstOrNull { c -> c.circle.id.equals(open.circleId, ignoreCase = true) }?.circle, connectionService::changesHere)
@@ -616,6 +628,9 @@ class ContactDetailViewModel(
             is ContactDetailAction.ReviewSubmitted -> submitReview(action.circleIds)
             is ContactDetailAction.RequestReviewSubmitted -> acceptReviewedRequest(action.circleIds)
 
+            ContactDetailAction.EditAccessClicked -> openAccess()
+            is ContactDetailAction.AccessChanged -> onAccessAction(action.action)
+
             ContactDetailAction.UnreviewClicked ->
                 _uiState.update { it.copy(unreview = UnreviewState()) }
             ContactDetailAction.UnreviewDismissed ->
@@ -702,10 +717,45 @@ class ContactDetailViewModel(
         }
     }
 
+    private fun openAccess() {
+        _uiState.update {
+            if (it.canEditAccess) it.copy(access = AccessEditState(held = it.reviewCircleGroups.heldAmong(it.circles))) else it
+        }
+    }
+
+    private fun onAccessAction(action: AccessEditAction) {
+        val (next, change) = _uiState.value.access?.on(action) ?: return
+        _uiState.update { it.copy(access = next) }
+        if (change != null) submitAccess(change)
+    }
+
+    private fun submitAccess(change: AccessChange) {
+        val odinId = OdinId(_uiState.value.entry?.odinId ?: return)
+        val groups = _uiState.value.reviewCircleGroups
+        viewModelScope.launch {
+            val failure = connectionService.changeAccess(odinId, change.add.toCircleUuids(), change.remove.toCircleUuids())
+                ?.let { failed ->
+                    AccessFailure(
+                        names = groups.namesOf(failed.circleIds.map { it.toHexString() }),
+                        reason = failed.cause.accessFailureText(),
+                    )
+                }
+            _uiState.update { s ->
+                s.copy(access = s.access?.let { if (failure == null) it.copy(isSubmitting = false, done = true) else it.failed(failure) })
+            }
+        }
+    }
+
+    // Every add goes through the review, on Contacts' sign-in, whichever app the circle belongs to.
+    private suspend fun Throwable.accessFailureText(): String = when (toCircleAddFailureReason()) {
+        CircleAddFailureReason.SignInFirst -> TranslationUtil.getString(MR.string.contact_access_sign_in_first)
+        CircleAddFailureReason.DriveAccessDenied -> TranslationUtil.getString(MR.string.circle_member_add_drive_access_denied)
+        else -> failureText()
+    }
+
     private fun openReview() {
         val domain = _uiState.value.entry?.odinId?.lowercase() ?: return
-        val registration = connectionService.connections.value.map.entries
-            .firstOrNull { it.key.domainName.equals(domain, ignoreCase = true) }?.value
+        val registration = connectionService.get(OdinId(domain))
         _uiState.update {
             it.copy(
                 review = ReviewSheetState(

@@ -15,6 +15,10 @@ import kotlin.uuid.Uuid
 data class MailAppStatus(
     /** Whether this host runs tenant mail at all. False on every host today. */
     val tenantMailEnabled: Boolean = false,
+    /** Whether this identity's plan includes email. Null from a server that doesn't say: everyone may have it there. */
+    val emailAllowed: Boolean? = null,
+    /** For an identity that lost email, when its mailbox stops receiving, in ms since 1970. Null otherwise. */
+    val emailEndsAt: Long? = null,
     /** The email drive exists and this app holds Read+Write on it. */
     val driveProvisioned: Boolean = false,
     val mailboxProvisioned: Boolean = false,

@@ -34,16 +34,17 @@ actual fun formatMediumDate(instant: Instant): String {
     return formatter.stringFromDate(instant.toNSDate())
 }
 
-actual fun formatMonthYear(instant: Instant): String {
-    val formatter = NSDateFormatter().apply { setLocalizedDateFormatFromTemplate("yMMM") }
-    return formatter.stringFromDate(instant.toNSDate())
-}
+actual fun formatMonthYear(instant: Instant): String = formatTemplate(instant, "yMMM")
 
-actual fun formatMediumDateNoYear(instant: Instant): String {
+actual fun formatMediumDateNoYear(instant: Instant): String = formatTemplate(instant, "MMMd")
+
+actual fun formatLongDateNoYear(instant: Instant): String = formatTemplate(instant, "MMMMd")
+
+private fun formatTemplate(instant: Instant, template: String): String {
     val formatter = NSDateFormatter().apply {
         // Skeleton template: NSDateFormatter rearranges into the locale's
         // preferred ordering (e.g. "MMM d" → "d MMM" in fr).
-        setLocalizedDateFormatFromTemplate("MMMd")
+        setLocalizedDateFormatFromTemplate(template)
     }
     return formatter.stringFromDate(instant.toNSDate())
 }

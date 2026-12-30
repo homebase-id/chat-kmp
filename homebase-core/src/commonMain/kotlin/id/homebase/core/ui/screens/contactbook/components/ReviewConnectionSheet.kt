@@ -53,6 +53,7 @@ import id.homebase.core.widget.SettingsRowAction
 import id.homebase.core.widget.SettingsSectionHeader
 import id.homebase.core.ui.screens.contactbook.detail.ReviewSheetState
 import id.homebase.resources.MR
+import id.homebase.resources.contact_access_group_apps_caption
 import id.homebase.resources.contact_review_accept_failed
 import id.homebase.resources.contact_review_already_added
 import id.homebase.resources.contactbook_circle_disabled
@@ -190,57 +191,11 @@ fun ReviewConnectionContent(
                     formatMomentDate(Instant.fromEpochMilliseconds(it)),
                 )
             },
-            connectedAtMs?.takeIf { it > 0 }?.let {
-                stringResource(
-                    MR.string.contact_review_connected_since,
-                    formatMomentDate(Instant.fromEpochMilliseconds(it)),
-                )
-            },
-            introducedBy?.let {
-                stringResource(MR.string.contact_review_introduced_by, it)
-            },
+            connectionFacts(connectedAtMs, introducedBy).ifEmpty { null },
         ).joinToString(" · ")
 
         if (showIdentity) {
-            // The person is the heading. A "Review connection with <odinId>" line above their own
-            // name said the same thing twice and led with the least readable half.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp)
-                    // The column's 12dp rhythm separates peer sections; the header is not one of
-                    // them, so it gets its own gap before the first.
-                    .padding(bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                avatar?.invoke()
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = displayName,
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (!odinId.isNullOrBlank() && !odinId.equals(displayName, ignoreCase = true)) {
-                        Text(
-                            text = odinId,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (subtitle.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
+            ReviewPersonHeader(displayName = displayName, odinId = odinId, avatar = avatar, subtitle = subtitle)
         } else if (subtitle.isNotEmpty()) {
             Text(
                 text = subtitle,
@@ -286,18 +241,7 @@ fun ReviewConnectionContent(
             )
         } else {
             if (offersShortStep) {
-                TextButton(
-                    onClick = { expanded = false },
-                    enabled = !isSubmitting,
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Text(stringResource(MR.string.menu_back))
-                }
+                ReviewBackButton(enabled = !isSubmitting, onClick = { expanded = false })
             }
             CircleSections(
                 displayName = displayName,
@@ -339,6 +283,73 @@ fun ReviewConnectionContent(
             }
         }
         secondaryAction?.invoke()
+    }
+}
+
+@Composable
+internal fun connectionFacts(connectedAtMs: Long?, introducedBy: String?): String = listOfNotNull(
+    connectedAtMs?.takeIf { it > 0 }?.let {
+        stringResource(MR.string.contact_review_connected_since, formatMomentDate(Instant.fromEpochMilliseconds(it)))
+    },
+    introducedBy?.let { stringResource(MR.string.contact_review_introduced_by, it) },
+).joinToString(" · ")
+
+@Composable
+internal fun ReviewPersonHeader(
+    displayName: String,
+    odinId: String?,
+    avatar: (@Composable () -> Unit)?,
+    subtitle: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp)
+            // The column's 12dp rhythm separates peer sections; the header is not one of
+            // them, so it gets its own gap before the first.
+            .padding(bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        avatar?.invoke()
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!odinId.isNullOrBlank() && !odinId.equals(displayName, ignoreCase = true)) {
+                Text(
+                    text = odinId,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (subtitle.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ReviewBackButton(enabled: Boolean, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.size(8.dp))
+        Text(stringResource(MR.string.menu_back))
     }
 }
 
@@ -398,7 +409,7 @@ fun PendingRequestReview(
 }
 
 @Composable
-private fun ReviewChoiceCard(
+internal fun ReviewChoiceCard(
     icon: ImageVector,
     title: String,
     description: String,
@@ -420,8 +431,12 @@ private fun ReviewChoiceCard(
     }
 }
 
+/**
+ * The circles as switches. With [removable] a circle in [alreadyHeldCircleIds] can be switched off, and [selected] alone
+ * says what is on; without it, held ones are on and locked.
+ */
 @Composable
-private fun CircleSections(
+internal fun CircleSections(
     displayName: String,
     groups: ReviewCircleGroups,
     alreadyHeldCircleIds: Set<String>,
@@ -429,7 +444,11 @@ private fun CircleSections(
     isSubmitting: Boolean,
     onToggle: (String) -> Unit,
     onNewCircle: () -> Unit,
+    removable: Boolean = false,
+    footnote: String? = if (selected.isEmpty()) stringResource(MR.string.contact_review_chat_only_hint) else null,
 ) {
+    fun isOn(circle: ContactCircleUi) = circle.id in selected || (!removable && circle.id in alreadyHeldCircleIds)
+
     Section(
         title = stringResource(MR.string.contact_review_group_yours),
         caption = stringResource(MR.string.contact_review_group_yours_caption),
@@ -438,7 +457,8 @@ private fun CircleSections(
         CircleToggleRow(
             circle = circle,
             held = circle.id in alreadyHeldCircleIds,
-            checked = circle.id in alreadyHeldCircleIds || circle.id in selected,
+            removable = removable,
+            checked = isOn(circle),
             enabled = !isSubmitting,
             onToggle = { onToggle(circle.id) },
         )
@@ -448,7 +468,7 @@ private fun CircleSections(
     // Its own section: one fixed circle granting a capability, not a pick from a set,
     // and the only choice here that shares something other than profile detail.
     groups.special.forEach { circle ->
-        val held = circle.id in alreadyHeldCircleIds
+        val locked = !removable && circle.id in alreadyHeldCircleIds
         Section(title = stringResource(MR.string.contact_review_emergency_title))
         SettingsRow(
             icon = Icons.Outlined.MyLocation,
@@ -458,8 +478,8 @@ private fun CircleSections(
                 displayName,
             ),
             action = SettingsRowAction.Toggle(
-                checked = held || circle.id in selected,
-                onCheckedChange = { if (!held && !isSubmitting) onToggle(circle.id) },
+                checked = isOn(circle),
+                onCheckedChange = { if (!locked && !isSubmitting) onToggle(circle.id) },
             ),
         )
     }
@@ -467,22 +487,25 @@ private fun CircleSections(
     if (groups.appDefaults.isNotEmpty()) {
         Section(
             title = stringResource(MR.string.contact_review_group_apps),
-            caption = stringResource(MR.string.contact_review_group_apps_caption),
+            caption = stringResource(
+                if (removable) MR.string.contact_access_group_apps_caption else MR.string.contact_review_group_apps_caption
+            ),
         )
         groups.appDefaults.forEach { circle ->
             CircleToggleRow(
                 circle = circle,
                 held = circle.id in alreadyHeldCircleIds,
-                checked = circle.id in alreadyHeldCircleIds || circle.id in selected,
+                removable = removable,
+                checked = isOn(circle),
                 enabled = !isSubmitting,
                 onToggle = { onToggle(circle.id) },
             )
         }
     }
 
-    if (selected.isEmpty()) {
+    if (footnote != null) {
         Text(
-            text = stringResource(MR.string.contact_review_chat_only_hint),
+            text = footnote,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp),
@@ -509,7 +532,7 @@ private fun Section(title: String, caption: String? = null) {
 /**
  * One circle as a settings row.
  *
- * A circle the contact already holds is checked and inert: the review only ever grants, so an
+ * Unless [removable], a circle the contact already holds is checked and inert: the review only ever grants, so an
  * unchecked box would offer a removal this call cannot perform, and the supporting line says why
  * rather than leaving a dead switch unexplained.
  */
@@ -517,14 +540,15 @@ private fun Section(title: String, caption: String? = null) {
 private fun CircleToggleRow(
     circle: ContactCircleUi,
     held: Boolean,
+    removable: Boolean,
     checked: Boolean,
     enabled: Boolean,
     onToggle: () -> Unit,
 ) {
     val emoji = circle.emoji
-    val locked = held || circle.disabled
+    val locked = if (held) !removable else circle.disabled
     val supporting = when {
-        held -> stringResource(MR.string.contact_review_already_added)
+        held && !removable -> stringResource(MR.string.contact_review_already_added)
         circle.disabled -> stringResource(MR.string.contactbook_circle_disabled)
         !circle.description.isNullOrBlank() -> circle.description
         circle.memberCount != null && circle.memberCount > 0 ->
