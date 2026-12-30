@@ -194,6 +194,35 @@ class ConnectionServiceCircleCacheTest {
     }
 
     @Test
+    fun changingAccessAddsThroughTheReviewAndTakesOutOfEachCircle_andARefusalLeavesOnlyItsOwnCircles() = withHarness { h ->
+        val friends = Uuid.random()
+        val family = Uuid.random()
+        val work = Uuid.random()
+        val circles = listOf(friends to "Friends", family to "Family", work to "Work").joinToString(prefix = "[", postfix = "]") { (id, name) ->
+            """{"circle":{"id":"${id.toHexString()}","name":"$name","appId":"${CONTACTS_APP.id}"},"members":[]}"""
+        }
+        suspend fun change(refused: Set<String>, reviewed: Boolean = true, add: List<Uuid> = listOf(friends)): Pair<List<String>, Set<Uuid>?> {
+            val onContacts = mutableListOf<String>()
+            val service = h.service(circles, onContacts = onContacts, refused = refused)
+            if (reviewed) service.showConnected(sam, reviewed = true)
+            return onContacts to service.changeAccess(sam, add, listOf(family, work))?.circleIds
+        }
+
+        val all = listOf("/review", "/circles/revoke", "/circles/revoke")
+        assertEquals(all to null, change(refused = emptySet()))
+        assertEquals(all to setOf(friends), change(refused = setOf("/review")))
+        assertEquals(all to setOf(family, work), change(refused = setOf("/circles/revoke")))
+
+        assertEquals(all.drop(1) to null, change(refused = emptySet(), add = emptyList()), "already reviewed: nothing to stamp")
+        assertEquals(all to null, change(refused = emptySet(), reviewed = false, add = emptyList()), "stamped before leaving the circles")
+        assertEquals(
+            listOf("/review") to setOf(family, work),
+            change(refused = setOf("/review"), reviewed = false, add = emptyList()),
+            "nothing taken away from someone who would then be New",
+        )
+    }
+
+    @Test
     fun enrolmentCandidatesAreAskedOnContactsSignInAndNotAtAllWithoutIt() = withHarness { h ->
         val onChat = mutableListOf<String>()
         val onContacts = mutableListOf<String>()

@@ -102,6 +102,7 @@ import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.connections.ConnectRequestAction
 import id.homebase.core.media.subsample.SubSamplingImageSource
 import id.homebase.core.connections.ConnectRequestBottomSheet
+import id.homebase.core.ui.screens.contactbook.components.ChangeAccessSheet
 import id.homebase.core.ui.screens.contactbook.components.CircleMembersSheet
 import id.homebase.core.connections.ConnectRequestViewModel
 import id.homebase.core.ui.screens.contactbook.components.ContactBookAvatar
@@ -353,6 +354,18 @@ fun ContactDetailScreen(
         )
     }
 
+    uiState.access?.let { access ->
+        val entry = uiState.entry
+        ChangeAccessSheet(
+            displayName = entry?.displayName.orEmpty(),
+            odinId = entry?.odinId,
+            avatar = entry?.let { { ContactBookAvatar(entry = it, size = 52.dp) } },
+            groups = uiState.reviewCircleGroups,
+            state = access,
+            onAction = { viewModel.onAction(ContactDetailAction.AccessChanged(it)) },
+        )
+    }
+
     uiState.circleDetail?.let { detail ->
         CircleMembersSheet(
             state = detail,
@@ -551,6 +564,9 @@ private fun ContactDetailContent(
                                                             onCircleClicked = {
                                                                 onAction(ContactDetailAction.CircleClicked(it))
                                                             },
+                                                            onEdit = if (uiState.canEditAccess) {
+                                                                { onAction(ContactDetailAction.EditAccessClicked) }
+                                                            } else null,
                                                         )
                                                     }
                                                 }

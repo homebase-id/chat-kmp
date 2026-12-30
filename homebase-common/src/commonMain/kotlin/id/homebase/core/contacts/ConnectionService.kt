@@ -8,6 +8,7 @@ import id.homebase.api.client.BlockingCircle
 import id.homebase.api.client.ClientException
 import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.blockingCircles
+import id.homebase.api.client.lostConnection
 import id.homebase.api.client.connections.CircleEnrollmentCandidates
 import id.homebase.api.client.connections.CircleWithMembers
 import id.homebase.api.client.connections.CreateAppCircleRequest
@@ -52,6 +53,9 @@ class UnreviewBlockedException(
     val circles: List<BlockingCircle>,
     cause: Throwable? = null,
 ) : RuntimeException("Un-review blocked by ${circles.size} circle(s)", cause)
+
+/** What [ConnectionService.changeAccess] left as it was, and why the first of it was refused. */
+class AccessChangeFailure(val circleIds: Set<Uuid>, val cause: Exception)
 
 data class ConnectionState(
     val isLoaded: Boolean,
@@ -404,6 +408,47 @@ class ConnectionService(
         asContacts { reviewConnection(odinId, circleIds) }
         refresh()
     }
+
+    /**
+     * Put [odinId] in the circles [add] and take them out of [remove]; they are reviewed afterwards. In the service's
+     * scope, so leaving the screen doesn't stop it halfway. One refused removal doesn't stop the others.
+     *
+     * @return null when all of it was done.
+     */
+    suspend fun changeAccess(odinId: OdinId, add: List<Uuid>, remove: List<Uuid>): AccessChangeFailure? = scope.async {
+        val unchanged = mutableSetOf<Uuid>()
+        var cause: Exception? = null
+        // Someone only their circles counted as reviewed would be New again once out of them, so the stamp comes first.
+        val reviewed = get(odinId)?.reviewedAt != null
+        if (add.isNotEmpty() || !reviewed) {
+            try {
+                asContacts { reviewConnection(odinId, add) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(e) { "Adding $odinId to $add failed" }
+                cause = e
+                unchanged += add
+            }
+        }
+        for (circleId in remove) {
+            if (cause != null && (!reviewed || cause.lostConnection())) {
+                unchanged += circleId
+                continue
+            }
+            try {
+                changeCircle(circleId, takesAway = true) { removeFromCircle(circleId, odinId) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(e) { "Taking $odinId out of $circleId failed" }
+                cause = e
+                unchanged += circleId
+            }
+        }
+        refresh()
+        cause?.let { AccessChangeFailure(unchanged, it) }
+    }.await()
 
     /**
      * Clear [odinId]'s review stamp, dropping them back to New.

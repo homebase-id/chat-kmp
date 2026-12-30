@@ -70,6 +70,10 @@ data class ContactDetailUiState(
     val review: ReviewSheetState? = null,
     /** Non-null exactly while an incoming request is pending; it is reviewed in place, and submitting accepts it. */
     val requestReview: ReviewSheetState? = null,
+    /** Connected and not New, with their circles known. */
+    val canEditAccess: Boolean = false,
+    /** Non-null while the change-access sheet is open. */
+    val access: AccessEditState? = null,
     /** Non-null while the un-review confirmation is open. */
     val unreview: UnreviewState? = null,
     /** User-defined circles this contact belongs to, real or pending (system circles excluded), A–Z. */
@@ -205,6 +209,8 @@ sealed interface ContactDetailAction {
     /** Clear the review stamp, dropping the contact back to New. */
     /** Accept the pending incoming request with the circles picked in its review. */
     data class RequestReviewSubmitted(val circleIds: Set<String>) : ContactDetailAction
+    data object EditAccessClicked : ContactDetailAction
+    data class AccessChanged(val action: AccessEditAction) : ContactDetailAction
     data object UnreviewClicked : ContactDetailAction
     data object UnreviewConfirmed : ContactDetailAction
     data object UnreviewLeavingCirclesConfirmed : ContactDetailAction

@@ -1670,6 +1670,16 @@
     <string name="contact_review_failed">Kunne ikke gemme gennemgangen. Prøv igen.</string>
     <string name="contact_review_requested_on">Anmodet %1$s</string>
     <string name="contact_review_accept_failed">Kunne ikke acceptere anmodningen. Prøv igen.</string>
+    <string name="contact_access_current">Nuværende</string>
+    <string name="contact_access_choose">Vælg adgang</string>
+    <string name="contact_access_choose_desc">Skift deres kredse, din placering eller appadgang.</string>
+    <string name="contact_access_group_apps_caption">Det, disse apps deler med dem.</string>
+    <string name="contact_access_just_chat_unlisted">Fjerner dem fra alle kredse, du kan ændre her. De bliver i: %1$s.</string>
+    <string name="contact_access_unlisted">De er også i kredse, du ikke kan ændre her: %1$s.</string>
+    <string name="contact_access_remove_title">Fjern adgang?</string>
+    <string name="contact_access_remove_body">%1$s bliver fjernet fra: %2$s. Alt, du deler med dem gennem disse kredse, fx filer i Drive eller din placering, stopper med det samme.</string>
+    <string name="contact_access_remove_confirm">Fjern</string>
+    <string name="contact_access_failed">Kunne ikke ændre: %1$s. %2$s</string>
     <string name="contact_unreview_title">Markér som ny?</string>
     <string name="contact_unreview_body">%1$s beholder alle kredse og al den adgang, de allerede har. Dette rydder kun din registrering af, at du har gennemgået dem.</string>
     <string name="contact_unreview_confirm">Markér som ny</string>

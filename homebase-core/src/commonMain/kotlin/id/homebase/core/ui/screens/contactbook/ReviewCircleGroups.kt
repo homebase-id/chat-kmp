@@ -1,6 +1,7 @@
 package id.homebase.core.ui.screens.contactbook
 
 import id.homebase.api.client.connections.CircleGrantOn
+import id.homebase.api.util.compareStringUuId
 import id.homebase.api.client.connections.RedactedCircleDefinition
 import id.homebase.api.client.connections.CircleWithMembers
 import id.homebase.core.contacts.CircleMembershipState
@@ -29,12 +30,21 @@ data class ReviewCircleGroups(
 ) {
     val isEmpty: Boolean get() = yours.isEmpty() && special.isEmpty() && appDefaults.isEmpty()
 
+    private val all: List<ContactCircleUi> get() = yours + special + appDefaults
+
+    /** The offered circles among [circles], under the ids they are offered by. */
+    fun heldAmong(circles: List<ContactCircleUi>): Set<String> =
+        idsIn(all.filter { offered -> circles.any { compareStringUuId(it.id, offered.id) } })
+
+    /** Blank for a circle no longer offered. */
+    fun namesOf(ids: Set<String>): List<String> = ids.map { id -> all.firstOrNull { compareStringUuId(it.id, id) }?.name.orEmpty() }
+
     fun idsIn(group: List<ContactCircleUi>): Set<String> = group.map { it.id }.toSet()
 
     /** Only circles this review offers count: every connection also sits in ambient ones. */
     fun holdsAnyOffered(heldCircleIds: Set<String>): Boolean =
         heldCircleIds.isNotEmpty() &&
-            listOf(yours, special, appDefaults).any { group -> group.any { it.id in heldCircleIds } }
+            all.any { it.id in heldCircleIds }
 
     /**
      * What the sheet opens with: the app defaults, checked. The owning app nominated them and the
@@ -88,6 +98,13 @@ private fun RedactedCircleDefinition.isSpecialAccessCircle(): Boolean =
 
 /** The circles the contact book lists: its own, and Location's emergency circle, which a contact is enrolled in from here. */
 internal fun RedactedCircleDefinition.isListedInContactBook(): Boolean = isPresentedByThisApp() || isSpecialAccessCircle()
+
+/** Names of the personal circles [odinId] is in, or about to be, that this app doesn't list. */
+internal fun CircleMembershipState.unlistedCirclesOf(odinId: String): List<String> = circles
+    .filter { it.circle.isPersonalKind() && !(it.circle.isListedInContactBook() && it.circle.name.isNotBlank()) }
+    .filter { c -> (c.members + c.pendingMembers.map { it.odinId }).any { it.domainName.equals(odinId, ignoreCase = true) } }
+    .map { it.circle.name }
+    .sortedBy { it.lowercase() }
 
 fun CircleMembershipState.reviewCircleGroups(): ReviewCircleGroups {
     // Kept as CircleWithMembers rather than reduced to definitions: the row shows how many people
