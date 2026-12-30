@@ -11,6 +11,7 @@ import id.homebase.chat.services.ChatProtocol
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -34,10 +35,11 @@ class NoteToSelfWaitsForSyncTest {
     /** [reached]: the database alone can't tell, as a step that went on too early is still writing when it is read. */
     private class Step(list: ConversationListHarness) {
         @Volatile
-        var reached = false
+        var listWhenReached: ConversationsData? = null
+        val reached get() = listWhenReached != null
         val job = list.scope.launch(Dispatchers.Unconfined) {
-            ConversationListViewModel.ensureNoteToSelfAfterSync(list.stream.syncCompleted) {
-                reached = true
+            ConversationListViewModel.ensureNoteToSelfAfterSync(list.stream.syncCompleted, list.stream.conversations) {
+                listWhenReached = list.stream.conversations.value
                 list.service.ensureNoteToSelfExists()
             }
         }
@@ -119,6 +121,21 @@ class NoteToSelfWaitsForSyncTest {
     }
 
     @Test
+    fun anEmptyRoundDuringAFirstLoadMakesNoneUntilTheListOpens() = firstSignIn {
+        stream.runInitialLoad(atStart = true)
+        val step = Step(this)
+
+        stopped(completed)
+        withTimeout(5_000) { stream.syncCompleted.first { it } }
+        assertNoneMade(step, "the first load's opening is still to come")
+
+        firstLoad.value = FirstLoad.Ready(listWritten = true)
+        assertMade(step)
+
+        assertTrue(step.listWhenReached?.dataReady == true, "a reload still on its way would drop its row")
+    }
+
+    @Test
     fun aRoundThatWasCutOffMakesNone() = conversationList(me) {
         val chat = storedChat()
         stream.runInitialLoad(atStart = true)
@@ -149,7 +166,7 @@ class NoteToSelfWaitsForSyncTest {
         var runs = 0
 
         init {
-            scope.launch(Dispatchers.Unconfined) { ConversationListViewModel.ensureNoteToSelfAfterSync(gate.syncCompleted) { runs++ } }
+            scope.launch(Dispatchers.Unconfined) { ConversationListViewModel.ensureNoteToSelfAfterSync(gate.syncCompleted, list) { runs++ } }
         }
 
         fun loaded(vararg rows: ConversationUiModel) {

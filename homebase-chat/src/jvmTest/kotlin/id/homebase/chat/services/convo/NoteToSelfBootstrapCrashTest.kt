@@ -67,7 +67,7 @@ class NoteToSelfBootstrapCrashTest {
                 CoroutineScope(SupervisorJob() + Dispatchers.Unconfined + CoroutineExceptionHandler { _, e -> escaped = e })
 
             viewModelLikeScope.launch {
-                ConversationListViewModel.ensureNoteToSelfAfterSync(flowOf(true), service::ensureNoteToSelfExists)
+                ConversationListViewModel.ensureNoteToSelfAfterSync(flowOf(true), flowOf(ConversationsData()), service::ensureNoteToSelfExists)
             }.join()
 
             assertNull(escaped, "the step must not reach the uncaught path; was: $escaped")
