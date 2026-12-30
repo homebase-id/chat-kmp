@@ -86,6 +86,7 @@ class SelfSearchMatchTest {
             groupConversations = emptyList(),
             query = "",
             self = session("Samwise Gamgee"),
+            hasNoteToSelf = true,
         )
         val note = items.filterIsInstance<CreateConversationListItem.NoteToSelf>().single()
         assertNull(note.self) // idle Note to Self carries no self ref → plain "Note to Self"
@@ -101,6 +102,7 @@ class SelfSearchMatchTest {
             groupConversations = emptyList(),
             query = "sam",
             self = self,
+            hasNoteToSelf = true,
         )
 
         val ref = assertNotNull(
@@ -109,6 +111,31 @@ class SelfSearchMatchTest {
         assertEquals(self.odinId, ref.odinId)
         assertEquals("Samwise Gamgee", ref.name)
         assertEquals("SG", ref.initials) // OwnerSession.initials() from the display name
+    }
+
+    @Test
+    fun filterAndGroup_withoutTheConversation_idleStartsWithNewContact() {
+        val items = filterAndGroup(
+            contacts = emptyList(),
+            groupConversations = emptyList(),
+            query = "",
+            self = session("Samwise Gamgee"),
+            hasNoteToSelf = false,
+        )
+        assertEquals(listOf(CreateConversationListItem.NewContact, CreateConversationListItem.NewGroup), items.take(2))
+        assertTrue(items.none { it is CreateConversationListItem.NoteToSelf })
+    }
+
+    @Test
+    fun filterAndGroup_withoutTheConversation_selfMatchEmitsNoSelfRow() {
+        val items = filterAndGroup(
+            contacts = emptyList(),
+            groupConversations = emptyList(),
+            query = "sam",
+            self = session("Samwise Gamgee"),
+            hasNoteToSelf = false,
+        )
+        assertTrue(items.none { it is CreateConversationListItem.NoteToSelf })
     }
 
     @Test
@@ -122,6 +149,7 @@ class SelfSearchMatchTest {
             groupConversations = emptyList(),
             query = "sam",
             self = self,
+            hasNoteToSelf = true,
         )
         val rows = items.filterIsInstance<CreateConversationListItem.Contacts>()
             .single().contactGroups.flatMap { it.contacts }.map { it.odinId.toString() }
@@ -137,6 +165,7 @@ class SelfSearchMatchTest {
             groupConversations = emptyList(),
             query = "mordor",
             self = session("Samwise Gamgee"),
+            hasNoteToSelf = true,
         )
         assertTrue(items.filterIsInstance<CreateConversationListItem.NoteToSelf>().isEmpty())
     }

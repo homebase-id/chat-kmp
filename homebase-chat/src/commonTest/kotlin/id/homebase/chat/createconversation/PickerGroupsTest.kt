@@ -50,6 +50,7 @@ class PickerGroupsTest {
             groupConversations = listOf(group("Fellowship", listOf("frodo.demo.rocks"))),
             query = "",
             self = null,
+            hasNoteToSelf = true,
         )
         assertEquals(listOf("Fellowship"), groupRows(items).map { it.name })
     }
@@ -61,6 +62,7 @@ class PickerGroupsTest {
             groupConversations = emptyList(),
             query = "",
             self = null,
+            hasNoteToSelf = true,
         )
         assertTrue(items.none { it is CreateConversationListItem.Groups })
     }
@@ -75,6 +77,7 @@ class PickerGroupsTest {
             ),
             query = "fellow",
             self = null,
+            hasNoteToSelf = true,
         )
         assertEquals(listOf("Fellowship"), groupRows(items).map { it.name })
     }
@@ -86,6 +89,7 @@ class PickerGroupsTest {
             groupConversations = listOf(group("Second Breakfast", listOf("frodo.demo.rocks"))),
             query = "frodo",
             self = null,
+            hasNoteToSelf = true,
         )
         assertEquals(listOf("Second Breakfast"), groupRows(items).map { it.name })
     }
@@ -97,6 +101,7 @@ class PickerGroupsTest {
             groupConversations = listOf(group("Fellowship", listOf("frodo.demo.rocks"))),
             query = "mordor",
             self = null,
+            hasNoteToSelf = true,
         )
         assertTrue(items.none { it is CreateConversationListItem.Groups })
     }
