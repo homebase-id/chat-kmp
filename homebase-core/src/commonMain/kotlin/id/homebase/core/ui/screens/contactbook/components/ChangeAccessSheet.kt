@@ -57,6 +57,8 @@ fun ChangeAccessSheet(
     avatar: (@Composable () -> Unit)?,
     groups: ReviewCircleGroups,
     unlistedCircles: List<String>,
+    connectedAtMs: Long?,
+    introducedBy: String?,
     state: AccessEditState,
     onAction: (AccessEditAction) -> Unit,
 ) {
@@ -73,6 +75,8 @@ fun ChangeAccessSheet(
             avatar = avatar,
             groups = groups,
             unlistedCircles = unlistedCircles,
+            connectedAtMs = connectedAtMs,
+            introducedBy = introducedBy,
             state = state,
             onAction = onAction,
             onNewCircle = rememberNewCircleAction { onAction(AccessEditAction.CircleCreated(it)) },
@@ -92,6 +96,8 @@ internal fun ChangeAccessContent(
     avatar: (@Composable () -> Unit)?,
     groups: ReviewCircleGroups,
     unlistedCircles: List<String>,
+    connectedAtMs: Long?,
+    introducedBy: String?,
     state: AccessEditState,
     onAction: (AccessEditAction) -> Unit,
     onNewCircle: () -> Unit,
@@ -105,7 +111,7 @@ internal fun ChangeAccessContent(
             displayName = displayName,
             odinId = odinId,
             avatar = avatar,
-            subtitle = connectionFacts(state.connectedAtMs, state.introducedBy),
+            subtitle = connectionFacts(connectedAtMs, introducedBy),
         )
 
         if (!state.showingCircles) {

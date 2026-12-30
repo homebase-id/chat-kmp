@@ -413,6 +413,7 @@ class ConnectionService(
     suspend fun changeAccess(odinId: OdinId, add: List<Uuid>, remove: List<Uuid>): AccessChangeFailure? = scope.async {
         val unchanged = mutableSetOf<Uuid>()
         var cause: Exception? = null
+        var lost = false
         suspend fun attempt(circleIds: List<Uuid>, change: suspend () -> Unit) {
             try {
                 change()
@@ -420,16 +421,19 @@ class ConnectionService(
                 throw e
             } catch (e: Exception) {
                 Logger.w(e) { "Changing $odinId's access to $circleIds failed" }
-                cause = e
+                cause = cause ?: e
+                lost = lost || e.lostConnection()
                 unchanged += circleIds
             }
         }
         // Someone only their circles counted as reviewed would be New again once out of them, so the stamp comes first.
+        // A registration from the cache never has one, so a missing stamp is read again.
+        if (get(odinId)?.reviewedAt == null) refresh()
         val reviewed = get(odinId)?.reviewedAt != null
         if (add.isNotEmpty() || !reviewed) attempt(add) { asContacts { reviewConnection(odinId, add) } }
+        val unstamped = !reviewed && cause != null
         for (circleId in remove) {
-            val stopped = cause?.let { !reviewed || it.lostConnection() } == true
-            if (stopped) unchanged += circleId
+            if (unstamped || lost) unchanged += circleId
             else attempt(listOf(circleId)) { changeCircle(circleId, takesAway = true) { removeFromCircle(circleId, odinId) } }
         }
         refresh()

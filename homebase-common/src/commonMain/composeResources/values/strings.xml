@@ -2223,6 +2223,7 @@
     <string name="contact_access_unlisted">They're also in circles you can't change here: %1$s.</string>
     <string name="contact_access_remove_title">Remove access?</string>
     <string name="contact_access_remove_body">%1$s will be taken out of: %2$s. Anything you share with them through these circles, such as Drive files or your location, stops at once.</string>
+    <string name="contact_access_sign_in_first">Sign in to Contacts first.</string>
     <string name="contact_access_failed">Couldn't change: %1$s. %2$s</string>
     <string name="contact_unreview_title">Mark as new?</string>
     <string name="contact_unreview_body">%1$s keeps every circle and every bit of access they already have. This only clears your record of having reviewed them.</string>

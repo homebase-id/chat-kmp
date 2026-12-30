@@ -14,20 +14,25 @@ data class AccessFailure(val names: List<String>, val reason: String)
 
 @Immutable
 data class AccessEditState(
-    val introducedBy: String? = null,
-    /** When the connection was made, epoch-millis. */
-    val connectedAtMs: Long? = null,
     /** The circles the sheet lists that the contact is in now, or about to be. */
     val held: Set<String> = emptySet(),
     val selected: Set<String> = held,
     val showingCircles: Boolean = false,
-    /** Takes something away, so it waits for the owner's yes. */
-    val confirming: AccessChange? = null,
+    /** What the owner still has to say yes to, because it takes something away. */
+    val asking: AccessRequest? = null,
     val isSubmitting: Boolean = false,
     val failure: AccessFailure? = null,
     val done: Boolean = false,
 ) {
     val change: AccessChange get() = AccessChange(add = selected - held, remove = held - selected)
+
+    /** Worked out from [held] each time, so a yes covers a circle that arrived while the question was up. */
+    val confirming: AccessChange? get() = asking?.let(::changeFor)
+
+    fun changeFor(request: AccessRequest): AccessChange = when (request) {
+        AccessRequest.JustChat -> AccessChange(remove = held)
+        AccessRequest.Save -> change
+    }
 
     /** The contact's circles changed under the sheet: the owner's own switches stay switched. */
     fun withHeld(now: Set<String>): AccessEditState =
@@ -36,6 +41,8 @@ data class AccessEditState(
     fun failed(failure: AccessFailure): AccessEditState =
         copy(isSubmitting = false, selected = held, failure = failure)
 }
+
+enum class AccessRequest { JustChat, Save }
 
 sealed interface AccessEditAction {
     data class ShowCircles(val show: Boolean) : AccessEditAction
@@ -56,19 +63,19 @@ internal fun AccessEditState.on(action: AccessEditAction): Pair<AccessEditState?
         is AccessEditAction.Toggle ->
             copy(selected = if (action.circleId in selected) selected - action.circleId else selected + action.circleId) to null
         is AccessEditAction.CircleCreated -> copy(selected = selected + action.circleId) to null
-        AccessEditAction.JustChat -> ask(AccessChange(remove = held))
-        AccessEditAction.Save -> ask(change)
+        AccessEditAction.JustChat -> ask(AccessRequest.JustChat)
+        AccessEditAction.Save -> ask(AccessRequest.Save)
         AccessEditAction.ConfirmRemoval -> confirming?.let(::send) ?: (this to null)
-        AccessEditAction.CancelRemoval -> copy(confirming = null) to null
+        AccessEditAction.CancelRemoval -> copy(asking = null) to null
         AccessEditAction.Dismissed -> null to null
     }
 }
 
-private fun AccessEditState.ask(change: AccessChange): Pair<AccessEditState, AccessChange?> = when {
-    change.isEmpty -> copy(done = true) to null
-    change.remove.isNotEmpty() -> copy(confirming = change) to null
-    else -> send(change)
+private fun AccessEditState.ask(request: AccessRequest): Pair<AccessEditState, AccessChange?> {
+    val change = changeFor(request)
+    return if (change.remove.isEmpty()) send(change) else copy(asking = request) to null
 }
 
 private fun AccessEditState.send(change: AccessChange): Pair<AccessEditState, AccessChange?> =
-    copy(confirming = null, isSubmitting = true, failure = null) to change
+    if (change.isEmpty) copy(asking = null, done = true) to null
+    else copy(asking = null, isSubmitting = true, failure = null) to change

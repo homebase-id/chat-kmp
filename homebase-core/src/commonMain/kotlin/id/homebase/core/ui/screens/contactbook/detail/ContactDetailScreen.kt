@@ -362,6 +362,8 @@ fun ContactDetailScreen(
             avatar = entry?.let { { ContactBookAvatar(entry = it, size = 52.dp) } },
             groups = uiState.reviewCircleGroups,
             unlistedCircles = uiState.unlistedCircles,
+            connectedAtMs = uiState.connectedAtMs,
+            introducedBy = uiState.introducedByName,
             state = access,
             onAction = { viewModel.onAction(ContactDetailAction.AccessChanged(it)) },
         )

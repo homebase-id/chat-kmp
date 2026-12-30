@@ -2,6 +2,7 @@
 
 package id.homebase.core.ui.screens.contactbook.detail
 
+import id.homebase.api.client.connections.AwaitingAppEntry
 import id.homebase.api.client.connections.CircleDesignation
 import id.homebase.api.client.connections.CircleWithMembers
 import id.homebase.api.client.connections.RedactedCircleDefinition
@@ -80,6 +81,16 @@ class AccessEditTest {
     }
 
     @Test
+    fun aYesCoversACircleThatArrivedWhileAsking() {
+        val asked = open.after(AccessEditAction.JustChat).withHeld(open.held + "family")
+        assertEquals(AccessChange(remove = open.held + "family"), asked.on(AccessEditAction.ConfirmRemoval).second)
+
+        val nothingLeft = open.after(AccessEditAction.JustChat).withHeld(emptySet()).on(AccessEditAction.ConfirmRemoval)
+        assertNull(nothingLeft.second)
+        assertTrue(nothingLeft.first!!.done)
+    }
+
+    @Test
     fun aFailureShowsWhatTheyHaveNow() {
         val failure = AccessFailure(listOf("Friends"), "why")
         val sent = open.after(AccessEditAction.Toggle("friends"), AccessEditAction.Toggle("moments"), AccessEditAction.Save, AccessEditAction.ConfirmRemoval)
@@ -108,7 +119,11 @@ class AccessEditTest {
                 circle("Subscribers", Uuid.random(), CircleDesignation.Audience),
             ),
         )
-        assertEquals(listOf("Recovery", "Vault"), state.unlistedCirclesOf("Sam.homebase.id"))
+        assertEquals(listOf("Recovery", "Vault"), state.unlistedCirclesOf("Sam.homebase.id", emptyList()))
+        val awaiting = listOf("Webdrop", "Friends").map { name ->
+            AwaitingAppEntry(circleId = Uuid.parseHex(state.circles.single { it.circle.name == name }.circle.id).toString())
+        }
+        assertEquals(listOf("Recovery", "Vault", "Webdrop"), state.unlistedCirclesOf("Sam.homebase.id", awaiting))
 
         val groups = state.reviewCircleGroups()
         val friends = groups.yours.single()

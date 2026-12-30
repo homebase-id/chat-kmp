@@ -70,6 +70,8 @@ data class ContactDetailUiState(
     val review: ReviewSheetState? = null,
     /** Non-null exactly while an incoming request is pending; it is reviewed in place, and submitting accepts it. */
     val requestReview: ReviewSheetState? = null,
+    /** When the connection was made, epoch-millis; null while only the cached connection is known, which has no such date. */
+    val connectedAtMs: Long? = null,
     /** Connected and not New, with their circles known. */
     val canEditAccess: Boolean = false,
     val access: AccessEditState? = null,

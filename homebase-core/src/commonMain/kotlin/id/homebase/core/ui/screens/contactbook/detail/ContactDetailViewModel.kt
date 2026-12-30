@@ -60,7 +60,7 @@ import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.util.failureText
 import id.homebase.resources.MR
 import id.homebase.resources.circle_member_add_drive_access_denied
-import id.homebase.resources.circle_member_add_sign_in_first
+import id.homebase.resources.contact_access_sign_in_first
 import id.homebase.core.ui.screens.contactbook.CircleAccessState
 import id.homebase.core.ui.screens.contactbook.ContactState
 import id.homebase.core.ui.screens.contactbook.circleAccessState
@@ -392,7 +392,8 @@ class ContactDetailViewModel(
                         canEditAccess = contactState != null && contactState != ContactState.New && circ.isLoaded,
                         access = it.access?.takeIf { status == ConnectionStatus.Connected }
                             ?.withHeld(groups.heldAmong(circleItems)),
-                        unlistedCircles = domain?.let(circ::unlistedCirclesOf).orEmpty(),
+                        unlistedCircles = domain?.let { d -> circ.unlistedCirclesOf(d, registration?.accessGrant?.awaitingApps.orEmpty()) }.orEmpty(),
+                        connectedAtMs = registration?.takeIf { r -> r.accessGrant != null }?.created,
                         circles = circleItems,
                         circleDetail = it.circleDetail?.let { open ->
                             open.withCircle(circ.circles.firstOrNull { c -> c.circle.id.equals(open.circleId, ignoreCase = true) }?.circle, connectionService::changesHere)
@@ -716,16 +717,8 @@ class ContactDetailViewModel(
     }
 
     private fun openAccess() {
-        val registration = connectionService.get(OdinId(_uiState.value.entry?.odinId ?: return))
         _uiState.update {
-            if (!it.canEditAccess) return@update it
-            it.copy(
-                access = AccessEditState(
-                    introducedBy = registration?.introducerOdinId?.domainName,
-                    connectedAtMs = registration?.created,
-                    held = it.reviewCircleGroups.heldAmong(it.circles),
-                ),
-            )
+            if (it.canEditAccess) it.copy(access = AccessEditState(held = it.reviewCircleGroups.heldAmong(it.circles))) else it
         }
     }
 
@@ -752,8 +745,9 @@ class ContactDetailViewModel(
         }
     }
 
+    // Every add goes through the review, on Contacts' sign-in, whichever app the circle belongs to.
     private suspend fun Throwable.accessFailureText(): String = when (toCircleAddFailureReason()) {
-        CircleAddFailureReason.SignInFirst -> TranslationUtil.getString(MR.string.circle_member_add_sign_in_first)
+        CircleAddFailureReason.SignInFirst -> TranslationUtil.getString(MR.string.contact_access_sign_in_first)
         CircleAddFailureReason.DriveAccessDenied -> TranslationUtil.getString(MR.string.circle_member_add_drive_access_denied)
         else -> failureText()
     }

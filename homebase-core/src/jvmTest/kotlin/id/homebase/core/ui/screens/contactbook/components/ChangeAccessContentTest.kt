@@ -56,6 +56,8 @@ class ChangeAccessContentTest {
                     avatar = null,
                     groups = groups,
                     unlistedCircles = unlisted,
+                    connectedAtMs = null,
+                    introducedBy = null,
                     state = state,
                     onAction = { action ->
                         val (next, change) = state.on(action)

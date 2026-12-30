@@ -216,6 +216,11 @@ class ConnectionServiceCircleCacheTest {
         assertEquals(all.drop(1) to null, change(refused = emptySet(), add = emptyList()), "already reviewed: nothing to stamp")
         assertEquals(all to null, change(refused = emptySet(), reviewed = false, add = emptyList()), "stamped before leaving the circles")
         assertEquals(
+            all to setOf(family, work),
+            change(refused = setOf("/circles/revoke"), reviewed = false, add = emptyList()),
+            "once stamped, one refusal doesn't stop the next circle",
+        )
+        assertEquals(
             listOf("/review") to setOf(family, work),
             change(refused = setOf("/review"), reviewed = false, add = emptyList()),
             "nothing taken away from someone who would then be New",

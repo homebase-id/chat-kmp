@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.contactbook
 
+import id.homebase.api.client.connections.AwaitingAppEntry
 import id.homebase.api.client.connections.CircleGrantOn
 import id.homebase.api.util.compareStringUuId
 import id.homebase.api.client.connections.RedactedCircleDefinition
@@ -101,10 +102,13 @@ internal fun RedactedCircleDefinition.isListedInContactBook(): Boolean = isPrese
 
 private fun RedactedCircleDefinition.isOffered(): Boolean = name.isNotBlank() && isListedInContactBook()
 
-/** Names of the personal circles [odinId] is in, or about to be, that this app doesn't list. */
-internal fun CircleMembershipState.unlistedCirclesOf(odinId: String): List<String> = circles
+/** Names of the personal circles [odinId] is in, or about to be, that this app doesn't list; [awaiting] are those an app has yet to finish. */
+internal fun CircleMembershipState.unlistedCirclesOf(odinId: String, awaiting: List<AwaitingAppEntry>): List<String> = circles
     .filter { it.circle.isPersonalKind() && !it.circle.isOffered() }
-    .filter { c -> (c.members + c.pendingMembers.map { it.odinId }).any { it.domainName.equals(odinId, ignoreCase = true) } }
+    .filter { c ->
+        (c.members + c.pendingMembers.map { it.odinId }).any { it.domainName.equals(odinId, ignoreCase = true) } ||
+            awaiting.any { compareStringUuId(it.circleIdHex, c.circle.id) }
+    }
     .map { it.circle.name }
     .sortedBy { it.lowercase() }
 
