@@ -146,7 +146,8 @@ Homebase Chat — a Kotlin Multiplatform (KMP) chat application targeting Androi
 macOS/Windows/Linux), and Web (partial). Built with Compose Multiplatform, using MVVM architecture
 with Koin DI.
 
-Before designing a change, read [`ARCHITECT.md`](ARCHITECT.md): where the apps are going, such as one startup path for all platforms.
+Before designing a change, read [`ARCHITECT.md`](ARCHITECT.md): where the apps are going, such as one startup path for all
+platforms, and which of the pages below a design reads first.
 
 ## Module Architecture
 
