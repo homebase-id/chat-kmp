@@ -36,10 +36,10 @@ class NewUserWelcomeTest {
         hasSyncedRows = true,
     )
 
-    private fun ComposeUiTest.show(state: ConversationListUiState, dark: Boolean = false) {
+    private fun ComposeUiTest.show(state: ConversationListUiState, dark: Boolean = false, searchText: String = "") {
         setContent {
             KoinIsolatedContext(OfflineAvatarKoin) {
-                ChatTab(state, dark, onInviteFriend = { invited += it }, onAddContact = { added++ })
+                ChatTab(state, dark, searchText, onInviteFriend = { invited += it }, onAddContact = { added++ })
             }
         }
         waitForIdle()
@@ -114,6 +114,20 @@ class NewUserWelcomeTest {
     @Test
     fun wideWindow_unreadFilter_hasNoWelcome() = runDesktopComposeUiTest(1100, 720) {
         show(newUser().copy(filterByUnread = true, conversationsContent = ConversationListContentState.Empty))
+        onNodeWithText("Invite a friend").assertDoesNotExist()
+        onNodeWithText("Select a conversation").assertExists()
+    }
+
+    @Test
+    fun wideWindow_typingASearch_hasNoWelcome() = runDesktopComposeUiTest(1100, 720) {
+        show(newUser(), searchText = "sam")
+        onNodeWithText("Invite a friend").assertDoesNotExist()
+        onNodeWithText("Select a conversation").assertExists()
+    }
+
+    @Test
+    fun wideWindow_archivedChats_haveNoWelcome() = runDesktopComposeUiTest(1100, 720) {
+        show(newUser().copy(showArchived = true))
         onNodeWithText("Invite a friend").assertDoesNotExist()
         onNodeWithText("Select a conversation").assertExists()
     }

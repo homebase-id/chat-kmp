@@ -19,6 +19,7 @@ import javax.imageio.ImageIO
 internal fun ChatTab(
     state: ConversationListUiState,
     dark: Boolean = false,
+    searchText: String = "",
     onInviteFriend: (String) -> Unit = {},
     onAddContact: () -> Unit = {},
 ) {
@@ -28,7 +29,7 @@ internal fun ChatTab(
             uiState = state,
             messagesUiState = MessageListUiState(),
             archivedConversationsUiState = ArchivedConversationsUiState(),
-            conversationSearchTextFieldState = rememberTextFieldState(),
+            conversationSearchTextFieldState = rememberTextFieldState(searchText),
             messageInputTextFieldState = rememberRichTextState(),
             messagesSearchTextState = rememberTextFieldState(),
             onUiAction = {},

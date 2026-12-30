@@ -86,6 +86,7 @@ import id.homebase.chat.widget.ConversationMessagesPane
 import id.homebase.chat.widget.EmptyDetailPane
 import id.homebase.chat.widget.NewUserWelcome
 import id.homebase.chat.widget.NewUserWelcomePane
+import id.homebase.chat.widget.isSearchingConversations
 import id.homebase.core.clipboard.rememberCopyToClipboard
 import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.chat.widget.StickerCreatorSheet
@@ -841,7 +842,8 @@ fun ConversationListUi(
     )
     val detail = chatDetail(uiState.selectedConversationId, uiState.activeConversations)
     val scaffoldValue = chatScaffoldValue(isExpanded, detail)
-    val newUser = uiState.ownerSession?.takeIf { uiState.welcomesNewUser }
+    val searching = isSearchingConversations(uiState, conversationSearchTextFieldState)
+    val newUser = uiState.ownerSession?.takeIf { uiState.welcomesNewUser && !searching && !uiState.showArchived }
     val copyIdentity = rememberCopyToClipboard(snackbarHostState)
     // Anchors are the only bound the scaffold offers: a drag can overshoot but settles to the
     // nearest one, so the ladder's ends are what actually clamp the list pane. Kept remembered
