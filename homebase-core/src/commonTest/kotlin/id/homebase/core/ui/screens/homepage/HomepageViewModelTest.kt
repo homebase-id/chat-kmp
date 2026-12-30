@@ -127,4 +127,18 @@ class HomepageViewModelTest {
         assertNull(model.uiState.value.loadFailure)
         assertEquals("Hello", model.uiState.value.edited.headline)
     }
+
+    @Test
+    fun saveWaitsForAPickedImage() {
+        val model = viewModel()
+        val file = CompletableDeferred<HomepageImage.Picked>()
+        model.edit { it.copy(headline = "Hi") }
+        model.picked({ file.await() }) { settings, image -> settings.copy(photo = image) }
+        assertFalse(model.uiState.value.canSave)
+        val image = HomepageImage.Picked(byteArrayOf(1))
+        file.complete(image)
+        assertTrue(model.uiState.value.canSave)
+        assertEquals(image, model.uiState.value.edited.photo)
+        assertEquals("Hi", model.uiState.value.edited.headline)
+    }
 }

@@ -22,11 +22,13 @@ data class HomepageUiState(
     val edited: HomepageSettings = HomepageSettings(),
     val loadFailure: FailureReason? = null,
     val saving: Boolean = false,
+    /** A picked image is still being read. */
+    val picking: Boolean = false,
     val changedElsewhere: Boolean = false,
 ) {
     val stored: HomepageSettings? get() = theme?.settings
     val hasChanges: Boolean get() = stored != null && edited != stored
-    val canSave: Boolean get() = hasChanges && !saving
+    val canSave: Boolean get() = hasChanges && !saving && !picking
 }
 
 sealed interface HomepageUiEvent {
@@ -87,16 +89,20 @@ class HomepageViewModel(
         if (it.theme == null || it.saving) it else it.copy(edited = change(it.edited))
     }
 
-    fun picked(read: suspend () -> ByteArray, change: (HomepageSettings, HomepageImage) -> HomepageSettings) {
+    fun picked(read: suspend () -> HomepageImage.Picked, change: (HomepageSettings, HomepageImage) -> HomepageSettings) {
+        if (_uiState.value.picking || _uiState.value.saving) return
+        _uiState.update { it.copy(picking = true) }
         viewModelScope.launch {
             try {
-                val image = HomepageImage.Picked(read())
+                val image = read()
                 edit { change(it, image) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Logger.w(throwable = e, tag = TAG) { "reading the picked image failed" }
                 _events.tryEmit(HomepageUiEvent.PickFailed(e.failureReason()))
+            } finally {
+                _uiState.update { it.copy(picking = false) }
             }
         }
     }

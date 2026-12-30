@@ -249,8 +249,6 @@ val webDropLabeledDrive = LabeledDrive(
     label = "WebDrop",
 )
 
-val homepageLabeledDrive = LabeledDrive(drive = SystemDriveConstants.homePageConfigDrive, label = "Homepage")
-
 val filesyncLabeledDrive = LabeledDrive(
     drive = TargetDrive(alias = FilesyncProtocol.DriveAlias, type = FilesyncProtocol.DriveType),
     label = "Filesync",
@@ -263,7 +261,7 @@ val photosLabeledDrive = LabeledDrive(
 
 private val appLabeledDrives = listOf(
     vaultLabeledDrive, webDropLabeledDrive, feedLabeledDrive, publicChannelLabeledDrive, locationLabeledDrive, photosLabeledDrive, emailLabeledDrive,
-    contactLabeledDrive, profileLabeledDrive, filesyncLabeledDrive, homepageLabeledDrive,
+    contactLabeledDrive, profileLabeledDrive, filesyncLabeledDrive,
 ).associateBy { it.drive }
 
 /** The drives a mini app mounts on this device: its own, under the label the registry keeps them by. */
@@ -371,7 +369,7 @@ val retiredDrives: Set<Uuid> = setOf(momentsLabeledDrive.drive.alias)
 // Not Stickers: Chat asks whether one is saved, and a wrong no makes a duplicate.
 val drivesSyncedOnceOpened: Set<Uuid> = listOf(
     photosLabeledDrive, feedLabeledDrive, publicChannelLabeledDrive, vaultLabeledDrive, locationLabeledDrive,
-    emailLabeledDrive, webDropLabeledDrive, homepageLabeledDrive,
+    emailLabeledDrive, webDropLabeledDrive,
 ).mapTo(HashSet()) { it.drive.alias }
 
 // Feed's two drives: alias, type and slugs. [feedAppRegistration] sets what it asks for on them.
@@ -455,8 +453,11 @@ val VAULT_APP = HomebaseApp("vault", Uuid.parse("6d38d41a-99f5-4f45-a591-9862d83
 val LOCATION_APP = HomebaseApp("location", Uuid.parse("177d78f6-4084-45f3-b6d1-1f4735936fac"), listOf(locationLabeledDrive.drive))
 val WEBDROP_APP = HomebaseApp("webdrop", Uuid.parse("17bbd664-eed2-44d9-a66c-ddd310762b32"), listOf(webDropLabeledDrive.drive))
 
-/** Built in on the server: odin-core HomePageApp, installed on every identity. */
-val HOMEPAGE_APP = HomebaseApp("homepage", Uuid.parse("135b6399-2d05-42d3-b1b6-124c2de6bd3f"), listOf(homepageLabeledDrive.drive))
+/**
+ * Built in on the server: odin-core HomePageApp, installed on every identity. It names no drive: its screen reads the server,
+ * so nothing is mounted, and the card reads the home page's photo on Chat's sign-in.
+ */
+val HOMEPAGE_APP = HomebaseApp("homepage", Uuid.parse("135b6399-2d05-42d3-b1b6-124c2de6bd3f"))
 
 /** Built in on the server: odin-core FeedApp, whose registration the web Feed app shares. */
 val FEED_APP = HomebaseApp("feed", Uuid.parse(FEED_APP_ID), listOf(feedLabeledDrive.drive, publicChannelLabeledDrive.drive))
@@ -589,8 +590,8 @@ val webDropAppRegistration = AppRegistrationParams(
 )
 
 private val homepageDriveRequest = TargetDriveAccessRequest(
-    alias = homepageLabeledDrive.drive.alias.toString(),
-    type = homepageLabeledDrive.drive.type.toString(),
+    alias = SystemDriveConstants.homePageConfigDrive.alias.toString(),
+    type = SystemDriveConstants.homePageConfigDrive.type.toString(),
     name = "Homepage Config",
     description = "Your public home page and how it looks",
     permissions = ODIN_READ_WRITE,

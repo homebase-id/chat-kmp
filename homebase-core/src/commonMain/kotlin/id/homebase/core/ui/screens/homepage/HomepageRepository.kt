@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.homepage
 
+import co.touchlab.kermit.Logger
 import id.homebase.api.HomebaseProtocol
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.AccessControlList
@@ -7,6 +8,8 @@ import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
+import id.homebase.api.client.drives.QueryBatchSortField
+import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.client.drives.files.PayloadFile
 import id.homebase.api.client.drives.files.SecurityGroupType
@@ -22,8 +25,7 @@ import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.client.profile.ProfileProvider
 import id.homebase.api.file.FileOperationsProvider
-import id.homebase.api.file.contentTypeFromBytes
-import id.homebase.api.file.fileSuffixFromBytes
+import id.homebase.api.file.extensionForContentType
 import id.homebase.api.image.MediaQuality
 import id.homebase.api.youauth.AppClient
 import id.homebase.core.image.HomebaseImageData
@@ -34,6 +36,7 @@ import id.homebase.upload.UploadOptions
 import id.homebase.upload.UploadService
 import id.homebase.upload.UploadSource
 import id.homebase.upload.UserUploadBuilder
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
@@ -70,19 +73,26 @@ class HomepageRepository(
     private val payloadReader: PayloadReader,
 ) : HomepageStore {
     override suspend fun load(): HomepageTheme {
-        val found = app.query.queryBatch(
-            driveId = HomepageDriveId,
-            request = QueryBatchRequest(
-                queryParams = FileQueryParams(
-                    fileType = listOf(ProfileProvider.PROFILE_ATTRIBUTE_FILE_TYPE),
-                    tagsMatchAtLeastOne = listOf(THEME_ATTRIBUTE_TYPE),
-                ),
-                resultOptionsRequest = QueryBatchResultOptionsRequest(maxRecords = 100, includeMetadataHeader = true),
-            ),
-        ).searchResults.filter { it.fileState == FileState.Active }.map { it to attributeOf(it) }
-        val (file, attribute) = shownTheme(found) ?: (null to newThemeAttribute())
+        val (file, attribute) = shownTheme(themeFiles(), ::attributeOf) ?: (null to newThemeAttribute())
         return HomepageTheme(file, attribute, homepageSettings(attribute.data()) { key -> file?.homepageImage(key) })
     }
+
+    // In the order the server publishes them (odin-core ProfilePublishService).
+    private suspend fun themeFiles(): List<HomebaseFile> = app.query.queryBatch(
+        driveId = HomepageDriveId,
+        request = QueryBatchRequest(
+            queryParams = FileQueryParams(
+                fileType = listOf(ProfileProvider.PROFILE_ATTRIBUTE_FILE_TYPE),
+                tagsMatchAtLeastOne = listOf(THEME_ATTRIBUTE_TYPE),
+            ),
+            resultOptionsRequest = QueryBatchResultOptionsRequest(
+                maxRecords = 100,
+                includeMetadataHeader = true,
+                ordering = QueryBatchSortOrder.NewestFirst,
+                sorting = QueryBatchSortField.CreatedDate,
+            ),
+        ),
+    ).searchResults.filter { it.fileState == FileState.Active }
 
     private suspend fun attributeOf(file: HomebaseFile): JsonObject {
         val content = file.fileMetadata.appData.content?.takeIf { it.isNotBlank() }
@@ -91,12 +101,14 @@ class HomepageRepository(
     }
 
     override suspend fun save(theme: HomepageTheme, to: HomepageSettings): Boolean = coroutineScope {
+        // Made elsewhere meanwhile, or by an earlier save whose answer was lost: a second one would hide it.
+        if (theme.file == null && themeFiles().isNotEmpty()) return@coroutineScope false
         val change = homepageChange(theme, to)
         val temps = mutableListOf<String>()
         suspend fun temp(bytes: ByteArray, suffix: String) = fileOps.writeBytesToTempFile(bytes, "homepage_", suffix).also { temps += it }
         try {
             val images = UserUploadBuilder.build(
-                sources = change.images.map { (_, bytes) -> UploadSource(temp(bytes, fileSuffixFromBytes(bytes)), contentTypeFromBytes(bytes)) },
+                sources = change.images.map { (_, image) -> UploadSource(temp(image.bytes, "." + extensionForContentType(image.contentType)), image.contentType) },
                 options = UploadOptions(quality = MediaQuality.STANDARD, metadata = MetadataPolicy.STRIP),
                 fileOps = fileOps,
             ) { change.images[it].first }
@@ -149,13 +161,28 @@ class HomepageRepository(
     }
 }
 
-/** The one a visitor sees first: readable by anyone, then the lowest priority, as the site picks it. */
-internal fun shownTheme(found: List<Pair<HomebaseFile, JsonObject>>): Pair<HomebaseFile, JsonObject>? = found.minWithOrNull(
-    compareBy(
-        { (file, _) -> !file.serverMetadata.accessControlList?.requiredSecurityGroup.equals(SecurityGroupType.Anonymous.value, ignoreCase = true) },
-        { (_, attribute) -> (attribute["priority"] as? JsonPrimitive)?.intOrNull ?: Int.MAX_VALUE },
-    ),
-)
+/**
+ * The one the site shows, of [files] newest first: the newest that anyone may read. With none, the lowest priority, as the
+ * owner sees it, past any that can't be read.
+ */
+internal suspend fun shownTheme(files: List<HomebaseFile>, attributeOf: suspend (HomebaseFile) -> JsonObject): Pair<HomebaseFile, JsonObject>? {
+    files.firstOrNull { it.serverMetadata.accessControlList?.requiredSecurityGroup.equals(SecurityGroupType.Anonymous.value, ignoreCase = true) }
+        ?.let { return it to attributeOf(it) }
+    var failure: Exception? = null
+    val read = files.mapNotNull { file ->
+        try {
+            file to attributeOf(file)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(throwable = e, tag = "Homepage") { "skipping the home page settings in ${file.fileId}" }
+            failure = e
+            null
+        }
+    }
+    if (read.isEmpty()) failure?.let { throw it }
+    return read.minByOrNull { (_, attribute) -> (attribute["priority"] as? JsonPrimitive)?.intOrNull ?: Int.MAX_VALUE }
+}
 
 internal fun JsonObject.data(): JsonObject = this["data"] as? JsonObject ?: JsonObject(emptyMap())
 
@@ -174,7 +201,7 @@ internal fun newThemeAttribute(id: Uuid = Uuid.random()) = JsonObject(
 /** [overflow]: the content when it's too big for the header. */
 internal class HomepageChange(
     val metadata: UploadFileMetadata,
-    val images: List<Pair<String, ByteArray>>,
+    val images: List<Pair<String, HomepageImage.Picked>>,
     val overflow: String?,
     val removed: List<String>,
 )
@@ -209,8 +236,8 @@ internal fun homepageChange(theme: HomepageTheme, to: HomepageSettings): Homepag
             ),
         ),
         images = listOfNotNull(
-            (to.photo as? HomepageImage.Picked)?.let { PHOTO_PAYLOAD_KEY to it.bytes },
-            (to.faviconImage as? HomepageImage.Picked)?.let { FAVICON_PAYLOAD_KEY to it.bytes },
+            (to.photo as? HomepageImage.Picked)?.let { PHOTO_PAYLOAD_KEY to it },
+            (to.faviconImage as? HomepageImage.Picked)?.let { FAVICON_PAYLOAD_KEY to it },
         ),
         overflow = content.takeIf { !fits },
         removed = gone.filter { file?.fileMetadata?.getPayloadDescriptor(it) != null },

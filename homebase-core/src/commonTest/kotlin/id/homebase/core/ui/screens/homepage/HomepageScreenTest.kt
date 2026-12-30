@@ -13,15 +13,17 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runComposeUiTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
 @OptIn(ExperimentalTestApi::class)
 class HomepageScreenTest {
+    private var saving: suspend () -> Unit = {}
     private val store = object : HomepageStore {
         var settings = HomepageSettings(layout = HomepageLayout.Vertical)
         override suspend fun load() = HomepageTheme(null, newThemeAttribute(), settings)
-        override suspend fun save(theme: HomepageTheme, to: HomepageSettings) = true.also { settings = to }
+        override suspend fun save(theme: HomepageTheme, to: HomepageSettings) = true.also { saving(); settings = to }
     }
     private val fired = mutableListOf<String>()
 
@@ -75,5 +77,18 @@ class HomepageScreenTest {
         tap("homepage_open_site")
         tap("homepage_card")
         assertEquals(listOf("site", "card"), fired)
+    }
+
+    @Test
+    fun nothingCanBeChangedWhileASaveRuns() = runComposeUiTest {
+        val answer = CompletableDeferred<Unit>()
+        saving = { answer.await() }
+        show()
+        tap("homepage_layout_Cover")
+        tap("homepage_save")
+        listOf("homepage_layout_Links", "homepage_headline", "homepage_colours_custom").forEach { onNodeWithTag(it).assertIsNotEnabled() }
+        answer.complete(Unit)
+        waitForIdle()
+        onNodeWithTag("homepage_layout_Links").assertIsEnabled()
     }
 }

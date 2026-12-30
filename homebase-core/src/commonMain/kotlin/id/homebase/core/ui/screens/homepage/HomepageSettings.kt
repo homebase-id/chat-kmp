@@ -1,5 +1,8 @@
 package id.homebase.core.ui.screens.homepage
 
+import id.homebase.api.file.OCTET_STREAM
+import id.homebase.api.file.contentTypeFromBytes
+import id.homebase.api.file.isUntyped
 import id.homebase.core.image.HomebaseImageData
 import id.homebase.core.ui.screens.card.argbToHex
 import id.homebase.resources.MR
@@ -47,7 +50,10 @@ sealed interface HomepageImage {
     /** [image] is null when the file has no such payload. */
     data class Stored(val key: String, val image: HomebaseImageData?) : HomepageImage
 
-    class Picked(val bytes: ByteArray) : HomepageImage
+    /** [contentType] by its bytes; [platformType] when they name none, as an SVG's. */
+    class Picked(val bytes: ByteArray, platformType: String = OCTET_STREAM) : HomepageImage {
+        val contentType: String = contentTypeFromBytes(bytes).takeUnless(::isUntyped) ?: platformType
+    }
 }
 
 sealed interface HomepageFavicon {

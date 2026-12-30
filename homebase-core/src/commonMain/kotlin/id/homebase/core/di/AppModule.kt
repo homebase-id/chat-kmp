@@ -1671,8 +1671,14 @@ val appModule = module {
     single(WebDropAppQualifier) { AppSetUp(WEBDROP_MINI_APP, get<AppClients>().of(WEBDROP_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(WebDropAppQualifier) { gateOf(WEBDROP_APP, getWebDropPermissionExtensionConfig(), WebDropAppQualifier) { get<WebDropStream>().loadAll() } }
     single(HomepageAppQualifier) { AppSetUp(HOMEPAGE_MINI_APP, get<AppClients>().of(HOMEPAGE_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
-    single(HomepageAppQualifier) { gateOf(HOMEPAGE_APP, getHomepagePermissionExtensionConfig(), HomepageAppQualifier) }
-    factory<HomepageStore> { HomepageRepository(get<AppClients>().of(HOMEPAGE_APP.slug), get(), get(), get()) }
+    // Its screen reads the server: nothing to mount.
+    single(HomepageAppQualifier) {
+        MiniAppGate(grantOf(HOMEPAGE_APP, getHomepagePermissionExtensionConfig()), get<AppSetUp>(HomepageAppQualifier), get<kotlinx.coroutines.CoroutineScope>())
+    }
+    factory<HomepageStore> {
+        val app = get<AppClients>().of(HOMEPAGE_APP.slug)
+        HomepageRepository(app, get(), get(), PayloadReader(app.files, app.peerFiles, get()))
+    }
     viewModel { HomepageViewModel(get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(FeedAppQualifier) { AppSetUp(FEED_MINI_APP, feed().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(FeedAppQualifier) { gateOf(FEED_APP, getFeedAppPermissionExtensionConfig(), FeedAppQualifier) { get<FeedTimelineService>().refresh() } }

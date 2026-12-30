@@ -436,7 +436,7 @@ private fun NetworkStatusSection(
         icon = Icons.Outlined.NetworkCheck,
         title = stringResource(MR.string.dev_menu_run_network_diagnostics),
         supportingText = stringResource(MR.string.dev_menu_network_last_good_ip, ipValue),
-        action = SettingsRowAction.Invoke(onRun),
+        action = SettingsRowAction.Invoke(onClick = onRun),
     )
 
     Column(

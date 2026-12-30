@@ -55,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.localization.TranslationUtil
+import id.homebase.api.file.contentType
 import id.homebase.core.ui.screens.card.moved
 import id.homebase.core.ui.screens.card.ColourRow
 import id.homebase.core.ui.screens.card.HsvColourPicker
@@ -169,7 +170,7 @@ fun HomepageScreen(
             modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
             animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         ) { loaded ->
-            if (loaded) HomepageEditor(state.edited, viewModel, onOpenSite, onOpenCard)
+            if (loaded) HomepageEditor(state, viewModel, onOpenSite, onOpenCard)
             else HomepageLoading(state.loadFailure, viewModel::open)
         }
     }
@@ -192,8 +193,11 @@ private fun HomepageLoading(failure: FailureReason?, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun HomepageEditor(settings: HomepageSettings, viewModel: HomepageViewModel, onOpenSite: () -> Unit, onOpenCard: () -> Unit) {
-    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding(), contentAlignment = Alignment.TopCenter) {
+private fun HomepageEditor(state: HomepageUiState, viewModel: HomepageViewModel, onOpenSite: () -> Unit, onOpenCard: () -> Unit) {
+    val settings = state.edited
+    val enabled = !state.saving
+    val canPick = enabled && !state.picking
+    Box(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
         Column(
             modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
@@ -219,48 +223,50 @@ private fun HomepageEditor(settings: HomepageSettings, viewModel: HomepageViewMo
                         supportingText = stringResource(layout.description),
                         selected = settings.layout == layout,
                         onClick = { viewModel.edit { it.copy(layout = layout) } },
+                        enabled = enabled,
                         modifier = Modifier.testTag("homepage_layout_${layout.name}"),
                     )
                 }
             }
-            settings.layout?.let { LayoutSettings(it, settings, viewModel) }
-            Colours(settings.colours) { colours -> viewModel.edit { it.copy(colours = colours) } }
-            Favicon(settings.favicon, viewModel)
+            settings.layout?.let { LayoutSettings(it, settings, viewModel, enabled, canPick) }
+            Colours(settings.colours, enabled) { colours -> viewModel.edit { it.copy(colours = colours) } }
+            Favicon(settings.favicon, viewModel, enabled, canPick)
         }
     }
 }
 
 @Composable
-private fun LayoutSettings(layout: HomepageLayout, settings: HomepageSettings, viewModel: HomepageViewModel) {
+private fun LayoutSettings(layout: HomepageLayout, settings: HomepageSettings, viewModel: HomepageViewModel, enabled: Boolean, canPick: Boolean) {
     if (layout.hasPhoto) SettingsGroup(title = stringResource(MR.string.homepage_page)) {
         val picker = rememberImagePicker(viewModel) { current, image -> current.copy(photo = image) }
         SettingsRow(
             icon = Icons.Outlined.Image,
             title = stringResource(MR.string.homepage_photo),
             supportingText = stringResource(if (settings.photo == null) MR.string.homepage_photo_choose else MR.string.homepage_photo_change),
-            action = SettingsRowAction.Invoke { picker.launch() },
+            action = SettingsRowAction.Invoke(canPick) { picker.launch() },
             status = settings.photo?.let { photo -> { ImagePreview(photo, 56.dp) } },
             modifier = Modifier.testTag("homepage_photo"),
         )
         if (settings.photo != null) SettingsRow(
             icon = Icons.Outlined.Delete,
             title = stringResource(MR.string.homepage_photo_remove),
-            action = SettingsRowAction.Invoke { viewModel.edit { it.copy(photo = null) } },
+            action = SettingsRowAction.Invoke(canPick) { viewModel.edit { it.copy(photo = null) } },
             isDestructive = true,
             modifier = Modifier.testTag("homepage_photo_remove"),
         )
         if (layout.hasTabs) SettingsRow(
             icon = Icons.Outlined.Tab,
             title = stringResource(MR.string.homepage_tabs),
-            action = SettingsRowAction.Toggle(settings.showTabs) { show -> viewModel.edit { it.copy(showTabs = show) } },
+            action = SettingsRowAction.Toggle(settings.showTabs, enabled) { show -> viewModel.edit { it.copy(showTabs = show) } },
             modifier = Modifier.testTag("homepage_tabs"),
         )
     }
     if (layout.hasTabs && settings.showTabs) SettingsGroup(title = stringResource(MR.string.homepage_tabs_order)) {
-        TabsOrder(settings.tabsOrder) { order -> viewModel.edit { it.copy(tabsOrder = order) } }
+        TabsOrder(settings.tabsOrder, enabled) { order -> viewModel.edit { it.copy(tabsOrder = order) } }
     }
     if (layout.hasHeadline) OutlinedTextField(
         value = settings.headline,
+        enabled = enabled,
         onValueChange = { headline -> viewModel.edit { it.copy(headline = headline) } },
         label = { Text(stringResource(MR.string.homepage_headline)) },
         modifier = Modifier.fillMaxWidth().testTag("homepage_headline"),
@@ -268,7 +274,7 @@ private fun LayoutSettings(layout: HomepageLayout, settings: HomepageSettings, v
 }
 
 @Composable
-private fun TabsOrder(order: List<String>, onOrder: (List<String>) -> Unit) {
+private fun TabsOrder(order: List<String>, enabled: Boolean, onOrder: (List<String>) -> Unit) {
     ReorderableColumn(
         list = order,
         onSettle = { from, to -> onOrder(order.moved(from, to)) },
@@ -284,7 +290,7 @@ private fun TabsOrder(order: List<String>, onOrder: (List<String>) -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    IconButton(onClick = {}, modifier = Modifier.draggableHandle()) {
+                    IconButton(onClick = {}, enabled = enabled, modifier = Modifier.draggableHandle(enabled)) {
                         Icon(Icons.Rounded.DragHandle, contentDescription = move, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -304,7 +310,7 @@ private fun tabLabel(tab: String): StringResource? = when (tab) {
 private data class ColourPick(val part: HomepageColour, val inDark: Boolean)
 
 @Composable
-private fun Colours(colours: HomepageColours?, onColours: (HomepageColours) -> Unit) {
+private fun Colours(colours: HomepageColours?, enabled: Boolean, onColours: (HomepageColours) -> Unit) {
     var picking by remember { mutableStateOf<ColourPick?>(null) }
     val shown = colours ?: DefaultColours
     SettingsGroup(title = stringResource(MR.string.homepage_colours)) {
@@ -312,18 +318,20 @@ private fun Colours(colours: HomepageColours?, onColours: (HomepageColours) -> U
             label = stringResource(MR.string.homepage_colours_default),
             selected = shown.id == DefaultColours.id,
             onClick = { onColours(DefaultColours) },
+            enabled = enabled,
         )
-        SettingsOptionRow(label = PinkColours.name, selected = shown.id == PinkColours.id, onClick = { onColours(PinkColours) })
+        SettingsOptionRow(label = PinkColours.name, selected = shown.id == PinkColours.id, onClick = { onColours(PinkColours) }, enabled = enabled)
         SettingsOptionRow(
             label = stringResource(MR.string.homepage_colours_custom),
             selected = shown.isCustom,
             onClick = { if (!shown.isCustom) onColours(shown.asCustom()) },
+            enabled = enabled,
             modifier = Modifier.testTag("homepage_colours_custom"),
         )
         if (shown.isCustom) Column(Modifier.background(settingsRowColor()).padding(horizontal = 16.dp)) {
             listOf(false, true).forEach { inDark ->
                 HomepageColour.entries.forEach { part ->
-                    ColourRow(colourLabel(part, inDark), shown.hex(part, inDark), enabled = true) { picking = ColourPick(part, inDark) }
+                    ColourRow(colourLabel(part, inDark), shown.hex(part, inDark), enabled) { picking = ColourPick(part, inDark) }
                 }
             }
         }
@@ -332,7 +340,7 @@ private fun Colours(colours: HomepageColours?, onColours: (HomepageColours) -> U
         AdaptiveSheet(onDismiss = { picking = null }, expandFully = true) {
             Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(colourLabel(pick.part, pick.inDark), style = MaterialTheme.typography.titleLarge)
-                HsvColourPicker(shown.hex(pick.part, pick.inDark), enabled = true, onHex = { onColours(shown.with(pick.part, pick.inDark, it)) })
+                HsvColourPicker(shown.hex(pick.part, pick.inDark), enabled, onHex = { onColours(shown.with(pick.part, pick.inDark, it)) })
             }
         }
     }
@@ -343,7 +351,7 @@ private fun colourLabel(part: HomepageColour, inDark: Boolean): String =
     stringResource(if (inDark) MR.string.homepage_colours_dark else MR.string.homepage_colours_light, stringResource(part.label))
 
 @Composable
-private fun Favicon(favicon: HomepageFavicon?, viewModel: HomepageViewModel) {
+private fun Favicon(favicon: HomepageFavicon?, viewModel: HomepageViewModel, enabled: Boolean, canPick: Boolean) {
     var pickingEmoji by remember { mutableStateOf(false) }
     val picker = rememberImagePicker(viewModel) { current, image -> current.copy(favicon = HomepageFavicon.Image(image)) }
     SettingsGroup(title = stringResource(MR.string.homepage_favicon)) {
@@ -351,17 +359,20 @@ private fun Favicon(favicon: HomepageFavicon?, viewModel: HomepageViewModel) {
             label = stringResource(MR.string.homepage_favicon_none),
             selected = favicon == null,
             onClick = { viewModel.edit { it.copy(favicon = null) } },
+            enabled = canPick,
         )
         SettingsOptionRow(
             label = stringResource(MR.string.homepage_favicon_emoji),
             supportingText = (favicon as? HomepageFavicon.Emoji)?.emoji,
             selected = favicon is HomepageFavicon.Emoji,
             onClick = { pickingEmoji = true },
+            enabled = canPick,
         )
         SettingsOptionRow(
             label = stringResource(MR.string.homepage_favicon_image),
             selected = favicon is HomepageFavicon.Image,
             onClick = { picker.launch() },
+            enabled = canPick,
         )
         if (favicon is HomepageFavicon.Image) {
             Box(Modifier.fillMaxWidth().background(settingsRowColor()).padding(start = 56.dp, bottom = 16.dp)) { ImagePreview(favicon.image, 48.dp) }
@@ -376,7 +387,7 @@ private fun Favicon(favicon: HomepageFavicon?, viewModel: HomepageViewModel) {
 @Composable
 private fun rememberImagePicker(viewModel: HomepageViewModel, change: (HomepageSettings, HomepageImage) -> HomepageSettings) =
     rememberFilePickerLauncher(type = FileKitType.Image) { file ->
-        if (file != null) viewModel.picked({ file.readBytes() }, change)
+        if (file != null) viewModel.picked({ HomepageImage.Picked(file.readBytes(), file.contentType()) }, change)
     }
 
 @Composable

@@ -14,10 +14,12 @@ import id.homebase.api.client.drives.upload.EmbeddedThumb
 import id.homebase.api.serialization.Base64Bytes
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -152,12 +154,36 @@ class HomepageChangeTest {
         assertEquals(HomepageLayout.Off, homepageSettings(JsonObject(emptyMap())) { null }.layout)
     }
 
+    private fun stored(group: String, priority: Int) =
+        theme(stored.replace("1000", "$priority"), group = group).let { checkNotNull(it.file) to it.attribute }
+
+    private suspend fun shown(newestFirst: List<Pair<HomebaseFile, JsonObject>>, unreadable: Set<HomebaseFile> = emptySet()) =
+        shownTheme(newestFirst.map { it.first }) { file ->
+            check(file !in unreadable) { "no content" }
+            newestFirst.first { it.first === file }.second
+        }
+
     @Test
-    fun visitorsSettingsComeFirstThenTheLowestPriority() {
-        fun of(group: String, priority: Int) = theme(stored.replace("1000", "$priority"), group = group).let { checkNotNull(it.file) to it.attribute }
-        val shown = of("anonymous", 20)
-        assertEquals(shown, shownTheme(listOf(of("connected", 1), of("Anonymous", 30), shown)))
-        assertNull(shownTheme(emptyList()))
+    fun theNewestPublicSettingsAreTheOnesVisitorsSee() = runTest {
+        val newest = stored("Anonymous", 1000)
+        val hidden = stored("connected", 1)
+        assertEquals(newest, shown(listOf(hidden, newest, stored("anonymous", 10)), unreadable = setOf(hidden.first)))
+        assertNull(shown(emptyList()))
+    }
+
+    @Test
+    fun withNoPublicSettingsTheLowestPriorityOfThoseThatCanBeRead() = runTest {
+        val broken = stored("connected", 1)
+        val lowest = stored("connected", 5)
+        assertEquals(lowest, shown(listOf(broken, stored("owner", 9), lowest), unreadable = setOf(broken.first)))
+        assertFailsWith<IllegalStateException> { shown(listOf(broken), unreadable = setOf(broken.first)) }
+    }
+
+    @Test
+    fun aPickedImageIsTypedByItsBytesElseByThePlatform() {
+        val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) + ByteArray(16)
+        assertEquals("image/png", HomepageImage.Picked(png, "image/jpeg").contentType)
+        assertEquals("image/svg+xml", HomepageImage.Picked("<svg/>".encodeToByteArray(), "image/svg+xml").contentType)
     }
 
     @Test
