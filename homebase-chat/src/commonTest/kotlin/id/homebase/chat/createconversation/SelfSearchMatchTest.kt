@@ -4,6 +4,8 @@ package id.homebase.chat.createconversation
 
 import id.homebase.api.client.auth.OwnerSession
 import id.homebase.api.common.OdinId
+import id.homebase.chat.data.ConversationState
+import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.data.conversation
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.convo.ConversationsData
@@ -120,10 +122,13 @@ class SelfSearchMatchTest {
 
     @Test
     fun opensNoteToSelf_onlyFromAReadyListThatHasIt() {
-        val withIt = ConversationsData(dataReady = true, items = listOf(conversation(id = ChatProtocol.ConversationWithYourselfId)))
-        assertTrue(withIt.opensNoteToSelf())
-        assertFalse(withIt.copy(dataReady = false).opensNoteToSelf())
-        assertFalse(ConversationsData(dataReady = true, items = listOf(conversation())).opensNoteToSelf())
+        val self = conversation(id = ChatProtocol.ConversationWithYourselfId)
+        fun readyWith(row: ConversationUiModel) = ConversationsData(dataReady = true, items = listOf(row))
+        assertTrue(readyWith(self).opensNoteToSelf())
+        assertFalse(readyWith(self).copy(dataReady = false).opensNoteToSelf())
+        assertFalse(readyWith(conversation()).opensNoteToSelf())
+        assertTrue(readyWith(self.copy(conversationState = ConversationState.Archived)).opensNoteToSelf())
+        assertFalse(readyWith(self.copy(conversationState = ConversationState.Deleted)).opensNoteToSelf(), "a deleted one")
     }
 
     @Test

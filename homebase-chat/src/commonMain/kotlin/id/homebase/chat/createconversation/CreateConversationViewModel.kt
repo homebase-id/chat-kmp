@@ -16,6 +16,7 @@ import id.homebase.api.client.auth.initials
 import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.core.contacts.ContactUiModel
+import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.selectmembers.filterAndGroup
 import id.homebase.chat.services.ChatProtocol
@@ -217,7 +218,8 @@ internal fun filterAndGroup(
 }
 
 // The chat list takes its rows only from a list that is ready: before that the entry's tap opens nothing.
-internal fun ConversationsData.opensNoteToSelf(): Boolean = dataReady && items.any { it.isWithSelf }
+internal fun ConversationsData.opensNoteToSelf(): Boolean =
+    dataReady && items.any { it.isWithSelf && it.conversationState != ConversationState.Deleted }
 
 /** True when [query] hits the signed-in user's own display name or handle (case-insensitive). */
 internal fun OwnerSession?.matchesQuery(query: String): Boolean = matchesSelfQuery(query)
