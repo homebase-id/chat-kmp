@@ -219,6 +219,23 @@ class ConversationListViewModel(
         private const val DRAFT_IDLE_MS = 2_000L
 
         private val NEW_CHAT_WAIT = 10.seconds
+
+        internal suspend fun ensureNoteToSelfOnceReady(
+            conversations: Flow<ConversationsData>,
+            credentials: Flow<ApiCredentials?>,
+            ensure: suspend () -> Unit,
+        ) {
+            // A first sync that failed on an empty list: a Note to Self made now would be written over the server's.
+            conversations.first { it.dataReady && !it.initialSyncFailed }
+            credentials.first { it != null }
+            try {
+                ensure()
+            } catch (e: Throwable) {
+                Logger.w(tag = TAG, throwable = e) {
+                    "ensureNoteToSelfExists failed; will retry on next launch"
+                }
+            }
+        }
     }
 
     private val enricher = ConversationEnricher()
@@ -835,15 +852,11 @@ class ConversationListViewModel(
             // app right as the overview appears. Gate on credentials so we don't run too
             // early, and contain any residual failure — this is a best-effort bootstrap
             // that is retried on every launch, never worth crashing over.
-            conversationStream.conversations.awaitReadyForNoteToSelf()
-            credentialsManager.credentialsFlow.first { it != null }
-            try {
-                conversationService.ensureNoteToSelfExists()
-            } catch (e: Throwable) {
-                Logger.w(tag = TAG, throwable = e) {
-                    "ensureNoteToSelfExists failed; will retry on next launch"
-                }
-            }
+            ensureNoteToSelfOnceReady(
+                conversationStream.conversations,
+                credentialsManager.credentialsFlow,
+                conversationService::ensureNoteToSelfExists,
+            )
         }
 
         // Listen for search query changes
@@ -2406,11 +2419,6 @@ class ConversationListViewModel(
 
 /** With when the person left or was removed, null while they're in; again when that changes, as it decides what shows. */
 internal fun <T> Flow<T>.withExit(exitedAt: Flow<Instant?>): Flow<Pair<T, Instant?>> = combine(exitedAt.distinctUntilChanged(), ::Pair)
-
-// A first sync that failed on an empty list: a Note to Self made now would be written over the server's.
-internal suspend fun Flow<ConversationsData>.awaitReadyForNoteToSelf() {
-    first { it.dataReady && !it.initialSyncFailed }
-}
 
 /**
  * Leading-edge debounce policy for the conversation-list combine. The list's sources
