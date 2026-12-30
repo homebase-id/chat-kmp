@@ -4,6 +4,9 @@ package id.homebase.chat.createconversation
 
 import id.homebase.api.client.auth.OwnerSession
 import id.homebase.api.common.OdinId
+import id.homebase.chat.data.conversation
+import id.homebase.chat.services.ChatProtocol
+import id.homebase.chat.services.convo.ConversationsData
 import id.homebase.core.contacts.ContactUiModel
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -79,15 +82,16 @@ class SelfSearchMatchTest {
 
     // ---- filterAndGroup (the feature seam) ----
 
+    private fun itemsFor(
+        query: String,
+        hasNoteToSelf: Boolean = true,
+        self: OwnerSession? = session("Samwise Gamgee"),
+        contacts: List<ContactUiModel> = emptyList(),
+    ) = filterAndGroup(contacts = contacts, groupConversations = emptyList(), query = query, self = self, hasNoteToSelf = hasNoteToSelf)
+
     @Test
     fun filterAndGroup_idle_showsStandingActions_andNoSelfRow() {
-        val items = filterAndGroup(
-            contacts = listOf(contact("Frodo Baggins", "frodo.baggins.demo.rocks")),
-            groupConversations = emptyList(),
-            query = "",
-            self = session("Samwise Gamgee"),
-            hasNoteToSelf = true,
-        )
+        val items = itemsFor("", contacts = listOf(contact("Frodo Baggins", "frodo.baggins.demo.rocks")))
         val note = items.filterIsInstance<CreateConversationListItem.NoteToSelf>().single()
         assertNull(note.self) // idle Note to Self carries no self ref → plain "Note to Self"
         assertTrue(items.any { it is CreateConversationListItem.NewGroup })
@@ -97,13 +101,7 @@ class SelfSearchMatchTest {
     @Test
     fun filterAndGroup_selfMatch_emitsSelfRowWithAvatarData() {
         val self = session("Samwise Gamgee")
-        val items = filterAndGroup(
-            contacts = emptyList(),
-            groupConversations = emptyList(),
-            query = "sam",
-            self = self,
-            hasNoteToSelf = true,
-        )
+        val items = itemsFor("sam", self = self)
 
         val ref = assertNotNull(
             items.filterIsInstance<CreateConversationListItem.NoteToSelf>().single().self
@@ -114,42 +112,29 @@ class SelfSearchMatchTest {
     }
 
     @Test
-    fun filterAndGroup_withoutTheConversation_idleStartsWithNewContact() {
-        val items = filterAndGroup(
-            contacts = emptyList(),
-            groupConversations = emptyList(),
-            query = "",
-            self = session("Samwise Gamgee"),
-            hasNoteToSelf = false,
-        )
-        assertEquals(listOf(CreateConversationListItem.NewContact, CreateConversationListItem.NewGroup), items.take(2))
-        assertTrue(items.none { it is CreateConversationListItem.NoteToSelf })
+    fun filterAndGroup_withoutTheConversation_listsNoNoteToSelf() {
+        val idle = itemsFor("", hasNoteToSelf = false)
+        assertEquals(listOf(CreateConversationListItem.NewContact, CreateConversationListItem.NewGroup), idle.take(2))
+        assertTrue((idle + itemsFor("sam", hasNoteToSelf = false)).none { it is CreateConversationListItem.NoteToSelf })
     }
 
     @Test
-    fun filterAndGroup_withoutTheConversation_selfMatchEmitsNoSelfRow() {
-        val items = filterAndGroup(
-            contacts = emptyList(),
-            groupConversations = emptyList(),
-            query = "sam",
-            self = session("Samwise Gamgee"),
-            hasNoteToSelf = false,
-        )
-        assertTrue(items.none { it is CreateConversationListItem.NoteToSelf })
+    fun opensNoteToSelf_onlyFromAReadyListThatHasIt() {
+        val withIt = ConversationsData(dataReady = true, items = listOf(conversation(id = ChatProtocol.ConversationWithYourselfId)))
+        assertTrue(withIt.opensNoteToSelf())
+        assertFalse(withIt.copy(dataReady = false).opensNoteToSelf())
+        assertFalse(ConversationsData(dataReady = true, items = listOf(conversation())).opensNoteToSelf())
     }
 
     @Test
     fun filterAndGroup_excludesSelfFromContactRows_keepsDifferentSameName() {
-        val self = session("Samwise Gamgee", handle = "samwise.gamgee.demo.rocks")
-        val items = filterAndGroup(
+        val items = itemsFor(
+            "sam",
+            self = session("Samwise Gamgee", handle = "samwise.gamgee.demo.rocks"),
             contacts = listOf(
                 contact("Samwise Gamgee", "samwise.gamgee.demo.rocks"), // self, as a stored contact
                 contact("Samwise Gamgee", "samwisegamgee.me"),          // a DIFFERENT Samwise
             ),
-            groupConversations = emptyList(),
-            query = "sam",
-            self = self,
-            hasNoteToSelf = true,
         )
         val rows = items.filterIsInstance<CreateConversationListItem.Contacts>()
             .single().contactGroups.flatMap { it.contacts }.map { it.odinId.toString() }
@@ -160,13 +145,6 @@ class SelfSearchMatchTest {
 
     @Test
     fun filterAndGroup_noSelfMatch_emitsNoSelfRow() {
-        val items = filterAndGroup(
-            contacts = emptyList(),
-            groupConversations = emptyList(),
-            query = "mordor",
-            self = session("Samwise Gamgee"),
-            hasNoteToSelf = true,
-        )
-        assertTrue(items.filterIsInstance<CreateConversationListItem.NoteToSelf>().isEmpty())
+        assertTrue(itemsFor("mordor").filterIsInstance<CreateConversationListItem.NoteToSelf>().isEmpty())
     }
 }

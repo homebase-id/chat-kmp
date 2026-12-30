@@ -153,10 +153,8 @@ class CreateConversationViewModel(
 /**
  * Builds the new-conversation list for [query]: the standing actions when idle, or — when the query
  * matches the signed-in user — a self "Name (you)" row backed by [CreateConversationListItem.SelfRef],
- * followed by the matching contacts. Self is excluded from the contact rows (Note to Self is the
- * canonical self path). Pure function of its inputs so the self-search seam is unit-testable.
- * Note to Self is listed, idle or as the self row, only with [hasNoteToSelf]: its tap opens that
- * conversation and makes none.
+ * followed by the matching contacts. Self is excluded from the contact rows. Pure function of its
+ * inputs so the self-search seam is unit-testable.
  */
 internal fun filterAndGroup(
     contacts: List<ContactUiModel>,
@@ -167,15 +165,12 @@ internal fun filterAndGroup(
 ): List<CreateConversationListItem> {
     val result = mutableListOf<CreateConversationListItem>()
 
-    // Only display new group and note to self options if not showing search results
     if (query.isEmpty()) {
         if (hasNoteToSelf) result.add(CreateConversationListItem.NoteToSelf())
         result.add(CreateConversationListItem.NewContact)
         result.add(CreateConversationListItem.NewGroup)
     } else if (hasNoteToSelf && self != null && self.matchesQuery(query)) {
-        // Searching your own name/handle would otherwise be a dead end (self isn't a
-        // contact) — surface Note to Self as a contact row (your avatar + "Name (you)")
-        // so the result reads as you, not a generic note.
+        // Self isn't a contact: your own name finds Note to Self, shown as you.
         result.add(
             CreateConversationListItem.NoteToSelf(
                 CreateConversationListItem.SelfRef(
@@ -187,7 +182,7 @@ internal fun filterAndGroup(
         )
     }
 
-    // Never list the signed-in user as a normal contact — self routes to Note to Self above.
+    // Never list the signed-in user as a contact row.
     val groups = contacts.filter { it.odinId != self?.odinId }.filterAndGroup(query)
     result.add(CreateConversationListItem.Contacts(groups))
 

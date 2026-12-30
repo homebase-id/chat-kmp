@@ -16,10 +16,8 @@ import kotlinx.coroutines.withTimeout
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** The real new-chat view model on the real list, with a real database. */
 class NewChatNoteToSelfTest {
 
     private val me = OdinId("owner.test")
@@ -45,7 +43,6 @@ class NewChatNoteToSelfTest {
             arrives(checkNotNull(fixture.getConversationFile(noteToSelf)))
 
             withTimeout(5_000) { viewModel.uiState.first { state -> state.displayItems.any { it is CreateConversationListItem.NoteToSelf } } }
-            assertFalse(stream.conversations.value.copy(dataReady = false).opensNoteToSelf(), "the chat list takes no row from a list that isn't ready")
         } finally {
             viewModel.viewModelScope.cancel()
         }
