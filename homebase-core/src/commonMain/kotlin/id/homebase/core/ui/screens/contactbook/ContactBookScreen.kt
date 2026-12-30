@@ -72,11 +72,9 @@ import id.homebase.core.connections.ConnectRequestBottomSheet
 import id.homebase.core.connections.ConnectRequestViewModel
 import id.homebase.core.ui.screens.contactbook.components.CircleMembersSheet
 import id.homebase.core.ui.screens.contactbook.components.ContactEditSheet
-import id.homebase.auth.login.CREATE_ACCOUNT_URL
 import id.homebase.core.ui.screens.contactbook.components.InviteFriendSheet
 import id.homebase.resources.MR
 import id.homebase.resources.contactbook_action_add
-import id.homebase.resources.contactbook_invite_message
 import id.homebase.resources.contactbook_label
 import id.homebase.resources.contactbook_requests_banner_more
 import id.homebase.resources.contactbook_requests_banner_one
@@ -127,9 +125,7 @@ fun ContactBookScreen(
     val shown = uiState.selectedTab.takeIf { it in tabs } ?: ContactTab.KNOWN
     val snackbarHostState = remember { SnackbarHostState() }
     var showInviteSheet by rememberSaveable { mutableStateOf(false) }
-    val inviteMessage = uiState.ownerSession?.let {
-        stringResource(MR.string.contactbook_invite_message, CREATE_ACCOUNT_URL, it.odinId.domainName)
-    }
+    val ownIdentity = uiState.ownerSession?.odinId?.domainName
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -332,7 +328,7 @@ fun ContactBookScreen(
                             uiState = uiState,
                             onAction = viewModel::onAction,
                             listState = knownListState,
-                            onInviteClick = { showInviteSheet = true }.takeIf { inviteMessage != null },
+                            onInviteClick = { showInviteSheet = true }.takeIf { ownIdentity != null },
                             onShareCardClick = onShareCard,
                         )
                         ContactTab.NEW -> ContactBookContent(
@@ -411,8 +407,8 @@ fun ContactBookScreen(
         )
     }
 
-    if (showInviteSheet && inviteMessage != null) {
-        InviteFriendSheet(message = inviteMessage, onDismiss = { showInviteSheet = false })
+    if (showInviteSheet && ownIdentity != null) {
+        InviteFriendSheet(identity = ownIdentity, onDismiss = { showInviteSheet = false })
     }
 
     // Compose-a-new-request sheet, opened by the FAB while the Requests pill is active.

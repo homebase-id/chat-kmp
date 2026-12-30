@@ -84,6 +84,9 @@ import id.homebase.chat.widget.ConversationListPane
 import id.homebase.chat.widget.paneTrailingEdge
 import id.homebase.chat.widget.ConversationMessagesPane
 import id.homebase.chat.widget.EmptyDetailPane
+import id.homebase.chat.widget.NewUserWelcome
+import id.homebase.chat.widget.NewUserWelcomePane
+import id.homebase.core.clipboard.rememberCopyToClipboard
 import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.chat.widget.StickerCreatorSheet
 import id.homebase.core.localization.TranslationUtil
@@ -200,6 +203,8 @@ fun ConversationListScreen(
     onSaveContactCard: (card: ContactCardDescriptor, alreadySaved: Boolean) -> Unit = { _, _ -> },
     onOpenFileShare: (sharer: OdinId?, circleId: Uuid) -> Unit = { _, _ -> },
     onOpenMoments: (conversationId: Uuid, momentIds: List<Uuid>) -> Unit = { _, _ -> },
+    onInviteFriend: (identity: String) -> Unit = {},
+    onAddContact: () -> Unit = {},
     /** Hosts the new-conversation flow inside the list pane on an expanded window instead of
      *  pushing [onNavigateToNewConversation]. Null keeps the full-screen route on every width. */
     newConversationPane: (@Composable (
@@ -591,6 +596,8 @@ fun ConversationListScreen(
             messagesSearchTextState = viewModel.messagesSearchTextState,
             onUiAction = onAction,
             onNavigateToSettingsScreen = onNavigateToSettingsScreen,
+            onInviteFriend = onInviteFriend,
+            onAddContact = onAddContact,
             newConversationPane = newConversationPane,
             showNewConversationPane = newConversationInPane,
             onNewConversationPaneDismissed = { newConversationInPane = false },
@@ -814,6 +821,8 @@ fun ConversationListUi(
     messagesSearchTextState: TextFieldState,
     onUiAction: (ConversationListUiAction) -> Unit,
     onNavigateToSettingsScreen: () -> Unit,
+    onInviteFriend: (identity: String) -> Unit = {},
+    onAddContact: () -> Unit = {},
     newConversationPane: (@Composable (
         onDismiss: () -> Unit,
         onConversationOpened: (Uuid) -> Unit,
@@ -832,6 +841,8 @@ fun ConversationListUi(
     )
     val detail = chatDetail(uiState.selectedConversationId, uiState.activeConversations)
     val scaffoldValue = chatScaffoldValue(isExpanded, detail)
+    val newUser = uiState.ownerSession?.takeIf { uiState.welcomesNewUser }
+    val copyIdentity = rememberCopyToClipboard(snackbarHostState)
     // Anchors are the only bound the scaffold offers: a drag can overshoot but settles to the
     // nearest one, so the ladder's ends are what actually clamp the list pane. Kept remembered
     // because rememberPaneExpansionState restarts its restore effect whenever the list changes.
@@ -956,6 +967,17 @@ fun ConversationListUi(
                             searchFocusRequester = conversationSearchFocusRequester,
                             archivedUiState = archivedConversationsUiState,
                             listPaneVisible = !isListPaneHidden,
+                            newUserWelcome = newUser?.takeIf { !isExpanded }?.let { owner ->
+                                {
+                                    NewUserWelcome(
+                                        owner = owner,
+                                        large = false,
+                                        onCopyIdentity = copyIdentity,
+                                        onInvite = onInviteFriend,
+                                        onAddContact = onAddContact,
+                                    )
+                                }
+                            },
                             onProfileClick = onNavigateToSettingsScreen,
                             onUiAction = onUiAction,
                         )
@@ -989,6 +1011,13 @@ fun ConversationListUi(
                                     vaultActive = uiState.vaultActive,
                                 )
                             }
+                        } else if (newUser != null) {
+                            NewUserWelcomePane(
+                                owner = newUser,
+                                onCopyIdentity = copyIdentity,
+                                onInvite = onInviteFriend,
+                                onAddContact = onAddContact,
+                            )
                         } else {
                             EmptyDetailPane(
                                 title = stringResource(

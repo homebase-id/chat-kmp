@@ -2698,6 +2698,11 @@
     <string name="settings_notifications_denied_browser_body">Notifikationer er blokeret for dette websted. Tillad dem i din browsers webstedsindstillinger for denne side, og genindlæs derefter.</string>
     <string name="chat_select_a_conversation_hint">Åbn en fra listen, eller start noget nyt.</string>
     <string name="chat_select_a_conversation_privacy">End-to-end-krypteret, på en server, du ejer</string>
+    <string name="chat_welcome_identity">Din Homebase-identitet</string>
+    <string name="chat_welcome_title">Homebase er bedre med venner.</string>
+    <string name="chat_welcome_body">Inviter nogen for at begynde at chatte.</string>
+    <string name="chat_welcome_add_contact">Tilføj en, der allerede er på Homebase</string>
+    <string name="chat_welcome_copy_identity">Kopiér din identitet</string>
     <string name="chat_introduce_preflight_check_again">Tjek igen</string>
     <string name="chat_introduce_preflight_reason_not_confirmed">%1$s har ikke gennemgået jeres forbindelse endnu — introduktioner virker, når de har.</string>
     <string name="chat_introduce_preflight_reason_not_recognized">Din forbindelse med %1$s er ikke aktiv på deres side.</string>

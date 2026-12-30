@@ -994,6 +994,10 @@ class ConversationListViewModel(
                 .collect { failed -> _uiState.update { it.copy(initialSyncFailed = failed) } }
         }
 
+        viewModelScope.launch {
+            conversationStream.syncCompleted.collect { completed -> _uiState.update { it.copy(chatSyncCompleted = completed) } }
+        }
+
         // Deferred notification-tap resolution. NotificationService sets a
         // PendingNotificationTap(conversationId, messageId) when the push
         // payload carries both ids. If the conversation hasn't synced yet,

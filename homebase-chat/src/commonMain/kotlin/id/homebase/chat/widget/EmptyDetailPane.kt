@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,14 +60,7 @@ fun EmptyDetailPane(
 ) {
     val scheme = MaterialTheme.colorScheme
 
-    // One-shot only: a looping animation here pins the Skiko render loop for as long as the
-    // pane is empty, which on desktop is most of the session.
-    var entered by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { entered = true }
-    val enter by animateFloatAsState(
-        targetValue = if (entered) 1f else 0f,
-        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
-    )
+    val enter by rememberPaneEnterAlpha()
 
     BoxWithConstraints(
         modifier = modifier
@@ -111,30 +105,44 @@ fun EmptyDetailPane(
         }
 
         if (showPrivacyNote) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(Dimens.Spacing.gutter * 2)
-                    .graphicsLayer { alpha = enter },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Lock,
-                    contentDescription = null,
-                    tint = scheme.onSurfaceVariant.copy(alpha = 0.65f),
-                    modifier = Modifier.size(13.dp),
-                )
-                Spacer(Modifier.size(Dimens.Spacing.item))
-                Text(
-                    text = stringResource(MR.string.chat_select_a_conversation_privacy),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant.copy(alpha = 0.65f),
-                    textAlign = TextAlign.Center,
-                )
-            }
+            PanePrivacyNote(Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = enter })
         }
+    }
+}
+
+@Composable
+internal fun rememberPaneEnterAlpha(): State<Float> {
+    // One-shot only: a looping animation here pins the Skiko render loop for as long as the
+    // pane is empty, which on desktop is most of the session.
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    return animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+    )
+}
+
+@Composable
+internal fun PanePrivacyNote(modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+    Row(
+        modifier = modifier.fillMaxWidth().padding(Dimens.Spacing.gutter * 2),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Lock,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(13.dp),
+        )
+        Spacer(Modifier.size(Dimens.Spacing.item))
+        Text(
+            text = stringResource(MR.string.chat_select_a_conversation_privacy),
+            style = MaterialTheme.typography.labelMedium,
+            color = color,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 

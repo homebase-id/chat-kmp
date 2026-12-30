@@ -14,10 +14,8 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -33,10 +31,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
+import id.homebase.auth.login.CREATE_ACCOUNT_URL
 import id.homebase.core.clipboard.clipEntryOf
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.isDesktopOrWeb
-import id.homebase.core.widget.rememberExpandedSheetState
+import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.resources.MR
 import id.homebase.resources.contactbook_empty_invite
 import id.homebase.resources.contactbook_invite_body
@@ -45,6 +44,7 @@ import id.homebase.resources.contactbook_invite_copy
 import id.homebase.resources.contactbook_invite_email
 import id.homebase.resources.contactbook_invite_email_failed
 import id.homebase.resources.contactbook_invite_email_subject
+import id.homebase.resources.contactbook_invite_message
 import id.homebase.resources.share
 import io.ktor.http.encodeURLParameter
 import kotlinx.coroutines.delay
@@ -53,9 +53,9 @@ import org.jetbrains.compose.resources.stringResource
 
 private const val COPIED_CONFIRMATION_MS = 2000L
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InviteFriendSheet(message: String, onDismiss: () -> Unit) {
+fun InviteFriendSheet(identity: String, onDismiss: () -> Unit) {
+    val message = stringResource(MR.string.contactbook_invite_message, CREATE_ACCOUNT_URL, identity)
     val clipboard = LocalClipboard.current
     val uriHandler = LocalUriHandler.current
     val shareHandler = getUriHandler()
@@ -80,10 +80,7 @@ fun InviteFriendSheet(message: String, onDismiss: () -> Unit) {
         Unit
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberExpandedSheetState(),
-    ) {
+    AdaptiveSheet(onDismiss = onDismiss, expandFully = true) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

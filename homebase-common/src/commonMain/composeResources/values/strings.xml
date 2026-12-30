@@ -521,6 +521,11 @@
     <string name="chat_select_a_conversation">Select a conversation</string>
     <string name="chat_select_a_conversation_hint">Open one from the list, or start something new.</string>
     <string name="chat_select_a_conversation_privacy">End-to-end encrypted, on a server you own</string>
+    <string name="chat_welcome_identity">Your Homebase identity</string>
+    <string name="chat_welcome_title">Homebase is better with friends.</string>
+    <string name="chat_welcome_body">Invite someone to start chatting.</string>
+    <string name="chat_welcome_add_contact">Add someone already on Homebase</string>
+    <string name="chat_welcome_copy_identity">Copy your identity</string>
     <string name="chat_search_placeholder">Search</string>
     <string name="chat_mark_all_as_read">Mark all as read</string>
     <string name="chat_pin">Pin</string>

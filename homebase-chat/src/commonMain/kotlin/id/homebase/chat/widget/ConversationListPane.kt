@@ -165,6 +165,7 @@ fun ConversationListPane(
     searchFocusRequester: FocusRequester? = null,
     archivedUiState: ArchivedConversationsUiState = ArchivedConversationsUiState(),
     listPaneVisible: Boolean = true,
+    newUserWelcome: (@Composable () -> Unit)? = null,
     onProfileClick: () -> Unit,
     onUiAction: (ConversationListUiAction) -> Unit,
 ) {
@@ -592,7 +593,7 @@ fun ConversationListPane(
                                         }
                                     }
                                 }
-                            } else {
+                            } else if (uiState.filterByUnread || !uiState.welcomesNewUser) {
                                 item {
                                     Row(
                                         modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
@@ -655,6 +656,15 @@ fun ConversationListPane(
                                             onUiAction = onUiAction,
                                         )
                                     }
+                                }
+                            }
+                        }
+
+                        if (newUserWelcome != null && !searchActive && !uiState.filterByUnread) {
+                            item(key = NEW_USER_WELCOME) {
+                                // The bottom room keeps the last button clear of the floating ones.
+                                Box(Modifier.animateItem().padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 88.dp)) {
+                                    newUserWelcome()
                                 }
                             }
                         }
@@ -917,6 +927,7 @@ private fun ActionButton(
 }
 
 private const val UNREAD_FILTER = "unread-filter"
+private const val NEW_USER_WELCOME = "new-user-welcome"
 
 private val ConversationListContentModel.listKey: Any
     get() = when (this) {
