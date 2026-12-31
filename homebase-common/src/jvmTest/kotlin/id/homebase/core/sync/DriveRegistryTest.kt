@@ -790,8 +790,14 @@ class DriveRegistryTest {
     @Test
     fun aSignInWithAPrivateChatDriveEndsWithTheListOnTheDevice() = runTest {
         val db = createTestDatabaseManager()
-        firstSignIn()
-        val recorder = WriteRecorder(fetchResolver = listOnThePrivateChatDrive(feedLabeledDrive))
+        ZkKeyStore.storage = MemoryKeys()
+        ZkKeyStore.saveAppKey(appKey)
+        ZkKeyStore.useServer(fetchGrant = { keyReads++; chatGrant() }, resync = {})
+        // What the file provider does with a file on the private Chat drive: without the drive's key it can't be opened.
+        val recorder = WriteRecorder(fetchResolver = {
+            if (ZkKeyStore.openingKey(chat) == null) throw FileDecryptionException.KeyHeaderDecryptionFailed(FileDecryptionException.NoDriveKey(chat))
+            buildRegistryFile(listOf(feedLabeledDrive))
+        })
         val registry = buildRegistry(db, recorder = recorder)
 
         assertEquals(Bootstrap(listOf(feedLabeledDrive), hasServerAnswer = true), registry.bootstrap(deferServerReconcile = true))
@@ -1067,28 +1073,15 @@ class DriveRegistryTest {
         ZkKeyStore.useServer(fetchGrant = { error("no server") }, resync = {})
     }
 
-    private fun firstSignIn(fetchGrant: suspend () -> SecurityContext = { chatGrant(chatKey) }) {
-        keyReads = 0
-        ZkKeyStore.storage = MemoryKeys()
-        ZkKeyStore.saveAppKey(appKey)
-        ZkKeyStore.useServer(fetchGrant = { keyReads++; fetchGrant() }, resync = {})
-    }
-
     @OptIn(ExperimentalEncodingApi::class)
-    private suspend fun chatGrant(key: ByteArray?) = SecurityContext(
+    private suspend fun chatGrant() = SecurityContext(
         CallerContext(securityLevel = "app"),
         PermissionContext(listOf(PermissionGroup(driveGrants = listOf(DriveGrant(
             permissionedDrive = PermissionedDrive(DriveReference(chat.toString(), Uuid.random().toString()), listOf(DrivePermission.Read, DrivePermission.Write)),
             isZeroKnowledge = true,
-            zkAppKeyEncryptedStorageKey = key?.let { Base64.encode(ZkLock.lock(it, appKey)) },
+            zkAppKeyEncryptedStorageKey = Base64.encode(ZkLock.lock(chatKey, appKey)),
         ))))),
     )
-
-    // What the file provider does with a file on the private Chat drive: without the drive's key it can't be opened.
-    private fun listOnThePrivateChatDrive(vararg drives: LabeledDrive): suspend () -> HomebaseFile? = {
-        if (ZkKeyStore.openingKey(chat) == null) throw FileDecryptionException.KeyHeaderDecryptionFailed(FileDecryptionException.NoDriveKey(chat))
-        buildRegistryFile(drives.toList())
-    }
 
     /**
      * Captures write-path calls and answers the read-before-write fetches.

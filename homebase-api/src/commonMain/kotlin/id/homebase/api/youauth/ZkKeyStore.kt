@@ -75,7 +75,7 @@ object ZkKeyStore : DriveKeys {
 
     fun appKey(): ByteArray? = storage.get(APP_KEY)?.let(Base64::decode)
 
-    // A sign-in's keys are read before the first one is handed out; memory only, so a restored session has none to read.
+    // Memory only: a restored session already holds its keys.
     @Volatile private var signInKeysUnread = false
 
     fun saveAppKey(key: ByteArray) {
@@ -83,7 +83,7 @@ object ZkKeyStore : DriveKeys {
         signInKeysUnread = true
     }
 
-    // One attempt, shared by everyone who asks meanwhile. A cancelled caller leaves it to the next.
+    // A cancelled caller leaves the read to the next.
     private suspend fun readAfterSignIn() {
         if (!signInKeysUnread) return
         withTimeoutOrNull(SIGN_IN_KEY_READ_LIMIT) { reread(isRecentFine = true) { signInKeysUnread } }
@@ -133,7 +133,6 @@ object ZkKeyStore : DriveKeys {
     /** Null when the server's grant can't be read. [isRecentFine]: one read for something else seconds ago will do. */
     suspend fun reread(isRecentFine: Boolean = false): SecurityContext? = reread(isRecentFine) { true }
 
-    // [stillWanted] is asked once the read before it is over.
     private suspend fun reread(isRecentFine: Boolean, stillWanted: () -> Boolean): SecurityContext? = try {
         rereading.withLock { if (stillWanted()) readLocked(isRecentFine) else null }
     } catch (e: CancellationException) {
