@@ -321,6 +321,13 @@ class PayloadReaderTest {
     }
 
     @Test
+    fun aPayloadKeyedByTheServerIsAskedForByItsVersion() = runTest {
+        reader().bytesWithServerKey(own, key, version = 2)
+
+        assertTrue(requests.single().contains("lastModified=2"), "$requests")
+    }
+
+    @Test
     fun aResendReadsOurPayloadAndThumbAsStored() = runTest {
         val reader = reader()
 

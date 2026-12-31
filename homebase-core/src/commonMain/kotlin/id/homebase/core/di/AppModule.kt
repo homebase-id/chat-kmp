@@ -34,6 +34,7 @@ import id.homebase.api.coroutines.ioDispatcher
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.upload.DriveUploadProvider
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.StateFlow
@@ -217,6 +218,10 @@ import id.homebase.core.ui.screens.vault.VaultViewModel
 import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.ui.screens.webdrop.WebDropService
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
+import id.homebase.core.ui.screens.homepage.HomepageRepository
+import id.homebase.core.ui.screens.homepage.HomepageStore
+import id.homebase.core.ui.screens.homepage.HomepageSaves
+import id.homebase.core.ui.screens.homepage.HomepageViewModel
 import id.homebase.core.ui.screens.webdrop.WebDropStream
 import id.homebase.core.ui.screens.webdrop.WebDropViewModel
 import id.homebase.core.ui.screens.filesync.FilesyncRepository
@@ -425,7 +430,10 @@ import id.homebase.core.config.getFeedAppPermissionExtensionConfig
 import id.homebase.core.config.getContactsAppPermissionExtensionConfig
 import id.homebase.core.config.getProfileWritePermissionExtensionConfig
 import id.homebase.core.config.CONTACTS_APP
+import id.homebase.core.config.HOMEPAGE_APP
+import id.homebase.core.config.HOMEPAGE_MINI_APP
 import id.homebase.core.config.MINI_APPS
+import id.homebase.core.config.getHomepagePermissionExtensionConfig
 import id.homebase.core.config.contactsDrivesChatStillHolds
 import id.homebase.core.config.VAULT_APP
 import id.homebase.core.location.LocationEmergencyShares
@@ -471,6 +479,7 @@ val FilesyncAppQualifier = named("filesyncApp")
 val PhotosAppQualifier = named("photosApp")
 val VaultAppQualifier = named("vaultApp")
 val WebDropAppQualifier = named("webDropApp")
+val HomepageAppQualifier = named("homepageApp")
 val EmailAppQualifier = named("emailApp")
 val FeedAppQualifier = named("feedApp")
 val ContactsAppQualifier = named("contactsApp")
@@ -829,6 +838,8 @@ val appModule = module {
         scoped { KeptArticlePage() }.onClose { dropKeptFeedWebView() }
         viewModelOf(::DriveSyncPromptViewModel)
         viewModelOf(::PublicPageNudgeViewModel)
+        scoped { HomepageSaves() }.onClose { it?.scope?.cancel() }
+        viewModel { HomepageViewModel(get(), get<HomepageSaves>().scope) }
     }
 
     single {
@@ -1667,6 +1678,15 @@ val appModule = module {
     }
     single(WebDropAppQualifier) { AppSetUp(WEBDROP_MINI_APP, get<AppClients>().of(WEBDROP_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(WebDropAppQualifier) { gateOf(WEBDROP_APP, getWebDropPermissionExtensionConfig(), WebDropAppQualifier) { get<WebDropStream>().loadAll() } }
+    single(HomepageAppQualifier) { AppSetUp(HOMEPAGE_MINI_APP, get<AppClients>().of(HOMEPAGE_APP.slug).session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
+    // Its screen reads the server: nothing to mount.
+    single(HomepageAppQualifier) {
+        MiniAppGate(grantOf(HOMEPAGE_APP, getHomepagePermissionExtensionConfig()), get<AppSetUp>(HomepageAppQualifier), get<kotlinx.coroutines.CoroutineScope>())
+    }
+    factory<HomepageStore> {
+        val app = get<AppClients>().of(HOMEPAGE_APP.slug)
+        HomepageRepository(app, get(), get(), PayloadReader(app.files, app.peerFiles, get()))
+    }
     single(FeedAppQualifier) { AppSetUp(FEED_MINI_APP, feed().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(FeedAppQualifier) { gateOf(FEED_APP, getFeedAppPermissionExtensionConfig(), FeedAppQualifier) { get<FeedTimelineService>().refresh() } }
     single(ContactsAppQualifier) { AppSetUp(CONTACTS_MINI_APP, contacts().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }

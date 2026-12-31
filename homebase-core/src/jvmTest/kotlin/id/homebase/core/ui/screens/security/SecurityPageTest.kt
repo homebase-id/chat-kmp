@@ -81,6 +81,7 @@ class SecurityPageTest {
                 hasRecoveryKeyBeenViewed = false,
                 recoveryRisk = RecoveryRisk(
                     isRecoverable = false,
+                    healthLastChecked = daysAgo(0),
                     riskLevel = RecoveryRiskLevel.Critical,
                     players = healthyRecovery.recoveryRisk!!.players.map { it.copy(isConnected = false) },
                 ),

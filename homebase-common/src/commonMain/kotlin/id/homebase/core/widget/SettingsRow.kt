@@ -55,7 +55,7 @@ sealed interface SettingsRowAction {
     ) : SettingsRowAction
 
     /** Runs here and now, with no onward destination to point at. */
-    data class Invoke(val onClick: () -> Unit) : SettingsRowAction
+    data class Invoke(val enabled: Boolean = true, val onClick: () -> Unit) : SettingsRowAction
 }
 
 // [status] renders alongside the derived affordance, never instead of it.
@@ -155,7 +155,7 @@ fun SettingsRow(
             onClick = { action.onExpandedChange(!action.expanded) },
         )
 
-        is SettingsRowAction.Invoke -> modifier.clickable(onClick = action.onClick)
+        is SettingsRowAction.Invoke -> modifier.clickable(enabled = action.enabled, onClick = action.onClick)
     }
 
     // Not ListItem: it top-aligns its icon and control once the text passes two lines.

@@ -226,9 +226,12 @@ class PayloadReader(
         ): ByteArray? = ownFor(driveId).getThumbBytesEncrypted(driveId, fileId, payloadKey, width, height, lastModified)
     }
 
-    /** For a caller holding no key header: the server returns the payload's, encrypted to this session. */
-    suspend fun bytesWithServerKey(at: PayloadLocation.Own, key: String): ByteArray? =
-        ownFor(at.driveId).getPayloadBytesDecryptedViaResponseHeader(at.driveId, at.fileId, key)
+    /**
+     * For a caller holding no key header: the server returns the payload's, encrypted to this session. Give [version]
+     * ([PayloadDescriptor.version]) for a payload that is overwritten: a browser keeps the answer for a year.
+     */
+    suspend fun bytesWithServerKey(at: PayloadLocation.Own, key: String, version: Long? = null): ByteArray? =
+        ownFor(at.driveId).getPayloadBytesDecryptedViaResponseHeader(at.driveId, at.fileId, key, version)
 
     // The preloader reads only our own drive: a peer's payload is fetched when it plays.
     suspend fun prefetch(at: PayloadLocation, key: String, onProgress: ((Float) -> Unit)? = null) {

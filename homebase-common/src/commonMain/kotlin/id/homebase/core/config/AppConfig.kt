@@ -17,6 +17,7 @@ import id.homebase.core.photobase.PhotobaseProtocol
 import id.homebase.resources.MR
 import id.homebase.resources.location_label
 import id.homebase.resources.email_label
+import id.homebase.resources.homepage_label
 import id.homebase.resources.webdrop_label
 import id.homebase.resources.photobase_label
 import id.homebase.resources.vault_label
@@ -156,6 +157,7 @@ private const val VAULT_DRIVE_SLUG = "vault"
 private const val VAULT_DRIVE_TYPE_SLUG = "vault"
 private const val WEBDROP_DRIVE_SLUG = "webdrop"
 private const val WEBDROP_DRIVE_TYPE_SLUG = "webdrop"
+private const val HOMEPAGE_DRIVE_SLUG = "home"
 
 // Labeled drives — drive definition co-located with its human-readable label
 val chatLabeledDrive = LabeledDrive(drive = SystemDriveConstants.chatDrive, label = "Chat")
@@ -451,6 +453,12 @@ val VAULT_APP = HomebaseApp("vault", Uuid.parse("6d38d41a-99f5-4f45-a591-9862d83
 val LOCATION_APP = HomebaseApp("location", Uuid.parse("177d78f6-4084-45f3-b6d1-1f4735936fac"), listOf(locationLabeledDrive.drive))
 val WEBDROP_APP = HomebaseApp("webdrop", Uuid.parse("17bbd664-eed2-44d9-a66c-ddd310762b32"), listOf(webDropLabeledDrive.drive))
 
+/**
+ * Built in on the server: odin-core HomePageApp, installed on every identity. It names no drive: its screen reads the server,
+ * so nothing is mounted, and the card reads the home page's photo on Chat's sign-in.
+ */
+val HOMEPAGE_APP = HomebaseApp("homepage", Uuid.parse("135b6399-2d05-42d3-b1b6-124c2de6bd3f"))
+
 /** Built in on the server: odin-core FeedApp, whose registration the web Feed app shares. */
 val FEED_APP = HomebaseApp("feed", Uuid.parse(FEED_APP_ID), listOf(feedLabeledDrive.drive, publicChannelLabeledDrive.drive))
 
@@ -579,6 +587,36 @@ val webDropAppRegistration = AppRegistrationParams(
         AppPermissionType.SendIntroductions,
         AppPermissionType.ManageProfile,
     ),
+)
+
+private val homepageDriveRequest = TargetDriveAccessRequest(
+    alias = SystemDriveConstants.homePageConfigDrive.alias.toString(),
+    type = SystemDriveConstants.homePageConfigDrive.type.toString(),
+    name = "Homepage Config",
+    description = "Your public home page and how it looks",
+    permissions = ODIN_READ_WRITE,
+    driveSlug = HOMEPAGE_DRIVE_SLUG,
+    driveTypeSlug = PROFILE_DRIVE_TYPE_SLUG,
+    allowAnonymousRead = true,
+)
+
+/** The home page as odin-core's HomePageApp defines it: its one drive and its circle, no permission keys. */
+val homepageAppRegistration = AppRegistrationParams(
+    appId = HOMEPAGE_APP.id.toHexString(),
+    name = "Homebase - HomePage",
+    appSlug = HOMEPAGE_APP.slug,
+    drives = listOf(homepageDriveRequest),
+    circles = listOf(
+        AppCircleDeclaration(
+            id = Uuid.parse("9a4b1ce10cf64063900442b4bdf9a78b"),
+            slug = "homepage",
+            name = "HomePage",
+            description = "Members can use your home page",
+            emoji = "🏠",
+            drives = listOf(homepageDriveRequest.copy(grantOnly = true)),
+        ),
+    ),
+    permissions = emptyList(),
 )
 
 /** Feed as odin-core's FeedApp defines it, but its Stickers grant: Stickers is Chat's drive. */
@@ -754,9 +792,11 @@ val FILESYNC_MINI_APP = MiniApp(FilesyncProtocol.App, filesyncAppRegistration, M
 val FEED_MINI_APP = MiniApp(FEED_APP, feedAppRegistration, MR.string.nav_feed)
 val CONTACTS_MINI_APP = MiniApp(CONTACTS_APP, contactsAppRegistration, MR.string.contacts)
 
+val HOMEPAGE_MINI_APP = MiniApp(HOMEPAGE_APP, homepageAppRegistration, MR.string.homepage_label)
+
 val MINI_APPS = listOf(
     LOCATION_MINI_APP, VAULT_MINI_APP, EMAIL_MINI_APP, WEBDROP_MINI_APP, PHOTOS_MINI_APP, FILESYNC_MINI_APP, FEED_MINI_APP,
-    CONTACTS_MINI_APP,
+    CONTACTS_MINI_APP, HOMEPAGE_MINI_APP,
 )
 
 fun miniAppOf(app: HomebaseApp): MiniApp? = MINI_APPS.firstOrNull { it.app == app }
@@ -777,6 +817,9 @@ fun getFilesyncPermissionExtensionConfig() = FILESYNC_MINI_APP.permissionExtensi
 
 fun getPhotobasePermissionExtensionConfig(): PermissionExtensionConfig =
     PHOTOS_MINI_APP.permissionExtensionConfig(requester = "photobase")
+
+fun getHomepagePermissionExtensionConfig(): PermissionExtensionConfig =
+    HOMEPAGE_MINI_APP.permissionExtensionConfig(requester = "homepage")
 
 fun getWebDropPermissionExtensionConfig(): PermissionExtensionConfig =
     WEBDROP_MINI_APP.permissionExtensionConfig(requester = "webdrop")

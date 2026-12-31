@@ -13,6 +13,10 @@ class AppLabeledDrivesTest {
         }
     }
 
+    // Owned, its reads would go on Homepage's sign-in, and the card would lose the home page's photo without one.
+    @Test
+    fun homepageOwnsNoDriveHere() = assertEquals(emptyList(), HOMEPAGE_APP.drives)
+
     @Test
     fun everyDriveButThoseChatNeedsWaitsForItsApp() {
         val needed = mandatorySyncDrives.map { it.drive.alias }.toSet()
