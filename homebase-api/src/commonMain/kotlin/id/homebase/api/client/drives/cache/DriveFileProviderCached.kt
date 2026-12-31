@@ -224,8 +224,9 @@ class DriveFileProviderCached(
         driveId: Uuid,
         fileId: Uuid,
         key: String,
+        lastModified: Long? = null,
         via: DriveFileHttpProvider = delegate,
-    ): ByteApiResponse = via.getPayloadBytesRawNetwork(driveId, fileId, key)
+    ): ByteApiResponse = via.getPayloadBytesRawNetwork(driveId, fileId, key, PayloadOperationOptions(lastModified = lastModified))
 
     // Holder counts per file; immutable map replaced under ephemeralMutex like notFoundCache.
     @Volatile private var ephemeralFiles: Map<Uuid, Int> = emptyMap()

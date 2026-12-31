@@ -104,7 +104,7 @@ class OpenAppDrivesTest {
         assertEquals(setOf(FEED_APP), opened.toSet())
     }
 
-    // Every other route: Chat's and Contacts' screens, Drive's (it reads the server), and those of no app, Settings' app pages among them.
+    // Every other route: Chat's and Contacts' screens, Drive's and Homepage's (they read the server), and those of no app, Settings' app pages among them.
     private val ofNoWaitingApp = listOf(
         Route.AppLoading::class, Route.Login::class, Route.Home::class, Route.Settings::class, Route.AppsSettings::class, Route.AppSettings::class,
         Route.ProfileAvatarEdit::class, Route.ProfileCard::class, Route.ProfileCardEditor::class, Route.ProfileCardViewer::class,
@@ -113,7 +113,7 @@ class OpenAppDrivesTest {
         Route.GroupSettings::class, Route.GroupAddMembers::class, Route.GroupEdit::class, Route.Examples::class, Route.NotificationSettings::class,
         Route.AppearanceSettings::class, Route.Help::class, Route.DeveloperMenu::class, Route.DevScheduledPushTest::class, Route.DevCallLab::class,
         Route.StorageSettings::class, Route.AccountSettings::class, Route.MediaSettings::class, Route.KeyboardSettings::class, Route.Defragmenter::class,
-        Route.Filesync::class, Route.FilesyncSetup::class, Route.FilesyncTrash::class, Route.FilesyncRecent::class, Route.OpenedFile::class,
+        Route.Homepage::class, Route.Filesync::class, Route.FilesyncSetup::class, Route.FilesyncTrash::class, Route.FilesyncRecent::class, Route.OpenedFile::class,
         Route.ContactBook::class, Route.ContactBookDetail::class, Route.CircleMemberAdd::class, Route.EnrollmentCandidates::class, Route.AddContact::class,
         Route.ChatMoments::class, Route.ChatMomentDetail::class, Route.ShareContact::class, Route.Crop::class, Route.Draw::class,
     )

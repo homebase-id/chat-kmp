@@ -3,9 +3,7 @@ package id.homebase.core.ui.screens.filesync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import co.touchlab.kermit.Logger
-import id.homebase.api.client.ClientException
 import id.homebase.api.client.KeyHeader
-import id.homebase.api.client.NotFoundException
 import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.drives.files.DriveFileHttpProvider
@@ -13,7 +11,9 @@ import id.homebase.api.client.drives.files.FileVersionTag
 import id.homebase.api.client.drives.files.PerFileBatchResult
 import id.homebase.api.client.drives.upload.DriveUploadProvider
 import id.homebase.api.client.drives.upload.FileUpdateInstructionSet
+import id.homebase.api.client.drives.upload.ChangedElsewhereCodes
 import id.homebase.api.client.drives.upload.UpdateFileByFileIdRequest
+import id.homebase.api.client.drives.upload.updateUnlessChangedElsewhere
 import id.homebase.api.client.drives.upload.UpdateLocale
 import id.homebase.api.client.drives.upload.UpdateManifest
 import id.homebase.api.client.drives.upload.UploadFileMetadata
@@ -42,9 +42,6 @@ import kotlin.uuid.Uuid
 private const val TAG = "FilesyncEditor"
 // The server works file by file whatever the batch, so a smaller one costs little and shows progress.
 private const val DELETE_BATCH = 100
-
-// What another device's newer word looks like in a per-file answer: the node is left as it is.
-private val ChangedElsewhere = setOf(OdinClientErrorCode.VersionTagMismatch, OdinClientErrorCode.FileNotFound, OdinClientErrorCode.CannotUpdateNonActiveFile)
 
 /**
  * [skipped]: items another device changed or deleted meanwhile, left as they are. [recovered]: restored where no listing
@@ -174,7 +171,7 @@ class FilesyncEditor(
                         val node = nodes.getValue(answer.fileId)
                         when (val code = answer.errorCode) {
                             null -> restored += node.nodeId
-                            in ChangedElsewhere -> {
+                            in ChangedElsewhereCodes -> {
                                 skipped++
                                 takenByFolder[node.parentId]?.remove(node.nameKey)
                                 if (node.isFolder && code == OdinClientErrorCode.FileNotFound) maybeGone[answer.fileId] = node.nodeId
@@ -450,18 +447,6 @@ class FilesyncEditor(
     }
 }
 
-/** False when the file changed or went since it was read; that's another device's newer word, not a failure. */
-internal suspend fun DriveUploadProvider.updateUnlessChangedElsewhere(request: UpdateFileByFileIdRequest): Boolean =
-    try {
-        updateFileByFileId(request, onVersionConflict = { null }) != null
-    } catch (e: NotFoundException) {
-        if (!e.fromIdentity) throw e
-        false
-    } catch (e: ClientException) {
-        if (e.errorCode !in ChangedElsewhere) throw e
-        false
-    }
-
 /** A Filesync drive file's whole header replaced in place; [metadata], encrypted with [keyHeader], carries the versionTag guarding it. */
 internal fun filesyncUpdate(fileId: Uuid, keyHeader: KeyHeader, metadata: UploadFileMetadata) = UpdateFileByFileIdRequest(
     driveId = FilesyncProtocol.DriveAlias,
@@ -598,7 +583,7 @@ internal suspend fun removeInOrder(
                         removed++
                         if (node.isFolder) folders += node.nodeId
                     }
-                    in ChangedElsewhere -> skipped++
+                    in ChangedElsewhereCodes -> skipped++
                     else -> refused += code
                 }
             }

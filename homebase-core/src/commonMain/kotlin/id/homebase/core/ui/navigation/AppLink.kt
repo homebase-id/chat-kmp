@@ -9,6 +9,7 @@ enum class AppLink(val slug: String, val route: Route) {
     Feed("feed", Route.Feed),
     Vault("vault", Route.Vault),
     WebDrop("webdrop", Route.WebDrop),
+    Homepage("homepage", Route.Homepage),
     Filesync("filesync", Route.Filesync),
     Photobase("photobase", Route.Photobase),
     Location("location", Route.Location),

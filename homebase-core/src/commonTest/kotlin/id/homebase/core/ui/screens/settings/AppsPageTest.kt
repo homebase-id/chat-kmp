@@ -33,6 +33,7 @@ class AppsPageTest {
         AppsPage.Calls to "callsSettingsButton",
         AppsPage.Photobase to "photobaseSettingsButton",
         AppsPage.WebDrop to "webDropButton",
+        AppsPage.Homepage to "homepageSettingsButton",
         AppsPage.Location to "locationSettingsButton",
     )
 

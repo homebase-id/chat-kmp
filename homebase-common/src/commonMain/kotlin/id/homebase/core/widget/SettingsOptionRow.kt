@@ -21,11 +21,13 @@ fun SettingsOptionRow(
     modifier: Modifier = Modifier,
     supportingText: String? = null,
     containerColor: Color = settingsRowColor(),
+    enabled: Boolean = true,
 ) {
     ListItem(
         colors = ListItemDefaults.colors(containerColor = containerColor),
         modifier = modifier.selectable(
             selected = selected,
+            enabled = enabled,
             role = Role.RadioButton,
             onClick = onClick,
         ),
@@ -33,7 +35,7 @@ fun SettingsOptionRow(
             { Text(text = supporting) }
         },
         leadingContent = {
-            RadioButton(selected = selected, onClick = null)
+            RadioButton(selected = selected, onClick = null, enabled = enabled)
         },
     ) {
         Text(text = label, maxLines = 2, overflow = TextOverflow.Ellipsis)

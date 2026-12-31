@@ -239,6 +239,8 @@ import id.homebase.core.ui.screens.email.auth.EmailBiometricGate
 import id.homebase.core.ui.screens.email.auth.EmailSessionTracker
 import id.homebase.core.ui.screens.vault.VaultUiEvent
 import id.homebase.core.ui.screens.vault.VaultViewModel
+import id.homebase.core.ui.screens.homepage.HomepageScreen
+import id.homebase.core.ui.screens.homepage.HomepageViewModel
 import id.homebase.core.ui.screens.webdrop.WebDropScreen
 import id.homebase.core.ui.screens.webdrop.WebDropUiEvent
 import id.homebase.core.ui.screens.webdrop.WebDropViewModel
@@ -371,13 +373,18 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.combine
+import androidx.compose.material.icons.outlined.Language
 import androidx.navigation.toRoute
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import id.homebase.core.di.FilesyncAppQualifier
+import id.homebase.core.di.HomepageAppQualifier
 import id.homebase.chat.miniapp.MiniAppGate
 import id.homebase.resources.MR
 import id.homebase.resources.filesync_share_waits_for_access
+import id.homebase.resources.homepage_label
+import id.homebase.resources.homepage_onboarding_body
+import id.homebase.resources.homepage_onboarding_title
 import id.homebase.resources.webdrop_label
 import org.jetbrains.compose.resources.StringResource
 import kotlin.uuid.Uuid
@@ -398,7 +405,9 @@ import id.homebase.resources.upgrade_running_message
 import id.homebase.core.session.IdentitySessionScope
 import id.homebase.core.session.identityViewModel
 import id.homebase.core.session.rememberIdentityViewModelStoreOwner
+import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import id.homebase.core.ui.screens.privatedrive.AppSetUpScreen
+import id.homebase.core.config.HOMEPAGE_MINI_APP
 import id.homebase.core.config.LOCATION_MINI_APP
 import id.homebase.core.config.CONTACTS_MINI_APP
 import id.homebase.core.config.FEED_MINI_APP
@@ -2357,6 +2366,36 @@ fun AppNavHost(
                                         },
                                     ) {
                                         WebDropScreen(viewModel = webDropViewModel)
+                                    }
+                                }
+                            }
+
+                            tab<Route.Homepage>(tabRoot) {
+                                if (isAuthenticated) {
+                                    val homepageGate: MiniAppGate = koinInject(HomepageAppQualifier)
+                                    val homepageSetUp: AppSetUp = koinInject(HomepageAppQualifier)
+                                    val owner = koinInject<OwnerSessionRepository>().user.collectAsStateWithLifecycle().value
+                                    val homepageSignIn = rememberSignInAgainLauncher(homepageSetUp)
+                                    MiniAppGateHost(
+                                        gate = homepageGate,
+                                        appLabel = MR.string.homepage_label,
+                                        browser = homepageSignIn,
+                                        setUp = {
+                                            AppSetUpScreen(
+                                                HOMEPAGE_MINI_APP, Icons.Outlined.Language, homepageSetUp, homepageSignIn, homepageGate,
+                                                title = stringResource(MR.string.homepage_onboarding_title),
+                                                body = stringResource(MR.string.homepage_onboarding_body),
+                                                onDismiss = { navController.popBackStack() },
+                                            )
+                                        },
+                                    ) { access ->
+                                        val homepageViewModel = identityViewModels.identityViewModel<HomepageViewModel>() ?: return@MiniAppGateHost
+                                        LaunchedEffect(homepageViewModel, access.granted) { homepageViewModel.open() }
+                                        HomepageScreen(
+                                            viewModel = homepageViewModel,
+                                            onOpenSite = { owner?.let { uriHandler.openUrl("https://${it.odinId.domainName}/") } },
+                                            onLeave = { navController.popBackStack() },
+                                        )
                                     }
                                 }
                             }

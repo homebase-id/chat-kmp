@@ -27,7 +27,8 @@ internal enum class AppsPage(val appRoute: Route) {
     Email(Route.Email),
     Calls(Route.ContactBook),
     Contacts(Route.ContactBook),
-    WebDrop(Route.WebDrop);
+    WebDrop(Route.WebDrop),
+    Homepage(Route.Homepage);
 
     companion object {
         /** The page of the app whose screen [destination] is, if it's one's main screen. */
@@ -94,6 +95,8 @@ internal fun AppsPageContent(
         )
 
         AppsPage.WebDrop -> WebDropSettingsUi(onBack = onBack, onOpenWebDrop = open)
+
+        AppsPage.Homepage -> HomepageSettingsUi(onBack = onBack, onOpenHomepage = open)
 
         AppsPage.Location -> links.locationViewModel?.let {
             LocationSettingsScreen(viewModel = it, onNavigateBack = onBack, onOpenLocation = open)

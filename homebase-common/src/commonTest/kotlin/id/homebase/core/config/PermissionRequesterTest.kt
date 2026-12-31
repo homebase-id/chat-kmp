@@ -1,5 +1,6 @@
 package id.homebase.core.config
 
+import id.homebase.api.client.drives.SystemDriveConstants
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -11,6 +12,7 @@ class PermissionRequesterTest {
         getFilesyncPermissionExtensionConfig(),
         getPhotobasePermissionExtensionConfig(),
         getWebDropPermissionExtensionConfig(),
+        getHomepagePermissionExtensionConfig(),
         getFeedAppPermissionExtensionConfig(),
         getContactsAppPermissionExtensionConfig(),
         getLocationPermissionExtensionConfig(),
@@ -50,7 +52,9 @@ class PermissionRequesterTest {
         for (miniApp in MINI_APPS) {
             val routed = miniApp.app.drives.map { it.alias.toString() }.toSet()
             val registered = miniApp.registration.drives.map { it.alias }
-            assertEquals(emptyList(), registered.filterNot { it in routed }, "${miniApp.app.slug}'s drives its sign-in doesn't carry")
+            // The home page's drive is read by anyone: the card reads it on Chat's sign-in, and Homepage's own screen on Homepage's.
+            val publicToAll = if (miniApp == HOMEPAGE_MINI_APP) setOf(SystemDriveConstants.homePageConfigDrive.alias.toString()) else emptySet()
+            assertEquals(publicToAll, registered.filterNot { it in routed }.toSet(), "${miniApp.app.slug}'s drives its sign-in doesn't carry")
             assertEquals(miniApp.app.id.toHexString(), miniApp.registration.appId, miniApp.app.slug)
         }
     }

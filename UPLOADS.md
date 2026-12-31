@@ -337,6 +337,7 @@ A chat photo or video carries a **source hash**: an id for the picture the user 
 | Contact photo | none | its own sizes | STRIP | yes | contacts image API |
 | Profile and card photos | none | its own sizes | STRIP | server-side | profile attribute API |
 | A card's own photo | `crd_pht0` | STANDARD | STRIP | a circle card's yes, the Public card's no | `UploadService.prepare`, sent at once by `DriveUploadProvider` |
+| The home page's background photo and icon | `headr_key`, `fvcn_key` (the owner console's keys) | STANDARD | STRIP | as the settings file: normally no | `UploadService.prepare`, sent at once by `DriveUploadProvider` |
 | A link's thumbnail | `lnk_thm0` | STANDARD | STRIP | a Public link's no, any other link's yes | `UploadService.prepare`, sent at once by `DriveUploadProvider` |
 
 Each app that sends media people pick has its own photo setting and video setting, on its page in Settings → Apps. A photo setting is STANDARD, HD or ORIGINAL; a video setting outside Photos is STANDARD or HD, because ORIGINAL there is HD's 1080p (`THUMBNAILS.md`, "The three settings"). The share sheet and view-once send with Chat's settings. Each app starts at its default; the single setting every app shared before (`media_quality`) isn't read.

@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Redeem
 import androidx.compose.material.icons.outlined.Call
@@ -73,6 +74,8 @@ import id.homebase.resources.location_label
 import id.homebase.resources.vault_home_subtitle
 import id.homebase.resources.vault_label
 import id.homebase.resources.webdrop_home_subtitle
+import id.homebase.resources.homepage_home_subtitle
+import id.homebase.resources.homepage_label
 import id.homebase.resources.webdrop_label
 import androidx.compose.material.icons.outlined.MailOutline
 import id.homebase.core.ui.assets.PhotosOutlined
@@ -255,6 +258,12 @@ private fun AppCard(page: AppsPage, onClick: () -> Unit, locationAttention: Bool
         icon = Icons.Outlined.Redeem,
         label = stringResource(MR.string.webdrop_label),
         subtitle = stringResource(MR.string.webdrop_home_subtitle),
+        onClick = onClick,
+    )
+    AppsPage.Homepage -> FeatureCard(
+        icon = Icons.Outlined.Language,
+        label = stringResource(MR.string.homepage_label),
+        subtitle = stringResource(MR.string.homepage_home_subtitle),
         onClick = onClick,
     )
 }

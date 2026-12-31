@@ -195,7 +195,7 @@ fun AccountSettingsUi(
             icon = Icons.AutoMirrored.Outlined.Logout,
             title = stringResource(MR.string.settings_logout),
             supportingText = stringResource(MR.string.settings_logout_desc),
-            action = SettingsRowAction.Invoke(onLogout),
+            action = SettingsRowAction.Invoke(onClick = onLogout),
         )
 
         SettingsSectionHeader(
@@ -208,7 +208,7 @@ fun AccountSettingsUi(
             title = stringResource(MR.string.settings_delete_account),
             supportingText = stringResource(MR.string.settings_delete_account_desc),
             isDestructive = true,
-            action = SettingsRowAction.Invoke(onDeleteAccount),
+            action = SettingsRowAction.Invoke(onClick = onDeleteAccount),
         )
 
         Spacer(modifier = Modifier.height(24.dp))
