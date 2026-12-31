@@ -50,10 +50,12 @@ import id.homebase.core.email.canLaunchMailClient
 import id.homebase.core.ui.screens.email.thunderbird.Body
 import id.homebase.core.ui.screens.email.thunderbird.SetupCard
 import id.homebase.core.ui.theme.HomebaseTheme
+import id.homebase.core.util.OwnerConsolePage
 import id.homebase.core.widget.BusyLabel
 import id.homebase.resources.MR
 import id.homebase.resources.email_health_attention
 import id.homebase.resources.email_dnssec_fix_hint
+import id.homebase.resources.email_health_fix_hint
 import id.homebase.resources.email_health_unavailable
 import id.homebase.resources.email_home_address_label
 import id.homebase.resources.email_home_mail_app
@@ -115,7 +117,8 @@ fun EmailHomeContent(
     isRepairing: Boolean,
     repair: MailDnsPublishResult?,
     onRepair: () -> Unit,
-    onOpenOwnerDnsSettings: () -> Unit,
+    repairFailed: Boolean,
+    onOpenOwnerConsole: (OwnerConsolePage) -> Unit,
     modifier: Modifier = Modifier,
     isOff: Boolean = false,
     notice: @Composable () -> Unit = {},
@@ -190,7 +193,8 @@ fun EmailHomeContent(
                 isRepairing = isRepairing,
                 repair = repair,
                 onRepair = onRepair,
-                onOpenOwnerDnsSettings = onOpenOwnerDnsSettings,
+                repairFailed = repairFailed,
+                onOpenOwnerConsole = onOpenOwnerConsole,
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -312,7 +316,8 @@ private fun EmailSetupCard(
     isRepairing: Boolean,
     repair: MailDnsPublishResult?,
     onRepair: () -> Unit,
-    onOpenOwnerDnsSettings: () -> Unit,
+    repairFailed: Boolean,
+    onOpenOwnerConsole: (OwnerConsolePage) -> Unit,
 ) {
     SetupCard(title = stringResource(MR.string.email_setup_header)) {
         // A failed check must never read as a clean bill of health.
@@ -362,10 +367,11 @@ private fun EmailSetupCard(
                 shown.brokenRecords.isNotEmpty() || shown.errors.isNotEmpty() || shown.warnings.isNotEmpty()
             if (emailProblem || dnssecProblem == null) {
                 Repair(isRepairing, repair, enabled = !isCheckingHealth, onRepair)
+                if (repairFailed) OwnerConsoleHint(MR.string.email_health_fix_hint) { onOpenOwnerConsole(OwnerConsolePage.Email) }
             }
             if (dnssecProblem != null) {
                 Body(stringResource(dnssecProblem))
-                OwnerConsoleHint(MR.string.email_dnssec_fix_hint, onOpenOwnerDnsSettings)
+                OwnerConsoleHint(MR.string.email_dnssec_fix_hint) { onOpenOwnerConsole(OwnerConsolePage.Dns) }
             }
         }
 

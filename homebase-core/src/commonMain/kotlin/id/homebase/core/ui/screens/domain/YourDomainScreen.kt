@@ -54,6 +54,7 @@ import id.homebase.resources.domain_dns_broken
 import id.homebase.resources.domain_dns_correct
 import id.homebase.resources.domain_dns_homebase
 import id.homebase.resources.domain_dns_homebase_incomplete
+import id.homebase.resources.domain_dns_not_checked
 import id.homebase.resources.domain_dnssec
 import id.homebase.resources.domain_dnssec_ds_expected
 import id.homebase.resources.domain_dnssec_ds_missing
@@ -123,12 +124,13 @@ fun YourDomainUi(
 private fun DomainStatus(dns: DnsHealth, onCopy: (String) -> Unit) {
     SettingsSectionHeader(stringResource(MR.string.domain_dns), Modifier.padding(top = 12.dp))
     when (dns.verdict) {
+        DnsVerdict.NotChecked -> StatusLine(Tone.Unknown, stringResource(MR.string.domain_dns_not_checked))
         DnsVerdict.HomebaseServers -> StatusLine(Tone.Good, stringResource(MR.string.domain_dns_homebase))
         DnsVerdict.HomebaseServersIncomplete -> StatusLine(Tone.Warning, stringResource(MR.string.domain_dns_homebase_incomplete))
         DnsVerdict.Correct -> StatusLine(Tone.Good, stringResource(MR.string.domain_dns_correct))
         DnsVerdict.Broken -> StatusLine(Tone.Bad, stringResource(MR.string.domain_dns_broken))
     }
-    dns.brokenRecords.forEach { MailDnsRecordRow(record = it, onCopy = onCopy) }
+    if (dns.verdict != DnsVerdict.NotChecked) dns.brokenRecords.forEach { MailDnsRecordRow(record = it, onCopy = onCopy, copyName = dns.nameInZone(it)) }
     if (!dns.usesHomebaseServers) {
         dns.optionalRecords.forEach { record ->
             when (record.status) {

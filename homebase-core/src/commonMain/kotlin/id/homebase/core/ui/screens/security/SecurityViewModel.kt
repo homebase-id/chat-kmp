@@ -9,6 +9,7 @@ import id.homebase.core.security.Checked
 import id.homebase.core.security.SecurityCheck
 import id.homebase.core.security.checked
 import id.homebase.core.security.orNull
+import id.homebase.core.util.FailureReason
 import id.homebase.resources.MR
 import id.homebase.resources.security_monthly_report_failed
 import id.homebase.resources.security_reject_failed
@@ -66,6 +67,13 @@ class SecurityViewModel(
         checkJob?.cancel()
         checkJob = viewModelScope.launch {
             _uiState.update { it.copy(isChecking = true) }
+            var failure: FailureReason? = null
+            // What the server answered earlier says more than that it doesn't answer now.
+            fun <T> Checked<T>.orEarlier(earlier: Checked<T>): Checked<T> {
+                if (this !is Checked.Failed || earlier !is Checked.Answer) return this
+                failure = reason
+                return earlier
+            }
             coroutineScope {
                 launch {
                     if (_uiState.value.recovery is Checked.Checking) {
@@ -74,18 +82,18 @@ class SecurityViewModel(
                         if (stored is Checked.Answer) _uiState.update { it.copy(recovery = stored) }
                     }
                     val answer = checked("recovery info") { securityCheck.recovery() }
-                    _uiState.update { it.copy(recovery = answer) }
+                    _uiState.update { it.copy(recovery = answer.orEarlier(it.recovery), recheckFailure = failure ?: it.recheckFailure) }
                 }
                 launch {
                     val answer = unchanged { checked("recovery requests") { securityCheck.requests() } }
-                    _uiState.update { it.copy(requests = answer) }
+                    _uiState.update { it.copy(requests = answer.orEarlier(it.requests), recheckFailure = failure ?: it.recheckFailure) }
                 }
                 launch {
                     val answer = unchanged { checked("monthly report") { security.isMonthlyReportOn() } }
-                    _uiState.update { it.copy(monthlyReport = answer) }
+                    _uiState.update { it.copy(monthlyReport = answer.orEarlier(it.monthlyReport), recheckFailure = failure ?: it.recheckFailure) }
                 }
             }
-            _uiState.update { it.copy(isChecking = false) }
+            _uiState.update { it.copy(isChecking = false, recheckFailure = failure) }
         }
     }
 

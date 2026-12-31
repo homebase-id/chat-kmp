@@ -18,6 +18,8 @@ data class SecurityUiState(
     val recovery: Checked<RecoveryInfo> = Checked.Checking,
     val requests: Checked<List<ShardRequest>> = Checked.Checking,
     val monthlyReport: Checked<Boolean> = Checked.Checking,
+    /** Why a check failed whose earlier answer still shows. */
+    val recheckFailure: FailureReason? = null,
     val isChecking: Boolean = false,
     val isChangingMonthlyReport: Boolean = false,
     val rejecting: Set<Uuid> = emptySet(),
@@ -28,7 +30,7 @@ data class SecurityUiState(
     val isChanging: Boolean get() = isChangingMonthlyReport || rejecting.isNotEmpty()
 
     val failure: FailureReason?
-        get() = listOf(recovery, requests, monthlyReport).firstNotNullOfOrNull { (it as? Checked.Failed)?.reason }
+        get() = listOf(recovery, requests, monthlyReport).firstNotNullOfOrNull { (it as? Checked.Failed)?.reason } ?: recheckFailure
 
     fun attention(now: Instant): List<SecurityHint> =
         (recovery.orNull()?.hints(now).orEmpty() + requests.orNull()?.hints().orEmpty()).sorted()

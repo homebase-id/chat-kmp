@@ -38,6 +38,7 @@ fun MailDnsRecordRow(
     record: MailDnsRecord,
     onCopy: (String) -> Unit,
     modifier: Modifier = Modifier,
+    copyName: String = record.name.ifBlank { "@" },
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         // What the record is for: several broken TXT records look alike without it.
@@ -51,7 +52,7 @@ fun MailDnsRecordRow(
             text = stringResource(MR.string.email_record_at, record.type, record.domain),
             // The label, not the FQDN: DNS providers append the zone to whatever is pasted into
             // the host field, so the FQDN would end up published at name.example.com.example.com.
-            copyText = record.name.ifBlank { "@" },
+            copyText = copyName,
             copyLabel = stringResource(MR.string.email_copy_name),
             onCopy = onCopy,
         )

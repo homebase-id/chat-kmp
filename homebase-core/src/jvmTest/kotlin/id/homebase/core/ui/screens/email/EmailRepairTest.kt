@@ -27,6 +27,7 @@ import id.homebase.core.ui.screens.email.components.EmailHomeContent
 import id.homebase.core.ui.screens.email.components.recordsToAdd
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.util.FailureReason
+import id.homebase.core.util.OwnerConsolePage
 import id.homebase.resources.MR
 import id.homebase.resources.security_server_refused
 import io.ktor.client.HttpClient
@@ -82,8 +83,9 @@ class EmailRepairTest {
         assertEquals(listOf("MX"), broken.recordsToAdd(MailDnsPublishResult(dnsRecordsWritten = false)).map { it.type })
 
     private var repairs = 0
+    private val opened = mutableListOf<OwnerConsolePage>()
 
-    private fun home(health: MailAppHealth?, repair: MailDnsPublishResult? = null, isRepairing: Boolean = false, check: ComposeUiTest.() -> Unit) =
+    private fun home(health: MailAppHealth?, repair: MailDnsPublishResult? = null, isRepairing: Boolean = false, repairFailed: Boolean = false, check: ComposeUiTest.() -> Unit) =
         runDesktopComposeUiTest(width = 412, height = 1400) {
             setTestLocale("en-US")
             setContent {
@@ -93,7 +95,7 @@ class EmailRepairTest {
                         mailbox = MailboxStatusResult(available = true),
                         onOpenSecrets = {}, onOpenThunderbirdSetup = {}, onRefresh = {}, onOpenMailClient = {}, isRefreshing = false,
                         health = health, isCheckingHealth = false, healthUnavailable = false, onCheckHealth = {}, onCopy = {},
-                        isRepairing = isRepairing, repair = repair, onRepair = { repairs++ }, onOpenOwnerDnsSettings = {},
+                        isRepairing = isRepairing, repair = repair, onRepair = { repairs++ }, repairFailed = repairFailed, onOpenOwnerConsole = { opened += it },
                     )
                 }
             }
@@ -111,6 +113,12 @@ class EmailRepairTest {
         onNodeWithText("Open the owner console").assertDoesNotExist()
         repairButton().performClick()
         assertEquals(1, repairs)
+    }
+
+    @Test
+    fun aFailedRepairLinksToTheOwnerConsole() = home(broken, repairFailed = true) {
+        onNodeWithText("Open the owner console").performClick()
+        assertEquals(listOf(OwnerConsolePage.Email), opened)
     }
 
     @Test
@@ -217,7 +225,7 @@ class EmailRepairTest {
                 val failed = async(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) { viewModel.events.filterIsInstance<EmailUiEvent.RepairFailed>().first() }
                 viewModel.onAction(EmailUiAction.RepairClicked)
                 assertEquals(FailureReason.Known(MR.string.security_server_refused), withContext(Dispatchers.Default) { withTimeout(10_000) { failed.await() } }.reason)
-                viewModel.await { !it.isRepairing }
+                assertEquals(true, viewModel.await { !it.isRepairing }.repairFailed)
             }
         }
     }

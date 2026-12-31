@@ -133,6 +133,29 @@ class SecurityPageTest {
     }
 
     @Test
+    fun tryingAgainKeepsTheCardAndSaysItIsChecking() = page(healthySecurity.copy(recheckFailure = FailureReason.Quoted("No answer."), isChecking = true)) {
+        onNodeWithText("Couldn't check your security").assertExists()
+        onNodeWithTag("securityCheckAgain").assertIsNotEnabled()
+        onNodeWithText("Recovery is safe", substring = true).assertExists()
+    }
+
+    @Test
+    fun aVerdictFromBeforeTheTrustedPeopleChangedIsNotShown() {
+        val changed = healthyRecovery.copy(
+            configurationUpdated = daysAgo(0),
+            recoveryRisk = healthyRecovery.recoveryRisk!!.copy(
+                isRecoverable = false, riskLevel = RecoveryRiskLevel.Critical,
+                players = healthyRecovery.recoveryRisk!!.players.map { it.copy(isValid = false) },
+            ),
+        )
+        page(healthySecurity.copy(recovery = Checked.Answer(changed))) {
+            onNodeWithText("Recovery status unknown").assertExists()
+            onNodeWithText("Not verified yet").assertExists()
+            onNodeWithText("Recovery isn't possible", substring = true).assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun nothingShowsUntilThePageIsWhole() {
         page(healthySecurity.copy(requests = Checked.Checking)) {
             onNodeWithTag("pageLoading").assertExists()

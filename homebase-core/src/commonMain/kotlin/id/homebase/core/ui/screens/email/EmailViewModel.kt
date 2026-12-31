@@ -228,7 +228,7 @@ class EmailViewModel(
 
     private fun repair() {
         if (_uiState.value.isRepairing) return
-        _uiState.update { it.copy(isRepairing = true, repair = null) }
+        _uiState.update { it.copy(isRepairing = true, repair = null, repairFailed = false) }
         repairJob = viewModelScope.launch {
             try {
                 val result = mailProvider.publishDnsRecords()
@@ -238,15 +238,14 @@ class EmailViewModel(
                 throw e
             } catch (e: Exception) {
                 Logger.w(throwable = e, tag = TAG) { "email repair failed: ${e.message}" }
-                _uiState.update { it.copy(isRepairing = false) }
+                _uiState.update { it.copy(isRepairing = false, repairFailed = true) }
                 _events.tryEmit(EmailUiEvent.RepairFailed(e.checkFailureReason()))
             }
         }
     }
 
-    /** Where the owner fixes DNSSEC, which is a DNS setting rather than an email one. */
-    fun ownerDnsSettingsUrl(): String? =
-        credentialsManager.credentialsFlow.value?.domain?.ownerConsoleUrl(OwnerConsolePage.Dns)
+    fun ownerConsoleUrl(page: OwnerConsolePage): String? =
+        credentialsManager.credentialsFlow.value?.domain?.ownerConsoleUrl(page)
 
     fun refreshStatus() {
         viewModelScope.launch { refreshStatusNow() }

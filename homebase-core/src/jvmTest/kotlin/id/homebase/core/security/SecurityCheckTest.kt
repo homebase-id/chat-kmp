@@ -292,6 +292,20 @@ class SecurityCheckTest {
     }
 
     @Test
+    fun aCheckFromBeforeAPagesAnswerLeavesIt() = runTest {
+        friends = 1
+        signIn(FRODO)
+        val check = check()
+        val slow = CompletableDeferred<Unit>().also { gate = it }
+        check.onAppOpen()
+        settle { "dns/status" in asked || "status" in asked }
+        check.requestsLeft(FRODO, emptyList())
+        slow.complete(Unit)
+        settle { check.hints.value.answered[SecurityPart.Domain] == 1 }
+        assertEquals(emptySet(), check.hints.value.all)
+    }
+
+    @Test
     fun switchingIdentityClearsTheHintsAndDropsTheOldOnesAnswer() = runTest {
         emailVerified = false
         signIn(FRODO)

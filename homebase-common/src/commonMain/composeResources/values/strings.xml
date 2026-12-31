@@ -1504,6 +1504,7 @@
     <string name="email_repair_by_hand">Your domain's DNS isn't managed by your Homebase server. Add these records where it is managed:</string>
     <string name="email_repair_by_hand_done">Your domain's DNS isn't managed by your Homebase server, and all its email records are already there.</string>
     <string name="email_repair_relay_error">Outbound sending couldn't be set up: %1$s</string>
+    <string name="email_health_fix_hint">You fix this in the owner console, under Security → Email.</string>
     <string name="email_repair_failed">Couldn't repair your email setup. %1$s</string>
     <string name="email_dnssec_fix_hint">You set up DNSSEC in the owner console, under Security → DNS.</string>
     <string name="email_open_owner_console">Open the owner console</string>
@@ -4328,6 +4329,7 @@
     <string name="domain_checking">Checking…</string>
     <string name="domain_check_failed">Couldn't check your domain. %1$s</string>
     <string name="domain_dns">DNS</string>
+    <string name="domain_dns_not_checked">Your DNS records couldn't be looked up right now. Check again in a few minutes.</string>
     <string name="domain_dns_homebase">Your DNS is set up correctly. It uses Homebase's servers, so there is nothing for you to do.</string>
     <string name="domain_dns_homebase_incomplete">Your domain uses Homebase's servers, but some records are missing or wrong. Check again in a few minutes, and contact support if it stays this way.</string>
     <string name="domain_dns_correct">Your DNS records are set up correctly.</string>

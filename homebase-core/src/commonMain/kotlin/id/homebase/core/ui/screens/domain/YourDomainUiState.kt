@@ -4,6 +4,7 @@ import id.homebase.api.client.mail.DnsLookupRecordStatus
 import id.homebase.api.client.mail.MailDnsRecord
 import id.homebase.api.client.security.DnsHealth
 import id.homebase.core.security.Checked
+import id.homebase.core.security.lookupFailed
 
 data class YourDomainUiState(
     val dns: Checked<DnsHealth> = Checked.Checking,
@@ -32,10 +33,18 @@ internal val DnsHealth.brokenRecords: List<MailDnsRecord> get() = requiredRecord
 internal val DnsHealth.zone: String
     get() = dnssec.enclosingZone?.takeIf { it.isNotBlank() } ?: records.find { it.type == "A" || it.type == "ALIAS" }?.domain.orEmpty()
 
-internal enum class DnsVerdict { HomebaseServers, HomebaseServersIncomplete, Correct, Broken }
+/** The label a DNS provider wants, which adds the zone itself: "file.frodo" for file.frodo.example.com in example.com. */
+internal fun DnsHealth.nameInZone(record: MailDnsRecord): String = when {
+    record.domain == zone -> "@"
+    zone.isNotEmpty() && record.domain.endsWith(".$zone") -> record.domain.removeSuffix(".$zone")
+    else -> record.domain
+}
+
+internal enum class DnsVerdict { NotChecked, HomebaseServers, HomebaseServersIncomplete, Correct, Broken }
 
 internal val DnsHealth.verdict: DnsVerdict
     get() = when {
+        lookupFailed -> DnsVerdict.NotChecked
         usesHomebaseServers -> if (brokenRecords.isEmpty()) DnsVerdict.HomebaseServers else DnsVerdict.HomebaseServersIncomplete
         recordsAreValid -> DnsVerdict.Correct
         else -> DnsVerdict.Broken

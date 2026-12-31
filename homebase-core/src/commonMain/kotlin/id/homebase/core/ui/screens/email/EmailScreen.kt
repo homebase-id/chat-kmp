@@ -195,9 +195,8 @@ fun EmailScreen(
                                 isRepairing = uiState.isRepairing,
                                 repair = uiState.repair,
                                 onRepair = { viewModel.onAction(EmailUiAction.RepairClicked) },
-                                onOpenOwnerDnsSettings = {
-                                    viewModel.ownerDnsSettingsUrl()?.let { uriHandler.openUrl(it) }
-                                },
+                                repairFailed = uiState.repairFailed,
+                                onOpenOwnerConsole = { page -> viewModel.ownerConsoleUrl(page)?.let { uriHandler.openUrl(it) } },
                                 isOff = isOff,
                                 notice = {
                                     EmailPlanNotice(

@@ -41,6 +41,8 @@ data class EmailUiState(
     val isRepairing: Boolean = false,
     /** The last repair's outcome, until a setup check answers what it changed. */
     val repair: MailDnsPublishResult? = null,
+    /** The owner console can still repair what the app couldn't. */
+    val repairFailed: Boolean = false,
 ) {
     /** The server answered, and answered no. Nothing to set up here. */
     val serverHasNoEmail: Boolean

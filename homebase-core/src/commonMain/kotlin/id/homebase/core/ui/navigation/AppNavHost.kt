@@ -512,7 +512,6 @@ fun AppNavHost(
     // Above the NavHost: the picker pops right after starting, and its permission prompt must outlive it.
     val peerCallStarter = rememberPeerCallStarter()
     val isExpanded = isExpandedLayout()
-    val settingsIsPane = isDesktopOrWeb() && isExpanded
     val securityCheck = koinInject<SecurityCheck>()
     val securityHints by securityCheck.hints.collectAsStateWithLifecycle()
     val showNavigationRail = usesNavigationRail()
@@ -561,7 +560,7 @@ fun AppNavHost(
     val openSecurityPlace: (SecurityPlace, Boolean) -> Unit = { place, helpOthers ->
         when {
             place == SecurityPlace.Email -> navController.openApp(Route.Email)
-            settingsIsPane -> {
+            isDesktopOrWeb() && isExpanded -> {
                 if (place == SecurityPlace.YourDomain) SettingsPaneRequest.openYourDomain() else SettingsPaneRequest.openSecurity(helpOthers)
                 navController.closePanes()
                 navController.navigate(Route.Settings) { launchSingleTop = true }
@@ -1644,6 +1643,8 @@ fun AppNavHost(
                                     val connectRequestViewModel: ConnectRequestViewModel = koinViewModel()
                                     // Where Settings shows as a pane, the banner opens it on Account; elsewhere the Account page
                                     // The list and the open conversation share this route, so one banner covers both
+                                    // Read here: a width the NavHost builder captures rebuilds the graph, and the back stack, on a resize.
+                                    val settingsIsPane = isDesktopOrWeb() && isExpandedLayout()
                                     StorageFullHost(onOpenAccount = {
                                         if (settingsIsPane) {
                                             SettingsPaneRequest.open(SettingsCategory.Account)

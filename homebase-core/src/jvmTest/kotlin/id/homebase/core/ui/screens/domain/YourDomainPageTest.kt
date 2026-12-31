@@ -18,6 +18,7 @@ import id.homebase.api.client.security.DsRecord
 import id.homebase.api.client.security.OptionalDnsRecord
 import id.homebase.api.client.security.OptionalDnsRecordStatus
 import id.homebase.core.security.Checked
+import id.homebase.core.security.hints
 import id.homebase.core.test.saveCardShot
 import id.homebase.core.test.setTestLocale
 import id.homebase.core.ui.theme.HomebaseTheme
@@ -89,6 +90,25 @@ class YourDomainPageTest {
             onNodeWithText("www.frodo.example.com is optional and not set. That's fine.").assertExists()
             onAllNodesWithContentDescription("Copy value").onFirst().performClick()
             assertEquals(listOf("value-CNAME"), copied)
+        }
+    }
+
+    @Test
+    fun aSubdomainsRecordIsNamedInTheZoneItIsAddedTo() {
+        val own = dns(record("A"), record("CNAME", "file"))
+        assertEquals(listOf("@", "file"), own.records.map(own::nameInZone))
+        val sub = own.copy(dnssec = secure.copy(status = DnssecStatus.Inherited, enclosingZone = "example.com"))
+        assertEquals(listOf("frodo", "file.frodo"), sub.records.map(sub::nameInZone))
+    }
+
+    @Test
+    fun recordsNobodyAnsweredForAreNotToFix() {
+        val unanswered = listOf("NS", "A").map { record(it).copy(status = DnsLookupRecordStatus.NoAuthoritativeNameServer) }
+        val dns = dns(*unanswered.toTypedArray(), valid = false)
+        assertEquals(emptySet(), dns.hints())
+        page(YourDomainUiState(Checked.Answer(dns))) {
+            onNodeWithText("couldn't be looked up right now", substring = true).assertExists()
+            onNodeWithText("A record at frodo.example.com").assertDoesNotExist()
         }
     }
 

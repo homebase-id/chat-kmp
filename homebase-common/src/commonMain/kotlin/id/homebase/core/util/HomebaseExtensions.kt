@@ -23,6 +23,8 @@ enum class OwnerConsolePage(internal val path: String) {
     LogInAgain("/owner/login?redeal=1&returnUrl=${"/owner/security/overview".encodeURLParameter()}"),
     /** Where DNSSEC is set up. */
     Dns("/owner/security/dns"),
+    /** The mail DNS records, and their repair. */
+    Email("/owner/security/email"),
     DeleteAccount("/owner/settings/delete"),
 }
 

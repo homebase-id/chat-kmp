@@ -19,7 +19,7 @@ internal fun LostEmailHome(notice: EmailLostNotice, offer: EmailOffer, activated
     mailbox = MailboxStatusResult(available = true, inboxUnread = 3).takeIf { activated },
     onOpenSecrets = {}, onOpenThunderbirdSetup = {}, onRefresh = {}, onOpenMailClient = {}, isRefreshing = false,
     health = MailAppHealth(tenantMailEnabled = true, activated = true, severity = MailHealthSeverity.Ok),
-    isCheckingHealth = false, healthUnavailable = false, onCheckHealth = {}, onCopy = {}, isRepairing = false, repair = null, onRepair = {}, onOpenOwnerDnsSettings = {},
+    isCheckingHealth = false, healthUnavailable = false, onCheckHealth = {}, onCopy = {}, isRepairing = false, repair = null, onRepair = {}, repairFailed = false, onOpenOwnerConsole = {},
     isOff = notice == EmailLostNotice.Off,
     notice = { EmailPlanNotice(notice, offer, false, {}, {}) },
 )

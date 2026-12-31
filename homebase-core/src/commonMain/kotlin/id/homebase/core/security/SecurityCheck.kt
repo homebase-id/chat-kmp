@@ -39,6 +39,8 @@ data class SecurityHints(
     val identity: OdinId? = null,
     internal val found: Map<SecurityPart, Set<SecurityHint>> = emptyMap(),
     internal val snoozed: Boolean = false,
+    /** How often each part was answered, which tells a newer answer from an older one. */
+    internal val answered: Map<SecurityPart, Int> = emptyMap(),
 ) {
     val all: Set<SecurityHint> get() = found.values.flatten().toSet()
 
@@ -130,13 +132,14 @@ class SecurityCheck(
 
     /** False when the server never answered, such as while offline: that is no check. */
     private suspend fun check(identity: OdinId): Boolean {
+        val before = _hints.value.answered
         val signedIn = emailSignedIn()
         val asked = if (signedIn) SecurityPart.entries else SecurityPart.entries - SecurityPart.Email
         val answers = coroutineScope {
             asked.associateWith { part -> async { checked(part.name) { hintsOf(part) } } }.mapValues { it.value.await() }
         }
         val signedOut = if (signedIn) emptyMap() else mapOf(SecurityPart.Email to emptySet<SecurityHint>())
-        keep(identity, signedOut + answers.mapNotNull { (part, answer) -> answer.orNull()?.let { part to it } })
+        keep(identity, signedOut + answers.mapNotNull { (part, answer) -> answer.orNull()?.let { part to it } }, askedAt = before)
         return answers.values.any { it is Checked.Answer || (it is Checked.Failed && it.refused) }
     }
 
@@ -157,10 +160,18 @@ class SecurityCheck(
         return ask().also { keep(identity, mapOf(part to hints(it))) }
     }
 
-    // An answer that arrives after an identity switch is dropped.
-    private fun keep(identity: OdinId?, answers: Map<SecurityPart, Set<SecurityHint>>) {
+    // An answer that arrives after an identity switch is dropped, and so is one a page has overtaken since [askedAt].
+    private fun keep(identity: OdinId?, answers: Map<SecurityPart, Set<SecurityHint>>, askedAt: Map<SecurityPart, Int>? = null) {
         if (identity == null) return
         val snoozed = snooze.isSnoozed(identity.domainName)
-        _hints.update { if (it.identity == identity) it.copy(found = it.found + answers, snoozed = snoozed) else it }
+        _hints.update { hints ->
+            if (hints.identity != identity) return@update hints
+            val newest = if (askedAt == null) answers else answers.filterKeys { hints.answered[it] == askedAt[it] }
+            hints.copy(
+                found = hints.found + newest,
+                snoozed = snoozed,
+                answered = hints.answered + newest.keys.associateWith { (hints.answered[it] ?: 0) + 1 },
+            )
+        }
     }
 }

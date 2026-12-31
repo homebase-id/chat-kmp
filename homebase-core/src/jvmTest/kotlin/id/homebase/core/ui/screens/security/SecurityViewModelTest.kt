@@ -118,6 +118,21 @@ class SecurityViewModelTest {
     }
 
     @Test
+    fun aFailedRecheckKeepsWhatTheServerSaidAndSaysItFailed() = runBlocking<Unit> {
+        val viewModel = viewModel()
+        val before = viewModel.until { !it.isChecking && it.isLoaded }
+        assertEquals(null, before.failure)
+        status = HttpStatusCode.Forbidden
+        viewModel.onAction(SecurityUiAction.CheckAgainClicked)
+        val after = viewModel.until { !it.isChecking && it.failure != null }
+        assertEquals(before.copy(recheckFailure = after.failure), after)
+
+        status = HttpStatusCode.OK
+        viewModel.onAction(SecurityUiAction.CheckAgainClicked)
+        viewModel.until { !it.isChecking && it.failure == null }
+    }
+
+    @Test
     fun onlyAReturnFromTheOwnerConsoleChecksAgain() = runBlocking<Unit> {
         val viewModel = viewModel()
         viewModel.until { !it.isChecking && it.recovery is Checked.Answer }

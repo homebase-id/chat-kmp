@@ -1,5 +1,6 @@
 package id.homebase.core.security
 
+import id.homebase.api.client.mail.DnsLookupRecordStatus
 import id.homebase.api.client.mail.MailAppHealth
 import id.homebase.api.client.security.DnsHealth
 import id.homebase.api.client.security.RecoveryInfo
@@ -34,7 +35,7 @@ private val VERIFIED_FOR = 180.days
 private fun isOld(verifiedMs: Long, now: Instant) = now - Instant.fromEpochMilliseconds(verifiedMs) > VERIFIED_FOR
 
 /** The server says not recoverable until it has asked the trusted people that are set up now, which it does once a month. */
-private val RecoveryInfo.isRiskCurrent: Boolean
+internal val RecoveryInfo.isRiskCurrent: Boolean
     get() = recoveryRisk?.healthLastChecked.let { it != null && it >= (configurationUpdated ?: 0) }
 
 fun RecoveryInfo.hints(now: Instant): Set<SecurityHint> = buildSet {
@@ -53,8 +54,12 @@ fun RecoveryInfo.hints(now: Instant): Set<SecurityHint> = buildSet {
 
 fun List<ShardRequest>.hints(): Set<SecurityHint> = if (isEmpty()) emptySet() else setOf(SecurityHint.FriendWaiting)
 
+/** The domain's name servers didn't answer, which the server reports as records that aren't valid. */
+internal val DnsHealth.lookupFailed: Boolean
+    get() = records.isNotEmpty() && records.all { it.status == DnsLookupRecordStatus.NoAuthoritativeNameServer || it.status == DnsLookupRecordStatus.Unknown }
+
 fun DnsHealth.hints(): Set<SecurityHint> = when {
-    !recordsAreValid || dnssec.breaksResolution -> setOf(SecurityHint.DomainBroken)
+    (!recordsAreValid && !lookupFailed) || dnssec.breaksResolution -> setOf(SecurityHint.DomainBroken)
     dnssec.needsAttention -> setOf(SecurityHint.DnssecIncomplete)
     else -> emptySet()
 }

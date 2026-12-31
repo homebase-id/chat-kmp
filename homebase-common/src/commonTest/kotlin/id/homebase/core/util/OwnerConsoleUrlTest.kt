@@ -15,6 +15,7 @@ class OwnerConsoleUrlTest {
             OwnerConsolePage.ReleaseShards to "https://frodo.dotyou.cloud/owner/security/release-shards",
             OwnerConsolePage.LogInAgain to "https://frodo.dotyou.cloud/owner/login?redeal=1&returnUrl=%2Fowner%2Fsecurity%2Foverview",
             OwnerConsolePage.Dns to "https://frodo.dotyou.cloud/owner/security/dns",
+            OwnerConsolePage.Email to "https://frodo.dotyou.cloud/owner/security/email",
             OwnerConsolePage.DeleteAccount to "https://frodo.dotyou.cloud/owner/settings/delete",
         )
         assertEquals(expected, OwnerConsolePage.entries.associateWith { frodo.ownerConsoleUrl(it) })

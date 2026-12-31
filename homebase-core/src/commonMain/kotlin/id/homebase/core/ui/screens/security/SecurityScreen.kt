@@ -66,6 +66,7 @@ import id.homebase.core.contacts.ProvidePeopleNames
 import id.homebase.core.security.Checked
 import id.homebase.core.security.SecurityHint
 import id.homebase.core.security.SecurityHintLevel
+import id.homebase.core.security.isRiskCurrent
 import id.homebase.core.security.orNull
 import id.homebase.core.ui.screens.moments.rememberIsSlow
 import id.homebase.core.ui.screens.settings.SettingsDetailScaffold
@@ -201,10 +202,6 @@ fun SecurityUi(
             snapshotFlow { state.isLoaded }.first { it }
             withFrameNanos {}
             helpSection.bringIntoView()
-            // Once more when the live check is done: what it adds above pushes the section away.
-            snapshotFlow { state.isChecking }.first { !it }
-            withFrameNanos {}
-            helpSection.bringIntoView()
         }
     }
 
@@ -218,11 +215,15 @@ fun SecurityUi(
             PageLoading()
             return@SettingsDetailScaffold
         }
-        Shown(uiState.failure != null && !uiState.isChecking, animated = !helpOthers) {
+        Shown(uiState.failure != null, animated = !helpOthers) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 ErrorCard(title = stringResource(MR.string.security_check_failed), body = uiState.failure?.shownText().orEmpty())
-                TextButton(onClick = { onAction(SecurityUiAction.CheckAgainClicked) }, modifier = Modifier.testTag("securityCheckAgain")) {
-                    Text(stringResource(MR.string.security_try_again))
+                TextButton(
+                    onClick = { onAction(SecurityUiAction.CheckAgainClicked) },
+                    enabled = !uiState.isChecking,
+                    modifier = Modifier.testTag("securityCheckAgain"),
+                ) {
+                    BusyLabel(busy = uiState.isChecking, idle = MR.string.security_try_again, working = MR.string.security_checking)
                 }
             }
         }
@@ -300,7 +301,7 @@ private fun RecoverySection(uiState: SecurityUiState, onAction: (SecurityUiActio
         verb = MR.string.security_set_up_or_change,
         onClick = { onOpenPage(OwnerConsolePage.PasswordRecovery) },
     )
-    recovery.orNull()?.recoveryRisk?.players?.forEach { TrustedPersonRow(it) }
+    recovery.orNull()?.let { info -> info.recoveryRisk?.players?.forEach { TrustedPersonRow(it, isChecked = info.isRiskCurrent) } }
     SettingsRow(
         modifier = Modifier.testTag("securityMonthlyReport"),
         icon = Icons.Outlined.MarkEmailRead,
@@ -376,8 +377,9 @@ private fun RequestRow(request: ShardRequest, rejecting: Boolean, onReject: () -
 }
 
 @Composable
-private fun TrustedPersonRow(person: TrustedPerson) {
+private fun TrustedPersonRow(person: TrustedPerson, isChecked: Boolean) {
     val line = when {
+        !isChecked -> MR.string.security_not_verified_yet
         person.isMissing -> MR.string.security_person_no_answer
         person.isConnected == false -> MR.string.security_person_not_connected
         person.isValid -> MR.string.security_person_ready
@@ -386,7 +388,7 @@ private fun TrustedPersonRow(person: TrustedPerson) {
     PersonRow(
         odinId = person.player.odinId,
         line = stringResource(line),
-        isProblem = line != MR.string.security_person_ready,
+        isProblem = isChecked && line != MR.string.security_person_ready,
     )
 }
 
@@ -489,7 +491,7 @@ private fun emailStatus(info: RecoveryInfo): String {
 @Composable
 private fun riskStatus(info: RecoveryInfo): String {
     if (!info.isConfigured) return stringResource(MR.string.security_recovery_not_set_up)
-    val risk = info.recoveryRisk
+    val risk = info.recoveryRisk.takeIf { info.isRiskCurrent }
     return listOfNotNull(
         stringResource(
             when (risk?.riskLevel) {
