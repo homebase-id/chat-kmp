@@ -1,8 +1,12 @@
 package id.homebase.core.ui.screens.security
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -139,6 +143,8 @@ class SecurityPageTest {
             onNodeWithText("Recovery is safe", substring = true).assertDoesNotExist()
             assertEquals(6, onAllNodesWithText("Couldn't be checked").fetchSemanticsNodes().size)
             onNodeWithTag("securityMonthlyReport").assertIsNotEnabled()
+            tap("securityOpenRequests")
+            assertEquals(listOf(OwnerConsolePage.ReleaseShards), opened, "a friend can still be helped")
             tap("securityCheckAgain")
             assertEquals(listOf<SecurityUiAction>(SecurityUiAction.CheckAgainClicked), actions)
         }
@@ -154,5 +160,30 @@ class SecurityPageTest {
     fun aRecoveryRequestNotificationOpensTheRequests() = page(troubled, height = 500, helpOthers = true) {
         val top = onNodeWithTag("securityHelpOthers").fetchSemanticsNode().boundsInRoot
         assertEquals(true, top.height > 0 && top.top < 500, "$top")
+    }
+
+    @Test
+    fun aLaterCheckLeavesThePageWhereTheOwnerScrolled() {
+        var state by mutableStateOf(troubled.copy(isChecking = true))
+        runDesktopComposeUiTest(width = 412, height = 500) {
+            setTestLocale("en-US")
+            setContent {
+                KoinIsolatedContext(koin) {
+                    HomebaseTheme(updatesSystemChrome = false) {
+                        SecurityUi(state, onAction = {}, onOpenPage = {}, onBackClick = {}, helpOthers = true)
+                    }
+                }
+            }
+            state = troubled
+            waitForIdle()
+            onNodeWithTag("securityHelpOthers").assertIsDisplayed()
+
+            onNodeWithTag("securityAttentionFriendWaiting").performScrollTo()
+            state = troubled.copy(isChecking = true)
+            waitForIdle()
+            state = troubled
+            waitForIdle()
+            onNodeWithTag("securityAttentionFriendWaiting").assertIsDisplayed()
+        }
     }
 }

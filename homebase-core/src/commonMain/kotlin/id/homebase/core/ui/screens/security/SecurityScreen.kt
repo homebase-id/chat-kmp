@@ -40,6 +40,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -132,8 +134,10 @@ import id.homebase.resources.security_trusted_people
 import id.homebase.resources.security_try_again
 import id.homebase.resources.security_verified_ago
 import id.homebase.resources.security_verify
+import id.homebase.resources.settings_open_owner_console
 import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -187,8 +191,12 @@ fun SecurityUi(
     val helpSection = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
     if (helpOthers) {
-        // Again once the answers are in: what they add above pushes the section away.
-        LaunchedEffect(uiState.isChecking) {
+        val isChecking by rememberUpdatedState(uiState.isChecking)
+        LaunchedEffect(Unit) {
+            withFrameNanos {}
+            helpSection.bringIntoView()
+            // Once more when the first answers are in: what they add above pushes the section away.
+            snapshotFlow { isChecking }.first { !it }
             withFrameNanos {}
             helpSection.bringIntoView()
         }
@@ -317,6 +325,14 @@ private fun HelpOthersSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
+        }
+        if (uiState.requests is Checked.Failed) {
+            TextButton(
+                onClick = { onOpenPage(OwnerConsolePage.ReleaseShards) },
+                modifier = Modifier.padding(horizontal = 16.dp).testTag("securityOpenRequests"),
+            ) {
+                Text(stringResource(MR.string.settings_open_owner_console))
+            }
         }
         requests.forEach { request ->
             RequestRow(

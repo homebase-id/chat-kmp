@@ -1492,6 +1492,8 @@
     <string name="email_record_at">%1$s record at %2$s</string>
     <string name="email_record_not_found">Not found</string>
     <string name="email_record_wrong_value">Has the wrong value</string>
+    <string name="email_record_multiple">There is more than one. Keep only this value.</string>
+    <string name="email_record_aaaa">There is an AAAA record too, which isn't supported. Remove it.</string>
     <string name="email_record_unchecked">Could not be checked</string>
     <string name="email_copy_name">Copy name</string>
     <string name="email_copy_value">Copy value</string>

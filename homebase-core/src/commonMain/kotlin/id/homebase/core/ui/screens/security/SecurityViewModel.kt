@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
@@ -38,6 +39,7 @@ class SecurityViewModel(
 
     private var checkJob: Job? = null
     private var leftForOwnerConsole = false
+    private var changes = 0
 
     init {
         viewModelScope.launch {
@@ -70,11 +72,11 @@ class SecurityViewModel(
                     _uiState.update { it.copy(recovery = answer) }
                 }
                 launch {
-                    val answer = checked("recovery requests") { securityCheck.requests() }
+                    val answer = unchanged { checked("recovery requests") { securityCheck.requests() } }
                     _uiState.update { it.copy(requests = answer) }
                 }
                 launch {
-                    val answer = checked("monthly report") { security.isMonthlyReportOn() }
+                    val answer = unchanged { checked("monthly report") { security.isMonthlyReportOn() } }
                     _uiState.update { it.copy(monthlyReport = answer) }
                 }
             }
@@ -82,8 +84,19 @@ class SecurityViewModel(
         }
     }
 
+    /** [ask]'s answer, asked again when the owner changed something meanwhile: it may be from before that. */
+    private suspend fun <T> unchanged(ask: suspend () -> T): T {
+        while (true) {
+            uiState.first { !it.isChanging }
+            val before = changes
+            val answer = ask()
+            if (changes == before) return answer
+        }
+    }
+
     private fun changeMonthlyReport(on: Boolean) {
         if (_uiState.value.isChangingMonthlyReport) return
+        changes++
         _uiState.update { it.copy(isChangingMonthlyReport = true) }
         viewModelScope.launch {
             val result = checked("changing the monthly report") { security.setMonthlyReport(on) }
@@ -99,6 +112,7 @@ class SecurityViewModel(
 
     private fun reject(request: ShardRequest) {
         if (request.shardId in _uiState.value.rejecting) return
+        changes++
         _uiState.update { it.copy(rejecting = it.rejecting + request.shardId) }
         viewModelScope.launch {
             val result = checked("rejecting a recovery request") { security.rejectShardRequest(request) }

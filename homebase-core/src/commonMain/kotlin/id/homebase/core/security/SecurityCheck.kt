@@ -115,15 +115,15 @@ class SecurityCheck(
             if (firstCheckAfter == null) return@collectLatest
             if (lastCheck == null) delay(firstCheckAfter)
             while (true) {
-                val last = lastCheck
-                if (last == null || clock.now() - last >= CHECK_EVERY) {
-                    if (check(identity)) lastCheck = clock.now()
-                } else {
+                val due = lastCheck?.let { it + CHECK_EVERY - clock.now() } ?: Duration.ZERO
+                if (due > Duration.ZERO) {
                     // A week may have passed since Later.
                     keep(identity, emptyMap())
+                    delay(minOf(due, LOOK_EVERY))
+                } else {
+                    if (check(identity)) lastCheck = clock.now()
+                    delay(LOOK_EVERY)
                 }
-                val due = lastCheck?.let { it + CHECK_EVERY - clock.now() } ?: LOOK_EVERY
-                delay(minOf(due, LOOK_EVERY))
             }
         }
     }

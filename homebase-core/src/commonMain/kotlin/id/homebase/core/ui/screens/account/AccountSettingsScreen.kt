@@ -33,6 +33,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.storage.HostingProvider
 import id.homebase.core.security.Checked
@@ -125,6 +126,11 @@ fun AccountSettingsScreen(
         }
     }
 
+    LifecycleResumeEffect(viewModel) {
+        viewModel.onAction(AccountSettingsUiAction.CameBack)
+        onPauseOrDispose {}
+    }
+
     // Only the events this screen's actions raise; the hub's own (profile editing) stay for the hub
     LaunchedEffect(settingsState.uiEvent) {
         when (val event = settingsState.uiEvent) {
@@ -147,6 +153,7 @@ fun AccountSettingsScreen(
             onDismiss = settingsViewModel::dialogClosed,
             onOpenOwnerConsole = {
                 settingsViewModel.dialogClosed()
+                viewModel.onAction(AccountSettingsUiAction.DeletionPageOpened)
                 settingsViewModel.onAction(SettingsUiAction.OpenOwnerConsoleClicked)
             },
         )

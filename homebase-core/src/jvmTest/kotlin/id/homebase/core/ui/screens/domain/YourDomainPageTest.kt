@@ -92,6 +92,16 @@ class YourDomainPageTest {
         }
     }
 
+    @Test
+    fun aRecordTooManySaysWhatToRemove() {
+        for ((status, text) in listOf(
+            DnsLookupRecordStatus.MultipleRecordsNotSupported to "Keep only this value",
+            DnsLookupRecordStatus.AaaaRecordsNotSupported to "There is an AAAA record too",
+        )) page(YourDomainUiState(Checked.Answer(dns(record("A").copy(status = status), valid = false)))) {
+            onNodeWithText(text, substring = true).assertExists()
+        }
+    }
+
     private fun dnssecSays(dnssec: DnssecHealth, text: String, name: String? = null, more: ComposeUiTest.() -> Unit = {}) =
         page(YourDomainUiState(Checked.Answer(dns(record("A"), dnssec = dnssec)))) {
             name?.let { shot(it) }

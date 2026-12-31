@@ -201,15 +201,18 @@ class EmailViewModel(
      */
     fun checkHealth() {
         if (healthJob?.isActive == true) return
+        val graded = _uiState.value.repair
         healthJob = viewModelScope.launch {
             _uiState.update { it.copy(isCheckingHealth = true, healthError = null) }
             try {
                 val health = securityCheck.emailHealth()
                 lastHealthCheck = TimeSource.Monotonic.markNow()
                 _uiState.update { state ->
-                    // What it published is graded by this answer; records left to add by hand still are.
-                    val byHand = state.repair?.takeIf { !it.dnsRecordsWritten }?.copy(relayError = null)
-                    state.copy(health = health, repair = byHand, isCheckingHealth = false)
+                    // What it published is graded by this answer; records left to add by hand still are,
+                    // and a repair that landed since this check began isn't graded yet.
+                    val repair = if (state.repair !== graded) state.repair
+                    else graded?.takeIf { !it.dnsRecordsWritten }?.copy(relayError = null)
+                    state.copy(health = health, repair = repair, isCheckingHealth = false)
                 }
             } catch (e: CancellationException) {
                 // An identity switch: the reset already cleared this check's state.

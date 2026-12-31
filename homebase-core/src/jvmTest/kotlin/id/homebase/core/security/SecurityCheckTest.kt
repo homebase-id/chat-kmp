@@ -203,6 +203,20 @@ class SecurityCheckTest {
     }
 
     @Test
+    fun aLaterCheckThatFailsAlsoWaitsBeforeTheNext() = runTest {
+        signIn(FRODO)
+        val check = check()
+        check.onAppOpen()
+        settle { checks() == 1 }
+
+        offline = true
+        pass(12.hours + 1.minutes)
+        assertEquals(2, checks())
+        pass(1.hours)
+        assertEquals(3, checks())
+    }
+
+    @Test
     fun onePartThatFailsLeavesTheOthersAnswers() = runTest {
         refuses = "dns/status"
         recordsAreValid = false

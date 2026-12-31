@@ -21,6 +21,10 @@ sealed interface AccountSettingsUiAction {
     data object UpgradeContinueClicked : AccountSettingsUiAction
     data object PublicPageClicked : AccountSettingsUiAction
     data object UpgradeDialogDismissed : AccountSettingsUiAction
+
+    /** The owner went to schedule or cancel the deletion there. */
+    data object DeletionPageOpened : AccountSettingsUiAction
+    data object CameBack : AccountSettingsUiAction
 }
 
 /**

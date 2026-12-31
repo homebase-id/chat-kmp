@@ -22,6 +22,8 @@ data class SecurityUiState(
     val isChangingMonthlyReport: Boolean = false,
     val rejecting: Set<Uuid> = emptySet(),
 ) {
+    val isChanging: Boolean get() = isChangingMonthlyReport || rejecting.isNotEmpty()
+
     val failure: FailureReason?
         get() = listOf(recovery, requests, monthlyReport).firstNotNullOfOrNull { (it as? Checked.Failed)?.reason }
 

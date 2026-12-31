@@ -20,7 +20,9 @@ import id.homebase.api.client.mail.MailDnsRecord
 import id.homebase.resources.MR
 import id.homebase.resources.email_copy_name
 import id.homebase.resources.email_copy_value
+import id.homebase.resources.email_record_aaaa
 import id.homebase.resources.email_record_at
+import id.homebase.resources.email_record_multiple
 import id.homebase.resources.email_record_not_found
 import id.homebase.resources.email_record_unchecked
 import id.homebase.resources.email_record_wrong_value
@@ -98,9 +100,9 @@ internal fun CopyableLine(
 private fun problemOf(status: DnsLookupRecordStatus): StringResource = when (status) {
     DnsLookupRecordStatus.DomainOrRecordNotFound -> MR.string.email_record_not_found
     DnsLookupRecordStatus.IncorrectValue -> MR.string.email_record_wrong_value
+    DnsLookupRecordStatus.MultipleRecordsNotSupported -> MR.string.email_record_multiple
+    DnsLookupRecordStatus.AaaaRecordsNotSupported -> MR.string.email_record_aaaa
     DnsLookupRecordStatus.Unknown,
     DnsLookupRecordStatus.Success,
-    DnsLookupRecordStatus.NoAuthoritativeNameServer,
-    DnsLookupRecordStatus.MultipleRecordsNotSupported,
-    DnsLookupRecordStatus.AaaaRecordsNotSupported -> MR.string.email_record_unchecked
+    DnsLookupRecordStatus.NoAuthoritativeNameServer -> MR.string.email_record_unchecked
 }

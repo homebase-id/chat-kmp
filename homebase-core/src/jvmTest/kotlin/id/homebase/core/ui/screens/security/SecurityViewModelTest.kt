@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
@@ -40,8 +41,9 @@ import kotlin.time.Duration.Companion.seconds
 @OptIn(ExperimentalCoroutinesApi::class)
 class SecurityViewModelTest {
 
+    // One thread, as the app's Main is: two rejects never interleave there.
     @BeforeTest
-    fun main() = Dispatchers.setMain(Dispatchers.Unconfined)
+    fun main() = Dispatchers.setMain(Dispatchers.Default.limitedParallelism(1))
 
     @AfterTest
     fun reset() {
@@ -52,6 +54,8 @@ class SecurityViewModelTest {
     private val asked = mutableListOf<String>()
     private var status = HttpStatusCode.OK
     private var requests = listOf(samsRequest)
+    @Volatile private var monthlyReport = true
+    @Volatile private var reportGate: CompletableDeferred<Unit>? = null
     @Volatile private var rejectGate: CompletableDeferred<Unit>? = null
 
     private val checking = CoroutineScope(Dispatchers.Default)
@@ -67,7 +71,8 @@ class SecurityViewModelTest {
                     "recovery-info" -> """{ "isConfigured": false, "status": {}, "hasRecoveryKeyBeenViewed": true }"""
                     "shard-request-list" -> requests.joinToString(",", "[", "]") { """{ "shardId": "${it.shardId}", "dealer": "sam.dotyou.cloud", "created": ${it.created} }""" }
                     "reject-shard-request" -> "".also { rejectGate?.await() }
-                    "monthly-security-health-report-status" -> "true"
+                    "monthly-security-health-report-status" -> "$monthlyReport".also { reportGate?.await() }
+                    "update-monthly-security-health-report-status" -> "".also { monthlyReport = "true" in request.url.encodedQuery }
                     else -> ""
                 },
                 status,
@@ -105,7 +110,7 @@ class SecurityViewModelTest {
         assertEquals(1, asked.count { it.startsWith("recovery-info") })
         viewModel.onAction(SecurityUiAction.OwnerConsoleOpened)
         viewModel.onAction(SecurityUiAction.CameBack)
-        withTimeout(10.seconds) { while (synchronized(asked) { asked.count { it.startsWith("recovery-info") } } < 2) kotlinx.coroutines.delay(10) }
+        withTimeout(10.seconds) { while (synchronized(asked) { asked.count { it.startsWith("recovery-info") } } < 2) delay(10) }
     }
 
     @Test
@@ -138,6 +143,22 @@ class SecurityViewModelTest {
         gate.complete(Unit)
         viewModel.until { it.requests.orNull()?.isEmpty() == true && it.rejecting.isEmpty() }
         withTimeout(10.seconds) { check.hints.first { SecurityHint.FriendWaiting !in it.all } }
+    }
+
+    @Test
+    fun anAnswerFromBeforeAChangeDoesNotUndoIt() = runBlocking<Unit> {
+        val viewModel = viewModel()
+        viewModel.until { !it.isChecking && it.monthlyReport is Checked.Answer }
+        val asks = { synchronized(asked) { asked.count { it == "monthly-security-health-report-status" } } }
+        val old = CompletableDeferred<Unit>().also { reportGate = it }
+        viewModel.onAction(SecurityUiAction.CheckAgainClicked)
+        withTimeout(10.seconds) { while (asks() < 2) delay(10) }
+
+        viewModel.onAction(SecurityUiAction.MonthlyReportChanged(false))
+        viewModel.until { it.monthlyReport.orNull() == false && !it.isChangingMonthlyReport }
+        old.complete(Unit)
+        assertEquals(false, viewModel.until { !it.isChecking }.monthlyReport.orNull())
+        assertEquals(3, asks())
     }
 
     @Test

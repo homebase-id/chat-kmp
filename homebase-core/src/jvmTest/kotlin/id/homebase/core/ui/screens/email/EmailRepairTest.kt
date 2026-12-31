@@ -42,6 +42,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -145,6 +146,7 @@ class EmailRepairTest {
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
 
+    @Volatile private var healthGate: CompletableDeferred<Unit>? = null
     @Volatile private var publish: String? = """{ "dnsRecordsWritten": true, "records": [] }"""
 
     private val http = HttpClient(MockEngine { request ->
@@ -152,7 +154,7 @@ class EmailRepairTest {
         val body = when {
             path.endsWith("/mail/status") -> """{ "tenantMailEnabled": true, "emailAllowed": true }"""
             path.endsWith("/mail/owner/publish-dns-records") -> publish
-            path.endsWith("/mail/health") -> """{ "tenantMailEnabled": true, "activated": true, "severity": "error" }"""
+            path.endsWith("/mail/health") -> healthGate?.await().let { """{ "tenantMailEnabled": true, "activated": true, "severity": "error" }""" }
             else -> "{}"
         }
         if (body == null) respondError(HttpStatusCode.Forbidden)
@@ -179,6 +181,19 @@ class EmailRepairTest {
 
         viewModel.onAction(EmailUiAction.CheckHealthClicked)
         assertNull(viewModel.await { it.health != null && !it.isCheckingHealth }.repair)
+    }
+
+    @Test
+    fun aCheckFromBeforeTheRepairLeavesItsOutcome() {
+        publish = """{ "dnsRecordsWritten": true, "records": [], "relayError": "refused" }"""
+        val slow = CompletableDeferred<Unit>().also { healthGate = it }
+        signedIn { viewModel ->
+            viewModel.onAction(EmailUiAction.CheckHealthClicked)
+            viewModel.onAction(EmailUiAction.RepairClicked)
+            viewModel.await { it.repair != null }
+            slow.complete(Unit)
+            assertEquals("refused", viewModel.await { it.health != null && !it.isCheckingHealth }.repair?.relayError)
+        }
     }
 
     @Test
