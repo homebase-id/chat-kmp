@@ -93,7 +93,6 @@ internal fun HomeScreen(
     viewModel: HomeViewModel,
     onOpenApp: (AppsPage) -> Unit,
     callsAvailable: Boolean,
-    homepageEnabled: Boolean,
     onNavigateToExamples: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -147,7 +146,6 @@ internal fun HomeScreen(
         onAction = viewModel::onAction,
         onOpenApp = onOpenApp,
         callsAvailable = callsAvailable,
-        homepageEnabled = homepageEnabled,
         locationAttention = locationAttention,
     )
 }
@@ -159,7 +157,6 @@ internal fun HomeUi(
     onAction: (HomeUiAction) -> Unit,
     onOpenApp: (AppsPage) -> Unit = {},
     callsAvailable: Boolean = false,
-    homepageEnabled: Boolean = false,
     locationAttention: Boolean = false,
 ) {
     val scrollState = rememberScrollState()
@@ -189,7 +186,6 @@ internal fun HomeUi(
             var first = true
             for (page in AppsPage.entries) {
                 if (page == AppsPage.Chat || page == AppsPage.Calls && !callsAvailable) continue
-                if (page == AppsPage.Homepage && !homepageEnabled) continue
                 if (!first) Spacer(modifier = Modifier.height(12.dp))
                 first = false
                 AppCard(page, { onOpenApp(page) }, locationAttention)

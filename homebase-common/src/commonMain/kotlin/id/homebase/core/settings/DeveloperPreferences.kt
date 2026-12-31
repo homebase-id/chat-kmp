@@ -1,8 +1,6 @@
 package id.homebase.core.settings
 
 import id.homebase.api.sync.database.DatabaseManager
-import id.homebase.api.youauth.HomebaseApp
-import id.homebase.core.config.HOMEPAGE_APP
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,21 +26,8 @@ class DeveloperPreferences(private val databaseManager: DatabaseManager) {
         _profileCardEnabled.value = value
     }
 
-    private val _homepageEnabled = MutableStateFlow(readBoolean(HOMEPAGE_KEY, default = false))
-    val homepageEnabled: StateFlow<Boolean> = _homepageEnabled.asStateFlow()
-
-    suspend fun setHomepageEnabled(value: Boolean) {
-        if (_homepageEnabled.value == value) return
-        keyValue.upsertValue(HOMEPAGE_KEY, encode(value))
-        _homepageEnabled.value = value
-    }
-
-    /** False for an app whose switch is off: no sign-in asks for it. */
-    fun offers(app: HomebaseApp): Boolean = app != HOMEPAGE_APP || homepageEnabled.value
-
     fun reload() {
         _profileCardEnabled.value = readBoolean(PROFILE_CARD_KEY, default = false)
-        _homepageEnabled.value = readBoolean(HOMEPAGE_KEY, default = false)
     }
 
     private fun readBoolean(key: Uuid, default: Boolean): Boolean {
@@ -64,6 +49,5 @@ class DeveloperPreferences(private val databaseManager: DatabaseManager) {
         // 0a0903 was Filesync's "Sync shared files to computers"; installs may still hold it, so don't reuse it.
         // 0a0904 was "Moments in chat"; installs may still hold it, so don't reuse it.
         // 0a0905 was "Seal Chat messages"; installs may still hold it, so don't reuse it.
-        val HOMEPAGE_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0906")
     }
 }

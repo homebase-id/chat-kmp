@@ -1834,8 +1834,6 @@
     <string name="dev_menu_network_last_good_ip_none">none captured yet</string>
     <string name="dev_menu_profile_card">Profile card</string>
     <string name="dev_menu_profile_card_desc">Show your profile card in Settings and the profile editor.</string>
-    <string name="dev_menu_homepage">Homepage app</string>
-    <string name="dev_menu_homepage_desc">Show the app that edits your home page in Apps.</string>
     <string name="dev_menu_frame_hitch_logging">Log UI hitches</string>
     <string name="dev_menu_frame_hitch_logging_desc">Write a line to the log every 10 seconds the screen stuttered. Uses a little battery.</string>
     <string name="dev_menu_force_sync">Force Sync All</string>

@@ -40,8 +40,8 @@ class AppsSettingsScreenTest {
         onOpenPage = { fired += it.name },
     )
 
-    private fun ComposeUiTest.apps(screenActions: AppsSettingsActions = actions, homepageEnabled: Boolean = true) = setContent {
-        MaterialTheme { AppsSettingsScreen(screenActions, homepageEnabled) }
+    private fun ComposeUiTest.apps(screenActions: AppsSettingsActions = actions) = setContent {
+        MaterialTheme { AppsSettingsScreen(screenActions) }
     }
 
     private fun ComposeUiTest.tap(tag: String) {
@@ -65,17 +65,10 @@ class AppsSettingsScreenTest {
     }
 
     @Test
-    fun homepageHasNoRowWhileItsDeveloperSwitchIsOff() = runComposeUiTest {
-        apps(homepageEnabled = false)
-        onNodeWithTag("homepageSettingsButton").assertDoesNotExist()
-        onNodeWithTag("webDropButton").assertExists()
-    }
-
-    @Test
     fun rowsStopAtTheContentCapOnAWideWindow() = runComposeUiTest {
         setContent {
             MaterialTheme {
-                Box(Modifier.requiredWidth(1000.dp)) { AppsSettingsScreen(actions, homepageEnabled = true) }
+                Box(Modifier.requiredWidth(1000.dp)) { AppsSettingsScreen(actions) }
             }
         }
         val bounds = onNodeWithTag("contactBookSettingsButton").getUnclippedBoundsInRoot()

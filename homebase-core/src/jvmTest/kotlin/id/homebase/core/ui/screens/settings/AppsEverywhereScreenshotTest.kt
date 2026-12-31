@@ -140,7 +140,7 @@ class AppsEverywhereScreenshotTest {
     @Test
     fun phone() {
         shot("phone-settings", 412, 900) { SettingsUi(uiState = state, onAction = {}, actions = hubActions) }
-        shot("phone-apps", 412, 900) { AppsSettingsScreen(appsActions, homepageEnabled = false) }
+        shot("phone-apps", 412, 900) { AppsSettingsScreen(appsActions) }
         shot("phone-bottom-bar", 412, 120) { BottomBar(TopLevelRoute.Apps) }
         shot("phone-bottom-bar-chats", 412, 120) { BottomBar(TopLevelRoute.Chat) }
     }
@@ -162,7 +162,7 @@ class AppsEverywhereScreenshotTest {
                                 SettingsSidebar(selected = SettingsCategory.Apps, onSelect = {})
                                 VerticalDivider()
                                 Box(Modifier.weight(1f).fillMaxHeight()) {
-                                    ProvideSettingsChrome(embedded = true) { AppsSettingsScreen(appsActions, homepageEnabled = false) }
+                                    ProvideSettingsChrome(embedded = true) { AppsSettingsScreen(appsActions) }
                                 }
                             }
                         }
@@ -171,7 +171,7 @@ class AppsEverywhereScreenshotTest {
                 }
             }
         }
-        shot("wide-apps-page", 1100, 760) { AppsSettingsScreen(appsActions, homepageEnabled = false) }
+        shot("wide-apps-page", 1100, 760) { AppsSettingsScreen(appsActions) }
         val states = listOf(
             OwnerAvatarState(connectionStatus = AppConnectionStatus.Connected),
             OwnerAvatarState(connectionStatus = AppConnectionStatus.Connected, driveIsSyncing = true),

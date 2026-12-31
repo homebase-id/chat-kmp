@@ -65,7 +65,7 @@ class AppsPageTest {
             MaterialTheme {
                 NavHost(nav, startDestination = Route.AppsSettings) {
                     composable<Route.AppsSettings> {
-                        AppsSettingsScreen(actions({ nav.popBackStack() }, { nav.navigate(it.route) }), homepageEnabled = true)
+                        AppsSettingsScreen(actions({ nav.popBackStack() }, { nav.navigate(it.route) }))
                     }
                     composable<Route.AppSettings> { entry ->
                         Text("page ${entry.toRoute<Route.AppSettings>().appsPage.name}")
@@ -89,7 +89,7 @@ class AppsPageTest {
             MaterialTheme {
                 AppsCategoryPage(
                     appsPage = appsPage,
-                    root = { AppsSettingsScreen(actions({}, { appsPage = it }), homepageEnabled = true) },
+                    root = { AppsSettingsScreen(actions({}, { appsPage = it })) },
                     page = { Text("page ${it.name}") },
                 )
             }

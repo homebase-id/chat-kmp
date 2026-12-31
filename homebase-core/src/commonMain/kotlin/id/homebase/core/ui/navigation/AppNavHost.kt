@@ -488,9 +488,7 @@ fun AppNavHost(
     val emailSignedIn = emailViewModel?.setUp?.signedIn?.collectAsStateWithLifecycle()?.value == true
     val emailNeedsSetUp = emailViewModel?.setUp?.needsSetUp?.collectAsStateWithLifecycle()?.value == true
     val emailMailboxMode = emailUiState?.serverStatus?.takeIf { it.mailboxProvisioned && emailSignedIn }?.mode
-    val developerPreferences = koinInject<DeveloperPreferences>()
-    val profileCardEnabled by developerPreferences.profileCardEnabled.collectAsStateWithLifecycle()
-    val homepageEnabled by developerPreferences.homepageEnabled.collectAsStateWithLifecycle()
+    val profileCardEnabled by koinInject<DeveloperPreferences>().profileCardEnabled.collectAsStateWithLifecycle()
     val emailUnreadCount = emailUiState?.mailboxStatus
         ?.takeIf { it.available }
         ?.inboxUnread ?: 0
@@ -1258,7 +1256,6 @@ fun AppNavHost(
                                         viewModel = koinViewModel(),
                                         onOpenApp = appsPageLinks.onOpenApp,
                                         callsAvailable = callsAvailable,
-                                        homepageEnabled = homepageEnabled,
                                         onNavigateToExamples = { navController.navigate(Route.Examples) },
                                     )
                                 }
@@ -1953,7 +1950,6 @@ fun AppNavHost(
                                                 },
                                             ),
                                             profileCardEnabled = profileCardEnabled,
-                                            homepageEnabled = homepageEnabled,
                                             emailMailboxMode = emailMailboxMode,
                                         )
                                     }
@@ -2375,10 +2371,7 @@ fun AppNavHost(
                             }
 
                             tab<Route.Homepage>(tabRoot) {
-                                // A web address can still name it.
-                                if (!homepageEnabled) {
-                                    LaunchedEffect(Unit) { navController.popBackStack() }
-                                } else if (isAuthenticated) {
+                                if (isAuthenticated) {
                                     val homepageGate: MiniAppGate = koinInject(HomepageAppQualifier)
                                     val homepageSetUp: AppSetUp = koinInject(HomepageAppQualifier)
                                     val owner = koinInject<OwnerSessionRepository>().user.collectAsStateWithLifecycle().value
@@ -2715,7 +2708,6 @@ fun AppNavHost(
                                             onBack = { navController.popBackStack() },
                                             onOpenPage = { navController.navigate(it.route) },
                                         ),
-                                        homepageEnabled = homepageEnabled,
                                     )
                                 }
                             }

@@ -27,7 +27,6 @@ import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.PhotoCamera
 import id.homebase.resources.call_lab_title
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Warning
@@ -97,8 +96,6 @@ import id.homebase.resources.dev_menu_force_sync
 import id.homebase.core.location.tracking.appBackgroundIsReported
 import id.homebase.resources.dev_menu_frame_hitch_logging
 import id.homebase.resources.dev_menu_frame_hitch_logging_desc
-import id.homebase.resources.dev_menu_homepage
-import id.homebase.resources.dev_menu_homepage_desc
 import id.homebase.resources.dev_menu_profile_card
 import id.homebase.resources.dev_menu_profile_card_desc
 import id.homebase.resources.dev_menu_network_captive_portal
@@ -300,17 +297,6 @@ fun DeveloperMenuUi(
                     checked = uiState.profileCardEnabled,
                     onCheckedChange = {
                         onAction(DeveloperMenuUiAction.SetProfileCardEnabled(it))
-                    },
-                ),
-            )
-            SettingsRow(
-                icon = Icons.Outlined.Language,
-                title = stringResource(MR.string.dev_menu_homepage),
-                supportingText = stringResource(MR.string.dev_menu_homepage_desc),
-                action = SettingsRowAction.Toggle(
-                    checked = uiState.homepageEnabled,
-                    onCheckedChange = {
-                        onAction(DeveloperMenuUiAction.SetHomepageEnabled(it))
                     },
                 ),
             )

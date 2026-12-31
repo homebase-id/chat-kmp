@@ -46,7 +46,7 @@ class HomeUiTest {
     @Test
     fun theCardsRunInTheOrderOfSettingsAppsAndTheNavigationBar() = runComposeUiTest {
         setTestLocale("en-US")
-        setContent { MaterialTheme { HomeUi(uiState = HomeUiState(appVersion = "1"), onAction = {}, callsAvailable = true, homepageEnabled = true) } }
+        setContent { MaterialTheme { HomeUi(uiState = HomeUiState(appVersion = "1"), onAction = {}, callsAvailable = true) } }
         val titles = listOf("Photos", "Feed", "Vault", "Drive", "Location", "Email", "Calls", "Contacts", "WebDrop", "Homepage")
         val tops = titles.map { onNodeWithText(it, useUnmergedTree = true).assertExists().fetchSemanticsNode().positionInRoot.y }
         assertEquals(tops.sorted(), tops, "cards in AppsPage's order")
@@ -59,13 +59,5 @@ class HomeUiTest {
         setContent { MaterialTheme { HomeUi(uiState = HomeUiState(appVersion = "1"), onAction = {}, onOpenApp = { if (it == AppsPage.Feed) clicked = true }) } }
         onNodeWithTag("homeFeedCard").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         assertTrue(clicked)
-    }
-
-    @Test
-    fun homepageHasNoCardWhileItsDeveloperSwitchIsOff() = runComposeUiTest {
-        setTestLocale("en-US")
-        setContent { MaterialTheme { HomeUi(uiState = HomeUiState(appVersion = "1"), onAction = {}) } }
-        onNodeWithText("WebDrop").assertExists()
-        onNodeWithText("Homepage").assertDoesNotExist()
     }
 }

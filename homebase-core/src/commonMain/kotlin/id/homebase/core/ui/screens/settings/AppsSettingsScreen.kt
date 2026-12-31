@@ -86,7 +86,7 @@ internal val AppsSettingsRowTags = AppsRows.map { it.tag }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AppsSettingsScreen(actions: AppsSettingsActions, homepageEnabled: Boolean) {
+internal fun AppsSettingsScreen(actions: AppsSettingsActions) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     Scaffold(
@@ -118,7 +118,6 @@ internal fun AppsSettingsScreen(actions: AppsSettingsActions, homepageEnabled: B
                 // The heading's top inset centres it on the pane sidebar's first row.
                 SettingsGroup(Modifier.padding(top = 26.dp), stringResource(MR.string.settings_apps_section_pages)) {
                     AppsRows.forEach { row ->
-                        if (row.page == AppsPage.Homepage && !homepageEnabled) return@forEach
                         SettingsRow(
                             modifier = Modifier.testTag(row.tag),
                             icon = row.icon,

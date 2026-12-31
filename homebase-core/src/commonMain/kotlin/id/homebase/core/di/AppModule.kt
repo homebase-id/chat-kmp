@@ -762,7 +762,6 @@ val appModule = module {
             driveFileProviderCached = get(),
             contactInfo = get(),
             alsoApps = MINI_APPS.map { AppSession(it.app) },
-            signsInWith = { get<DeveloperPreferences>().offers(it) },
             readOldSignIns = FilesyncSession::readOld,
             removeOldSignIns = FilesyncSession::removeOld,
             beforeLogout = { hasSession ->
@@ -815,8 +814,6 @@ val appModule = module {
                 pendingUpgradeManager.reset()
                 // A singleton, and a failed refresh keeps what it had: the next identity must not see this one's plan.
                 storageQuota.reset()
-                // Before the next sign-in, which asks it for the apps to name.
-                get<DeveloperPreferences>().reload()
             },
         )
     }
