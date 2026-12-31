@@ -6,9 +6,12 @@ import id.homebase.api.client.security.DnsHealth
 import id.homebase.api.client.security.DnssecStatus
 import id.homebase.core.security.Checked
 import id.homebase.core.security.lookupFailed
+import id.homebase.core.util.FailureReason
 
 data class YourDomainUiState(
     val dns: Checked<DnsHealth> = Checked.Checking,
+    /** Why a check failed whose earlier answer still shows. */
+    val recheckFailure: FailureReason? = null,
     val isChecking: Boolean = false,
 )
 
@@ -34,13 +37,6 @@ internal val DnsHealth.brokenRecords: List<MailDnsRecord> get() = requiredRecord
 internal val DnsHealth.zone: String
     get() = if (dnssec.status == DnssecStatus.Inherited) dnssec.enclosingZone.orEmpty()
     else records.find { it.type == "A" || it.type == "ALIAS" }?.domain.orEmpty()
-
-/** The label a DNS provider wants, which adds the zone itself: "file.frodo" for file.frodo.example.com in example.com. */
-internal fun DnsHealth.nameInZone(record: MailDnsRecord): String = when {
-    record.domain == zone -> "@"
-    zone.isNotEmpty() && record.domain.endsWith(".$zone") -> record.domain.removeSuffix(".$zone")
-    else -> record.domain
-}
 
 internal enum class DnsVerdict { NotChecked, HomebaseServers, HomebaseServersIncomplete, Correct, Broken }
 

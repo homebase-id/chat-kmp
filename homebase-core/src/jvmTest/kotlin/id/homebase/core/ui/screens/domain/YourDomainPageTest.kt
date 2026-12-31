@@ -21,6 +21,7 @@ import id.homebase.core.security.Checked
 import id.homebase.core.security.hints
 import id.homebase.core.test.saveCardShot
 import id.homebase.core.test.setTestLocale
+import id.homebase.core.ui.screens.email.components.nameInZone
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.util.FailureReason
 import kotlin.test.Test
@@ -96,11 +97,11 @@ class YourDomainPageTest {
     @Test
     fun aSubdomainsRecordIsNamedInTheZoneItIsAddedTo() {
         val own = dns(record("A"), record("CNAME", "file"))
-        assertEquals(listOf("@", "file"), own.records.map(own::nameInZone))
+        assertEquals(listOf("@", "file"), own.records.map { it.nameInZone(own.zone) })
         val sub = own.copy(dnssec = secure.copy(status = DnssecStatus.Inherited, enclosingZone = "example.com"))
-        assertEquals(listOf("frodo", "file.frodo"), sub.records.map(sub::nameInZone))
+        assertEquals(listOf("frodo", "file.frodo"), sub.records.map { it.nameInZone(sub.zone) })
         val unknown = own.copy(dnssec = secure.copy(status = DnssecStatus.Inherited, enclosingZone = ""))
-        assertEquals(listOf("frodo.example.com", "file.frodo.example.com"), unknown.records.map(unknown::nameInZone))
+        assertEquals(listOf("frodo.example.com", "file.frodo.example.com"), unknown.records.map { it.nameInZone(unknown.zone) })
     }
 
     @Test
@@ -159,6 +160,15 @@ class YourDomainPageTest {
             onNodeWithText("DNS", substring = false).assertDoesNotExist()
             onNodeWithTag("yourDomainCheckAgain").performClick()
             assertEquals(1, asked)
+        }
+    }
+
+    @Test
+    fun aFailedRecheckLeavesTheRecordsToCopy() {
+        val broken = dns(record("A"), record("CNAME", "file", works = false), valid = false)
+        page(YourDomainUiState(Checked.Answer(broken), recheckFailure = FailureReason.Quoted("No answer."))) {
+            onNodeWithText("Couldn't check your domain. No answer.").assertExists()
+            onNodeWithText("CNAME record at file.frodo.example.com").assertExists()
         }
     }
 

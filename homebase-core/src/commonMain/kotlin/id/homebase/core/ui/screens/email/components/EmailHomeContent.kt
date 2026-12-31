@@ -45,6 +45,7 @@ import id.homebase.api.client.mail.MailDnsRecord
 import id.homebase.api.client.mail.MailHealthSeverity
 import id.homebase.api.client.mail.MailboxMode
 import id.homebase.api.client.mail.MailboxStatusResult
+import id.homebase.api.client.security.DnssecStatus
 import id.homebase.core.email.Thunderbird
 import id.homebase.core.email.canLaunchMailClient
 import id.homebase.core.ui.screens.email.thunderbird.Body
@@ -351,7 +352,7 @@ private fun EmailSetupCard(
             }
             (byHand ?: shown.brokenRecords).forEach { record ->
                 Spacer(modifier = Modifier.height(12.dp))
-                MailDnsRecordRow(record = record, onCopy = onCopy)
+                MailDnsRecordRow(record = record, onCopy = onCopy, copyName = shown.nameToAdd(record))
             }
             shown.errors.forEach { Body(it) }
             shown.warnings.forEach { Body(it) }
@@ -399,11 +400,15 @@ private fun Repair(isRepairing: Boolean, result: MailDnsPublishResult?, enabled:
     }
 }
 
+/** An identity inside a parent zone adds its records there. */
+internal fun MailAppHealth.nameToAdd(record: MailDnsRecord): String =
+    if (dnssec?.status == DnssecStatus.Inherited) record.nameInZone(dnssec?.enclosingZone.orEmpty()) else record.name.ifBlank { "@" }
+
 /** What the server couldn't write itself, as this check graded it: the repair doesn't look any up. */
 internal fun MailAppHealth.recordsToAdd(repair: MailDnsPublishResult): List<MailDnsRecord> {
     fun MailDnsRecord.isSameAs(other: MailDnsRecord) = type == other.type && domain == other.domain && value == other.value
     val returned = repair.records.map { record ->
-        record.copy(status = records.find { it.isSameAs(record) }?.status ?: DnsLookupRecordStatus.DomainOrRecordNotFound)
+        record.copy(status = records.find { it.isSameAs(record) }?.status ?: DnsLookupRecordStatus.Unknown)
     }
     return returned.filter { it.status != DnsLookupRecordStatus.Success } +
         brokenRecords.filter { broken -> returned.none { it.isSameAs(broken) } }

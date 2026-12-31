@@ -155,6 +155,19 @@ class SecurityViewModelTest {
     }
 
     @Test
+    fun whatWasFixedInTheOwnerConsoleShowsBeforeTheLiveCheckAnswers() = runBlocking<Unit> {
+        val viewModel = viewModel()
+        viewModel.until { !it.isChecking && it.recovery.orNull()?.isConfigured == false }
+        configured = true
+        val live = CompletableDeferred<Unit>().also { liveGate = it }
+        viewModel.onAction(SecurityUiAction.OwnerConsoleOpened)
+        viewModel.onAction(SecurityUiAction.CameBack)
+        assertEquals(true, viewModel.until { it.recovery.orNull()?.isConfigured == true }.isChecking)
+        live.complete(Unit)
+        viewModel.until { !it.isChecking }
+    }
+
+    @Test
     fun aRejectFinishesAfterThePageIsClosed() = runBlocking<Unit> {
         val viewModel = viewModel()
         viewModel.until { !it.isChecking && it.requests is Checked.Answer }

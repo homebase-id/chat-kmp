@@ -39,6 +39,7 @@ import id.homebase.core.clipboard.rememberCopyToClipboard
 import id.homebase.core.security.Checked
 import id.homebase.core.ui.screens.email.components.CopyableLine
 import id.homebase.core.ui.screens.email.components.MailDnsRecordRow
+import id.homebase.core.ui.screens.email.components.nameInZone
 import id.homebase.core.ui.screens.security.PageLoading
 import id.homebase.core.ui.screens.settings.SettingsDetailScaffold
 import id.homebase.core.ui.theme.HomebaseTheme
@@ -115,6 +116,7 @@ fun YourDomainUi(
                 is Checked.Failed -> StatusLine(Tone.Unknown, stringResource(MR.string.domain_check_failed, dns.reason.shownText()))
                 is Checked.Answer -> DomainStatus(dns.value, onCopy)
             }
+            uiState.recheckFailure?.let { StatusLine(Tone.Unknown, stringResource(MR.string.domain_check_failed, it.shownText())) }
             TextButton(onClick = onCheckAgain, enabled = !uiState.isChecking, modifier = Modifier.testTag("yourDomainCheckAgain")) {
                 BusyLabel(busy = uiState.isChecking, idle = MR.string.domain_check_again, working = MR.string.domain_checking)
             }
@@ -133,7 +135,7 @@ private fun DomainStatus(dns: DnsHealth, onCopy: (String) -> Unit) {
         DnsVerdict.Correct -> StatusLine(Tone.Good, stringResource(MR.string.domain_dns_correct))
         DnsVerdict.Broken -> StatusLine(Tone.Bad, stringResource(MR.string.domain_dns_broken))
     }
-    if (dns.verdict != DnsVerdict.NotChecked) dns.brokenRecords.forEach { MailDnsRecordRow(record = it, onCopy = onCopy, copyName = dns.nameInZone(it)) }
+    if (dns.verdict != DnsVerdict.NotChecked) dns.brokenRecords.forEach { MailDnsRecordRow(record = it, onCopy = onCopy, copyName = it.nameInZone(dns.zone)) }
     if (!dns.usesHomebaseServers) {
         dns.optionalRecords.forEach { record ->
             when (record.status) {

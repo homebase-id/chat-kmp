@@ -106,6 +106,9 @@ class SecurityCheck(
     /** With the trusted people's servers asked now; the regular check reads what the server's own monthly one stored. */
     suspend fun recovery(): RecoveryInfo = keeping(SecurityPart.Recovery, { it.hints(clock.now()) }) { security.getRecoveryInfo(live = true) }
 
+    /** What the server knows now without asking the trusted people, such as a password verified a moment ago. */
+    suspend fun storedRecovery(): RecoveryInfo = keeping(SecurityPart.Recovery, { it.hints(clock.now()) }) { security.getRecoveryInfo(live = false) }
+
     suspend fun requests(): List<ShardRequest> = keeping(SecurityPart.Requests, { it.hints() }) { security.getShardRequests() }
 
     /** [requests] is what still waits after the owner rejected one. */

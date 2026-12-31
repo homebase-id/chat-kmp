@@ -206,7 +206,8 @@ class EmailViewModel(
             _uiState.update { it.copy(isCheckingHealth = true, healthError = null) }
             try {
                 val health = securityCheck.emailHealth()
-                lastHealthCheck = TimeSource.Monotonic.markNow()
+                val overtaken = _uiState.value.let { it.isRepairing || it.repair !== graded }
+                if (!overtaken) lastHealthCheck = TimeSource.Monotonic.markNow()
                 _uiState.update { state ->
                     // What it published is graded by this answer; records left to add by hand still are,
                     // and a repair that landed since this check began isn't graded yet.

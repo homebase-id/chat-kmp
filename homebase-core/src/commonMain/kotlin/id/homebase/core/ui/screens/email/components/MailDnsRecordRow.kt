@@ -97,6 +97,13 @@ internal fun CopyableLine(
     }
 }
 
+/** The label a DNS provider wants, which adds the zone itself: "file.frodo" for file.frodo.example.com in example.com. */
+internal fun MailDnsRecord.nameInZone(zone: String): String = when {
+    domain == zone -> "@"
+    zone.isNotEmpty() && domain.endsWith(".$zone") -> domain.removeSuffix(".$zone")
+    else -> domain
+}
+
 /** Words for the server's lookup verdict, not a new one. */
 private fun problemOf(status: DnsLookupRecordStatus): StringResource = when (status) {
     DnsLookupRecordStatus.DomainOrRecordNotFound -> MR.string.email_record_not_found

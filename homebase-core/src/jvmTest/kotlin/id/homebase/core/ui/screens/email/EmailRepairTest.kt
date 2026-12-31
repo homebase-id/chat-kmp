@@ -14,8 +14,10 @@ import id.homebase.api.client.mail.MailAppHealth
 import id.homebase.api.client.mail.MailAppStatus
 import id.homebase.api.client.mail.MailDnsPublishResult
 import id.homebase.api.client.mail.MailDnsRecord
+import id.homebase.api.client.mail.MailDnssecHealth
 import id.homebase.api.client.mail.MailHealthSeverity
 import id.homebase.api.client.mail.MailboxStatusResult
+import id.homebase.api.client.security.DnssecStatus
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.common.OdinId
 import id.homebase.api.youauth.AppSignIn
@@ -24,6 +26,7 @@ import id.homebase.core.config.EMAIL_APP
 import id.homebase.core.test.saveCardShot
 import id.homebase.core.test.setTestLocale
 import id.homebase.core.ui.screens.email.components.EmailHomeContent
+import id.homebase.core.ui.screens.email.components.nameToAdd
 import id.homebase.core.ui.screens.email.components.recordsToAdd
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.util.FailureReason
@@ -75,7 +78,16 @@ class EmailRepairTest {
         val returned = MailDnsPublishResult(dnsRecordsWritten = false, records = listOf(record("MX"), record("TXT"), record("TLSA")))
         val toAdd = broken.recordsToAdd(returned)
         assertEquals(listOf("MX", "TLSA"), toAdd.map { it.type })
-        assertEquals(setOf(DnsLookupRecordStatus.DomainOrRecordNotFound), toAdd.map { it.status }.toSet())
+        assertEquals(listOf(DnsLookupRecordStatus.DomainOrRecordNotFound, DnsLookupRecordStatus.Unknown), toAdd.map { it.status })
+    }
+
+    @Test
+    fun aRecordIsNamedInTheZoneItIsAddedTo() {
+        val dkim = record("TXT").copy(name = "s1._domainkey", domain = "s1._domainkey.frodo.example.com")
+        val records = listOf(record("MX"), dkim)
+        assertEquals(listOf("@", "s1._domainkey"), records.map(broken::nameToAdd))
+        val sub = broken.copy(dnssec = MailDnssecHealth(status = DnssecStatus.Inherited, enclosingZone = "example.com"))
+        assertEquals(listOf("frodo", "s1._domainkey.frodo"), records.map(sub::nameToAdd))
     }
 
     @Test
@@ -201,6 +213,9 @@ class EmailRepairTest {
             viewModel.await { it.repair != null }
             slow.complete(Unit)
             assertEquals("refused", viewModel.await { it.health != null && !it.isCheckingHealth }.repair?.relayError)
+
+            viewModel.onAction(EmailUiAction.HomeShown)
+            assertNull(viewModel.await { it.repair == null && !it.isCheckingHealth }.repair, "the answer from before it isn't reused")
         }
     }
 

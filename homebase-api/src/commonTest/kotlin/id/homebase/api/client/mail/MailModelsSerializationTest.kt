@@ -1,5 +1,6 @@
 package id.homebase.api.client.mail
 
+import id.homebase.api.client.security.DnssecStatus
 import id.homebase.api.serialization.OdinSystemSerializer
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -221,7 +222,7 @@ class MailModelsSerializationTest {
         val health = OdinSystemSerializer.deserialize<MailAppHealth>(json)
 
         assertEquals(MailHealthSeverity.Warning, health.severity)
-        assertEquals(MailDnssecHealth(needsAttention = true, breaksResolution = false), health.dnssec)
+        assertEquals(MailDnssecHealth(needsAttention = true, breaksResolution = false, status = DnssecStatus.ParentUnsigned, enclosingZone = ""), health.dnssec)
     }
 
     /**

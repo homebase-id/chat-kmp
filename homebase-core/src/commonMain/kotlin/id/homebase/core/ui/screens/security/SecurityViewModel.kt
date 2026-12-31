@@ -3,7 +3,6 @@ package id.homebase.core.ui.screens.security
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.homebase.api.client.auth.CredentialsManager
-import id.homebase.api.client.security.RecoveryInfo
 import id.homebase.api.client.security.SecurityProvider
 import id.homebase.api.client.security.ShardRequest
 import id.homebase.core.security.Checked
@@ -87,22 +86,18 @@ class SecurityViewModel(
             }
             coroutineScope {
                 launch {
-                    var stored: Checked<RecoveryInfo> = Checked.Checking
-                    var fallback: Job? = null
-                    if (_uiState.value.recovery is Checked.Checking) {
-                        // The live check waits for the trusted people's servers; the stored one fills the page meanwhile.
-                        stored = checked("stored recovery info") { security.getRecoveryInfo(live = false) }
-                        stored.orNull()?.let { info ->
-                            fallback = launch {
-                                // An old verdict on the trusted people is about to change, and the page with it.
-                                if (info.isConfigured && !info.isRiskCurrent) delay(WAIT_FOR_LIVE)
-                                _uiState.update { it.copy(recovery = Checked.Answer(info)) }
-                            }
+                    // The live check waits for the trusted people's servers; the stored one says the rest meanwhile.
+                    val stored = checked("stored recovery info") { securityCheck.storedRecovery() }
+                    val shown = stored.orNull()?.let { info ->
+                        launch {
+                            // An old verdict on the trusted people is about to change, and the page with it.
+                            if (info.isConfigured && !info.isRiskCurrent) delay(WAIT_FOR_LIVE)
+                            _uiState.update { it.copy(recovery = stored) }
                         }
                     }
                     val answer = checked("recovery info") { securityCheck.recovery() }
-                    fallback?.cancel()
-                    _uiState.update { it.copy(recovery = answer.orEarlier(if (it.recovery is Checked.Answer) it.recovery else stored), recheckFailure = failure ?: it.recheckFailure) }
+                    shown?.cancel()
+                    _uiState.update { it.copy(recovery = answer.orEarlier(if (stored is Checked.Answer) stored else it.recovery), recheckFailure = failure ?: it.recheckFailure) }
                 }
                 launch {
                     val answer = unchanged { checked("recovery requests") { securityCheck.requests() } }

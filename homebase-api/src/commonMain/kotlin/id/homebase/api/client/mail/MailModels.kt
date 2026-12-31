@@ -1,5 +1,6 @@
 package id.homebase.api.client.mail
 
+import id.homebase.api.client.security.DnssecStatus
 import id.homebase.api.serialization.UuidSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -164,8 +165,8 @@ enum class MailHealthSeverity {
 }
 
 /**
- * The two DNSSEC verdicts the app shows, from odin-core `DnssecHealthResult`. The raw status is
- * left undeclared on purpose: the server has already graded it.
+ * The two DNSSEC verdicts the app shows, from odin-core `DnssecHealthResult`: the server has already graded [status],
+ * which only says here whether the domain's records live in [enclosingZone].
  */
 @Serializable
 data class MailDnssecHealth(
@@ -173,6 +174,8 @@ data class MailDnssecHealth(
     val needsAttention: Boolean = false,
     /** A DS that matches no key: validating resolvers refuse the whole domain. */
     val breaksResolution: Boolean = false,
+    val status: DnssecStatus = DnssecStatus.Unknown,
+    val enclosingZone: String? = null,
 )
 
 @Serializable
