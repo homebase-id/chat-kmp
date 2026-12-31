@@ -16,6 +16,7 @@ import id.homebase.core.notifications.ClearReason
 import id.homebase.core.notifications.NotificationNavigationEvent
 import id.homebase.core.notifications.ReadNotificationClearer
 import id.homebase.core.notifications.NotificationService
+import id.homebase.core.security.SecurityCheck
 import id.homebase.core.updater.AppUpdates
 import id.homebase.core.updater.canOfferUpdate
 import id.homebase.core.upgrade.PendingUpgradeManager
@@ -42,6 +43,7 @@ class AppViewModel(
     private val pendingUpgradeManager: PendingUpgradeManager,
     private val conversationStream: ConversationStream,
     private val photoBackup: PhotoBackupEntry,
+    private val securityCheck: SecurityCheck,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(AppUiState())
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
@@ -128,11 +130,13 @@ class AppViewModel(
     /** Called when the app enters STARTED, focused or not: a dialog, Control Center or Face ID doesn't stop backup. */
     fun onVisible() {
         photoBackup.onAppForeground(runAfter = 10.seconds)
+        securityCheck.setAppOpen(true)
     }
 
     /** Called when the app leaves STARTED. */
     fun onHidden() {
         photoBackup.onAppBackground()
+        securityCheck.setAppOpen(false)
     }
 
     /** Keeps the app-icon badge in lock-step with the real unread total. */

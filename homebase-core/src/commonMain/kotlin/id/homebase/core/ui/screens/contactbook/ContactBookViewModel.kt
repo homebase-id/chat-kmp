@@ -29,6 +29,7 @@ import id.homebase.core.auth.AuthConnectionCoordinator
 import id.homebase.core.auth.toConnectionStatus
 import id.homebase.core.avatars.AppConnectionStatus
 import id.homebase.core.contactbook.ContactOverrideStore
+import id.homebase.core.security.SecurityCheck
 import id.homebase.core.ui.screens.contactbook.model.ContactBookEntry
 import id.homebase.core.ui.screens.contactbook.model.ContactBookSource
 import id.homebase.core.ui.screens.contactbook.model.ContactFieldOverlay
@@ -76,6 +77,7 @@ class ContactBookViewModel(
     ownerSessionRepository: OwnerSessionRepository,
     authConnectionCoordinator: AuthConnectionCoordinator,
     eventBus: EventBus,
+    private val securityCheck: SecurityCheck,
     val setUp: AppSetUp,
     val gate: MiniAppGate,
 ) : ViewModel() {
@@ -101,6 +103,7 @@ class ContactBookViewModel(
         val connectionStatus: AppConnectionStatus = AppConnectionStatus.Disconnected,
         val driveIsSyncing: Boolean = false,
         val hasDriveError: Boolean = false,
+        val needsAttention: Boolean = false,
     )
 
     private val _header = MutableStateFlow(HeaderBundle())
@@ -146,6 +149,9 @@ class ContactBookViewModel(
                         else -> Unit
                     }
                 }
+        }
+        viewModelScope.launch {
+            securityCheck.hints.collect { hints -> _header.update { it.copy(needsAttention = hints.inSettings) } }
         }
         // Circles tab + any open CircleMembersSheet now derive from ConnectionService.circles
         // directly instead of a one-shot fetch taken at the moment the circle was tapped —
@@ -373,6 +379,7 @@ class ContactBookViewModel(
             connectionStatus = header.connectionStatus,
             driveIsSyncing = header.driveIsSyncing,
             hasDriveError = header.hasDriveError,
+            needsAttention = header.needsAttention,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ContactBookUiState())
 

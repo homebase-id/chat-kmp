@@ -4305,6 +4305,19 @@
     <string name="security_hint_email">You have no verified recovery email</string>
     <string name="security_hint_password_old">You haven't verified your password in the last 6 months</string>
     <string name="security_hint_phrase_old">You haven't verified your recovery phrase in the last 6 months</string>
+    <string name="security_hint_domain">Your domain has a problem</string>
+    <string name="security_hint_dnssec">Your domain's DNSSEC isn't complete</string>
+    <string name="security_hint_mail">Your email needs attention</string>
+    <string name="security_card_friend_body">Reject the request, or approve it in the owner console.</string>
+    <string name="security_card_login_body">Log in to the owner console once to repair it.</string>
+    <string name="security_card_unrecoverable_body">Too few of your trusted people can help right now.</string>
+    <string name="security_card_email_body">It's how you start getting back into your account.</string>
+    <string name="security_card_domain_body">People may not reach you until its DNS records are fixed.</string>
+    <string name="security_card_mail_body">Mail may not reach you, or may be treated as spam.</string>
+    <string name="security_card_review">Review</string>
+    <string name="security_card_later">Later</string>
+    <string name="needs_attention">Needs attention</string>
+    <string name="owner_status_and_attention">%1$s, needs attention</string>
     <string name="security_hint_email_old">You haven't verified your recovery email in the last 6 months</string>
 
     <!-- Settings > Account > Your domain -->

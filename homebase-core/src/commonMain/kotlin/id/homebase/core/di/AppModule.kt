@@ -450,6 +450,7 @@ import id.homebase.core.location.tracking.createOneShotLocationProvider
 import id.homebase.core.location.tracking.LocationTracker
 import id.homebase.core.location.tracking.LocationTrackingCoordinator
 import id.homebase.core.location.tracking.createLocationTracker
+import id.homebase.core.security.SecurityCheck
 import id.homebase.core.ui.screens.location.LocationTrackUploaderService
 import id.homebase.core.ui.screens.location.EmergencyContactPickerViewModel
 import id.homebase.core.ui.screens.location.LocationViewModel
@@ -834,6 +835,7 @@ val appModule = module {
         OwnerAvatarStatus(
             connection = get<AuthConnectionCoordinator>().connectionState.map { it.toConnectionStatus() },
             events = get<EventBus>().events,
+            needsAttention = get<SecurityCheck>().hints.map { it.inSettings },
             scope = get(),
         )
     }
@@ -1522,6 +1524,7 @@ val appModule = module {
             ownerSessionRepository = get(),
             authConnectionCoordinator = get(),
             eventBus = get(),
+            securityCheck = get(),
             setUp = get(ContactsAppQualifier),
             gate = get(ContactsAppQualifier),
         )
@@ -1818,6 +1821,16 @@ val appModule = module {
     viewModelOf(::KeyboardSettingsViewModel)
     viewModelOf(::StorageSettingsViewModel)
     viewModelOf(::AccountSettingsViewModel)
+    single {
+        SecurityCheck(
+            credentials = get<CredentialsManager>().credentialsFlow,
+            security = get(),
+            mail = get(),
+            emailSignedIn = get<AppClients>().of(EMAIL_APP.slug).session::ready,
+            clock = Clock.System,
+            scope = get<kotlinx.coroutines.CoroutineScope>(),
+        )
+    }
     viewModelOf(::SecurityViewModel)
     viewModelOf(::YourDomainViewModel)
     viewModelOf(::DefragmenterViewModel)
@@ -1889,6 +1902,7 @@ val appModule = module {
             emailPreferences = get(),
             optionalDriveActivation = get(),
             mailProvider = get(),
+            securityCheck = get(),
             storageQuota = get(),
             emailStream = get(),
             credentialsManager = get(),

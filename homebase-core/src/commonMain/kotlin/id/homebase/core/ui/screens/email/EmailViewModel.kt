@@ -17,6 +17,7 @@ import id.homebase.core.email.launchMailClient
 import id.homebase.core.privatedrive.EmailPrivateDrive
 import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.privatedrive.PrivateDriveState
+import id.homebase.core.security.SecurityCheck
 import id.homebase.core.security.checkFailureReason
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.email.setup.EmailSetupStep
@@ -56,6 +57,7 @@ class EmailViewModel(
     private val emailPreferences: EmailPreferences,
     private val optionalDriveActivation: OptionalDriveActivation,
     private val mailProvider: MailProvider,
+    private val securityCheck: SecurityCheck,
     private val storageQuota: StorageQuota,
     private val emailStream: EmailStream,
     private val credentialsManager: CredentialsManager,
@@ -201,7 +203,7 @@ class EmailViewModel(
         healthJob = viewModelScope.launch {
             _uiState.update { it.copy(isCheckingHealth = true, healthError = null) }
             try {
-                val health = mailProvider.getHealth()
+                val health = securityCheck.emailHealth()
                 lastHealthCheck = TimeSource.Monotonic.markNow()
                 _uiState.update { state ->
                     // What it published is graded by this answer; records left to add by hand still are.

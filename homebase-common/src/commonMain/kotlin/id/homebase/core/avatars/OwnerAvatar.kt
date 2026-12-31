@@ -44,6 +44,7 @@ import id.homebase.core.ui.theme.ExtendedColors
 import id.homebase.core.util.ifTrue
 import id.homebase.core.image.uprightAspect
 import id.homebase.core.media.subsample.FlightEnd
+import id.homebase.core.widget.AttentionDot
 import id.homebase.resources.MR
 import id.homebase.resources.avatar_owner
 import org.jetbrains.compose.resources.ExperimentalResourceApi
@@ -60,6 +61,7 @@ fun OwnerAvatar(
     connectionStatus: AppConnectionStatus? = null,
     driveIsSyncing: Boolean? = null,
     hasDriveError: Boolean = false,
+    needsAttention: Boolean = false,
     /** Whatever the avatar sits on, so the status badge reads as cut out of it. */
     statusRingColor: Color = MaterialTheme.colorScheme.surface,
     options: AvatarOptions,
@@ -137,6 +139,9 @@ fun OwnerAvatar(
                 SyncArc(options.size)
             }
             OwnerStatusBadge(connectionStatus, hasDriveError, statusRingColor)
+        }
+        if (needsAttention) {
+            Box(Modifier.align(Alignment.TopEnd).background(statusRingColor, CircleShape).padding(2.dp)) { AttentionDot() }
         }
     }
 }

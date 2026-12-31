@@ -41,6 +41,8 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import id.homebase.core.security.SecurityHints
+import id.homebase.core.security.SecurityPlace
 import id.homebase.core.ui.assets.Apps
 import id.homebase.core.ui.assets.HomebaseIcons
 import id.homebase.core.ui.screens.card.SentCard
@@ -78,6 +80,13 @@ internal enum class SettingsCategory(
     Help(MR.string.settings_help, Icons.AutoMirrored.Outlined.HelpOutline),
 }
 
+private val SettingsCategory.place: SecurityPlace?
+    get() = when (this) {
+        SettingsCategory.Security -> SecurityPlace.Security
+        SettingsCategory.Account -> SecurityPlace.YourDomain
+        else -> null
+    }
+
 internal data class SettingsPaneTarget(
     val category: SettingsCategory,
     val appsPage: AppsPage? = null,
@@ -87,6 +96,8 @@ internal data class SettingsPaneTarget(
     val fromApp: Boolean = false,
     /** Account's own page, Your domain. */
     val yourDomain: Boolean = false,
+    /** Security, at the friends' requests. */
+    val helpOthers: Boolean = false,
 )
 
 /**
@@ -98,6 +109,14 @@ internal object SettingsPaneRequest {
 
     fun open(category: SettingsCategory, appsPage: AppsPage? = null, fromApp: Boolean = false) {
         pending = SettingsPaneTarget(category, appsPage, fromApp = fromApp)
+    }
+
+    fun openYourDomain() {
+        pending = SettingsPaneTarget(SettingsCategory.Account, yourDomain = true)
+    }
+
+    fun openSecurity(helpOthers: Boolean) {
+        pending = SettingsPaneTarget(SettingsCategory.Security, helpOthers = helpOthers)
     }
 
     fun openProfileCard(sentCard: SentCard? = null) {
@@ -112,6 +131,7 @@ internal fun SettingsSidebar(
     selected: SettingsCategory,
     onSelect: (SettingsCategory) -> Unit,
     modifier: Modifier = Modifier,
+    hints: SecurityHints = SecurityHints(),
 ) {
     val rowBounds = remember { mutableStateMapOf<SettingsCategory, Rect>() }
     val target = rowBounds[selected]
@@ -154,6 +174,7 @@ internal fun SettingsSidebar(
             NavigationDrawerItem(
                 label = { Text(stringResource(category.label)) },
                 icon = { Icon(category.icon, contentDescription = null) },
+                badge = attentionDot(category.place?.let(hints::at) == true),
                 selected = category == selected,
                 onClick = { onSelect(category) },
                 modifier = Modifier

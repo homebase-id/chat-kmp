@@ -87,11 +87,14 @@ import id.homebase.resources.security_email_missing
 import id.homebase.resources.security_email_status
 import id.homebase.resources.security_help_others
 import id.homebase.resources.security_help_others_count
+import id.homebase.resources.security_hint_dnssec
+import id.homebase.resources.security_hint_domain
 import id.homebase.resources.security_hint_email
 import id.homebase.resources.security_hint_email_old
 import id.homebase.resources.security_hint_friend
 import id.homebase.resources.security_hint_login
 import id.homebase.resources.security_hint_login_action
+import id.homebase.resources.security_hint_mail
 import id.homebase.resources.security_hint_password_old
 import id.homebase.resources.security_hint_phrase_not_stored
 import id.homebase.resources.security_hint_phrase_old
@@ -388,6 +391,8 @@ private fun AttentionRow(hint: SecurityHint, onOpenPage: (OwnerConsolePage) -> U
         SecurityHint.RecoveryNotPossible, SecurityHint.RecoveryNotSetUp, SecurityHint.PhraseNeverStored -> OwnerConsolePage.PasswordRecovery
         SecurityHint.RecoveryEmailNotVerified, SecurityHint.PasswordOld, SecurityHint.PhraseOld, SecurityHint.RecoveryEmailOld ->
             OwnerConsolePage.SecurityOverview
+        // Shown on their own pages.
+        SecurityHint.DomainBroken, SecurityHint.DnssecIncomplete, SecurityHint.EmailBroken -> return
     }
     val isCard = hint.level == SecurityHintLevel.Card
     SettingsRow(
@@ -411,6 +416,9 @@ internal val SecurityHint.text: StringResource
         SecurityHint.PasswordOld -> MR.string.security_hint_password_old
         SecurityHint.PhraseOld -> MR.string.security_hint_phrase_old
         SecurityHint.RecoveryEmailOld -> MR.string.security_hint_email_old
+        SecurityHint.DomainBroken -> MR.string.security_hint_domain
+        SecurityHint.DnssecIncomplete -> MR.string.security_hint_dnssec
+        SecurityHint.EmailBroken -> MR.string.security_hint_mail
     }
 
 @Composable

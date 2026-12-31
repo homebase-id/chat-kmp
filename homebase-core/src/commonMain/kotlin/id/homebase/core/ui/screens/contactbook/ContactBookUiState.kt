@@ -220,6 +220,7 @@ data class ContactBookUiState(
     val driveIsSyncing: Boolean = false,
     /** The last sync pass failed — the avatar dot turns amber. */
     val hasDriveError: Boolean = false,
+    val needsAttention: Boolean = false,
 )
 
 sealed interface ContactBookUiAction {

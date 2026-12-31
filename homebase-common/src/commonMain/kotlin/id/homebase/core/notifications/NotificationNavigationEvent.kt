@@ -25,6 +25,9 @@ sealed class NotificationNavigationEvent {
      */
     data class OpenConnectionRequest(val odinId: String) : NotificationNavigationEvent()
 
+    /** Open Settings > Security, at the friends' requests when [helpOthers]. */
+    data class OpenSecurity(val helpOthers: Boolean) : NotificationNavigationEvent()
+
     /**
      * Navigate to the WebDrop screen after the user shares files into "New
      * WebDrop" from the OS share sheet: the share flow has already seeded

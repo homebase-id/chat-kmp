@@ -121,9 +121,10 @@ sealed class Route {
     @SerialName("account-settings")
     data object AccountSettings : Route() { @JvmField internal val Companion = this }
 
+    /** [helpOthers] opens it at the friends' requests. */
     @Serializable
     @SerialName("security-settings")
-    data object SecuritySettings : Route() { @JvmField internal val Companion = this }
+    data class SecuritySettings(val helpOthers: Boolean = false) : Route()
 
     @Serializable
     @SerialName("your-domain")

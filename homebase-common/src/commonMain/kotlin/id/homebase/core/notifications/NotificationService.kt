@@ -98,20 +98,22 @@ internal fun buildCompanionAppUrlEvent(
                 "https://$ownDomain/apps/community/redirect/$typeId/$tagId"
             )
 
-        OWNER_APP_ID -> {
-            val path = when (typeId) {
-                OWNER_SHARD_REQUESTED_TYPE_ID -> "security/release-shards"
-                OWNER_RISK_REPORT_GENERATED_TYPE_ID -> "security/overview"
-                else -> "connections"
-            }
-            NotificationNavigationEvent.OpenUrl("https://$ownDomain/owner/$path")
-        }
+        OWNER_APP_ID ->
+            NotificationNavigationEvent.OpenUrl("https://$ownDomain/owner/connections")
 
         MAIL_APP_ID ->
             NotificationNavigationEvent.OpenUrl("https://$ownDomain/apps/mail/inbox/$typeId")
 
         else -> null
     }
+}
+
+/** The two owner notifications Settings > Security answers; null for any other. */
+internal fun buildSecurityTapEvent(appId: String, typeId: String): NotificationNavigationEvent.OpenSecurity? = when {
+    appId != OWNER_APP_ID -> null
+    typeId == OWNER_RISK_REPORT_GENERATED_TYPE_ID -> NotificationNavigationEvent.OpenSecurity(helpOthers = false)
+    typeId == OWNER_SHARD_REQUESTED_TYPE_ID -> NotificationNavigationEvent.OpenSecurity(helpOthers = true)
+    else -> null
 }
 
 /** Apps whose notifications open the logged-in identity's own web app in the browser. */
@@ -781,6 +783,7 @@ class NotificationService(
             }
             val connectionRequestTap =
                 buildConnectionRequestTapEvent(appId, typeId, notification.senderId)
+            val securityTap = buildSecurityTapEvent(appId, typeId)
             when {
                 // The old Moments app's posts and comments ride on the chat appId (a post has
                 // typeId == tagId, a comment the sentinel tagId). That app is gone, so the tap
@@ -827,6 +830,8 @@ class NotificationService(
                     }
                     emitNavigationEvent(connectionRequestTap)
                 }
+
+                securityTap != null -> emitNavigationEvent(securityTap)
 
                 appId == FEED_APP_ID ->
                     emitNavigationEvent(buildFeedTapEvent(tagId))

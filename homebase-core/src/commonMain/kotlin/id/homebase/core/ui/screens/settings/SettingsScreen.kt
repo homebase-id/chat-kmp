@@ -74,11 +74,15 @@ import id.homebase.core.ui.theme.ExtendedColors
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.isDesktopOrWeb
+import id.homebase.core.widget.AttentionDot
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.core.widget.SettingsTopBar
 import id.homebase.core.permissions.PermissionType
 import id.homebase.core.permissions.createPermissionsManager
+import id.homebase.core.security.SecurityCheck
+import id.homebase.core.security.SecurityHints
+import id.homebase.core.security.SecurityPlace
 import id.homebase.resources.MR
 import id.homebase.resources.webdrop_home_subtitle
 import id.homebase.resources.webdrop_label
@@ -125,6 +129,7 @@ import id.homebase.resources.settings_email_desc
 import id.homebase.resources.email_settings_section
 import id.homebase.resources.vault_settings_section
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
 import id.homebase.core.ui.assets.Apps
 import id.homebase.core.ui.assets.HomebaseIcons
 
@@ -185,10 +190,12 @@ fun SettingsScreen(
         }
     }
 
+    val hints by koinInject<SecurityCheck>().hints.collectAsStateWithLifecycle()
     SettingsUi(
         uiState = uiState,
         onAction = onAction,
         actions = actions,
+        hints = hints,
     )
 }
 
@@ -198,7 +205,7 @@ fun SettingsUi(
     uiState: SettingsUiState,
     onAction: (SettingsUiAction) -> Unit,
     actions: SettingsActions,
-    // Defaults to hidden so previews and tests that do not care stay unchanged.
+    hints: SecurityHints = SecurityHints(),
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
@@ -243,6 +250,7 @@ fun SettingsUi(
                     title = stringResource(MR.string.security_title),
                     supportingText = stringResource(MR.string.security_desc),
                     action = SettingsRowAction.Navigate(actions.onSecurity),
+                    status = attentionDot(hints.at(SecurityPlace.Security)),
                 )
             }
 
@@ -287,6 +295,7 @@ fun SettingsUi(
                     title = stringResource(MR.string.settings_account),
                     supportingText = stringResource(MR.string.settings_account_desc),
                     action = SettingsRowAction.Navigate(actions.onAccount),
+                    status = attentionDot(hints.at(SecurityPlace.YourDomain)),
                 )
             }
 
@@ -370,6 +379,9 @@ fun SettingsUi(
         }
     }
 }
+
+/** A row's status when there is something to fix behind it. */
+internal fun attentionDot(shown: Boolean): (@Composable () -> Unit)? = if (shown) ({ AttentionDot() }) else null
 
 @Composable
 private fun IdentityHeader(

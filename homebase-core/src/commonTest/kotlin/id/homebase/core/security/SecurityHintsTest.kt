@@ -1,5 +1,12 @@
 package id.homebase.core.security
 
+import id.homebase.api.client.mail.MailAppHealth
+import id.homebase.api.client.mail.MailDnsRecord
+import id.homebase.api.client.mail.MailDnssecHealth
+import id.homebase.api.client.mail.MailHealthSeverity
+import id.homebase.api.client.security.DnsHealth
+import id.homebase.api.client.security.DnssecHealth
+import id.homebase.api.client.security.DnssecStatus
 import id.homebase.api.client.security.RecoveryInfo
 import id.homebase.api.client.security.RecoveryRisk
 import id.homebase.api.client.security.ShardRequest
@@ -73,11 +80,42 @@ class SecurityHintsTest {
     fun aFriendWaiting() =
         assertEquals(setOf(SecurityHint.FriendWaiting), listOf(ShardRequest(Uuid.random(), OdinId("sam.dotyou.cloud"))).hints())
 
+    private fun dns(recordsAreValid: Boolean = true, needsAttention: Boolean = false, breaksResolution: Boolean = false) = DnsHealth(
+        recordsAreValid = recordsAreValid,
+        dnssec = DnssecHealth(status = DnssecStatus.DsMissing, needsAttention = needsAttention, breaksResolution = breaksResolution),
+    )
+
+    @Test
+    fun theDomainCarriesTheServersOwnVerdicts() {
+        assertEquals(emptySet(), dns().hints())
+        assertEquals(setOf(SecurityHint.DnssecIncomplete), dns(needsAttention = true).hints())
+        assertEquals(setOf(SecurityHint.DomainBroken), dns(recordsAreValid = false).hints())
+        assertEquals(setOf(SecurityHint.DomainBroken), dns(needsAttention = true, breaksResolution = true).hints())
+    }
+
+    @Test
+    fun emailIsBrokenByItsRecordsOrErrorsNotByWarningsOrDnssec() {
+        val works = MailAppHealth(tenantMailEnabled = true, activated = true, severity = MailHealthSeverity.Ok)
+        val mx = MailDnsRecord(type = "MX", domain = "frodo.example.com", value = "mail")
+        assertEquals(emptySet(), works.hints())
+        assertEquals(emptySet(), works.copy(severity = MailHealthSeverity.Warning, warnings = listOf("w")).hints())
+        assertEquals(emptySet(), works.copy(severity = MailHealthSeverity.Error, dnssec = MailDnssecHealth(breaksResolution = true)).hints())
+        assertEquals(setOf(SecurityHint.EmailBroken), works.copy(brokenRecords = listOf(mx)).hints())
+        assertEquals(setOf(SecurityHint.EmailBroken), works.copy(errors = listOf("e")).hints())
+        assertEquals(emptySet(), works.copy(activated = false, brokenRecords = listOf(mx)).hints())
+    }
+
+    @Test
+    fun eachHintOpensWhereItIsFixed() {
+        assertEquals(setOf(SecurityHint.DomainBroken, SecurityHint.DnssecIncomplete), SecurityHint.entries.filter { it.place == SecurityPlace.YourDomain }.toSet())
+        assertEquals(listOf(SecurityHint.EmailBroken), SecurityHint.entries.filter { it.place == SecurityPlace.Email })
+    }
+
     @Test
     fun theTableSetsTheLevels() {
         val dots = setOf(
             SecurityHint.PasswordOld, SecurityHint.PhraseOld, SecurityHint.RecoveryEmailOld,
-            SecurityHint.PhraseNeverStored, SecurityHint.RecoveryNotSetUp,
+            SecurityHint.PhraseNeverStored, SecurityHint.RecoveryNotSetUp, SecurityHint.DnssecIncomplete,
         )
         assertEquals(dots, SecurityHint.entries.filter { it.level == SecurityHintLevel.Dot }.toSet())
     }

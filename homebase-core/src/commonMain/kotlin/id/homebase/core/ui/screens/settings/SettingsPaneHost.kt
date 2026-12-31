@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import id.homebase.core.security.SecurityCheck
 import id.homebase.core.ui.screens.account.AccountSettingsScreen
 import id.homebase.core.ui.screens.appearance.AppearanceSettingsScreen
 import id.homebase.core.ui.screens.card.ProfileCardEditorScreen
@@ -51,6 +52,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import id.homebase.api.client.mail.MailboxMode
 import kotlin.uuid.ExperimentalUuidApi
@@ -78,6 +80,9 @@ internal fun SettingsPaneHost(
     var category by remember { mutableStateOf(requested?.category ?: SettingsCategory.General) }
     var appsPage by remember { mutableStateOf(requested?.appsPage) }
     var yourDomain by remember { mutableStateOf(requested?.yourDomain == true) }
+    // Until another category is picked: coming back to Security starts at its top.
+    var helpOthers by remember { mutableStateOf(requested?.helpOthers == true) }
+    val hints by koinInject<SecurityCheck>().hints.collectAsStateWithLifecycle()
     val openedOverApp = requested?.appsPage?.takeIf { requested.fromApp }
     // Saveable: the cropper is a route of its own, so it takes this dialog out of composition while it runs.
     var profilePage by rememberSaveable { mutableStateOf(if (requested?.profileCard == true) ProfilePage.Card else null) }
@@ -123,7 +128,9 @@ internal fun SettingsPaneHost(
                         profilePage = null
                         appsPage = null
                         yourDomain = false
+                        helpOthers = false
                     },
+                    hints = hints,
                 )
                 VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
@@ -153,6 +160,7 @@ internal fun SettingsPaneHost(
                             category = shownCategory,
                             appsPage = shownAppsPage,
                             yourDomain = shownDomain,
+                            helpOthers = helpOthers,
                             openedOverApp = openedOverApp,
                             onDismiss = onDismiss,
                             onSelectCategory = { category = it },
@@ -216,6 +224,7 @@ private fun CategoryPage(
     category: SettingsCategory,
     appsPage: AppsPage?,
     yourDomain: Boolean,
+    helpOthers: Boolean,
     openedOverApp: AppsPage?,
     onDismiss: () -> Unit,
     onSelectCategory: (SettingsCategory) -> Unit,
@@ -250,6 +259,7 @@ private fun CategoryPage(
         SettingsCategory.Security -> SecurityScreen(
             viewModel = koinViewModel(),
             onBackClick = onDismiss,
+            helpOthers = helpOthers,
         )
 
         SettingsCategory.Notifications -> NotificationSettingsScreen(

@@ -36,6 +36,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.storage.HostingProvider
 import id.homebase.core.security.Checked
+import id.homebase.core.security.SecurityCheck
+import id.homebase.core.security.SecurityPlace
 import id.homebase.core.security.orNull
 import id.homebase.core.ui.screens.nudge.publicPageProvider
 import id.homebase.core.ui.screens.settings.SettingsUiAction
@@ -54,6 +56,7 @@ import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.core.widget.SettingsSectionHeader
 import id.homebase.core.ui.screens.settings.SettingsDetailScaffold
+import id.homebase.core.ui.screens.settings.attentionDot
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
 import id.homebase.resources.domain_desc
@@ -91,6 +94,7 @@ import id.homebase.resources.storage_account_full
 import id.homebase.resources.storage_full_upload_failed
 import kotlin.time.Instant
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
 
 /**
  * Settings > Account: the plan and storage, what to do when it is full, log out, and delete account. The
@@ -109,6 +113,7 @@ fun AccountSettingsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
+    val hints by koinInject<SecurityCheck>().hints.collectAsStateWithLifecycle()
 
     LaunchedEffect(uiState.uiEvent) {
         when (val event = uiState.uiEvent) {
@@ -154,6 +159,7 @@ fun AccountSettingsScreen(
             onLogout = { settingsViewModel.onAction(SettingsUiAction.LogoutClicked) },
             onDeleteAccount = { settingsViewModel.onAction(SettingsUiAction.DeleteAccount) },
             onOpenDomain = onOpenDomain,
+            domainNeedsAttention = hints.at(SecurityPlace.YourDomain),
             onBackClick = onBackClick,
         )
 
@@ -176,6 +182,7 @@ fun AccountSettingsUi(
     onDeleteAccount: () -> Unit,
     onOpenDomain: () -> Unit,
     onBackClick: () -> Unit,
+    domainNeedsAttention: Boolean = false,
 ) {
     if (uiState.showUpgradeDialog) {
         UpgradeDialog(
@@ -208,6 +215,7 @@ fun AccountSettingsUi(
             title = stringResource(MR.string.domain_title),
             supportingText = stringResource(MR.string.domain_desc),
             action = SettingsRowAction.Navigate(onOpenDomain),
+            status = attentionDot(domainNeedsAttention),
         )
         SettingsRow(
             modifier = Modifier.testTag("logoutButton"),

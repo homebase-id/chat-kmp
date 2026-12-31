@@ -66,26 +66,6 @@ class CompanionAppUrlTest {
     }
 
     @Test
-    fun ownerRiskReport_opensSecurityOverview() {
-        val event =
-            buildCompanionAppUrlEvent(OWNER_APP_ID, ownDomain, OWNER_RISK_REPORT_GENERATED_TYPE_ID, "y")
-        assertEquals(
-            NotificationNavigationEvent.OpenUrl("https://frodo.dotyou.cloud/owner/security/overview"),
-            event,
-        )
-    }
-
-    @Test
-    fun ownerShardRequested_opensReleaseShards() {
-        val event =
-            buildCompanionAppUrlEvent(OWNER_APP_ID, ownDomain, OWNER_SHARD_REQUESTED_TYPE_ID, "y")
-        assertEquals(
-            NotificationNavigationEvent.OpenUrl("https://frodo.dotyou.cloud/owner/security/release-shards"),
-            event,
-        )
-    }
-
-    @Test
     fun owner_opensOwnConnections() {
         val event = buildCompanionAppUrlEvent(OWNER_APP_ID, ownDomain, "x", "y")
         assertEquals(
@@ -207,7 +187,25 @@ class CompanionAppUrlTest {
 
     // endregion
 
-    // region buildConnectionRequestTapEvent — the one owner tap that stays in-app
+    // region buildSecurityTapEvent — opens Settings > Security in-app
+
+    @Test
+    fun riskReport_opensTheSecurityPage() =
+        assertEquals(NotificationNavigationEvent.OpenSecurity(helpOthers = false), buildSecurityTapEvent(OWNER_APP_ID, OWNER_RISK_REPORT_GENERATED_TYPE_ID))
+
+    @Test
+    fun recoveryRequest_opensHelpOthersRecover() =
+        assertEquals(NotificationNavigationEvent.OpenSecurity(helpOthers = true), buildSecurityTapEvent(OWNER_APP_ID, OWNER_SHARD_REQUESTED_TYPE_ID))
+
+    @Test
+    fun anyOtherNotification_isNotASecurityTap() {
+        assertNull(buildSecurityTapEvent(OWNER_APP_ID, OWNER_FOLLOWER_TYPE_ID))
+        assertNull(buildSecurityTapEvent(AppConfig.APP_ID, OWNER_SHARD_REQUESTED_TYPE_ID))
+    }
+
+    // endregion
+
+    // region buildConnectionRequestTapEvent — reviewed in-app
 
     @Test
     fun connectionRequest_opensRequesterContactDetail() {

@@ -15,12 +15,15 @@ data class OwnerAvatarState(
     val connectionStatus: AppConnectionStatus = AppConnectionStatus.Connecting,
     val driveIsSyncing: Boolean = false,
     val hasDriveError: Boolean = false,
+    /** Something behind Settings, which the avatar opens, needs fixing. */
+    val needsAttention: Boolean = false,
 )
 
 /** The one source of the owner avatar's connection/sync ring, read by the chat list and the rail. */
 class OwnerAvatarStatus(
     connection: Flow<AppConnectionStatus>,
     events: Flow<BackendEvent>,
+    needsAttention: Flow<Boolean>,
     scope: CoroutineScope,
 ) {
     private val sync: Flow<Pair<Boolean, Boolean>> = events
@@ -33,8 +36,8 @@ class OwnerAvatarStatus(
         }
         .onStart { emit(false to false) }
 
-    val state: StateFlow<OwnerAvatarState> = combine(connection, sync) { status, (syncing, error) ->
-        OwnerAvatarState(status, syncing, error)
+    val state: StateFlow<OwnerAvatarState> = combine(connection, sync, needsAttention) { status, (syncing, error), attention ->
+        OwnerAvatarState(status, syncing, error, attention)
     }.stateIn(scope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), OwnerAvatarState())
 
     private companion object {

@@ -7,6 +7,7 @@ import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.security.SecurityProvider
 import id.homebase.api.client.security.ShardRequest
 import id.homebase.core.security.Checked
+import id.homebase.core.security.SecurityCheck
 import id.homebase.core.security.checkFailureReason
 import id.homebase.core.security.checked
 import id.homebase.core.security.orNull
@@ -27,6 +28,7 @@ import kotlinx.coroutines.launch
 
 class SecurityViewModel(
     private val security: SecurityProvider,
+    private val securityCheck: SecurityCheck,
     private val credentialsManager: CredentialsManager,
 ) : ViewModel() {
 
@@ -66,11 +68,11 @@ class SecurityViewModel(
             _uiState.update { it.copy(isChecking = true) }
             coroutineScope {
                 launch {
-                    val answer = checked("recovery info") { security.getRecoveryInfo(live = true) }
+                    val answer = checked("recovery info") { securityCheck.recovery() }
                     _uiState.update { it.copy(recovery = answer) }
                 }
                 launch {
-                    val answer = checked("recovery requests") { security.getShardRequests() }
+                    val answer = checked("recovery requests") { securityCheck.requests() }
                     _uiState.update { it.copy(requests = answer) }
                 }
                 launch {
@@ -105,7 +107,7 @@ class SecurityViewModel(
         _uiState.update { it.copy(rejecting = it.rejecting + request.shardId) }
         viewModelScope.launch {
             try {
-                security.rejectShardRequest(request)
+                securityCheck.reject(request, left = _uiState.value.requests.orNull().orEmpty() - request)
                 _uiState.update { state ->
                     val left = state.requests.orNull()?.minus(request)
                     state.copy(requests = left?.let { Checked.Answer(it) } ?: state.requests)

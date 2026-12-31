@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.home
 
+import id.homebase.core.security.SecurityPlace
 import id.homebase.core.ui.assets.RssFeedOutlined
 import id.homebase.resources.nav_feed
 import id.homebase.resources.settings_feed_desc
@@ -82,6 +83,7 @@ import id.homebase.resources.photobase_label
 import id.homebase.resources.filesync_home_subtitle
 import id.homebase.resources.calls_home_subtitle
 import id.homebase.resources.nav_calls
+import id.homebase.resources.needs_attention
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
@@ -94,6 +96,7 @@ internal fun HomeScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val locationAttention by viewModel.locationAttention.collectAsStateWithLifecycle()
+    val securityHints by viewModel.securityHints.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -144,6 +147,7 @@ internal fun HomeScreen(
         onOpenApp = onOpenApp,
         callsAvailable = callsAvailable,
         locationAttention = locationAttention,
+        emailAttention = securityHints.at(SecurityPlace.Email),
     )
 }
 
@@ -155,6 +159,7 @@ internal fun HomeUi(
     onOpenApp: (AppsPage) -> Unit = {},
     callsAvailable: Boolean = false,
     locationAttention: Boolean = false,
+    emailAttention: Boolean = false,
 ) {
     val scrollState = rememberScrollState()
     Scaffold(
@@ -185,7 +190,7 @@ internal fun HomeUi(
                 if (page == AppsPage.Chat || page == AppsPage.Calls && !callsAvailable) continue
                 if (!first) Spacer(modifier = Modifier.height(12.dp))
                 first = false
-                AppCard(page, { onOpenApp(page) }, locationAttention)
+                AppCard(page, { onOpenApp(page) }, locationAttention, emailAttention)
             }
 
             Spacer(modifier = Modifier.height(48.dp))
@@ -196,7 +201,7 @@ internal fun HomeUi(
 }
 
 @Composable
-private fun AppCard(page: AppsPage, onClick: () -> Unit, locationAttention: Boolean) = when (page) {
+private fun AppCard(page: AppsPage, onClick: () -> Unit, locationAttention: Boolean, emailAttention: Boolean) = when (page) {
     // Chat is a tab of its own: the loop skips it.
     AppsPage.Chat -> Unit
     AppsPage.Photobase -> FeatureCard(
@@ -237,6 +242,8 @@ private fun AppCard(page: AppsPage, onClick: () -> Unit, locationAttention: Bool
         label = stringResource(MR.string.email_label),
         subtitle = stringResource(MR.string.email_home_subtitle),
         onClick = onClick,
+        badged = emailAttention,
+        badgeContentDescription = stringResource(MR.string.needs_attention),
         modifier = Modifier.testTag("homeEmailCard"),
     )
     AppsPage.Calls -> FeatureCard(

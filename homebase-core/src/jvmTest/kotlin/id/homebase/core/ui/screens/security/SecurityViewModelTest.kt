@@ -2,9 +2,12 @@ package id.homebase.core.ui.screens.security
 
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.mail.MailProvider
 import id.homebase.api.client.security.SecurityProvider
 import id.homebase.api.common.SecureByteArray
 import id.homebase.core.security.Checked
+import id.homebase.core.security.SecurityCheck
+import id.homebase.core.security.SecurityHint
 import id.homebase.core.security.orNull
 import id.homebase.core.util.FailureReason
 import id.homebase.resources.MR
@@ -14,9 +17,11 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
@@ -27,6 +32,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -36,10 +42,16 @@ class SecurityViewModelTest {
     fun main() = Dispatchers.setMain(Dispatchers.Unconfined)
 
     @AfterTest
-    fun reset() = Dispatchers.resetMain()
+    fun reset() {
+        checking.cancel()
+        Dispatchers.resetMain()
+    }
 
     private val asked = mutableListOf<String>()
     private var status = HttpStatusCode.OK
+
+    private val checking = CoroutineScope(Dispatchers.Default)
+    private lateinit var check: SecurityCheck
 
     private suspend fun viewModel(): SecurityViewModel {
         val credentials = CredentialsManager().apply { setActiveCredentials(ApiCredentials.create(FRODO, "chat", SecureByteArray(ByteArray(16)))) }
@@ -56,7 +68,10 @@ class SecurityViewModelTest {
                 status,
             )
         })
-        return SecurityViewModel(SecurityProvider(client, credentials), credentials)
+        val security = SecurityProvider(client, credentials)
+        check = SecurityCheck(credentials.credentialsFlow, security, MailProvider(client, credentials), { false }, Clock.System, checking)
+        withTimeout(10.seconds) { check.hints.first { it.identity == FRODO } }
+        return SecurityViewModel(security, check, credentials)
     }
 
     private suspend fun SecurityViewModel.until(done: (SecurityUiState) -> Boolean) = withTimeout(10.seconds) { uiState.first(done) }
@@ -74,7 +89,7 @@ class SecurityViewModelTest {
         status = HttpStatusCode.Forbidden
         val state = viewModel().until { it.recovery is Checked.Failed && it.requests is Checked.Failed }
         assertEquals(FailureReason.Known(MR.string.security_server_refused), state.failure)
-        assertEquals(emptyList(), state.attention(kotlin.time.Clock.System.now()))
+        assertEquals(emptyList(), state.attention(Clock.System.now()))
     }
 
     @Test
@@ -92,6 +107,7 @@ class SecurityViewModelTest {
     fun aRejectedRequestLeavesTheListAndAFailedOneStays() = runBlocking<Unit> {
         val viewModel = viewModel()
         viewModel.until { !it.isChecking && it.requests is Checked.Answer }
+        assertEquals(SecurityHint.FriendWaiting, check.hints.value.card, "what the page finds is the hint at once")
 
         status = HttpStatusCode.Forbidden
         val failed = async(Dispatchers.Unconfined) { viewModel.events.first() }
@@ -104,6 +120,7 @@ class SecurityViewModelTest {
         status = HttpStatusCode.OK
         viewModel.onAction(SecurityUiAction.RejectClicked(samsRequest))
         viewModel.until { it.requests.orNull()?.isEmpty() == true && it.rejecting.isEmpty() }
+        assertEquals(false, SecurityHint.FriendWaiting in check.hints.value.all)
     }
 
     @Test
