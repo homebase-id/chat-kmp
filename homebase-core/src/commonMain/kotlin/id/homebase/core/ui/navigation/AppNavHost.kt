@@ -217,6 +217,7 @@ import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.ui.screens.card.StartCardHostWhenSettled
 import id.homebase.core.ui.screens.profile.ProfileAvatarEditScreen
 import id.homebase.core.ui.screens.account.AccountSettingsScreen
+import id.homebase.core.ui.screens.domain.YourDomainScreen
 import id.homebase.core.ui.screens.security.SecurityScreen
 import id.homebase.core.ui.screens.settings.SettingsActions
 import id.homebase.core.ui.screens.settings.SettingsCategory
@@ -2709,6 +2710,16 @@ fun AppNavHost(
                                         settingsViewModel = koinViewModel(
                                             viewModelStoreOwner = rememberSettingsOwner(navController, entry),
                                         ),
+                                        onOpenDomain = { navController.navigate(Route.YourDomain) },
+                                        onBackClick = { navController.popBackStack() },
+                                    )
+                                }
+                            }
+
+                            paneDestination<Route.YourDomain>(onDismiss = { navController.popBackStack() }) {
+                                if (isAuthenticated) {
+                                    YourDomainScreen(
+                                        viewModel = koinViewModel(),
                                         onBackClick = { navController.popBackStack() },
                                     )
                                 }

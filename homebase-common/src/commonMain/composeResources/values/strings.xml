@@ -4299,4 +4299,34 @@
     <string name="security_hint_password_old">You haven't verified your password in the last 6 months</string>
     <string name="security_hint_phrase_old">You haven't verified your recovery phrase in the last 6 months</string>
     <string name="security_hint_email_old">You haven't verified your recovery email in the last 6 months</string>
+
+    <!-- Settings > Account > Your domain -->
+    <string name="domain_title">Your domain</string>
+    <string name="domain_desc">DNS and DNSSEC status</string>
+    <string name="domain_check_again">Check again</string>
+    <string name="domain_checking">Checking…</string>
+    <string name="domain_check_failed">Couldn't check your domain. %1$s</string>
+    <string name="domain_dns">DNS</string>
+    <string name="domain_dns_homebase">Your DNS is set up correctly. It uses Homebase's servers, so there is nothing for you to do.</string>
+    <string name="domain_dns_homebase_incomplete">Your domain uses Homebase's servers, but some records are missing or wrong. Check again in a few minutes, and contact support if it stays this way.</string>
+    <string name="domain_dns_correct">Your DNS records are set up correctly.</string>
+    <string name="domain_dns_broken">Some of your DNS records are missing or wrong, so your identity may not be reachable. Fix these where your domain's DNS is managed:</string>
+    <string name="domain_records">Working records</string>
+    <string name="domain_record_optional_not_set">%1$s is optional and not set. That's fine.</string>
+    <string name="domain_record_optional_elsewhere">%1$s is optional and doesn't point at your identity. That's fine if you meant it to.</string>
+    <string name="domain_dnssec">DNSSEC</string>
+    <string name="domain_dnssec_not_checked">DNSSEC couldn't be checked right now.</string>
+    <string name="domain_dnssec_secure">Fully active, with an unbroken chain of trust.</string>
+    <string name="domain_dnssec_inherited">Set for %1$s, which your domain is part of. There is nothing for you to do.</string>
+    <string name="domain_dnssec_enclosing_broken">DNSSEC for %1$s, which your domain is part of, is broken, so some networks can't find your domain. This is on our side, and we are looking into it.</string>
+    <string name="domain_dnssec_enclosing_incomplete">DNSSEC for %1$s, which your domain is part of, isn't complete. This is on our side, so there is nothing for you to do.</string>
+    <string name="domain_dnssec_unsigned">DNSSEC isn't set up. Turn on zone signing where your domain's DNS is managed, then add the DS record it gives you at your registrar.</string>
+    <string name="domain_dnssec_parent_unsigned">Your domain is signed, but %1$s above it isn't. Turn on DNSSEC for %1$s where it is hosted, then add this DS record there:</string>
+    <string name="domain_dnssec_mismatch">The DS record published for your domain doesn't match its keys, so some networks refuse to find your domain. Remove or replace it at your registrar.</string>
+    <string name="domain_dnssec_ds_published">Published now:</string>
+    <string name="domain_dnssec_ds_expected">What it should be:</string>
+    <string name="domain_dnssec_ds_missing">DNSSEC isn't complete. Add this DS record at your registrar:</string>
+    <string name="domain_copy_ds">Copy DS record</string>
+    <string name="settings_delete_account_scheduled">Scheduled for deletion on %1$s</string>
+    <string name="settings_delete_account_not_checked">Couldn't check if a deletion is scheduled</string>
 </resources>

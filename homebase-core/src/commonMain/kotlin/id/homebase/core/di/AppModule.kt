@@ -393,6 +393,7 @@ import id.homebase.core.ui.screens.defragmenter.DefragmenterViewModel
 import id.homebase.core.ui.screens.defragmenter.service.DefragSource
 import id.homebase.core.ui.screens.defragmenter.service.LiveDefragSource
 import id.homebase.core.ui.screens.account.AccountSettingsViewModel
+import id.homebase.core.ui.screens.domain.YourDomainViewModel
 import id.homebase.core.ui.screens.security.SecurityViewModel
 import id.homebase.core.ui.screens.storage.StorageSettingsViewModel
 import id.homebase.core.upgrade.PendingUpgradeManager
@@ -1818,6 +1819,7 @@ val appModule = module {
     viewModelOf(::StorageSettingsViewModel)
     viewModelOf(::AccountSettingsViewModel)
     viewModelOf(::SecurityViewModel)
+    viewModelOf(::YourDomainViewModel)
     viewModelOf(::DefragmenterViewModel)
     viewModelOf(::HelpViewModel)
     viewModelOf(::ConnectRequestViewModel)

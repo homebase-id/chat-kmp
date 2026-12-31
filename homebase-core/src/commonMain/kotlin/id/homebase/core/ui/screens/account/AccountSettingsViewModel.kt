@@ -3,7 +3,9 @@ package id.homebase.core.ui.screens.account
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.security.SecurityProvider
 import id.homebase.api.client.storage.StorageQuota
+import id.homebase.core.security.checked
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,6 +19,7 @@ import kotlinx.coroutines.launch
  */
 class AccountSettingsViewModel(
     private val storageQuota: StorageQuota,
+    private val security: SecurityProvider,
     private val credentialsManager: CredentialsManager,
 ) : ViewModel() {
 
@@ -29,6 +32,10 @@ class AccountSettingsViewModel(
             _uiState.update {
                 it.copy(usage = usage, isFull = storageQuota.state.value.isFull, isLoading = false)
             }
+        }
+        viewModelScope.launch {
+            val planned = checked("scheduled deletion") { security.getAccountStatus().plannedDeletionDate }
+            _uiState.update { it.copy(plannedDeletion = planned) }
         }
     }
 

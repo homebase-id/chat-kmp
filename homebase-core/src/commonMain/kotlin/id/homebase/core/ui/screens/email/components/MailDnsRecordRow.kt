@@ -70,7 +70,7 @@ fun MailDnsRecordRow(
 }
 
 @Composable
-private fun CopyableLine(
+internal fun CopyableLine(
     text: String,
     copyText: String = text,
     copyLabel: String,

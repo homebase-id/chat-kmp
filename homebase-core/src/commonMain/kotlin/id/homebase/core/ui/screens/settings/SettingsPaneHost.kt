@@ -32,6 +32,7 @@ import id.homebase.core.ui.screens.card.ProfileCardViewModel
 import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.ui.screens.card.SentCard
 import id.homebase.core.ui.screens.card.StartCardHostWhenSettled
+import id.homebase.core.ui.screens.domain.YourDomainScreen
 import id.homebase.core.ui.screens.help.HelpScreen
 import id.homebase.core.ui.screens.keyboard.KeyboardSettingsScreen
 import id.homebase.core.ui.screens.media.MediaSettingsScreen
@@ -76,6 +77,7 @@ internal fun SettingsPaneHost(
     val requested = remember { SettingsPaneRequest.take() }
     var category by remember { mutableStateOf(requested?.category ?: SettingsCategory.General) }
     var appsPage by remember { mutableStateOf(requested?.appsPage) }
+    var yourDomain by remember { mutableStateOf(requested?.yourDomain == true) }
     val openedOverApp = requested?.appsPage?.takeIf { requested.fromApp }
     // Saveable: the cropper is a route of its own, so it takes this dialog out of composition while it runs.
     var profilePage by rememberSaveable { mutableStateOf(if (requested?.profileCard == true) ProfilePage.Card else null) }
@@ -120,6 +122,7 @@ internal fun SettingsPaneHost(
                         category = it
                         profilePage = null
                         appsPage = null
+                        yourDomain = false
                     },
                 )
                 VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -128,31 +131,33 @@ internal fun SettingsPaneHost(
             val exitFade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
             val tabSlideFade = rememberTabSlideFade()
             AnimatedContent(
-                targetState = Triple(category, profilePage, appsPage),
+                targetState = PanePage(category, profilePage, appsPage, yourDomain),
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 transitionSpec = {
-                    val from = initialState.second
-                    val to = targetState.second
+                    val from = initialState.profile
+                    val to = targetState.profile
                     when {
                         // The card pages host a native view that neither fades nor can run twice at once.
                         from.isCard() || to.isCard() -> EnterTransition.None togetherWith ExitTransition.None
-                        from == to && initialState.third != targetState.third ->
-                            tabSlideFade.transform(targetState.third != null)
+                        from == to && initialState.isDrillDown != targetState.isDrillDown ->
+                            tabSlideFade.transform(targetState.isDrillDown)
                         from == to -> fadeIn(enterFade) togetherWith fadeOut(exitFade)
                         else -> tabSlideFade.transform((to?.ordinal ?: -1) > (from?.ordinal ?: -1))
                     }
                 },
-            ) { (shownCategory, profile, shownAppsPage) ->
+            ) { (shownCategory, profile, shownAppsPage, shownDomain) ->
                 if (profile == null) {
                     // An app's page is a drill-down like the profile pages, so it keeps its back arrow.
-                    ProvideSettingsChrome(embedded = shownAppsPage == null) {
+                    ProvideSettingsChrome(embedded = shownAppsPage == null && !shownDomain) {
                         CategoryPage(
                             category = shownCategory,
                             appsPage = shownAppsPage,
+                            yourDomain = shownDomain,
                             openedOverApp = openedOverApp,
                             onDismiss = onDismiss,
                             onSelectCategory = { category = it },
                             onSelectAppsPage = { appsPage = it },
+                            onShowDomain = { yourDomain = it },
                             onProfileEdit = { openEditor(false, false) },
                             onProfileAvatarEdit = { profilePage = ProfilePage.Avatar },
                             onProfileCard = { profilePage = ProfilePage.Card }.takeIf { cardViewModel != null },
@@ -200,16 +205,22 @@ internal fun SettingsPaneHost(
     }
 }
 
+private data class PanePage(val category: SettingsCategory, val profile: ProfilePage?, val appsPage: AppsPage?, val yourDomain: Boolean) {
+    val isDrillDown get() = appsPage != null || yourDomain
+}
+
 private fun ProfilePage?.isCard() = this == ProfilePage.Card || this == ProfilePage.CardEditor
 
 @Composable
 private fun CategoryPage(
     category: SettingsCategory,
     appsPage: AppsPage?,
+    yourDomain: Boolean,
     openedOverApp: AppsPage?,
     onDismiss: () -> Unit,
     onSelectCategory: (SettingsCategory) -> Unit,
     onSelectAppsPage: (AppsPage?) -> Unit,
+    onShowDomain: (Boolean) -> Unit,
     onProfileEdit: () -> Unit,
     onProfileAvatarEdit: () -> Unit,
     onProfileCard: (() -> Unit)?,
@@ -290,9 +301,13 @@ private fun CategoryPage(
         )
 
         // The hub (General) and this page share the pane's SettingsViewModel, for log out and delete account
-        SettingsCategory.Account -> AccountSettingsScreen(
+        SettingsCategory.Account -> if (yourDomain) YourDomainScreen(
+            viewModel = koinViewModel(),
+            onBackClick = { onShowDomain(false) },
+        ) else AccountSettingsScreen(
             viewModel = koinViewModel(),
             settingsViewModel = koinViewModel(),
+            onOpenDomain = { onShowDomain(true) },
             onBackClick = onDismiss,
         )
 

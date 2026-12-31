@@ -126,6 +126,10 @@ sealed class Route {
     data object SecuritySettings : Route() { @JvmField internal val Companion = this }
 
     @Serializable
+    @SerialName("your-domain")
+    data object YourDomain : Route() { @JvmField internal val Companion = this }
+
+    @Serializable
     @SerialName("media-settings")
     data object MediaSettings : Route() { @JvmField internal val Companion = this }
 

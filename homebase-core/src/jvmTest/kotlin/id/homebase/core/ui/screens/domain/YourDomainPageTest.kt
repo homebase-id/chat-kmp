@@ -1,0 +1,145 @@
+package id.homebase.core.ui.screens.domain
+
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import id.homebase.api.client.mail.DnsLookupRecordStatus
+import id.homebase.api.client.mail.MailDnsRecord
+import id.homebase.api.client.security.DnsHealth
+import id.homebase.api.client.security.DnssecHealth
+import id.homebase.api.client.security.DnssecStatus
+import id.homebase.api.client.security.DsRecord
+import id.homebase.api.client.security.OptionalDnsRecord
+import id.homebase.api.client.security.OptionalDnsRecordStatus
+import id.homebase.core.security.Checked
+import id.homebase.core.test.setTestLocale
+import id.homebase.core.ui.theme.HomebaseTheme
+import id.homebase.core.util.FailureReason
+import java.io.File
+import javax.imageio.ImageIO
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+@OptIn(ExperimentalTestApi::class)
+class YourDomainPageTest {
+
+    private val outDir: File? = System.getenv("CARD_SHOTS_DIR")?.let(::File)?.also { it.mkdirs() }
+
+    private fun record(type: String, name: String = "", works: Boolean = true) = MailDnsRecord(
+        type = type,
+        name = name,
+        domain = if (name.isEmpty()) "frodo.example.com" else "$name.frodo.example.com",
+        value = "value-$type",
+        status = if (works) DnsLookupRecordStatus.Success else DnsLookupRecordStatus.DomainOrRecordNotFound,
+    )
+
+    private val secure = DnssecHealth(DnssecStatus.Secure, needsAttention = false, breaksResolution = false)
+    private val ds = DsRecord(12345, 13, 2, "ABCD")
+
+    private fun dns(vararg records: MailDnsRecord, dnssec: DnssecHealth = secure, valid: Boolean = true) =
+        DnsHealth(records = records.toList(), recordsAreValid = valid, dnssec = dnssec)
+
+    private val copied = mutableListOf<String>()
+
+    private fun page(state: YourDomainUiState, onCheckAgain: () -> Unit = {}, check: ComposeUiTest.() -> Unit) =
+        runDesktopComposeUiTest(width = 412, height = 1100) {
+            setTestLocale("en-US")
+            setContent {
+                HomebaseTheme(updatesSystemChrome = false) { YourDomainUi(state, onCheckAgain, onCopy = { copied += it }, onBackClick = {}) }
+            }
+            waitForIdle()
+            check()
+        }
+
+    private fun ComposeUiTest.shot(name: String) {
+        outDir?.let { ImageIO.write(onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage(), "png", File(it, "domain-$name.png")) }
+    }
+
+    @Test
+    fun aDomainOnHomebasesServersIsJudgedByThem() {
+        assertEquals(DnsVerdict.HomebaseServers, dns(record("NS"), record("A"), record("CNAME", "file")).verdict)
+        assertEquals(DnsVerdict.HomebaseServersIncomplete, dns(record("NS"), record("A", works = false)).verdict)
+    }
+
+    @Test
+    fun aDomainHostedElsewhereIsJudgedByItsRecords() {
+        assertEquals(DnsVerdict.Correct, dns(record("NS", works = false), record("A"), record("CNAME", "file")).verdict)
+        assertEquals(DnsVerdict.Broken, dns(record("NS", works = false), record("A"), record("CNAME", "file", works = false)).verdict)
+    }
+
+    @Test
+    fun anAliasStandsInForTheARecordOnlyWhenItIsTheOneInUse() {
+        assertEquals(listOf("ALIAS"), dns(record("A", works = false), record("ALIAS")).requiredRecords.map { it.type })
+        assertEquals(listOf("A"), dns(record("A"), record("ALIAS")).requiredRecords.map { it.type })
+        assertEquals(listOf("A"), dns(record("A", works = false), record("ALIAS", works = false)).brokenRecords.map { it.type })
+    }
+
+    @Test
+    fun aBrokenRecordShowsWhatToPublish() {
+        val dns = dns(record("A"), record("CNAME", "file", works = false), valid = false).copy(
+            optionalRecords = listOf(OptionalDnsRecord("www", "www.frodo.example.com", OptionalDnsRecordStatus.NotSet)),
+        )
+        page(YourDomainUiState(Checked.Answer(dns))) {
+            shot("broken")
+            onNodeWithText("Some of your DNS records are missing or wrong", substring = true).assertExists()
+            onNodeWithText("CNAME record at file.frodo.example.com").assertExists()
+            onNodeWithText("Not found").assertExists()
+            onNodeWithText("A record at frodo.example.com").assertExists()
+            onNodeWithText("www.frodo.example.com is optional and not set. That's fine.").assertExists()
+            onAllNodesWithContentDescription("Copy value").onFirst().performClick()
+            assertEquals(listOf("value-CNAME"), copied)
+        }
+    }
+
+    private fun dnssecSays(dnssec: DnssecHealth, text: String, name: String? = null, more: ComposeUiTest.() -> Unit = {}) =
+        page(YourDomainUiState(Checked.Answer(dns(record("A"), dnssec = dnssec)))) {
+            name?.let { shot(it) }
+            onNodeWithText(text, substring = true).assertExists()
+            more()
+        }
+
+    @Test
+    fun everyDnssecStateSaysWhatToDo() {
+        fun state(status: DnssecStatus, breaks: Boolean = false) =
+            DnssecHealth(status, enclosingZone = "example.com".takeIf { status == DnssecStatus.Inherited }, needsAttention = true, breaksResolution = breaks, dsToPublish = listOf(ds))
+        dnssecSays(secure, "unbroken chain of trust")
+        dnssecSays(state(DnssecStatus.Inherited), "Set for example.com")
+        dnssecSays(state(DnssecStatus.Inherited).copy(enclosingZoneStatus = DnssecStatus.Secure), "Set for example.com")
+        dnssecSays(state(DnssecStatus.Inherited).copy(enclosingZoneStatus = DnssecStatus.DsMissing), "isn't complete. This is on our side")
+        dnssecSays(state(DnssecStatus.Inherited, breaks = true), "is broken")
+        dnssecSays(state(DnssecStatus.ZoneUnsigned), "Turn on zone signing")
+        dnssecSays(state(DnssecStatus.ParentUnsigned), "but example.com above it isn't") { onNodeWithText("12345 13 2 ABCD").assertExists() }
+        dnssecSays(state(DnssecStatus.DsMissing), "Add this DS record") { onNodeWithText("12345 13 2 ABCD").assertExists() }
+        dnssecSays(state(DnssecStatus.DsMismatch, breaks = true).copy(parentDsRecords = listOf(DsRecord(1, 8, 2, "EF"))), "doesn't match its keys", "mismatch") {
+            onNodeWithText("12345 13 2 ABCD").assertExists()
+            onNodeWithText("1 8 2 EF").assertExists()
+        }
+        dnssecSays(state(DnssecStatus.ZoneUnsigned).copy(lookupFailed = true), "couldn't be checked right now")
+    }
+
+    @Test
+    fun aFailedCheckSaysSoAndNeverLooksHealthy() {
+        var asked = 0
+        page(YourDomainUiState(Checked.Failed(FailureReason.Quoted("Server says no."))), onCheckAgain = { asked++ }) {
+            onNodeWithText("Couldn't check your domain. Server says no.").assertExists()
+            onNodeWithText("DNS", substring = false).assertDoesNotExist()
+            onNodeWithTag("yourDomainCheckAgain").performClick()
+            assertEquals(1, asked)
+        }
+    }
+
+    @Test
+    fun checkingBlocksASecondCheck() = page(YourDomainUiState(isChecking = true)) {
+        onNodeWithText("Checking…").assertExists()
+        onNodeWithTag("yourDomainCheckAgain").assertIsNotEnabled()
+    }
+}
