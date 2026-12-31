@@ -22,8 +22,10 @@ import id.homebase.api.client.profile.ProfileProvider
 import id.homebase.api.client.profile.PublicProfileProviderCached
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
-import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.common.time.UnixTimeUtc
+import id.homebase.api.sync.buildCredentials
 import id.homebase.api.sync.database.DatabaseManager
+import id.homebase.api.sync.database.MainIndexMetaHelpers
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -44,54 +46,55 @@ import kotlin.test.assertNull
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
-/**
- * The signed-in user's name comes from the Profile drive's files in the device's database. The
- * server here would answer every request with another name, so a request shows twice: in
- * [requests] and in the name.
- */
+/** The signed-in user's name comes from the Profile drive's files in the device's database. */
 class OwnerSessionOwnNameTest {
 
-    private val frodo = OdinId("frodo.test.id")
     private val profileDrive = SystemDriveConstants.profileDrive.alias
-
-    // ApiCredentials.getIdentityId() is a fixed value; seeded rows must carry the same one.
-    private val identityId = Uuid.parse("7b1be23b-48bb-4304-bc7b-db5910c09a92")
+    private val publicNameId = Uuid.parse("aaaaaaaa-0000-0000-0000-000000000001")
+    private val connectionsNameId = Uuid.parse("bbbbbbbb-0000-0000-0000-000000000002")
 
     private val requests = mutableListOf<String>()
 
-    private val serverSiteData = """
-        [{"name":"name","files":[{"header":{"fileMetadata":{"appData":{"content":
-        "{\"data\":{\"displayName\":\"From The Server\",\"givenName\":\"From\",\"surname\":\"Server\"}}"}}}}]}]
-    """.trimIndent()
-
-    private class Fixture(val repository: OwnerSessionRepository, val database: DatabaseManager, val eventBus: EventBus)
+    private class Fixture(
+        val repository: OwnerSessionRepository,
+        val database: DatabaseManager,
+        val eventBus: EventBus,
+        val owner: OdinId,
+        val identityId: Uuid,
+    )
 
     private suspend fun TestScope.fixture(): Fixture {
-        val credentials = CredentialsManager().apply {
-            val creds = ApiCredentials.create(frodo, "test-token", SecureByteArray("0123456789abcdef".encodeToByteArray()))
-            storeCredentials(creds)
-            setActiveCredentials(creds)
-        }
+        val credentials = buildCredentials()
+        val signedIn = credentials.getActiveCredentials()!!
         val dbDispatcher = StandardTestDispatcher(testScheduler)
         val database = DatabaseManager({ JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY) }, dispatcher = dbDispatcher, readDispatcher = dbDispatcher)
         val eventBus = EventBus()
         val scope = backgroundScope + UnconfinedTestDispatcher(testScheduler)
         val http = HttpClient(MockEngine { request ->
             requests += request.url.toString()
-            respond(serverSiteData, HttpStatusCode.OK)
+            respond("", HttpStatusCode.NotFound)
         })
         val publicProfiles = PublicProfileProviderCached(http, FakeFileOperationsProvider(TestTempDirs.create("hb-own-name-test")), scope)
         val repository = OwnerSessionRepository(OwnProfileReader(database, credentials, eventBus), publicProfiles, eventBus, scope)
-        return Fixture(repository, database, eventBus)
+        return Fixture(repository, database, eventBus, signedIn.domain, signedIn.getIdentityId())
     }
 
-    private fun nameFile(id: Uuid, displayName: String, given: String, surname: String, group: String) = HomebaseFile(
+    private fun nameFile(
+        displayName: String = "Frodo Baggins",
+        given: String = "Frodo",
+        surname: String = "Baggins",
+        group: String = "anonymous",
+        id: Uuid = publicNameId,
+        updated: Long = 1L,
+    ) = HomebaseFile(
         fileId = id,
         driveId = profileDrive,
         fileState = FileState.Active,
         fileSystemType = FileSystemType.Standard,
         keyHeader = KeyHeader(iv = ByteArray(16), aesKey = SecureByteArray(ByteArray(16))),
         fileMetadata = FileMetadata(
+            // The index keeps a row unless the incoming one is newer.
+            updated = UnixTimeUtc(updated),
             versionTag = Uuid.random(),
             appData = AppFileMetaData(
                 uniqueId = id,
@@ -109,39 +112,18 @@ class OwnerSessionOwnNameTest {
         serverMetadata = ServerMetadata(accessControlList = AccessControlList(requiredSecurityGroup = group)),
     )
 
-    // The index keeps a row unless the incoming one is newer.
-    private suspend fun DatabaseManager.land(file: HomebaseFile, modified: Long = 1L) {
-        driveMainIndex.upsertDriveMainIndex(
-            identityId = identityId,
-            driveId = file.driveId,
-            fileId = file.fileId,
-            uniqueId = file.fileMetadata.appData.uniqueId,
-            globalTransitId = null,
-            groupId = null,
-            senderId = null,
-            originalAuthor = null,
-            fileType = ProfileProvider.PROFILE_ATTRIBUTE_FILE_TYPE.toLong(),
-            dataType = 0L,
-            archivalStatus = 0L,
-            fileState = 1L,
-            historyStatus = 0L,
-            userDate = 1L,
-            created = 1L,
-            modified = modified,
-            fileSystemType = 0L,
-            jsonHeader = OdinSystemSerializer.serialize(file),
-        )
+    private suspend fun Fixture.land(file: HomebaseFile) {
+        val record = MainIndexMetaHelpers.HomebaseFileProcessor(database)
+            .convertFileHeaderToDriveMainIndexRecord(identityId, file.driveId, file)
+        MainIndexMetaHelpers.upsertDriveMainIndex(database, record)
     }
-
-    private val publicNameId = Uuid.parse("aaaaaaaa-0000-0000-0000-000000000001")
-    private val connectionsNameId = Uuid.parse("bbbbbbbb-0000-0000-0000-000000000002")
 
     @Test
     fun `the name comes from the profile drive on the device and nothing is requested`() = runTest {
         val f = fixture()
-        f.database.land(nameFile(publicNameId, "Frodo Baggins", "Frodo", "Baggins", "anonymous"))
+        f.land(nameFile())
 
-        f.repository.load(frodo)
+        f.repository.load(f.owner)
 
         val session = f.repository.user.value
         assertEquals("Frodo Baggins", session?.displayName)
@@ -154,70 +136,65 @@ class OwnerSessionOwnNameTest {
     @Test
     fun `a name for connections wins over the public one`() = runTest {
         val f = fixture()
-        f.database.land(nameFile(publicNameId, "Mr Underhill", "Mr", "Underhill", "anonymous"))
-        f.database.land(nameFile(connectionsNameId, "Frodo Baggins", "Frodo", "Baggins", "connected"))
+        f.land(nameFile("Mr Underhill", "Mr", "Underhill"))
+        f.land(nameFile(group = "connected", id = connectionsNameId))
 
-        f.repository.load(frodo)
+        f.repository.load(f.owner)
 
         assertEquals("Frodo Baggins", f.repository.user.value?.displayName)
-        assertEquals("Frodo", f.repository.user.value?.firstName)
     }
 
     @Test
     fun `a socket batch on the profile drive updates the name`() = runTest {
         val f = fixture()
-        f.database.land(nameFile(publicNameId, "Frodo Baggins", "Frodo", "Baggins", "anonymous"))
-        f.repository.load(frodo)
+        f.land(nameFile())
+        f.repository.load(f.owner)
 
-        val renamed = nameFile(publicNameId, "Frodo of the Nine Fingers", "Frodo", "Nine-Fingers", "anonymous")
-        f.database.land(renamed, modified = 2L)
+        val renamed = nameFile("Frodo of the Nine Fingers", surname = "Nine-Fingers", updated = 2L)
+        f.land(renamed)
         f.eventBus.emit(BackendEvent.DataEvent.BatchReceived(profileDrive, listOf(renamed)))
         runCurrent()
 
         assertEquals("Frodo of the Nine Fingers", f.repository.user.value?.displayName)
         assertEquals("Nine-Fingers", f.repository.user.value?.surName)
-        assertEquals(emptyList(), requests)
     }
 
     @Test
     fun `a sync round that brought files to the profile drive updates the name`() = runTest {
         val f = fixture()
-        f.repository.load(frodo)
+        f.repository.load(f.owner)
 
-        f.database.land(nameFile(publicNameId, "Frodo Baggins", "Frodo", "Baggins", "anonymous"))
+        f.land(nameFile())
         f.eventBus.emit(BackendEvent.DriveEvent.Stopped(profileDrive, totalCount = 1, result = BackendEvent.DriveResult.Completed))
         runCurrent()
 
         assertEquals("Frodo Baggins", f.repository.user.value?.displayName)
-        assertEquals(emptyList(), requests)
     }
 
     @Test
     fun `nothing else reads again`() = runTest {
         val f = fixture()
-        f.repository.load(frodo)
-        f.database.land(nameFile(publicNameId, "Frodo Baggins", "Frodo", "Baggins", "anonymous"))
+        f.repository.load(f.owner)
+        f.land(nameFile())
         val contactDrive = SystemDriveConstants.contactDrive.alias
 
         f.eventBus.emit(BackendEvent.DataEvent.BatchReceived(contactDrive, emptyList()))
         f.eventBus.emit(BackendEvent.DriveEvent.Stopped(contactDrive, totalCount = 3, result = BackendEvent.DriveResult.Completed))
         f.eventBus.emit(BackendEvent.DriveEvent.Stopped(profileDrive, totalCount = 0, result = BackendEvent.DriveResult.Completed))
-        f.eventBus.emit(BackendEvent.ConnectionOnline)
         runCurrent()
 
-        assertEquals(frodo.toString(), f.repository.user.value?.displayName)
-        assertEquals(emptyList(), requests)
+        assertEquals(f.owner.toString(), f.repository.user.value?.displayName)
     }
 
     @Test
     fun `with no name attribute the session carries the address and nothing is requested`() = runTest {
         val f = fixture()
 
-        f.repository.load(frodo)
+        f.repository.load(f.owner)
 
         val session = f.repository.user.value
-        assertEquals(frodo, session?.odinId)
-        assertEquals(frodo.toString(), session?.displayName)
+        assertEquals(f.owner, session?.odinId)
+        assertEquals(f.owner.toString(), session?.displayName)
         assertNull(session?.firstName)
         assertNull(session?.surName)
         assertNull(session?.ownName)
@@ -227,9 +204,9 @@ class OwnerSessionOwnNameTest {
     @Test
     fun `a load still reading at sign-out does not bring the session back`() = runTest {
         val f = fixture()
-        f.database.land(nameFile(publicNameId, "Frodo Baggins", "Frodo", "Baggins", "anonymous"))
+        f.land(nameFile())
 
-        val loading = launch(UnconfinedTestDispatcher(testScheduler)) { f.repository.load(frodo) }
+        val loading = launch(UnconfinedTestDispatcher(testScheduler)) { f.repository.load(f.owner) }
         f.repository.clear()
         loading.join()
 

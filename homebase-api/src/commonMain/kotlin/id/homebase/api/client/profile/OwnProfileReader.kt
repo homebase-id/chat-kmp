@@ -23,14 +23,9 @@ private val nameKeys = listOf(
     ProfileAttributeTypes.KEY_SURNAME,
 )
 
-/** The signed-in user's own profile as its owner sees it. [name] is null when the device has no name attribute. */
 data class OwnProfile(val name: ProfileAttribute?)
 
-/**
- * The one reader of the signed-in user's own profile: the Profile drive's attribute files in the
- * device's database. It asks the server nothing, and it alone decides which of several attributes
- * of a type the owner sees: the owner may read them all, so the most restricted one wins.
- */
+/** The one reader of the signed-in user's own profile: from the Profile drive on the device, never from the server. */
 class OwnProfileReader(
     private val databaseManager: DatabaseManager,
     private val credentialsManager: CredentialsManager,
@@ -38,7 +33,6 @@ class OwnProfileReader(
 ) {
     private val driveId = SystemDriveConstants.profileDrive.alias
 
-    /** Emits each time the Profile drive lands a change on the device: a socket batch, or a sync round that brought files. */
     val changes: Flow<Unit> = eventBus.events
         .filter { event ->
             when (event) {
@@ -59,7 +53,7 @@ class OwnProfileReader(
                 noOfItems = 1000,
                 fileSystemType = 0,
                 filetypesAnyOf = listOf(ProfileProvider.PROFILE_ATTRIBUTE_FILE_TYPE),
-            ).records.mapNotNull { it.toProfileAttribute() }.distinctBy { it.id }
+            ).records.mapNotNull { it.toProfileAttribute() }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

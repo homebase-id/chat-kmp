@@ -402,8 +402,7 @@ class AuthConnectionCoordinator(
                 // (the infinite spinner). We're past the headless return, so run it now;
                 // runPostAuthenticatedOnce() is a no-op if the foreground path already ran it.
                 runPostAuthenticatedOnce()
-                // Guarded, unlike the call above: loadProfile has no once-gate, and a second
-                // one would race a failed fetch's fallback over the resolved profile.
+                // Only when the foreground call above was skipped: loadProfile has no once-gate.
                 if (startedHeadless) loadProfile()
 
                 // #1108: don't open the notify WS if we authenticated while already backgrounded on a
@@ -564,10 +563,7 @@ class AuthConnectionCoordinator(
 
     private fun loadProfile() {
         scope.launch {
-            // Use getActiveCredentials() rather than requireActiveCredentials() —
-            // a BackendEvent.ConnectionOnline racing with logout would otherwise
-            // throw IllegalStateException on a scope with no exception handler,
-            // crashing the process.
+            // Not requireActiveCredentials(): a sign-out racing this launch would throw on a scope with no handler.
             val credentials = credentialsManager.getActiveCredentials() ?: run {
                 Logger.d { "loadProfile: skipping — no active credentials" }
                 return@launch

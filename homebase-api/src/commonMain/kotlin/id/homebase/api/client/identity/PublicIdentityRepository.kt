@@ -115,8 +115,8 @@ class PublicIdentityRepository(
 }
 
 /**
- * Returns the `files[0].header` JSON object for the named section (e.g. "name", "photo",
- * "status") of a `sitedata.json` root array, or `null` if the section isn't present.
+ * Returns the `files[0].header` JSON object for the named section (e.g. "name", "status")
+ * of a `sitedata.json` root array, or `null` if the section isn't present.
  */
 fun JsonArray.siteDataSectionHeader(sectionName: String): JsonObject? {
     val section = find {

@@ -3,7 +3,6 @@
 package id.homebase.core.ui.screens.profile
 
 import androidx.compose.runtime.Immutable
-import id.homebase.api.client.auth.OwnerSession
 import id.homebase.api.client.profile.ProfileAttribute
 import id.homebase.api.client.profile.ProfileVisibility
 import id.homebase.chat.conversationlist.AttachmentPendingFile
@@ -19,10 +18,6 @@ import kotlin.uuid.Uuid
  */
 @Immutable
 data class ProfileAvatarEditUiState(
-    /** The owner's session odinId — after an Anonymous-tier upload/delete, used to refresh the
-     *  odinId-keyed public avatar shown elsewhere in the app (e.g. Settings), which reads from a
-     *  separate public sitedata.json rather than this screen's own [anonymous] tier state. */
-    val currentAvatar: OwnerSession? = null,
     val isLoading: Boolean = true,
     val anonymous: PhotoTierUiState = PhotoTierUiState(ProfileVisibility.ANONYMOUS),
     val onlyMe: PhotoTierUiState = PhotoTierUiState(ProfileVisibility.OWNER),

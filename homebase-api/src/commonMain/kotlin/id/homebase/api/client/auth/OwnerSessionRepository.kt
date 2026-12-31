@@ -18,11 +18,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/**
- * The signed-in user's session. Its name comes from [OwnProfileReader], so from the Profile drive
- * on the device: at [load], and again each time that drive lands a change. Nothing here asks the
- * server for the own profile.
- */
 class OwnerSessionRepository internal constructor(
     private val ownProfileReader: OwnProfileReader,
     private val publicProfileProviderCached: PublicProfileProviderCached,
@@ -41,8 +36,14 @@ class OwnerSessionRepository internal constructor(
     init {
         scope.launch {
             eventBus.events.collect { event ->
-                if (event is BackendEvent.PublicProfileContentPublished) {
-                    onPublicProfileContentPublished(event.artifact)
+                val odinId = _user.value?.odinId
+                if (event is BackendEvent.PublicProfileContentPublished && odinId != null) {
+                    // Cached for up to a week: the next read must fetch what the server just republished.
+                    when (event.artifact) {
+                        PublicProfileArtifact.ProfileImage -> publicProfileProviderCached.invalidateImage(odinId)
+                        PublicProfileArtifact.ProfileCard -> publicProfileProviderCached.invalidateProfile(odinId)
+                        PublicProfileArtifact.SiteData, PublicProfileArtifact.Unknown -> {}
+                    }
                 }
             }
         }
@@ -51,33 +52,10 @@ class OwnerSessionRepository internal constructor(
         }
     }
 
-    /**
-     * The server just republished one of our own derived public-profile artifacts (see
-     * [BackendEvent.PublicProfileContentPublished] — always about the logged-in owner's own
-     * identity, never a peer's). ProfileImage/ProfileCard are cached client-side in
-     * [PublicProfileProviderCached] and must be dropped so the next read re-fetches instead of
-     * serving up to a week-old entry.
-     */
-    private fun onPublicProfileContentPublished(artifact: PublicProfileArtifact) {
+    /** This device just changed the public photo: its avatars repaint now, not at the server's later echo. */
+    suspend fun ownPhotoChanged() {
         val odinId = _user.value?.odinId ?: return
-        scope.launch { invalidateCachedArtifact(odinId, artifact) }
-    }
-
-    /**
-     * For the client that itself just wrote [artifact] (e.g. the avatar edit screen after an
-     * upload/delete), so its own avatars repaint without waiting on the server's websocket echo.
-     * [onPublicProfileContentPublished] above covers every other client, for which that echo is
-     * the only signal available.
-     */
-    suspend fun reloadAfterOwnPublish(odinId: OdinId, artifact: PublicProfileArtifact) =
-        invalidateCachedArtifact(odinId, artifact)
-
-    private suspend fun invalidateCachedArtifact(odinId: OdinId, artifact: PublicProfileArtifact) {
-        when (artifact) {
-            PublicProfileArtifact.ProfileImage -> publicProfileProviderCached.invalidateImage(odinId)
-            PublicProfileArtifact.ProfileCard -> publicProfileProviderCached.invalidateProfile(odinId)
-            PublicProfileArtifact.SiteData, PublicProfileArtifact.Unknown -> {}
-        }
+        publicProfileProviderCached.invalidateImage(odinId)
     }
 
     suspend fun load(odinId: OdinId) {
