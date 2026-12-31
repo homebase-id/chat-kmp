@@ -154,8 +154,8 @@ class DriveRegistry(
      * retired one too, and does NO network at all, leaving the reconciliation to a later
      * [reconcileWithServer]. Only the connect sequence passes it — everything downstream
      * of `bootstrap()` there (WS connect, profile load) is otherwise queued behind a
-     * round-trip on every single login. An empty local registry still blocks: there is nothing
-     * to serve, and a genuine first run has to ask the server.
+     * round-trip on every single login. With no local registry it serves nothing only once the server
+     * has said it has none; a local registry that lists nothing still asks.
      *
      * Concurrent callers (AuthConnectionCoordinator and VaultViewModel both fire
      * `bootstrap()` on fresh login within ~100 ms) share a single in-flight result:
@@ -167,8 +167,8 @@ class DriveRegistry(
     suspend fun bootstrap(deferServerReconcile: Boolean = false): Bootstrap {
         if (deferServerReconcile) {
             val listed = loadWholeLocalRegistry()
-            if (!listed.isNullOrEmpty()) {
-                val local = listed.inUse()
+            if (listed?.isNotEmpty() ?: serverSaidItHasNone()) {
+                val local = listed.orEmpty().inUse()
                 Logger.i(tag = TAG) {
                     "bootstrap() served ${local.size} local drive(s), server reconcile deferred"
                 }
@@ -222,7 +222,7 @@ class DriveRegistry(
         // until some later chat-drive sync happened to redeliver the registry file.)
         val answer = fetchServerRegistryFile()
         val serverFile = answer.getOrNull()
-        if (serverFile != null && localOrNull == null) storeLocally(serverFile)
+        if (serverFile != null) storeLocallyIfMissing(serverFile)
         val server = serverFile?.let { parseDrivesInUse(it) }
 
         if (server == null) {
@@ -247,23 +247,38 @@ class DriveRegistry(
 
     /** Whether the server's registry lists [driveId]; throws when the server can't be asked or its registry can't be read. */
     suspend fun serverHasDrive(driveId: Uuid): Boolean {
-        val file = findFileHeaderByUid(SystemDriveConstants.chatDrive.alias, REGISTRY_UNIQUE_ID) ?: return false
+        val file = askServerForRegistryFile() ?: return false
         val content = checkNotNull(file.fileMetadata.appData.content) { "The registry file has no content" }
         return OdinSystemSerializer.deserialize<List<LabeledDrive>>(content).any { it.drive.alias == driveId }
     }
 
-    private suspend fun fetchServerRegistry(): List<LabeledDrive>? =
-        fetchServerRegistryFile().getOrNull()?.let { parseDrivesInUse(it) }
-
     /** Null in it when the server has none. */
     private suspend fun fetchServerRegistryFile(): Result<HomebaseFile?> = try {
-        Result.success(findFileHeaderByUid(SystemDriveConstants.chatDrive.alias, REGISTRY_UNIQUE_ID))
+        Result.success(askServerForRegistryFile())
     } catch (e: CancellationException) {
         // Don't swallow cancellation — let the caller's scope tear down cleanly.
         throw e
     } catch (e: Exception) {
         Logger.w(tag = TAG, throwable = e) { "registry server fetch failed — local registry stands" }
         Result.failure(e)
+    }
+
+    /** The server's "none" is remembered until it has one. */
+    private suspend fun askServerForRegistryFile(): HomebaseFile? {
+        val file = findFileHeaderByUid(SystemDriveConstants.chatDrive.alias, REGISTRY_UNIQUE_ID)
+        if (file != null) {
+            forgetServerHasNone()
+        } else if (credentialsManager.getActiveCredentials() != null) {
+            // An answer that arrives during a sign-out must not outlive its wipe.
+            databaseManager.keyValue.upsertValue(SERVER_HAS_NONE_KEY, byteArrayOf(1))
+        }
+        return file
+    }
+
+    private suspend fun serverSaidItHasNone(): Boolean = databaseManager.keyValue.selectByKey(SERVER_HAS_NONE_KEY) != null
+
+    private suspend fun forgetServerHasNone() {
+        databaseManager.keyValue.deleteByKey(SERVER_HAS_NONE_KEY)
     }
 
     /**
@@ -284,7 +299,9 @@ class DriveRegistry(
      * doesn't re-emit them when the chat-drive sync later lands the same file.
      */
     suspend fun reconcileWithServer(known: Set<Uuid>, onMount: suspend (LabeledDrive) -> Unit) {
-        val server = fetchServerRegistry() ?: return
+        val file = fetchServerRegistryFile().getOrNull() ?: return
+        storeLocallyIfMissing(file)
+        val server = parseDrivesInUse(file)
         val added = stateMutex.withLock {
             val fresh = server.filter { it.drive.alias !in known && it.drive.alias !in currentDriveIds }
             currentDriveIds = currentDriveIds + fresh.map { it.drive.alias }
@@ -297,7 +314,8 @@ class DriveRegistry(
     }
 
     // Reconnects and the observer read the local index; without the row they see no drives at all.
-    private suspend fun storeLocally(file: HomebaseFile) {
+    private suspend fun storeLocallyIfMissing(file: HomebaseFile) {
+        if (loadWholeLocalRegistry() != null) return
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return
         try {
             MainIndexMetaHelpers.HomebaseFileProcessor(databaseManager).baseUpsertEntryZapZap(
@@ -492,6 +510,8 @@ class DriveRegistry(
      */
     private suspend fun updateRegistry(mutate: (List<LabeledDrive>) -> List<LabeledDrive>) {
         val chatDriveId = SystemDriveConstants.chatDrive.alias
+        // Before the write, not after: one the server stored but never answered must not leave "none" behind.
+        forgetServerHasNone()
         repeat(MAX_CONFLICT_RETRIES) {
             val existing = getFileHeaderByUid(chatDriveId, REGISTRY_UNIQUE_ID)
             val currentList = existing?.let { parseRegistryContent(it) } ?: emptyList()
@@ -598,6 +618,7 @@ class DriveRegistry(
     companion object {
         private const val TAG = "DriveRegistry"
         private const val MAX_CONFLICT_RETRIES = 5
+        private val SERVER_HAS_NONE_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0f01")
     }
 }
 
