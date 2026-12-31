@@ -61,6 +61,8 @@ class SecurityViewModelTest {
     private var requests = listOf(samsRequest)
     @Volatile private var monthlyReport = true
     @Volatile private var reportGate: CompletableDeferred<Unit>? = null
+    private var configured = false
+    private var liveFails = false
     @Volatile private var liveGate: CompletableDeferred<Unit>? = null
     @Volatile private var rejectGate: CompletableDeferred<Unit>? = null
 
@@ -74,20 +76,20 @@ class SecurityViewModelTest {
             synchronized(asked) { asked += path + request.url.encodedQuery.let { if (it.isEmpty()) "" else "?$it" } }
             respond(
                 when (path) {
-                    "recovery-info" -> """{ "isConfigured": false, "status": {}, "hasRecoveryKeyBeenViewed": true }""".also { if ("live=true" in request.url.encodedQuery) liveGate?.await() }
+                    "recovery-info" -> """{ "isConfigured": $configured, "status": {}, "hasRecoveryKeyBeenViewed": true }""".also { if ("live=true" in request.url.encodedQuery) liveGate?.await() }
                     "shard-request-list" -> requests.joinToString(",", "[", "]") { """{ "shardId": "${it.shardId}", "dealer": "sam.dotyou.cloud", "created": ${it.created} }""" }
                     "reject-shard-request" -> "".also { rejectGate?.await() }
                     "monthly-security-health-report-status" -> "$monthlyReport".also { reportGate?.await() }
                     "update-monthly-security-health-report-status" -> "".also { monthlyReport = "true" in request.url.encodedQuery }
                     else -> ""
                 },
-                status,
+                if (liveFails && "live=true" in request.url.encodedQuery) HttpStatusCode.Forbidden else status,
             )
         })
         val security = SecurityProvider(client, credentials)
         check = SecurityCheck(credentials.credentialsFlow, security, MailProvider(client, credentials), { false }, Clock.System, checking)
         withTimeout(10.seconds) { check.hints.first { it.identity == FRODO } }
-        return SecurityViewModel(security, check, credentials).also { opened += it }
+        return SecurityViewModel(security, check, credentials, checking).also { opened += it }
     }
 
     private suspend fun SecurityViewModel.until(done: (SecurityUiState) -> Boolean) = withTimeout(10.seconds) { uiState.first(done) }
@@ -107,6 +109,39 @@ class SecurityViewModelTest {
         assertEquals(true, viewModel.until { it.isLoaded }.isChecking)
         live.complete(Unit)
         viewModel.until { !it.isChecking }
+    }
+
+    @Test
+    fun anOldVerdictWaitsAMomentForTheLiveOne() = runBlocking<Unit> {
+        configured = true
+        val live = CompletableDeferred<Unit>().also { liveGate = it }
+        val viewModel = viewModel()
+        viewModel.until { it.requests is Checked.Answer && it.monthlyReport is Checked.Answer }
+        delay(500)
+        assertEquals(false, viewModel.uiState.value.isLoaded)
+        assertEquals(true, viewModel.until { it.isLoaded }.isChecking, "a slow friend's server doesn't keep the page empty")
+        live.complete(Unit)
+        viewModel.until { !it.isChecking }
+    }
+
+    @Test
+    fun aLiveCheckThatFailsAtOnceLeavesTheStoredAnswer() = runBlocking<Unit> {
+        configured = true
+        liveFails = true
+        val state = viewModel().until { !it.isChecking && it.isLoaded }
+        assertIs<Checked.Answer<*>>(state.recovery)
+        assertEquals(FailureReason.Known(MR.string.security_server_refused), state.failure)
+    }
+
+    @Test
+    fun aRejectFinishesAfterThePageIsClosed() = runBlocking<Unit> {
+        val viewModel = viewModel()
+        viewModel.until { !it.isChecking && it.requests is Checked.Answer }
+        val gate = CompletableDeferred<Unit>().also { rejectGate = it }
+        viewModel.onAction(SecurityUiAction.RejectClicked(samsRequest))
+        viewModel.viewModelScope.cancel()
+        gate.complete(Unit)
+        withTimeout(10.seconds) { check.hints.first { SecurityHint.FriendWaiting !in it.all } }
     }
 
     @Test

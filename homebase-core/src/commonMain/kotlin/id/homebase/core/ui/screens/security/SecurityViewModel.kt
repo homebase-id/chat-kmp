@@ -3,18 +3,24 @@ package id.homebase.core.ui.screens.security
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.security.RecoveryInfo
 import id.homebase.api.client.security.SecurityProvider
 import id.homebase.api.client.security.ShardRequest
 import id.homebase.core.security.Checked
 import id.homebase.core.security.SecurityCheck
 import id.homebase.core.security.checked
+import id.homebase.core.security.isRiskCurrent
 import id.homebase.core.security.orNull
 import id.homebase.core.util.FailureReason
 import id.homebase.resources.MR
 import id.homebase.resources.security_monthly_report_failed
 import id.homebase.resources.security_reject_failed
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -30,6 +36,7 @@ class SecurityViewModel(
     private val security: SecurityProvider,
     private val securityCheck: SecurityCheck,
     private val credentialsManager: CredentialsManager,
+    private val appScope: CoroutineScope,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SecurityUiState())
@@ -76,13 +83,22 @@ class SecurityViewModel(
             }
             coroutineScope {
                 launch {
+                    var stored: Checked<RecoveryInfo> = Checked.Checking
+                    var fallback: Job? = null
                     if (_uiState.value.recovery is Checked.Checking) {
                         // The live check waits for the trusted people's servers; the stored one fills the page meanwhile.
-                        val stored = checked("stored recovery info") { security.getRecoveryInfo(live = false) }
-                        if (stored is Checked.Answer) _uiState.update { it.copy(recovery = stored) }
+                        stored = checked("stored recovery info") { security.getRecoveryInfo(live = false) }
+                        stored.orNull()?.let { info ->
+                            fallback = launch {
+                                // An old verdict on the trusted people is about to change, and the page with it.
+                                if (info.isConfigured && !info.isRiskCurrent) delay(WAIT_FOR_LIVE)
+                                _uiState.update { it.copy(recovery = Checked.Answer(info)) }
+                            }
+                        }
                     }
                     val answer = checked("recovery info") { securityCheck.recovery() }
-                    _uiState.update { it.copy(recovery = answer.orEarlier(it.recovery), recheckFailure = failure ?: it.recheckFailure) }
+                    fallback?.cancel()
+                    _uiState.update { it.copy(recovery = answer.orEarlier(if (it.recovery is Checked.Answer) it.recovery else stored), recheckFailure = failure ?: it.recheckFailure) }
                 }
                 launch {
                     val answer = unchanged { checked("recovery requests") { securityCheck.requests() } }
@@ -107,11 +123,16 @@ class SecurityViewModel(
         }
     }
 
+    /** What the owner asked for is done even when they leave the page meanwhile. On Main, where the page's state changes. */
+    private fun finishAfterClosing(work: suspend () -> Unit) {
+        appScope.launch(Dispatchers.Main) { work() }
+    }
+
     private fun changeMonthlyReport(on: Boolean) {
         if (_uiState.value.isChangingMonthlyReport) return
         changes++
         _uiState.update { it.copy(isChangingMonthlyReport = true) }
-        viewModelScope.launch {
+        finishAfterClosing {
             val result = checked("changing the monthly report") { security.setMonthlyReport(on) }
             _uiState.update {
                 it.copy(
@@ -127,7 +148,7 @@ class SecurityViewModel(
         if (request.shardId in _uiState.value.rejecting) return
         changes++
         _uiState.update { it.copy(rejecting = it.rejecting + request.shardId) }
-        viewModelScope.launch {
+        finishAfterClosing {
             val result = checked("rejecting a recovery request") { security.rejectShardRequest(request) }
             val now = _uiState.updateAndGet { state ->
                 val left = state.requests.orNull()?.takeIf { result is Checked.Answer }?.minus(request)
@@ -136,5 +157,9 @@ class SecurityViewModel(
             if (result is Checked.Failed) _events.tryEmit(SecurityUiEvent.Failed(MR.string.security_reject_failed, result.reason))
             else now.requests.orNull()?.let { securityCheck.requestsLeft(now.identity, it) }
         }
+    }
+
+    private companion object {
+        val WAIT_FOR_LIVE = 3.seconds
     }
 }
