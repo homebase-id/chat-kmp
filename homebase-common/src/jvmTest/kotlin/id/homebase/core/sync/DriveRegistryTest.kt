@@ -792,12 +792,9 @@ class DriveRegistryTest {
     fun afterTheServerSaidItHasNoListTheStartsReadSendsNothing() = runTest {
         val db = createTestDatabaseManager()
         val recorder = WriteRecorder()
-        assertEquals(
-            Bootstrap(emptyList(), hasServerAnswer = true),
-            buildRegistry(db, recorder = recorder).bootstrap(deferServerReconcile = true),
-        )
+        val registry = toldThereIsNoList(db, recorder)
 
-        val atTheNextOpen = buildRegistry(db, recorder = recorder).bootstrap(deferServerReconcile = true)
+        val atTheNextOpen = registry.bootstrap(deferServerReconcile = true)
 
         assertEquals(Bootstrap(emptyList(), hasServerAnswer = false), atTheNextOpen, "without a server answer the check after connect still runs")
         assertEquals(1, recorder.fetchCount)
@@ -1197,13 +1194,15 @@ class DriveRegistryTest {
         override fun remove(key: String) { values.remove(key) }
     }
 
-    /** A registry whose server has said it has no list, and whose start's read no longer asks. */
     private suspend fun TestScope.toldThereIsNoList(db: DatabaseManager, recorder: WriteRecorder): DriveRegistry {
-        val registry = buildRegistry(db, recorder = recorder)
-        registry.bootstrap(deferServerReconcile = true)
-        registry.bootstrap(deferServerReconcile = true)
+        assertEquals(
+            Bootstrap(emptyList(), hasServerAnswer = true),
+            buildRegistry(db, recorder = recorder).bootstrap(deferServerReconcile = true),
+        )
+        val afterARestart = buildRegistry(db, recorder = recorder)
+        afterARestart.bootstrap(deferServerReconcile = true)
         assertEquals(1, recorder.fetchCount, "the start's read asked again after the server said it has no list")
-        return registry
+        return afterARestart
     }
 
     @AfterTest

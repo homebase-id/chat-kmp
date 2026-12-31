@@ -154,9 +154,8 @@ class DriveRegistry(
      * retired one too, and does NO network at all, leaving the reconciliation to a later
      * [reconcileWithServer]. Only the connect sequence passes it — everything downstream
      * of `bootstrap()` there (WS connect, profile load) is otherwise queued behind a
-     * round-trip on every single login. It serves no drives the same way when there is no local registry
-     * and the server's last answer was that it has none. Otherwise it blocks: a local registry that lists
-     * nothing, or a device the server hasn't answered yet, has to ask.
+     * round-trip on every single login. With no local registry it serves nothing only once the server
+     * has said it has none; a local registry that lists nothing still asks.
      *
      * Concurrent callers (AuthConnectionCoordinator and VaultViewModel both fire
      * `bootstrap()` on fresh login within ~100 ms) share a single in-flight result:
@@ -168,7 +167,7 @@ class DriveRegistry(
     suspend fun bootstrap(deferServerReconcile: Boolean = false): Bootstrap {
         if (deferServerReconcile) {
             val listed = loadWholeLocalRegistry()
-            if (!listed.isNullOrEmpty() || (listed == null && serverSaidItHasNone())) {
+            if (listed?.isNotEmpty() ?: serverSaidItHasNone()) {
                 val local = listed.orEmpty().inUse()
                 Logger.i(tag = TAG) {
                     "bootstrap() served ${local.size} local drive(s), server reconcile deferred"
@@ -267,14 +266,14 @@ class DriveRegistry(
         Result.failure(e)
     }
 
-    /** Null when the server has none, which is remembered until it has one; throws when it can't be asked. */
+    /** The server's "none" is remembered until it has one. */
     private suspend fun askServerForRegistryFile(): HomebaseFile? {
         val file = findFileHeaderByUid(SystemDriveConstants.chatDrive.alias, REGISTRY_UNIQUE_ID)
-        when {
-            file != null -> forgetServerHasNone()
+        if (file != null) {
+            forgetServerHasNone()
+        } else if (credentialsManager.getActiveCredentials() != null) {
             // An answer that arrives during a sign-out must not outlive its wipe.
-            credentialsManager.getActiveCredentials() != null ->
-                databaseManager.keyValue.upsertValue(SERVER_HAS_NONE_KEY, byteArrayOf(1))
+            databaseManager.keyValue.upsertValue(SERVER_HAS_NONE_KEY, byteArrayOf(1))
         }
         return file
     }
@@ -620,7 +619,7 @@ class DriveRegistry(
     companion object {
         private const val TAG = "DriveRegistry"
         private const val MAX_CONFLICT_RETRIES = 5
-        private val SERVER_HAS_NONE_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-000000d71701")
+        private val SERVER_HAS_NONE_KEY: Uuid = Uuid.parse("00000000-0000-0000-0000-0000000a0f01")
     }
 }
 
