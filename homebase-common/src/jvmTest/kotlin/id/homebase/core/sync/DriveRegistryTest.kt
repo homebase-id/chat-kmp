@@ -37,6 +37,7 @@ import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.core.config.LabeledDrive
 import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.config.momentsLabeledDrive
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -785,6 +786,137 @@ class DriveRegistryTest {
         db.close()
     }
 
+    // ---------- the server has no list ----------
+
+    @Test
+    fun afterTheServerSaidItHasNoListTheStartsReadSendsNothing() = runTest {
+        val db = createTestDatabaseManager()
+        val recorder = WriteRecorder()
+        assertEquals(
+            Bootstrap(emptyList(), hasServerAnswer = true),
+            buildRegistry(db, recorder = recorder).bootstrap(deferServerReconcile = true),
+        )
+
+        val atTheNextOpen = buildRegistry(db, recorder = recorder).bootstrap(deferServerReconcile = true)
+
+        assertEquals(Bootstrap(emptyList(), hasServerAnswer = false), atTheNextOpen, "without a server answer the check after connect still runs")
+        assertEquals(1, recorder.fetchCount)
+        db.close()
+    }
+
+    @Test
+    fun afterTheLocalDataIsWipedTheStartsReadAsksAgain() = runTest {
+        val db = createTestDatabaseManager()
+        val recorder = WriteRecorder()
+        val registry = toldThereIsNoList(db, recorder)
+
+        db.wipeAndRecreate()
+
+        assertEquals(Bootstrap(emptyList(), hasServerAnswer = true), registry.bootstrap(deferServerReconcile = true))
+        assertEquals(2, recorder.fetchCount)
+        db.close()
+    }
+
+    @Test
+    fun aListOnTheDeviceIsServedWhateverTheServerSaidBefore() = runTest {
+        val db = createTestDatabaseManager()
+        val recorder = WriteRecorder()
+        val registry = toldThereIsNoList(db, recorder)
+
+        seedRegistryFile(db, listOf(feedLabeledDrive))
+
+        assertEquals(Bootstrap(listOf(feedLabeledDrive), hasServerAnswer = false), registry.bootstrap(deferServerReconcile = true))
+        assertEquals(1, recorder.fetchCount)
+        db.close()
+    }
+
+    @Test
+    fun aReadTheServerDidntAnswerIsNotTakenForNoList() = runTest {
+        val db = createTestDatabaseManager()
+        var answer: () -> HomebaseFile? = { null }
+        val recorder = WriteRecorder(fetchResolver = { answer() })
+        val registry = buildRegistry(db, recorder = recorder)
+
+        answer = { throw NetworkException(UnresolvedAddressException()) }
+        assertFalse(registry.bootstrap(deferServerReconcile = true).hasServerAnswer)
+        answer = { throw forbiddenOnChatDrive() }
+        assertFalse(registry.bootstrap(deferServerReconcile = true).hasServerAnswer)
+        answer = { throw CancellationException("cancelled") }
+        assertFailsWith<CancellationException> { registry.bootstrap(deferServerReconcile = true) }
+        answer = { null }
+        assertTrue(registry.bootstrap(deferServerReconcile = true).hasServerAnswer)
+        assertEquals(4, recorder.fetchCount, "each read after one without an answer asks again")
+
+        registry.bootstrap(deferServerReconcile = true)
+        assertEquals(4, recorder.fetchCount, "only the server's own answer ends the asking")
+        db.close()
+    }
+
+    @Test
+    fun anAnswerThatArrivesAfterTheSignOutIsNotKept() = runTest {
+        val db = createTestDatabaseManager()
+        val credentials = CredentialsManager()
+        val recorder = WriteRecorder(fetchResolver = {
+            credentials.removeActiveCredentials()
+            null
+        })
+        buildRegistry(db, recorder = recorder, credentialsManager = credentials).bootstrap(deferServerReconcile = true)
+
+        val atTheNextSignIn = buildRegistry(db, recorder = recorder, credentialsManager = credentials).bootstrap(deferServerReconcile = true)
+
+        assertTrue(atTheNextSignIn.hasServerAnswer)
+        assertEquals(2, recorder.fetchCount)
+        db.close()
+    }
+
+    @Test
+    fun aListTheServerAnswersWithLaterIsAskedForAtTheNextOpen() = runTest {
+        val db = createTestDatabaseManager()
+        var serverFile: HomebaseFile? = null
+        val recorder = WriteRecorder(fetchResolver = { serverFile })
+        val registry = toldThereIsNoList(db, recorder)
+
+        serverFile = buildRegistryFile(listOf(feedLabeledDrive))
+        val mounted = mutableListOf<LabeledDrive>()
+        registry.reconcileWithServer(known = emptySet()) { mounted += it }
+
+        assertEquals(listOf(feedLabeledDrive), mounted)
+        assertEquals(Bootstrap(listOf(feedLabeledDrive), hasServerAnswer = true), registry.bootstrap(deferServerReconcile = true))
+        assertEquals(3, recorder.fetchCount)
+        db.close()
+    }
+
+    @Test
+    fun aListThisDeviceCreatesOrFindsIsAskedForAtTheNextOpen() = runTest {
+        suspend fun asksAfterAdding(alreadyOnServer: Boolean): Boolean {
+            val db = createTestDatabaseManager()
+            var serverFile: HomebaseFile? = null
+            val recorder = WriteRecorder(fetchResolver = { serverFile })
+            val registry = toldThereIsNoList(db, recorder)
+            if (alreadyOnServer) serverFile = buildRegistryFile(listOf(feedLabeledDrive))
+
+            registry.addDrive(feedLabeledDrive)
+            serverFile = buildRegistryFile(listOf(feedLabeledDrive))
+
+            return registry.bootstrap(deferServerReconcile = true).hasServerAnswer.also { db.close() }
+        }
+
+        assertTrue(asksAfterAdding(alreadyOnServer = false), "this device created the list")
+        assertTrue(asksAfterAdding(alreadyOnServer = true), "another device had created it")
+    }
+
+    @Test
+    fun aFailedCreationLeavesTheStartsReadSendingNothing() = runTest {
+        val db = createTestDatabaseManager()
+        val recorder = WriteRecorder(uploadThrowsOnCall = { NetworkException(UnresolvedAddressException()) })
+        val registry = toldThereIsNoList(db, recorder)
+
+        registry.addDriveBestEffort(feedLabeledDrive)
+
+        assertEquals(Bootstrap(emptyList(), hasServerAnswer = false), registry.bootstrap(deferServerReconcile = true))
+        db.close()
+    }
+
     // ---------- a sign-in ----------
 
     @Test
@@ -1063,6 +1195,15 @@ class DriveRegistryTest {
         override fun get(key: String) = values[key]
         override fun put(key: String, value: String) { values[key] = value }
         override fun remove(key: String) { values.remove(key) }
+    }
+
+    /** A registry whose server has said it has no list, and whose start's read no longer asks. */
+    private suspend fun TestScope.toldThereIsNoList(db: DatabaseManager, recorder: WriteRecorder): DriveRegistry {
+        val registry = buildRegistry(db, recorder = recorder)
+        registry.bootstrap(deferServerReconcile = true)
+        registry.bootstrap(deferServerReconcile = true)
+        assertEquals(1, recorder.fetchCount, "the start's read asked again after the server said it has no list")
+        return registry
     }
 
     @AfterTest

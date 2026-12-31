@@ -111,7 +111,9 @@ delta into the winner's list (up to `MAX_CONFLICT_RETRIES`).
 `DriveRegistry.bootstrap()` before opening the WebSocket. Bootstrap tries the local DB
 first (cold boot of a returning user — free, offline-safe) and falls back to a single
 `getFileHeaderByUid` HTTP call against the Chat drive if local is empty (fresh login,
-or local DB wiped). The result is mounted into `DriveSyncManager` AND passed
+or local DB wiped). When the server answers that it has no registry file, the device
+remembers that with its local data, and the next start asks nothing and mounts no
+optional drives. The result is mounted into `DriveSyncManager` AND passed
 explicitly to `connect()` and `start(initialBaseline=…)`, so the first WS connect
 already subscribes to the full set and the observer's diff baseline matches.
 
