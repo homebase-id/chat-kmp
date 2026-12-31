@@ -22,8 +22,8 @@ design.
   network). Only a missing token stops a start: that is a sign-in, which needs the network, and which stores the drive
   keys and then the drive list before the first start. Missing drive keys or a missing drive list never stop a start:
   keys only open what arrives from the server, and the network part brings both.
-  The WASM app runs the same start. It is online only and its database is empty at every page load, so each page load
-  first runs the step a sign-in runs.
+  The WASM app runs the same start. It is online only and its database is empty at every open, so each open first runs
+  the step a sign-in runs.
 
 So a startup step goes in common code (`AppStartup` in homebase-core, `AuthConnectionCoordinator` in homebase-common).
 A platform's own entry point holds only what that platform alone can do. A design that touches startup lists the steps
