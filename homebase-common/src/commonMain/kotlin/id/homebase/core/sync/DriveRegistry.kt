@@ -222,7 +222,7 @@ class DriveRegistry(
         // until some later chat-drive sync happened to redeliver the registry file.)
         val answer = fetchServerRegistryFile()
         val serverFile = answer.getOrNull()
-        if (serverFile != null && localOrNull == null) storeLocally(serverFile)
+        if (serverFile != null) storeLocallyIfMissing(serverFile)
         val server = serverFile?.let { parseDrivesInUse(it) }
 
         if (server == null) {
@@ -251,9 +251,6 @@ class DriveRegistry(
         val content = checkNotNull(file.fileMetadata.appData.content) { "The registry file has no content" }
         return OdinSystemSerializer.deserialize<List<LabeledDrive>>(content).any { it.drive.alias == driveId }
     }
-
-    private suspend fun fetchServerRegistry(): List<LabeledDrive>? =
-        fetchServerRegistryFile().getOrNull()?.let { parseDrivesInUse(it) }
 
     /** Null in it when the server has none. */
     private suspend fun fetchServerRegistryFile(): Result<HomebaseFile?> = try {
@@ -302,7 +299,9 @@ class DriveRegistry(
      * doesn't re-emit them when the chat-drive sync later lands the same file.
      */
     suspend fun reconcileWithServer(known: Set<Uuid>, onMount: suspend (LabeledDrive) -> Unit) {
-        val server = fetchServerRegistry() ?: return
+        val file = fetchServerRegistryFile().getOrNull() ?: return
+        storeLocallyIfMissing(file)
+        val server = parseDrivesInUse(file)
         val added = stateMutex.withLock {
             val fresh = server.filter { it.drive.alias !in known && it.drive.alias !in currentDriveIds }
             currentDriveIds = currentDriveIds + fresh.map { it.drive.alias }
@@ -315,7 +314,8 @@ class DriveRegistry(
     }
 
     // Reconnects and the observer read the local index; without the row they see no drives at all.
-    private suspend fun storeLocally(file: HomebaseFile) {
+    private suspend fun storeLocallyIfMissing(file: HomebaseFile) {
+        if (loadWholeLocalRegistry() != null) return
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return
         try {
             MainIndexMetaHelpers.HomebaseFileProcessor(databaseManager).baseUpsertEntryZapZap(
@@ -510,9 +510,10 @@ class DriveRegistry(
      */
     private suspend fun updateRegistry(mutate: (List<LabeledDrive>) -> List<LabeledDrive>) {
         val chatDriveId = SystemDriveConstants.chatDrive.alias
+        // Before the write, not after: one the server stored but never answered must not leave "none" behind.
+        forgetServerHasNone()
         repeat(MAX_CONFLICT_RETRIES) {
             val existing = getFileHeaderByUid(chatDriveId, REGISTRY_UNIQUE_ID)
-            if (existing != null) forgetServerHasNone()
             val currentList = existing?.let { parseRegistryContent(it) } ?: emptyList()
             val newList = mutate(currentList)
             if (newList == currentList) {
@@ -520,10 +521,8 @@ class DriveRegistry(
                 return
             }
             try {
-                if (existing == null) {
-                    uploadNewRegistryFile(newList)
-                    forgetServerHasNone()
-                } else updateRegistryFile(existing, newList)
+                if (existing == null) uploadNewRegistryFile(newList)
+                else updateRegistryFile(existing, newList)
                 Logger.i(tag = TAG) {
                     "updateRegistry: wrote ${newList.size} drive(s): ${newList.map { it.label }}"
                 }

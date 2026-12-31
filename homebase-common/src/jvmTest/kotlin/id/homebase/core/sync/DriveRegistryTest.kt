@@ -867,7 +867,7 @@ class DriveRegistryTest {
     }
 
     @Test
-    fun aListTheServerAnswersWithLaterIsAskedForAtTheNextOpen() = runTest {
+    fun aListFoundAfterConnectIsStoredAndServedAtTheNextOpen() = runTest {
         val db = createTestDatabaseManager()
         var serverFile: HomebaseFile? = null
         val recorder = WriteRecorder(fetchResolver = { serverFile })
@@ -875,9 +875,60 @@ class DriveRegistryTest {
 
         serverFile = buildRegistryFile(listOf(feedLabeledDrive))
         val mounted = mutableListOf<LabeledDrive>()
-        registry.reconcileWithServer(known = emptySet()) { mounted += it }
+        var onTheDeviceAtTheMount = emptyList<LabeledDrive>()
+        registry.reconcileWithServer(known = emptySet()) {
+            mounted += it
+            onTheDeviceAtTheMount = registry.loadDrives()
+        }
 
         assertEquals(listOf(feedLabeledDrive), mounted)
+        assertEquals(listOf(feedLabeledDrive), onTheDeviceAtTheMount, "the socket a mount rebuilds reads the device's list")
+        assertEquals(Bootstrap(listOf(feedLabeledDrive), hasServerAnswer = false), registry.bootstrap(deferServerReconcile = true))
+        assertEquals(2, recorder.fetchCount)
+        db.close()
+    }
+
+    @Test
+    fun aListFoundAfterConnectIsStoredWhenTheStartsReadFailed() = runTest {
+        val db = createTestDatabaseManager()
+        var answer: () -> HomebaseFile? = { throw NetworkException(UnresolvedAddressException()) }
+        val recorder = WriteRecorder(fetchResolver = { answer() })
+        val registry = buildRegistry(db, recorder = recorder)
+        assertEquals(Bootstrap(emptyList(), hasServerAnswer = false), registry.bootstrap(deferServerReconcile = true))
+
+        answer = { buildRegistryFile(listOf(feedLabeledDrive)) }
+        registry.reconcileWithServer(known = emptySet()) {}
+
+        assertEquals(listOf(feedLabeledDrive), registry.loadDrives())
+        db.close()
+    }
+
+    @Test
+    fun aListFoundAfterConnectLeavesTheDevicesOwnRowAlone() = runTest {
+        val db = createTestDatabaseManager()
+        seedRegistryFile(db, listOf(feedLabeledDrive))
+        val activatedElsewhere = makeLabeledDrive("activated-elsewhere")
+        val recorder = WriteRecorder(existingServerFile = buildRegistryFile(listOf(feedLabeledDrive, activatedElsewhere)))
+        val registry = buildRegistry(db, recorder = recorder)
+
+        val mounted = mutableListOf<LabeledDrive>()
+        registry.reconcileWithServer(known = setOf(feedLabeledDrive.drive.alias)) { mounted += it }
+
+        assertEquals(listOf(activatedElsewhere), mounted)
+        assertEquals(listOf(feedLabeledDrive), registry.loadDrives(), "the Chat drive's sync owns the row")
+        db.close()
+    }
+
+    @Test
+    fun aListTheServerAnswersWithEndsWhatItSaidBefore() = runTest {
+        val db = createTestDatabaseManager()
+        var serverFile: HomebaseFile? = null
+        val recorder = WriteRecorder(fetchResolver = { serverFile })
+        val registry = toldThereIsNoList(db, recorder)
+
+        serverFile = buildRegistryFile(listOf(feedLabeledDrive))
+        assertTrue(registry.serverHasDrive(feedLabeledDrive.drive.alias))
+
         assertEquals(Bootstrap(listOf(feedLabeledDrive), hasServerAnswer = true), registry.bootstrap(deferServerReconcile = true))
         assertEquals(3, recorder.fetchCount)
         db.close()
@@ -903,14 +954,15 @@ class DriveRegistryTest {
     }
 
     @Test
-    fun aFailedCreationLeavesTheStartsReadSendingNothing() = runTest {
+    fun aCreationThatFailedMakesTheNextStartsReadAskAgain() = runTest {
         val db = createTestDatabaseManager()
         val recorder = WriteRecorder(uploadThrowsOnCall = { NetworkException(UnresolvedAddressException()) })
         val registry = toldThereIsNoList(db, recorder)
 
         registry.addDriveBestEffort(feedLabeledDrive)
 
-        assertEquals(Bootstrap(emptyList(), hasServerAnswer = false), registry.bootstrap(deferServerReconcile = true))
+        assertTrue(registry.bootstrap(deferServerReconcile = true).hasServerAnswer, "the server may have stored a list whose answer was lost")
+        assertEquals(3, recorder.fetchCount)
         db.close()
     }
 
