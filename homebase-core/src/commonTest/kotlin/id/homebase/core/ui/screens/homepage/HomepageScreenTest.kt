@@ -85,6 +85,7 @@ class HomepageScreenTest {
         show()
         tap("homepage_layout_Cover")
         tap("homepage_save")
+        tap("homepage_colours")
         listOf("homepage_layout_Links", "homepage_headline", "homepage_colours_custom").forEach { onNodeWithTag(it).assertIsNotEnabled() }
         answer.complete(Unit)
         waitForIdle()

@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.homepage
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -18,8 +19,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Tab
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material3.Button
@@ -62,6 +65,7 @@ import id.homebase.core.util.FailureReason
 import id.homebase.core.util.shownText
 import id.homebase.core.util.text
 import id.homebase.core.widget.AdaptiveSheet
+import id.homebase.core.widget.AdaptiveSheetScope
 import id.homebase.core.widget.BusyLabel
 import id.homebase.core.widget.ConfirmDialog
 import id.homebase.core.widget.DiscardChangesDialog
@@ -89,7 +93,6 @@ import id.homebase.resources.homepage_label
 import id.homebase.resources.homepage_layout
 import id.homebase.resources.homepage_load_failed
 import id.homebase.resources.homepage_open_site
-import id.homebase.resources.homepage_page
 import id.homebase.resources.homepage_photo
 import id.homebase.resources.homepage_photo_change
 import id.homebase.resources.homepage_photo_choose
@@ -106,6 +109,7 @@ import id.homebase.resources.homepage_tab_move
 import id.homebase.resources.homepage_tab_posts
 import id.homebase.resources.homepage_tabs
 import id.homebase.resources.homepage_tabs_order
+import id.homebase.resources.homepage_whole_site
 import id.homebase.resources.mini_app_try_again
 import id.homebase.resources.save
 import io.github.vinceglb.filekit.dialogs.FileKitType
@@ -217,51 +221,70 @@ private fun HomepageEditor(state: HomepageUiState, viewModel: HomepageViewModel,
                         enabled = enabled,
                         modifier = Modifier.testTag("homepage_layout_${layout.name}"),
                     )
+                    if (layout.hasSettings) AnimatedVisibility(visible = settings.layout == layout) {
+                        LayoutSettings(layout, settings, viewModel, enabled, canPick)
+                    }
                 }
             }
-            settings.layout?.let { LayoutSettings(it, settings, viewModel, enabled, canPick) }
-            Colours(settings.colours, enabled) { colours -> viewModel.edit { it.copy(colours = colours) } }
-            Favicon(settings.favicon, viewModel, enabled, canPick)
+            SettingsGroup(title = stringResource(MR.string.homepage_whole_site)) {
+                Colours(settings.colours, enabled) { colours -> viewModel.edit { it.copy(colours = colours) } }
+                Favicon(settings.favicon, viewModel, canPick)
+            }
         }
     }
 }
 
+/** Indented so that a row's icon stands under its layout's name. */
 @Composable
 private fun LayoutSettings(layout: HomepageLayout, settings: HomepageSettings, viewModel: HomepageViewModel, enabled: Boolean, canPick: Boolean) {
-    if (layout.hasPhoto) SettingsGroup(title = stringResource(MR.string.homepage_page)) {
-        val picker = rememberImagePicker(viewModel) { current, image -> current.copy(photo = image) }
-        SettingsRow(
-            icon = Icons.Outlined.Image,
-            title = stringResource(MR.string.homepage_photo),
-            supportingText = stringResource(if (settings.photo == null) MR.string.homepage_photo_choose else MR.string.homepage_photo_change),
-            action = SettingsRowAction.Invoke(canPick) { picker.launch() },
-            status = settings.photo?.let { photo -> { ImagePreview(photo, 56.dp) } },
-            modifier = Modifier.testTag("homepage_photo"),
-        )
-        if (settings.photo != null) SettingsRow(
-            icon = Icons.Outlined.Delete,
-            title = stringResource(MR.string.homepage_photo_remove),
-            action = SettingsRowAction.Invoke(canPick) { viewModel.edit { it.copy(photo = null) } },
-            isDestructive = true,
-            modifier = Modifier.testTag("homepage_photo_remove"),
-        )
-        if (layout.hasTabs) SettingsRow(
-            icon = Icons.Outlined.Tab,
-            title = stringResource(MR.string.homepage_tabs),
-            action = SettingsRowAction.Toggle(settings.showTabs, enabled) { show -> viewModel.edit { it.copy(showTabs = show) } },
-            modifier = Modifier.testTag("homepage_tabs"),
+    Column(Modifier.fillMaxWidth().background(settingsRowColor()).padding(start = 40.dp)) {
+        if (layout.hasPhoto) {
+            val picker = rememberImagePicker(viewModel) { current, image -> current.copy(photo = image) }
+            SettingsRow(
+                icon = Icons.Outlined.Image,
+                title = stringResource(MR.string.homepage_photo),
+                supportingText = stringResource(if (settings.photo == null) MR.string.homepage_photo_choose else MR.string.homepage_photo_change),
+                action = SettingsRowAction.Invoke(canPick) { picker.launch() },
+                status = settings.photo?.let { photo -> { ImagePreview(photo, 56.dp) } },
+                modifier = Modifier.testTag("homepage_photo"),
+            )
+            AnimatedVisibility(visible = settings.photo != null) {
+                SettingsRow(
+                    icon = Icons.Outlined.Delete,
+                    title = stringResource(MR.string.homepage_photo_remove),
+                    action = SettingsRowAction.Invoke(canPick) { viewModel.edit { it.copy(photo = null) } },
+                    isDestructive = true,
+                    modifier = Modifier.testTag("homepage_photo_remove"),
+                )
+            }
+        }
+        if (layout.hasTabs) {
+            SettingsRow(
+                icon = Icons.Outlined.Tab,
+                title = stringResource(MR.string.homepage_tabs),
+                action = SettingsRowAction.Toggle(settings.showTabs, enabled) { show -> viewModel.edit { it.copy(showTabs = show) } },
+                modifier = Modifier.testTag("homepage_tabs"),
+            )
+            AnimatedVisibility(visible = settings.showTabs) {
+                Column(Modifier.padding(start = 40.dp)) {
+                    Text(
+                        stringResource(MR.string.homepage_tabs_order),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 16.dp, top = 8.dp),
+                    )
+                    TabsOrder(settings.tabsOrder, enabled) { order -> viewModel.edit { it.copy(tabsOrder = order) } }
+                }
+            }
+        }
+        if (layout.hasHeadline) OutlinedTextField(
+            value = settings.headline,
+            enabled = enabled,
+            onValueChange = { headline -> viewModel.edit { it.copy(headline = headline) } },
+            label = { Text(stringResource(MR.string.homepage_headline)) },
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp).testTag("homepage_headline"),
         )
     }
-    if (layout.hasTabs && settings.showTabs) SettingsGroup(title = stringResource(MR.string.homepage_tabs_order)) {
-        TabsOrder(settings.tabsOrder, enabled) { order -> viewModel.edit { it.copy(tabsOrder = order) } }
-    }
-    if (layout.hasHeadline) OutlinedTextField(
-        value = settings.headline,
-        enabled = enabled,
-        onValueChange = { headline -> viewModel.edit { it.copy(headline = headline) } },
-        label = { Text(stringResource(MR.string.homepage_headline)) },
-        modifier = Modifier.fillMaxWidth().testTag("homepage_headline"),
-    )
 }
 
 @Composable
@@ -302,37 +325,62 @@ private data class ColourPick(val part: HomepageColour, val inDark: Boolean)
 
 @Composable
 private fun Colours(colours: HomepageColours?, enabled: Boolean, onColours: (HomepageColours) -> Unit) {
-    var picking by remember { mutableStateOf<ColourPick?>(null) }
+    var open by remember { mutableStateOf(false) }
     val shown = colours ?: DefaultColours
-    SettingsGroup(title = stringResource(MR.string.homepage_colours)) {
-        SettingsOptionRow(
-            label = stringResource(MR.string.homepage_colours_default),
-            selected = shown.id == DefaultColours.id,
-            onClick = { onColours(DefaultColours) },
-            enabled = enabled,
-        )
-        SettingsOptionRow(label = PinkColours.name, selected = shown.id == PinkColours.id, onClick = { onColours(PinkColours) }, enabled = enabled)
-        SettingsOptionRow(
-            label = stringResource(MR.string.homepage_colours_custom),
-            selected = shown.isCustom,
-            onClick = { if (!shown.isCustom) onColours(shown.asCustom()) },
-            enabled = enabled,
-            modifier = Modifier.testTag("homepage_colours_custom"),
-        )
-        if (shown.isCustom) Column(Modifier.background(settingsRowColor()).padding(horizontal = 16.dp)) {
+    SettingsRow(
+        icon = Icons.Outlined.Palette,
+        title = stringResource(MR.string.homepage_colours),
+        supportingText = when {
+            shown.isCustom -> stringResource(MR.string.homepage_colours_custom)
+            shown.id == PinkColours.id -> PinkColours.name
+            else -> stringResource(MR.string.homepage_colours_default)
+        },
+        action = SettingsRowAction.Navigate { open = true },
+        modifier = Modifier.testTag("homepage_colours"),
+    )
+    if (open) ChoiceSheet(stringResource(MR.string.homepage_colours), onDismiss = { open = false }) {
+        ColourChoices(shown, enabled, onColours)
+    }
+}
+
+@Composable
+private fun ColourChoices(shown: HomepageColours, enabled: Boolean, onColours: (HomepageColours) -> Unit) {
+    var picking by remember { mutableStateOf<ColourPick?>(null) }
+    SettingsOptionRow(
+        label = stringResource(MR.string.homepage_colours_default),
+        selected = shown.id == DefaultColours.id,
+        onClick = { onColours(DefaultColours) },
+        enabled = enabled,
+    )
+    SettingsOptionRow(label = PinkColours.name, selected = shown.id == PinkColours.id, onClick = { onColours(PinkColours) }, enabled = enabled)
+    SettingsOptionRow(
+        label = stringResource(MR.string.homepage_colours_custom),
+        selected = shown.isCustom,
+        onClick = { if (!shown.isCustom) onColours(shown.asCustom()) },
+        enabled = enabled,
+        modifier = Modifier.testTag("homepage_colours_custom"),
+    )
+    AnimatedVisibility(visible = shown.isCustom) {
+        Column(Modifier.background(settingsRowColor()).padding(horizontal = 16.dp)) {
             listOf(false, true).forEach { inDark ->
                 HomepageColour.entries.forEach { part ->
-                    ColourRow(colourLabel(part, inDark), shown.hex(part, inDark), enabled) { picking = ColourPick(part, inDark) }
+                    val pick = ColourPick(part, inDark)
+                    ColourRow(colourLabel(part, inDark), shown.hex(part, inDark), enabled) { picking = pick.takeIf { it != picking } }
+                    AnimatedVisibility(visible = picking == pick) {
+                        HsvColourPicker(shown.hex(part, inDark), enabled, onHex = { onColours(shown.with(part, inDark, it)) }, Modifier.padding(vertical = 8.dp))
+                    }
                 }
             }
         }
     }
-    picking?.let { pick ->
-        AdaptiveSheet(onDismiss = { picking = null }, expandFully = true) {
-            Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(colourLabel(pick.part, pick.inDark), style = MaterialTheme.typography.titleLarge)
-                HsvColourPicker(shown.hex(pick.part, pick.inDark), enabled, onHex = { onColours(shown.with(pick.part, pick.inDark, it)) })
-            }
+}
+
+@Composable
+private fun ChoiceSheet(title: String, onDismiss: () -> Unit, choices: @Composable AdaptiveSheetScope.() -> Unit) {
+    AdaptiveSheet(onDismiss = onDismiss, expandFully = true) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(title, style = MaterialTheme.typography.titleLarge)
+            SettingsGroup { choices() }
         }
     }
 }
@@ -342,10 +390,23 @@ private fun colourLabel(part: HomepageColour, inDark: Boolean): String =
     stringResource(if (inDark) MR.string.homepage_colours_dark else MR.string.homepage_colours_light, stringResource(part.label))
 
 @Composable
-private fun Favicon(favicon: HomepageFavicon?, viewModel: HomepageViewModel, enabled: Boolean, canPick: Boolean) {
+private fun Favicon(favicon: HomepageFavicon?, viewModel: HomepageViewModel, canPick: Boolean) {
+    var open by remember { mutableStateOf(false) }
     var pickingEmoji by remember { mutableStateOf(false) }
     val picker = rememberImagePicker(viewModel) { current, image -> current.copy(favicon = HomepageFavicon.Image(image)) }
-    SettingsGroup(title = stringResource(MR.string.homepage_favicon)) {
+    SettingsRow(
+        icon = Icons.Outlined.EmojiEmotions,
+        title = stringResource(MR.string.homepage_favicon),
+        supportingText = when (favicon) {
+            null -> stringResource(MR.string.homepage_favicon_none)
+            is HomepageFavicon.Emoji -> favicon.emoji
+            is HomepageFavicon.Image -> stringResource(MR.string.homepage_favicon_image)
+        },
+        action = SettingsRowAction.Navigate { open = true },
+        status = (favicon as? HomepageFavicon.Image)?.let { { ImagePreview(it.image, 32.dp) } },
+        modifier = Modifier.testTag("homepage_favicon"),
+    )
+    if (open) ChoiceSheet(stringResource(MR.string.homepage_favicon), onDismiss = { open = false }) {
         SettingsOptionRow(
             label = stringResource(MR.string.homepage_favicon_none),
             selected = favicon == null,
@@ -356,8 +417,9 @@ private fun Favicon(favicon: HomepageFavicon?, viewModel: HomepageViewModel, ena
             label = stringResource(MR.string.homepage_favicon_emoji),
             supportingText = (favicon as? HomepageFavicon.Emoji)?.emoji,
             selected = favicon is HomepageFavicon.Emoji,
-            onClick = { pickingEmoji = true },
+            onClick = { dismiss { open = false; pickingEmoji = true } },
             enabled = canPick,
+            modifier = Modifier.testTag("homepage_favicon_emoji"),
         )
         SettingsOptionRow(
             label = stringResource(MR.string.homepage_favicon_image),

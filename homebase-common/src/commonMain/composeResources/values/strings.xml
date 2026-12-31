@@ -4258,7 +4258,7 @@
     <string name="homepage_layout_links_desc">Your links, one under another</string>
     <string name="homepage_layout_off">Site off</string>
     <string name="homepage_layout_off_desc">Visitors don't see a website</string>
-    <string name="homepage_page">Page</string>
+    <string name="homepage_whole_site">Whole site</string>
     <string name="homepage_photo">Background photo</string>
     <string name="homepage_photo_choose">Choose a photo</string>
     <string name="homepage_photo_change">Tap to change it</string>

@@ -39,6 +39,7 @@ enum class HomepageLayout(val themeId: String, val label: StringResource, val de
     val hasPhoto: Boolean get() = this == Vertical || this == Horizontal || this == Links
     val hasTabs: Boolean get() = this == Vertical || this == Horizontal
     val hasHeadline: Boolean get() = this == Cover
+    val hasSettings: Boolean get() = hasPhoto || hasTabs || hasHeadline
 
     companion object {
         /** The site treats a missing layout as switched off; null is one this app doesn't know. */
