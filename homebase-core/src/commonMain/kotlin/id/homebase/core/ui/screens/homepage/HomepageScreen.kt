@@ -75,6 +75,7 @@ import id.homebase.core.widget.SettingsGroup
 import id.homebase.core.widget.SettingsOptionRow
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
+import id.homebase.core.widget.SettingsSectionHeader
 import id.homebase.core.widget.settingsRowColor
 import id.homebase.resources.MR
 import id.homebase.resources.homepage_changed_body
@@ -234,10 +235,13 @@ private fun HomepageEditor(state: HomepageUiState, viewModel: HomepageViewModel,
     }
 }
 
+/** A [SettingsRow]'s icon and the gap after it. */
+private val RowIconSpace = 40.dp
+
 /** Indented so that a row's icon stands under its layout's name. */
 @Composable
 private fun LayoutSettings(layout: HomepageLayout, settings: HomepageSettings, viewModel: HomepageViewModel, enabled: Boolean, canPick: Boolean) {
-    Column(Modifier.fillMaxWidth().background(settingsRowColor()).padding(start = 40.dp)) {
+    Column(Modifier.fillMaxWidth().background(settingsRowColor()).padding(start = RowIconSpace)) {
         if (layout.hasPhoto) {
             val picker = rememberImagePicker(viewModel) { current, image -> current.copy(photo = image) }
             SettingsRow(
@@ -266,13 +270,8 @@ private fun LayoutSettings(layout: HomepageLayout, settings: HomepageSettings, v
                 modifier = Modifier.testTag("homepage_tabs"),
             )
             AnimatedVisibility(visible = settings.showTabs) {
-                Column(Modifier.padding(start = 40.dp)) {
-                    Text(
-                        stringResource(MR.string.homepage_tabs_order),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 16.dp, top = 8.dp),
-                    )
+                Column(Modifier.padding(start = RowIconSpace)) {
+                    SettingsSectionHeader(stringResource(MR.string.homepage_tabs_order), Modifier.padding(start = 16.dp, top = 8.dp))
                     TabsOrder(settings.tabsOrder, enabled) { order -> viewModel.edit { it.copy(tabsOrder = order) } }
                 }
             }
@@ -321,8 +320,6 @@ private fun tabLabel(tab: String): StringResource? = when (tab) {
     else -> null
 }
 
-private data class ColourPick(val part: HomepageColour, val inDark: Boolean)
-
 @Composable
 private fun Colours(colours: HomepageColours?, enabled: Boolean, onColours: (HomepageColours) -> Unit) {
     var open by remember { mutableStateOf(false) }
@@ -345,7 +342,7 @@ private fun Colours(colours: HomepageColours?, enabled: Boolean, onColours: (Hom
 
 @Composable
 private fun ColourChoices(shown: HomepageColours, enabled: Boolean, onColours: (HomepageColours) -> Unit) {
-    var picking by remember { mutableStateOf<ColourPick?>(null) }
+    var picking by remember { mutableStateOf<Pair<HomepageColour, Boolean>?>(null) }
     SettingsOptionRow(
         label = stringResource(MR.string.homepage_colours_default),
         selected = shown.id == DefaultColours.id,
@@ -364,7 +361,7 @@ private fun ColourChoices(shown: HomepageColours, enabled: Boolean, onColours: (
         Column(Modifier.background(settingsRowColor()).padding(horizontal = 16.dp)) {
             listOf(false, true).forEach { inDark ->
                 HomepageColour.entries.forEach { part ->
-                    val pick = ColourPick(part, inDark)
+                    val pick = part to inDark
                     ColourRow(colourLabel(part, inDark), shown.hex(part, inDark), enabled) { picking = pick.takeIf { it != picking } }
                     AnimatedVisibility(visible = picking == pick) {
                         HsvColourPicker(shown.hex(part, inDark), enabled, onHex = { onColours(shown.with(part, inDark, it)) }, Modifier.padding(vertical = 8.dp))
@@ -428,7 +425,7 @@ private fun Favicon(favicon: HomepageFavicon?, viewModel: HomepageViewModel, can
             enabled = canPick,
         )
         if (favicon is HomepageFavicon.Image) {
-            Box(Modifier.fillMaxWidth().background(settingsRowColor()).padding(start = 56.dp, bottom = 16.dp)) { ImagePreview(favicon.image, 48.dp) }
+            Box(Modifier.fillMaxWidth().background(settingsRowColor()).padding(start = 16.dp + RowIconSpace, bottom = 16.dp)) { ImagePreview(favicon.image, 48.dp) }
         }
     }
     if (pickingEmoji) EmojiSelectorDialog(
