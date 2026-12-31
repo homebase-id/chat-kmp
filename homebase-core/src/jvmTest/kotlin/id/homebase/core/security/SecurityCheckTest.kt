@@ -60,7 +60,9 @@ class SecurityCheckTest {
 
     @AfterTest
     fun tearDown() {
-        for (identity in listOf(FRODO, SAM)) SharedPreferences.remove("nudge_security_${identity.domainName}_snoozed_until_ms")
+        for (identity in listOf(FRODO, SAM)) {
+            for (nudge in listOf("security", "security_friend")) SharedPreferences.remove("nudge_${nudge}_${identity.domainName}_snoozed_until_ms")
+        }
     }
 
     private fun client(scope: TestScope) = HttpClient(MockEngine { request ->
@@ -291,6 +293,28 @@ class SecurityCheckTest {
         assertNull(check.hints.value.card)
         repeat(2) { pass(12.hours) }
         assertEquals(SecurityHint.RecoveryEmailNotVerified, check.hints.value.card)
+    }
+
+    @Test
+    fun aFriendWhoAsksAfterLaterStillGetsTheCardUntilItIsPutOffToo() = runTest {
+        emailVerified = false
+        signIn(FRODO)
+        val check = check()
+        check.onAppOpen()
+        settle { check.hints.value.card != null }
+        check.later()
+        assertNull(check.hints.value.card)
+
+        friends = 1
+        pass(12.hours + 1.minutes)
+        settle { check.hints.value.card != null }
+        assertEquals(SecurityHint.FriendWaiting, check.hints.value.card)
+        check.later()
+        assertNull(check.hints.value.card)
+        repeat(13) { pass(12.hours) }
+        assertNull(check.hints.value.card)
+        repeat(2) { pass(12.hours) }
+        assertEquals(SecurityHint.FriendWaiting, check.hints.value.card)
     }
 
     @Test

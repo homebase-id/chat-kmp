@@ -35,17 +35,18 @@ private val CHECK_EVERY = 12.hours
 // Not the whole 12 hours: a computer that sleeps stops the delay's clock too.
 private val LOOK_EVERY = 1.hours
 
-/** One identity's open problems. [card] is the one shown under the tab, null while [snoozed] by Later. */
+/** One identity's open problems. [card] is the one shown under the tab, null while [snoozed] by Later. A waiting friend has a snooze of their own. */
 data class SecurityHints(
     val identity: OdinId? = null,
     internal val found: Map<SecurityPart, Set<SecurityHint>> = emptyMap(),
     internal val snoozed: Boolean = false,
+    internal val friendSnoozed: Boolean = false,
     /** How often each part was answered, which tells a newer answer from an older one. */
     internal val answered: Map<SecurityPart, Int> = emptyMap(),
 ) {
     val all: Set<SecurityHint> get() = found.values.flatten().toSet()
 
-    val card: SecurityHint? get() = all.filter { it.level == SecurityHintLevel.Card }.minOrNull()?.takeUnless { snoozed }
+    val card: SecurityHint? get() = all.filter { it.level == SecurityHintLevel.Card && !(if (it == SecurityHint.FriendWaiting) friendSnoozed else snoozed) }.minOrNull()
 
     fun at(place: SecurityPlace): Boolean = all.any { it.place == place }
 
@@ -69,6 +70,7 @@ class SecurityCheck(
     scope: CoroutineScope,
 ) {
     private val snooze = NudgeSnooze("security", clock)
+    private val friendSnooze = NudgeSnooze("security_friend", clock)
     // How long a first check waits, null while the app isn't open.
     private val appOpen = MutableStateFlow<Duration?>(null)
 
@@ -93,9 +95,10 @@ class SecurityCheck(
         appOpen.value = null
     }
 
-    /** Hides the card for a week; the dots stay. */
+    /** Hides the cards for a week, a waiting friend's only when it is the one put off; the marks stay. */
     fun later() {
         val identity = _hints.value.identity ?: return
+        if (_hints.value.card == SecurityHint.FriendWaiting) friendSnooze.remindLater(identity.domainName)
         snooze.remindLater(identity.domainName)
         keep(identity, emptyMap())
     }
@@ -178,12 +181,14 @@ class SecurityCheck(
     private fun keep(identity: OdinId?, answers: Map<SecurityPart, Set<SecurityHint>>, askedAt: Map<SecurityPart, Int>? = null) {
         if (identity == null) return
         val snoozed = snooze.isSnoozed(identity.domainName)
+        val friendSnoozed = friendSnooze.isSnoozed(identity.domainName)
         _hints.update { hints ->
             if (hints.identity != identity) return@update hints
             val newest = if (askedAt == null) answers else answers.filterKeys { hints.answered[it] == askedAt[it] }
             hints.copy(
                 found = hints.found + newest,
                 snoozed = snoozed,
+                friendSnoozed = friendSnoozed,
                 answered = hints.answered + newest.keys.associateWith { (hints.answered[it] ?: 0) + 1 },
             )
         }
