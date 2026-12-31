@@ -147,16 +147,6 @@ class DriveRegistryTest {
         db.close()
     }
 
-    @Test
-    fun aRegistryWithOnlyARetiredDriveDoesntWaitForTheServer() = runTest {
-        val db = createTestDatabaseManager()
-        seedRegistryFile(db, listOf(momentsLabeledDrive))
-        val registry = buildRegistry(db, recorder = WriteRecorder(existingServerFile = buildRegistryFile(listOf(feedLabeledDrive))))
-
-        assertEquals(Bootstrap(emptyList(), hasServerAnswer = false), registry.bootstrap(deferServerReconcile = true))
-        db.close()
-    }
-
     // ---------- addDrive / removeDrive (write path) ----------
 
     @Test
@@ -614,7 +604,7 @@ class DriveRegistryTest {
     }
 
     @Test
-    fun bootstrapWithDeferredReconcileStillFetchesServerWhenLocalEmpty() = runTest {
+    fun bootstrapWithDeferredReconcileStillFetchesServerWhenNoLocalRegistry() = runTest {
         // Genuine first run: there is no local set to serve, so the server fetch still blocks.
         val db = createTestDatabaseManager()
         val serverFile = buildRegistryFile(listOf(feedLabeledDrive))
@@ -626,6 +616,50 @@ class DriveRegistryTest {
         assertEquals(listOf(feedLabeledDrive.drive.alias), drives.map { it.drive.alias })
         assertEquals(1, recorder.fetchCount)
         db.close()
+    }
+
+    @Test
+    fun aListOnTheDeviceWithNothingInUseIsServedWithoutAsking() = runTest {
+        for ((seed, listed) in listOf("an empty list" to emptyList<LabeledDrive>(), "only a retired drive" to listOf(momentsLabeledDrive))) {
+            val db = createTestDatabaseManager()
+            seedRegistryFile(db, listed)
+            val recorder = WriteRecorder(existingServerFile = buildRegistryFile(listOf(feedLabeledDrive)))
+            val registry = buildRegistry(db, recorder = recorder)
+
+            val atTheNextOpen = registry.bootstrap(deferServerReconcile = true)
+
+            assertEquals(Bootstrap(emptyList(), hasServerAnswer = false), atTheNextOpen, "$seed: without a server answer the check after connect still runs")
+            assertEquals(0, recorder.fetchCount, "$seed: the start's read sends nothing")
+            db.close()
+        }
+    }
+
+    @Test
+    fun aListOnTheDeviceWithoutContentIsStillAskedFor() = runTest {
+        assertTheStartsReadAsks(rawContent = null)
+    }
+
+    @Test
+    fun aListOnTheDeviceThatDoesntParseIsStillAskedFor() = runTest {
+        assertTheStartsReadAsks(rawContent = "not valid json")
+    }
+
+    private suspend fun TestScope.assertTheStartsReadAsks(rawContent: String?) {
+        for (serverSaidItHasNone in listOf(false, true)) {
+            val db = createTestDatabaseManager()
+            var serverFile: HomebaseFile? = null
+            val recorder = WriteRecorder(fetchResolver = { serverFile })
+            if (serverSaidItHasNone) toldThereIsNoList(db, recorder)
+            seedRegistryFileWithRawContent(db, rawContent)
+            serverFile = buildRegistryFile(listOf(feedLabeledDrive))
+            val askedBefore = recorder.fetchCount
+            val registry = buildRegistry(db, recorder = recorder)
+
+            assertEquals(Bootstrap(listOf(feedLabeledDrive), hasServerAnswer = true), registry.bootstrap(deferServerReconcile = true))
+            assertEquals(askedBefore + 1, recorder.fetchCount, "a row that can't be read is no answer (serverSaidItHasNone=$serverSaidItHasNone)")
+            assertTrue(registry.loadDrives().isEmpty(), "the Chat drive's sync owns the row")
+            db.close()
+        }
     }
 
     /** Without an answer the server is asked again after connecting. */
