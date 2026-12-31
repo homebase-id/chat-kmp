@@ -16,6 +16,12 @@ design.
   This goes for every new connection, and per app: Chat's drives are confirmed with the handshake, the other apps' drives
   by the server's answer to their apps being added. With no live connection, as in the background, the catch-up runs at
   once.
+- **A start reads the disk only; sign-in fills the disk** (2026-12-31). An open or a background wake reads the token, the
+  drive keys, the drive list, the own profile and the database from disk, mounts the drives and shows the app. It sends
+  nothing and waits for nothing. Then it hands over to the network part, which begins with the socket (if there is a
+  network). Only a missing token stops a start: that is a sign-in, which needs the network, and which stores the drive
+  keys and then the drive list before the first start. Missing drive keys or a missing drive list never stop a start:
+  keys only open what arrives from the server, and the network part brings both.
 
 So a startup step goes in common code (`AppStartup` in homebase-core, `AuthConnectionCoordinator` in homebase-common).
 A platform's own entry point holds only what that platform alone can do. A design that touches startup lists the steps
