@@ -33,6 +33,7 @@ import id.homebase.resources.app_set_up_button
 import id.homebase.resources.drive_sync_app_off_body
 import id.homebase.resources.drive_sync_app_off_title
 import id.homebase.resources.webdrop_onboarding_dismiss
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /** The set-up screen of an app with none of its own: it's off on this device, and Set up turns it on. [onDismiss] adds Not now. */
@@ -47,6 +48,7 @@ fun AppSetUpScreen(
     titled: Boolean = true,
     title: String = stringResource(MR.string.drive_sync_app_off_title, stringResource(app.label)),
     body: String = stringResource(MR.string.drive_sync_app_off_body),
+    button: StringResource = MR.string.app_set_up_button,
     onDismiss: (() -> Unit)? = null,
 ) {
     val failed by setUp.failed.collectAsStateWithLifecycle()
@@ -76,7 +78,7 @@ fun AppSetUpScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(40.dp))
-            AppSetUpButton(MR.string.app_set_up_button, failed, signIn, onSetUp = gate::setUp)
+            AppSetUpButton(button, failed, signIn, onSetUp = gate::setUp)
             if (onDismiss != null) TextButton(onClick = { gate.dismissed(); onDismiss() }, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(MR.string.webdrop_onboarding_dismiss))
             }
