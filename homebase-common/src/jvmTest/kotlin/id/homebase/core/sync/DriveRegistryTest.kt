@@ -8,6 +8,7 @@ import id.homebase.api.client.ProblemDetails
 import id.homebase.api.client.UnauthorizedException
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.drives.FileDecryptionException
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
@@ -17,16 +18,31 @@ import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
+import id.homebase.api.crypto.ByteArrayUtil
+import id.homebase.api.crypto.ZkLock
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.storage.KeyValueStore
+import id.homebase.api.storage.SecureKeyValueStore
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.MainIndexMetaHelpers
+import id.homebase.api.youauth.CallerContext
+import id.homebase.api.youauth.DriveGrant
+import id.homebase.api.youauth.DrivePermission
+import id.homebase.api.youauth.DriveReference
+import id.homebase.api.youauth.PermissionContext
+import id.homebase.api.youauth.PermissionGroup
+import id.homebase.api.youauth.PermissionedDrive
+import id.homebase.api.youauth.SecurityContext
+import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.core.config.LabeledDrive
 import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.config.momentsLabeledDrive
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -34,6 +50,7 @@ import kotlinx.coroutines.test.runTest
 import java.nio.channels.UnresolvedAddressException
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
@@ -768,6 +785,134 @@ class DriveRegistryTest {
 
         registry.stop()
         db.close()
+    }
+
+    // ---------- a first sign-in: the list is asked for before the drive keys arrive ----------
+
+    @Test
+    fun aListAskedForBeforeTheDriveKeysArriveIsStillRead() = runTest {
+        val db = createTestDatabaseManager()
+        val asked = CompletableDeferred<Unit>()
+        val keys = CompletableDeferred<SecurityContext>()
+        var keyReads = 0
+        firstSignIn { keyReads++; keys.await() }
+        val recorder = WriteRecorder(fetchResolver = { asked.complete(Unit); onThePrivateChatDrive(buildRegistryFile(listOf(feedLabeledDrive))) })
+        val registry = buildRegistry(db, recorder = recorder)
+
+        val bootstrap = async { registry.bootstrap(deferServerReconcile = true) }
+        asked.await()
+        keys.complete(chatGrant(chatKey))
+
+        assertEquals(Bootstrap(listOf(feedLabeledDrive), hasServerAnswer = true), bootstrap.await())
+        assertEquals(1, keyReads)
+        db.close()
+    }
+
+    @Test
+    fun everyReadOfTheServersListWaitsForTheDriveKeys() = runTest {
+        val vault = makeLabeledDrive("Vault")
+        suspend fun read(reader: suspend DriveRegistry.(WriteRecorder) -> Unit) {
+            val db = createTestDatabaseManager()
+            var keyReads = 0
+            firstSignIn { keyReads++; chatGrant(chatKey) }
+            val recorder = WriteRecorder(fetchResolver = { onThePrivateChatDrive(buildRegistryFile(listOf(feedLabeledDrive))) })
+            buildRegistry(db, recorder = recorder).reader(recorder)
+            assertEquals(1, keyReads)
+            db.close()
+        }
+
+        read { assertTrue(serverHasDrive(feedLabeledDrive.drive.alias)) }
+        read {
+            val mounted = mutableListOf<LabeledDrive>()
+            reconcileWithServer(known = emptySet()) { mounted += it }
+            assertEquals(listOf(feedLabeledDrive), mounted)
+        }
+        read { recorder ->
+            addDrive(vault)
+            assertEquals(listOf(feedLabeledDrive, vault).map { it.drive.alias }, decryptedAliases(recorder.updates.single()))
+        }
+    }
+
+    @Test
+    fun whenTheDriveKeysCantBeReadTheLocalListStands() = runTest {
+        var keyReads = 0
+        suspend fun bootstrapTwice(fetchGrant: suspend () -> SecurityContext): Int {
+            val db = createTestDatabaseManager()
+            keyReads = 0
+            firstSignIn { keyReads++; fetchGrant() }
+            val recorder = WriteRecorder(fetchResolver = { onThePrivateChatDrive(buildRegistryFile(listOf(feedLabeledDrive))) })
+            val registry = buildRegistry(db, recorder = recorder)
+            repeat(2) { assertEquals(Bootstrap(emptyList(), hasServerAnswer = false), registry.bootstrap(deferServerReconcile = true)) }
+            assertEquals(2, recorder.fetchCount, "the list is asked for once per start, as before")
+            db.close()
+            return keyReads
+        }
+
+        assertEquals(2, bootstrapTwice { throw NetworkException(UnresolvedAddressException()) }, "no network: the next start tries again")
+        assertEquals(1, bootstrapTwice { chatGrant(key = null) }, "a drive this device can't open stays locked without another read")
+    }
+
+    @Test
+    fun aListThatOpensWithoutThemReadsNoDriveKeys() = runTest {
+        var keyReads = 0
+        firstSignIn { keyReads++; chatGrant(chatKey) }
+        val serverFile = buildRegistryFile(listOf(feedLabeledDrive))
+
+        val first = createTestDatabaseManager()
+        buildRegistry(first, recorder = WriteRecorder(existingServerFile = serverFile)).run {
+            assertEquals(Bootstrap(listOf(feedLabeledDrive), hasServerAnswer = true), bootstrap(deferServerReconcile = true))
+            reconcileWithServer(known = emptySet()) {}
+        }
+        first.close()
+
+        val onTheDevice = createTestDatabaseManager()
+        seedRegistryFile(onTheDevice, listOf(feedLabeledDrive))
+        val recorder = WriteRecorder(fetchResolver = { onThePrivateChatDrive(serverFile) })
+        assertEquals(Bootstrap(listOf(feedLabeledDrive), hasServerAnswer = false), buildRegistry(onTheDevice, recorder = recorder).bootstrap(deferServerReconcile = true))
+        assertEquals(0, recorder.fetchCount)
+        onTheDevice.close()
+
+        assertEquals(0, keyReads)
+    }
+
+    private val chat = SystemDriveConstants.chatDrive.alias
+    private val appKey = ByteArrayUtil.getRndByteArray(16)
+    private val chatKey = ByteArrayUtil.getRndByteArray(16)
+
+    private class MemoryKeys : KeyValueStore {
+        private val values = mutableMapOf<String, String>()
+        override fun get(key: String) = values[key]
+        override fun put(key: String, value: String) { values[key] = value }
+        override fun remove(key: String) { values.remove(key) }
+    }
+
+    // Signed in, with the app's key and no drive keys yet.
+    private fun firstSignIn(fetchGrant: suspend () -> SecurityContext) {
+        ZkKeyStore.storage = MemoryKeys()
+        ZkKeyStore.saveAppKey(appKey)
+        ZkKeyStore.useServer(fetchGrant = { fetchGrant() }, resync = {})
+    }
+
+    @AfterTest
+    fun forgetTheSignIn() {
+        ZkKeyStore.storage = SecureKeyValueStore
+        ZkKeyStore.useServer(fetchGrant = { error("no server") }, resync = {})
+    }
+
+    @OptIn(ExperimentalEncodingApi::class)
+    private suspend fun chatGrant(key: ByteArray?) = SecurityContext(
+        CallerContext(securityLevel = "app"),
+        PermissionContext(listOf(PermissionGroup(driveGrants = listOf(DriveGrant(
+            permissionedDrive = PermissionedDrive(DriveReference(chat.toString(), Uuid.random().toString()), listOf(DrivePermission.Read, DrivePermission.Write)),
+            isZeroKnowledge = true,
+            zkAppKeyEncryptedStorageKey = key?.let { Base64.encode(ZkLock.lock(it, appKey)) },
+        ))))),
+    )
+
+    // What the file provider does with a file on the private Chat drive: without the drive's key it can't be opened.
+    private suspend fun onThePrivateChatDrive(file: HomebaseFile): HomebaseFile {
+        if (ZkKeyStore.openingKey(chat) == null) throw FileDecryptionException.KeyHeaderDecryptionFailed(FileDecryptionException.NoDriveKey(chat))
+        return file
     }
 
     // ---------- observer ----------

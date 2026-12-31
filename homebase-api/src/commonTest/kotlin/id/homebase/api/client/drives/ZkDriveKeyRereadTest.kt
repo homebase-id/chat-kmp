@@ -33,6 +33,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -82,7 +83,7 @@ class ZkDriveKeyRereadTest {
         ))))),
     )
 
-    private suspend fun savedFromAnEarlierRun(key: ByteArray) {
+    private suspend fun savedFromAnEarlierRun(key: ByteArray?) {
         val saved = MemoryStore()
         ZkKeyStore.storage = saved
         ZkKeyStore.saveAppKey(appKey)
@@ -217,6 +218,42 @@ class ZkDriveKeyRereadTest {
         ZkKeyStore.reread()
 
         assertEquals(setOf(photos), ZkKeyStore.lockedDrives.value)
+    }
+
+    // At a first sign-in a drive's files are asked for before its keys have been read.
+    @Test
+    fun keysNotReadYetAreReadOnceBeforeADriveIsSaidToHaveNone() = runTest {
+        ZkKeyStore.saveAppKey(appKey)
+        server = grant(newKey)
+
+        assertTrue(ZkKeyStore.holdsKeyOnceRead(photos))
+        assertTrue(ZkKeyStore.holdsKeyOnceRead(photos))
+        assertFalse(ZkKeyStore.holdsKeyOnceRead(Uuid.random()), "the keys were read: a drive without one has none")
+        assertEquals(1, reads)
+    }
+
+    @Test
+    fun aDriveKnownFromAnEarlierRunIsNotReadFor() = runTest {
+        server = grant(newKey)
+
+        savedFromAnEarlierRun(oldKey)
+        assertTrue(ZkKeyStore.holdsKeyOnceRead(photos))
+
+        savedFromAnEarlierRun(key = null)
+        assertFalse(ZkKeyStore.holdsKeyOnceRead(photos), "locked on this device: only a sign-in brings its key")
+
+        assertEquals(0, reads)
+    }
+
+    @Test
+    fun keysThatCantBeReadLeaveTheDriveWithoutOneUntilTheNextAsk() = runTest {
+        ZkKeyStore.saveAppKey(appKey)
+
+        assertFalse(ZkKeyStore.holdsKeyOnceRead(photos))
+
+        server = grant(newKey)
+        assertTrue(ZkKeyStore.holdsKeyOnceRead(photos))
+        assertEquals(2, reads)
     }
 
     @Test

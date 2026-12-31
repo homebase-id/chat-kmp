@@ -7,6 +7,7 @@ import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.SystemDriveConstants
+import id.homebase.api.client.drives.isMissingDriveKey
 import id.homebase.api.client.drives.upload.FileUpdateInstructionSet
 import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
 import id.homebase.api.client.drives.upload.UpdateLocale
@@ -23,6 +24,7 @@ import id.homebase.api.crypto.ByteArrayUtil
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.MainIndexMetaHelpers
+import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.api.coroutines.supervisedScope
 import id.homebase.core.config.LabeledDrive
 import id.homebase.core.config.retiredDrives
@@ -247,7 +249,7 @@ class DriveRegistry(
 
     /** Whether the server's registry lists [driveId]; throws when the server can't be asked or its registry can't be read. */
     suspend fun serverHasDrive(driveId: Uuid): Boolean {
-        val file = findFileHeaderByUid(SystemDriveConstants.chatDrive.alias, REGISTRY_UNIQUE_ID) ?: return false
+        val file = serverRegistryFile(findFileHeaderByUid) ?: return false
         val content = checkNotNull(file.fileMetadata.appData.content) { "The registry file has no content" }
         return OdinSystemSerializer.deserialize<List<LabeledDrive>>(content).any { it.drive.alias == driveId }
     }
@@ -257,13 +259,24 @@ class DriveRegistry(
 
     /** Null in it when the server has none. */
     private suspend fun fetchServerRegistryFile(): Result<HomebaseFile?> = try {
-        Result.success(findFileHeaderByUid(SystemDriveConstants.chatDrive.alias, REGISTRY_UNIQUE_ID))
+        Result.success(serverRegistryFile(findFileHeaderByUid))
     } catch (e: CancellationException) {
         // Don't swallow cancellation — let the caller's scope tear down cleanly.
         throw e
     } catch (e: Exception) {
         Logger.w(tag = TAG, throwable = e) { "registry server fetch failed — local registry stands" }
         Result.failure(e)
+    }
+
+    // A first sign-in asks for the list before its drive keys have been read: with them, the server is asked again.
+    private suspend fun serverRegistryFile(read: suspend (driveId: Uuid, uniqueId: Uuid) -> HomebaseFile?): HomebaseFile? {
+        val chatDriveId = SystemDriveConstants.chatDrive.alias
+        return try {
+            read(chatDriveId, REGISTRY_UNIQUE_ID)
+        } catch (e: Exception) {
+            if (!e.isMissingDriveKey() || !ZkKeyStore.holdsKeyOnceRead(chatDriveId)) throw e
+            read(chatDriveId, REGISTRY_UNIQUE_ID)
+        }
     }
 
     /**
@@ -491,9 +504,8 @@ class DriveRegistry(
      * our read and our write). Other errors propagate immediately.
      */
     private suspend fun updateRegistry(mutate: (List<LabeledDrive>) -> List<LabeledDrive>) {
-        val chatDriveId = SystemDriveConstants.chatDrive.alias
         repeat(MAX_CONFLICT_RETRIES) {
-            val existing = getFileHeaderByUid(chatDriveId, REGISTRY_UNIQUE_ID)
+            val existing = serverRegistryFile(getFileHeaderByUid)
             val currentList = existing?.let { parseRegistryContent(it) } ?: emptyList()
             val newList = mutate(currentList)
             if (newList == currentList) {
