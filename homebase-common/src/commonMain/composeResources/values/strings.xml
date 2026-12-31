@@ -4245,8 +4245,8 @@
     <string name="homepage_label">Homepage</string>
     <string name="homepage_home_subtitle">Choose how your public website looks</string>
     <string name="homepage_settings_open">Open Homepage</string>
-    <string name="homepage_onboarding_title">Your website, from here</string>
-    <string name="homepage_onboarding_body">Pick a layout, colours and a photo for the page people see when they visit your domain.</string>
+    <string name="homepage_onboarding_title">Sign in to Homepage</string>
+    <string name="homepage_onboarding_body">This device isn't signed in to Homepage yet. Sign in to edit your website.</string>
     <string name="homepage_layout">Layout</string>
     <string name="homepage_layout_vertical">Vertical posts</string>
     <string name="homepage_layout_vertical_desc">Your posts in one column</string>

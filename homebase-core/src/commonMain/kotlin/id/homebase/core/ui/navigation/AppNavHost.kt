@@ -385,6 +385,7 @@ import id.homebase.resources.filesync_share_waits_for_access
 import id.homebase.resources.homepage_label
 import id.homebase.resources.homepage_onboarding_body
 import id.homebase.resources.homepage_onboarding_title
+import id.homebase.resources.login_sign_in_button
 import id.homebase.resources.webdrop_label
 import org.jetbrains.compose.resources.StringResource
 import kotlin.uuid.Uuid
@@ -2385,6 +2386,7 @@ fun AppNavHost(
                                                 HOMEPAGE_MINI_APP, Icons.Outlined.Language, homepageSetUp, homepageSignIn, homepageGate,
                                                 title = stringResource(MR.string.homepage_onboarding_title),
                                                 body = stringResource(MR.string.homepage_onboarding_body),
+                                                button = MR.string.login_sign_in_button,
                                                 onDismiss = { navController.popBackStack() },
                                             )
                                         },
@@ -2393,7 +2395,8 @@ fun AppNavHost(
                                         LaunchedEffect(homepageViewModel, access.granted) { homepageViewModel.open() }
                                         HomepageScreen(
                                             viewModel = homepageViewModel,
-                                            onOpenSite = { owner?.let { uriHandler.openUrl("https://${it.odinId.domainName}/") } },
+                                            // Without view=site the site sends its signed-in owner to the console
+                                            onOpenSite = { owner?.let { uriHandler.openUrl("https://${it.odinId.domainName}/?view=site") } },
                                             onLeave = { navController.popBackStack() },
                                         )
                                     }
