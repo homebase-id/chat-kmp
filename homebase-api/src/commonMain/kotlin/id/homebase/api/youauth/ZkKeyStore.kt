@@ -116,6 +116,7 @@ object ZkKeyStore : DriveKeys {
     override suspend fun lockingKey(alias: Uuid): ByteArray? {
         val signIn = generation
         readAfterSignIn()
+        throwIfSignedOutSince(signIn)
         if (!isZeroKnowledge(alias)) return null
         if (!fresh()) rereading.withLock {
             if (fresh()) return@withLock
@@ -123,11 +124,15 @@ object ZkKeyStore : DriveKeys {
             Logger.i(tag = TAG) { "Reading the drive keys from the server before locking a file on $alias" }
             readLocked()
         }
-        // A sign-out during this call empties the store, which mustn't read as "ordinary drive".
         return synchronized(saving) {
-            if (signIn != generation) throw DriveKeysNotRead(SignedOutDuringRead())
+            throwIfSignedOutSince(signIn)
             if (isZeroKnowledge(alias)) driveKey(alias) ?: throw FileDecryptionException.NoDriveKey(alias) else null
         }
+    }
+
+    // A sign-out during the call empties the store, which mustn't read as "ordinary drive".
+    private fun throwIfSignedOutSince(signIn: Int) {
+        if (signIn != generation) throw DriveKeysNotRead(SignedOutDuringRead())
     }
 
     /** Null when the server's grant can't be read. [isRecentFine]: one read for something else seconds ago will do. */

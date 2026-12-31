@@ -458,6 +458,25 @@ class ZkDriveKeyRereadTest {
     }
 
     @Test
+    fun aSignOutDuringTheReadAfterASignInFailsTheLockRatherThanReadAsAnOrdinaryDrive() = runTest {
+        val grant = grant(newKey)
+        val answer = CompletableDeferred<SecurityContext>()
+        ZkKeyStore.saveAppKey(appKey)
+        ZkKeyStore.useServer(fetchGrant = { answer.await() }, resync = {})
+
+        val lock = realWait {
+            coroutineScope {
+                val locking = async(start = CoroutineStart.UNDISPATCHED) { runCatching { ZkKeyStore.lockingKey(photos) } }
+                ZkKeyStore.clear()
+                answer.complete(grant)
+                locking.await()
+            }
+        }
+
+        assertIs<ZkKeyStore.DriveKeysNotRead>(lock.exceptionOrNull())
+    }
+
+    @Test
     fun aReaderCancelledDuringTheReadAfterASignInComesOutCancelledNotAsAFileThatDoesntOpen() = runTest {
         val file = OdinSystemSerializer.deserialize<ServerFile>(
             """
