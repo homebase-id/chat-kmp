@@ -175,6 +175,17 @@ data class MailDnssecHealth(
     val breaksResolution: Boolean = false,
 )
 
+/** Result of writing the email DNS records again. */
+@Serializable
+data class MailDnsPublishResult(
+    /** False when the domain's DNS isn't the server's to write: [records] are then the owner's to add. */
+    val dnsRecordsWritten: Boolean,
+    /** Not looked up, so their status says nothing. */
+    val records: List<MailDnsRecord> = emptyList(),
+    /** Why outbound sending could not be set up, in the relay's own words; the records are written regardless. */
+    val relayError: String? = null,
+)
+
 /**
  * Server half of the encrypt/decrypt round-trip check: decrypt [encryptedNonceBase64] with the
  * keyring from the email drive and compare its SHA-256 against [nonceSha256Base64].

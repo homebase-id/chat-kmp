@@ -288,7 +288,6 @@
     <string name="connections_empty_outgoing_title">Ingen udgående anmodninger</string>
     <string name="connections_empty_outgoing_subtitle">Tryk på + knappen for at sende en forbindelsesanmodning.</string>
     <string name="settings_notifications">Notifikationer</string>
-    <string name="settings_security_setup">Sikkerhedsopsætning</string>
     <string name="settings_help">Hjælp</string>
     <string name="settings_storage">Lagerplads</string>
     <string name="settings_logout">Log ud</string>
@@ -1281,7 +1280,6 @@
     <!-- Settings hub -->
     <string name="settings_section_apps">Apps</string>
     <string name="settings_edit_profile">Rediger profil</string>
-    <string name="settings_security_setup_desc">Adgangskode og gendannelsesnøgle</string>
     <string name="settings_notifications_status_checking">Kontrollerer…</string>
     <string name="settings_notifications_status_on">Push-notifikationer virker</string>
     <string name="settings_notifications_status_error">Push-notifikationer virker ikke</string>

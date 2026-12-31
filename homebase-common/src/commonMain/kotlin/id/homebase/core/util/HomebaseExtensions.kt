@@ -1,6 +1,7 @@
 package id.homebase.core.util
 
 import id.homebase.api.common.OdinId
+import io.ktor.http.encodeURLParameter
 
 fun OdinId.buildConnectToIdentityUrl(connectId: OdinId): String {
     return "https://${this.domainName}/owner/connections/${connectId.domainName}/connect"
@@ -19,3 +20,18 @@ fun OdinId.buildOwnerEmailSettingsUrl(): String {
 fun OdinId.buildOwnerDnsSettingsUrl(): String {
     return "https://${this.domainName}/owner/security/dns"
 }
+
+/** Where in the owner console the owner does what the app only shows. */
+enum class OwnerConsolePage(internal val path: String) {
+    /** Also where the password, the phrase and the recovery email are verified or changed. */
+    SecurityOverview("/owner/security/overview"),
+    ChangePassword("/owner/security/change-password"),
+    /** The recovery phrase and the trusted people. */
+    PasswordRecovery("/owner/security/password-recovery"),
+    ReleaseShards("/owner/security/release-shards"),
+    /** A password login that repairs a recovery that needs the password once more. */
+    LogInAgain("/owner/login?redeal=1&returnUrl=${"/owner/security/overview".encodeURLParameter()}"),
+    DeleteAccount("/owner/settings/delete"),
+}
+
+fun OdinId.ownerConsoleUrl(page: OwnerConsolePage): String = "https://${this.domainName}${page.path}"

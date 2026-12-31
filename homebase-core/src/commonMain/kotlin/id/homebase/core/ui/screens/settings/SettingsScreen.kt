@@ -115,8 +115,8 @@ import id.homebase.resources.settings_notifications_status_denied
 import id.homebase.resources.settings_notifications_status_error
 import id.homebase.resources.settings_notifications_status_on
 import id.homebase.resources.settings_section_apps
-import id.homebase.resources.settings_security_setup
-import id.homebase.resources.settings_security_setup_desc
+import id.homebase.resources.security_desc
+import id.homebase.resources.security_title
 import id.homebase.resources.settings_storage
 import id.homebase.resources.settings_storage_desc
 import id.homebase.resources.settings_storage_used
@@ -238,13 +238,11 @@ fun SettingsUi(
 
             item {
                 SettingsRow(
-                    modifier = Modifier.testTag("securitySetupButton"),
+                    modifier = Modifier.testTag("securityButton"),
                     icon = Icons.Outlined.Security,
-                    title = stringResource(MR.string.settings_security_setup),
-                    supportingText = stringResource(MR.string.settings_security_setup_desc),
-                    action = SettingsRowAction.External {
-                        onAction(SettingsUiAction.SecuritySetupClicked)
-                    },
+                    title = stringResource(MR.string.security_title),
+                    supportingText = stringResource(MR.string.security_desc),
+                    action = SettingsRowAction.Navigate(actions.onSecurity),
                 )
             }
 
@@ -495,6 +493,7 @@ fun SettingsUiPreview() {
             onAction = {},
             actions = SettingsActions(
                 onBack = {},
+                onSecurity = {},
                 onApps = {},
                 onNotifications = {},
                 onAppearance = {},

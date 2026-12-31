@@ -13,6 +13,7 @@ import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PermMedia
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
@@ -46,6 +47,7 @@ import id.homebase.core.ui.screens.card.SentCard
 import id.homebase.core.ui.theme.Dimens
 import id.homebase.core.ui.theme.NavigationIndicatorShape
 import id.homebase.resources.MR
+import id.homebase.resources.security_title
 import id.homebase.resources.settings_account
 import id.homebase.resources.settings_appearance
 import id.homebase.resources.settings_category_general
@@ -65,6 +67,7 @@ internal enum class SettingsCategory(
     val icon: ImageVector,
 ) {
     General(MR.string.settings_category_general, Icons.Outlined.Tune),
+    Security(MR.string.security_title, Icons.Outlined.Security),
     Apps(MR.string.settings_section_apps, HomebaseIcons.Apps),
     Notifications(MR.string.settings_notifications, Icons.Outlined.Notifications),
     Account(MR.string.settings_account, Icons.Outlined.ManageAccounts),

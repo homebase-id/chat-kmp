@@ -37,6 +37,7 @@ import id.homebase.core.ui.screens.keyboard.KeyboardSettingsScreen
 import id.homebase.core.ui.screens.media.MediaSettingsScreen
 import id.homebase.core.ui.screens.notifications.NotificationSettingsScreen
 import id.homebase.core.ui.screens.profile.ProfileAvatarEditScreen
+import id.homebase.core.ui.screens.security.SecurityScreen
 import id.homebase.core.ui.screens.storage.StorageSettingsScreen
 import id.homebase.core.widget.ProvideSettingsChrome
 import id.homebase.core.ui.navigation.LocalPaneFullWindow
@@ -220,6 +221,7 @@ private fun CategoryPage(
             viewModel = koinViewModel(),
             actions = SettingsActions(
                 onBack = onDismiss,
+                onSecurity = { onSelectCategory(SettingsCategory.Security) },
                 onApps = { onSelectCategory(SettingsCategory.Apps) },
                 onNotifications = { onSelectCategory(SettingsCategory.Notifications) },
                 onAppearance = { onSelectCategory(SettingsCategory.Appearance) },
@@ -232,6 +234,11 @@ private fun CategoryPage(
                 onProfileAvatarEdit = onProfileAvatarEdit,
                 onProfileCard = onProfileCard,
             ),
+        )
+
+        SettingsCategory.Security -> SecurityScreen(
+            viewModel = koinViewModel(),
+            onBackClick = onDismiss,
         )
 
         SettingsCategory.Notifications -> NotificationSettingsScreen(

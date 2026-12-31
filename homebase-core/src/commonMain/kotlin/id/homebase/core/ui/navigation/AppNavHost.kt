@@ -217,6 +217,7 @@ import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.ui.screens.card.StartCardHostWhenSettled
 import id.homebase.core.ui.screens.profile.ProfileAvatarEditScreen
 import id.homebase.core.ui.screens.account.AccountSettingsScreen
+import id.homebase.core.ui.screens.security.SecurityScreen
 import id.homebase.core.ui.screens.settings.SettingsActions
 import id.homebase.core.ui.screens.settings.SettingsCategory
 import id.homebase.core.ui.screens.settings.AppsPage
@@ -1958,6 +1959,9 @@ fun AppNavHost(
                                         viewModel = koinViewModel(),
                                         actions = SettingsActions(
                                             onBack = LocalPaneClose.current,
+                                            onSecurity = {
+                                                navController.navigate(Route.SecuritySettings)
+                                            },
                                             onApps = {
                                                 navController.navigate(Route.AppsSettings)
                                             },
@@ -2684,6 +2688,15 @@ fun AppNavHost(
                                         emailMailboxMode = emailMailboxMode,
                                         openedFromApp = AppsPage.of(from) == page,
                                         settingsOwner = rememberSettingsOwner(navController, entry),
+                                    )
+                                }
+                            }
+
+                            paneDestination<Route.SecuritySettings>(onDismiss = { navController.popBackStack() }) {
+                                if (isAuthenticated) {
+                                    SecurityScreen(
+                                        viewModel = koinViewModel(),
+                                        onBackClick = { navController.popBackStack() },
                                     )
                                 }
                             }

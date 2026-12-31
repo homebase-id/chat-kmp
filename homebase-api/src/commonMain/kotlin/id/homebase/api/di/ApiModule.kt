@@ -24,6 +24,7 @@ import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.api.client.contacts.ContactsProvider
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
+import id.homebase.api.client.security.SecurityProvider
 import id.homebase.api.client.storage.StorageQuota
 import id.homebase.api.client.storage.StorageUsageProvider
 import id.homebase.api.client.liverelay.LiveRelayProvider
@@ -125,6 +126,7 @@ val apiModule = module {
     // Explicit `single` (not `singleOf`) because the ctor's background-assertion factory is
     // an intentional Kotlin default the container can't resolve reflectively.
     factoryOf(::StorageUsageProvider)
+    factoryOf(::SecurityProvider)
     singleOf(::StorageQuota)
     single {
         OutboxSync(
