@@ -33,7 +33,6 @@ import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,7 +41,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import kotlin.concurrent.Volatile
 import kotlin.io.encoding.Base64
 import kotlinx.serialization.Serializable
@@ -64,7 +62,9 @@ sealed interface YouAuthState {
     data class Authenticated(
         val identity: OdinId,
         val clientAuthToken: String,
-        val sharedSecret: String
+        val sharedSecret: String,
+        // False for a session restored at an open.
+        val fromSignIn: Boolean = false,
     ) : YouAuthState
 
     /** Authentication failed with an error */
@@ -113,8 +113,6 @@ class YouAuthFlowManager(
     private val clearPlatformCaches: suspend () -> Unit = {},
     // Runs on every logout, bounded by the caller, and never blocks it. False: the session is dead, so nothing server-side can work.
     private val beforeLogout: suspend (hasSession: Boolean) -> Unit = {},
-    // Not for a restored session.
-    private val afterSignIn: suspend () -> Unit = {},
     // The other apps this one acts for: their tokens come with this app's own sign-in, and go with its sign-out.
     val alsoApps: List<AppSession> = emptyList(),
     appSignInStore: KeyValueStore = SecureKeyValueStore,
@@ -453,14 +451,13 @@ class YouAuthFlowManager(
         // Before the credentials: what starts on them may already look for the other apps' sign-ins.
         appSignIns.replace(result.identity, result.apps)
         credentialsManager.setActiveCredentials(apiCredentials)
-        // Credentials are kept by now, so a cancelled caller still finishes.
-        withContext(NonCancellable) { stepOrLog("afterSignIn") { afterSignIn() } }
 
         _authState.value =
             YouAuthState.Authenticated(
                 identity = result.identity,
                 clientAuthToken = result.clientAuthToken,
-                sharedSecret = result.sharedSecret
+                sharedSecret = result.sharedSecret,
+                fromSignIn = true,
             )
 
         ShareAuthBridge.setAuthenticated(true, result.identity.domainName)

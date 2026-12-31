@@ -34,7 +34,19 @@ import id.homebase.api.youauth.PermissionGroup
 import id.homebase.api.youauth.PermissionedDrive
 import id.homebase.api.youauth.SecurityContext
 import id.homebase.api.youauth.ZkKeyStore
-import id.homebase.core.auth.fillDeviceAtSignIn
+import id.homebase.api.client.drives.query.DriveQueryProvider
+import id.homebase.api.sync.DriveSyncManager
+import id.homebase.api.youauth.YouAuthFlowManager
+import id.homebase.api.youauth.YouAuthState
+import id.homebase.core.auth.AuthConnectionCoordinator
+import id.homebase.core.auth.LoginMount
+import id.homebase.core.session.IdentitySessionScope
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.koin.dsl.koinApplication
+import sun.misc.Unsafe
 import id.homebase.core.config.LabeledDrive
 import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.config.momentsLabeledDrive
@@ -786,60 +798,65 @@ class DriveRegistryTest {
         db.close()
     }
 
-    // ---------- a sign-in fills the device ----------
+    // ---------- a sign-in's start reads the drive keys before the list ----------
 
     @Test
-    fun aSignInWithAPrivateChatDriveLeavesTheListOnTheDeviceBeforeTheSocketIsOpened() = runTest {
+    fun aSignInWithAPrivateChatDriveHasTheListOnTheDeviceBeforeTheSocketIsOpened() = runTest {
+        val db = createTestDatabaseManager()
+        firstSignIn()
+        val recorder = WriteRecorder(fetchResolver = listOnThePrivateChatDrive(feedLabeledDrive))
+        val registry = buildRegistry(db, recorder = recorder)
+        val start = headlessStart(db, registry)
+
+        start.coordinator.onAuthStateChanged(signedIn.copy(fromSignIn = true))
+
+        assertEquals(1, keyReads)
+        assertEquals(1, recorder.fetchCount, "the list opens at the first read: the keys came before it")
+        assertEquals(listOf(feedLabeledDrive), registry.loadDrives())
+        assertTrue(feedLabeledDrive.drive.alias in start.drives.driveStatuses.value, "mounted for the socket to open with")
+
+        start.coordinator.onAuthStateChanged(signedIn.copy(fromSignIn = true))
+        assertEquals(1, keyReads, "the same sign-in delivered again reads no keys")
+        db.close()
+    }
+
+    @Test
+    fun aRestoredSessionReadsNoKeysBeforeItsList() = runTest {
         val db = createTestDatabaseManager()
         firstSignIn()
         val recorder = WriteRecorder(fetchResolver = listOnThePrivateChatDrive(feedLabeledDrive))
         val registry = buildRegistry(db, recorder = recorder)
 
-        fillDeviceAtSignIn(registry)
+        headlessStart(db, registry).coordinator.onAuthStateChanged(signedIn)
 
-        assertEquals(1, keyReads)
-        assertEquals(1, recorder.fetchCount, "the list opens at the first read: the keys came before it")
-        assertEquals(Bootstrap(listOf(feedLabeledDrive), hasServerAnswer = false), registry.bootstrap(deferServerReconcile = true))
-        assertEquals(1, recorder.fetchCount, "the start finds the list on the device")
+        assertEquals(0, keyReads)
+        assertEquals(1, recorder.fetchCount)
+        assertTrue(registry.loadDrives().isEmpty())
         db.close()
     }
 
     @Test
-    fun aSignInWhoseReadsFailGoesOnWithWhatTheDeviceHas() = runTest {
-        suspend fun signIn(fetchGrant: suspend () -> SecurityContext, list: suspend () -> HomebaseFile?) {
+    fun aSignInWhoseKeyReadFailsOrNeverAnswersGoesOnWithWhatTheDeviceHas() = runTest {
+        suspend fun signIn(fetchGrant: suspend () -> SecurityContext): Long {
             val db = createTestDatabaseManager()
             firstSignIn(fetchGrant)
-            val recorder = WriteRecorder(fetchResolver = list)
+            val recorder = WriteRecorder(fetchResolver = listOnThePrivateChatDrive(feedLabeledDrive))
             val registry = buildRegistry(db, recorder = recorder)
+            val start = headlessStart(db, registry)
+            val before = testScheduler.currentTime
 
-            fillDeviceAtSignIn(registry)
+            start.coordinator.onAuthStateChanged(signedIn.copy(fromSignIn = true))
 
             assertEquals(1, keyReads)
             assertEquals(1, recorder.fetchCount)
-            assertTrue(registry.loadDrives().isEmpty())
+            assertEquals(LoginMount.Mounted, start.coordinator.loginMount.value)
             db.close()
+            return testScheduler.currentTime - before
         }
-        val onPrivateChat = listOnThePrivateChatDrive(feedLabeledDrive)
 
-        signIn({ throw NetworkException(UnresolvedAddressException()) }, onPrivateChat)
-        signIn({ chatGrant(key = null) }, onPrivateChat)
-        signIn({ chatGrant(chatKey) }, { throw NetworkException(UnresolvedAddressException()) })
-    }
-
-    @Test
-    fun aSignInAgainLeavesTheListTheDeviceHas() = runTest {
-        val db = createTestDatabaseManager()
-        seedRegistryFile(db, listOf(feedLabeledDrive))
-        firstSignIn()
-        val recorder = WriteRecorder(fetchResolver = listOnThePrivateChatDrive(feedLabeledDrive, makeLabeledDrive("activated-elsewhere")))
-        val registry = buildRegistry(db, recorder = recorder)
-
-        fillDeviceAtSignIn(registry)
-
-        assertEquals(1, keyReads)
-        assertEquals(0, recorder.fetchCount)
-        assertEquals(listOf(feedLabeledDrive), registry.loadDrives())
-        db.close()
+        assertEquals(0, signIn { throw NetworkException(UnresolvedAddressException()) })
+        assertEquals(0, signIn { chatGrant(key = null) })
+        assertEquals(10_000, signIn { awaitCancellation() })
     }
 
     // ---------- observer ----------
@@ -1098,6 +1115,34 @@ class DriveRegistryTest {
         override fun put(key: String, value: String) { values[key] = value }
         override fun remove(key: String) { values.remove(key) }
     }
+
+    private val signedIn = YouAuthState.Authenticated(OdinId("test.homebase.id"), "fake-token", "secret")
+
+    private class Start(val coordinator: AuthConnectionCoordinator, val drives: DriveSyncManager)
+
+    // A start that ends before the socket, as on a background wake: its sign-in flow and the parts after the mount are only held.
+    private fun TestScope.headlessStart(db: DatabaseManager, registry: DriveRegistry): Start {
+        val credentials = CredentialsManager()
+        kotlinx.coroutines.runBlocking {
+            credentials.setActiveCredentials(ApiCredentials.create(signedIn.identity, signedIn.clientAuthToken, SecureByteArray(ByteArray(16))))
+        }
+        val eventBus = EventBus()
+        val drives = DriveSyncManager(
+            DriveQueryProvider(HttpClient(MockEngine { awaitCancellation() }), credentials), credentials, eventBus, backgroundScope, db,
+            mandatoryDrives = mapOf(chat to "Chat"),
+        )
+        val signInFlow = unwired<YouAuthFlowManager>().also {
+            YouAuthFlowManager::class.java.getDeclaredField("authState").apply { isAccessible = true }.set(it, MutableStateFlow(YouAuthState.Initializing))
+        }
+        val coordinator = AuthConnectionCoordinator(
+            credentials, unwired(), signInFlow, drives, unwired(), eventBus, db, registry, unwired(),
+            IdentitySessionScope(koinApplication { }.koin), startsHeadless = true,
+        )
+        return Start(coordinator, drives)
+    }
+
+    private inline fun <reified T : Any> unwired(): T =
+        (Unsafe::class.java.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null) as Unsafe).allocateInstance(T::class.java) as T
 
     @AfterTest
     fun forgetTheSignIn() {
