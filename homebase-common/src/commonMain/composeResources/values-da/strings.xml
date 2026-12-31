@@ -2183,7 +2183,6 @@
     <string name="email_copy_value">Kopiér værdi</string>
     <string name="email_dnssec_fix_hint">Du sætter DNSSEC op i ejer konsollen under Security → DNS.</string>
     <string name="email_health_attention">Din mail kræver opmærksomhed. Mail når måske ikke frem til dig eller bliver behandlet som spam.</string>
-    <string name="email_health_fix_hint">Du retter det i ejer konsollen under Security → Email.</string>
     <string name="email_health_unavailable">Kunne ikke tjekke din mail lige nu.</string>
     <string name="email_home_address_label">Din adresse</string>
     <string name="email_home_mail_app">Sæt en mailapp op</string>

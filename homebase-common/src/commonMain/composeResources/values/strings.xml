@@ -1495,7 +1495,14 @@
     <string name="email_record_unchecked">Could not be checked</string>
     <string name="email_copy_name">Copy name</string>
     <string name="email_copy_value">Copy value</string>
-    <string name="email_health_fix_hint">You fix this in the owner console, under Security → Email.</string>
+    <string name="email_repair">Repair</string>
+    <string name="email_repairing">Repairing…</string>
+    <string name="email_repair_hint">Repair writes the email records for your domain again and sets up outbound sending. It is safe to run more than once.</string>
+    <string name="email_repair_done">The records are published. They can take a few minutes to appear, so check your setup again then.</string>
+    <string name="email_repair_by_hand">Your domain's DNS isn't managed by your Homebase server. Add these records where it is managed:</string>
+    <string name="email_repair_by_hand_done">Your domain's DNS isn't managed by your Homebase server, and all its email records are already there.</string>
+    <string name="email_repair_relay_error">Outbound sending couldn't be set up: %1$s</string>
+    <string name="email_repair_failed">Couldn't repair your email setup. %1$s</string>
     <string name="email_dnssec_fix_hint">You set up DNSSEC in the owner console, under Security → DNS.</string>
     <string name="email_open_owner_console">Open the owner console</string>
     <string name="email_health_unavailable">Could not check your email right now.</string>
