@@ -33,10 +33,14 @@ private val VERIFIED_FOR = 180.days
 
 private fun isOld(verifiedMs: Long, now: Instant) = now - Instant.fromEpochMilliseconds(verifiedMs) > VERIFIED_FOR
 
+/** The server says not recoverable until it has asked the trusted people that are set up now, which it does once a month. */
+private val RecoveryInfo.isRiskCurrent: Boolean
+    get() = recoveryRisk?.healthLastChecked.let { it != null && it >= (configurationUpdated ?: 0) }
+
 fun RecoveryInfo.hints(now: Instant): Set<SecurityHint> = buildSet {
     if (dealNeedsDealing) add(SecurityHint.RecoveryNeedsLogin)
     if (!isConfigured) add(SecurityHint.RecoveryNotSetUp)
-    else if (recoveryRisk?.isRecoverable == false) add(SecurityHint.RecoveryNotPossible)
+    else if (recoveryRisk?.isRecoverable == false && isRiskCurrent) add(SecurityHint.RecoveryNotPossible)
 
     val emailVerified = emailLastVerified?.takeIf { it > 0 && !email.isNullOrBlank() }
     if (emailVerified == null) add(SecurityHint.RecoveryEmailNotVerified)

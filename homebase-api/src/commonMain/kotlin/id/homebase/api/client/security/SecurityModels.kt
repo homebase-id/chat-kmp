@@ -13,6 +13,8 @@ import kotlin.uuid.Uuid
 data class RecoveryInfo(
     /** Whether recovery was ever set up. */
     val isConfigured: Boolean,
+    /** When the trusted people were last set up or changed. */
+    val configurationUpdated: Long? = null,
     val email: String? = null,
     val emailLastVerified: Long? = null,
     val usesAutomaticRecovery: Boolean = false,

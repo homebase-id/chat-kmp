@@ -62,8 +62,21 @@ class SecurityHintsTest {
         assertEquals(setOf(SecurityHint.RecoveryNotSetUp), healthy.copy(isConfigured = false, recoveryRisk = null).hints(now))
 
     @Test
-    fun recoveryThatWouldNotWork() =
-        assertEquals(setOf(SecurityHint.RecoveryNotPossible), healthy.copy(recoveryRisk = RecoveryRisk(isRecoverable = false)).hints(now))
+    fun recoveryThatWouldNotWork() = assertEquals(
+        setOf(SecurityHint.RecoveryNotPossible),
+        healthy.copy(configurationUpdated = ago(20), recoveryRisk = RecoveryRisk(isRecoverable = false, healthLastChecked = ago(10))).hints(now),
+    )
+
+    @Test
+    fun recoveryTheServerHasNotCheckedYetIsNotRecoveryThatFails() {
+        val notRecoverable = RecoveryRisk(isRecoverable = false)
+        assertEquals(emptySet(), healthy.copy(configurationUpdated = ago(1), recoveryRisk = notRecoverable).hints(now), "never checked")
+        assertEquals(
+            emptySet(),
+            healthy.copy(configurationUpdated = ago(1), recoveryRisk = notRecoverable.copy(healthLastChecked = ago(10))).hints(now),
+            "changed since the check",
+        )
+    }
 
     @Test
     fun aRecoveryEmailMissingOrNotVerified() {
