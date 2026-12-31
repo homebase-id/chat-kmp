@@ -113,7 +113,7 @@ class YouAuthFlowManager(
     private val clearPlatformCaches: suspend () -> Unit = {},
     // Runs on every logout, bounded by the caller, and never blocks it. False: the session is dead, so nothing server-side can work.
     private val beforeLogout: suspend (hasSession: Boolean) -> Unit = {},
-    // Ends every sign-in, with its credentials set and before the state says Authenticated; never runs for a restored session.
+    // Not for a restored session.
     private val afterSignIn: suspend () -> Unit = {},
     // The other apps this one acts for: their tokens come with this app's own sign-in, and go with its sign-out.
     val alsoApps: List<AppSession> = emptyList(),
@@ -453,7 +453,7 @@ class YouAuthFlowManager(
         // Before the credentials: what starts on them may already look for the other apps' sign-ins.
         appSignIns.replace(result.identity, result.apps)
         credentialsManager.setActiveCredentials(apiCredentials)
-        // Not cancellable: the credentials are kept by now, and a caller that goes away mustn't leave the sign-in half done.
+        // Credentials are kept by now, so a cancelled caller still finishes.
         withContext(NonCancellable) { stepOrLog("afterSignIn") { afterSignIn() } }
 
         _authState.value =

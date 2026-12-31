@@ -792,14 +792,13 @@ class DriveRegistryTest {
     fun aSignInWithAPrivateChatDriveLeavesTheListOnTheDeviceBeforeTheSocketIsOpened() = runTest {
         val db = createTestDatabaseManager()
         firstSignIn()
-        val recorder = WriteRecorder(fetchResolver = { onThePrivateChatDrive(buildRegistryFile(listOf(feedLabeledDrive))) })
+        val recorder = WriteRecorder(fetchResolver = listOnThePrivateChatDrive(feedLabeledDrive))
         val registry = buildRegistry(db, recorder = recorder)
 
         fillDeviceAtSignIn(registry)
 
         assertEquals(1, keyReads)
         assertEquals(1, recorder.fetchCount, "the list opens at the first read: the keys came before it")
-        // The start's own call, before it opens the socket.
         assertEquals(Bootstrap(listOf(feedLabeledDrive), hasServerAnswer = false), registry.bootstrap(deferServerReconcile = true))
         assertEquals(1, recorder.fetchCount, "the start finds the list on the device")
         db.close()
@@ -820,7 +819,7 @@ class DriveRegistryTest {
             assertTrue(registry.loadDrives().isEmpty())
             db.close()
         }
-        val onPrivateChat: suspend () -> HomebaseFile? = { onThePrivateChatDrive(buildRegistryFile(listOf(feedLabeledDrive))) }
+        val onPrivateChat = listOnThePrivateChatDrive(feedLabeledDrive)
 
         signIn({ throw NetworkException(UnresolvedAddressException()) }, onPrivateChat)
         signIn({ chatGrant(key = null) }, onPrivateChat)
@@ -832,12 +831,13 @@ class DriveRegistryTest {
         val db = createTestDatabaseManager()
         seedRegistryFile(db, listOf(feedLabeledDrive))
         firstSignIn()
-        val recorder = WriteRecorder(fetchResolver = { onThePrivateChatDrive(buildRegistryFile(listOf(feedLabeledDrive, makeLabeledDrive("activated-elsewhere")))) })
+        val recorder = WriteRecorder(fetchResolver = listOnThePrivateChatDrive(feedLabeledDrive, makeLabeledDrive("activated-elsewhere")))
         val registry = buildRegistry(db, recorder = recorder)
 
         fillDeviceAtSignIn(registry)
 
         assertEquals(1, keyReads)
+        assertEquals(0, recorder.fetchCount)
         assertEquals(listOf(feedLabeledDrive), registry.loadDrives())
         db.close()
     }
@@ -1101,11 +1101,12 @@ class DriveRegistryTest {
 
     @AfterTest
     fun forgetTheSignIn() {
+        // Only a test's own store: on the default one clear() wipes this machine's real keys.
+        if (ZkKeyStore.storage is MemoryKeys) ZkKeyStore.clear()
         ZkKeyStore.storage = SecureKeyValueStore
         ZkKeyStore.useServer(fetchGrant = { error("no server") }, resync = {})
     }
 
-    // Signed in, with the app's key and no drive keys yet.
     private fun firstSignIn(fetchGrant: suspend () -> SecurityContext = { chatGrant(chatKey) }) {
         keyReads = 0
         ZkKeyStore.storage = MemoryKeys()
@@ -1124,9 +1125,9 @@ class DriveRegistryTest {
     )
 
     // What the file provider does with a file on the private Chat drive: without the drive's key it can't be opened.
-    private suspend fun onThePrivateChatDrive(file: HomebaseFile): HomebaseFile {
+    private fun listOnThePrivateChatDrive(vararg drives: LabeledDrive): suspend () -> HomebaseFile? = {
         if (ZkKeyStore.openingKey(chat) == null) throw FileDecryptionException.KeyHeaderDecryptionFailed(FileDecryptionException.NoDriveKey(chat))
-        return file
+        buildRegistryFile(drives.toList())
     }
 
     /**
