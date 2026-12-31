@@ -16,6 +16,14 @@ design.
   This goes for every new connection, and per app: Chat's drives are confirmed with the handshake, the other apps' drives
   by the server's answer to their apps being added. With no live connection, as in the background, the catch-up runs at
   once.
+- **A start reads the disk only; sign-in fills the disk** (2026-12-31). An open or a background wake reads the token, the
+  drive keys, the drive list, the own profile and the database from disk, mounts the drives and shows the app. It sends
+  nothing and waits for nothing. Then it hands over to the network part, which begins with the socket (if there is a
+  network). Only a missing token stops a start: that is a sign-in, which needs the network, and which stores the drive
+  keys and then the drive list before the first start. Missing drive keys or a missing drive list never stop a start:
+  keys only open what arrives from the server, and the network part brings both.
+  The WASM app runs the same start. It is online only and its database is empty at every open, so each open first runs
+  the step a sign-in runs.
 
 So a startup step goes in common code (`AppStartup` in homebase-core, `AuthConnectionCoordinator` in homebase-common).
 A platform's own entry point holds only what that platform alone can do. A design that touches startup lists the steps
@@ -23,6 +31,13 @@ that differ per platform and why each has to, and doesn't add one when the same 
 
 One difference is agreed: the web app keeps its database in memory, so it starts with nothing and may load Chat its own
 way (#3555).
+
+- **The first rendering comes from the file header** (2026-12-31). An app designs its files so that everything a screen
+  needs at once is in the header: the preview text and the tiny thumbnail. That is why a chat list, a community or a
+  post list draws at once from one query, or from the local database. A payload is loaded when the user asks for it,
+  by "more" or by opening the item. Something the first rendering needs is never put in a payload. The real image that
+  replaces the tiny thumbnail is not such a request: it follows by itself. The rule for every app, with the header's
+  limits, is in `../ARCHITECT.md`, "The first rendering comes from the file header".
 
 ## The pages a design reads first
 
