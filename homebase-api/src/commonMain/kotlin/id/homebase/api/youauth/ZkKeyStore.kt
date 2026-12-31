@@ -119,13 +119,9 @@ object ZkKeyStore : DriveKeys {
         null
     }
 
-    /**
-     * Whether [alias]'s key is held once this sign-in's keys have been read: a first sign-in gets a drive's files before
-     * its keys. They are read here only when nothing has brought them since the sign-in or the app's start, and [alias]
-     * isn't known as locked on this device; a read that fails leaves what is held.
-     */
+    /** Whether [alias]'s key is held, reading the keys first when none were read since the sign-in: a first sign-in gets a drive's files before its keys. */
     suspend fun holdsKeyOnceRead(alias: Uuid): Boolean {
-        if (rereadAt == null && alias !in loadedDrives()) reread(isRecentFine = true)
+        if (rereadAt == null && !isZeroKnowledge(alias)) reread(isRecentFine = true)
         return driveKey(alias) != null
     }
 

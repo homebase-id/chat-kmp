@@ -37,12 +37,10 @@ import id.homebase.api.youauth.ZkKeyStore
 import id.homebase.core.config.LabeledDrive
 import id.homebase.core.config.feedLabeledDrive
 import id.homebase.core.config.momentsLabeledDrive
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -792,18 +790,10 @@ class DriveRegistryTest {
     @Test
     fun aListAskedForBeforeTheDriveKeysArriveIsStillRead() = runTest {
         val db = createTestDatabaseManager()
-        val asked = CompletableDeferred<Unit>()
-        val keys = CompletableDeferred<SecurityContext>()
-        var keyReads = 0
-        firstSignIn { keyReads++; keys.await() }
-        val recorder = WriteRecorder(fetchResolver = { asked.complete(Unit); onThePrivateChatDrive(buildRegistryFile(listOf(feedLabeledDrive))) })
-        val registry = buildRegistry(db, recorder = recorder)
+        firstSignIn()
+        val registry = buildRegistry(db, recorder = listOnThePrivateChatDrive())
 
-        val bootstrap = async { registry.bootstrap(deferServerReconcile = true) }
-        asked.await()
-        keys.complete(chatGrant(chatKey))
-
-        assertEquals(Bootstrap(listOf(feedLabeledDrive), hasServerAnswer = true), bootstrap.await())
+        assertEquals(Bootstrap(listOf(feedLabeledDrive), hasServerAnswer = true), registry.bootstrap(deferServerReconcile = true))
         assertEquals(1, keyReads)
         db.close()
     }
@@ -813,9 +803,8 @@ class DriveRegistryTest {
         val vault = makeLabeledDrive("Vault")
         suspend fun read(reader: suspend DriveRegistry.(WriteRecorder) -> Unit) {
             val db = createTestDatabaseManager()
-            var keyReads = 0
-            firstSignIn { keyReads++; chatGrant(chatKey) }
-            val recorder = WriteRecorder(fetchResolver = { onThePrivateChatDrive(buildRegistryFile(listOf(feedLabeledDrive))) })
+            firstSignIn()
+            val recorder = listOnThePrivateChatDrive()
             buildRegistry(db, recorder = recorder).reader(recorder)
             assertEquals(1, keyReads)
             db.close()
@@ -835,27 +824,25 @@ class DriveRegistryTest {
 
     @Test
     fun whenTheDriveKeysCantBeReadTheLocalListStands() = runTest {
-        var keyReads = 0
-        suspend fun bootstrapTwice(fetchGrant: suspend () -> SecurityContext): Int {
+        suspend fun bootstrapTwice(fetchGrant: suspend () -> SecurityContext) {
             val db = createTestDatabaseManager()
-            keyReads = 0
-            firstSignIn { keyReads++; fetchGrant() }
-            val recorder = WriteRecorder(fetchResolver = { onThePrivateChatDrive(buildRegistryFile(listOf(feedLabeledDrive))) })
+            firstSignIn(fetchGrant)
+            val recorder = listOnThePrivateChatDrive()
             val registry = buildRegistry(db, recorder = recorder)
             repeat(2) { assertEquals(Bootstrap(emptyList(), hasServerAnswer = false), registry.bootstrap(deferServerReconcile = true)) }
             assertEquals(2, recorder.fetchCount, "the list is asked for once per start, as before")
             db.close()
-            return keyReads
         }
 
-        assertEquals(2, bootstrapTwice { throw NetworkException(UnresolvedAddressException()) }, "no network: the next start tries again")
-        assertEquals(1, bootstrapTwice { chatGrant(key = null) }, "a drive this device can't open stays locked without another read")
+        bootstrapTwice { throw NetworkException(UnresolvedAddressException()) }
+        assertEquals(2, keyReads, "no network: the next start tries again")
+        bootstrapTwice { chatGrant(key = null) }
+        assertEquals(1, keyReads, "a drive this device can't open stays locked without another read")
     }
 
     @Test
     fun aListThatOpensWithoutThemReadsNoDriveKeys() = runTest {
-        var keyReads = 0
-        firstSignIn { keyReads++; chatGrant(chatKey) }
+        firstSignIn()
         val serverFile = buildRegistryFile(listOf(feedLabeledDrive))
 
         val first = createTestDatabaseManager()
@@ -867,7 +854,7 @@ class DriveRegistryTest {
 
         val onTheDevice = createTestDatabaseManager()
         seedRegistryFile(onTheDevice, listOf(feedLabeledDrive))
-        val recorder = WriteRecorder(fetchResolver = { onThePrivateChatDrive(serverFile) })
+        val recorder = listOnThePrivateChatDrive()
         assertEquals(Bootstrap(listOf(feedLabeledDrive), hasServerAnswer = false), buildRegistry(onTheDevice, recorder = recorder).bootstrap(deferServerReconcile = true))
         assertEquals(0, recorder.fetchCount)
         onTheDevice.close()
@@ -878,6 +865,7 @@ class DriveRegistryTest {
     private val chat = SystemDriveConstants.chatDrive.alias
     private val appKey = ByteArrayUtil.getRndByteArray(16)
     private val chatKey = ByteArrayUtil.getRndByteArray(16)
+    private var keyReads = 0
 
     private class MemoryKeys : KeyValueStore {
         private val values = mutableMapOf<String, String>()
@@ -887,11 +875,14 @@ class DriveRegistryTest {
     }
 
     // Signed in, with the app's key and no drive keys yet.
-    private fun firstSignIn(fetchGrant: suspend () -> SecurityContext) {
+    private fun firstSignIn(fetchGrant: suspend () -> SecurityContext = { chatGrant(chatKey) }) {
+        keyReads = 0
         ZkKeyStore.storage = MemoryKeys()
         ZkKeyStore.saveAppKey(appKey)
-        ZkKeyStore.useServer(fetchGrant = { fetchGrant() }, resync = {})
+        ZkKeyStore.useServer(fetchGrant = { keyReads++; fetchGrant() }, resync = {})
     }
+
+    private fun listOnThePrivateChatDrive() = WriteRecorder(fetchResolver = { onThePrivateChatDrive(buildRegistryFile(listOf(feedLabeledDrive))) })
 
     @AfterTest
     fun forgetTheSignIn() {

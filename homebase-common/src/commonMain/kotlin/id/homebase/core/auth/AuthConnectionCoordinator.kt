@@ -373,7 +373,8 @@ class AuthConnectionCoordinator(
                 //
                 // The grant fetch does NOT run here anymore (#1079): it's a network call that on a
                 // bad network burned ~2.5 min and, upstream of connect()/loadProfile() in this same
-                // coroutine, stalled the socket + avatar. Optional drives ~never lose a grant, so we
+                // coroutine, stalled the socket + avatar. The one exception: the registry read above reads the
+                // keys when a first sign-in's list can't be opened without them. Optional drives ~never lose a grant, so we
                 // connect immediately with the local registry (retainGrantedDrives is a no-op while
                 // grantedDriveIds is null) and reconcile in the background — see
                 // [scheduleGrantReconcile], kicked after connect(). The rare "in registry but grant
