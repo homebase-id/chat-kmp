@@ -109,9 +109,9 @@ delta into the winner's list (up to `MAX_CONFLICT_RETRIES`).
 
 `AuthConnectionCoordinator.onAuthStateChanged(Authenticated)` calls
 `DriveRegistry.bootstrap()` before opening the WebSocket. Bootstrap tries the local DB
-first (cold boot of a returning user — free, offline-safe) and falls back to a single
-`getFileHeaderByUid` HTTP call against the Chat drive if local is empty (fresh login,
-or local DB wiped). When the server answers that it has no registry file, the device
+first (cold boot of a returning user — free, offline-safe) and falls back to one
+`getFileHeaderByUid` HTTP call against the Chat drive if local has no readable file (fresh
+login, or DB wiped). When the server answers that it has no registry file, the device
 remembers that with its local data: the next start asks nothing before the socket opens,
 and the check after connect still mounts a list the server has gained since. The result
 is mounted into `DriveSyncManager` AND passed explicitly to `connect()` and

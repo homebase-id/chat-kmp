@@ -120,12 +120,13 @@ class DriveRegistry(
     // never deleted.
     private suspend fun loadLocalRegistry(): List<LabeledDrive>? = loadWholeLocalRegistry()?.inUse()
 
-    private suspend fun loadWholeLocalRegistry(): List<LabeledDrive>? {
+    private suspend fun loadWholeLocalRegistry(): List<LabeledDrive>? = localRegistryFile()?.let { parseRegistryContent(it) }
+
+    private suspend fun localRegistryFile(): HomebaseFile? {
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null
-        val file = databaseManager.driveMainIndex.selectHomebaseFileByUnique(
+        return databaseManager.driveMainIndex.selectHomebaseFileByUnique(
             identityId, SystemDriveConstants.chatDrive.alias, REGISTRY_UNIQUE_ID,
-        ) ?: return null
-        return parseRegistryContent(file)
+        )
     }
 
     suspend fun hasDrive(driveId: Uuid): Boolean =
@@ -150,12 +151,12 @@ class DriveRegistry(
      * (so the observer doesn't fire spurious onMount when the chat-drive sync later writes
      * the same file into the local index).
      *
-     * [deferServerReconcile] serves the local set immediately when the local registry lists any drive, a
-     * retired one too, and does NO network at all, leaving the reconciliation to a later
+     * [deferServerReconcile] serves the local set immediately when the local registry can be read, also when
+     * it lists nothing, and does NO network at all, leaving the reconciliation to a later
      * [reconcileWithServer]. Only the connect sequence passes it — everything downstream
      * of `bootstrap()` there (WS connect, profile load) is otherwise queued behind a
      * round-trip on every single login. With no local registry it serves nothing only once the server
-     * has said it has none; a local registry that lists nothing still asks.
+     * has said it has none; an unreadable one still asks.
      *
      * Concurrent callers (AuthConnectionCoordinator and VaultViewModel both fire
      * `bootstrap()` on fresh login within ~100 ms) share a single in-flight result:
@@ -166,9 +167,11 @@ class DriveRegistry(
      */
     suspend fun bootstrap(deferServerReconcile: Boolean = false): Bootstrap {
         if (deferServerReconcile) {
-            val listed = loadWholeLocalRegistry()
-            if (listed?.isNotEmpty() ?: serverSaidItHasNone()) {
-                val local = listed.orEmpty().inUse()
+            val file = localRegistryFile()
+            // A file that can't be read is no answer: asking is how that device gets its drives.
+            val listed = if (file != null) readRegistryContent(file) else emptyList<LabeledDrive>().takeIf { serverSaidItHasNone() }
+            if (listed != null) {
+                val local = listed.inUse()
                 Logger.i(tag = TAG) {
                     "bootstrap() served ${local.size} local drive(s), server reconcile deferred"
                 }
@@ -601,17 +604,18 @@ class DriveRegistry(
 
     private fun parseDrivesInUse(file: HomebaseFile): List<LabeledDrive> = parseRegistryContent(file).inUse()
 
-    private fun parseRegistryContent(file: HomebaseFile): List<LabeledDrive> {
-        val content = file.fileMetadata.appData.content ?: return emptyList()
+    private fun parseRegistryContent(file: HomebaseFile): List<LabeledDrive> = readRegistryContent(file) ?: emptyList()
+
+    /** Null when the file has no content, or content that doesn't parse. */
+    private fun readRegistryContent(file: HomebaseFile): List<LabeledDrive>? {
+        val content = file.fileMetadata.appData.content ?: return null
         return try {
             OdinSystemSerializer.deserialize<List<LabeledDrive>>(content)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Logger.w(tag = TAG, throwable = e) {
-                "parseRegistryContent: corrupt content in registry file — returning empty list"
-            }
-            emptyList()
+            Logger.w(tag = TAG, throwable = e) { "corrupt content in registry file" }
+            null
         }
     }
 
