@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
@@ -47,6 +49,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,6 +67,7 @@ import id.homebase.core.security.Checked
 import id.homebase.core.security.SecurityHint
 import id.homebase.core.security.SecurityHintLevel
 import id.homebase.core.security.orNull
+import id.homebase.core.ui.screens.moments.rememberIsSlow
 import id.homebase.core.ui.screens.settings.SettingsDetailScaffold
 import id.homebase.core.ui.screens.storage.ErrorCard
 import id.homebase.core.util.OwnerConsolePage
@@ -191,12 +196,13 @@ fun SecurityUi(
     val helpSection = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
     if (helpOthers) {
-        val isChecking by rememberUpdatedState(uiState.isChecking)
+        val state by rememberUpdatedState(uiState)
         LaunchedEffect(Unit) {
+            snapshotFlow { state.isLoaded }.first { it }
             withFrameNanos {}
             helpSection.bringIntoView()
-            // Once more when the first answers are in: what they add above pushes the section away.
-            snapshotFlow { isChecking }.first { !it }
+            // Once more when the live check is done: what it adds above pushes the section away.
+            snapshotFlow { state.isChecking }.first { !it }
             withFrameNanos {}
             helpSection.bringIntoView()
         }
@@ -208,6 +214,10 @@ fun SecurityUi(
         modifier = Modifier.testTag("securityPage"),
         snackbarHost = { SnackbarHost(snackbar) },
     ) {
+        if (!uiState.isLoaded) {
+            PageLoading()
+            return@SettingsDetailScaffold
+        }
         Shown(uiState.failure != null && !uiState.isChecking, animated = !helpOthers) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 ErrorCard(title = stringResource(MR.string.security_check_failed), body = uiState.failure?.shownText().orEmpty())
@@ -507,3 +517,10 @@ private fun ColumnScope.Shown(visible: Boolean, animated: Boolean, content: @Com
     else fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) + expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
     exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
 ) { content() }
+
+/** Stands in for a settings page until its first answers are in. */
+@Composable
+internal fun PageLoading() = Box(Modifier.fillMaxWidth().padding(top = 96.dp).testTag("pageLoading"), contentAlignment = Alignment.TopCenter) {
+    val checking = stringResource(MR.string.security_checking)
+    if (rememberIsSlow()) LoadingIndicator(Modifier.size(48.dp).semantics { contentDescription = checking })
+}

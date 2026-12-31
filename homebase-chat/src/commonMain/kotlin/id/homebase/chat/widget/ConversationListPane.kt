@@ -282,7 +282,6 @@ fun ConversationListPane(
                                                     connectionStatus = uiState.connectionStatus,
                                                     driveIsSyncing = uiState.driveIsSyncing,
                                                     hasDriveError = uiState.hasDriveError,
-                                                    needsAttention = uiState.needsAttention,
                                                     options = AvatarOptions(
                                                         size = 32.dp, fontSize = 12.sp, onClick = {
                                                             onProfileClick()

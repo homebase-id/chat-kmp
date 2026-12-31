@@ -67,7 +67,6 @@ data class ConversationListUiState(
     val connectionStatus: AppConnectionStatus = AppConnectionStatus.Connecting,
     val driveIsSyncing: Boolean = false,
     val hasDriveError: Boolean = false,
-    val needsAttention: Boolean = false,
     val initialSyncFailed: Boolean = false,
     val hasSyncedRows: Boolean = false,
     /**

@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.security
 
+import androidx.lifecycle.viewModelScope
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.mail.MailProvider
@@ -24,8 +25,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -47,15 +50,18 @@ class SecurityViewModelTest {
 
     @AfterTest
     fun reset() {
+        runBlocking { opened.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() } }
         checking.cancel()
         Dispatchers.resetMain()
     }
 
+    private val opened = mutableListOf<SecurityViewModel>()
     private val asked = mutableListOf<String>()
     private var status = HttpStatusCode.OK
     private var requests = listOf(samsRequest)
     @Volatile private var monthlyReport = true
     @Volatile private var reportGate: CompletableDeferred<Unit>? = null
+    @Volatile private var liveGate: CompletableDeferred<Unit>? = null
     @Volatile private var rejectGate: CompletableDeferred<Unit>? = null
 
     private val checking = CoroutineScope(Dispatchers.Default)
@@ -68,7 +74,7 @@ class SecurityViewModelTest {
             synchronized(asked) { asked += path + request.url.encodedQuery.let { if (it.isEmpty()) "" else "?$it" } }
             respond(
                 when (path) {
-                    "recovery-info" -> """{ "isConfigured": false, "status": {}, "hasRecoveryKeyBeenViewed": true }"""
+                    "recovery-info" -> """{ "isConfigured": false, "status": {}, "hasRecoveryKeyBeenViewed": true }""".also { if ("live=true" in request.url.encodedQuery) liveGate?.await() }
                     "shard-request-list" -> requests.joinToString(",", "[", "]") { """{ "shardId": "${it.shardId}", "dealer": "sam.dotyou.cloud", "created": ${it.created} }""" }
                     "reject-shard-request" -> "".also { rejectGate?.await() }
                     "monthly-security-health-report-status" -> "$monthlyReport".also { reportGate?.await() }
@@ -81,17 +87,26 @@ class SecurityViewModelTest {
         val security = SecurityProvider(client, credentials)
         check = SecurityCheck(credentials.credentialsFlow, security, MailProvider(client, credentials), { false }, Clock.System, checking)
         withTimeout(10.seconds) { check.hints.first { it.identity == FRODO } }
-        return SecurityViewModel(security, check, credentials)
+        return SecurityViewModel(security, check, credentials).also { opened += it }
     }
 
     private suspend fun SecurityViewModel.until(done: (SecurityUiState) -> Boolean) = withTimeout(10.seconds) { uiState.first(done) }
 
     @Test
-    fun openingThePageAsksLive() = runBlocking<Unit> {
+    fun openingThePageShowsTheStoredAnswerAndThenAsksLive() = runBlocking<Unit> {
         val state = viewModel().until { !it.isChecking && it.recovery is Checked.Answer }
         assertEquals(FRODO, state.identity)
         assertEquals(true, state.monthlyReport.orNull())
-        assertEquals(listOf("recovery-info?live=true"), asked.filter { it.startsWith("recovery-info") })
+        assertEquals(listOf("recovery-info?live=false", "recovery-info?live=true"), asked.filter { it.startsWith("recovery-info") })
+    }
+
+    @Test
+    fun thePageIsWholeBeforeTheLiveCheckAnswers() = runBlocking<Unit> {
+        val live = CompletableDeferred<Unit>().also { liveGate = it }
+        val viewModel = viewModel()
+        assertEquals(true, viewModel.until { it.isLoaded }.isChecking)
+        live.complete(Unit)
+        viewModel.until { !it.isChecking }
     }
 
     @Test
@@ -107,10 +122,10 @@ class SecurityViewModelTest {
         val viewModel = viewModel()
         viewModel.until { !it.isChecking && it.recovery is Checked.Answer }
         viewModel.onAction(SecurityUiAction.CameBack)
-        assertEquals(1, asked.count { it.startsWith("recovery-info") })
+        assertEquals(1, asked.count { it == "recovery-info?live=true" })
         viewModel.onAction(SecurityUiAction.OwnerConsoleOpened)
         viewModel.onAction(SecurityUiAction.CameBack)
-        withTimeout(10.seconds) { while (synchronized(asked) { asked.count { it.startsWith("recovery-info") } } < 2) delay(10) }
+        withTimeout(10.seconds) { while (synchronized(asked) { asked.count { it == "recovery-info?live=true" } } < 2) delay(10) }
     }
 
     @Test

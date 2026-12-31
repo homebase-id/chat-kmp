@@ -987,7 +987,6 @@ class ConversationListViewModel(
                         connectionStatus = avatar.connectionStatus,
                         driveIsSyncing = avatar.driveIsSyncing,
                         hasDriveError = avatar.hasDriveError,
-                        needsAttention = avatar.needsAttention,
                     )
                 }
                 // Drives the media upload overlay's online-only "Sending" spinner (#948).

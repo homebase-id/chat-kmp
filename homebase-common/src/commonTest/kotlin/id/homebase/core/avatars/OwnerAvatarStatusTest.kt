@@ -4,7 +4,6 @@ import id.homebase.api.client.eventbus.BackendEvent
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -17,7 +16,7 @@ class OwnerAvatarStatusTest {
     fun connectionChangeAndSyncResultReachTheState() = runTest(UnconfinedTestDispatcher()) {
         val connection = MutableStateFlow(AppConnectionStatus.Connecting)
         val events = MutableSharedFlow<BackendEvent>(extraBufferCapacity = 8)
-        val status = OwnerAvatarStatus(connection, events, flowOf(false), backgroundScope)
+        val status = OwnerAvatarStatus(connection, events, backgroundScope)
         backgroundScope.launch { status.state.collect {} }
 
         assertEquals(OwnerAvatarState(AppConnectionStatus.Connecting, driveIsSyncing = false, hasDriveError = false), status.state.value)
@@ -40,7 +39,7 @@ class OwnerAvatarStatusTest {
     fun cancelledSyncClearsSyncingAndStaleError() = runTest(UnconfinedTestDispatcher()) {
         val connection = MutableStateFlow(AppConnectionStatus.Connected)
         val events = MutableSharedFlow<BackendEvent>(extraBufferCapacity = 8)
-        val status = OwnerAvatarStatus(connection, events, flowOf(false), backgroundScope)
+        val status = OwnerAvatarStatus(connection, events, backgroundScope)
         backgroundScope.launch { status.state.collect {} }
 
         events.emit(BackendEvent.SyncAllStarted)
@@ -54,21 +53,11 @@ class OwnerAvatarStatusTest {
     fun failedSyncThenIdleClearsStaleError() = runTest(UnconfinedTestDispatcher()) {
         val connection = MutableStateFlow(AppConnectionStatus.Connected)
         val events = MutableSharedFlow<BackendEvent>(extraBufferCapacity = 8)
-        val status = OwnerAvatarStatus(connection, events, flowOf(false), backgroundScope)
+        val status = OwnerAvatarStatus(connection, events, backgroundScope)
         backgroundScope.launch { status.state.collect {} }
 
         events.emit(BackendEvent.SyncAllStopped(BackendEvent.SyncAllResult.Failure))
         events.emit(BackendEvent.SyncAllStopped(BackendEvent.SyncAllResult.Cancelled))
         assertEquals(false, status.state.value.hasDriveError)
-    }
-
-    @Test
-    fun aProblemBehindSettingsReachesTheAvatar() = runTest(UnconfinedTestDispatcher()) {
-        val attention = MutableStateFlow(false)
-        val status = OwnerAvatarStatus(MutableStateFlow(AppConnectionStatus.Connected), MutableSharedFlow(), attention, backgroundScope)
-        backgroundScope.launch { status.state.collect {} }
-        assertEquals(false, status.state.value.needsAttention)
-        attention.value = true
-        assertEquals(true, status.state.value.needsAttention)
     }
 }

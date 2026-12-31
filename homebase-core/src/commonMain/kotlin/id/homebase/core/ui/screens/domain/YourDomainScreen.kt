@@ -38,6 +38,7 @@ import id.homebase.core.clipboard.rememberCopyToClipboard
 import id.homebase.core.security.Checked
 import id.homebase.core.ui.screens.email.components.CopyableLine
 import id.homebase.core.ui.screens.email.components.MailDnsRecordRow
+import id.homebase.core.ui.screens.security.PageLoading
 import id.homebase.core.ui.screens.settings.SettingsDetailScaffold
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.util.shownText
@@ -100,9 +101,12 @@ fun YourDomainUi(
         modifier = Modifier.testTag("yourDomainPage"),
         snackbarHost = { SnackbarHost(snackbar) },
     ) {
+        if (uiState.dns is Checked.Checking) {
+            PageLoading()
+            return@SettingsDetailScaffold
+        }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (val dns = uiState.dns) {
-                // The button below says it is checking.
                 Checked.Checking -> {}
                 is Checked.Failed -> StatusLine(Tone.Unknown, stringResource(MR.string.domain_check_failed, dns.reason.shownText()))
                 is Checked.Answer -> DomainStatus(dns.value, onCopy)

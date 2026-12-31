@@ -140,7 +140,7 @@ class YourDomainPageTest {
     }
 
     @Test
-    fun checkingBlocksASecondCheck() = page(YourDomainUiState(isChecking = true)) {
+    fun checkingBlocksASecondCheck() = page(YourDomainUiState(Checked.Answer(dns(record("A"))), isChecking = true)) {
         onNodeWithText("Checking…").assertExists()
         onNodeWithTag("yourDomainCheckAgain").assertIsNotEnabled()
     }

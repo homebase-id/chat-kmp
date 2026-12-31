@@ -33,7 +33,6 @@ import id.homebase.core.avatars.OwnerAvatarState
 import id.homebase.core.ui.theme.NavigationIndicatorShape
 import id.homebase.resources.MR
 import id.homebase.resources.not_connected
-import id.homebase.resources.owner_status_and_attention
 import id.homebase.resources.owner_status_connected
 import id.homebase.resources.owner_status_connecting
 import id.homebase.resources.owner_status_sync_problem
@@ -60,8 +59,7 @@ internal fun RailOwnerAvatar(
         return
     }
     val label = stringResource(MR.string.settings)
-    val connection = stringResource(ownerStatusLabel(state))
-    val status = if (state.needsAttention) stringResource(MR.string.owner_status_and_attention, connection) else connection
+    val status = stringResource(ownerStatusLabel(state))
     val indicatorColor by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
         MaterialTheme.motionScheme.defaultEffectsSpec(),
@@ -86,7 +84,6 @@ internal fun RailOwnerAvatar(
             connectionStatus = state.connectionStatus,
             driveIsSyncing = state.driveIsSyncing,
             hasDriveError = state.hasDriveError,
-            needsAttention = state.needsAttention,
             statusRingColor = if (selected) {
                 MaterialTheme.colorScheme.primaryContainer
             } else {

@@ -22,6 +22,9 @@ data class SecurityUiState(
     val isChangingMonthlyReport: Boolean = false,
     val rejecting: Set<Uuid> = emptySet(),
 ) {
+    /** The page shows once, whole, instead of growing under the owner's finger as each answer arrives. */
+    val isLoaded: Boolean get() = listOf(recovery, requests, monthlyReport).none { it is Checked.Checking }
+
     val isChanging: Boolean get() = isChangingMonthlyReport || rejecting.isNotEmpty()
 
     val failure: FailureReason?

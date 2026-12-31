@@ -4319,7 +4319,6 @@
     <string name="security_card_review">Review</string>
     <string name="security_card_later">Later</string>
     <string name="needs_attention">Needs attention</string>
-    <string name="owner_status_and_attention">%1$s, needs attention</string>
     <string name="security_hint_email_old">You haven't verified your recovery email in the last 6 months</string>
 
     <!-- Settings > Account > Your domain -->

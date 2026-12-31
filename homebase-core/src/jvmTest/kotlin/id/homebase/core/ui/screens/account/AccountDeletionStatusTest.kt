@@ -1,5 +1,6 @@
 package id.homebase.core.ui.screens.account
 
+import androidx.lifecycle.viewModelScope
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.security.SecurityProvider
@@ -18,7 +19,9 @@ import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -56,5 +59,6 @@ class AccountDeletionStatusTest {
         viewModel.onAction(AccountSettingsUiAction.DeletionPageOpened)
         viewModel.onAction(AccountSettingsUiAction.CameBack)
         until(1764000000000)
+        viewModel.viewModelScope.coroutineContext.job.cancelAndJoin()
     }
 }

@@ -172,7 +172,7 @@ internal fun SettingsSidebar(
             NavigationDrawerItem(
                 label = { Text(stringResource(category.label)) },
                 icon = { Icon(category.icon, contentDescription = null) },
-                badge = attentionDot(category.place?.let(hints::at) == true),
+                badge = attentionMark(category.place?.let(hints::at) == true),
                 selected = category == selected,
                 onClick = { onSelect(category) },
                 modifier = Modifier

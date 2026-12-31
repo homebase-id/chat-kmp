@@ -74,7 +74,7 @@ import id.homebase.core.ui.theme.ExtendedColors
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.isDesktopOrWeb
-import id.homebase.core.widget.AttentionDot
+import id.homebase.core.widget.AttentionMark
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.core.widget.SettingsTopBar
@@ -250,7 +250,7 @@ fun SettingsUi(
                     title = stringResource(MR.string.security_title),
                     supportingText = stringResource(MR.string.security_desc),
                     action = SettingsRowAction.Navigate(actions.onSecurity),
-                    status = attentionDot(hints.at(SecurityPlace.Security)),
+                    status = attentionMark(hints.at(SecurityPlace.Security)),
                 )
             }
 
@@ -295,7 +295,7 @@ fun SettingsUi(
                     title = stringResource(MR.string.settings_account),
                     supportingText = stringResource(MR.string.settings_account_desc),
                     action = SettingsRowAction.Navigate(actions.onAccount),
-                    status = attentionDot(hints.at(SecurityPlace.YourDomain)),
+                    status = attentionMark(hints.at(SecurityPlace.YourDomain)),
                 )
             }
 
@@ -380,7 +380,7 @@ fun SettingsUi(
     }
 }
 
-internal fun attentionDot(shown: Boolean): (@Composable () -> Unit)? = if (shown) ({ AttentionDot() }) else null
+internal fun attentionMark(shown: Boolean): (@Composable () -> Unit)? = if (shown) ({ AttentionMark() }) else null
 
 @Composable
 private fun IdentityHeader(

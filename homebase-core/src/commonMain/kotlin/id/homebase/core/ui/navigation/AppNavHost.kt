@@ -82,6 +82,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.LocalContentColor
@@ -369,7 +370,7 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.io.files.Path
-import id.homebase.core.widget.AttentionDot
+import id.homebase.core.widget.AttentionMark
 import id.homebase.core.widget.UpdateAvailableBanner
 import id.homebase.imageeditor.ui.CropScreen
 import id.homebase.imageeditor.ui.DrawScreen
@@ -3158,7 +3159,7 @@ private fun RailActionItem(
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        BadgedBox(badge = { if (needsAttention) AttentionDot() }) {
+        BadgedBox(badge = { if (needsAttention) AttentionMark(Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape), size = 14.dp) }) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,

@@ -1,28 +1,18 @@
 package id.homebase.core.ui.screens.security
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
-import id.homebase.api.client.auth.OwnerSession
-import id.homebase.core.avatars.AppConnectionStatus
-import id.homebase.core.avatars.OwnerAvatarState
 import id.homebase.core.security.SecurityHint
 import id.homebase.core.security.SecurityHints
 import id.homebase.core.security.SecurityPart
 import id.homebase.core.test.saveCardShot
 import id.homebase.core.test.setTestLocale
-import id.homebase.core.ui.navigation.RailOwnerAvatar
-import id.homebase.core.ui.navigation.RailOwnerAvatarTag
 import id.homebase.core.ui.navigation.TopLevelNavIcon
 import id.homebase.core.ui.navigation.TopLevelRoute
 import id.homebase.core.ui.screens.account.AccountSettingsUi
@@ -37,16 +27,15 @@ import id.homebase.core.ui.screens.settings.SettingsUiState
 import id.homebase.core.ui.theme.HomebaseTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import org.koin.compose.KoinIsolatedContext
 
 @OptIn(ExperimentalTestApi::class)
-class SecurityDotsTest {
+class SecurityMarksTest {
 
-    private val dot = hasContentDescription("Needs attention")
+    private val mark = hasContentDescription("Needs attention")
 
     private fun hints(vararg hints: SecurityHint) = SecurityHints(FRODO, mapOf(SecurityPart.Recovery to hints.toSet()))
 
-    private fun ComposeUiTest.shot(name: String) = saveCardShot("dots-$name")
+    private fun ComposeUiTest.shot(name: String) = saveCardShot("marks-$name")
 
     @Test
     fun theSidebarMarksTheCategoryWhereItIsFixed() {
@@ -55,7 +44,7 @@ class SecurityDotsTest {
                 setTestLocale("en-US")
                 setContent { HomebaseTheme(updatesSystemChrome = false) { SettingsSidebar(SettingsCategory.General, {}, hints = hints(hint)) } }
                 waitForIdle()
-                onAllNodes(dot, useUnmergedTree = true).assertCountEquals(marked)
+                onAllNodes(mark, useUnmergedTree = true).assertCountEquals(marked)
                 shot("sidebar-${hint.name}")
             }
         }
@@ -71,8 +60,8 @@ class SecurityDotsTest {
             }
         }
         waitForIdle()
-        onAllNodes(dot, useUnmergedTree = true).assertCountEquals(2)
-        for (row in listOf("securityButton", "accountButton")) onNode(dot and hasAnyAncestor(hasTestTag(row)), useUnmergedTree = true).assertExists()
+        onAllNodes(mark, useUnmergedTree = true).assertCountEquals(2)
+        for (row in listOf("securityButton", "accountButton")) onNode(mark and hasAnyAncestor(hasTestTag(row)), useUnmergedTree = true).assertExists()
         shot("hub")
     }
 
@@ -85,33 +74,17 @@ class SecurityDotsTest {
             }
         }
         waitForIdle()
-        onNode(dot and hasAnyAncestor(hasTestTag("yourDomainButton")), useUnmergedTree = true).assertExists()
+        onNode(mark and hasAnyAncestor(hasTestTag("yourDomainButton")), useUnmergedTree = true).assertExists()
         shot("account")
     }
 
     @Test
-    fun theAvatarAndEmailsIconAreMarked() = runDesktopComposeUiTest(width = 200, height = 120) {
+    fun emailsIconIsMarked() = runDesktopComposeUiTest(width = 120, height = 80) {
         setTestLocale("en-US")
-        val koin = avatarKoin()
-        val owner = OwnerSession(
-            odinId = FRODO, displayName = "Frodo Baggins", firstName = "Frodo", surName = "Baggins",
-            profileImageFileId = null, profileImageFileKey = null, profileImagePreviewThumbnail = null, status = null,
-        )
-        setContent {
-            KoinIsolatedContext(koin) {
-                HomebaseTheme(updatesSystemChrome = false) {
-                    Row {
-                        RailOwnerAvatar(owner, OwnerAvatarState(AppConnectionStatus.Connected, needsAttention = true), {})
-                        Column { TopLevelNavIcon(TopLevelRoute.Email, emailNeedsAttention = true) }
-                    }
-                }
-            }
-        }
+        setContent { HomebaseTheme(updatesSystemChrome = false) { Column { TopLevelNavIcon(TopLevelRoute.Email, emailNeedsAttention = true) } } }
         waitForIdle()
-        onNodeWithTag(RailOwnerAvatarTag)
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Connected, needs attention"))
-        onNode(dot).assertExists()
-        shot("avatar")
+        onNode(mark).assertExists()
+        shot("email-icon")
     }
 
     @Test

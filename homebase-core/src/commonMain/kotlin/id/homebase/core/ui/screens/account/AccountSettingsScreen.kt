@@ -57,7 +57,7 @@ import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.core.widget.SettingsSectionHeader
 import id.homebase.core.ui.screens.settings.SettingsDetailScaffold
-import id.homebase.core.ui.screens.settings.attentionDot
+import id.homebase.core.ui.screens.settings.attentionMark
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
 import id.homebase.resources.domain_desc
@@ -222,7 +222,7 @@ fun AccountSettingsUi(
             title = stringResource(MR.string.domain_title),
             supportingText = stringResource(MR.string.domain_desc),
             action = SettingsRowAction.Navigate(onOpenDomain),
-            status = attentionDot(domainNeedsAttention),
+            status = attentionMark(domainNeedsAttention),
         )
         SettingsRow(
             modifier = Modifier.testTag("logoutButton"),

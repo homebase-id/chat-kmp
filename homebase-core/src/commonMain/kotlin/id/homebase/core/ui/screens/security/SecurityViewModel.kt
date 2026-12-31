@@ -68,6 +68,11 @@ class SecurityViewModel(
             _uiState.update { it.copy(isChecking = true) }
             coroutineScope {
                 launch {
+                    if (_uiState.value.recovery is Checked.Checking) {
+                        // The live check waits for the trusted people's servers; the stored one fills the page meanwhile.
+                        val stored = checked("stored recovery info") { security.getRecoveryInfo(live = false) }
+                        if (stored is Checked.Answer) _uiState.update { it.copy(recovery = stored) }
+                    }
                     val answer = checked("recovery info") { securityCheck.recovery() }
                     _uiState.update { it.copy(recovery = answer) }
                 }

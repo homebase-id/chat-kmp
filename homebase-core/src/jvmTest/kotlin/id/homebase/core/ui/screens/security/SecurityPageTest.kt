@@ -133,6 +133,14 @@ class SecurityPageTest {
     }
 
     @Test
+    fun nothingShowsUntilThePageIsWhole() {
+        page(healthySecurity.copy(requests = Checked.Checking)) {
+            onNodeWithTag("pageLoading").assertExists()
+            onNodeWithTag("securityVerifyPassword").assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun aFailedCheckSaysSoAndNeverLooksHealthy() {
         val refused = Checked.Failed(FailureReason.Quoted("Your Homebase server doesn't let the app check this yet."))
         page(SecurityUiState(identity = FRODO, recovery = refused, requests = refused, monthlyReport = refused)) {

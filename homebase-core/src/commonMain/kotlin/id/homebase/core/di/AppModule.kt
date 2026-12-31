@@ -846,7 +846,6 @@ val appModule = module {
         OwnerAvatarStatus(
             connection = get<AuthConnectionCoordinator>().connectionState.map { it.toConnectionStatus() },
             events = get<EventBus>().events,
-            needsAttention = get<SecurityCheck>().hints.map { it.inSettings },
             scope = get(),
         )
     }
@@ -1533,7 +1532,8 @@ val appModule = module {
             userCircles = get(),
             overrideStore = get(),
             ownerSessionRepository = get(),
-            ownerAvatarStatus = get(),
+            authConnectionCoordinator = get(),
+            eventBus = get(),
             setUp = get(ContactsAppQualifier),
             gate = get(ContactsAppQualifier),
         )
