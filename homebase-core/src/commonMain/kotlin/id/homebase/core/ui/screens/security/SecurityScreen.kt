@@ -162,6 +162,7 @@ fun SecurityScreen(viewModel: SecurityViewModel, onBackClick: () -> Unit, helpOt
             }
         }
     }
+    LaunchedEffect(viewModel) { viewModel.onAction(SecurityUiAction.Shown) }
     LifecycleResumeEffect(viewModel) {
         viewModel.onAction(SecurityUiAction.CameBack)
         onPauseOrDispose {}

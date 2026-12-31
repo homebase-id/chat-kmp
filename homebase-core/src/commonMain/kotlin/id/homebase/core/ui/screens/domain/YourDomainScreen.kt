@@ -20,6 +20,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -77,6 +78,8 @@ import org.jetbrains.compose.resources.stringResource
 /** Settings > Account > Your domain. Read only: the owner fixes DNS where the domain is managed. */
 @Composable
 fun YourDomainScreen(viewModel: YourDomainViewModel, onBackClick: () -> Unit) {
+    // The settings pane keeps the view model while other pages show.
+    LaunchedEffect(viewModel) { viewModel.check() }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     YourDomainUi(
@@ -155,7 +158,8 @@ private fun DomainStatus(dns: DnsHealth, onCopy: (String) -> Unit) {
 private fun DnssecStatusBlock(dnssec: DnssecHealth, zone: String, onCopy: (String) -> Unit) {
     val enclosing = dnssec.enclosingZone.orEmpty()
     // Nobody answered, which says nothing about the zone.
-    when (if (dnssec.lookupFailed) DnssecStatus.Unknown else dnssec.status) {
+    val isUnknown = dnssec.lookupFailed || (dnssec.status == DnssecStatus.Inherited && enclosing.isBlank())
+    when (if (isUnknown) DnssecStatus.Unknown else dnssec.status) {
         DnssecStatus.Unknown -> StatusLine(Tone.Unknown, stringResource(MR.string.domain_dnssec_not_checked))
         DnssecStatus.Secure -> StatusLine(Tone.Good, stringResource(MR.string.domain_dnssec_secure))
         DnssecStatus.Inherited -> when {

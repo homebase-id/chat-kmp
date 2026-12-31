@@ -99,6 +99,8 @@ class YourDomainPageTest {
         assertEquals(listOf("@", "file"), own.records.map(own::nameInZone))
         val sub = own.copy(dnssec = secure.copy(status = DnssecStatus.Inherited, enclosingZone = "example.com"))
         assertEquals(listOf("frodo", "file.frodo"), sub.records.map(sub::nameInZone))
+        val unknown = own.copy(dnssec = secure.copy(status = DnssecStatus.Inherited, enclosingZone = ""))
+        assertEquals(listOf("frodo.example.com", "file.frodo.example.com"), unknown.records.map(unknown::nameInZone))
     }
 
     @Test
@@ -145,6 +147,7 @@ class YourDomainPageTest {
             onNodeWithText("12345 13 2 ABCD").assertExists()
             onNodeWithText("1 8 2 EF").assertExists()
         }
+        dnssecSays(state(DnssecStatus.Inherited).copy(enclosingZone = ""), "couldn't be checked right now")
         dnssecSays(state(DnssecStatus.ZoneUnsigned).copy(lookupFailed = true), "couldn't be checked right now")
     }
 

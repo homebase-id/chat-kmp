@@ -15,10 +15,6 @@ class YourDomainViewModel(private val securityCheck: SecurityCheck) : ViewModel(
     private val _uiState = MutableStateFlow(YourDomainUiState())
     val uiState: StateFlow<YourDomainUiState> = _uiState.asStateFlow()
 
-    init {
-        check()
-    }
-
     fun check() {
         if (_uiState.value.isChecking) return
         _uiState.update { it.copy(isChecking = true) }

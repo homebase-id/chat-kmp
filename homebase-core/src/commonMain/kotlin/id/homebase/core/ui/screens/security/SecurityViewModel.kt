@@ -54,12 +54,16 @@ class SecurityViewModel(
             val identity = credentialsManager.getActiveDomain()
             _uiState.update { it.copy(identity = identity) }
         }
-        check()
+        viewModelScope.launch {
+            delay(SLOW_AFTER)
+            _uiState.update { it.copy(isSlow = true) }
+        }
     }
 
     fun onAction(action: SecurityUiAction) {
         when (action) {
             SecurityUiAction.CheckAgainClicked -> check()
+            SecurityUiAction.Shown -> if (!_uiState.value.isChecking) check()
             is SecurityUiAction.MonthlyReportChanged -> changeMonthlyReport(action.on)
             is SecurityUiAction.RejectClicked -> reject(action.request)
             SecurityUiAction.OwnerConsoleOpened -> leftForOwnerConsole = true
@@ -161,5 +165,6 @@ class SecurityViewModel(
 
     private companion object {
         val WAIT_FOR_LIVE = 3.seconds
+        val SLOW_AFTER = 5.seconds
     }
 }

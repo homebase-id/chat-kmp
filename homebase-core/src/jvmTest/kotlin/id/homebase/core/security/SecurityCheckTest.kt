@@ -47,6 +47,7 @@ class SecurityCheckTest {
     @Volatile private var status = HttpStatusCode.OK
     @Volatile private var offline = false
     @Volatile private var refuses: String? = null
+    @Volatile private var slowPart: String? = null
     @Volatile private var gate: CompletableDeferred<Unit>? = null
 
     private val asked = mutableListOf<String>()
@@ -65,7 +66,7 @@ class SecurityCheckTest {
     private fun client(scope: TestScope) = HttpClient(MockEngine { request ->
         val path = request.url.encodedPath
         synchronized(asked) { asked += path.substringAfterLast('/') + request.url.encodedQuery.let { if (it.isEmpty()) "" else "?$it" } }
-        gate?.await()
+        if (slowPart?.let { path.endsWith(it) } != false) gate?.await()
         if (offline) throw IOException("offline")
         val now = (start.toEpochMilliseconds() + scope.testScheduler.currentTime)
         respond(
@@ -225,6 +226,39 @@ class SecurityCheckTest {
         val check = check()
         check.onAppOpen()
         settle { check.hints.value.all.isNotEmpty() }
+        assertEquals(setOf(SecurityHint.FriendWaiting), check.hints.value.all)
+    }
+
+    @Test
+    fun aPartThatFailedIsAskedAgainOnItsOwn() = runTest {
+        refuses = "shard-request-list"
+        friends = 1
+        signIn(FRODO)
+        val check = check()
+        check.onAppOpen()
+        settle { checks() == 1 }
+        assertEquals(emptySet(), check.hints.value.all)
+
+        refuses = null
+        pass(61.minutes)
+        settle { check.hints.value.all.isNotEmpty() }
+        assertEquals(setOf(SecurityHint.FriendWaiting), check.hints.value.all)
+        assertEquals(1, checks(), "the rest was answered")
+        pass(2.hours)
+        assertEquals(2, asked.count { it == "shard-request-list" })
+    }
+
+    @Test
+    fun whatArrivedStaysWhenTheAppClosesBeforeTheRest() = runTest {
+        slowPart = "dns/status"
+        gate = CompletableDeferred()
+        friends = 1
+        signIn(FRODO)
+        val check = check()
+        check.onAppOpen()
+        settle { check.hints.value.all.isNotEmpty() }
+        check.onAppClosed()
+        settle()
         assertEquals(setOf(SecurityHint.FriendWaiting), check.hints.value.all)
     }
 

@@ -205,6 +205,16 @@ class EmailRepairTest {
     }
 
     @Test
+    fun comingBackAfterARepairChecksAgain() = signedIn { viewModel ->
+        viewModel.onAction(EmailUiAction.HomeShown)
+        viewModel.await { it.health != null && !it.isCheckingHealth }
+        viewModel.onAction(EmailUiAction.RepairClicked)
+        viewModel.await { it.repair != null }
+        viewModel.onAction(EmailUiAction.HomeShown)
+        assertNull(viewModel.await { it.repair == null && !it.isCheckingHealth }.repair)
+    }
+
+    @Test
     fun recordsToAddByHandStayThroughACheck() {
         publish = """{ "dnsRecordsWritten": false, "records": [{ "type": "MX", "domain": "a", "value": "b" }], "relayError": "refused" }"""
         signedIn { viewModel ->

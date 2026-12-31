@@ -3,6 +3,7 @@ package id.homebase.core.ui.screens.domain
 import id.homebase.api.client.mail.DnsLookupRecordStatus
 import id.homebase.api.client.mail.MailDnsRecord
 import id.homebase.api.client.security.DnsHealth
+import id.homebase.api.client.security.DnssecStatus
 import id.homebase.core.security.Checked
 import id.homebase.core.security.lookupFailed
 
@@ -29,9 +30,10 @@ internal val DnsHealth.requiredRecords: List<MailDnsRecord>
 
 internal val DnsHealth.brokenRecords: List<MailDnsRecord> get() = requiredRecords.filterNot { it.works }
 
-/** The zone the domain's records live in: its own, or the one it is part of. */
+/** The zone the domain's records live in: its own, or the one it is part of. Empty when the server couldn't find that one. */
 internal val DnsHealth.zone: String
-    get() = dnssec.enclosingZone?.takeIf { it.isNotBlank() } ?: records.find { it.type == "A" || it.type == "ALIAS" }?.domain.orEmpty()
+    get() = if (dnssec.status == DnssecStatus.Inherited) dnssec.enclosingZone.orEmpty()
+    else records.find { it.type == "A" || it.type == "ALIAS" }?.domain.orEmpty()
 
 /** The label a DNS provider wants, which adds the zone itself: "file.frodo" for file.frodo.example.com in example.com. */
 internal fun DnsHealth.nameInZone(record: MailDnsRecord): String = when {

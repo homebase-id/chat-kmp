@@ -18,6 +18,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -113,34 +114,47 @@ class SecurityCheck(
 
     private suspend fun keepChecking(identity: OdinId) {
         var lastCheck: Instant? = null
+        var unanswered = emptySet<SecurityPart>()
         appOpen.collectLatest { firstCheckAfter ->
             if (firstCheckAfter == null) return@collectLatest
             if (lastCheck == null) delay(firstCheckAfter)
             while (true) {
                 val due = lastCheck?.let { it + CHECK_EVERY - clock.now() } ?: Duration.ZERO
-                if (due > Duration.ZERO) {
+                val isDue = due <= Duration.ZERO
+                val parts = if (isDue) partsToAsk(identity) else unanswered
+                if (parts.isEmpty()) {
                     // A week may have passed since Later.
                     keep(identity, emptyMap())
                     delay(minOf(due, LOOK_EVERY))
                 } else {
-                    if (check(identity)) lastCheck = clock.now()
+                    unanswered = check(identity, parts)
+                    if (isDue && unanswered != parts) lastCheck = clock.now()
                     delay(LOOK_EVERY)
                 }
             }
         }
     }
 
-    /** False when the server never answered, such as while offline: that is no check. */
-    private suspend fun check(identity: OdinId): Boolean {
+    private suspend fun partsToAsk(identity: OdinId): Set<SecurityPart> {
+        if (emailSignedIn()) return SecurityPart.entries.toSet()
+        keep(identity, mapOf(SecurityPart.Email to emptySet()))
+        return SecurityPart.entries.toSet() - SecurityPart.Email
+    }
+
+    /** The parts the server never answered, such as while offline; a refusal is an answer. Each is kept as it arrives: the app may close first. */
+    private suspend fun check(identity: OdinId, parts: Set<SecurityPart>): Set<SecurityPart> {
         val before = _hints.value.answered
-        val signedIn = emailSignedIn()
-        val asked = if (signedIn) SecurityPart.entries else SecurityPart.entries - SecurityPart.Email
-        val answers = coroutineScope {
-            asked.associateWith { part -> async { checked(part.name) { hintsOf(part) } } }.mapValues { it.value.await() }
+        return coroutineScope {
+            parts.map { part ->
+                async {
+                    when (val answer = checked(part.name) { hintsOf(part) }) {
+                        is Checked.Answer -> null.also { keep(identity, mapOf(part to answer.value), askedAt = before) }
+                        is Checked.Failed -> part.takeUnless { answer.refused }
+                        Checked.Checking -> part
+                    }
+                }
+            }.awaitAll().filterNotNull().toSet()
         }
-        val signedOut = if (signedIn) emptyMap() else mapOf(SecurityPart.Email to emptySet<SecurityHint>())
-        keep(identity, signedOut + answers.mapNotNull { (part, answer) -> answer.orNull()?.let { part to it } }, askedAt = before)
-        return answers.values.any { it is Checked.Answer || (it is Checked.Failed && it.refused) }
     }
 
     private suspend fun hintsOf(part: SecurityPart): Set<SecurityHint> = when (part) {

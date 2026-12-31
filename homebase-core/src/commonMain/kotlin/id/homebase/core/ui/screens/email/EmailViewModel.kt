@@ -232,6 +232,8 @@ class EmailViewModel(
         repairJob = viewModelScope.launch {
             try {
                 val result = mailProvider.publishDnsRecords()
+                // What it found before the repair is old now.
+                lastHealthCheck = null
                 _uiState.update { it.copy(repair = result, isRepairing = false) }
             } catch (e: CancellationException) {
                 // An identity switch: the reset already cleared this repair's state.

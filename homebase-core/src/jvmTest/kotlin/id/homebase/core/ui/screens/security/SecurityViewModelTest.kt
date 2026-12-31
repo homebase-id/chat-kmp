@@ -89,7 +89,10 @@ class SecurityViewModelTest {
         val security = SecurityProvider(client, credentials)
         check = SecurityCheck(credentials.credentialsFlow, security, MailProvider(client, credentials), { false }, Clock.System, checking)
         withTimeout(10.seconds) { check.hints.first { it.identity == FRODO } }
-        return SecurityViewModel(security, check, credentials, checking).also { opened += it }
+        return SecurityViewModel(security, check, credentials, checking).also {
+            opened += it
+            it.onAction(SecurityUiAction.Shown)
+        }
     }
 
     private suspend fun SecurityViewModel.until(done: (SecurityUiState) -> Boolean) = withTimeout(10.seconds) { uiState.first(done) }
@@ -131,6 +134,24 @@ class SecurityViewModelTest {
         val state = viewModel().until { !it.isChecking && it.isLoaded }
         assertIs<Checked.Answer<*>>(state.recovery)
         assertEquals(FailureReason.Known(MR.string.security_server_refused), state.failure)
+    }
+
+    @Test
+    fun aSlowAnswerDoesNotKeepThePageEmpty() = runBlocking<Unit> {
+        reportGate = CompletableDeferred()
+        val state = viewModel().until { it.isLoaded }
+        assertEquals(Checked.Checking, state.monthlyReport)
+        assertIs<Checked.Answer<*>>(state.recovery)
+    }
+
+    @Test
+    fun showingThePageAgainChecksAgain() = runBlocking<Unit> {
+        requests = emptyList()
+        val viewModel = viewModel()
+        viewModel.until { !it.isChecking && it.requests.orNull()?.isEmpty() == true }
+        requests = listOf(samsRequest)
+        viewModel.onAction(SecurityUiAction.Shown)
+        assertEquals(listOf(samsRequest), viewModel.until { it.requests.orNull()?.isNotEmpty() == true }.requests.orNull())
     }
 
     @Test

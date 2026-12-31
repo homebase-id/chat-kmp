@@ -21,11 +21,12 @@ data class SecurityUiState(
     /** Why a check failed whose earlier answer still shows. */
     val recheckFailure: FailureReason? = null,
     val isChecking: Boolean = false,
+    val isSlow: Boolean = false,
     val isChangingMonthlyReport: Boolean = false,
     val rejecting: Set<Uuid> = emptySet(),
 ) {
-    /** The page shows once, whole, instead of growing under the owner's finger as each answer arrives. */
-    val isLoaded: Boolean get() = listOf(recovery, requests, monthlyReport).none { it is Checked.Checking }
+    /** The page shows once, whole, instead of growing under the owner's finger as each answer arrives, unless one is slow. */
+    val isLoaded: Boolean get() = isSlow || listOf(recovery, requests, monthlyReport).none { it is Checked.Checking }
 
     val isChanging: Boolean get() = isChangingMonthlyReport || rejecting.isNotEmpty()
 
@@ -44,6 +45,9 @@ sealed interface SecurityUiAction {
     /** The owner went to fix something there, so what the page shows may be old when they return. */
     data object OwnerConsoleOpened : SecurityUiAction
     data object CameBack : SecurityUiAction
+
+    /** On opening, and again on each return in the settings pane, which keeps the view model. */
+    data object Shown : SecurityUiAction
 }
 
 sealed interface SecurityUiEvent {
