@@ -174,6 +174,7 @@ import id.homebase.core.audio.VoiceNotePlayback
 import id.homebase.core.audio.getProximityAudioRouter
 import id.homebase.core.auth.AuthConnectionCoordinator
 import id.homebase.core.auth.ServerOnlineQualifier
+import id.homebase.core.auth.fillDeviceAtSignIn
 import id.homebase.core.auth.toConnectionStatus
 import id.homebase.core.avatars.OwnerAvatarStatus
 import id.homebase.core.util.PlatformInfo
@@ -755,6 +756,7 @@ val appModule = module {
             alsoApps = MINI_APPS.map { AppSession(it.app) },
             readOldSignIns = FilesyncSession::readOld,
             removeOldSignIns = FilesyncSession::removeOld,
+            afterSignIn = { fillDeviceAtSignIn(get()) },
             beforeLogout = { hasSession ->
                 get<FolderImport>().reset()
                 get<PhotoBackupEntry>().onBeforeLogout(hasSession)
