@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.serialization.json.Json
 import kotlin.concurrent.Volatile
@@ -35,6 +36,7 @@ object ZkKeyStore : DriveKeys {
             writeOnlyKeys = null
             rereadAt = null
             failedRead = null
+            signInKeysUnread = false
         }
 
     internal var timeSource: TimeSource = TimeSource.Monotonic
@@ -73,7 +75,20 @@ object ZkKeyStore : DriveKeys {
 
     fun appKey(): ByteArray? = storage.get(APP_KEY)?.let(Base64::decode)
 
-    fun saveAppKey(key: ByteArray) = storage.put(APP_KEY, Base64.encode(key))
+    // Memory only: a restored session already holds its keys.
+    @Volatile private var signInKeysUnread = false
+
+    fun saveAppKey(key: ByteArray) {
+        storage.put(APP_KEY, Base64.encode(key))
+        signInKeysUnread = true
+    }
+
+    // A cancelled caller leaves the read to the next.
+    private suspend fun readAfterSignIn() {
+        if (!signInKeysUnread) return
+        withTimeoutOrNull(SIGN_IN_KEY_READ_LIMIT) { reread(isRecentFine = true) { signInKeysUnread } }
+        signInKeysUnread = false
+    }
 
     fun isZeroKnowledge(alias: Uuid): Boolean = alias in loadedDrives()
 
@@ -83,14 +98,25 @@ object ZkKeyStore : DriveKeys {
     /** The key of the zero-knowledge drive [alias], or null when it isn't one or this device can't open it. */
     fun driveKey(alias: Uuid): ByteArray? = loadedDrives()[alias]
 
-    override suspend fun openingKey(alias: Uuid): ByteArray? = driveKey(alias)
+    override suspend fun openingKey(alias: Uuid): ByteArray? {
+        readAfterSignIn()
+        return driveKey(alias)
+    }
 
-    override suspend fun sealedOpeningKey(alias: Uuid): ByteArray? = writeOnlyPrivateKey(alias)
+    override suspend fun sealedOpeningKey(alias: Uuid): ByteArray? {
+        readAfterSignIn()
+        return writeOnlyPrivateKey(alias)
+    }
 
-    override suspend fun isZeroKnowledgeDrive(alias: Uuid): Boolean = isZeroKnowledge(alias)
+    override suspend fun isZeroKnowledgeDrive(alias: Uuid): Boolean {
+        readAfterSignIn()
+        return isZeroKnowledge(alias)
+    }
 
     override suspend fun lockingKey(alias: Uuid): ByteArray? {
         val signIn = generation
+        readAfterSignIn()
+        throwIfSignedOutSince(signIn)
         if (!isZeroKnowledge(alias)) return null
         if (!fresh()) rereading.withLock {
             if (fresh()) return@withLock
@@ -98,16 +124,22 @@ object ZkKeyStore : DriveKeys {
             Logger.i(tag = TAG) { "Reading the drive keys from the server before locking a file on $alias" }
             readLocked()
         }
-        // A sign-out during this call empties the store, which mustn't read as "ordinary drive".
         return synchronized(saving) {
-            if (signIn != generation) throw DriveKeysNotRead(SignedOutDuringRead())
+            throwIfSignedOutSince(signIn)
             if (isZeroKnowledge(alias)) driveKey(alias) ?: throw FileDecryptionException.NoDriveKey(alias) else null
         }
     }
 
+    // A sign-out during the call empties the store, which mustn't read as "ordinary drive".
+    private fun throwIfSignedOutSince(signIn: Int) {
+        if (signIn != generation) throw DriveKeysNotRead(SignedOutDuringRead())
+    }
+
     /** Null when the server's grant can't be read. [isRecentFine]: one read for something else seconds ago will do. */
-    suspend fun reread(isRecentFine: Boolean = false): SecurityContext? = try {
-        rereading.withLock { readLocked(isRecentFine) }
+    suspend fun reread(isRecentFine: Boolean = false): SecurityContext? = reread(isRecentFine) { true }
+
+    private suspend fun reread(isRecentFine: Boolean, stillWanted: () -> Boolean): SecurityContext? = try {
+        rereading.withLock { if (stillWanted()) readLocked(isRecentFine) else null }
     } catch (e: CancellationException) {
         throw e
     } catch (e: DriveKeysNotRead) {
@@ -208,6 +240,7 @@ object ZkKeyStore : DriveKeys {
             val drivesChanged = save(opened.drives)
             val writeOnlyChanged = saveWriteOnly(opened.writeOnly)
             rereadAt = timeSource.markNow()
+            signInKeysUnread = false
             if (drivesChanged || writeOnlyChanged) {
                 changes.value++
                 changed()
@@ -228,6 +261,7 @@ object ZkKeyStore : DriveKeys {
         writeOnlyKeys = emptyMap()
         rereadAt = null
         failedRead = null
+        signInKeysUnread = false
         generation++
     }
 
