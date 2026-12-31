@@ -24,6 +24,9 @@ design.
   keys only open what arrives from the server, and the network part brings both.
   The WASM app runs the same start. It is online only and its database is empty at every open, so each open first runs
   the step a sign-in runs.
+  The own profile comes from one reader, `OwnProfileReader` (homebase-api): from the Profile drive on the device, read
+  again when that drive lands a change. Nothing asks the server for it. So far it gives the own name; the own picture
+  is still the public one.
 
 So a startup step goes in common code (`AppStartup` in homebase-core, `AuthConnectionCoordinator` in homebase-common).
 A platform's own entry point holds only what that platform alone can do. A design that touches startup lists the steps

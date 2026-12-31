@@ -43,7 +43,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -283,16 +282,6 @@ class AuthConnectionCoordinator(
                     } catch (e: Exception) {
                         // Not a refusal: the drive's next round tries again.
                         Logger.w(e, tag = "AuthLifecycle") { "AuthCC: ${owner.session.app.slug}'s sign-in couldn't be checked after a 401" }
-                    }
-                }
-            }
-        }
-        scope.launch {
-            eventBus.events.collectLatest {
-                if (it is BackendEvent.ConnectionOnline) {
-                    // When offline always refetch profile if name is not set
-                    if (ownerSessionRepository.user.value?.firstName == null) {
-                        loadProfile()
                     }
                 }
             }

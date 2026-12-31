@@ -53,6 +53,7 @@ import id.homebase.api.client.peer.PeerDriveUploadProvider
 import id.homebase.api.client.peer.PeerFileByGlobalTransitProvider
 import id.homebase.api.client.peer.PeerNotificationProvider
 import id.homebase.api.client.peer.PeerWebSocketManager
+import id.homebase.api.client.profile.OwnProfileReader
 import id.homebase.api.client.profile.ProfileProvider
 import id.homebase.api.client.profile.ProfileRepository
 import id.homebase.api.client.profile.PublicProfileProviderCached
@@ -108,6 +109,7 @@ val apiModule = module {
     singleOf(::CredentialsManager)
     // This app's own zero-knowledge keys; a mini-app's providers are built with its own (AppClients).
     single<DriveKeys> { ZkKeyStore }
+    singleOf(::OwnProfileReader)
     singleOf(::OwnerSessionRepository)
     // Last-known-good owner-server IP: the store + the production-capture bridge (its init arms
     // the global registry the Android and desktop OkHttp EventListener forwards to).

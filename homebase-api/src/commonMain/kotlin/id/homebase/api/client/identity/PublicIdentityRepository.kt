@@ -24,8 +24,7 @@ private const val TAG = "PublicIdentityRepository"
  *
  * Also exposes lower-level helpers ([fetchSiteData], [siteDataSectionHeader],
  * [siteDataSectionData]) that other components can reuse when they need to extract
- * additional sections from the same document — `OwnerSessionRepository` uses this to
- * also pull the `photo` section for the signed-in user.
+ * additional sections from the same document.
  */
 class PublicIdentityRepository(
     private val httpClient: HttpClient
