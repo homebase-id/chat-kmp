@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountBox
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Language
@@ -74,7 +73,6 @@ import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.core.widget.settingsRowColor
 import id.homebase.resources.MR
-import id.homebase.resources.homepage_card
 import id.homebase.resources.homepage_changed_body
 import id.homebase.resources.homepage_changed_title
 import id.homebase.resources.homepage_colours
@@ -124,7 +122,6 @@ private val ContentMaxWidth = 640.dp
 fun HomepageScreen(
     viewModel: HomepageViewModel,
     onOpenSite: () -> Unit,
-    onOpenCard: (() -> Unit)?,
     onLeave: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -170,7 +167,7 @@ fun HomepageScreen(
             modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
             animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         ) { loaded ->
-            if (loaded) HomepageEditor(state, viewModel, onOpenSite, onOpenCard)
+            if (loaded) HomepageEditor(state, viewModel, onOpenSite)
             else HomepageLoading(state.loadFailure, viewModel::open)
         }
     }
@@ -193,7 +190,7 @@ private fun HomepageLoading(failure: FailureReason?, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun HomepageEditor(state: HomepageUiState, viewModel: HomepageViewModel, onOpenSite: () -> Unit, onOpenCard: (() -> Unit)?) {
+private fun HomepageEditor(state: HomepageUiState, viewModel: HomepageViewModel, onOpenSite: () -> Unit) {
     val settings = state.edited
     val enabled = !state.saving
     val canPick = enabled && !state.picking
@@ -208,12 +205,6 @@ private fun HomepageEditor(state: HomepageUiState, viewModel: HomepageViewModel,
                     title = stringResource(MR.string.homepage_open_site),
                     action = SettingsRowAction.External(onOpenSite),
                     modifier = Modifier.testTag("homepage_open_site"),
-                )
-                if (onOpenCard != null) SettingsRow(
-                    icon = Icons.Outlined.AccountBox,
-                    title = stringResource(MR.string.homepage_card),
-                    action = SettingsRowAction.Navigate(onOpenCard),
-                    modifier = Modifier.testTag("homepage_card"),
                 )
             }
             SettingsGroup(title = stringResource(MR.string.homepage_layout)) {

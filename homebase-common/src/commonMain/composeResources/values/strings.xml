@@ -4288,7 +4288,6 @@
     <string name="homepage_favicon_emoji">Emoji</string>
     <string name="homepage_favicon_image">Image</string>
     <string name="homepage_open_site">Open website</string>
-    <string name="homepage_card">Your public card</string>
     <string name="homepage_saving">Saving…</string>
     <string name="homepage_saved">Home page saved.</string>
     <string name="homepage_save_failed">Couldn't save your home page: %1$s</string>
