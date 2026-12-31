@@ -7,8 +7,16 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runComposeUiTest
 import kotlin.test.Test
@@ -90,5 +98,42 @@ class HomepageScreenTest {
         answer.complete(Unit)
         waitForIdle()
         onNodeWithTag("homepage_layout_Links").assertIsEnabled()
+    }
+
+    @Test
+    fun aMessageShowsAboveAnOpenSheet() = runComposeUiTest {
+        val answer = CompletableDeferred<Unit>()
+        saving = { answer.await(); error("refused") }
+        show()
+        tap("homepage_layout_Cover")
+        tap("homepage_save")
+        tap("homepage_colours")
+        answer.complete(Unit)
+        waitUntil { onAllNodes(hasText("Couldn't save", substring = true) and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun aColourPickerOpenedAtTheEndScrollsIntoView() = runComposeUiTest {
+        show()
+        tap("homepage_colours")
+        tap("homepage_colours_custom")
+        onNodeWithText("Dark: Button text").performScrollTo().performClick()
+        waitForIdle()
+        val picker = onNodeWithTag("homepage_colour_picker")
+        val whole = picker.getUnclippedBoundsInRoot()
+        val seen = picker.getBoundsInRoot()
+        assertEquals((whole.bottom - whole.top).value, (seen.bottom - seen.top).value, 1f)
+    }
+
+    @Test
+    fun aPresetIsNotEditedWhileTheCustomRowsClose() = runComposeUiTest {
+        show()
+        tap("homepage_colours")
+        tap("homepage_colours_custom")
+        mainClock.autoAdvance = false
+        onNodeWithText(PinkColours.name).performSemanticsAction(SemanticsActions.OnClick)
+        mainClock.advanceTimeByFrame()
+        mainClock.advanceTimeByFrame()
+        onNodeWithText("Dark: Button text").assertIsNotEnabled()
     }
 }

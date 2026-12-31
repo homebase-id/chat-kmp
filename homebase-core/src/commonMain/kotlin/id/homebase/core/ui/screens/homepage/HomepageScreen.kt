@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.homepage
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterExitState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -33,7 +36,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -70,7 +72,9 @@ import id.homebase.core.widget.BusyLabel
 import id.homebase.core.widget.ConfirmDialog
 import id.homebase.core.widget.DiscardChangesDialog
 import id.homebase.core.widget.EmojiSelectorDialog
+import id.homebase.core.widget.ProvideScreenSnackbar
 import id.homebase.core.widget.ScreenBackHandler
+import id.homebase.core.widget.ScreenSnackbarHost
 import id.homebase.core.widget.SettingsGroup
 import id.homebase.core.widget.SettingsOptionRow
 import id.homebase.core.widget.SettingsRow
@@ -122,7 +126,6 @@ import sh.calvin.reorderable.ReorderableColumn
 
 private val ContentMaxWidth = 640.dp
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomepageScreen(
     viewModel: HomepageViewModel,
@@ -131,6 +134,18 @@ fun HomepageScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    ProvideScreenSnackbar(snackbar) { HomepageContent(state, viewModel, snackbar, onOpenSite, onLeave) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HomepageContent(
+    state: HomepageUiState,
+    viewModel: HomepageViewModel,
+    snackbar: SnackbarHostState,
+    onOpenSite: () -> Unit,
+    onLeave: () -> Unit,
+) {
     var discarding by remember { mutableStateOf(false) }
 
     LaunchedEffect(viewModel) {
@@ -155,7 +170,7 @@ fun HomepageScreen(
     )
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { ScreenSnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(MR.string.homepage_label)) },
@@ -199,6 +214,8 @@ private fun HomepageEditor(state: HomepageUiState, viewModel: HomepageViewModel,
     val settings = state.edited
     val enabled = !state.saving
     val canPick = enabled && !state.picking
+    // Kept above the layouts: one that closes takes its pick with it
+    val photoPicker = rememberImagePicker(viewModel) { current, image -> current.copy(photo = image) }
     Box(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
         Column(
             modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth().padding(16.dp),
@@ -223,7 +240,7 @@ private fun HomepageEditor(state: HomepageUiState, viewModel: HomepageViewModel,
                         modifier = Modifier.testTag("homepage_layout_${layout.name}"),
                     )
                     if (layout.hasSettings) AnimatedVisibility(visible = settings.layout == layout) {
-                        LayoutSettings(layout, settings, viewModel, enabled, canPick)
+                        LayoutSettings(layout, settings, viewModel, enabled, canPick, onPickPhoto = { photoPicker.launch() })
                     }
                 }
             }
@@ -240,15 +257,21 @@ private val RowIconSpace = 40.dp
 
 /** Indented so that a row's icon stands under its layout's name. */
 @Composable
-private fun LayoutSettings(layout: HomepageLayout, settings: HomepageSettings, viewModel: HomepageViewModel, enabled: Boolean, canPick: Boolean) {
+private fun LayoutSettings(
+    layout: HomepageLayout,
+    settings: HomepageSettings,
+    viewModel: HomepageViewModel,
+    enabled: Boolean,
+    canPick: Boolean,
+    onPickPhoto: () -> Unit,
+) {
     Column(Modifier.fillMaxWidth().background(settingsRowColor()).padding(start = RowIconSpace)) {
         if (layout.hasPhoto) {
-            val picker = rememberImagePicker(viewModel) { current, image -> current.copy(photo = image) }
             SettingsRow(
                 icon = Icons.Outlined.Image,
                 title = stringResource(MR.string.homepage_photo),
                 supportingText = stringResource(if (settings.photo == null) MR.string.homepage_photo_choose else MR.string.homepage_photo_change),
-                action = SettingsRowAction.Invoke(canPick) { picker.launch() },
+                action = SettingsRowAction.Invoke(canPick, onPickPhoto),
                 status = settings.photo?.let { photo -> { ImagePreview(photo, 56.dp) } },
                 modifier = Modifier.testTag("homepage_photo"),
             )
@@ -357,14 +380,18 @@ private fun ColourChoices(shown: HomepageColours, enabled: Boolean, onColours: (
         enabled = enabled,
         modifier = Modifier.testTag("homepage_colours_custom"),
     )
+    val canEdit = enabled && shown.isCustom
     AnimatedVisibility(visible = shown.isCustom) {
         Column(Modifier.background(settingsRowColor()).padding(horizontal = 16.dp)) {
             listOf(false, true).forEach { inDark ->
                 HomepageColour.entries.forEach { part ->
                     val pick = part to inDark
-                    ColourRow(colourLabel(part, inDark), shown.hex(part, inDark), enabled) { picking = pick.takeIf { it != picking } }
+                    ColourRow(colourLabel(part, inDark), shown.hex(part, inDark), canEdit) { picking = pick.takeIf { it != picking } }
                     AnimatedVisibility(visible = picking == pick) {
-                        HsvColourPicker(shown.hex(part, inDark), enabled, onHex = { onColours(shown.with(part, inDark, it)) }, Modifier.padding(vertical = 8.dp))
+                        val reveal = remember { BringIntoViewRequester() }
+                        val opened = transition.currentState == EnterExitState.Visible
+                        LaunchedEffect(opened) { if (opened) reveal.bringIntoView() }
+                        HsvColourPicker(shown.hex(part, inDark), canEdit, onHex = { onColours(shown.with(part, inDark, it)) }, Modifier.bringIntoViewRequester(reveal).padding(vertical = 8.dp).testTag("homepage_colour_picker"))
                     }
                 }
             }
