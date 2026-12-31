@@ -2,6 +2,8 @@
 
 package id.homebase.core.ui.screens.contactbook
 
+import id.homebase.core.avatars.OwnerAvatarState
+import id.homebase.core.avatars.OwnerAvatarStatus
 import id.homebase.core.contacts.RequestDirection
 import id.homebase.core.contacts.pendingRequestDirection
 import androidx.lifecycle.ViewModel
@@ -14,8 +16,6 @@ import id.homebase.api.client.connections.ConnectionStatus
 import id.homebase.api.client.connections.RedactedCircleDefinition
 import id.homebase.api.client.contacts.ContactInfoGateway
 import id.homebase.api.client.contacts.ContactRepository
-import id.homebase.api.client.eventbus.BackendEvent
-import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.crypto.Md5
 import id.homebase.chat.services.convo.ConversationService
@@ -25,11 +25,7 @@ import id.homebase.core.contacts.ConnectionState
 import id.homebase.core.contacts.IncomingConnectionRequestUiModel
 import id.homebase.core.contacts.OutgoingConnectionRequestUiModel
 import id.homebase.core.contacts.ConnectionRequestService
-import id.homebase.core.auth.AuthConnectionCoordinator
-import id.homebase.core.auth.toConnectionStatus
-import id.homebase.core.avatars.AppConnectionStatus
 import id.homebase.core.contactbook.ContactOverrideStore
-import id.homebase.core.security.SecurityCheck
 import id.homebase.core.ui.screens.contactbook.model.ContactBookEntry
 import id.homebase.core.ui.screens.contactbook.model.ContactBookSource
 import id.homebase.core.ui.screens.contactbook.model.ContactFieldOverlay
@@ -41,7 +37,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
@@ -75,9 +70,7 @@ class ContactBookViewModel(
     private val userCircles: UserCircleService,
     private val overrideStore: ContactOverrideStore,
     ownerSessionRepository: OwnerSessionRepository,
-    authConnectionCoordinator: AuthConnectionCoordinator,
-    eventBus: EventBus,
-    private val securityCheck: SecurityCheck,
+    ownerAvatarStatus: OwnerAvatarStatus,
     val setUp: AppSetUp,
     val gate: MiniAppGate,
 ) : ViewModel() {
@@ -100,10 +93,7 @@ class ContactBookViewModel(
     /** Owner avatar + connection/sync status for the header (mirrors the Moments header). */
     private data class HeaderBundle(
         val ownerSession: OwnerSession? = null,
-        val connectionStatus: AppConnectionStatus = AppConnectionStatus.Disconnected,
-        val driveIsSyncing: Boolean = false,
-        val hasDriveError: Boolean = false,
-        val needsAttention: Boolean = false,
+        val avatar: OwnerAvatarState = OwnerAvatarState(),
     )
 
     private val _header = MutableStateFlow(HeaderBundle())
@@ -128,30 +118,7 @@ class ContactBookViewModel(
             }
         }
         viewModelScope.launch {
-            authConnectionCoordinator.connectionState.collectLatest { state ->
-                _header.update { it.copy(connectionStatus = state.toConnectionStatus()) }
-            }
-        }
-        viewModelScope.launch {
-            eventBus.events
-                .filter { it is BackendEvent.SyncAllStarted || it is BackendEvent.SyncAllStopped }
-                .collectLatest { event ->
-                    when (event) {
-                        is BackendEvent.SyncAllStarted -> _header.update {
-                            it.copy(driveIsSyncing = true, hasDriveError = false)
-                        }
-                        is BackendEvent.SyncAllStopped -> _header.update {
-                            it.copy(
-                                driveIsSyncing = false,
-                                hasDriveError = event.result is BackendEvent.SyncAllResult.Failure,
-                            )
-                        }
-                        else -> Unit
-                    }
-                }
-        }
-        viewModelScope.launch {
-            securityCheck.hints.collect { hints -> _header.update { it.copy(needsAttention = hints.inSettings) } }
+            ownerAvatarStatus.state.collect { avatar -> _header.update { it.copy(avatar = avatar) } }
         }
         // Circles tab + any open CircleMembersSheet now derive from ConnectionService.circles
         // directly instead of a one-shot fetch taken at the moment the circle was tapped —
@@ -376,10 +343,10 @@ class ContactBookViewModel(
             filter = ui.filter,
             overlay = ui.overlay,
             ownerSession = header.ownerSession,
-            connectionStatus = header.connectionStatus,
-            driveIsSyncing = header.driveIsSyncing,
-            hasDriveError = header.hasDriveError,
-            needsAttention = header.needsAttention,
+            connectionStatus = header.avatar.connectionStatus,
+            driveIsSyncing = header.avatar.driveIsSyncing,
+            hasDriveError = header.avatar.hasDriveError,
+            needsAttention = header.avatar.needsAttention,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ContactBookUiState())
 

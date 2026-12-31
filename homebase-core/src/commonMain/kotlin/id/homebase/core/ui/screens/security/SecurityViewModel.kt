@@ -2,19 +2,16 @@ package id.homebase.core.ui.screens.security
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.security.SecurityProvider
 import id.homebase.api.client.security.ShardRequest
 import id.homebase.core.security.Checked
 import id.homebase.core.security.SecurityCheck
-import id.homebase.core.security.checkFailureReason
 import id.homebase.core.security.checked
 import id.homebase.core.security.orNull
 import id.homebase.resources.MR
 import id.homebase.resources.security_monthly_report_failed
 import id.homebase.resources.security_reject_failed
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -24,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 
 class SecurityViewModel(
@@ -88,17 +86,14 @@ class SecurityViewModel(
         if (_uiState.value.isChangingMonthlyReport) return
         _uiState.update { it.copy(isChangingMonthlyReport = true) }
         viewModelScope.launch {
-            try {
-                security.setMonthlyReport(on)
-                _uiState.update { it.copy(monthlyReport = Checked.Answer(on)) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Logger.w(tag = TAG, throwable = e) { "changing the monthly report to $on failed" }
-                _events.tryEmit(SecurityUiEvent.Failed(MR.string.security_monthly_report_failed, e.checkFailureReason()))
-            } finally {
-                _uiState.update { it.copy(isChangingMonthlyReport = false) }
+            val result = checked("changing the monthly report") { security.setMonthlyReport(on) }
+            _uiState.update {
+                it.copy(
+                    monthlyReport = if (result is Checked.Answer) Checked.Answer(on) else it.monthlyReport,
+                    isChangingMonthlyReport = false,
+                )
             }
+            if (result is Checked.Failed) _events.tryEmit(SecurityUiEvent.Failed(MR.string.security_monthly_report_failed, result.reason))
         }
     }
 
@@ -106,24 +101,13 @@ class SecurityViewModel(
         if (request.shardId in _uiState.value.rejecting) return
         _uiState.update { it.copy(rejecting = it.rejecting + request.shardId) }
         viewModelScope.launch {
-            try {
-                securityCheck.reject(request, left = _uiState.value.requests.orNull().orEmpty() - request)
-                _uiState.update { state ->
-                    val left = state.requests.orNull()?.minus(request)
-                    state.copy(requests = left?.let { Checked.Answer(it) } ?: state.requests)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Logger.w(tag = TAG, throwable = e) { "rejecting recovery request ${request.shardId} failed" }
-                _events.tryEmit(SecurityUiEvent.Failed(MR.string.security_reject_failed, e.checkFailureReason()))
-            } finally {
-                _uiState.update { it.copy(rejecting = it.rejecting - request.shardId) }
+            val result = checked("rejecting a recovery request") { security.rejectShardRequest(request) }
+            val now = _uiState.updateAndGet { state ->
+                val left = state.requests.orNull()?.takeIf { result is Checked.Answer }?.minus(request)
+                state.copy(requests = left?.let { Checked.Answer(it) } ?: state.requests, rejecting = state.rejecting - request.shardId)
             }
+            if (result is Checked.Failed) _events.tryEmit(SecurityUiEvent.Failed(MR.string.security_reject_failed, result.reason))
+            else now.requests.orNull()?.let { securityCheck.requestsLeft(now.identity, it) }
         }
-    }
-
-    private companion object {
-        const val TAG = "Security"
     }
 }

@@ -63,11 +63,11 @@ import id.homebase.core.security.SecurityHintLevel
 import id.homebase.core.security.orNull
 import id.homebase.core.ui.screens.settings.SettingsDetailScaffold
 import id.homebase.core.ui.screens.storage.ErrorCard
-import id.homebase.core.util.FailureReason
 import id.homebase.core.util.OwnerConsolePage
 import id.homebase.core.util.formatTimeAgo
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.ownerConsoleUrl
+import id.homebase.core.util.shownText
 import id.homebase.core.util.text
 import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.widget.BusyLabel
@@ -350,24 +350,25 @@ private fun RequestRow(request: ShardRequest, rejecting: Boolean, onReject: () -
 }
 
 @Composable
-private fun TrustedPersonRow(person: TrustedPerson) = PersonRow(
-    odinId = person.player.odinId,
-    line = stringResource(
-        when {
-            person.isMissing -> MR.string.security_person_no_answer
-            person.isConnected == false -> MR.string.security_person_not_connected
-            person.isValid -> MR.string.security_person_ready
-            else -> MR.string.security_person_invalid
-        },
-    ),
-    isProblem = person.isMissing || person.isConnected == false || !person.isValid,
-)
+private fun TrustedPersonRow(person: TrustedPerson) {
+    val line = when {
+        person.isMissing -> MR.string.security_person_no_answer
+        person.isConnected == false -> MR.string.security_person_not_connected
+        person.isValid -> MR.string.security_person_ready
+        else -> MR.string.security_person_invalid
+    }
+    PersonRow(
+        odinId = person.player.odinId,
+        line = stringResource(line),
+        isProblem = line != MR.string.security_person_ready,
+    )
+}
 
 @Composable
 private fun PersonRow(odinId: OdinId, line: String, isProblem: Boolean = false) {
     val name = LocalPeopleNames.current[odinId]
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -476,12 +477,6 @@ private fun riskStatus(info: RecoveryInfo): String {
         stringResource(MR.string.security_automatic_recovery).takeIf { info.usesAutomaticRecovery },
         risk?.healthLastChecked?.let { stringResource(MR.string.security_risk_checked, formatTimeAgo(Instant.fromEpochMilliseconds(it))) },
     ).joinToString("\n")
-}
-
-@Composable
-internal fun FailureReason.shownText(): String = when (this) {
-    is FailureReason.Known -> stringResource(res)
-    is FailureReason.Quoted -> text
 }
 
 private val HeaderPadding = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp)

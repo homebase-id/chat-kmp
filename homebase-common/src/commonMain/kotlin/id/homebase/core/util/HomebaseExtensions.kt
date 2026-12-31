@@ -11,11 +11,6 @@ fun OdinId.buildBlockUrl(targetId: OdinId): String {
     return "https://${this.domainName}/owner/connections/${targetId.domainName}/block"
 }
 
-/** The owner console's Security → DNS tab, where DNSSEC is set up. */
-fun OdinId.buildOwnerDnsSettingsUrl(): String {
-    return "https://${this.domainName}/owner/security/dns"
-}
-
 /** Where in the owner console the owner does what the app only shows. */
 enum class OwnerConsolePage(internal val path: String) {
     /** Also where the password, the phrase and the recovery email are verified or changed. */
@@ -26,6 +21,8 @@ enum class OwnerConsolePage(internal val path: String) {
     ReleaseShards("/owner/security/release-shards"),
     /** A password login that repairs a recovery that needs the password once more. */
     LogInAgain("/owner/login?redeal=1&returnUrl=${"/owner/security/overview".encodeURLParameter()}"),
+    /** Where DNSSEC is set up. */
+    Dns("/owner/security/dns"),
     DeleteAccount("/owner/settings/delete"),
 }
 

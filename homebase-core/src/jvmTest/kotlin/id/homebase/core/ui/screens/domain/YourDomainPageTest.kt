@@ -1,11 +1,8 @@
 package id.homebase.core.ui.screens.domain
 
-import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
@@ -21,18 +18,15 @@ import id.homebase.api.client.security.DsRecord
 import id.homebase.api.client.security.OptionalDnsRecord
 import id.homebase.api.client.security.OptionalDnsRecordStatus
 import id.homebase.core.security.Checked
+import id.homebase.core.test.saveCardShot
 import id.homebase.core.test.setTestLocale
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.util.FailureReason
-import java.io.File
-import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
 class YourDomainPageTest {
-
-    private val outDir: File? = System.getenv("CARD_SHOTS_DIR")?.let(::File)?.also { it.mkdirs() }
 
     private fun record(type: String, name: String = "", works: Boolean = true) = MailDnsRecord(
         type = type,
@@ -60,9 +54,7 @@ class YourDomainPageTest {
             check()
         }
 
-    private fun ComposeUiTest.shot(name: String) {
-        outDir?.let { ImageIO.write(onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage(), "png", File(it, "domain-$name.png")) }
-    }
+    private fun ComposeUiTest.shot(name: String) = saveCardShot("domain-$name")
 
     @Test
     fun aDomainOnHomebasesServersIsJudgedByThem() {
@@ -71,9 +63,9 @@ class YourDomainPageTest {
     }
 
     @Test
-    fun aDomainHostedElsewhereIsJudgedByItsRecords() {
+    fun aDomainHostedElsewhereIsJudgedByTheServerAsItsHintIs() {
         assertEquals(DnsVerdict.Correct, dns(record("NS", works = false), record("A"), record("CNAME", "file")).verdict)
-        assertEquals(DnsVerdict.Broken, dns(record("NS", works = false), record("A"), record("CNAME", "file", works = false)).verdict)
+        assertEquals(DnsVerdict.Broken, dns(record("NS", works = false), record("A"), record("CNAME", "file", works = false), valid = false).verdict)
     }
 
     @Test
@@ -86,7 +78,7 @@ class YourDomainPageTest {
     @Test
     fun aBrokenRecordShowsWhatToPublish() {
         val dns = dns(record("A"), record("CNAME", "file", works = false), valid = false).copy(
-            optionalRecords = listOf(OptionalDnsRecord("www", "www.frodo.example.com", OptionalDnsRecordStatus.NotSet)),
+            optionalRecords = listOf(OptionalDnsRecord("www.frodo.example.com", OptionalDnsRecordStatus.NotSet)),
         )
         page(YourDomainUiState(Checked.Answer(dns))) {
             shot("broken")

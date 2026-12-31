@@ -37,6 +37,6 @@ internal enum class DnsVerdict { HomebaseServers, HomebaseServersIncomplete, Cor
 internal val DnsHealth.verdict: DnsVerdict
     get() = when {
         usesHomebaseServers -> if (brokenRecords.isEmpty()) DnsVerdict.HomebaseServers else DnsVerdict.HomebaseServersIncomplete
-        brokenRecords.isEmpty() -> DnsVerdict.Correct
+        recordsAreValid -> DnsVerdict.Correct
         else -> DnsVerdict.Broken
     }

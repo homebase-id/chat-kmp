@@ -19,7 +19,7 @@ data class OwnerAvatarState(
     val needsAttention: Boolean = false,
 )
 
-/** The one source of the owner avatar's connection/sync ring, read by the chat list and the rail. */
+/** The one source of the owner avatar's connection/sync ring, read by the chat list, Contacts and the rail. */
 class OwnerAvatarStatus(
     connection: Flow<AppConnectionStatus>,
     events: Flow<BackendEvent>,

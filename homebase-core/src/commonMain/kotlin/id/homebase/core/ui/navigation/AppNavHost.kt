@@ -356,7 +356,6 @@ import id.homebase.core.feed.services.toEmbeddedPostJson
 import id.homebase.core.util.OpenUrlFailures
 import id.homebase.core.util.showSaveFailed
 import id.homebase.core.util.getUriHandler
-import id.homebase.core.util.isCompactHeight
 import id.homebase.core.util.keyboardAsState
 import id.homebase.core.util.isDesktopOrWeb
 import id.homebase.core.util.usesNavigationRail
@@ -512,6 +511,7 @@ fun AppNavHost(
     // Above the NavHost: the picker pops right after starting, and its permission prompt must outlive it.
     val peerCallStarter = rememberPeerCallStarter()
     val isExpanded = isExpandedLayout()
+    val settingsIsPane = isDesktopOrWeb() && isExpanded
     val securityCheck = koinInject<SecurityCheck>()
     val securityHints by securityCheck.hints.collectAsStateWithLifecycle()
     val showNavigationRail = usesNavigationRail()
@@ -560,7 +560,7 @@ fun AppNavHost(
     val openSecurityPlace: (SecurityPlace, Boolean) -> Unit = { place, helpOthers ->
         when {
             place == SecurityPlace.Email -> navController.openApp(Route.Email)
-            isDesktopOrWeb() && isExpanded -> {
+            settingsIsPane -> {
                 if (place == SecurityPlace.YourDomain) SettingsPaneRequest.openYourDomain() else SettingsPaneRequest.openSecurity(helpOthers)
                 navController.closePanes()
                 navController.navigate(Route.Settings) { launchSingleTop = true }
@@ -704,11 +704,10 @@ fun AppNavHost(
             )
             // One card at a time: an update, a data upgrade, security, then the public page.
             val cardRoom = nudgeRoom && !uiState.updateAvailable && pendingUpgradeState is PendingUpgradeState.None
-            val compactHeight = isCompactHeight()
             // Its own tab already shows an email problem.
             val securityCard = securityHints.card?.takeUnless { it.place == SecurityPlace.Email && entry.destination.hasRoute<Route.Email>() }
             SecurityCard(
-                hint = securityCard.takeIf { cardRoom && !compactHeight },
+                hint = securityCard.takeIf { cardRoom },
                 onReview = { openSecurityPlace(it.place, it == SecurityHint.FriendWaiting) },
                 onLater = securityCheck::later,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
@@ -1643,7 +1642,6 @@ fun AppNavHost(
                                     )
                                     val connectRequestViewModel: ConnectRequestViewModel = koinViewModel()
                                     // Where Settings shows as a pane, the banner opens it on Account; elsewhere the Account page
-                                    val settingsIsPane = isDesktopOrWeb() && isExpandedLayout()
                                     // The list and the open conversation share this route, so one banner covers both
                                     StorageFullHost(onOpenAccount = {
                                         if (settingsIsPane) {

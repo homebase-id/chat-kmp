@@ -38,9 +38,9 @@ import id.homebase.core.clipboard.rememberCopyToClipboard
 import id.homebase.core.security.Checked
 import id.homebase.core.ui.screens.email.components.CopyableLine
 import id.homebase.core.ui.screens.email.components.MailDnsRecordRow
-import id.homebase.core.ui.screens.security.shownText
 import id.homebase.core.ui.screens.settings.SettingsDetailScaffold
 import id.homebase.core.ui.theme.HomebaseTheme
+import id.homebase.core.util.shownText
 import id.homebase.core.widget.BusyLabel
 import id.homebase.core.widget.SettingsSectionHeader
 import id.homebase.resources.MR
@@ -148,29 +148,29 @@ private fun DomainStatus(dns: DnsHealth, onCopy: (String) -> Unit) {
 @Composable
 private fun DnssecStatusBlock(dnssec: DnssecHealth, zone: String, onCopy: (String) -> Unit) {
     val enclosing = dnssec.enclosingZone.orEmpty()
-    when {
-        // Nobody answered, which says nothing about the zone.
-        dnssec.lookupFailed || dnssec.status == DnssecStatus.Unknown -> StatusLine(Tone.Unknown, stringResource(MR.string.domain_dnssec_not_checked))
-        dnssec.status == DnssecStatus.Secure -> StatusLine(Tone.Good, stringResource(MR.string.domain_dnssec_secure))
-        dnssec.status == DnssecStatus.Inherited -> when {
+    // Nobody answered, which says nothing about the zone.
+    when (if (dnssec.lookupFailed) DnssecStatus.Unknown else dnssec.status) {
+        DnssecStatus.Unknown -> StatusLine(Tone.Unknown, stringResource(MR.string.domain_dnssec_not_checked))
+        DnssecStatus.Secure -> StatusLine(Tone.Good, stringResource(MR.string.domain_dnssec_secure))
+        DnssecStatus.Inherited -> when {
             dnssec.breaksResolution -> StatusLine(Tone.Bad, stringResource(MR.string.domain_dnssec_enclosing_broken, enclosing))
             dnssec.enclosingZoneStatus != null && dnssec.enclosingZoneStatus != DnssecStatus.Secure ->
                 StatusLine(Tone.Warning, stringResource(MR.string.domain_dnssec_enclosing_incomplete, enclosing))
             else -> StatusLine(Tone.Good, stringResource(MR.string.domain_dnssec_inherited, enclosing))
         }
-        dnssec.status == DnssecStatus.ZoneUnsigned -> StatusLine(Tone.Warning, stringResource(MR.string.domain_dnssec_unsigned))
-        dnssec.status == DnssecStatus.ParentUnsigned -> {
+        DnssecStatus.ZoneUnsigned -> StatusLine(Tone.Warning, stringResource(MR.string.domain_dnssec_unsigned))
+        DnssecStatus.ParentUnsigned -> {
             StatusLine(Tone.Warning, stringResource(MR.string.domain_dnssec_parent_unsigned, zone.substringAfter('.')))
             DsRecords(dnssec.dsToPublish, onCopy)
         }
-        dnssec.status == DnssecStatus.DsMismatch -> {
+        DnssecStatus.DsMismatch -> {
             StatusLine(Tone.Bad, stringResource(MR.string.domain_dnssec_mismatch))
             Note(stringResource(MR.string.domain_dnssec_ds_published))
             DsRecords(dnssec.parentDsRecords, onCopy)
             Note(stringResource(MR.string.domain_dnssec_ds_expected))
             DsRecords(dnssec.dsToPublish, onCopy)
         }
-        else -> {
+        DnssecStatus.DsMissing -> {
             StatusLine(Tone.Warning, stringResource(MR.string.domain_dnssec_ds_missing))
             DsRecords(dnssec.dsToPublish, onCopy)
         }

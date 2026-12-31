@@ -1533,9 +1533,7 @@ val appModule = module {
             userCircles = get(),
             overrideStore = get(),
             ownerSessionRepository = get(),
-            authConnectionCoordinator = get(),
-            eventBus = get(),
-            securityCheck = get(),
+            ownerAvatarStatus = get(),
             setUp = get(ContactsAppQualifier),
             gate = get(ContactsAppQualifier),
         )

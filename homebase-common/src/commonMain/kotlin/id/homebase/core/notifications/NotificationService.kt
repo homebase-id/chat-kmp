@@ -136,7 +136,7 @@ internal fun buildFeedTapEvent(tagId: String): NotificationNavigationEvent {
 /**
  * Routes a tapped owner-app connection-request notification to the in-app contact detail for the
  * requester, where it can be reviewed and accepted (with the add-to-circles picker) — instead of
- * the owner web console in the browser, which is where every other owner notification goes via
+ * the owner web console in the browser, which is where most other owner notifications go via
  * [buildCompanionAppUrlEvent].
  *
  * Unlike the companion URLs, this one is keyed on the *sender*: they're the identity asking to
@@ -819,7 +819,7 @@ class NotificationService(
 
                 // An incoming connection request is reviewable in-app (contact detail shows the
                 // requester's public profile as the connection review), so it opens
-                // there instead of bouncing to the owner web console like the owner app's other
+                // there instead of bouncing to the owner web console like most of the owner app's
                 // notifications. Sits ahead of the companion branch, which OWNER_APP_ID would
                 // otherwise claim; a payload with no sender leaves this null and falls through to
                 // it unchanged, since without a domain there's no contact to open.

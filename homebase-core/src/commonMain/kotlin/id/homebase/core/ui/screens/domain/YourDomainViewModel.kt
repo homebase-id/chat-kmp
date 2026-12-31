@@ -2,7 +2,6 @@ package id.homebase.core.ui.screens.domain
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import co.touchlab.kermit.Logger
 import id.homebase.core.security.SecurityCheck
 import id.homebase.core.security.checked
 import kotlinx.coroutines.flow.MutableStateFlow

@@ -130,13 +130,13 @@ class AppViewModel(
     /** Called when the app enters STARTED, focused or not: a dialog, Control Center or Face ID doesn't stop backup. */
     fun onVisible() {
         photoBackup.onAppForeground(runAfter = 10.seconds)
-        securityCheck.setAppOpen(true)
+        securityCheck.onAppOpen(firstCheckAfter = 10.seconds)
     }
 
     /** Called when the app leaves STARTED. */
     fun onHidden() {
         photoBackup.onAppBackground()
-        securityCheck.setAppOpen(false)
+        securityCheck.onAppClosed()
     }
 
     /** Keeps the app-icon badge in lock-step with the real unread total. */

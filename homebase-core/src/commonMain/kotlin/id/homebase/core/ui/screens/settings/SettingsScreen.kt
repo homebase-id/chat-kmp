@@ -380,7 +380,6 @@ fun SettingsUi(
     }
 }
 
-/** A row's status when there is something to fix behind it. */
 internal fun attentionDot(shown: Boolean): (@Composable () -> Unit)? = if (shown) ({ AttentionDot() }) else null
 
 @Composable

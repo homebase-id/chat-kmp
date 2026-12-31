@@ -1,52 +1,35 @@
 package id.homebase.core.ui.screens.security
 
-import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
-import coil3.ImageLoader
-import coil3.PlatformContext
-import id.homebase.api.client.contacts.AvatarResolver
 import id.homebase.api.client.security.RecoveryRisk
 import id.homebase.api.client.security.RecoveryRiskLevel
 import id.homebase.core.contacts.LocalPeopleNames
 import id.homebase.core.contacts.PeopleNames
 import id.homebase.core.security.Checked
 import id.homebase.core.security.SecurityHint
+import id.homebase.core.test.saveCardShot
 import id.homebase.core.test.setTestLocale
 import id.homebase.core.ui.theme.HomebaseTheme
 import id.homebase.core.util.FailureReason
 import id.homebase.core.util.OwnerConsolePage
-import java.io.File
-import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.runtime.CompositionLocalProvider
 import org.koin.compose.KoinIsolatedContext
-import org.koin.dsl.koinApplication
-import org.koin.dsl.module
 
 @OptIn(ExperimentalTestApi::class)
 class SecurityPageTest {
 
-    private val outDir: File? = System.getenv("CARD_SHOTS_DIR")?.let(::File)?.also { it.mkdirs() }
-    private val koin = koinApplication {
-        modules(module {
-            single { AvatarResolver(MutableStateFlow(emptyList())) }
-            single<ImageLoader> { ImageLoader.Builder(PlatformContext.INSTANCE).build() }
-        })
-    }
+    private val koin = avatarKoin()
 
     private val opened = mutableListOf<OwnerConsolePage>()
     private val actions = mutableListOf<SecurityUiAction>()
@@ -69,9 +52,7 @@ class SecurityPageTest {
 
     private fun ComposeUiTest.tap(tag: String) = onNodeWithTag(tag).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
 
-    private fun ComposeUiTest.shot(name: String) {
-        outDir?.let { ImageIO.write(onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage(), "png", File(it, "security-$name.png")) }
-    }
+    private fun ComposeUiTest.shot(name: String) = saveCardShot("security-$name")
 
     private val troubled = healthySecurity.copy(
         recovery = Checked.Answer(

@@ -78,7 +78,7 @@ class SecurityProviderTest {
         assertTrue(info.hasRecoveryKeyBeenViewed)
         assertTrue(info.dealNeedsDealing)
         val expected = RecoveryRisk(
-            isRecoverable = true, validShardCount = 2, minRequired = 2, riskLevel = RecoveryRiskLevel.Moderate,
+            isRecoverable = true, riskLevel = RecoveryRiskLevel.Moderate,
             players = listOf(TrustedPerson(ShardPlayer(OdinId("sam.dotyou.cloud")), isValid = true, isMissing = false, isConnected = false)),
             healthLastChecked = 1764000000003,
         )
@@ -166,7 +166,6 @@ class SecurityProviderTest {
         ).getDnsHealth()
 
         assertEquals(listOf(DnsLookupRecordStatus.Success, DnsLookupRecordStatus.DomainOrRecordNotFound), dns.records.map { it.status })
-        assertEquals(DnsLookupRecordStatus.IncorrectValue, dns.mailRecords.single().status)
         assertFalse(dns.recordsAreValid)
         assertEquals(OptionalDnsRecordStatus.PointsElsewhere, dns.optionalRecords.single().status)
         assertEquals(DnssecStatus.DsMismatch, dns.dnssec.status)

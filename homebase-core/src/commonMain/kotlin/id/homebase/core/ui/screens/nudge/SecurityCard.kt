@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import id.homebase.core.security.SecurityHint
 import id.homebase.core.ui.screens.security.text
+import id.homebase.core.util.isCompactHeight
 import id.homebase.resources.MR
 import id.homebase.resources.security_card_domain_body
 import id.homebase.resources.security_card_email_body
@@ -28,7 +29,7 @@ fun SecurityCard(hint: SecurityHint?, onReview: (SecurityHint) -> Unit, onLater:
     // Keeps its text while it slides away.
     var last by remember { mutableStateOf(hint) }
     if (hint != null) last = hint
-    FloatingNudge(visible = hint != null, modifier = modifier) {
+    FloatingNudge(visible = hint != null && !isCompactHeight(), modifier = modifier) {
         last?.let { shown ->
             FloatingNudgeCard(
                 icon = Icons.Outlined.Security,

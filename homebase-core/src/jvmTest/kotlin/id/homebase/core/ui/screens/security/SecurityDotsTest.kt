@@ -2,30 +2,24 @@ package id.homebase.core.ui.screens.security
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
-import coil3.ImageLoader
-import coil3.PlatformContext
 import id.homebase.api.client.auth.OwnerSession
-import id.homebase.api.client.contacts.AvatarResolver
 import id.homebase.core.avatars.AppConnectionStatus
 import id.homebase.core.avatars.OwnerAvatarState
 import id.homebase.core.security.SecurityHint
 import id.homebase.core.security.SecurityHints
 import id.homebase.core.security.SecurityPart
+import id.homebase.core.test.saveCardShot
 import id.homebase.core.test.setTestLocale
 import id.homebase.core.ui.navigation.RailOwnerAvatar
 import id.homebase.core.ui.navigation.RailOwnerAvatarTag
@@ -41,14 +35,9 @@ import id.homebase.core.ui.screens.settings.SettingsSidebar
 import id.homebase.core.ui.screens.settings.SettingsUi
 import id.homebase.core.ui.screens.settings.SettingsUiState
 import id.homebase.core.ui.theme.HomebaseTheme
-import java.io.File
-import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.koin.compose.KoinIsolatedContext
-import org.koin.dsl.koinApplication
-import org.koin.dsl.module
 
 @OptIn(ExperimentalTestApi::class)
 class SecurityDotsTest {
@@ -57,12 +46,7 @@ class SecurityDotsTest {
 
     private fun hints(vararg hints: SecurityHint) = SecurityHints(FRODO, mapOf(SecurityPart.Recovery to hints.toSet()))
 
-    private fun ComposeUiTest.shot(name: String) {
-        System.getenv("CARD_SHOTS_DIR")?.let { dir ->
-            File(dir).mkdirs()
-            ImageIO.write(onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage(), "png", File(dir, "dots-$name.png"))
-        }
-    }
+    private fun ComposeUiTest.shot(name: String) = saveCardShot("dots-$name")
 
     @Test
     fun theSidebarMarksTheCategoryWhereItIsFixed() {
@@ -108,12 +92,7 @@ class SecurityDotsTest {
     @Test
     fun theAvatarAndEmailsIconAreMarked() = runDesktopComposeUiTest(width = 200, height = 120) {
         setTestLocale("en-US")
-        val koin = koinApplication {
-            modules(module {
-                single { AvatarResolver(MutableStateFlow(emptyList())) }
-                single<ImageLoader> { ImageLoader.Builder(PlatformContext.INSTANCE).build() }
-            })
-        }
+        val koin = avatarKoin()
         val owner = OwnerSession(
             odinId = FRODO, displayName = "Frodo Baggins", firstName = "Frodo", surName = "Baggins",
             profileImageFileId = null, profileImageFileKey = null, profileImagePreviewThumbnail = null, status = null,

@@ -94,9 +94,7 @@ internal data class SettingsPaneTarget(
     val sentCard: SentCard? = null,
     // Opened over [appsPage]'s own app, whose Open row would only lead back.
     val fromApp: Boolean = false,
-    /** Account's own page, Your domain. */
     val yourDomain: Boolean = false,
-    /** Security, at the friends' requests. */
     val helpOthers: Boolean = false,
 )
 

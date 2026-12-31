@@ -12,10 +12,8 @@ import id.homebase.core.ui.screens.email.EmailLostNotice
 import id.homebase.core.ui.screens.email.emailPlan
 import id.homebase.core.ui.screens.email.notice
 import id.homebase.core.ui.screens.nudge.NudgeSnooze
-import id.homebase.core.util.FailureReason
-import id.homebase.resources.MR
-import id.homebase.resources.security_server_refused
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineScope
@@ -36,23 +34,20 @@ private val CHECK_EVERY = 12.hours
 // Not the whole 12 hours: a computer that sleeps stops the delay's clock too.
 private val LOOK_EVERY = 1.hours
 
-/** One identity's open problems. [card] is the one shown under the tab, null while Later holds it back. */
+/** One identity's open problems. [card] is the one shown under the tab, null while [snoozed] by Later. */
 data class SecurityHints(
     val identity: OdinId? = null,
-    private val found: Map<SecurityPart, Set<SecurityHint>> = emptyMap(),
-    val card: SecurityHint? = null,
+    internal val found: Map<SecurityPart, Set<SecurityHint>> = emptyMap(),
+    internal val snoozed: Boolean = false,
 ) {
     val all: Set<SecurityHint> get() = found.values.flatten().toSet()
+
+    val card: SecurityHint? get() = all.filter { it.level == SecurityHintLevel.Card }.minOrNull()?.takeUnless { snoozed }
 
     fun at(place: SecurityPlace): Boolean = all.any { it.place == place }
 
     /** Anything fixed behind Settings; Email has its own icon. */
     val inSettings: Boolean get() = at(SecurityPlace.Security) || at(SecurityPlace.YourDomain)
-
-    internal fun with(answers: Map<SecurityPart, Set<SecurityHint>>, snoozed: Boolean): SecurityHints {
-        val now = copy(found = found + answers)
-        return now.copy(card = now.all.filter { it.level == SecurityHintLevel.Card }.minOrNull()?.takeUnless { snoozed })
-    }
 }
 
 /** Each is asked on its own, so one that fails leaves the others' answers. */
@@ -71,7 +66,8 @@ class SecurityCheck(
     scope: CoroutineScope,
 ) {
     private val snooze = NudgeSnooze("security", clock)
-    private val appOpen = MutableStateFlow(false)
+    // How long a first check waits, null while the app isn't open.
+    private val appOpen = MutableStateFlow<Duration?>(null)
 
     private val _hints = MutableStateFlow(SecurityHints())
     val hints: StateFlow<SecurityHints> = _hints.asStateFlow()
@@ -85,8 +81,13 @@ class SecurityCheck(
         }
     }
 
-    fun setAppOpen(open: Boolean) {
-        appOpen.value = open
+    /** The first check waits for [firstCheckAfter], out of the way of what the app loads as it starts. */
+    fun onAppOpen(firstCheckAfter: Duration = Duration.ZERO) {
+        appOpen.value = firstCheckAfter
+    }
+
+    fun onAppClosed() {
+        appOpen.value = null
     }
 
     /** Hides the card for a week; the dots stay. */
@@ -101,9 +102,8 @@ class SecurityCheck(
 
     suspend fun requests(): List<ShardRequest> = keeping(SecurityPart.Requests, { it.hints() }) { security.getShardRequests() }
 
-    /** [left] is what still waits once [request] is gone. */
-    suspend fun reject(request: ShardRequest, left: List<ShardRequest>) =
-        keeping(SecurityPart.Requests, { left.hints() }) { security.rejectShardRequest(request) }
+    /** [requests] is what still waits after the owner rejected one. */
+    fun requestsLeft(identity: OdinId?, requests: List<ShardRequest>) = keep(identity, mapOf(SecurityPart.Requests to requests.hints()))
 
     suspend fun domain(): DnsHealth = keeping(SecurityPart.Domain, { it.hints() }) { security.getDnsHealth() }
 
@@ -111,8 +111,10 @@ class SecurityCheck(
 
     private suspend fun keepChecking(identity: OdinId) {
         var lastCheck: Instant? = null
-        appOpen.collectLatest { open ->
-            while (open) {
+        appOpen.collectLatest { firstCheckAfter ->
+            if (firstCheckAfter == null) return@collectLatest
+            if (lastCheck == null) delay(firstCheckAfter)
+            while (true) {
                 val last = lastCheck
                 if (last == null || clock.now() - last >= CHECK_EVERY) {
                     if (check(identity)) lastCheck = clock.now()
@@ -128,24 +130,26 @@ class SecurityCheck(
 
     /** False when the server never answered, such as while offline: that is no check. */
     private suspend fun check(identity: OdinId): Boolean {
-        // Not an answer when Email isn't signed in, or that alone would pass for a check while offline.
-        val asked = if (emailSignedIn()) SecurityPart.entries else SecurityPart.entries - SecurityPart.Email
+        val signedIn = emailSignedIn()
+        val asked = if (signedIn) SecurityPart.entries else SecurityPart.entries - SecurityPart.Email
         val answers = coroutineScope {
             asked.associateWith { part -> async { checked(part.name) { hintsOf(part) } } }.mapValues { it.value.await() }
         }
-        val notAsked = (SecurityPart.entries - asked.toSet()).associateWith { emptySet<SecurityHint>() }
-        keep(identity, notAsked + buildMap { answers.forEach { (part, answer) -> answer.orNull()?.let { put(part, it) } } })
-        return answers.values.any { it is Checked.Answer || it == REFUSED }
+        val signedOut = if (signedIn) emptyMap() else mapOf(SecurityPart.Email to emptySet<SecurityHint>())
+        keep(identity, signedOut + answers.mapNotNull { (part, answer) -> answer.orNull()?.let { part to it } })
+        return answers.values.any { it is Checked.Answer || (it is Checked.Failed && it.refused) }
     }
 
     private suspend fun hintsOf(part: SecurityPart): Set<SecurityHint> = when (part) {
         SecurityPart.Recovery -> security.getRecoveryInfo(live = false).hints(clock.now())
         SecurityPart.Requests -> security.getShardRequests().hints()
         SecurityPart.Domain -> security.getDnsHealth().hints()
-        // Email that the plan ended isn't broken.
-        SecurityPart.Email ->
-            if (mail.getStatus().emailPlan().notice(clock.now()) == EmailLostNotice.Off) emptySet()
+        SecurityPart.Email -> {
+            val status = mail.getStatus()
+            // Email that the plan ended isn't broken, and email never set up costs the server lookups for nothing.
+            if (!status.activated || status.emailPlan().notice(clock.now()) == EmailLostNotice.Off) emptySet()
             else mail.getHealth().hints()
+        }
     }
 
     private suspend fun <T> keeping(part: SecurityPart, hints: (T) -> Set<SecurityHint>, ask: suspend () -> T): T {
@@ -157,10 +161,6 @@ class SecurityCheck(
     private fun keep(identity: OdinId?, answers: Map<SecurityPart, Set<SecurityHint>>) {
         if (identity == null) return
         val snoozed = snooze.isSnoozed(identity.domainName)
-        _hints.update { if (it.identity == identity) it.with(answers, snoozed) else it }
-    }
-
-    private companion object {
-        val REFUSED = Checked.Failed(FailureReason.Known(MR.string.security_server_refused))
+        _hints.update { if (it.identity == identity) it.copy(found = it.found + answers, snoozed = snoozed) else it }
     }
 }

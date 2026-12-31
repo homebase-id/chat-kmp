@@ -23,6 +23,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -41,6 +42,7 @@ class SecurityCheckTest {
     @Volatile private var friends = 0
     @Volatile private var recordsAreValid = true
     @Volatile private var mailRecordsWork = true
+    @Volatile private var mailActivated = true
     @Volatile private var mailEndedAt: Instant? = null
     @Volatile private var status = HttpStatusCode.OK
     @Volatile private var offline = false
@@ -72,7 +74,7 @@ class SecurityCheckTest {
                     "status": { "passwordLastVerified": $now, "recoveryKeyLastVerified": $now }, "hasRecoveryKeyBeenViewed": true, "recoveryRisk": { "isRecoverable": true } }"""
                 path.endsWith("shard-request-list") -> List(friends) { """{ "shardId": "00000000-0000-0000-0000-00000000000$it", "dealer": "sam.dotyou.cloud" }""" }.joinToString(",", "[", "]")
                 path.endsWith("dns/status") -> """{ "records": [], "recordsAreValid": $recordsAreValid, "dnssec": { "status": "secure", "needsAttention": false, "breaksResolution": false } }"""
-                path.endsWith("mail/status") -> """{ "tenantMailEnabled": true, "mailboxProvisioned": true, "activated": true, "emailAllowed": ${mailEndedAt == null}, "emailEndsAt": ${mailEndedAt?.toEpochMilliseconds()} }"""
+                path.endsWith("mail/status") -> """{ "tenantMailEnabled": true, "mailboxProvisioned": true, "activated": $mailActivated, "emailAllowed": ${mailEndedAt == null}, "emailEndsAt": ${mailEndedAt?.toEpochMilliseconds()} }"""
                 path.endsWith("mail/health") -> """{ "activated": true, "severity": "ok", "errors": ${if (mailRecordsWork) "[]" else "[\"relay\"]"} }"""
                 else -> "{}"
             },
@@ -113,7 +115,7 @@ class SecurityCheckTest {
         settle()
         assertEquals(0, checks(), "not before the app is open")
 
-        check.setAppOpen(true)
+        check.onAppOpen()
         settle { checks() == 1 }
         pass(11.hours + 59.minutes)
         assertEquals(1, checks())
@@ -126,22 +128,48 @@ class SecurityCheckTest {
     }
 
     @Test
+    fun theFirstCheckLetsTheAppStartAndOneClosedByThenAsksNothing() = runTest {
+        signIn(FRODO)
+        val check = check()
+        check.onAppOpen(firstCheckAfter = 10.seconds)
+        pass(9.seconds)
+        check.onAppClosed()
+        pass(1.hours)
+        assertEquals(0, checks())
+
+        check.onAppOpen(firstCheckAfter = 10.seconds)
+        pass(11.seconds)
+        settle { checks() == 1 }
+        assertEquals(1, checks())
+    }
+
+    @Test
+    fun emailNeverSetUpIsNotAskedHowItWorks() = runTest {
+        mailActivated = false
+        signIn(FRODO)
+        val check = check(emailSignedIn = true)
+        check.onAppOpen()
+        settle { "status" in asked && checks() == 1 }
+        assertEquals(false, "health" in asked)
+    }
+
+    @Test
     fun comingBackChecksOnlyWhenTheLastIsOverTwelveHoursOld() = runTest {
         signIn(FRODO)
         val check = check()
-        check.setAppOpen(true)
+        check.onAppOpen()
         settle { checks() == 1 }
 
-        check.setAppOpen(false)
+        check.onAppClosed()
         pass(6.hours)
-        check.setAppOpen(true)
+        check.onAppOpen()
         settle()
         assertEquals(1, checks())
 
-        check.setAppOpen(false)
+        check.onAppClosed()
         pass(30.hours)
         assertEquals(1, checks(), "nothing while it isn't open")
-        check.setAppOpen(true)
+        check.onAppOpen()
         settle { checks() == 2 }
         assertEquals(2, checks())
     }
@@ -152,7 +180,7 @@ class SecurityCheckTest {
         emailVerified = false
         signIn(FRODO)
         val check = check()
-        check.setAppOpen(true)
+        check.onAppOpen()
         settle { checks() == 1 }
         assertEquals(emptySet(), check.hints.value.all)
         pass(2.hours)
@@ -165,7 +193,7 @@ class SecurityCheckTest {
         emailVerified = false
         signIn(FRODO)
         val check = check()
-        check.setAppOpen(true)
+        check.onAppOpen()
         settle { checks() == 1 }
         assertEquals(emptySet(), check.hints.value.all)
 
@@ -181,7 +209,7 @@ class SecurityCheckTest {
         friends = 1
         signIn(FRODO)
         val check = check()
-        check.setAppOpen(true)
+        check.onAppOpen()
         settle { check.hints.value.all.isNotEmpty() }
         assertEquals(setOf(SecurityHint.FriendWaiting), check.hints.value.all)
     }
@@ -193,7 +221,7 @@ class SecurityCheckTest {
         friends = 1
         signIn(FRODO)
         val check = check()
-        check.setAppOpen(true)
+        check.onAppOpen()
         settle { check.hints.value.card != null }
         assertEquals(SecurityHint.FriendWaiting, check.hints.value.card)
         assertEquals(true, check.hints.value.at(SecurityPlace.YourDomain))
@@ -205,7 +233,7 @@ class SecurityCheckTest {
         emailVerified = false
         signIn(FRODO)
         val check = check()
-        check.setAppOpen(true)
+        check.onAppOpen()
         settle { check.hints.value.card != null }
 
         check.later()
@@ -222,7 +250,7 @@ class SecurityCheckTest {
         emailVerified = false
         signIn(FRODO)
         val check = check()
-        check.setAppOpen(true)
+        check.onAppOpen()
         settle { check.hints.value.card != null }
 
         emailVerified = true
@@ -237,7 +265,7 @@ class SecurityCheckTest {
         recordsAreValid = false
         signIn(FRODO)
         val check = check()
-        check.setAppOpen(true)
+        check.onAppOpen()
         settle { check.hints.value.card != null }
 
         emailVerified = true
@@ -254,7 +282,7 @@ class SecurityCheckTest {
         emailVerified = false
         signIn(FRODO)
         val check = check()
-        check.setAppOpen(true)
+        check.onAppOpen()
         settle { check.hints.value.card != null }
         check.later()
 
@@ -279,7 +307,7 @@ class SecurityCheckTest {
         emailVerified = false
         signIn(FRODO)
         val check = check()
-        check.setAppOpen(true)
+        check.onAppOpen()
         settle { check.hints.value.card != null }
         check.later()
         signIn(SAM)
@@ -292,19 +320,19 @@ class SecurityCheckTest {
         mailRecordsWork = false
         signIn(FRODO)
         val without = check(emailSignedIn = false)
-        without.setAppOpen(true)
+        without.onAppOpen()
         settle { checks() == 1 }
         assertEquals(emptySet(), without.hints.value.all)
 
         val ended = check(emailSignedIn = true)
         mailEndedAt = start - 1.days
-        ended.setAppOpen(true)
+        ended.onAppOpen()
         settle { checks() == 2 }
         assertEquals(emptySet(), ended.hints.value.all)
 
         mailEndedAt = null
         val with = check(emailSignedIn = true)
-        with.setAppOpen(true)
+        with.onAppOpen()
         settle { with.hints.value.all.isNotEmpty() }
         assertEquals(setOf(SecurityHint.EmailBroken), with.hints.value.all)
         assertEquals(false, with.hints.value.inSettings, "its dot is on Email, not on what opens Settings")

@@ -1,18 +1,13 @@
 package id.homebase.core.ui.screens.email
 
-import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
-import androidx.lifecycle.viewModelScope
 import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.mail.DnsLookupRecordStatus
 import id.homebase.api.client.mail.MailAppHealth
@@ -23,12 +18,10 @@ import id.homebase.api.client.mail.MailHealthSeverity
 import id.homebase.api.client.mail.MailboxStatusResult
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.common.OdinId
-import id.homebase.api.youauth.AppSession
 import id.homebase.api.youauth.AppSignIn
 import id.homebase.api.youauth.AppSignIns
 import id.homebase.core.config.EMAIL_APP
-import id.homebase.core.config.MINI_APPS
-import id.homebase.core.feed.FeedTestEnv
+import id.homebase.core.test.saveCardShot
 import id.homebase.core.test.setTestLocale
 import id.homebase.core.ui.screens.email.components.EmailHomeContent
 import id.homebase.core.ui.screens.email.components.recordsToAdd
@@ -43,8 +36,6 @@ import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
-import java.io.File
-import javax.imageio.ImageIO
 import kotlin.io.encoding.Base64
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -55,22 +46,16 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.job
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 @OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
 class EmailRepairTest {
-
-    private val outDir: File? = System.getenv("CARD_SHOTS_DIR")?.let(::File)?.also { it.mkdirs() }
 
     private fun record(type: String, status: DnsLookupRecordStatus = DnsLookupRecordStatus.Unknown, value: String = "value-$type") =
         MailDnsRecord(type = type, domain = "frodo.example.com", value = value, description = "$type record", status = status)
@@ -115,9 +100,7 @@ class EmailRepairTest {
             check()
         }
 
-    private fun ComposeUiTest.shot(name: String) {
-        outDir?.let { ImageIO.write(onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage(), "png", File(it, "email-$name.png")) }
-    }
+    private fun ComposeUiTest.shot(name: String) = saveCardShot("email-$name")
 
     private fun ComposeUiTest.repairButton() = onNode(hasText("Repair") and hasClickAction())
 
@@ -176,28 +159,18 @@ class EmailRepairTest {
         else respond(OdinSystemSerializer.serialize(CryptoHelper.encryptData(body, ByteArray(16) { 1 })), headers = headersOf(HttpHeaders.ContentType, "application/json"))
     })
 
-    private fun signedIn(test: suspend (EmailViewModel) -> Unit) = runTest {
-        val env = FeedTestEnv(this)
-        env.login()
-        val sessions = MINI_APPS.map { AppSession(it.app) }
-        val secret = Base64.encode(ByteArray(16) { 1 })
-        sessions.single { it.app == EMAIL_APP }.show(
-            AppSignIns(OdinId("test.example.com"), mapOf(EMAIL_APP.slug.lowercase() to AppSignIn("mail-token", secret, secret))),
-        )
-        env.withApp(chatHttp = http, appHttp = http, signedIn = sessions) { koin ->
-            val viewModel = koin.get<EmailViewModel>()
-            try {
-                viewModel.await { it.serverStatus != null }
-                test(viewModel)
-            } finally {
-                viewModel.viewModelScope.cancel()
-                backgroundScope.coroutineContext.job.children.toList().forEach { it.cancelAndJoin() }
-            }
-        }
+    private fun signedIn(test: suspend (EmailViewModel) -> Unit) = emailViewModelTest(
+        http,
+        signIn = { sessions ->
+            val secret = Base64.encode(ByteArray(16) { 1 })
+            sessions.single { it.app == EMAIL_APP }.show(
+                AppSignIns(OdinId("test.example.com"), mapOf(EMAIL_APP.slug.lowercase() to AppSignIn("mail-token", secret, secret))),
+            )
+        },
+    ) { viewModel ->
+        viewModel.await { it.serverStatus != null }
+        test(viewModel)
     }
-
-    private suspend fun EmailViewModel.await(what: (EmailUiState) -> Boolean) =
-        withContext(Dispatchers.Default) { withTimeout(10_000) { uiState.first(what) } }
 
     @Test
     fun theOutcomeStaysUntilTheNextCheckGradesIt() = signedIn { viewModel ->

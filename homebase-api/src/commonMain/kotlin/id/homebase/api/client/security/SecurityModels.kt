@@ -11,7 +11,6 @@ import kotlin.uuid.Uuid
 
 @Serializable
 data class RecoveryInfo(
-    /** Whether recovery was ever set up. */
     val isConfigured: Boolean,
     /** When the trusted people were last set up or changed. */
     val configurationUpdated: Long? = null,
@@ -36,8 +35,6 @@ data class VerificationStatus(
 @Serializable
 data class RecoveryRisk(
     val isRecoverable: Boolean,
-    val validShardCount: Int = 0,
-    val minRequired: Int = 0,
     val riskLevel: RecoveryRiskLevel = RecoveryRiskLevel.Unknown,
     val players: List<TrustedPerson> = emptyList(),
     /** Null when the server hasn't checked yet. */
@@ -77,9 +74,7 @@ data class AccountStatus(
 
 @Serializable
 data class DnsHealth(
-    /** The records the domain can't do without, and its email's when it has email: two lists of the server's. */
     val records: List<MailDnsRecord> = emptyList(),
-    val mailRecords: List<MailDnsRecord> = emptyList(),
     val recordsAreValid: Boolean,
     val optionalRecords: List<OptionalDnsRecord> = emptyList(),
     val dnssec: DnssecHealth,
@@ -87,7 +82,6 @@ data class DnsHealth(
 
 @Serializable
 data class OptionalDnsRecord(
-    val name: String = "",
     val domain: String = "",
     val status: OptionalDnsRecordStatus = OptionalDnsRecordStatus.Unknown,
 )

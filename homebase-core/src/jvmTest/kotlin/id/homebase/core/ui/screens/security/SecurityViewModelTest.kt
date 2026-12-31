@@ -17,6 +17,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -49,6 +51,8 @@ class SecurityViewModelTest {
 
     private val asked = mutableListOf<String>()
     private var status = HttpStatusCode.OK
+    private var requests = listOf(samsRequest)
+    @Volatile private var rejectGate: CompletableDeferred<Unit>? = null
 
     private val checking = CoroutineScope(Dispatchers.Default)
     private lateinit var check: SecurityCheck
@@ -61,7 +65,8 @@ class SecurityViewModelTest {
             respond(
                 when (path) {
                     "recovery-info" -> """{ "isConfigured": false, "status": {}, "hasRecoveryKeyBeenViewed": true }"""
-                    "shard-request-list" -> """[{ "shardId": "${samsRequest.shardId}", "dealer": "sam.dotyou.cloud", "created": ${samsRequest.created} }]"""
+                    "shard-request-list" -> requests.joinToString(",", "[", "]") { """{ "shardId": "${it.shardId}", "dealer": "sam.dotyou.cloud", "created": ${it.created} }""" }
+                    "reject-shard-request" -> "".also { rejectGate?.await() }
                     "monthly-security-health-report-status" -> "true"
                     else -> ""
                 },
@@ -120,7 +125,19 @@ class SecurityViewModelTest {
         status = HttpStatusCode.OK
         viewModel.onAction(SecurityUiAction.RejectClicked(samsRequest))
         viewModel.until { it.requests.orNull()?.isEmpty() == true && it.rejecting.isEmpty() }
-        assertEquals(false, SecurityHint.FriendWaiting in check.hints.value.all)
+        withTimeout(10.seconds) { check.hints.first { SecurityHint.FriendWaiting !in it.all } }
+    }
+
+    @Test
+    fun twoRejectedAtOnceLeaveNoHint() = runBlocking<Unit> {
+        requests = listOf(samsRequest, samsRequest.copy(shardId = Uuid.random()))
+        val viewModel = viewModel()
+        viewModel.until { !it.isChecking && it.requests is Checked.Answer }
+        val gate = CompletableDeferred<Unit>().also { rejectGate = it }
+        requests.forEach { viewModel.onAction(SecurityUiAction.RejectClicked(it)) }
+        gate.complete(Unit)
+        viewModel.until { it.requests.orNull()?.isEmpty() == true && it.rejecting.isEmpty() }
+        withTimeout(10.seconds) { check.hints.first { SecurityHint.FriendWaiting !in it.all } }
     }
 
     @Test

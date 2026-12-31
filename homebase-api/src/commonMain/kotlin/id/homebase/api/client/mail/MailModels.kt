@@ -175,7 +175,6 @@ data class MailDnssecHealth(
     val breaksResolution: Boolean = false,
 )
 
-/** Result of writing the email DNS records again. */
 @Serializable
 data class MailDnsPublishResult(
     /** False when the domain's DNS isn't the server's to write: [records] are then the owner's to add. */

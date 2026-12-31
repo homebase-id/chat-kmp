@@ -22,7 +22,8 @@ import id.homebase.core.security.checkFailureReason
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.email.setup.EmailSetupStep
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
-import id.homebase.core.util.buildOwnerDnsSettingsUrl
+import id.homebase.core.util.OwnerConsolePage
+import id.homebase.core.util.ownerConsoleUrl
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -242,7 +243,7 @@ class EmailViewModel(
 
     /** Where the owner fixes DNSSEC, which is a DNS setting rather than an email one. */
     fun ownerDnsSettingsUrl(): String? =
-        credentialsManager.credentialsFlow.value?.domain?.buildOwnerDnsSettingsUrl()
+        credentialsManager.credentialsFlow.value?.domain?.ownerConsoleUrl(OwnerConsolePage.Dns)
 
     fun refreshStatus() {
         viewModelScope.launch { refreshStatusNow() }
