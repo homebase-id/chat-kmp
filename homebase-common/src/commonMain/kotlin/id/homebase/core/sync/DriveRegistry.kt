@@ -118,9 +118,7 @@ class DriveRegistry(
 
     // Null = no registry row locally, which is "not synced yet", never "no drives": the file is
     // never deleted.
-    private suspend fun loadLocalRegistry(): List<LabeledDrive>? = loadWholeLocalRegistry()?.inUse()
-
-    private suspend fun loadWholeLocalRegistry(): List<LabeledDrive>? = localRegistryFile()?.let { parseRegistryContent(it) }
+    private suspend fun loadLocalRegistry(): List<LabeledDrive>? = localRegistryFile()?.let { parseDrivesInUse(it) }
 
     private suspend fun localRegistryFile(): HomebaseFile? {
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null
@@ -169,7 +167,11 @@ class DriveRegistry(
         if (deferServerReconcile) {
             val file = localRegistryFile()
             // A file that can't be read is no answer: asking is how that device gets its drives.
-            val listed = if (file != null) readRegistryContent(file) else emptyList<LabeledDrive>().takeIf { serverSaidItHasNone() }
+            val listed = when {
+                file != null -> readRegistryContent(file)
+                serverSaidItHasNone() -> emptyList()
+                else -> null
+            }
             if (listed != null) {
                 val local = listed.inUse()
                 Logger.i(tag = TAG) {
@@ -318,7 +320,7 @@ class DriveRegistry(
 
     // Reconnects and the observer read the local index; without the row they see no drives at all.
     private suspend fun storeLocallyIfMissing(file: HomebaseFile) {
-        if (loadWholeLocalRegistry() != null) return
+        if (localRegistryFile() != null) return
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return
         try {
             MainIndexMetaHelpers.HomebaseFileProcessor(databaseManager).baseUpsertEntryZapZap(
@@ -604,9 +606,8 @@ class DriveRegistry(
 
     private fun parseDrivesInUse(file: HomebaseFile): List<LabeledDrive> = parseRegistryContent(file).inUse()
 
-    private fun parseRegistryContent(file: HomebaseFile): List<LabeledDrive> = readRegistryContent(file) ?: emptyList()
+    private fun parseRegistryContent(file: HomebaseFile): List<LabeledDrive> = readRegistryContent(file).orEmpty()
 
-    /** Null when the file has no content, or content that doesn't parse. */
     private fun readRegistryContent(file: HomebaseFile): List<LabeledDrive>? {
         val content = file.fileMetadata.appData.content ?: return null
         return try {

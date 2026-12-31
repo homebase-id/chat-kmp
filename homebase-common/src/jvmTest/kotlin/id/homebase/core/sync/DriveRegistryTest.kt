@@ -147,16 +147,6 @@ class DriveRegistryTest {
         db.close()
     }
 
-    @Test
-    fun aRegistryWithOnlyARetiredDriveDoesntWaitForTheServer() = runTest {
-        val db = createTestDatabaseManager()
-        seedRegistryFile(db, listOf(momentsLabeledDrive))
-        val registry = buildRegistry(db, recorder = WriteRecorder(existingServerFile = buildRegistryFile(listOf(feedLabeledDrive))))
-
-        assertEquals(Bootstrap(emptyList(), hasServerAnswer = false), registry.bootstrap(deferServerReconcile = true))
-        db.close()
-    }
-
     // ---------- addDrive / removeDrive (write path) ----------
 
     @Test
@@ -629,17 +619,19 @@ class DriveRegistryTest {
     }
 
     @Test
-    fun anEmptyListOnTheDeviceIsServedWithoutAsking() = runTest {
-        val db = createTestDatabaseManager()
-        seedRegistryFile(db, emptyList())
-        val recorder = WriteRecorder(existingServerFile = buildRegistryFile(listOf(feedLabeledDrive)))
-        val registry = buildRegistry(db, recorder = recorder)
+    fun aListOnTheDeviceWithNothingInUseIsServedWithoutAsking() = runTest {
+        for ((seed, listed) in listOf("an empty list" to emptyList<LabeledDrive>(), "only a retired drive" to listOf(momentsLabeledDrive))) {
+            val db = createTestDatabaseManager()
+            seedRegistryFile(db, listed)
+            val recorder = WriteRecorder(existingServerFile = buildRegistryFile(listOf(feedLabeledDrive)))
+            val registry = buildRegistry(db, recorder = recorder)
 
-        val atTheNextOpen = registry.bootstrap(deferServerReconcile = true)
+            val atTheNextOpen = registry.bootstrap(deferServerReconcile = true)
 
-        assertEquals(Bootstrap(emptyList(), hasServerAnswer = false), atTheNextOpen, "without a server answer the check after connect still runs")
-        assertEquals(0, recorder.fetchCount)
-        db.close()
+            assertEquals(Bootstrap(emptyList(), hasServerAnswer = false), atTheNextOpen, "$seed: without a server answer the check after connect still runs")
+            assertEquals(0, recorder.fetchCount, "$seed: the start's read sends nothing")
+            db.close()
+        }
     }
 
     @Test
