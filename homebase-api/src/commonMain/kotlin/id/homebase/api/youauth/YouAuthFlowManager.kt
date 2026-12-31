@@ -62,9 +62,7 @@ sealed interface YouAuthState {
     data class Authenticated(
         val identity: OdinId,
         val clientAuthToken: String,
-        val sharedSecret: String,
-        // False for a session restored at an open.
-        val fromSignIn: Boolean = false,
+        val sharedSecret: String
     ) : YouAuthState
 
     /** Authentication failed with an error */
@@ -456,8 +454,7 @@ class YouAuthFlowManager(
             YouAuthState.Authenticated(
                 identity = result.identity,
                 clientAuthToken = result.clientAuthToken,
-                sharedSecret = result.sharedSecret,
-                fromSignIn = true,
+                sharedSecret = result.sharedSecret
             )
 
         ShareAuthBridge.setAuthenticated(true, result.identity.domainName)

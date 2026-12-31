@@ -47,6 +47,9 @@ internal val LOCKING_KEY_FRESH = 1.minutes
 // Files locked one after another while the network fails share one failure, not a timeout each.
 internal val FAILED_READ_HOLD = 10.seconds
 
+// How long the first key asked for after a sign-in waits for the read of that sign-in's keys.
+internal val SIGN_IN_KEY_READ_LIMIT = 10.seconds
+
 internal class OpenedDriveKeys(val drives: Map<Uuid, ByteArray?>, val writeOnly: Map<Uuid, ByteArray>)
 
 /** Every zero-knowledge drive [granted], with its key opened by [appKey] (null: no copy for this app yet), and their write-only keys. */

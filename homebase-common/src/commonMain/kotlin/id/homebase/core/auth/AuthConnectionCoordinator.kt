@@ -49,9 +49,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.concurrent.Volatile
-import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 import org.koin.core.qualifier.named
 
@@ -339,8 +337,6 @@ class AuthConnectionCoordinator(
                 identitySession.open(state.identity.domainName)
                 // Signed in again (same identity, new token): the socket still runs on the old token.
                 val signedInAgain = authToken != null && authToken != state.clientAuthToken
-                // Once per sign-in: the state stays, and this branch can run again on it.
-                val signedInNow = state.fromSignIn && authToken != state.clientAuthToken
                 authToken = state.clientAuthToken
                 // Foreground-only UI preload — see kdoc on [headless]. Runs FIRST in
                 // foreground mode (matches pre-headless-mode ordering: preload starts
@@ -360,9 +356,6 @@ class AuthConnectionCoordinator(
                 // prevent them from appearing in driveStatuses.
                 // Unconditional: BG sync's syncAll() needs the drives mounted.
                 driveSyncManager.ensureMandatoryMounted()
-
-                // A private Chat drive's list opens only with its key, which a sign-in doesn't hold yet.
-                if (signedInNow) withTimeoutOrNull(10.seconds) { ZkKeyStore.reread() }
 
                 // Resolve the cross-device registry from the local index: everything below (WS connect,
                 // profile load) would queue behind a server round-trip. Only without a local copy does it
