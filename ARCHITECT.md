@@ -24,6 +24,13 @@ that differ per platform and why each has to, and doesn't add one when the same 
 One difference is agreed: the web app keeps its database in memory, so it starts with nothing and may load Chat its own
 way (#3555).
 
+- **The first rendering comes from the file header** (2026-12-31). An app designs its files so that everything a screen
+  needs at once is in the header: the preview text and the tiny thumbnail. That is why a chat list, a community or a
+  post list draws at once from one query, or from the local database. A payload is loaded when the user asks for it,
+  by "more" or by opening the item. Something the first rendering needs is never put in a payload. The real image that
+  replaces the tiny thumbnail is not such a request: it follows by itself. The rule for every app, with the header's
+  limits, is in `../ARCHITECT.md`, "The first rendering comes from the file header".
+
 ## The pages a design reads first
 
 How the app is built is written per topic, and nothing loads these pages for you. Read the ones the change touches
