@@ -15,15 +15,14 @@ sealed class NotificationNavigationEvent {
     }
     data class OpenUrl(val url: String) : NotificationNavigationEvent()
 
-    /**
-     * Open the contact-detail screen for [odinId] (the requester) so an incoming connection
-     * request can be reviewed and accepted in-app. Emitted for a tapped owner-app
-     * connection-request push, which would otherwise bounce out to the owner web console
-     * (`/owner/connections`) in the browser — the app can review it itself, including the
-     * add-to-circles picker on accept. The screen shows the requester's public profile with
-     * Accept/Reject as long as the request is still pending.
-     */
-    data class OpenConnectionRequest(val odinId: String) : NotificationNavigationEvent()
+    /** Open the contact page of [odinId], who may not be a contact yet; a pending request is answered there. */
+    data class OpenContact(val odinId: String) : NotificationNavigationEvent()
+
+    /** Open Contacts at its New tab: requests, and connections not reviewed yet. */
+    data object OpenNewContacts : NotificationNavigationEvent()
+
+    /** Open Settings > Security, at the friends' requests when [helpOthers]. */
+    data class OpenSecurity(val helpOthers: Boolean) : NotificationNavigationEvent()
 
     /**
      * Navigate to the WebDrop screen after the user shares files into "New

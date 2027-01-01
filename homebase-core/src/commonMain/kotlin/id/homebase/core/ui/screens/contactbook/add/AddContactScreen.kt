@@ -128,6 +128,7 @@ fun AddContactScreen(
     connectRequestViewModel: ConnectRequestViewModel,
     onBack: () -> Unit,
     onOpenConversation: (Uuid) -> Unit,
+    onOpenContact: (OdinId) -> Unit,
     // Launched from a chat flow: a contact is only useful with a Homebase ID (you can't message
     // someone without one), so manual entry and "save as new contact" are hidden — a resolved
     // identity is actionable only as connect/accept/cancel, or Message once connected.
@@ -262,6 +263,7 @@ fun AddContactScreen(
         ConnectRequestBottomSheet(
             viewModel = connectRequestViewModel,
             snackbarHostState = snackbarHostState,
+            onOpenContact = onOpenContact,
             onNavigateToConversation = onOpenConversation,
         )
     }

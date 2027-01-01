@@ -60,7 +60,7 @@ class PaneBackStackTest {
             "Crop", "DeveloperMenu", "DevCallLab", "DevScheduledPushTest", "Defragmenter", "EmailModeSwitch",
             // The narrow window's Settings pushes its pages instead of showing them in the sidebar.
             "AppsSettings", "AppSettings", "NotificationSettings", "AppearanceSettings", "MediaSettings", "KeyboardSettings",
-            "StorageSettings", "AccountSettings", "Help", "ProfileCard", "ProfileCardEditor", "ProfileAvatarEdit",
+            "StorageSettings", "AccountSettings", "SecuritySettings", "YourDomain", "Help", "ProfileCard", "ProfileCardEditor", "ProfileAvatarEdit",
         )) {
             assertTrue("paneDestination<Route.$route>" in navHost, route)
         }

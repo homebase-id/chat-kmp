@@ -27,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.identity.PublicIdentity
 import id.homebase.api.client.identity.displayNameOrDomain
+import id.homebase.api.common.OdinId
 import id.homebase.core.contacts.RefusedCircles
 import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.avatars.AvatarOptions
@@ -47,6 +49,7 @@ import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.core.widget.HomebaseIdField
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
+import id.homebase.resources.chat_not_connected_view_request
 import id.homebase.resources.connections_already_sent_text
 import id.homebase.resources.connections_already_sent_title
 import id.homebase.resources.connections_checking_identity
@@ -60,6 +63,7 @@ import id.homebase.resources.connections_recipient_placeholder
 import id.homebase.resources.connections_request_sent
 import id.homebase.resources.settings_open_owner_console
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
@@ -67,6 +71,7 @@ import org.jetbrains.compose.resources.stringResource
 fun ConnectRequestBottomSheet(
     viewModel: ConnectRequestViewModel,
     snackbarHostState: SnackbarHostState,
+    onOpenContact: (OdinId) -> Unit,
     onNavigateToConversation: ((Uuid) -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -75,13 +80,16 @@ fun ConnectRequestBottomSheet(
     // Separate snackbar state for errors shown while the sheet is open
     val sheetSnackbarHostState = remember { SnackbarHostState() }
 
+    // Consuming the event cancels the effect below, and a snackbar shown in it.
+    val scope = rememberCoroutineScope()
+
     LaunchedEffect(state.uiEvent) {
         when (val event = state.uiEvent) {
             null -> {}
             ConnectRequestEvent.SendSuccess -> {
-                // Sheet closes on success, so use the parent scaffold's snackbar
-                snackbarHostState.showSnackbar(sendSuccessMessage)
                 viewModel.onAction(ConnectRequestAction.EventConsumed)
+                // Sheet closes on success, so use the parent scaffold's snackbar
+                scope.launch { snackbarHostState.showSnackbar(sendSuccessMessage) }
             }
             is ConnectRequestEvent.SendError -> {
                 // Sheet stays open on error, so use the sheet's own snackbar
@@ -106,7 +114,7 @@ fun ConnectRequestBottomSheet(
                     onNavigateToConversation(event.conversationId)
                 } else {
                     // No navigation handler supplied; fall back to the standard success toast.
-                    snackbarHostState.showSnackbar(sendSuccessMessage)
+                    scope.launch { snackbarHostState.showSnackbar(sendSuccessMessage) }
                 }
             }
         }
@@ -125,8 +133,11 @@ fun ConnectRequestBottomSheet(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { viewModel.onAction(ConnectRequestAction.OpenOwnerConsoleClicked) }) {
-                    Text(stringResource(MR.string.settings_open_owner_console))
+                TextButton(onClick = {
+                    viewModel.onAction(ConnectRequestAction.DismissAlreadySentDialog)
+                    onOpenContact(recipient)
+                }) {
+                    Text(stringResource(MR.string.chat_not_connected_view_request))
                 }
             },
             dismissButton = {

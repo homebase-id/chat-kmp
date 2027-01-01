@@ -33,12 +33,15 @@ internal open class NoopNotificationBackend : NotificationBackend {
 }
 
 /** What a notification of [message] in [conversation] hands over. */
-internal fun chatPush(conversation: Uuid, message: Uuid? = null, senderId: String = "sam.test"): PayloadData = mapOf(
+internal fun chatPush(conversation: Uuid, message: Uuid? = null, senderId: String = "sam.test"): PayloadData =
+    push(AppConfig.APP.id.toString(), conversation.toString(), message?.toString().orEmpty(), senderId)
+
+internal fun push(appId: String, typeId: String, tagId: String = "", senderId: String = "sam.test"): PayloadData = mapOf(
     "data" to OdinSystemSerializer.serialize(
         PushNotification(
             senderId = senderId,
             options = PushNotificationPayloadOptions(
-                appId = AppConfig.APP.id.toString(), typeId = conversation.toString(), tagId = message?.toString().orEmpty(),
+                appId = appId, typeId = typeId, tagId = tagId,
             ),
         ),
     ),

@@ -24,9 +24,17 @@ import id.homebase.core.config.COMMUNITY_APP_ID
 import id.homebase.core.config.FEED_APP_ID
 import id.homebase.core.config.MAIL_APP_ID
 import id.homebase.core.config.OWNER_APP_ID
+import id.homebase.core.config.OWNER_CONNECTION_ACCEPTED_TYPE_ID
 import id.homebase.core.config.OWNER_CONNECTION_REQUEST_TYPE_ID
+import id.homebase.core.config.OWNER_FOLLOWER_TYPE_ID
+import id.homebase.core.config.OWNER_INTRODUCTION_ACCEPTED_TYPE_ID
+import id.homebase.core.config.OWNER_INTRODUCTION_RECEIVED_TYPE_ID
+import id.homebase.core.config.OWNER_LOCATION_ACCESSED_TYPE_ID
+import id.homebase.core.config.OWNER_RECOVERY_RECRUITED_TYPE_ID
 import id.homebase.core.config.OWNER_RISK_REPORT_GENERATED_TYPE_ID
+import id.homebase.core.config.OWNER_SHARD_COLLECTED_TYPE_ID
 import id.homebase.core.config.OWNER_SHARD_REQUESTED_TYPE_ID
+import id.homebase.core.config.OWNER_SUFFICIENT_SHARDS_TYPE_ID
 import id.homebase.core.localization.TranslationUtil
 import id.homebase.resources.MR
 import id.homebase.resources.chat_preview_sender_prefix
@@ -72,50 +80,33 @@ data class SubscriptionVerificationDetail(
     val friendlyName: String? = null,
 )
 
-/**
- * Builds the browser-redirect navigation event for a tapped notification from a
- * web-app companion (community, owner, mail). These open the *logged-in*
- * identity's own web app — never the message sender's domain: the companion web
- * clients are served from and authenticated against our own identity, and the
- * author's host has no session for us. Faithful to the RN app, which built these
- * from getIdentity().
- *
- * @param ownDomain the active (logged-in) identity's domain, or null when logged
- *   out / credentials not yet ready — in which case there is nothing to open.
- * @return the [NotificationNavigationEvent.OpenUrl] to emit, or null for a null
- *   domain or a non-companion appId (e.g. chat, which navigates in-app).
- */
-internal fun buildCompanionAppUrlEvent(
-    appId: String,
-    ownDomain: String?,
-    typeId: String,
-    tagId: String,
-): NotificationNavigationEvent.OpenUrl? {
-    if (ownDomain.isNullOrBlank()) return null
-    return when (appId) {
-        COMMUNITY_APP_ID ->
-            NotificationNavigationEvent.OpenUrl(
-                "https://$ownDomain/apps/community/redirect/$typeId/$tagId"
-            )
+/** Community has no screen here, so it opens in the browser: at our own domain, never the sender's. Null when logged out. */
+internal fun buildCommunityTapEvent(ownDomain: String?, typeId: String, tagId: String): NotificationNavigationEvent.OpenUrl? =
+    ownDomain?.ifBlank { null }?.let { NotificationNavigationEvent.OpenUrl("https://$it/apps/community/redirect/$typeId/$tagId") }
 
-        OWNER_APP_ID -> {
-            val path = when (typeId) {
-                OWNER_SHARD_REQUESTED_TYPE_ID -> "security/release-shards"
-                OWNER_RISK_REPORT_GENERATED_TYPE_ID -> "security/overview"
-                else -> "connections"
-            }
-            NotificationNavigationEvent.OpenUrl("https://$ownDomain/owner/$path")
-        }
+/** Every owner notification opens in the app, one of a type this version doesn't know included. */
+internal fun buildOwnerTapEvent(typeId: String, senderId: String?): NotificationNavigationEvent = when (typeId) {
+    OWNER_FOLLOWER_TYPE_ID,
+    OWNER_CONNECTION_REQUEST_TYPE_ID,
+    OWNER_CONNECTION_ACCEPTED_TYPE_ID,
+    OWNER_LOCATION_ACCESSED_TYPE_ID ->
+        senderId?.trim()?.lowercase()?.ifBlank { null }
+            ?.let { NotificationNavigationEvent.OpenContact(it) }
+            ?: NotificationNavigationEvent.OpenNewContacts
 
-        MAIL_APP_ID ->
-            NotificationNavigationEvent.OpenUrl("https://$ownDomain/apps/mail/inbox/$typeId")
+    // The sender is the introducer, not who you were introduced to.
+    OWNER_INTRODUCTION_RECEIVED_TYPE_ID,
+    OWNER_INTRODUCTION_ACCEPTED_TYPE_ID -> NotificationNavigationEvent.OpenNewContacts
 
-        else -> null
-    }
+    OWNER_RECOVERY_RECRUITED_TYPE_ID,
+    OWNER_SHARD_REQUESTED_TYPE_ID -> NotificationNavigationEvent.OpenSecurity(helpOthers = true)
+
+    OWNER_SHARD_COLLECTED_TYPE_ID,
+    OWNER_SUFFICIENT_SHARDS_TYPE_ID,
+    OWNER_RISK_REPORT_GENERATED_TYPE_ID -> NotificationNavigationEvent.OpenSecurity(helpOthers = false)
+
+    else -> NotificationNavigationEvent.OpenApp(Route.Home)
 }
-
-/** Apps whose notifications open the logged-in identity's own web app in the browser. */
-internal val COMPANION_APP_IDS = setOf(COMMUNITY_APP_ID, OWNER_APP_ID, MAIL_APP_ID)
 
 /**
  * A feed tap opens in-app. [tagId] is the post's globalTransitId (new post, comment) or our own
@@ -132,36 +123,12 @@ internal fun buildFeedTapEvent(tagId: String): NotificationNavigationEvent {
 }
 
 /**
- * Routes a tapped owner-app connection-request notification to the in-app contact detail for the
- * requester, where it can be reviewed and accepted (with the add-to-circles picker) — instead of
- * the owner web console in the browser, which is where every other owner notification goes via
- * [buildCompanionAppUrlEvent].
- *
- * Unlike the companion URLs, this one is keyed on the *sender*: they're the identity asking to
- * connect, so their contact detail is the thing to open. Their host is never contacted for a
- * session — the screen reads our own pending-request list and their public profile.
- *
- * @return the event to emit, or null when this isn't an owner connection-request tap or the
- *   payload carries no sender — both fall through to the normal companion-URL handling, since
- *   without a domain there is no contact screen to open.
- */
-internal fun buildConnectionRequestTapEvent(
-    appId: String,
-    typeId: String,
-    senderId: String?,
-): NotificationNavigationEvent.OpenConnectionRequest? {
-    if (appId != OWNER_APP_ID || typeId != OWNER_CONNECTION_REQUEST_TYPE_ID) return null
-    val sender = senderId?.trim()?.lowercase()?.ifBlank { null } ?: return null
-    return NotificationNavigationEvent.OpenConnectionRequest(sender)
-}
-
-/**
- * How long a companion-app tap waits for credentials to be restored before
+ * How long a Community tap waits for credentials to be restored before
  * giving up. Mirrors BackgroundSyncOrchestrator's AUTH_RESTORE_TIMEOUT: the
  * observed cold-wake restore window is ~12 ms, and 2 s leaves headroom for a
  * slow-disk / contended-Koin-init start without hanging a logged-out tap.
  */
-private val COMPANION_AUTH_RESTORE_TIMEOUT = 2.seconds
+private val COMMUNITY_AUTH_RESTORE_TIMEOUT = 2.seconds
 
 /**
  * Sender-side placeholder body for chat pushes (ChatMessageSenderService) — not real
@@ -183,28 +150,15 @@ private val NOTIFICATION_LABELS = ChatNotificationLabels(
     senderPrefix = { sender, text -> TranslationUtil.getString(MR.string.chat_preview_sender_prefix, sender, text) },
 )
 
-/**
- * Resolves the companion-app redirect event, AWAITING auth restoration so a tap
- * from a killed app isn't dropped while `YouAuthFlowManager.restoreSession()` is
- * still loading credentials — the cold-start counterpart of the background-sync
- * race closed by [awaitAuthRestored]. The own-identity domain is read from the
- * resolved [YouAuthState.Authenticated]; returns null when auth does not resolve
- * to Authenticated within [timeout] (logged out / wedged restore) or the app is
- * not a companion.
- *
- * Extracted as a top-level suspend function so it's unit-testable with virtual
- * time, without constructing NotificationService's dependency graph.
- */
-internal suspend fun resolveCompanionAppUrlEvent(
-    appId: String,
+/** The [buildCommunityTapEvent] for who is signed in, waiting up to [timeout] for a cold start to restore it. */
+internal suspend fun resolveCommunityTapEvent(
     authState: StateFlow<YouAuthState>,
     typeId: String,
     tagId: String,
     timeout: Duration,
 ): NotificationNavigationEvent.OpenUrl? {
     val resolved = awaitAuthRestored(authState, timeout)
-    val ownDomain = (resolved as? YouAuthState.Authenticated)?.identity?.domainName
-    return buildCompanionAppUrlEvent(appId, ownDomain, typeId, tagId)
+    return buildCommunityTapEvent((resolved as? YouAuthState.Authenticated)?.identity?.domainName, typeId, tagId)
 }
 
 /**
@@ -222,7 +176,7 @@ class NotificationService(
     private val eventBus: EventBus,
     /**
      * Narrow seam onto [id.homebase.api.youauth.YouAuthFlowManager.authState] so
-     * a companion-app tap can await credential restoration (cold-start race).
+     * a Community tap can await credential restoration (cold-start race).
      * A `StateFlow<YouAuthState>` rather than the whole manager keeps the
      * resolver unit-testable — same pattern as [id.homebase.core.sync.BackgroundSyncOrchestrator].
      */
@@ -779,8 +733,6 @@ class NotificationService(
             Logger.i(tag = "NotificationService") {
                 "tap payload: appId=$appId typeId=$typeId tagId=$tagId sender=${notification.senderId}"
             }
-            val connectionRequestTap =
-                buildConnectionRequestTapEvent(appId, typeId, notification.senderId)
             when {
                 // The old Moments app's posts and comments ride on the chat appId (a post has
                 // typeId == tagId, a comment the sentinel tagId). That app is gone, so the tap
@@ -814,46 +766,24 @@ class NotificationService(
                     emitNavigationEvent(NotificationNavigationEvent.OpenConversation(typeId))
                 }
 
-                // An incoming connection request is reviewable in-app (contact detail shows the
-                // requester's public profile as the connection review), so it opens
-                // there instead of bouncing to the owner web console like the owner app's other
-                // notifications. Sits ahead of the companion branch, which OWNER_APP_ID would
-                // otherwise claim; a payload with no sender leaves this null and falls through to
-                // it unchanged, since without a domain there's no contact to open.
-                connectionRequestTap != null -> {
-                    Logger.i(tag = "NotificationService") {
-                        "Connection-request tap — opening contact detail for " +
-                                connectionRequestTap.odinId
-                    }
-                    emitNavigationEvent(connectionRequestTap)
-                }
+                appId == OWNER_APP_ID ->
+                    emitNavigationEvent(buildOwnerTapEvent(typeId, notification.senderId))
+
+                appId == MAIL_APP_ID ->
+                    emitNavigationEvent(NotificationNavigationEvent.OpenApp(Route.Email))
 
                 appId == FEED_APP_ID ->
                     emitNavigationEvent(buildFeedTapEvent(tagId))
 
-                appId in COMPANION_APP_IDS -> {
-                    // Community, owner and mail open the *logged-in* identity's
-                    // own web app in the browser (see buildCompanionAppUrlEvent) —
-                    // never the sender's host. Resolve the domain by AWAITING auth
-                    // restoration so a tap from a KILLED app isn't dropped while
-                    // restoreSession() is still loading credentials (cold-start
-                    // race). Emit off the injected scope into the buffered nav
-                    // Channel, which queues the event until the UI collector attaches.
+                appId == COMMUNITY_APP_ID -> {
+                    // On a cold start the credentials are still being restored; the navigation Channel keeps
+                    // the event until the UI collects it.
                     scope.launch {
-                        val event = resolveCompanionAppUrlEvent(
-                            appId = appId,
-                            authState = authState,
-                            typeId = typeId,
-                            tagId = tagId,
-                            timeout = COMPANION_AUTH_RESTORE_TIMEOUT,
-                        )
+                        val event = resolveCommunityTapEvent(authState, typeId, tagId, COMMUNITY_AUTH_RESTORE_TIMEOUT)
                         if (event != null) {
                             emitNavigationEvent(event)
                         } else {
-                            Logger.w(tag = "NotificationService") {
-                                "Companion tap produced no navigation " +
-                                        "(credentials unavailable) appId=$appId"
-                            }
+                            Logger.w(tag = "NotificationService") { "Community tap opened nothing: credentials unavailable" }
                         }
                     }
                 }

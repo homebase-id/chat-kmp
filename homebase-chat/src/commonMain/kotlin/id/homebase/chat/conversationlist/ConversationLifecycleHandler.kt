@@ -14,8 +14,6 @@ import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.api.common.OdinId
 import id.homebase.api.reporting.ReportingUrlProvider
-import id.homebase.core.util.buildBlockUrl
-import id.homebase.core.util.buildConnectToIdentityUrl
 import id.homebase.resources.MR
 import id.homebase.resources.action_undo
 import id.homebase.resources.chat_conversation_archived_confirmation
@@ -117,21 +115,6 @@ internal class ConversationLifecycleHandler(
         }
     }
 
-    fun handleConnectToIdentity(action: ConversationListUiAction.ConnectToIdentity) {
-        uiState.value.ownerSession?.odinId?.let { currentUser ->
-            val url = currentUser.buildConnectToIdentityUrl(action.odinId)
-            sendEvent(ConversationListUiEvent.OpenUrl(url))
-        }
-    }
-
-    fun handleOpenConnectionRequestInOwnerConsole(action: ConversationListUiAction.OpenConnectionRequestInOwnerConsole) {
-        uiState.value.ownerSession?.odinId?.let { currentUser ->
-            val url =
-                "https://${currentUser.domainName}/owner/connections/${action.odinId.domainName}"
-            sendEvent(ConversationListUiEvent.OpenUrl(url))
-        }
-    }
-
     fun handleOpenSendConnectionRequestDialog(action: ConversationListUiAction.OpenSendConnectionRequestDialog) {
         // The Connect-identities sheet hands off here; the Connect sheet replaces it.
         messagesUiState.update { it.copy(uiSheet = null) }
@@ -144,14 +127,10 @@ internal class ConversationLifecycleHandler(
         // A 1:1 conversation's "info" is the contact — open the full contact-detail screen
         // (keyed by the peer's odinId) instead of a separate conversation-overview screen.
         // Groups go to group settings; note-to-self has no contact, so it keeps the settings screen.
-        // `participants` is the raw recipient list and includes the owner, so the peer is the
-        // first participant that is NOT the current user — otherwise tapping the header could
-        // open the owner's own contact detail instead of the person they're chatting with.
-        val ownerOdinId = uiState.value.ownerSession?.odinId
-        val peerOdinId = conversation.participants.firstOrNull { it != ownerOdinId }?.domainName
+        val peerOdinId = conversation.peerOf(uiState.value.ownerSession?.odinId)?.domainName
         if (conversation.isGroupConversation) {
             sendEvent(NavigateToGroupSettings(action.conversation.id.toString()))
-        } else if (!conversation.isWithSelf && peerOdinId != null) {
+        } else if (peerOdinId != null) {
             sendEvent(NavigateToContactInfo(peerOdinId))
         } else {
             sendEvent(NavigateToConversationSettings(action.conversation.id.toString()))
@@ -343,10 +322,7 @@ internal class ConversationLifecycleHandler(
     }
 
     fun handleBlockUser(action: ConversationListUiAction.BlockUser) {
-        uiState.value.ownerSession?.odinId?.let { currentUser ->
-            val url = currentUser.buildBlockUrl(action.authorOdinId)
-            sendEvent(ConversationListUiEvent.OpenUrl(url))
-        }
+        sendEvent(ConversationListUiEvent.AskToBlock(action.authorOdinId))
     }
 
     fun handleReportContent(action: ConversationListUiAction.ReportContent) {

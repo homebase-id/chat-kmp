@@ -75,7 +75,7 @@ class AppsEverywhereScreenshotTest {
     )
 
     private val hubActions = SettingsActions(
-        onBack = {}, onApps = {}, onNotifications = {}, onAppearance = {}, onMedia = {}, onKeyboard = {}, onStorage = {},
+        onBack = {}, onSecurity = {}, onApps = {}, onNotifications = {}, onAppearance = {}, onMedia = {}, onKeyboard = {}, onStorage = {},
         onAccount = {}, onHelp = {}, onProfileEdit = {}, onProfileAvatarEdit = {}, onProfileCard = {},
     )
     private val appsActions = AppsSettingsActions(

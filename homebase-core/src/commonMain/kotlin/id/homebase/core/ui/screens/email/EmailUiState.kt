@@ -1,6 +1,8 @@
 package id.homebase.core.ui.screens.email
 
 import id.homebase.api.client.mail.MailAppHealth
+import id.homebase.api.client.mail.MailDnsPublishResult
+import id.homebase.core.util.FailureReason
 import id.homebase.api.client.mail.MailAppStatus
 import id.homebase.api.client.mail.MailboxStatusResult
 
@@ -36,6 +38,11 @@ data class EmailUiState(
     val health: MailAppHealth? = null,
     val isCheckingHealth: Boolean = false,
     val healthError: EmailError? = null,
+    val isRepairing: Boolean = false,
+    /** The last repair's outcome, until a setup check answers what it changed. */
+    val repair: MailDnsPublishResult? = null,
+    /** The owner console can still repair what the app couldn't. */
+    val repairFailed: Boolean = false,
 ) {
     /** The server answered, and answered no. Nothing to set up here. */
     val serverHasNoEmail: Boolean
@@ -71,6 +78,8 @@ sealed interface EmailUiAction {
     /** The email home came on screen: check the setup without waiting to be asked. */
     data object HomeShown : EmailUiAction
 
+    data object RepairClicked : EmailUiAction
+
     data object MakePrivate : EmailUiAction
     data object SignInAgain : EmailUiAction
 }
@@ -85,6 +94,8 @@ sealed interface EmailUiEvent {
     data object ServerUnreachable : EmailUiEvent
 
     data class OpenOwnerConsole(val url: String) : EmailUiEvent
+
+    data class RepairFailed(val reason: FailureReason) : EmailUiEvent
 }
 
 sealed interface EmailError {

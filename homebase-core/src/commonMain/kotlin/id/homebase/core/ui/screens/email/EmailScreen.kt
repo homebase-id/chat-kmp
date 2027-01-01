@@ -43,11 +43,13 @@ import id.homebase.core.ui.screens.email.setup.EmailSetupViewModel
 import id.homebase.core.ui.screens.privatedrive.PrivateDriveBanners
 import id.homebase.core.ui.screens.privatedrive.rememberSignInAgainLauncher
 import id.homebase.core.util.getUriHandler
+import id.homebase.core.util.text
 import id.homebase.resources.MR
 import id.homebase.resources.email_checking
 import id.homebase.resources.email_label
 import id.homebase.resources.email_make_private
 import id.homebase.resources.email_no_server_retry
+import id.homebase.resources.email_repair_failed
 import id.homebase.resources.email_sign_in_again_body
 import id.homebase.resources.email_sign_in_again_title
 import id.homebase.resources.email_unreachable_body
@@ -101,6 +103,9 @@ fun EmailScreen(
             when (event) {
                 is EmailUiEvent.OpenOwnerConsole -> uriHandler.openUrl(event.url)
                 EmailUiEvent.ServerUnreachable -> launch { snackbarHostState.showSnackbar(getString(MR.string.email_unreachable_title)) }
+                is EmailUiEvent.RepairFailed -> launch {
+                    snackbarHostState.showSnackbar(getString(MR.string.email_repair_failed, event.reason.text()))
+                }
                 // Not inline: showSnackbar suspends until dismissed, holding the next sign-in back past its click.
                 EmailUiEvent.CloseOnboarding, is EmailUiEvent.MailClientUnavailable -> Unit
             }
@@ -187,12 +192,11 @@ fun EmailScreen(
                                 healthUnavailable = uiState.healthError != null,
                                 onCheckHealth = { viewModel.onAction(EmailUiAction.CheckHealthClicked) },
                                 onCopy = copyToClipboard,
-                                onOpenOwnerConsole = {
-                                    viewModel.ownerEmailSettingsUrl()?.let { uriHandler.openUrl(it) }
-                                },
-                                onOpenOwnerDnsSettings = {
-                                    viewModel.ownerDnsSettingsUrl()?.let { uriHandler.openUrl(it) }
-                                },
+                                isRepairing = uiState.isRepairing,
+                                repair = uiState.repair,
+                                onRepair = { viewModel.onAction(EmailUiAction.RepairClicked) },
+                                repairFailed = uiState.repairFailed,
+                                onOpenOwnerConsole = { page -> viewModel.ownerConsoleUrl(page)?.let { uriHandler.openUrl(it) } },
                                 isOff = isOff,
                                 notice = {
                                     EmailPlanNotice(
