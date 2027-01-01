@@ -25,7 +25,7 @@ internal fun bringsBack(
         else !message.isFromActiveUser(me) && since != null && message.sqlUserDate > since
     // By our own server's clock, both of them.
     ConversationState.Deleted ->
-        me != null && !message.isFromActiveUser(me) && !message.isDeleted && message.isOneToOne(me) && since != null && message.created > since
+        me != null && !message.isDeleted && message.isOneToOne(me) && since != null && message.created > since
     else -> false
 }
 

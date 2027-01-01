@@ -6,6 +6,7 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.chat.data.LastMessagePreview
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 @Serializable
@@ -73,6 +74,10 @@ internal fun HomebaseFile.conversationLocalAppData(): ConversationLocalAppDataJs
 
 /** When our server took the deletion of this file's conversation. */
 internal fun HomebaseFile.deletedSince(): UnixTimeUtc = conversationLocalAppData()?.deletedAt ?: fileMetadata.updated
+
+/** When it was archived or deleted; null for any other, and for one archived before apps kept the time. */
+internal fun HomebaseFile.awaySince(): Instant? =
+    (if (isSoftDeleted()) deletedSince() else conversationLocalAppData()?.archivedAt)?.toInstant()
 
 /** A deleted conversation's file stays: true while it still has a draft or the last message's preview. */
 internal fun HomebaseFile.isDeletedWithTexts(): Boolean =

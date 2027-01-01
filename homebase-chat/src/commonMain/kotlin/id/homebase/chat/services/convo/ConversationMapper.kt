@@ -229,9 +229,7 @@ class ConversationMapper(
                     isGroup = isGroup,
                     isLegacyGroup = isLegacyGroup,
                     exitedAt = exitedAt,
-                    awaySince = if (conversationState == ConversationState.Archived) {
-                        localAppData?.archivedAt?.toInstant()
-                    } else null,
+                    awaySince = if (conversationState == ConversationState.Archived) conversationFile.awaySince() else null,
                     fileUpdated = metadata.updated.toInstant(),
                     fileCreated = metadata.created.toInstant(),
                 )
@@ -388,7 +386,7 @@ class ConversationMapper(
             admins = setOf(domain),
             conversationState = ConversationState.Deleted,
             isGroup = conversationFile.isTaggedGroup(),
-            awaySince = conversationFile.deletedSince().toInstant(),
+            awaySince = conversationFile.awaySince(),
             fileUpdated = metadata.updated.toInstant(),
             fileCreated = metadata.created.toInstant(),
         )

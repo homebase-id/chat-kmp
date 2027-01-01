@@ -3,9 +3,11 @@ package id.homebase.chat.services.convo
 import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.ArchivalStatus
+import id.homebase.api.client.drives.files.DriveOutboxUploader
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
+import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.services.ChatProtocol
@@ -241,29 +243,45 @@ class DeletedChatComesBackTest {
         assertEquals(0, stream.currentUnreadTotal())
     }
 
-    /** Archived here and deleted on another device: the message was looked at by what the row still said. */
-    @Test
-    fun aDeletionTheListHasNotHeardOfStays() {
+    /** Runs [act], and waits until the chat it brings back is written. */
+    private suspend fun ConversationListHarness.bringingBack(act: suspend () -> Unit) {
+        val done = CompletableDeferred<Unit>()
+        stream.onBringBackConversation = { conversationId, from, awaySince ->
+            service.bringBackConversation(conversationId, from, awaySince)
+            done.complete(Unit)
+        }
+        act()
+        withTimeout(5_000) { done.await() }
+    }
+
+    /** Archived here, and [changed] on another device: the message was looked at by what the row still said. */
+    private fun aChangeTheListHasNotHeardOfStays(changed: suspend ConversationListHarness.(Uuid) -> HomebaseFile, state: ConversationState) {
         val group = Uuid.random()
         for (id in listOf(group, chat)) withTheChat {
             fixture.seedGroup(group, others = listOf(alice.domainName, "bob.test"))
             service.archiveConversation(id)
             awaitList { it.row(id)?.awaySince != null }
-            val deleted = fileWith(id, ArchivalStatus.Removed, deletion)
-            fixture.insertHomebaseFile(deleted)
-            val done = CompletableDeferred<Unit>()
-            stream.onBringBackConversation = { conversationId, from, awaySince ->
-                service.bringBackConversation(conversationId, from, awaySince)
-                done.complete(Unit)
-            }
-            arrives(textMessage(id, "before the deletion", deletion - 1, alice))
-            withTimeout(5_000) { done.await() }
-            assertEquals(deleted, fixture.getConversationFile(id))
+            val file = changed(id)
+            fixture.insertHomebaseFile(file)
+            bringingBack { arrives(textMessage(id, "before it", deletion - 1, alice)) }
+            assertEquals(file, fixture.getConversationFile(id))
 
             loads()
-            assertEquals(ConversationState.Deleted, stream.getConversationById(id)?.conversationState)
+            assertEquals(state, stream.getConversationById(id)?.conversationState)
         }
     }
+
+    @Test
+    fun aDeletionTheListHasNotHeardOfStays() =
+        aChangeTheListHasNotHeardOfStays({ fileWith(it, ArchivalStatus.Removed, deletion) }, ConversationState.Deleted)
+
+    @Test
+    fun aLaterArchivingTheListHasNotHeardOfStays() = aChangeTheListHasNotHeardOfStays({ id ->
+        val content = OdinSystemSerializer.serialize(ConversationLocalAppDataJson(archivedAt = UnixTimeUtc(deletion)))
+        fileWith(id, ArchivalStatus.None, deletion).let {
+            it.copy(fileMetadata = it.fileMetadata.copy(localAppData = it.fileMetadata.localAppData?.copy(content = content)))
+        }
+    }, ConversationState.Archived)
 
     @Test
     fun aFailedWriteIsTriedAgainWithTheNextMessage() = withTheChat {
@@ -309,7 +327,6 @@ class DeletedChatComesBackTest {
 
         restarts(textMessage(chat, "are you there", deletion + 1_000, alice))
         assertBack("are you there")
-        awaitSaved { it?.deletedAt == null }
     }
 
     /** Another device deleted it, and this app reads the deletion and the message at the same start. */
@@ -334,6 +351,26 @@ class DeletedChatComesBackTest {
         assertEquals(deletion, saved()?.deletedAt?.milliseconds)
     }
 
+    private suspend fun ConversationListHarness.reads(message: HomebaseFile) {
+        service.updateLocalLastReadTime(chat, UnixTimeUtc(message.sqlUserDateMs()))
+        service.flushLastReadNow()
+    }
+
+    @Test
+    fun deletedAgainUnreadItStaysAwayToo() = withTheChat {
+        service.updateLocalDraft(chat, "a draft")
+        isDeleted()
+        awaitSaved { it?.draft == null }
+        val first = textMessage(chat, "are you there", deletion + 1_000, alice)
+        arrives(first)
+        awaitList { it.row(chat)?.conversationState == ConversationState.Active }
+        takesInWhatCame()
+
+        arrives(first.deletedToo())
+        isDeleted(at = deletion + 5_000)
+        staysAwayAfter()
+    }
+
     @Test
     fun deletedAgainItStaysAway() = withTheChat {
         service.updateLocalDraft(chat, "a draft")
@@ -342,7 +379,8 @@ class DeletedChatComesBackTest {
         val first = textMessage(chat, "are you there", deletion + 1_000, alice)
         arrives(first)
         awaitList { it.row(chat)?.conversationState == ConversationState.Active }
-        awaitSaved { it?.deletedAt == null }
+        reads(first)
+        assertNull(saved()?.deletedAt)
         takesInWhatCame()
 
         isDeleted(at = deletion + 5_000)
@@ -359,8 +397,6 @@ class DeletedChatComesBackTest {
         isDeleted()
         awaitSaved { it?.deletedAt != null }
         service.oneOnOneConversationId(alice)
-        assertNull(saved()?.deletedAt)
-
         // Typed before our server has it: here the file still says deleted.
         service.updateLocalDraft(chat, "hi")
         arrives(fileWith(chat, ArchivalStatus.None))
@@ -386,10 +422,13 @@ class DeletedChatComesBackTest {
     @Test
     fun archivedBeforeTheDeletionItComesBackAsANormalChat() = withTheChat(localTags = listOf(ChatProtocol.ConversationArchivedTag)) {
         isDeleted()
-        restarts(textMessage(chat, "are you there", deletion + 1_000, alice))
+        writesOfItsFile()
+        bringingBack { restarts(textMessage(chat, "are you there", deletion + 1_000, alice)) }
         assertBack("are you there")
         restarts()
         assertBack("are you there")
+        // Our server must have it active before it answers the tag write.
+        assertEquals(chat, fixture.drainOutboxInDependencyOrder().single { it.uploadType == DriveOutboxUploader.UpdateLocalMetadataTags }.dependencyUniqueId)
     }
 
     private suspend fun ConversationListHarness.writesOfItsFile() =

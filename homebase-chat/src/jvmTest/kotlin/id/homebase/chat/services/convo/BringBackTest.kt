@@ -59,6 +59,12 @@ class BringsBackTest {
         }
     }
 
+    /** Who wrote it first says where it comes from, not who sent it here. */
+    @Test
+    fun ourOwnWordsForwardedToUsBringADeletedChatBack() {
+        for (live in listOf(true, false)) assertTrue(deleted(message().copy(originalAuthor = me), live))
+    }
+
     @Test
     fun aDeletedGroupStaysAway() {
         for (live in listOf(true, false)) assertFalse(deleted(message(conversationId = Uuid.random()), live))

@@ -291,7 +291,13 @@ class ConversationService(
                 // participant list from the caller. updateConversationInternal uses
                 // replaceEnqueue, so this supersedes any stale pending update.
                 runCatching {
-                    makeActiveAgain(newConversationId, title ?: "", (normalizedRecipients + domain).distinct(), distribute = true)
+                    updateConversationInternal(
+                        conversationId = newConversationId,
+                        title = title ?: "",
+                        participants = (normalizedRecipients + domain).distinct(),
+                        archivalStatus = ArchivalStatus.None,
+                        distribute = true,
+                    )
                 }.onSuccess { audit.checkPass("revive") }
                     .onFailure { e ->
                         audit.threw("revive", e)
@@ -807,7 +813,13 @@ class ConversationService(
                 // We can't create a new file because the server still has the old one.
                 Logger.d("ConversationService: undeleting note-to-self conversation $noteToSelfId")
                 audit.step(1, "undelete: updateConversationInternal(archivalStatus=None, distribute=false)")
-                makeActiveAgain(noteToSelfId, title = "", participants = listOf(domain), distribute = false)
+                updateConversationInternal(
+                    conversationId = noteToSelfId,
+                    title = "",
+                    participants = listOf(domain),
+                    archivalStatus = ArchivalStatus.None,
+                    distribute = false
+                )
                 audit.step(2, "pinConversation")
                 pinConversation(noteToSelfId)
                 audit.finish("undeleted + pinned")
@@ -1855,12 +1867,12 @@ class ConversationService(
         optimisticWriter.stampConversationArchivedAt(chatDrive, conversationId, at, dependencyUniqueId)
     }
 
-    suspend fun unarchiveConversation(conversationId: Uuid) {
+    suspend fun unarchiveConversation(conversationId: Uuid, dependencyUniqueId: Uuid? = null) {
         // ---- DEBUG instrumentation ----
         val audit = MethodAudit("unarchiveConversation")
         audit.start("conversationId=$conversationId")
         try {
-            val tagWrite = updateConversationTags(conversationId) { it - ChatProtocol.ConversationArchivedTag }
+            val tagWrite = updateConversationTags(conversationId, dependencyUniqueId) { it - ChatProtocol.ConversationArchivedTag }
             stampArchivedAt(conversationId, null, dependencyUniqueId = tagWrite)
             audit.finish()
         } catch (e: Throwable) { audit.threw("execution", e); audit.finish("threw"); throw e }
@@ -1870,33 +1882,23 @@ class ConversationService(
     /** For a message of [person] that [bringsBack] it. Only our own server is told. Nothing to do when another device was first. */
     suspend fun bringBackConversation(conversationId: Uuid, person: OdinId?, awaySince: Instant?) {
         val file = getConversationHomebaseFile(conversationId) ?: return
+        val isArchived = ChatProtocol.ConversationArchivedTag in file.fileMetadata.localAppData?.tags.orEmpty()
+        // Archived or deleted anew since the message was looked at, which then says nothing of it.
+        if (!(isArchived || file.isSoftDeleted()) || file.awaySince() != awaySince) return
         if (file.isSoftDeleted()) {
-            // Deleted since the message was looked at, which then says nothing of this deletion.
-            if (file.deletedSince().toInstant() != awaySince) return
             // First: a chat that is active again would keep them.
             optimisticWriter.clearDeletedConversationTexts(chatDrive, conversationId)
-            val people = listOfNotNull(person, credentialsManager.requireActiveDomain())
-            makeActiveAgain(conversationId, title = "", people, distribute = false, applyLocally = true)
+            updateConversationInternal(
+                conversationId = conversationId,
+                title = "",
+                participants = listOfNotNull(person, credentialsManager.requireActiveDomain()),
+                archivalStatus = ArchivalStatus.None,
+                distribute = false,
+                applyOptimisticContentLocally = true,
+            )
         }
-        if (ChatProtocol.ConversationArchivedTag in file.fileMetadata.localAppData?.tags.orEmpty()) unarchiveConversation(conversationId)
-    }
-
-    private suspend fun makeActiveAgain(
-        conversationId: Uuid,
-        title: String,
-        participants: List<OdinId>,
-        distribute: Boolean,
-        applyLocally: Boolean = false,
-    ) {
-        updateConversationInternal(
-            conversationId = conversationId,
-            title = title,
-            participants = participants,
-            archivalStatus = ArchivalStatus.None,
-            distribute = distribute,
-            applyOptimisticContentLocally = applyLocally,
-        )
-        optimisticWriter.clearConversationDeletedAt(chatDrive, conversationId)
+        // Behind the write above: our server's answer replaces the file here, which must be active there by then.
+        if (isArchived) unarchiveConversation(conversationId, dependencyUniqueId = conversationId)
     }
 
     suspend fun pinConversation(conversationId: Uuid) {

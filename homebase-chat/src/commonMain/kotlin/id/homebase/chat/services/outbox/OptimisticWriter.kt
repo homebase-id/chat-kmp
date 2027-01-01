@@ -932,15 +932,6 @@ class OptimisticWriter(
             it.copy(draft = null, draftUpdatedAt = UnixTimeUtc.later(it.draftUpdatedAt, UnixTimeUtc()), lastMessagePreview = null)
         }
 
-    /** Goes out behind the write that makes the file active again. */
-    suspend fun clearConversationDeletedAt(driveId: Uuid, conversationId: Uuid): LocalAppDataWrite? =
-        stampConversationLocalAppData(
-            driveId, conversationId, "clearConversationDeletedAt", dependencyUniqueId = conversationId,
-            onlyIf = { it.conversationLocalAppData()?.deletedAt != null },
-        ) {
-            it.copy(deletedAt = null)
-        }
-
     suspend fun stampConversationMomentsSeenUpTo(
         driveId: Uuid,
         conversationId: Uuid,
