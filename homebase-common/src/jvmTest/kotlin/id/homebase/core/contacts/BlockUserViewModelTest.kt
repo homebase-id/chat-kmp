@@ -4,6 +4,7 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.connections.ConnectionNetworkProvider
+import id.homebase.api.client.connections.ConnectionStatus
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
@@ -51,6 +52,8 @@ class BlockUserViewModelTest {
         Dispatchers.resetMain()
     }
 
+    private lateinit var connections: ConnectionService
+
     private fun viewModel(): BlockUserViewModel {
         val credentials = CredentialsManager().apply {
             runBlocking { setActiveCredentials(ApiCredentials.create(OdinId("self.homebase.id"), "token", SecureByteArray(ByteArray(16)))) }
@@ -69,12 +72,11 @@ class BlockUserViewModelTest {
                 else -> respond("""{"results":[]}""", HttpStatusCode.OK, json)
             }
         })
-        return BlockUserViewModel(
-            ConnectionService(
-                ConnectionNetworkProvider(http, credentials), EventBus(), scope,
-                ConnectionCacheRepository(DatabaseManager({ driver }), credentials), appOf = { null }, isOnline = { true },
-            ),
+        connections = ConnectionService(
+            ConnectionNetworkProvider(http, credentials), EventBus(), scope,
+            ConnectionCacheRepository(DatabaseManager({ driver }), credentials), appOf = { null }, isOnline = { true },
         )
+        return BlockUserViewModel(connections)
     }
 
     private suspend fun BlockUserViewModel.outcomeOf(status: HttpStatusCode): BlockUserEvent = withTimeout(5_000) {
@@ -102,6 +104,14 @@ class BlockUserViewModelTest {
         assertEquals(BlockUserEvent.Blocked(sam), viewModel.outcomeOf(HttpStatusCode.OK))
         assertEquals(1, blockCalls.size)
         assertEquals(BlockUserUiState(), viewModel.uiState.value)
+    }
+
+    @Test
+    fun someoneWeAreNotConnectedToReadsAsBlockedAtOnce() = runBlocking {
+        val viewModel = viewModel()
+        viewModel.ask(sam)
+        viewModel.outcomeOf(HttpStatusCode.OK)
+        assertEquals(ConnectionStatus.Blocked, connections.get(sam)?.status)
     }
 
     @Test
