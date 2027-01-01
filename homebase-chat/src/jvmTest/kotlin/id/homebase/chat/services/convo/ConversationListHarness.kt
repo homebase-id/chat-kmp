@@ -8,7 +8,9 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.FirstLoad
+import id.homebase.api.sync.database.OutboxUploader
 import id.homebase.chat.services.ChatProtocol
+import id.homebase.chat.services.ThrowingOutboxUploader
 import id.homebase.chat.services.testContactService
 import id.homebase.chat.services.testOwnerSessionRepository
 import id.homebase.chat.unwired
@@ -84,11 +86,13 @@ internal class ConversationListHarness(
     }
 }
 
+/** With a [server] the service sends with the app's own sender, and the app can go online. */
 internal fun conversationList(
     owner: OdinId,
     lastReadDebounceMs: Long = Long.MAX_VALUE / 2,
     previewDebounceMs: Long = lastReadDebounceMs,
     firstLoad: FirstLoad = FirstLoad.NotOne,
+    server: OutboxUploader? = null,
     test: suspend ConversationListHarness.() -> Unit,
 ) = runBlocking {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -97,7 +101,8 @@ internal fun conversationList(
         val state = MutableStateFlow(firstLoad)
         lateinit var stream: ConversationStream
         lateinit var contacts: ContactService
-        val service = fixture.build(scope = scope, lastReadDebounceMs = lastReadDebounceMs, previewDebounceMs = previewDebounceMs, stream = {
+        val service = fixture.build(scope = scope, lastReadDebounceMs = lastReadDebounceMs, previewDebounceMs = previewDebounceMs,
+            realMessageSender = server != null, uploader = server ?: ThrowingOutboxUploader, stream = {
             contacts = testContactService(fixture.dbm, fixture.credentialsManager, fixture.eventBus, scope)
             // Never started, and hears nothing: no drive is mounted.
             val drives = DriveSyncManager(unwired(), fixture.credentialsManager, EventBus(), scope, fixture.dbm, mandatoryDrives = emptyMap())

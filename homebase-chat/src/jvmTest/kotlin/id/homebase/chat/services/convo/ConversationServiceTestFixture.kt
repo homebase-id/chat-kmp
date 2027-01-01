@@ -121,6 +121,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
         fileOperationsProvider: id.homebase.api.file.FileOperationsProvider? = null,
         serverConversationHeader: (suspend (Uuid) -> HomebaseFile?)? = null,
         realMessageSender: Boolean = false,
+        uploader: OutboxUploader = ThrowingOutboxUploader,
         stream: (() -> ConversationStream)? = null,
     ): ConversationService {
         dbm = createInMemoryDbm()
@@ -128,10 +129,10 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
         eventBus = EventBus()
         outboxSync = OutboxSync(
             databaseManager = dbm,
-            uploader = ThrowingOutboxUploader,
+            uploader = uploader,
             eventBus = eventBus,
             scope = scope
-        ).also { it.setOnline(false) } // never actually send
+        ).also { it.setOnline(false) } // never actually send, unless a test goes online
 
         introductionSender = FakeIntroductionSender()
         statusMessageSender = FakeStatusMessageSender()
@@ -797,6 +798,8 @@ class FakeStatusMessageSender : StatusMessageSender {
         if (calls.size > failAfter) failWith?.let { throw it }
         return SendMessageResult(messageUniqueId)
     }
+
+    override suspend fun sendNextAfter(conversationId: Uuid, uniqueId: Uuid) {}
 }
 
 /**

@@ -2,6 +2,7 @@ package id.homebase.chat.services.convo
 
 import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.common.OdinId
+import id.homebase.api.sync.database.OutboxSync
 import id.homebase.chat.services.StatusMessage
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -53,9 +54,10 @@ class ConversationServiceOutboxOrderingTest {
             val convoRow = rows.single { it.uniqueId == conversationId }
             val adminRow = rows.single { it.uniqueId == adminUniqueId }
 
-            assertNull(
+            assertEquals(
+                OutboxSync.groupDeletionKey(conversationId),
                 convoRow.dependencyUniqueId,
-                "conversation file is the chain head — must not depend on anything"
+                "conversation file is the chain head — must wait for nothing but a deletion of the chat's messages"
             )
             assertEquals(
                 conversationId,
@@ -195,7 +197,7 @@ class ConversationServiceOutboxOrderingTest {
     }
 
     @Test
-    fun updateGroupMembers_noRemovals_conversationUpdateHasNullDependency() = runTest {
+    fun updateGroupMembers_noRemovals_conversationUpdateWaitsForNoMessage() = runTest {
         ConversationServiceTestFixture().use { fixture ->
             val service = fixture.build(scope = this)
             val alice = "alice.test"
@@ -213,9 +215,10 @@ class ConversationServiceOutboxOrderingTest {
 
             val rows = fixture.drainOutboxInDependencyOrder()
             val convoUpdateRow = rows.single { it.uniqueId == groupId }
-            assertNull(
+            assertEquals(
+                OutboxSync.groupDeletionKey(groupId),
                 convoUpdateRow.dependencyUniqueId,
-                "with no removals, the conversation update has no upstream dep " +
+                "with no removals, the conversation update waits for nothing but a deletion of the chat's messages " +
                         "(regression guard for the new dependencyUniqueId = previousMessageId line)"
             )
 

@@ -31,6 +31,9 @@ interface StatusMessageSender {
         /** When it's sent, for one that says when a group changed. Null = now. */
         userDate: UnixTimeUtc? = null,
     ): SendMessageResult
+
+    /** The next message in the chat waits for the queued [uniqueId], not for the last message. */
+    suspend fun sendNextAfter(conversationId: Uuid, uniqueId: Uuid)
 }
 
 interface ConversationLoader {

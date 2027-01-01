@@ -199,6 +199,9 @@ class ChatMessageSenderService(
         userDate = userDate,
     )
 
+    override suspend fun sendNextAfter(conversationId: Uuid, uniqueId: Uuid) =
+        lastEnqueuedMutex.withLock { lastEnqueuedPerConversation[conversationId] = uniqueId }
+
     /**
      * Sends a typed rich-content message (event today; poll, doodle, dice when
      * those land). The content's JSON rides on the message header
@@ -501,7 +504,8 @@ class ChatMessageSenderService(
                 encryptedMetadata = createMetadata.encryptContent(createKey),
                 encryptedOverflowPayloads = encryptedOverflow
             )
-            val enqueued = outboxSync.replaceEnqueue(amended, priority = 1, dependencyUniqueId = null)
+            val waitsFor = outboxSync.pendingRowSnapshot(chatDrive, messageId)?.dependencyUniqueId
+            val enqueued = outboxSync.replaceEnqueue(amended, priority = 1, dependencyUniqueId = waitsFor)
             if (!enqueued.enqueued) error("Failed to update chat message (outbox: $enqueued)")
             optimisticWriter.writeUpdate(
                 driveId = chatDrive,

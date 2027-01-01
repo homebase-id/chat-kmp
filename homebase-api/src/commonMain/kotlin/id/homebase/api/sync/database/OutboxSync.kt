@@ -627,11 +627,12 @@ class OutboxSync(
         request: DeleteFilesByGroupIdOutboxRequest,
         priority: Long = 100,
         dependencyUniqueId: Uuid? = null,
-        sendNow: Boolean = true
+        sendNow: Boolean = true,
+        uniqueId: Uuid = Uuid.random(),
     ): EnqueueResult = kickIfEnqueued(
         tryEnqueue(
             driveId = request.driveId,
-            uniqueId = Uuid.random(),
+            uniqueId = uniqueId,
             dependencyUniqueId = dependencyUniqueId,
             priority = priority,
             uploadType = DriveOutboxUploader.DeleteFilesByGroupId,
@@ -924,6 +925,10 @@ class OutboxSync(
         internal fun localAppDataFollowUpKey(fileId: Uuid): Uuid = fileId.toLongs { msb, lsb ->
             Uuid.fromLongs(msb, lsb xor LOCAL_APP_DATA_FOLLOW_UP_MASK)
         }
+
+        private const val GROUP_DELETION_MASK = 0x47524F555044454CL
+
+        fun groupDeletionKey(groupId: Uuid): Uuid = groupId.toLongs { msb, lsb -> Uuid.fromLongs(msb, lsb xor GROUP_DELETION_MASK) }
 
         private const val TAG_UNTOUCHED_FILE_MASK = 0x544147554E544348L
 
