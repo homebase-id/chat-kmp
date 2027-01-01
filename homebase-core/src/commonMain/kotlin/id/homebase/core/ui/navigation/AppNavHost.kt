@@ -556,6 +556,12 @@ fun AppNavHost(
         contactBookViewModel?.onAction(ContactBookUiAction.TabSelected(ContactTab.CALLS))
         navController.openApp(Route.ContactBook)
     }
+    val openNewContacts: () -> Unit = {
+        contactBookViewModel?.onAction(ContactBookUiAction.TabSelected(ContactTab.NEW))
+        navController.openApp(Route.ContactBook)
+    }
+    // The notification collector may have started before sign-in, when there is no contact book yet.
+    val currentOpenNewContacts by rememberUpdatedState(openNewContacts)
     val openLocation: () -> Unit = { navController.openApp(Route.Location) }
     val openSecurityPlace: (SecurityPlace, Boolean) -> Unit = { place, helpOthers ->
         when {
@@ -959,25 +965,30 @@ fun AppNavHost(
 
                 is NotificationNavigationEvent.OpenUrl -> uriHandler.openUrl(event.url)
 
-                is NotificationNavigationEvent.OpenConnectionRequest -> {
+                is NotificationNavigationEvent.OpenContact -> {
                     val domain = event.odinId.lowercase()
-                    Logger.i(tag = "AppNavHost") { "OpenConnectionRequest received: $domain" }
+                    Logger.i(tag = "AppNavHost") { "OpenContact received: $domain" }
                     // Cold-start safety: a tap can land while the host is
                     // still on Route.AppLoading, whose ChatList navigation pops (inclusive) —
                     // anything pushed before that would go with it. Gate on ChatList being in the
                     // stack (immediate when warm).
                     navController.awaitChatList()
-                    // Push the contact book first so back-press from the request lands on the
+                    // Push the contact book first so back-press from the contact lands on the
                     // contacts tab rather than dropping straight out to chat.
                     openContactBook()
                     navController.navigate(
-                        // Same synthetic key the contact book uses for an identity with no saved
-                        // contact record — a pending requester never has one.
+                        // The contact book's key for an identity, saved as a contact or not.
                         Route.ContactBookDetail(
                             uniqueId = Md5.toGuidId(domain).toString(),
                             odinId = domain,
                         )
                     )
+                }
+
+                is NotificationNavigationEvent.OpenNewContacts -> {
+                    Logger.i(tag = "AppNavHost") { "OpenNewContacts received" }
+                    navController.awaitChatList()
+                    currentOpenNewContacts()
                 }
 
                 is NotificationNavigationEvent.OpenSecurity -> {
