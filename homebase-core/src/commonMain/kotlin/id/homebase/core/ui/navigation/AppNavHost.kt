@@ -118,6 +118,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import co.touchlab.kermit.Logger
+import id.homebase.api.common.OdinId
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.DatabaseUpgradeState
 import id.homebase.api.youauth.AppClients
@@ -127,7 +128,6 @@ import id.homebase.api.youauth.YouAuthState
 import id.homebase.auth.login.LoginScreen
 import id.homebase.chat.addgroupmembers.AddGroupMembersScreen
 import id.homebase.chat.archivedconversations.ArchivedConversationsScreen
-import id.homebase.api.crypto.Md5
 import id.homebase.chat.contactcard.ContactCardDescriptor
 import id.homebase.chat.conversationlist.ConversationListScreen
 import id.homebase.chat.miniapp.MiniAppGateHost
@@ -317,6 +317,7 @@ import id.homebase.core.ui.screens.contactbook.components.ContactCardSaveHost
 import id.homebase.core.ui.screens.contactbook.detail.ContactDetailScreen
 import id.homebase.core.ui.screens.contactbook.CallsTabSlot
 import id.homebase.core.ui.screens.contactbook.ContactTab
+import id.homebase.core.ui.screens.contactbook.contactUniqueId
 import id.homebase.core.ui.screens.contactbook.enrollment.EnrollmentCandidatesScreen
 import id.homebase.resources.chat_contact_card_saved_body
 import id.homebase.resources.chat_contact_card_saved_open
@@ -554,6 +555,7 @@ fun AppNavHost(
     // The notification collector may have started before sign-in, when there is no contact book yet.
     val currentContactBookViewModel by rememberUpdatedState(contactBookViewModel)
     val currentOpenContacts by rememberUpdatedState(openContacts)
+    val openContact: (OdinId) -> Unit = { navController.navigateToIdentity(it.domainName) }
     val openLocation: () -> Unit = { navController.openApp(Route.Location) }
     val openSecurityPlace: (SecurityPlace, Boolean) -> Unit = { place, helpOthers ->
         when {
@@ -1411,6 +1413,7 @@ fun AppNavHost(
                                             ) { tabContent() }
                                         },
                                         connectRequestViewModel = koinViewModel(),
+                                        onOpenContact = openContact,
                                         calls = if (callsAvailable) {
                                             CallsTabSlot(
                                                 missedCount = callsMissedCount,
@@ -1487,6 +1490,7 @@ fun AppNavHost(
                                     AddContactScreen(
                                         viewModel = koinViewModel(),
                                         connectRequestViewModel = koinViewModel(),
+                                        onOpenContact = openContact,
                                         identityOnly = route.identityOnly,
                                         onBack = { navController.popBackStack() },
                                         onOpenConversation = { conversationId ->
@@ -1667,7 +1671,7 @@ fun AppNavHost(
                                                     )
                                                 },
                                                 connectRequestSheet = { snackbar ->
-                                                    ConnectRequestBottomSheet(connectRequestViewModel, snackbar)
+                                                    ConnectRequestBottomSheet(connectRequestViewModel, snackbar, onOpenContact = openContact)
                                                 },
                                                 onNavigateBack = { navController.popBackStack() },
                                                 onNavigateToSettingsScreen = {
@@ -1689,16 +1693,7 @@ fun AppNavHost(
                                                 onNavigateToShareContact = { conversationId ->
                                                     navController.navigate(Route.ShareContact(conversationId))
                                                 },
-                                                onNavigateToContactInfo = {
-                                                    // 1:1 contact info is the full contact-detail screen
-                                                    // (keyed by the contact uniqueId = md5(odinId)).
-                                                    navController.navigate(
-                                                        Route.ContactBookDetail(
-                                                            uniqueId = Md5.toGuidId(it.lowercase()).toString(),
-                                                            odinId = it,
-                                                        )
-                                                    )
-                                                },
+                                                onNavigateToContactInfo = { navController.navigateToIdentity(it) },
                                                 onNavigateToConversationSettings = {
                                                     navController.navigate(Route.ConversationSettings(it))
                                                 },
@@ -1926,19 +1921,11 @@ fun AppNavHost(
 
                             paneDestination<Route.GroupSettings>(onDismiss = { navController.popBackStack() }) {
                                 if (isAuthenticated) {
+                                    val connectRequestViewModel: ConnectRequestViewModel = koinViewModel()
                                     GroupSettingsScreen(
                                         viewModel = koinViewModel(),
                                         onNavigateBack = LocalPaneClose.current,
-                                        onShowContactInfo = {
-                                            // 1:1 contact info is the full contact-detail screen
-                                            // (keyed by the contact uniqueId = md5(odinId)).
-                                            navController.navigate(
-                                                Route.ContactBookDetail(
-                                                    uniqueId = Md5.toGuidId(it.lowercase()).toString(),
-                                                    odinId = it,
-                                                )
-                                            )
-                                        },
+                                        onShowContactInfo = { navController.navigateToIdentity(it) },
                                         onAddMembers = {
                                             navController.navigate(Route.GroupAddMembers(it))
                                         },
@@ -1950,6 +1937,20 @@ fun AppNavHost(
                                         // so it needs no group-specific handling (#1157).
                                         onSeeAllMedia = { conversationId ->
                                             navController.navigate(Route.ConversationMedia(conversationId))
+                                        },
+                                        onOpenConnectRequest = {
+                                            connectRequestViewModel.onAction(ConnectRequestAction.OpenDialogWithRecipient(it))
+                                        },
+                                        connectRequestSheet = { snackbar ->
+                                            ConnectRequestBottomSheet(
+                                                connectRequestViewModel,
+                                                snackbar,
+                                                onOpenContact = openContact,
+                                                onNavigateToConversation = { conversationId ->
+                                                    navController.selectConversationOnChatList(conversationId)
+                                                    openChats()
+                                                },
+                                            )
                                         },
                                     )
                                 }
@@ -2840,7 +2841,7 @@ fun AppNavHost(
 private fun NavHostController.navigateToIdentity(odinId: String) {
     navigate(
         Route.ContactBookDetail(
-            uniqueId = Md5.toGuidId(odinId.lowercase()).toString(),
+            uniqueId = contactUniqueId(odinId),
             odinId = odinId,
         )
     )

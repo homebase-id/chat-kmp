@@ -267,7 +267,7 @@
     <string name="settings_appearance">Udseende</string>
     <string name="settings_haptic_feedback">Haptisk feedback</string>
     <string name="connections_already_sent_title">Anmodning allerede sendt</string>
-    <string name="connections_already_sent_text">En forbindelsesanmodning til %1$s findes allerede. Åbn ejer konsollen for at se eller administrere den.</string>
+    <string name="connections_already_sent_text">En forbindelsesanmodning til %1$s findes allerede.</string>
     <string name="connections_refresh">Opdater</string>
     <string name="connections_new_request">Ny forbindelsesanmodning</string>
     <string name="connections_received_timestamp">Modtaget %1$s</string>

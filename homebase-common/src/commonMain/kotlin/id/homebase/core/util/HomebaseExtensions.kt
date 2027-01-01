@@ -3,10 +3,6 @@ package id.homebase.core.util
 import id.homebase.api.common.OdinId
 import io.ktor.http.encodeURLParameter
 
-fun OdinId.buildConnectToIdentityUrl(connectId: OdinId): String {
-    return "https://${this.domainName}/owner/connections/${connectId.domainName}/connect"
-}
-
 /** Where in the owner console the owner does what the app only shows. */
 enum class OwnerConsolePage(internal val path: String) {
     /** Also where the password, the phrase and the recovery email are verified or changed. */

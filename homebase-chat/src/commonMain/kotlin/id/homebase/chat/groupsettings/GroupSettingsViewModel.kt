@@ -43,7 +43,6 @@ import id.homebase.core.contacts.ContactService
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.settings.UserPreferences
 import id.homebase.core.ui.navigation.Route
-import id.homebase.core.util.buildConnectToIdentityUrl
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -79,6 +78,11 @@ class GroupSettingsViewModel(
 
     init {
         loadOverview()
+        viewModelScope.launch {
+            contactService.contacts.collect {
+                _uiState.update { state -> state.withContacts(state.contacts.map { contactService.resolveByOdinId(it.odinId) }) }
+            }
+        }
         viewModelScope.launch {
             conversationStream.start()
             // conversationStream.conversations is a StateFlow over the WHOLE
@@ -166,7 +170,7 @@ class GroupSettingsViewModel(
 
             is GroupSettingsUiAction.ShowMemberSheet -> {
                 _uiState.update {
-                    it.copy(uiSheet = GroupSettingsUiSheet.Member(action.contact.id))
+                    it.copy(uiSheet = GroupSettingsUiSheet.Member(action.contact.odinId))
                 }
             }
 
@@ -284,13 +288,8 @@ class GroupSettingsViewModel(
                 _uiState.update { it.copy(uiDialog = GroupSettingsUiDialog.RemoveFromGroup(action.contact)) }
             }
 
-            is GroupSettingsUiAction.ConnectToIdentity -> {
-                viewModelScope.launch {
-                    val currentUser = credentialsManager.requireActiveCredentials().domain
-                    val url = currentUser.buildConnectToIdentityUrl(action.odinId)
-                    _uiState.update { it.copy(uiEvent = GroupSettingsUiEvent.OpenUrl(url)) }
-                }
-            }
+            is GroupSettingsUiAction.ConnectToIdentity ->
+                _uiState.update { it.copy(uiEvent = GroupSettingsUiEvent.OpenConnectRequest(action.odinId)) }
 
             is GroupSettingsUiAction.HealGroupClicked -> {
                 val conversation = uiState.value.conversation ?: return

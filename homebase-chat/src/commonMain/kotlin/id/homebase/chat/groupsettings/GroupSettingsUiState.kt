@@ -7,6 +7,7 @@ import id.homebase.api.client.drives.files.TransferStatus
 import id.homebase.api.client.peer.FileExistsOnPeerResponse
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationsettings.ConversationOverview
+import id.homebase.core.contacts.ContactConnectionState
 import id.homebase.core.contacts.ContactUiModel
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.services.toErrorDetailRes
@@ -66,6 +67,15 @@ data class GroupSettingsUiState(
 ) {
     /** Any admin's Heal tells every member the group as it is. */
     val tellsTheGroup: Boolean get() = isCurrentUserGroupAdmin && !isLegacyGroup
+
+    /** Someone who has connected since loses their introduction check: its answer was about before. */
+    fun withContacts(contacts: List<ContactUiModel>): GroupSettingsUiState {
+        val wereConnected = this.contacts.connectedIds()
+        return copy(contacts = contacts, introductionPreflight = introductionPreflight?.minus(contacts.connectedIds() - wereConnected))
+    }
+
+    private fun List<ContactUiModel>.connectedIds(): Set<OdinId> =
+        filter { it.connectionState == ContactConnectionState.Connected }.mapTo(mutableSetOf()) { it.odinId }
 
     /**
      * True when the Heal button should be enabled.
@@ -253,7 +263,7 @@ sealed interface GroupSettingsUiEvent {
     data class ShowContactInfo(val odinId: String) : GroupSettingsUiEvent
     data class ShowAddMembers(val conversationId: String) : GroupSettingsUiEvent
     data class ShowEditGroup(val conversationId: String) : GroupSettingsUiEvent
-    data class OpenUrl(val url: String) : GroupSettingsUiEvent
+    data class OpenConnectRequest(val odinId: OdinId) : GroupSettingsUiEvent
     data class HealCompleted(
         val mainHealed: Boolean,
         val adminHealed: Boolean,
@@ -277,7 +287,7 @@ sealed interface GroupSettingsUiDialog {
 }
 
 sealed interface GroupSettingsUiSheet {
-    data class Member(val contactId: Uuid): GroupSettingsUiSheet
+    data class Member(val odinId: OdinId): GroupSettingsUiSheet
 
     /**
      * Streams one row per (peer, action) while a heal is in flight. Rows are
