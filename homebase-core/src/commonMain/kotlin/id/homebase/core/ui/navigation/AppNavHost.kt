@@ -544,24 +544,15 @@ fun AppNavHost(
     val selectedItem = topLevelRoutes.selectedFor(selectedTab)
     // The rail's avatar opens Settings, so it takes the selection for as long as the pane floats over the tab.
     val settingsOpen = currentDestination?.hasRoute(Route.Settings::class) == true
-    // Contacts keeps its tab, but asked for by name it doesn't open on Calls, which has its own card.
-    val openContactBook: () -> Unit = {
-        if (contactBookViewModel?.uiState?.value?.selectedTab == ContactTab.CALLS) {
-            contactBookViewModel.onAction(ContactBookUiAction.TabSelected(ContactTab.KNOWN))
-        }
-        navController.openApp(Route.ContactBook)
-    }
-    // Not a route argument: openApp restores the saved Contacts entry, which keeps its old arguments.
-    val openCalls: () -> Unit = {
-        contactBookViewModel?.onAction(ContactBookUiAction.TabSelected(ContactTab.CALLS))
-        navController.openApp(Route.ContactBook)
-    }
-    val openNewContacts: () -> Unit = {
-        contactBookViewModel?.onAction(ContactBookUiAction.TabSelected(ContactTab.NEW))
+    // Contacts keeps its tab when none is asked for, but doesn't open on Calls, which has its own card.
+    // The tab is not a route argument: openApp restores the saved Contacts entry, which keeps its old arguments.
+    val openContacts: (ContactTab?) -> Unit = { asked ->
+        val tab = asked ?: ContactTab.KNOWN.takeIf { contactBookViewModel?.uiState?.value?.selectedTab == ContactTab.CALLS }
+        if (tab != null) contactBookViewModel?.onAction(ContactBookUiAction.TabSelected(tab))
         navController.openApp(Route.ContactBook)
     }
     // The notification collector may have started before sign-in, when there is no contact book yet.
-    val currentOpenNewContacts by rememberUpdatedState(openNewContacts)
+    val currentOpenContacts by rememberUpdatedState(openContacts)
     val openLocation: () -> Unit = { navController.openApp(Route.Location) }
     val openSecurityPlace: (SecurityPlace, Boolean) -> Unit = { place, helpOthers ->
         when {
@@ -848,8 +839,8 @@ fun AppNavHost(
     val appsPageLinks = AppsPageLinks(
         onOpenApp = { page ->
             when (page) {
-                AppsPage.Calls -> openCalls()
-                AppsPage.Contacts -> openContactBook()
+                AppsPage.Calls -> openContacts(ContactTab.CALLS)
+                AppsPage.Contacts -> openContacts(null)
                 else -> navController.openApp(page.appRoute)
             }
         },
@@ -966,8 +957,7 @@ fun AppNavHost(
                 is NotificationNavigationEvent.OpenUrl -> uriHandler.openUrl(event.url)
 
                 is NotificationNavigationEvent.OpenContact -> {
-                    val domain = event.odinId.lowercase()
-                    Logger.i(tag = "AppNavHost") { "OpenContact received: $domain" }
+                    Logger.i(tag = "AppNavHost") { "OpenContact received: ${event.odinId}" }
                     // Cold-start safety: a tap can land while the host is
                     // still on Route.AppLoading, whose ChatList navigation pops (inclusive) —
                     // anything pushed before that would go with it. Gate on ChatList being in the
@@ -975,20 +965,14 @@ fun AppNavHost(
                     navController.awaitChatList()
                     // Push the contact book first so back-press from the contact lands on the
                     // contacts tab rather than dropping straight out to chat.
-                    openContactBook()
-                    navController.navigate(
-                        // The contact book's key for an identity, saved as a contact or not.
-                        Route.ContactBookDetail(
-                            uniqueId = Md5.toGuidId(domain).toString(),
-                            odinId = domain,
-                        )
-                    )
+                    currentOpenContacts(null)
+                    navController.navigateToIdentity(event.odinId)
                 }
 
                 is NotificationNavigationEvent.OpenNewContacts -> {
                     Logger.i(tag = "AppNavHost") { "OpenNewContacts received" }
                     navController.awaitChatList()
-                    currentOpenNewContacts()
+                    currentOpenContacts(ContactTab.NEW)
                 }
 
                 is NotificationNavigationEvent.OpenSecurity -> {

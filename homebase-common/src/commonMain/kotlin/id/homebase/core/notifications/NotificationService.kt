@@ -80,35 +80,9 @@ data class SubscriptionVerificationDetail(
     val friendlyName: String? = null,
 )
 
-/**
- * Builds the browser-redirect navigation event for a tapped notification from a
- * web-app companion (community). These open the *logged-in*
- * identity's own web app — never the message sender's domain: the companion web
- * clients are served from and authenticated against our own identity, and the
- * author's host has no session for us. Faithful to the RN app, which built these
- * from getIdentity().
- *
- * @param ownDomain the active (logged-in) identity's domain, or null when logged
- *   out / credentials not yet ready — in which case there is nothing to open.
- * @return the [NotificationNavigationEvent.OpenUrl] to emit, or null for a null
- *   domain or a non-companion appId (e.g. chat, which navigates in-app).
- */
-internal fun buildCompanionAppUrlEvent(
-    appId: String,
-    ownDomain: String?,
-    typeId: String,
-    tagId: String,
-): NotificationNavigationEvent.OpenUrl? {
-    if (ownDomain.isNullOrBlank()) return null
-    return when (appId) {
-        COMMUNITY_APP_ID ->
-            NotificationNavigationEvent.OpenUrl(
-                "https://$ownDomain/apps/community/redirect/$typeId/$tagId"
-            )
-
-        else -> null
-    }
-}
+/** Community has no screen here, so it opens in the browser: at our own domain, never the sender's. Null when logged out. */
+internal fun buildCommunityTapEvent(ownDomain: String?, typeId: String, tagId: String): NotificationNavigationEvent.OpenUrl? =
+    ownDomain?.ifBlank { null }?.let { NotificationNavigationEvent.OpenUrl("https://$it/apps/community/redirect/$typeId/$tagId") }
 
 /** Every owner notification opens in the app, one of a type this version doesn't know included. */
 internal fun buildOwnerTapEvent(typeId: String, senderId: String?): NotificationNavigationEvent = when (typeId) {
@@ -134,9 +108,6 @@ internal fun buildOwnerTapEvent(typeId: String, senderId: String?): Notification
     else -> NotificationNavigationEvent.OpenApp(Route.Home)
 }
 
-/** Apps whose notifications open the logged-in identity's own web app in the browser. */
-internal val COMPANION_APP_IDS = setOf(COMMUNITY_APP_ID)
-
 /**
  * A feed tap opens in-app. [tagId] is the post's globalTransitId (new post, comment) or our own
  * post's fileId (reaction); PostDetail resolves either.
@@ -152,12 +123,12 @@ internal fun buildFeedTapEvent(tagId: String): NotificationNavigationEvent {
 }
 
 /**
- * How long a companion-app tap waits for credentials to be restored before
+ * How long a Community tap waits for credentials to be restored before
  * giving up. Mirrors BackgroundSyncOrchestrator's AUTH_RESTORE_TIMEOUT: the
  * observed cold-wake restore window is ~12 ms, and 2 s leaves headroom for a
  * slow-disk / contended-Koin-init start without hanging a logged-out tap.
  */
-private val COMPANION_AUTH_RESTORE_TIMEOUT = 2.seconds
+private val COMMUNITY_AUTH_RESTORE_TIMEOUT = 2.seconds
 
 /**
  * Sender-side placeholder body for chat pushes (ChatMessageSenderService) — not real
@@ -179,28 +150,15 @@ private val NOTIFICATION_LABELS = ChatNotificationLabels(
     senderPrefix = { sender, text -> TranslationUtil.getString(MR.string.chat_preview_sender_prefix, sender, text) },
 )
 
-/**
- * Resolves the companion-app redirect event, AWAITING auth restoration so a tap
- * from a killed app isn't dropped while `YouAuthFlowManager.restoreSession()` is
- * still loading credentials — the cold-start counterpart of the background-sync
- * race closed by [awaitAuthRestored]. The own-identity domain is read from the
- * resolved [YouAuthState.Authenticated]; returns null when auth does not resolve
- * to Authenticated within [timeout] (logged out / wedged restore) or the app is
- * not a companion.
- *
- * Extracted as a top-level suspend function so it's unit-testable with virtual
- * time, without constructing NotificationService's dependency graph.
- */
-internal suspend fun resolveCompanionAppUrlEvent(
-    appId: String,
+/** The [buildCommunityTapEvent] for who is signed in, waiting up to [timeout] for a cold start to restore it. */
+internal suspend fun resolveCommunityTapEvent(
     authState: StateFlow<YouAuthState>,
     typeId: String,
     tagId: String,
     timeout: Duration,
 ): NotificationNavigationEvent.OpenUrl? {
     val resolved = awaitAuthRestored(authState, timeout)
-    val ownDomain = (resolved as? YouAuthState.Authenticated)?.identity?.domainName
-    return buildCompanionAppUrlEvent(appId, ownDomain, typeId, tagId)
+    return buildCommunityTapEvent((resolved as? YouAuthState.Authenticated)?.identity?.domainName, typeId, tagId)
 }
 
 /**
@@ -218,7 +176,7 @@ class NotificationService(
     private val eventBus: EventBus,
     /**
      * Narrow seam onto [id.homebase.api.youauth.YouAuthFlowManager.authState] so
-     * a companion-app tap can await credential restoration (cold-start race).
+     * a Community tap can await credential restoration (cold-start race).
      * A `StateFlow<YouAuthState>` rather than the whole manager keeps the
      * resolver unit-testable — same pattern as [id.homebase.core.sync.BackgroundSyncOrchestrator].
      */
@@ -817,29 +775,15 @@ class NotificationService(
                 appId == FEED_APP_ID ->
                     emitNavigationEvent(buildFeedTapEvent(tagId))
 
-                appId in COMPANION_APP_IDS -> {
-                    // Community opens the *logged-in* identity's
-                    // own web app in the browser (see buildCompanionAppUrlEvent) —
-                    // never the sender's host. Resolve the domain by AWAITING auth
-                    // restoration so a tap from a KILLED app isn't dropped while
-                    // restoreSession() is still loading credentials (cold-start
-                    // race). Emit off the injected scope into the buffered nav
-                    // Channel, which queues the event until the UI collector attaches.
+                appId == COMMUNITY_APP_ID -> {
+                    // On a cold start the credentials are still being restored; the navigation Channel keeps
+                    // the event until the UI collects it.
                     scope.launch {
-                        val event = resolveCompanionAppUrlEvent(
-                            appId = appId,
-                            authState = authState,
-                            typeId = typeId,
-                            tagId = tagId,
-                            timeout = COMPANION_AUTH_RESTORE_TIMEOUT,
-                        )
+                        val event = resolveCommunityTapEvent(authState, typeId, tagId, COMMUNITY_AUTH_RESTORE_TIMEOUT)
                         if (event != null) {
                             emitNavigationEvent(event)
                         } else {
-                            Logger.w(tag = "NotificationService") {
-                                "Companion tap produced no navigation " +
-                                        "(credentials unavailable) appId=$appId"
-                            }
+                            Logger.w(tag = "NotificationService") { "Community tap opened nothing: credentials unavailable" }
                         }
                     }
                 }

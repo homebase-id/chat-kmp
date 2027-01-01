@@ -1,10 +1,14 @@
 package id.homebase.core.notifications
 
+import id.homebase.core.config.MAIL_APP_ID
+import id.homebase.core.config.OWNER_APP_ID
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenApp
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenContact
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenNewContacts
 import id.homebase.core.notifications.NotificationNavigationEvent.OpenSecurity
 import id.homebase.core.ui.navigation.Route
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -56,4 +60,13 @@ class OwnerTapEventTest {
     @Test
     fun anUnknownTypeOpensTheAppsHome() =
         assertEquals(OpenApp(Route.Home), buildOwnerTapEvent("11111111-2222-4333-8444-555555555555", sam))
+
+    @Test
+    fun tappingAnOwnerOrMailNotificationStaysInTheApp() = runTest {
+        val service = notificationService(backgroundScope)
+        service.handleNotificationClicked(push(OWNER_APP_ID, "2cc468af-109b-4216-8119-542401e32f4d", senderId = sam))
+        assertEquals(OpenContact(sam), service.navigationEvents.first())
+        service.handleNotificationClicked(push(MAIL_APP_ID, "11111111-2222-4333-8444-555555555555"))
+        assertEquals(OpenApp(Route.Email), service.navigationEvents.first())
+    }
 }

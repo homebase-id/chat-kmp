@@ -2,11 +2,6 @@ package id.homebase.core.notifications
 
 import id.homebase.api.common.OdinId
 import id.homebase.api.youauth.YouAuthState
-import id.homebase.core.config.AppConfig
-import id.homebase.core.config.COMMUNITY_APP_ID
-import id.homebase.core.config.FEED_APP_ID
-import id.homebase.core.config.MAIL_APP_ID
-import id.homebase.core.config.OWNER_APP_ID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -17,21 +12,8 @@ import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-/**
- * Pins the redirect URL a tapped notification builds for the web-app companions
- * (community). These open the *logged-in* identity's own web
- * app — NOT the message sender's domain. The companion web clients are served
- * from and authenticated against our own identity; the author's host has no
- * session for us. Mirrors the RN app (which built these from getIdentity()).
- *
- * Regression guards:
- *  - the original KMP port used notification.senderId here, sending the user to
- *    a stranger's domain on tap;
- *  - reading the domain synchronously dropped the tap on cold start, before
- *    restoreSession() had populated credentials — [resolveCompanionAppUrlEvent]
- *    awaits auth restoration (reusing awaitAuthRestored) to close that race.
- */
-class CompanionAppUrlTest {
+/** A Community tap opens our own web app, never the sender's domain, and is not dropped on a cold start. */
+class CommunityTapTest {
 
     private val ownDomain = "frodo.dotyou.cloud"
 
@@ -42,12 +24,11 @@ class CompanionAppUrlTest {
             sharedSecret = "sec",
         )
 
-    // region buildCompanionAppUrlEvent — pure URL mapping
+    // region buildCommunityTapEvent — pure URL mapping
 
     @Test
     fun community_opensOwnIdentityRedirect() {
-        val event = buildCompanionAppUrlEvent(
-            appId = COMMUNITY_APP_ID,
+        val event = buildCommunityTapEvent(
             ownDomain = ownDomain,
             typeId = "channel-1",
             tagId = "msg-9",
@@ -61,48 +42,27 @@ class CompanionAppUrlTest {
     }
 
     @Test
-    fun ownerAndMail_openNoWebPage() {
-        // Both pages are gone from the web.
-        assertNull(buildCompanionAppUrlEvent(OWNER_APP_ID, ownDomain, "x", "y"))
-        assertNull(buildCompanionAppUrlEvent(MAIL_APP_ID, ownDomain, "thread-1", ""))
-        assertEquals(setOf(COMMUNITY_APP_ID), COMPANION_APP_IDS)
-    }
-
-    @Test
-    fun feed_isNotACompanion() {
-        // The web feed app has no /apps/feed/post/{id} route: that URL 404'd in a Custom Tab.
-        assertNull(buildCompanionAppUrlEvent(FEED_APP_ID, ownDomain, "", "post-7"))
-    }
-
-    @Test
     fun nullDomain_whenLoggedOut_returnsNull() {
         // No active credentials → nothing to open; must not fabricate a URL.
-        assertNull(buildCompanionAppUrlEvent(COMMUNITY_APP_ID, null, "a", "b"))
+        assertNull(buildCommunityTapEvent(null, "a", "b"))
     }
 
     @Test
     fun blankDomain_returnsNull() {
         // Guards the isBlank() half of the isNullOrBlank() check: an empty domain
         // must not produce "https:///apps/community/...".
-        assertNull(buildCompanionAppUrlEvent(COMMUNITY_APP_ID, "", "a", "b"))
-    }
-
-    @Test
-    fun unknownApp_returnsNull() {
-        // Chat (and anything else) navigates in-app, not via this helper.
-        assertNull(buildCompanionAppUrlEvent(AppConfig.APP_ID, ownDomain, "a", "b"))
+        assertNull(buildCommunityTapEvent("", "a", "b"))
     }
 
     // endregion
 
-    // region resolveCompanionAppUrlEvent — awaits credential restoration (cold-start race)
+    // region resolveCommunityTapEvent — awaits credential restoration (cold-start race)
 
     @Test
     fun resolve_whenAlreadyAuthenticated_returnsUrl() = runTest {
         val authState = MutableStateFlow<YouAuthState>(authenticated)
 
-        val event = resolveCompanionAppUrlEvent(
-            appId = COMMUNITY_APP_ID,
+        val event = resolveCommunityTapEvent(
             authState = authState,
             typeId = "channel-1",
             tagId = "msg-9",
@@ -124,8 +84,7 @@ class CompanionAppUrlTest {
         val authState = MutableStateFlow<YouAuthState>(YouAuthState.Initializing)
 
         val job = launch {
-            val event = resolveCompanionAppUrlEvent(
-                appId = COMMUNITY_APP_ID,
+            val event = resolveCommunityTapEvent(
                 authState = authState,
                 typeId = "c",
                 tagId = "m",
@@ -154,7 +113,7 @@ class CompanionAppUrlTest {
         val authState = MutableStateFlow<YouAuthState>(YouAuthState.Initializing)
 
         assertNull(
-            resolveCompanionAppUrlEvent(COMMUNITY_APP_ID, authState, "c", "m", 2.seconds)
+            resolveCommunityTapEvent(authState, "c", "m", 2.seconds)
         )
     }
 
@@ -164,7 +123,7 @@ class CompanionAppUrlTest {
         val authState = MutableStateFlow<YouAuthState>(YouAuthState.Unauthenticated)
 
         assertNull(
-            resolveCompanionAppUrlEvent(COMMUNITY_APP_ID, authState, "c", "m", 2.seconds)
+            resolveCommunityTapEvent(authState, "c", "m", 2.seconds)
         )
     }
 
