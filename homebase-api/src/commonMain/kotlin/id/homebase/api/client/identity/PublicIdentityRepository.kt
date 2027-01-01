@@ -24,8 +24,7 @@ private const val TAG = "PublicIdentityRepository"
  *
  * Also exposes lower-level helpers ([fetchSiteData], [siteDataSectionHeader],
  * [siteDataSectionData]) that other components can reuse when they need to extract
- * additional sections from the same document — `OwnerSessionRepository` uses this to
- * also pull the `photo` section for the signed-in user.
+ * additional sections from the same document.
  */
 class PublicIdentityRepository(
     private val httpClient: HttpClient
@@ -116,8 +115,8 @@ class PublicIdentityRepository(
 }
 
 /**
- * Returns the `files[0].header` JSON object for the named section (e.g. "name", "photo",
- * "status") of a `sitedata.json` root array, or `null` if the section isn't present.
+ * Returns the `files[0].header` JSON object for the named section (e.g. "name", "status")
+ * of a `sitedata.json` root array, or `null` if the section isn't present.
  */
 fun JsonArray.siteDataSectionHeader(sectionName: String): JsonObject? {
     val section = find {

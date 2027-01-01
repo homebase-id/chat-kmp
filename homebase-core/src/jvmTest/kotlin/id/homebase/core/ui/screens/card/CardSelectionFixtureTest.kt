@@ -5,7 +5,7 @@ import id.homebase.api.client.drives.AclViewer
 import id.homebase.api.client.profile.ProfileAttribute
 import id.homebase.api.client.profile.ProfileAttributeTypes
 import id.homebase.api.client.profile.ProfileVisibility
-import id.homebase.core.ui.screens.profile.visibleAttribute
+import id.homebase.api.client.profile.visibleAttribute
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
