@@ -61,7 +61,7 @@ class AppUpdatePromptTest {
     fun theCardUpdatesOrWaitsAndCannotStartTwice() = runComposeUiTest {
         var starting by mutableStateOf(false)
         setContent { MaterialTheme { AppUpdateCard(visible = true, starting = starting, onUpdate = { updated++ }, onLater = { putOff++ }) } }
-        onNodeWithText("You're missing fixes").assertIsDisplayed()
+        onNodeWithText("A new version is ready ✨").assertIsDisplayed()
         onNodeWithText("Update now").performClick()
         onNodeWithText("Later").performClick()
         assertEquals(1 to 1, updated to putOff)
