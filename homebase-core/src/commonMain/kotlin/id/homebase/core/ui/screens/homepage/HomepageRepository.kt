@@ -3,6 +3,8 @@ package id.homebase.core.ui.screens.homepage
 import co.touchlab.kermit.Logger
 import id.homebase.api.HomebaseProtocol
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.NetworkException
+import id.homebase.api.client.OdinClientErrorCode
 import id.homebase.api.client.drives.AccessControlList
 import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
@@ -11,16 +13,21 @@ import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
 import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.drives.SystemDriveConstants
+import id.homebase.api.client.drives.files.DriveFileHttpProvider
+import id.homebase.api.client.drives.files.FileVersionTag
 import id.homebase.api.client.drives.files.PayloadFile
 import id.homebase.api.client.drives.files.SecurityGroupType
 import id.homebase.api.client.drives.query.FileQueryParams
+import id.homebase.api.client.drives.query.forEachPage
 import id.homebase.api.client.drives.upload.PayloadDeleteKey
 import id.homebase.api.client.drives.upload.UpdateFileByFileIdRequest
 import id.homebase.api.client.drives.upload.UpdateManifest
 import id.homebase.api.client.drives.upload.UploadAppFileMetaData
 import id.homebase.api.client.drives.upload.UploadFileMetadata
+import id.homebase.api.client.drives.upload.UploadFileRequest
 import id.homebase.api.client.drives.upload.headerOnlyUpdate
 import id.homebase.api.client.drives.upload.updateUnlessChangedElsewhere
+import id.homebase.api.client.isTransientNetworkFailure
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.client.profile.ProfileProvider
@@ -36,6 +43,10 @@ import id.homebase.upload.UploadOptions
 import id.homebase.upload.UploadService
 import id.homebase.upload.UploadSource
 import id.homebase.upload.UserUploadBuilder
+import io.ktor.client.HttpClient
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.isSuccess
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.coroutineScope
@@ -55,14 +66,20 @@ private val THEME_SECTION = Uuid.parse("ce23fd9d-07e1-2673-9c13-2210d5ae189b")
 // The site's profile has the drive's own id.
 private val HomepageDriveId = SystemDriveConstants.homePageConfigDrive.alias
 
-/** The stored Theme attribute as it was read: [file] is null while the identity has none. */
-class HomepageTheme(val file: HomebaseFile?, val attribute: JsonObject, val settings: HomepageSettings)
+/** The stored Theme attribute as it was read: [file] is null while the identity has none. [siteName] is the active site's. */
+class HomepageTheme(val file: HomebaseFile?, val attribute: JsonObject, val settings: HomepageSettings, val siteName: String? = null)
 
 interface HomepageStore {
+    /** What the website offers to choose from. */
+    suspend fun templates(): List<HomepageTemplate>
+
     suspend fun load(): HomepageTheme
 
-    /** False when the attribute changed or went since [theme] was read: nothing is written then. */
-    suspend fun save(theme: HomepageTheme, to: HomepageSettings): Boolean
+    /**
+     * False when the attribute changed or went since [theme] was read: the homepage stays as it is then. [template] is the
+     * one [to] chooses. Saved, a former free page's public files go for good.
+     */
+    suspend fun save(theme: HomepageTheme, to: HomepageSettings, template: HomepageTemplate?): Boolean
 }
 
 /** An image this platform can't decode: sent as it is, visitors' browsers may not show it. */
@@ -78,13 +95,50 @@ class HomepageRepository(
     private val uploadService: UploadService,
     private val fileOps: FileOperationsProvider,
     private val payloadReader: PayloadReader,
+    private val httpClient: HttpClient,
 ) : HomepageStore {
+    // A try whose answer was lost may still have made the site: the server refuses a second one with the same id.
+    private val newSiteIds = mutableMapOf<String, Uuid>()
+
+    override suspend fun templates(): List<HomepageTemplate> {
+        val identity = app.session.credentials.requireActiveDomain()
+        val list = try {
+            val response = httpClient.get(identity.homepageTemplateUrl("templates.json"))
+            if (!response.status.isSuccess()) throw NoTemplates()
+            response.bodyAsText()
+        } catch (e: Exception) {
+            throw if (e.isTransientNetworkFailure()) NetworkException(e) else e
+        }
+        return homepageTemplates(list, identity)
+    }
+
     override suspend fun load(): HomepageTheme {
         val shown = shownTheme(themeFiles(skipUnreadable = true), ::attributeOf)
         // One that only can't be read here fails the load: a save would refuse to make a second one.
         if (shown == null) themeFiles()
         val (file, attribute) = shown ?: (null to newThemeAttribute())
-        return HomepageTheme(file, attribute, homepageSettings(attribute.data()) { key -> file?.homepageImage(key) })
+        val active = attribute.data().activeSiteId()?.let { id -> ownSites().firstOrNull { it.file.fileId == id } }
+        val settings = homepageSettings(attribute.data(), active?.template) { key -> file?.homepageImage(key) }
+        return HomepageTheme(file, attribute, settings, active?.name)
+    }
+
+    /** The newest first, by their headers. */
+    private suspend fun ownSites(): List<OwnSite> = filesOf(SITE_FILE_TYPE).mapNotNull(::ownSite)
+
+    private suspend fun filesOf(vararg types: Int): List<HomebaseFile> {
+        val files = mutableListOf<HomebaseFile>()
+        app.query.forEachPage(
+            driveId = HomepageDriveId,
+            params = FileQueryParams(fileType = types.toList()),
+            options = QueryBatchResultOptionsRequest(
+                maxRecords = DriveFileHttpProvider.FILE_BATCH,
+                includeMetadataHeader = true,
+                ordering = QueryBatchSortOrder.NewestFirst,
+                sorting = QueryBatchSortField.CreatedDate,
+            ),
+            skipUnreadable = true,
+        ) { page -> files.addAll(page.searchResults.filter { it.fileState == FileState.Active }); true }
+        return files
     }
 
     // In the order the server publishes them (odin-core ProfilePublishService).
@@ -106,73 +160,126 @@ class HomepageRepository(
     ).searchResults.filter { it.fileState == FileState.Active }
 
     private suspend fun attributeOf(file: HomebaseFile): JsonObject {
-        val content = file.fileMetadata.appData.content?.takeIf { it.isNotBlank() }
-            ?: payloadReader.bytesWithServerKey(
-                PayloadLocation.Own(HomepageDriveId, file.fileId),
-                CONTENT_PAYLOAD_KEY,
-                version = file.fileMetadata.getPayloadDescriptor(CONTENT_PAYLOAD_KEY)?.version,
-            )?.decodeToString()
+        val content = file.fileMetadata.appData.content?.takeIf { it.isNotBlank() } ?: contentPayload(file)
         return Json.parseToJsonElement(checkNotNull(content) { "the home page's settings file ${file.fileId} has no content" }).jsonObject
     }
 
-    override suspend fun save(theme: HomepageTheme, to: HomepageSettings): Boolean = coroutineScope {
+    private suspend fun contentPayload(file: HomebaseFile): String? = payloadReader.bytesWithServerKey(
+        PayloadLocation.Own(HomepageDriveId, file.fileId),
+        CONTENT_PAYLOAD_KEY,
+        version = file.fileMetadata.getPayloadDescriptor(CONTENT_PAYLOAD_KEY)?.version,
+    )?.decodeToString()
+
+    override suspend fun save(theme: HomepageTheme, to: HomepageSettings, template: HomepageTemplate?): Boolean {
         // Made elsewhere meanwhile, or by an earlier save whose answer was lost: a second one would hide it.
-        if (theme.file == null && themeFiles().isNotEmpty()) return@coroutineScope false
-        val change = homepageChange(theme, to)
-        val temps = mutableListOf<String>()
-        suspend fun temp(bytes: ByteArray, suffix: String) = fileOps.writeBytesToTempFile(bytes, "homepage_", suffix).also { temps += it }
-        try {
-            val images = UserUploadBuilder.build(
-                sources = change.images.map { (_, image) -> UploadSource(temp(image.bytes, "." + extensionForContentType(image.contentType)), image.contentType) },
-                options = UploadOptions(quality = MediaQuality.STANDARD, metadata = MetadataPolicy.STRIP),
-                fileOps = fileOps,
-            ) { change.images[it].first }
-            images.payloads.requireReadable()
-            val overflow = change.overflow?.let { PayloadFile(CONTENT_PAYLOAD_KEY, temp(it.encodeToByteArray(), ".json"), contentType = "application/json") }
-            val picked = images.payloads.firstOrNull { it.key == PHOTO_PAYLOAD_KEY }
-            val metadata = change.metadata.let {
-                if (picked == null) it else it.copy(appData = it.appData.copy(previewThumbnail = picked.previewThumbnail))
-            }
-            val keyHeader = if (metadata.isEncrypted) checkNotNull(theme.file).keyHeader.withNewIv() else KeyHeader.empty()
-            val prepared = uploadService.prepare(
-                MediaUploadSpec(
-                    driveId = HomepageDriveId,
-                    uniqueId = checkNotNull(metadata.appData.uniqueId),
-                    keyHeader = keyHeader,
-                    bundle = PayloadBundle(images.payloads + listOfNotNull(overflow), images.thumbnails, images.previewThumbs),
-                    metadata = metadata,
-                ),
-                scope = this,
-            )
-            try {
-                val request = prepared.request
-                if (theme.file == null) {
-                    checkNotNull(app.uploads.uploadFile(request)) { "creating the home page's settings returned nothing" }
-                    true
-                } else {
-                    app.uploads.updateUnlessChangedElsewhere(
-                        UpdateFileByFileIdRequest(
-                            driveId = HomepageDriveId,
-                            fileId = theme.file.fileId,
-                            keyHeader = keyHeader.takeIf { metadata.isEncrypted },
-                            instructions = headerOnlyUpdate().copy(
-                                manifest = UpdateManifest.build(
-                                    payloads = request.payloads,
-                                    toDeletePayloads = change.removed.map(::PayloadDeleteKey),
-                                    thumbnails = request.thumbnails,
-                                ),
+        if (theme.file == null && themeFiles().isNotEmpty()) return false
+        val site = if (to.choice is HomepageChoice.Template && to.choice != theme.settings.choice) siteFrom(checkNotNull(template)) else null
+        if (!saveTheme(theme, homepageChange(theme, to, site))) return false
+        deleteFormerPage()
+        return true
+    }
+
+    /** The owner's own site made from [template], as it is now; made here when there is none. */
+    private suspend fun siteFrom(template: HomepageTemplate): ActiveSite {
+        val own = ownSites().firstOrNull { it.template == template.id }
+        val site = if (own == null) template.site else siteIn(own.file)
+        if (site == null || !site.hasPages()) throw UnusableSite("the site ${own?.file?.fileId} from the template ${template.id}")
+        return ActiveSite(own?.file?.fileId ?: create(newSite(template, newSiteIds.getOrPut(template.id) { Uuid.random() })), site)
+    }
+
+    private suspend fun siteIn(file: HomebaseFile): JsonObject? {
+        val isLarge = file.fileMetadata.getPayloadDescriptor(CONTENT_PAYLOAD_KEY) != null
+        val content = if (isLarge) contentPayload(file) else file.fileMetadata.appData.content
+        return content?.let { Json.parseToJsonElement(it).jsonObject["site"] as? JsonObject }
+    }
+
+    private suspend fun create(site: NewSite): Uuid = withTempFiles { temp ->
+        val payloads = listOfNotNull(site.overflow?.let { jsonPayload(temp(it.encodeToByteArray(), ".json")) })
+        send(site.metadata, KeyHeader.newRandom16(), PayloadBundle(payloads, emptyList(), emptyList())) { request ->
+            checkNotNull(app.uploads.uploadFile(request)) { "creating the site returned nothing" }.fileId
+        }
+    }
+
+    private suspend fun saveTheme(theme: HomepageTheme, change: HomepageChange): Boolean = withTempFiles { temp ->
+        val images = UserUploadBuilder.build(
+            sources = change.images.map { (_, image) -> UploadSource(temp(image.bytes, "." + extensionForContentType(image.contentType)), image.contentType) },
+            options = UploadOptions(quality = MediaQuality.STANDARD, metadata = MetadataPolicy.STRIP),
+            fileOps = fileOps,
+        ) { change.images[it].first }
+        images.payloads.requireReadable()
+        val overflow = change.overflow?.let { jsonPayload(temp(it.encodeToByteArray(), ".json")) }
+        val picked = images.payloads.firstOrNull { it.key == PHOTO_PAYLOAD_KEY }
+        val metadata = change.metadata.let {
+            if (picked == null) it else it.copy(appData = it.appData.copy(previewThumbnail = picked.previewThumbnail))
+        }
+        val keyHeader = if (metadata.isEncrypted) checkNotNull(theme.file).keyHeader.withNewIv() else KeyHeader.empty()
+        send(metadata, keyHeader, PayloadBundle(images.payloads + listOfNotNull(overflow), images.thumbnails, images.previewThumbs)) { request ->
+            if (theme.file == null) {
+                checkNotNull(app.uploads.uploadFile(request)) { "creating the home page's settings returned nothing" }
+                true
+            } else {
+                app.uploads.updateUnlessChangedElsewhere(
+                    UpdateFileByFileIdRequest(
+                        driveId = HomepageDriveId,
+                        fileId = theme.file.fileId,
+                        keyHeader = keyHeader.takeIf { metadata.isEncrypted },
+                        instructions = headerOnlyUpdate().copy(
+                            manifest = UpdateManifest.build(
+                                payloads = request.payloads,
+                                toDeletePayloads = change.removed.map(::PayloadDeleteKey),
+                                thumbnails = request.thumbnails,
                             ),
-                            metadata = request.metadata,
-                            payloads = request.payloads,
-                            thumbnails = request.thumbnails,
                         ),
-                    )
-                }
+                        metadata = request.metadata,
+                        payloads = request.payloads,
+                        thumbnails = request.thumbnails,
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun jsonPayload(path: String) = PayloadFile(CONTENT_PAYLOAD_KEY, path, contentType = "application/json")
+
+    private suspend fun <T> withTempFiles(use: suspend (temp: suspend (bytes: ByteArray, suffix: String) -> String) -> T): T {
+        val temps = mutableListOf<String>()
+        try {
+            return use { bytes, suffix -> fileOps.writeBytesToTempFile(bytes, "homepage_", suffix).also { temps += it } }
+        } finally {
+            temps.forEach { fileOps.deleteTempFile(it) }
+        }
+    }
+
+    private suspend fun <T> send(metadata: UploadFileMetadata, keyHeader: KeyHeader, bundle: PayloadBundle, send: suspend (UploadFileRequest) -> T): T =
+        coroutineScope {
+            val uniqueId = checkNotNull(metadata.appData.uniqueId)
+            val prepared = uploadService.prepare(MediaUploadSpec(HomepageDriveId, uniqueId, keyHeader, bundle, metadata), scope = this)
+            try {
+                send(prepared.request)
             } finally {
                 prepared.discard()
             }
-        } finally {
-            temps.forEach { fileOps.deleteTempFile(it) }
+        }
+
+    /** Deletes for good what a former free page left open to anyone. The save stands when this fails, and the next one tries again. */
+    private suspend fun deleteFormerPage() {
+        try {
+            val files = filesOf(PUBLIC_PAGE_FILE_TYPE, PUBLIC_PAGE_ASSET_FILE_TYPE)
+            if (files.isEmpty()) return
+            // Read after the list: a page made public since isn't in it, so one in use is never taken for a former one.
+            val (_, settings) = checkNotNull(shownTheme(themeFiles(), ::attributeOf)) { "the home page's settings are gone" }
+            if (settings.data().namesFreePage()) return
+            files.mapNotNull { file -> file.fileMetadata.versionTag?.let { FileVersionTag(file.fileId, it) } }
+                .chunked(DriveFileHttpProvider.FILE_BATCH)
+                .forEach { batch ->
+                    val kept = app.fileHttp.hardDeleteFiles(HomepageDriveId, batch).results
+                        .filter { it.errorCode != null && it.errorCode != OdinClientErrorCode.FileNotFound }
+                    if (kept.isNotEmpty()) Logger.w(tag = "Homepage") { "a former page's public files weren't deleted: $kept" }
+                }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w(throwable = e, tag = "Homepage") { "deleting a former page's public files failed" }
         }
     }
 }
@@ -222,10 +329,10 @@ internal class HomepageChange(
     val removed: List<String>,
 )
 
-internal fun homepageChange(theme: HomepageTheme, to: HomepageSettings): HomepageChange {
+internal fun homepageChange(theme: HomepageTheme, to: HomepageSettings, site: ActiveSite? = null): HomepageChange {
     val file = theme.file
     val from = theme.settings
-    val content = JsonObject(theme.attribute + ("data" to theme.attribute.data().withChanges(from, to))).toString()
+    val content = JsonObject(theme.attribute + ("data" to theme.attribute.data().withChanges(from, to, site))).toString()
     val fits = HomebaseProtocol.fitsHeaderContent(content)
     val gone = listOfNotNull(
         CONTENT_PAYLOAD_KEY.takeIf { fits },

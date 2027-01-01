@@ -3,6 +3,8 @@ package id.homebase.core.ui.screens.homepage
 import id.homebase.core.util.FailureReason
 import id.homebase.resources.MR
 import id.homebase.resources.homepage_image_unreadable
+import id.homebase.resources.homepage_site_unusable
+import id.homebase.resources.homepage_templates_none
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -21,15 +23,25 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomepageViewModelTest {
     private class FakeStore : HomepageStore {
-        var settings = HomepageSettings(layout = HomepageLayout.Vertical, headline = "Hello")
+        var settings = HomepageSettings(choice = HomepageChoice.Template("posts"), favicon = emoji("Hello"))
         var loads = 0
         var loadError: Exception? = null
         var beforeLoad: suspend () -> Unit = {}
         var save: suspend (HomepageSettings) -> Boolean = { settings = it; true }
+        var saved: HomepageTemplate? = null
+        var lists = 0
+        var list: suspend () -> List<HomepageTemplate> = { listOf(POSTS, LINKS) }
+
+        override suspend fun templates(): List<HomepageTemplate> {
+            lists++
+            return list()
+        }
 
         override suspend fun load(): HomepageTheme {
             loads++
@@ -38,7 +50,10 @@ class HomepageViewModelTest {
             return HomepageTheme(null, newThemeAttribute(), settings)
         }
 
-        override suspend fun save(theme: HomepageTheme, to: HomepageSettings) = save(to)
+        override suspend fun save(theme: HomepageTheme, to: HomepageSettings, template: HomepageTemplate?): Boolean {
+            saved = template
+            return save(to)
+        }
     }
 
     private val dispatcher = UnconfinedTestDispatcher()
@@ -55,9 +70,9 @@ class HomepageViewModelTest {
     @Test
     fun aReturnToTheScreenKeepsTheEdits() {
         val model = viewModel()
-        model.edit { it.copy(headline = "Hi") }
+        model.edit { it.copy(favicon = emoji("Hi")) }
         model.open()
-        assertEquals("Hi", model.uiState.value.edited.headline)
+        assertEquals(emoji("Hi"), model.uiState.value.edited.favicon)
         assertEquals(1, store.loads)
     }
 
@@ -65,35 +80,35 @@ class HomepageViewModelTest {
     fun savingIsOfferedOnlyForAChange() {
         val model = viewModel()
         assertFalse(model.uiState.value.canSave)
-        model.edit { it.copy(headline = "Hi") }
+        model.edit { it.copy(favicon = emoji("Hi")) }
         assertTrue(model.uiState.value.canSave)
-        model.edit { it.copy(headline = "Hello") }
+        model.edit { it.copy(favicon = emoji("Hello")) }
         assertFalse(model.uiState.value.canSave)
     }
 
     @Test
     fun aSaveReadsTheHomePageAgain() {
         val model = viewModel()
-        model.edit { it.copy(headline = "Hi") }
+        model.edit { it.copy(favicon = emoji("Hi")) }
         model.save()
         assertEquals(2, store.loads)
         val state = model.uiState.value
-        assertEquals(HomepageUiState(theme = state.theme, edited = store.settings), state)
+        assertEquals(HomepageUiState(theme = state.theme, edited = store.settings, templates = listOf(POSTS, LINKS)), state)
         assertEquals(store.settings, state.stored)
-        assertEquals("Hi", store.settings.headline)
+        assertEquals(emoji("Hi"), store.settings.favicon)
     }
 
     @Test
     fun aRefusedSaveKeepsTheEditsUntilTheReload() {
         val model = viewModel()
         store.save = { false }
-        model.edit { it.copy(headline = "Hi") }
+        model.edit { it.copy(favicon = emoji("Hi")) }
         model.save()
         assertTrue(model.uiState.value.changedElsewhere)
-        assertEquals("Hi", model.uiState.value.edited.headline)
-        store.settings = store.settings.copy(headline = "Theirs")
+        assertEquals(emoji("Hi"), model.uiState.value.edited.favicon)
+        store.settings = store.settings.copy(favicon = emoji("Theirs"))
         model.reload()
-        assertEquals("Theirs", model.uiState.value.edited.headline)
+        assertEquals(emoji("Theirs"), model.uiState.value.edited.favicon)
         assertFalse(model.uiState.value.changedElsewhere)
     }
 
@@ -101,9 +116,9 @@ class HomepageViewModelTest {
     fun aFailedSaveKeepsTheEditsAndCanBeTriedAgain() {
         val model = viewModel()
         store.save = { throw IllegalStateException("full") }
-        model.edit { it.copy(headline = "Hi") }
+        model.edit { it.copy(favicon = emoji("Hi")) }
         model.save()
-        assertEquals("Hi", model.uiState.value.edited.headline)
+        assertEquals(emoji("Hi"), model.uiState.value.edited.favicon)
         assertTrue(model.uiState.value.canSave)
     }
 
@@ -113,13 +128,13 @@ class HomepageViewModelTest {
         val answer = CompletableDeferred<Boolean>()
         var saves = 0
         store.save = { saves++; answer.await() }
-        model.edit { it.copy(headline = "Hi") }
+        model.edit { it.copy(favicon = emoji("Hi")) }
         model.save()
         model.save()
-        model.edit { it.copy(headline = "Later") }
+        model.edit { it.copy(favicon = emoji("Later")) }
         assertEquals(1, saves)
         assertTrue(model.uiState.value.saving)
-        assertEquals("Hi", model.uiState.value.edited.headline)
+        assertEquals(emoji("Hi"), model.uiState.value.edited.favicon)
         answer.complete(true)
         assertFalse(model.uiState.value.saving)
     }
@@ -133,28 +148,28 @@ class HomepageViewModelTest {
         store.loadError = null
         model.open()
         assertNull(model.uiState.value.loadFailure)
-        assertEquals("Hello", model.uiState.value.edited.headline)
+        assertEquals(emoji("Hello"), model.uiState.value.edited.favicon)
     }
 
     @Test
     fun saveWaitsForAPickedImage() {
         val model = viewModel()
         val file = CompletableDeferred<HomepageImage.Picked>()
-        model.edit { it.copy(headline = "Hi") }
+        model.edit { it.copy(favicon = emoji("Hi")) }
         model.picked({ file.await() }) { settings, image -> settings.copy(photo = image) }
         assertFalse(model.uiState.value.canSave)
         val image = HomepageImage.Picked(byteArrayOf(1))
         file.complete(image)
         assertTrue(model.uiState.value.canSave)
         assertEquals(image, model.uiState.value.edited.photo)
-        assertEquals("Hi", model.uiState.value.edited.headline)
+        assertEquals(emoji("Hi"), model.uiState.value.edited.favicon)
     }
 
     @Test
     fun aSaveThatFailsAwayFromTheScreenIsToldOnTheReturn() = runTest {
         val model = viewModel()
         store.save = { throw UnreadableImage(PHOTO_PAYLOAD_KEY) }
-        model.edit { it.copy(headline = "Hi") }
+        model.edit { it.copy(favicon = emoji("Hi")) }
         model.save()
         assertEquals(HomepageUiEvent.SaveFailed(FailureReason.Known(MR.string.homepage_image_unreadable)), model.events.first())
     }
@@ -162,12 +177,12 @@ class HomepageViewModelTest {
     @Test
     fun aReturnWithoutEditsShowsWhatChangedMeanwhile() {
         val model = viewModel()
-        store.settings = store.settings.copy(headline = "Theirs")
+        store.settings = store.settings.copy(favicon = emoji("Theirs"))
         model.open()
-        assertEquals("Theirs", model.uiState.value.edited.headline)
+        assertEquals(emoji("Theirs"), model.uiState.value.edited.favicon)
         store.loadError = IllegalStateException("offline")
         model.open()
-        assertEquals("Theirs", model.uiState.value.edited.headline)
+        assertEquals(emoji("Theirs"), model.uiState.value.edited.favicon)
         assertNull(model.uiState.value.loadFailure)
     }
 
@@ -177,19 +192,19 @@ class HomepageViewModelTest {
         val answer = CompletableDeferred<Unit>()
         store.beforeLoad = { answer.await() }
         model.open()
-        model.edit { it.copy(headline = "Hi") }
+        model.edit { it.copy(favicon = emoji("Hi")) }
         answer.complete(Unit)
-        assertEquals("Hi", model.uiState.value.edited.headline)
+        assertEquals(emoji("Hi"), model.uiState.value.edited.favicon)
         assertTrue(model.uiState.value.canSave)
     }
 
     @Test
     fun discardedEditsAreGoneOnTheReturn() {
         val model = viewModel()
-        model.edit { it.copy(headline = "Hi") }
+        model.edit { it.copy(favicon = emoji("Hi")) }
         model.discard()
         assertFalse(model.uiState.value.hasChanges)
-        assertEquals("Hello", model.uiState.value.edited.headline)
+        assertEquals(emoji("Hello"), model.uiState.value.edited.favicon)
     }
 
     @Test
@@ -214,13 +229,13 @@ class HomepageViewModelTest {
         model.open()
         val answer = CompletableDeferred<Boolean>()
         store.save = { answer.await() }
-        model.edit { it.copy(headline = "Hi") }
+        model.edit { it.copy(favicon = emoji("Hi")) }
         model.save()
         slowRead.completeExceptionally(IllegalStateException("offline"))
         assertTrue(model.uiState.value.saving)
         assertNull(model.uiState.value.loadFailure)
         answer.completeExceptionally(IllegalStateException("offline"))
-        assertEquals("Hi", model.uiState.value.edited.headline)
+        assertEquals(emoji("Hi"), model.uiState.value.edited.favicon)
         assertTrue(model.uiState.value.canSave)
     }
 
@@ -230,9 +245,105 @@ class HomepageViewModelTest {
         store.beforeLoad = { awaitCancellation() }
         model.open()
         store.beforeLoad = {}
-        store.settings = store.settings.copy(headline = "Theirs")
+        store.settings = store.settings.copy(favicon = emoji("Theirs"))
         model.reload()
         assertEquals(3, store.loads)
-        assertEquals("Theirs", model.uiState.value.edited.headline)
+        assertEquals(emoji("Theirs"), model.uiState.value.edited.favicon)
+    }
+
+    @Test
+    fun aSaveSendsTheTemplateThatIsChosen() {
+        val model = viewModel()
+        model.edit { it.copy(choice = HomepageChoice.Template("links")) }
+        assertEquals(LINKS, model.uiState.value.chosenTemplate)
+        model.save()
+        assertEquals(LINKS, store.saved)
+        model.edit { it.copy(choice = HomepageChoice.Off) }
+        assertNull(model.uiState.value.chosenTemplate)
+        model.save()
+        assertNull(store.saved)
+    }
+
+    @Test
+    fun aSaveThatFailsOrIsRefusedKeepsTheTemplateChosen() {
+        val model = viewModel()
+        val links = HomepageChoice.Template("links")
+        model.edit { it.copy(choice = links) }
+        store.save = { throw UnusableSite("links") }
+        model.save()
+        assertEquals(links, model.uiState.value.edited.choice)
+        store.save = { false }
+        model.save()
+        assertEquals(links, model.uiState.value.edited.choice)
+        assertTrue(model.uiState.value.canSave)
+    }
+
+    @Test
+    fun aSiteThatCannotBeUsedSaysSo() = runTest {
+        val model = viewModel()
+        store.save = { throw UnusableSite("links") }
+        model.edit { it.copy(choice = HomepageChoice.Template("links")) }
+        model.save()
+        assertEquals(HomepageUiEvent.SaveFailed(FailureReason.Known(MR.string.homepage_site_unusable)), model.events.first())
+    }
+
+    @Test
+    fun aListThatCannotBeLoadedLeavesTheRestAndCanBeTriedAgain() {
+        store.list = { throw NoTemplates() }
+        val model = viewModel()
+        assertEquals(FailureReason.Known(MR.string.homepage_templates_none), model.uiState.value.templatesFailure)
+        model.edit { it.copy(favicon = emoji("Hi")) }
+        model.save()
+        assertEquals(emoji("Hi"), store.settings.favicon)
+        assertNotNull(model.uiState.value.templatesFailure)
+        model.edit { it.copy(choice = HomepageChoice.Off) }
+        store.list = { listOf(POSTS) }
+        model.loadTemplates()
+        assertEquals(listOf(POSTS), model.uiState.value.templates)
+        assertNull(model.uiState.value.templatesFailure)
+        assertEquals(HomepageChoice.Off, model.uiState.value.edited.choice)
+    }
+
+    @Test
+    fun aReturnListsAgainButNeverTakesAwayWhatIsChosen() {
+        val model = viewModel()
+        store.list = { throw IllegalStateException("offline") }
+        model.open()
+        assertEquals(listOf(POSTS, LINKS), model.uiState.value.templates)
+        assertNull(model.uiState.value.templatesFailure)
+        model.edit { it.copy(choice = HomepageChoice.Template("links")) }
+        store.list = { listOf(POSTS) }
+        model.open()
+        assertEquals(LINKS, model.uiState.value.chosenTemplate)
+        model.discard()
+        model.open()
+        assertEquals(listOf(POSTS), model.uiState.value.templates)
+        assertEquals(4, store.lists)
+    }
+
+    @Test
+    fun aHomepageThatIsNotOfferedIsToldApart() {
+        fun isNotOffered(choice: HomepageChoice): Boolean {
+            store.settings = store.settings.copy(choice = choice)
+            return viewModel().uiState.value.isNotOffered
+        }
+        assertFalse(isNotOffered(HomepageChoice.Template("posts")))
+        assertFalse(isNotOffered(HomepageChoice.Off))
+        assertTrue(isNotOffered(HomepageChoice.Other))
+        assertTrue(isNotOffered(HomepageChoice.Template("business")))
+        store.list = { throw NoTemplates() }
+        assertTrue(isNotOffered(HomepageChoice.Template("posts")))
+        store.list = { awaitCancellation() }
+        assertFalse(isNotOffered(HomepageChoice.Template("business")), "not before the list is there")
+    }
+
+    private companion object {
+        val POSTS = homepageTemplate("posts")
+        val LINKS = homepageTemplate("links")
+
+        fun emoji(text: String) = HomepageFavicon.Emoji(text)
     }
 }
+
+internal fun homepageTemplate(id: String) =
+    HomepageTemplate(id, id.replaceFirstChar(Char::uppercase), "", JsonObject(mapOf("pages" to JsonArray(listOf(JsonObject(emptyMap()))))))

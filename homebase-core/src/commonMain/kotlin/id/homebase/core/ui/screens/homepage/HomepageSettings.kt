@@ -11,41 +11,12 @@ import id.homebase.resources.homepage_colour_button_text
 import id.homebase.resources.homepage_colour_card
 import id.homebase.resources.homepage_colour_page
 import id.homebase.resources.homepage_colour_text
-import id.homebase.resources.homepage_layout_cover
-import id.homebase.resources.homepage_layout_cover_desc
-import id.homebase.resources.homepage_layout_horizontal
-import id.homebase.resources.homepage_layout_horizontal_desc
-import id.homebase.resources.homepage_layout_links
-import id.homebase.resources.homepage_layout_links_desc
-import id.homebase.resources.homepage_layout_off
-import id.homebase.resources.homepage_layout_off_desc
-import id.homebase.resources.homepage_layout_vertical
-import id.homebase.resources.homepage_layout_vertical_desc
-import kotlinx.serialization.json.JsonArray
+import kotlin.uuid.Uuid
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.jetbrains.compose.resources.StringResource
-
-/** The site's layouts and their ids in the Theme attribute (odin-js `HomePageTheme`). */
-enum class HomepageLayout(val themeId: String, val label: StringResource, val description: StringResource) {
-    Vertical("222", MR.string.homepage_layout_vertical, MR.string.homepage_layout_vertical_desc),
-    Horizontal("333", MR.string.homepage_layout_horizontal, MR.string.homepage_layout_horizontal_desc),
-    Cover("111", MR.string.homepage_layout_cover, MR.string.homepage_layout_cover_desc),
-    Links("444", MR.string.homepage_layout_links, MR.string.homepage_layout_links_desc),
-    Off("0", MR.string.homepage_layout_off, MR.string.homepage_layout_off_desc);
-
-    val hasPhoto: Boolean get() = this == Vertical || this == Horizontal || this == Links
-    val hasTabs: Boolean get() = this == Vertical || this == Horizontal
-    val hasHeadline: Boolean get() = this == Cover
-    val hasSettings: Boolean get() = hasPhoto || hasTabs || hasHeadline
-
-    companion object {
-        /** The site treats a missing layout as switched off; null is one this app doesn't know. */
-        fun of(themeId: String?): HomepageLayout? = if (themeId.isNullOrEmpty()) Off else entries.firstOrNull { it.themeId == themeId }
-    }
-}
 
 sealed interface HomepageImage {
     /** [image] is null when the file has no such payload. */
@@ -116,35 +87,44 @@ internal fun hexToRgb(hex: String): String = hex.removePrefix("#").chunked(2).jo
 
 /** What the Homepage app edits of the Theme attribute's `data`; everything else in it stays as it is. */
 data class HomepageSettings(
-    /** Null for a layout this app doesn't know: it stays until another is picked. */
-    val layout: HomepageLayout? = null,
+    val choice: HomepageChoice = HomepageChoice.Off,
     val colours: HomepageColours? = null,
     val favicon: HomepageFavicon? = null,
     val photo: HomepageImage? = null,
-    val showTabs: Boolean = true,
-    val tabsOrder: List<String> = DefaultTabsOrder,
-    val headline: String = "",
 ) {
     val faviconImage: HomepageImage? get() = (favicon as? HomepageFavicon.Image)?.image
 }
 
-val DefaultTabsOrder = listOf("Posts", "Links", "About", "Connections")
-
 private const val THEME_ID = "themeId"
+private const val THEME_OFF = "0"
+private const val THEME_NEW_IDENTITY = "222"
+private const val SITE = "site"
+private const val SITE_ID = "siteId"
 private const val COLORS = "colors"
 private const val FAVICON = "favicon"
 private const val HEADER_IMAGE_KEY = "headerImageKey"
-private const val TABS = "tabs"
-private const val TABS_ORDER = "tabsOrder"
-private const val TAG_LINE = "tagLine"
 
 internal fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
 private fun JsonObject.colourMap(key: String): Map<String, String> =
     (this[key] as? JsonObject)?.let { set -> set.keys.mapNotNull { name -> set.text(name)?.let { name to it } }.toMap() }.orEmpty()
 
-internal fun homepageSettings(data: JsonObject, image: (key: String) -> HomebaseImageData?): HomepageSettings = HomepageSettings(
-    layout = HomepageLayout.of(data.text(THEME_ID)),
+private val JsonObject.site: JsonObject? get() = this[SITE] as? JsonObject
+
+/** The file of the site that is active; null when none is. */
+internal fun JsonObject.activeSiteId(): Uuid? = site?.let { text(SITE_ID) }?.let(Uuid::parseOrNull)
+
+/** A free page's public files are in use while the settings name one. */
+internal fun JsonObject.namesFreePage(): Boolean = site?.text("kind") == "page"
+
+/** [template]: the one the active site was made from. */
+internal fun homepageSettings(data: JsonObject, template: String?, image: (key: String) -> HomebaseImageData?): HomepageSettings = HomepageSettings(
+    // The site treats a missing theme as switched off.
+    choice = when {
+        data.text(THEME_ID).let { it.isNullOrEmpty() || it == THEME_OFF } -> HomepageChoice.Off
+        template != null -> HomepageChoice.Template(template)
+        else -> HomepageChoice.Other
+    },
     colours = (data[COLORS] as? JsonObject)?.let {
         HomepageColours(it.text("id").orEmpty(), it.text("name").orEmpty(), it.colourMap("light"), it.colourMap("dark"))
     },
@@ -153,18 +133,22 @@ internal fun homepageSettings(data: JsonObject, image: (key: String) -> Homebase
             ?: favicon.text("fileKey")?.let { HomepageFavicon.Image(HomepageImage.Stored(it, image(it))) }
     },
     photo = data.text(HEADER_IMAGE_KEY)?.takeIf { it.isNotBlank() }?.let { HomepageImage.Stored(it, image(it)) },
-    // As the site: on unless it's there and isn't "true".
-    showTabs = data.text(TABS).let { it == null || it == "true" },
-    tabsOrder = (data[TABS_ORDER] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-        ?.takeIf { it.size == DefaultTabsOrder.size } ?: DefaultTabsOrder,
-    headline = data.text(TAG_LINE).orEmpty(),
 )
 
-/** This `data` with only what differs between [from] and [to] written into it. */
-internal fun JsonObject.withChanges(from: HomepageSettings, to: HomepageSettings): JsonObject {
+/** This `data` with only what differs between [from] and [to] written into it; [site] is what a newly chosen template comes to. */
+internal fun JsonObject.withChanges(from: HomepageSettings, to: HomepageSettings, site: ActiveSite?): JsonObject {
     val data = toMutableMap()
     fun put(key: String, value: JsonElement?) = if (value == null) data.remove(key) else data.put(key, value)
-    if (to.layout != from.layout) put(THEME_ID, to.layout?.let { JsonPrimitive(it.themeId) })
+    if (to.choice != from.choice) when (to.choice) {
+        HomepageChoice.Off -> put(THEME_ID, JsonPrimitive(THEME_OFF))
+        is HomepageChoice.Template -> {
+            if (from.choice == HomepageChoice.Off) put(THEME_ID, JsonPrimitive(THEME_NEW_IDENTITY))
+            checkNotNull(site) { "no site for the template ${to.choice.id}" }
+            put(SITE, site.site)
+            put(SITE_ID, JsonPrimitive(site.fileId.toString()))
+        }
+        HomepageChoice.Other -> error("only what is stored can be another page")
+    }
     if (to.colours != from.colours) put(COLORS, to.colours?.toJson(this[COLORS] as? JsonObject))
     if (to.favicon != from.favicon) put(
         FAVICON,
@@ -175,9 +159,6 @@ internal fun JsonObject.withChanges(from: HomepageSettings, to: HomepageSettings
         },
     )
     if (to.photo != from.photo) put(HEADER_IMAGE_KEY, to.photo?.let { JsonPrimitive(it.key(PHOTO_PAYLOAD_KEY)) })
-    if (to.showTabs != from.showTabs) put(TABS, JsonPrimitive(to.showTabs.toString()))
-    if (to.tabsOrder != from.tabsOrder) put(TABS_ORDER, JsonArray(to.tabsOrder.map(::JsonPrimitive)))
-    if (to.headline != from.headline) put(TAG_LINE, JsonPrimitive(to.headline))
     return JsonObject(data)
 }
 

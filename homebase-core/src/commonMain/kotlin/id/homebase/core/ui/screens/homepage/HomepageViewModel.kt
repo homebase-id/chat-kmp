@@ -8,6 +8,8 @@ import id.homebase.core.util.FailureReason
 import id.homebase.core.util.failureReason
 import id.homebase.resources.MR
 import id.homebase.resources.homepage_image_unreadable
+import id.homebase.resources.homepage_site_unusable
+import id.homebase.resources.homepage_templates_none
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,8 +35,23 @@ data class HomepageUiState(
     /** A picked image is still being read. */
     val picking: Boolean = false,
     val changedElsewhere: Boolean = false,
+    /** What the website offers to choose from; null until it's read. */
+    val templates: List<HomepageTemplate>? = null,
+    val templatesFailure: FailureReason? = null,
 ) {
     val stored: HomepageSettings? get() = theme?.settings
+    val chosenTemplate: HomepageTemplate? get() = templateOf(edited.choice)
+
+    /** The homepage is none of what can be chosen: it has a row of its own until another one is saved. */
+    val isNotOffered: Boolean
+        get() = when (val now = stored?.choice) {
+            null, HomepageChoice.Off -> false
+            HomepageChoice.Other -> true
+            is HomepageChoice.Template -> (templates != null || templatesFailure != null) && templateOf(now) == null
+        }
+
+    private fun templateOf(choice: HomepageChoice) = templates?.firstOrNull { it.id == (choice as? HomepageChoice.Template)?.id }
+
     val hasChanges: Boolean get() = stored != null && edited != stored
     val isBusy: Boolean get() = hasChanges || saving || picking
     val canSave: Boolean get() = hasChanges && !saving && !picking
@@ -63,11 +80,31 @@ class HomepageViewModel(
     val events: Flow<HomepageUiEvent> = _events.receiveAsFlow()
 
     private var loading: Job? = null
+    private var listing: Job? = null
     private var pick: Job? = null
 
     /** The screen shows, or its access just came: reads the home page, unless there are edits to keep. */
     fun open() {
         if (!_uiState.value.isBusy) load()
+        loadTemplates()
+    }
+
+    fun loadTemplates() {
+        if (listing?.isActive == true) return
+        _uiState.update { it.copy(templatesFailure = null) }
+        listing = viewModelScope.launch {
+            try {
+                val offered = store.templates()
+                // One that is picked stays there until it's saved.
+                _uiState.update { if (it.templates != null && it.isBusy) it else it.copy(templates = offered) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(throwable = e, tag = TAG) { "reading the website's templates failed" }
+                val reason = if (e is NoTemplates) FailureReason.Known(MR.string.homepage_templates_none) else e.failureReason()
+                _uiState.update { if (it.templates != null) it else it.copy(templatesFailure = reason) }
+            }
+        }
     }
 
     fun discard() {
@@ -78,9 +115,11 @@ class HomepageViewModel(
     fun reload() {
         pick?.cancel()
         loading?.cancel()
-        _uiState.value = HomepageUiState()
+        _uiState.update { it.unread() }
         load()
     }
+
+    private fun HomepageUiState.unread() = HomepageUiState(templates = templates, templatesFailure = templatesFailure)
 
     private fun load() {
         if (loading?.isActive == true) return
@@ -98,13 +137,13 @@ class HomepageViewModel(
         try {
             val loaded = store.load()
             currentCoroutineContext().ensureActive()
-            _uiState.update { if (replaces(it)) HomepageUiState(theme = loaded, edited = loaded.settings) else it }
+            _uiState.update { if (replaces(it)) it.unread().copy(theme = loaded, edited = loaded.settings) else it }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             Logger.w(throwable = e, tag = TAG) { "reading the home page's settings failed" }
-            _uiState.update { if (it.theme == null || it.saving) HomepageUiState(loadFailure = e.failureReason()) else it }
+            _uiState.update { if (it.theme == null || it.saving) it.unread().copy(loadFailure = e.failureReason()) else it }
         }
     }
 
@@ -140,7 +179,7 @@ class HomepageViewModel(
         _uiState.update { it.copy(saving = true) }
         saveScope.launch {
             try {
-                if (!store.save(from, state.edited)) {
+                if (!store.save(from, state.edited, state.chosenTemplate)) {
                     _uiState.update { it.copy(changedElsewhere = true) }
                     return@launch
                 }
@@ -151,7 +190,12 @@ class HomepageViewModel(
                 throw e
             } catch (e: Exception) {
                 Logger.w(throwable = e, tag = TAG) { "saving the home page's settings failed" }
-                _events.trySend(HomepageUiEvent.SaveFailed(if (e is UnreadableImage) FailureReason.Known(MR.string.homepage_image_unreadable) else e.failureReason()))
+                val reason = when (e) {
+                    is UnreadableImage -> FailureReason.Known(MR.string.homepage_image_unreadable)
+                    is UnusableSite -> FailureReason.Known(MR.string.homepage_site_unusable)
+                    else -> e.failureReason()
+                }
+                _events.trySend(HomepageUiEvent.SaveFailed(reason))
             } finally {
                 _uiState.update { it.copy(saving = false) }
             }

@@ -3,22 +3,25 @@ package id.homebase.core.ui.screens.homepage
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
@@ -26,15 +29,11 @@ import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Tab
-import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -43,7 +42,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,17 +49,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import id.homebase.api.file.contentType
 import id.homebase.core.image.HomebaseImage
 import id.homebase.core.localization.TranslationUtil
-import id.homebase.api.file.contentType
-import id.homebase.core.ui.screens.card.moved
 import id.homebase.core.ui.screens.card.ColourRow
+import id.homebase.core.ui.screens.card.DesignTile
 import id.homebase.core.ui.screens.card.HsvColourPicker
 import id.homebase.core.util.FailureReason
 import id.homebase.core.util.shownText
@@ -79,11 +78,11 @@ import id.homebase.core.widget.SettingsGroup
 import id.homebase.core.widget.SettingsOptionRow
 import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
-import id.homebase.core.widget.SettingsSectionHeader
 import id.homebase.core.widget.settingsRowColor
 import id.homebase.resources.MR
 import id.homebase.resources.homepage_changed_body
 import id.homebase.resources.homepage_changed_title
+import id.homebase.resources.homepage_choice
 import id.homebase.resources.homepage_colours
 import id.homebase.resources.homepage_colours_custom
 import id.homebase.resources.homepage_colours_dark
@@ -93,48 +92,51 @@ import id.homebase.resources.homepage_favicon
 import id.homebase.resources.homepage_favicon_emoji
 import id.homebase.resources.homepage_favicon_image
 import id.homebase.resources.homepage_favicon_none
-import id.homebase.resources.homepage_headline
 import id.homebase.resources.homepage_label
-import id.homebase.resources.homepage_layout
 import id.homebase.resources.homepage_load_failed
+import id.homebase.resources.homepage_now
+import id.homebase.resources.homepage_off
+import id.homebase.resources.homepage_off_desc
 import id.homebase.resources.homepage_open_site
 import id.homebase.resources.homepage_photo
 import id.homebase.resources.homepage_photo_change
 import id.homebase.resources.homepage_photo_choose
 import id.homebase.resources.homepage_photo_remove
 import id.homebase.resources.homepage_pick_failed
+import id.homebase.resources.homepage_preview
+import id.homebase.resources.homepage_preview_desc
 import id.homebase.resources.homepage_reload
 import id.homebase.resources.homepage_save_failed
 import id.homebase.resources.homepage_saved
 import id.homebase.resources.homepage_saving
-import id.homebase.resources.homepage_tab_about
-import id.homebase.resources.homepage_tab_connections
-import id.homebase.resources.homepage_tab_links
-import id.homebase.resources.homepage_tab_move
-import id.homebase.resources.homepage_tab_posts
-import id.homebase.resources.homepage_tabs
-import id.homebase.resources.homepage_tabs_order
+import id.homebase.resources.homepage_templates_failed
 import id.homebase.resources.homepage_whole_site
 import id.homebase.resources.mini_app_try_again
 import id.homebase.resources.save
 import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
 import io.github.vinceglb.filekit.readBytes
-import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
-import sh.calvin.reorderable.ReorderableColumn
 
 private val ContentMaxWidth = 640.dp
+private val TileMinWidth = 120.dp
+private val TileMaxWidth = 160.dp
+private val TileSpacing = 12.dp
+private val TileLabelHeight = 28.dp
+
+/** A [SettingsRow]'s icon and the gap after it. */
+private val RowIconSpace = 40.dp
 
 @Composable
 fun HomepageScreen(
     viewModel: HomepageViewModel,
     onOpenSite: () -> Unit,
+    onPreview: (HomepageTemplate) -> Unit,
     onLeave: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
-    ProvideScreenSnackbar(snackbar) { HomepageContent(state, viewModel, snackbar, onOpenSite, onLeave) }
+    ProvideScreenSnackbar(snackbar) { HomepageContent(state, viewModel, snackbar, onOpenSite, onPreview, onLeave) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -144,6 +146,7 @@ private fun HomepageContent(
     viewModel: HomepageViewModel,
     snackbar: SnackbarHostState,
     onOpenSite: () -> Unit,
+    onPreview: (HomepageTemplate) -> Unit,
     onLeave: () -> Unit,
 ) {
     var discarding by remember { mutableStateOf(false) }
@@ -187,7 +190,7 @@ private fun HomepageContent(
             modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
             animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         ) { loaded ->
-            if (loaded) HomepageEditor(state, viewModel, onOpenSite)
+            if (loaded) HomepageEditor(state, viewModel, onOpenSite, onPreview)
             else HomepageLoading(state.loadFailure, viewModel::open)
         }
     }
@@ -210,12 +213,10 @@ private fun HomepageLoading(failure: FailureReason?, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun HomepageEditor(state: HomepageUiState, viewModel: HomepageViewModel, onOpenSite: () -> Unit) {
+private fun HomepageEditor(state: HomepageUiState, viewModel: HomepageViewModel, onOpenSite: () -> Unit, onPreview: (HomepageTemplate) -> Unit) {
     val settings = state.edited
     val enabled = !state.saving
     val canPick = enabled && !state.picking
-    // Kept above the layouts: one that closes takes its pick with it
-    val photoPicker = rememberImagePicker(viewModel) { current, image -> current.copy(photo = image) }
     Box(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
         Column(
             modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth().padding(16.dp),
@@ -229,22 +230,9 @@ private fun HomepageEditor(state: HomepageUiState, viewModel: HomepageViewModel,
                     modifier = Modifier.testTag("homepage_open_site"),
                 )
             }
-            SettingsGroup(title = stringResource(MR.string.homepage_layout)) {
-                HomepageLayout.entries.forEach { layout ->
-                    SettingsOptionRow(
-                        label = stringResource(layout.label),
-                        supportingText = stringResource(layout.description),
-                        selected = settings.layout == layout,
-                        onClick = { viewModel.edit { it.copy(layout = layout) } },
-                        enabled = enabled,
-                        modifier = Modifier.testTag("homepage_layout_${layout.name}"),
-                    )
-                    if (layout.hasSettings) AnimatedVisibility(visible = settings.layout == layout) {
-                        LayoutSettings(layout, settings, viewModel, enabled, canPick, onPickPhoto = { photoPicker.launch() })
-                    }
-                }
-            }
+            YourHomepage(state, viewModel, onPreview)
             SettingsGroup(title = stringResource(MR.string.homepage_whole_site)) {
+                Photo(settings.photo, viewModel, canPick)
                 Colours(settings.colours, enabled) { colours -> viewModel.edit { it.copy(colours = colours) } }
                 Favicon(settings.favicon, viewModel, canPick)
             }
@@ -252,95 +240,135 @@ private fun HomepageEditor(state: HomepageUiState, viewModel: HomepageViewModel,
     }
 }
 
-/** A [SettingsRow]'s icon and the gap after it. */
-private val RowIconSpace = 40.dp
-
-/** Indented so that a row's icon stands under its layout's name. */
 @Composable
-private fun LayoutSettings(
-    layout: HomepageLayout,
-    settings: HomepageSettings,
-    viewModel: HomepageViewModel,
-    enabled: Boolean,
-    canPick: Boolean,
-    onPickPhoto: () -> Unit,
-) {
-    Column(Modifier.fillMaxWidth().background(settingsRowColor()).padding(start = RowIconSpace)) {
-        if (layout.hasPhoto) {
-            SettingsRow(
-                icon = Icons.Outlined.Image,
-                title = stringResource(MR.string.homepage_photo),
-                supportingText = stringResource(if (settings.photo == null) MR.string.homepage_photo_choose else MR.string.homepage_photo_change),
-                action = SettingsRowAction.Invoke(canPick, onPickPhoto),
-                status = settings.photo?.let { photo -> { ImagePreview(photo, 56.dp) } },
-                modifier = Modifier.testTag("homepage_photo"),
+private fun YourHomepage(state: HomepageUiState, viewModel: HomepageViewModel, onPreview: (HomepageTemplate) -> Unit) {
+    val enabled = !state.saving
+    val choose = { choice: HomepageChoice -> viewModel.edit { it.copy(choice = choice) } }
+    SettingsGroup(title = stringResource(MR.string.homepage_choice), modifier = Modifier.selectableGroup()) {
+        val now = lastShown(state.theme.takeIf { state.isNotOffered })
+        AnimatedVisibility(visible = state.isNotOffered) {
+            if (now != null) SettingsOptionRow(
+                label = stringResource(MR.string.homepage_now),
+                supportingText = now.siteName,
+                selected = state.edited.choice == now.settings.choice,
+                onClick = { choose(now.settings.choice) },
+                enabled = enabled,
+                modifier = Modifier.testTag("homepage_now"),
             )
-            AnimatedVisibility(visible = settings.photo != null) {
-                SettingsRow(
-                    icon = Icons.Outlined.Delete,
-                    title = stringResource(MR.string.homepage_photo_remove),
-                    action = SettingsRowAction.Invoke(canPick) { viewModel.edit { it.copy(photo = null) } },
-                    isDestructive = true,
-                    modifier = Modifier.testTag("homepage_photo_remove"),
-                )
-            }
         }
-        if (layout.hasTabs) {
-            SettingsRow(
-                icon = Icons.Outlined.Tab,
-                title = stringResource(MR.string.homepage_tabs),
-                action = SettingsRowAction.Toggle(settings.showTabs, enabled) { show -> viewModel.edit { it.copy(showTabs = show) } },
-                modifier = Modifier.testTag("homepage_tabs"),
+        Crossfade(
+            targetState = state.templates,
+            modifier = Modifier.fillMaxWidth().background(settingsRowColor()).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
+            animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        ) { templates ->
+            if (templates == null) TemplatesLoading(state.templatesFailure, viewModel::loadTemplates)
+            else Templates(templates, state.edited.choice, enabled, choose)
+        }
+        val chosen = lastShown(state.chosenTemplate)
+        AnimatedVisibility(visible = state.chosenTemplate != null) {
+            if (chosen != null) SettingsRow(
+                icon = Icons.Outlined.Visibility,
+                title = stringResource(MR.string.homepage_preview, chosen.name),
+                supportingText = stringResource(MR.string.homepage_preview_desc),
+                action = SettingsRowAction.External { onPreview(chosen) },
+                modifier = Modifier.testTag("homepage_preview"),
             )
-            AnimatedVisibility(visible = settings.showTabs) {
-                Column(Modifier.padding(start = RowIconSpace)) {
-                    SettingsSectionHeader(stringResource(MR.string.homepage_tabs_order), Modifier.padding(start = 16.dp, top = 8.dp))
-                    TabsOrder(settings.tabsOrder, enabled) { order -> viewModel.edit { it.copy(tabsOrder = order) } }
-                }
-            }
         }
-        if (layout.hasHeadline) OutlinedTextField(
-            value = settings.headline,
+        SettingsOptionRow(
+            label = stringResource(MR.string.homepage_off),
+            supportingText = stringResource(MR.string.homepage_off_desc),
+            selected = state.edited.choice == HomepageChoice.Off,
+            onClick = { choose(HomepageChoice.Off) },
             enabled = enabled,
-            onValueChange = { headline -> viewModel.edit { it.copy(headline = headline) } },
-            label = { Text(stringResource(MR.string.homepage_headline)) },
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp).testTag("homepage_headline"),
+            modifier = Modifier.testTag("homepage_off"),
         )
     }
 }
 
+/** [value], or the last one there was: what a row still says while it closes. */
 @Composable
-private fun TabsOrder(order: List<String>, enabled: Boolean, onOrder: (List<String>) -> Unit) {
-    ReorderableColumn(
-        list = order,
-        onSettle = { from, to -> onOrder(order.moved(from, to)) },
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) { _, tab, _ ->
-        key(tab) {
-            ReorderableItem {
-                val name = tabLabel(tab)?.let { stringResource(it) } ?: tab
-                val move = stringResource(MR.string.homepage_tab_move, name)
-                Row(
-                    modifier = Modifier.fillMaxWidth().background(settingsRowColor()).heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    IconButton(onClick = {}, enabled = enabled, modifier = Modifier.draggableHandle(enabled)) {
-                        Icon(Icons.Rounded.DragHandle, contentDescription = move, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+private fun <T : Any> lastShown(value: T?): T? {
+    var last by remember { mutableStateOf(value) }
+    if (value != null) last = value
+    return last
+}
+
+@Composable
+private fun TemplatesLoading(failure: FailureReason?, onRetry: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (failure == null) {
+            CircularProgressIndicator()
+        } else {
+            Text(stringResource(MR.string.homepage_templates_failed, failure.shownText()), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            TextButton(onClick = onRetry, modifier = Modifier.testTag("homepage_templates_retry")) { Text(stringResource(MR.string.mini_app_try_again)) }
+        }
+    }
+}
+
+@Composable
+private fun Templates(templates: List<HomepageTemplate>, choice: HomepageChoice, enabled: Boolean, onChoose: (HomepageChoice) -> Unit) {
+    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp)) {
+        val columns = ((maxWidth + TileSpacing) / (TileMinWidth * fontScale + TileSpacing)).toInt().coerceAtLeast(1)
+        // In whole pixels: one rounded up too many would wrap the row.
+        val tileWidth = with(LocalDensity.current) {
+            val spacing = TileSpacing.roundToPx()
+            ((constraints.maxWidth + spacing) / columns - spacing).toDp()
+        }.coerceAtMost(TileMaxWidth * fontScale)
+        FlowRow(
+            maxItemsInEachRow = columns,
+            horizontalArrangement = Arrangement.spacedBy(TileSpacing),
+            verticalArrangement = Arrangement.spacedBy(TileSpacing),
+        ) {
+            templates.forEach { template ->
+                val chosen = HomepageChoice.Template(template.id)
+                DesignTile(
+                    label = template.name,
+                    selected = choice == chosen,
+                    enabled = enabled,
+                    dimmed = !enabled,
+                    labelHeight = TileLabelHeight * fontScale,
+                    onClick = { onChoose(chosen) },
+                    modifier = Modifier.width(tileWidth).testTag("homepage_template_${template.id}"),
+                ) { picture ->
+                    // The picture is a whole phone screen: its top tells them apart.
+                    AsyncImage(
+                        model = template.pictureUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.TopCenter,
+                        modifier = picture.background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                    )
                 }
             }
         }
     }
 }
 
-private fun tabLabel(tab: String): StringResource? = when (tab) {
-    "Posts" -> MR.string.homepage_tab_posts
-    "Links" -> MR.string.homepage_tab_links
-    "About" -> MR.string.homepage_tab_about
-    "Connections" -> MR.string.homepage_tab_connections
-    else -> null
+@Composable
+private fun Photo(photo: HomepageImage?, viewModel: HomepageViewModel, canPick: Boolean) {
+    val picker = rememberImagePicker(viewModel) { current, image -> current.copy(photo = image) }
+    SettingsRow(
+        icon = Icons.Outlined.Image,
+        title = stringResource(MR.string.homepage_photo),
+        supportingText = stringResource(if (photo == null) MR.string.homepage_photo_choose else MR.string.homepage_photo_change),
+        action = SettingsRowAction.Invoke(canPick) { picker.launch() },
+        status = photo?.let { { ImagePreview(it, 56.dp) } },
+        modifier = Modifier.testTag("homepage_photo"),
+    )
+    AnimatedVisibility(visible = photo != null) {
+        SettingsRow(
+            icon = Icons.Outlined.Delete,
+            title = stringResource(MR.string.homepage_photo_remove),
+            action = SettingsRowAction.Invoke(canPick) { viewModel.edit { it.copy(photo = null) } },
+            isDestructive = true,
+            modifier = Modifier.testTag("homepage_photo_remove"),
+        )
+    }
 }
 
 @Composable
