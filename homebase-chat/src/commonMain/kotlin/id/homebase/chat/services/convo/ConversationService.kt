@@ -270,9 +270,8 @@ class ConversationService(
         // without requiring a clean parse — some older files may be missing
         // participant data and would otherwise throw.
         val existingFile = getConversationHomebaseFile(newConversationId)
-        // Without a file too: one that only this device had leaves none that could say it is deleted.
-        conversationStream.onConversationStartedAgain(newConversationId)
         if (existingFile != null) {
+            conversationStream.onConversationStartedAgain(newConversationId)
             val existingState: ConversationState? = try {
                 mapper.mapToConversationUi(existingFile, null).conversationState
             } catch (e: Exception) {
@@ -2307,7 +2306,7 @@ class ConversationService(
                         "deleteConversation($conversationId) — local placeholder row delete failed"
                     }
                 }
-            conversationStream.onConversationDeleted(conversationId)
+            conversationStream.removeConversation(conversationId)
             audit.finish("local-only placeholder removed (no server roundtrip)")
             return
         }

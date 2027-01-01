@@ -54,6 +54,7 @@ import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.chat.services.convo.ConversationsData
 import id.homebase.chat.services.convo.EnrichedConversationUiModel
 import id.homebase.chat.services.convo.matchesConversationQuery
+import id.homebase.chat.services.convo.row
 import id.homebase.core.contacts.ConnectionService
 import id.homebase.core.contacts.ContactService
 import id.homebase.core.contacts.ConnectionRequestService
@@ -1033,6 +1034,7 @@ class ConversationListViewModel(
                     if (tap == null) return@collect
                     if (notifTapMark == null) notifTapMark = TimeSource.Monotonic.markNow()
                     val self = credentialsManager.getActiveDomain()
+                    pendingNotificationTap.dropIfDeleted(convosState)
                     val resolved = resolveNotificationTap(
                         // Not the one from before that call: picking another chat clears it.
                         tap = pendingNotificationTap.state.value,
@@ -2482,6 +2484,12 @@ internal fun resolveNotificationTap(
 ): PendingNotificationTap.Tap? {
     if (tap == null) return null
     return tap.takeIf { conversationIds.contains(it.conversationId) }
+}
+
+/** A deleted chat has nothing to open: a tap for one is dropped, not kept for when its row shows up. */
+internal fun PendingNotificationTap.dropIfDeleted(conversations: ConversationsData) {
+    val id = state.value?.conversationId ?: return
+    if (conversations.row(id)?.conversationState == ConversationState.Deleted) clearIfMatches(id)
 }
 
 internal fun notificationTrigger(senderId: String, self: OdinId?): ConversationLoadTrigger =

@@ -91,6 +91,19 @@ class ConversationDeletionTest {
     }
 
     @Test
+    fun oneOnlyThisDeviceHadComesBackWithTheNextMessage() = conversationList(me) {
+        stream.onRecoverConversation = { id, author -> service.recoverConversation(id, author) }
+        fixture.optimisticWriter.writeLocalOnlyConversationPlaceholder(fixture.chatDriveId, chat, listOf(me, alice), isGroup = false, title = "")
+        stream.loadConversation(chat)
+        deletes()
+        arrives(text(chat, alice, base))
+        awaitList { it.row(chat)?.name == alice.domainName }
+
+        syncs()
+        assertEquals(ConversationState.Active, state)
+    }
+
+    @Test
     fun recoveredFromItsDeletedFileItIsInTheListAndStays() = withTheChat {
         deletes()
         fixture.insertHomebaseFile(fileWith(chat, ArchivalStatus.Removed))
@@ -174,8 +187,12 @@ class ConversationDeletionTest {
         }
     }
 
-    @Test
-    fun aReloadThatReadTheFileBeforeTheDeletionLeavesItAway() = conversationList(me) {
+    /** Deletes [chats] one by one while the list is loaded anew, each at another point of the load; [stays] says how it has to end. */
+    private fun whileTheListIsLoaded(
+        before: suspend ConversationListHarness.(Uuid) -> Unit = {},
+        meanwhile: suspend ConversationListHarness.(Uuid) -> Unit,
+        stays: (ConversationState?) -> Boolean,
+    ) = conversationList(me) {
         val chats = List(COUNT) { Uuid.random() }
         chats.forEach { fixture.insertHomebaseFile(conversationFile(it, base)) }
         syncs()
@@ -185,13 +202,29 @@ class ConversationDeletionTest {
             (System.nanoTime() - startedAt) / 1_000_000.0
         }.max()
         chats.take(ROUNDS).forEachIndexed { i, id ->
+            before(id)
             syncs {
                 spin((longestMs * 1_000_000 * i / ROUNDS).toLong())
-                stream.onConversationDeleted(id)
+                meanwhile(id)
             }
-            assertEquals(emptyList(), chats.take(i + 1).filter { stream.getConversationById(it) != null }, "came back in round $i of $ROUNDS")
+            takesInWhatCame()
+            val wrong = chats.take(i + 1).map { stream.getConversationById(it)?.conversationState }.filterNot(stays)
+            assertEquals(emptyList(), wrong, "in round $i of $ROUNDS")
         }
     }
+
+    @Test
+    fun aReloadThatReadTheFileBeforeTheDeletionLeavesItAway() = whileTheListIsLoaded(
+        meanwhile = { stream.onConversationDeleted(it) },
+        stays = { it == null },
+    )
+
+    @Test
+    fun aReloadThatReadTheFileBeforeTheServerTookTheDeletionLeavesItDeleted() = whileTheListIsLoaded(
+        before = { stream.onConversationDeleted(it) },
+        meanwhile = { arrives(fileWith(it, ArchivalStatus.Removed)) },
+        stays = { it == ConversationState.Deleted },
+    )
 
     private companion object {
         const val COUNT = 400
