@@ -21,9 +21,9 @@ private fun ConversationUiModel.keepingLeft(prior: ConversationUiModel?): Conver
  *
  * The newest message on this device (`newestMessage`) and the `latestMessageTimestamp` sort key are **owned exclusively
  * by the message pipeline** — [applyIncomingMessageBump] (live arrivals) and [withLoadedLastMessages] (a load): a
- * conversation FILE is mapped with neither, so this merge leaves both on their `existing` values, except that a deletion
- * takes the message away. What the file says of its last message (`storedPreview`) is the file's own, and comes from
- * `incoming`; which of the two shows is [ConversationUiModel.lastMessage]'s to say, never by the row's time.
+ * conversation FILE is mapped with neither, so this merge leaves both on their `existing` values. What the file says of
+ * its last message (`storedPreview`) is the file's own, and comes from `incoming`; which of the two shows is
+ * [ConversationUiModel.lastMessage]'s to say, never by the row's time.
  */
 internal fun mergeConversationFileUpdate(
     existing: ConversationUiModel,

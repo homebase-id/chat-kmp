@@ -1889,6 +1889,7 @@ class ConversationService(
         val isArchived = ChatProtocol.ConversationArchivedTag in file.fileMetadata.localAppData?.tags.orEmpty()
         // Archived or deleted anew since the message was looked at, which then says nothing of it.
         if (!(isArchived || file.isSoftDeleted()) || file.awaySince() != awaySince) return
+        Logger.i("bringBackConversation: bringing $conversationId back, for a message from $person")
         if (file.isSoftDeleted()) {
             // First: a chat that is active again would keep them.
             optimisticWriter.clearDeletedConversationTexts(chatDrive, conversationId)

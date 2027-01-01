@@ -163,17 +163,19 @@ class DeletedChatComesBackTest {
 
     /** Another device deletes it while the app is open here: the row was there before. */
     @Test
-    fun theNewMessageIsTheOneShownAndTheNextCountLeavesOutTheOldOnes() = withTheChat {
-        val old = textMessage(chat, "old", deletion - 1_000, alice)
-        arrives(old)
-        awaitList { it.row(chat)?.unreadCount == 1 }
-        fixture.insertHomebaseFile(old.deletedToo())
+    fun onlyTheNewMessageShowsAndCounts() = withTheChat {
+        stream.enrichAllConversationsWithUnreadCounts("test")
+        val old = List(3) { textMessage(chat, "old $it", deletion - 1_000 + it, alice) }
+        old.forEach { arrives(it) }
+        awaitList { it.row(chat)?.unreadCount == 3 }
+        old.forEach { fixture.insertHomebaseFile(it.deletedToo()) }
         arrives(fileWith(chat, ArchivalStatus.Removed, deletion))
         awaitList { it.row(chat)?.conversationState == ConversationState.Deleted }
         arrives(textMessage(chat, "new", deletion + 1_000, alice))
         awaitList { it.row(chat)?.conversationState == ConversationState.Active }
         assertEquals("new", row?.lastMessage?.text)
-        stream.enrichAllConversationsWithUnreadCounts("test")
+        // Nobody else asks for a count.
+        awaitList { it.row(chat)?.unreadCount == 1 }
         assertBack("new")
     }
 

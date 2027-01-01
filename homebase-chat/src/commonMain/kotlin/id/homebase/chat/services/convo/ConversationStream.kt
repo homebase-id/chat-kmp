@@ -226,7 +226,6 @@ class ConversationStream(
     }
 
     private suspend fun bringBack(conversationId: Uuid, from: OdinId?, awaySince: Instant?) {
-        Logger.i("ConversationStream: bringing $conversationId back, for a message from $from")
         try {
             onBringBackConversation?.invoke(conversationId, from, awaySince)
         } catch (e: CancellationException) {
@@ -811,9 +810,10 @@ class ConversationStream(
 
         for (c in incomingConversations) {
             val before = takeIn(c).before.row(c.id)
-            // A new row has no unread count yet; a later lastRead is another device's mark-as-read. Nothing else in a
-            // file changes the count.
-            if (before == null || c.lastRead > before.lastRead) markUnreadDirty(c.id)
+            // A new row has no unread count yet; a later lastRead is another device's mark-as-read; one that is back
+            // from its deletion still counts what was deleted. Nothing else in a file changes the count.
+            val isBack = before?.conversationState == ConversationState.Deleted && c.conversationState != ConversationState.Deleted
+            if (before == null || c.lastRead > before.lastRead || isBack) markUnreadDirty(c.id)
         }
 
         list.sortNewestFirst()
