@@ -30,6 +30,7 @@ import id.homebase.api.client.identity.PublicWebsiteReader
 import id.homebase.api.client.payload.PayloadLocation
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.client.profile.ProfileProvider
+import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.extensionForContentType
 import id.homebase.api.image.MediaQuality
@@ -43,6 +44,8 @@ import id.homebase.upload.UploadService
 import id.homebase.upload.UploadSource
 import id.homebase.upload.UserUploadBuilder
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.SerializationException
@@ -65,16 +68,29 @@ private val HomepageDriveId = SystemDriveConstants.homePageConfigDrive.alias
 /** The stored Theme attribute as it was read: [file] is null while the identity has none. [siteName] is the active site's. */
 class HomepageTheme(val file: HomebaseFile?, val attribute: JsonObject, val settings: HomepageSettings, val siteName: String? = null)
 
+enum class HomepageSaveResult {
+    Saved,
+
+    /** Saved, but a former free page may still be open to anyone. */
+    FormerPageLeft,
+
+    /** Not saved: the settings changed or went since they were read, and the homepage stays as it is. */
+    ChangedElsewhere,
+}
+
 interface HomepageStore {
     suspend fun templates(): List<HomepageTemplate>
 
     suspend fun load(): HomepageTheme
 
+    /** [template] is the one [to] chooses. Saved, a former free page's public files go for good. */
+    suspend fun save(theme: HomepageTheme, to: HomepageSettings, template: HomepageTemplate?): HomepageSaveResult
+
     /**
-     * False when the attribute changed or went since [theme] was read: the homepage stays as it is then. [template] is the
-     * one [to] chooses. Saved, a former free page's public files go for good.
+     * Deletes for good what a save before [theme] was read couldn't: one whose answer was lost, or whose own clean-up
+     * failed. False when a former free page may still be open to anyone.
      */
-    suspend fun save(theme: HomepageTheme, to: HomepageSettings, template: HomepageTemplate?): Boolean
+    suspend fun deleteFormerPage(theme: HomepageTheme): Boolean
 }
 
 /** An image this platform can't decode: sent as it is, visitors' browsers may not show it. */
@@ -120,7 +136,7 @@ class HomepageRepository(
         null
     }
 
-    private suspend fun ownSites(): List<OwnSite> = filesOf(FileQueryParams(fileType = listOf(SITE_FILE_TYPE)), skipUnreadable = true).mapNotNull(::ownSite)
+    private suspend fun siteFiles(skipUnreadable: Boolean) = filesOf(FileQueryParams(fileType = listOf(SITE_FILE_TYPE)), skipUnreadable)
 
     private suspend fun themeFiles(skipUnreadable: Boolean = false): List<HomebaseFile> = filesOf(
         FileQueryParams(fileType = listOf(ProfileProvider.PROFILE_ATTRIBUTE_FILE_TYPE), tagsMatchAtLeastOne = listOf(THEME_ATTRIBUTE_TYPE)),
@@ -128,7 +144,11 @@ class HomepageRepository(
     )
 
     // In the order the server publishes the settings (odin-core ProfilePublishService).
-    private suspend fun filesOf(params: FileQueryParams, skipUnreadable: Boolean): List<HomebaseFile> {
+    private suspend fun filesOf(
+        params: FileQueryParams,
+        skipUnreadable: Boolean,
+        keep: (HomebaseFile, now: UnixTimeUtc) -> Boolean = { _, _ -> true },
+    ): List<HomebaseFile> {
         val files = mutableListOf<HomebaseFile>()
         app.query.forEachPage(
             driveId = HomepageDriveId,
@@ -140,7 +160,7 @@ class HomepageRepository(
                 sorting = QueryBatchSortField.CreatedDate,
             ),
             skipUnreadable = skipUnreadable,
-        ) { page -> files.addAll(page.searchResults.filter { it.fileState == FileState.Active }); true }
+        ) { page -> files.addAll(page.searchResults.filter { it.fileState == FileState.Active && keep(it, page.queryTime) }); true }
         return files
     }
 
@@ -155,30 +175,47 @@ class HomepageRepository(
         version = file.fileMetadata.getPayloadDescriptor(CONTENT_PAYLOAD_KEY)?.version,
     )?.decodeToString()
 
-    override suspend fun save(theme: HomepageTheme, to: HomepageSettings, template: HomepageTemplate?): Boolean {
+    override suspend fun save(theme: HomepageTheme, to: HomepageSettings, template: HomepageTemplate?): HomepageSaveResult {
         // Made elsewhere meanwhile, or by an earlier save whose answer was lost: a second one would hide it.
-        if (theme.file == null && themeFiles().isNotEmpty()) return false
+        if (theme.file == null && themeFiles().isNotEmpty()) return HomepageSaveResult.ChangedElsewhere
         val chosen = (to.choice as? HomepageChoice.Template)?.takeIf { it != theme.settings.choice }
         val site = chosen?.let {
             require(template != null && template.id == it.id) { "the template ${template?.id} isn't the chosen ${it.id}" }
-            siteFrom(template)
+            siteFrom(template, stored = theme.attribute.data().activeSiteId())
         }
-        if (!saveTheme(theme.file, homepageChange(theme, to, site))) return false
+        if (!saveTheme(theme.file, homepageChange(theme, to, site))) return HomepageSaveResult.ChangedElsewhere
         // Still the free page that was there: nothing of it may go.
-        if (site != null || !theme.attribute.data().namesFreePage()) deleteFormerPage()
-        return true
+        val isClean = (site == null && theme.attribute.data().namesFreePage()) || deletePublicFiles(minAge = null)
+        return if (isClean) HomepageSaveResult.Saved else HomepageSaveResult.FormerPageLeft
     }
 
+    // A newer file can be of a page that another device is just making active.
+    override suspend fun deleteFormerPage(theme: HomepageTheme): Boolean = theme.attribute.data().namesFreePage() || deletePublicFiles(minAge = 1.hours)
+
     /** The owner's own site made from [template], as it is now; made here when there is none. */
-    private suspend fun siteFrom(template: HomepageTemplate): ActiveSite {
-        val own = ownSites().firstOrNull { it.template == template.id }?.file
+    private suspend fun siteFrom(template: HomepageTemplate, stored: Uuid?): ActiveSite {
+        val files = siteFiles(skipUnreadable = true)
+        val sites = files.mapNotNull(::ownSite)
+        val made = sites.filter { it.template == template.id }.map { it.file }
+        val own = made.firstOrNull { it.fileId == stored } ?: made.firstOrNull()
         if (own == null) {
+            if (sites.size < files.size) throw UnreadableSites()
+            try {
+                siteFiles(skipUnreadable = false)
+            } catch (e: FileDecryptionException.WrongDriveKey) {
+                throw UnreadableSites(e)
+            }
             val site = template.site.orUnusable("the template ${template.id}")
             return ActiveSite(create(template), site)
         }
         val isLarge = own.fileMetadata.getPayloadDescriptor(CONTENT_PAYLOAD_KEY) != null
         val content = if (isLarge) contentPayload(own) else own.fileMetadata.appData.content
-        return ActiveSite(own.fileId, content?.let(::siteIn).orUnusable("the site ${own.fileId}"))
+        val site = try {
+            content?.let(::siteIn)
+        } catch (e: IllegalArgumentException) {
+            throw UnusableSite("the site ${own.fileId}", e)
+        }
+        return ActiveSite(own.fileId, site.orUnusable("the site ${own.fileId}"))
     }
 
     private suspend fun create(template: HomepageTemplate): Uuid {
@@ -250,25 +287,27 @@ class HomepageRepository(
         }
     }
 
-    /** Deletes for good what a former free page left open to anyone. The save stands when this fails, and the next one tries again. */
-    private suspend fun deleteFormerPage() {
+    /** All of them, or those at least [minAge] old, while no free page is active. False when any may be left. */
+    private suspend fun deletePublicFiles(minAge: Duration?): Boolean {
         try {
-            val files = filesOf(FileQueryParams(fileType = listOf(PUBLIC_PAGE_FILE_TYPE, PUBLIC_PAGE_ASSET_FILE_TYPE)), skipUnreadable = true)
-            if (files.isEmpty()) return
+            val files = filesOf(FileQueryParams(fileType = listOf(PUBLIC_PAGE_FILE_TYPE, PUBLIC_PAGE_ASSET_FILE_TYPE)), skipUnreadable = true) { file, now ->
+                minAge == null || now.milliseconds - file.fileMetadata.created.milliseconds >= minAge.inWholeMilliseconds
+            }
+            if (files.isEmpty()) return true
             // Read after the list: a page made public since isn't in it, so one in use is never taken for a former one.
             val (_, settings) = checkNotNull(shownTheme(themeFiles(), ::attributeOf)) { "the home page's settings are gone" }
-            if (settings.data().namesFreePage()) return
-            files.mapNotNull { it.fileVersionTag() }
+            if (settings.data().namesFreePage()) return true
+            val kept = files.map { checkNotNull(it.fileVersionTag()) { "the public file ${it.fileId} has no version" } }
                 .chunked(DriveFileHttpProvider.FILE_BATCH)
-                .forEach { batch ->
-                    val kept = app.fileHttp.hardDeleteFiles(HomepageDriveId, batch).results
-                        .filter { it.errorCode != null && it.errorCode != OdinClientErrorCode.FileNotFound }
-                    if (kept.isNotEmpty()) Logger.w(tag = "Homepage") { "a former page's public files weren't deleted: $kept" }
-                }
+                .flatMap { app.fileHttp.hardDeleteFiles(HomepageDriveId, it).results }
+                .filter { it.errorCode != null && it.errorCode != OdinClientErrorCode.FileNotFound }
+            if (kept.isNotEmpty()) Logger.w(tag = "Homepage") { "a former page's public files weren't deleted: $kept" }
+            return kept.isEmpty()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Logger.w(throwable = e, tag = "Homepage") { "deleting a former page's public files failed" }
+            return false
         }
     }
 }

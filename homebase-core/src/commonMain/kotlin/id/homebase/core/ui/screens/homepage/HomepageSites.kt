@@ -19,7 +19,10 @@ internal const val PUBLIC_PAGE_FILE_TYPE = 7311
 internal const val PUBLIC_PAGE_ASSET_FILE_TYPE = 7313
 
 /** A site that can't be read, or has no pages: it would take the homepage down. */
-class UnusableSite(what: String) : Exception("$what can't be read or has no pages")
+class UnusableSite(what: String, cause: Throwable? = null) : Exception("$what can't be read or has no pages", cause)
+
+/** One of the owner's sites can't be read, and it may be the one that is needed: another one would be a second copy. */
+class UnreadableSites(cause: Throwable? = null) : Exception("an own site can't be read", cause)
 
 /** The site the settings make active: a copy of it is what visitors get. */
 internal class ActiveSite(val fileId: Uuid, val site: JsonObject)

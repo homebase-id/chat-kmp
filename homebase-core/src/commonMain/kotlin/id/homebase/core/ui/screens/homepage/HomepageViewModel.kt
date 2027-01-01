@@ -9,6 +9,7 @@ import id.homebase.core.util.failureReason
 import id.homebase.resources.MR
 import id.homebase.resources.homepage_image_unreadable
 import id.homebase.resources.homepage_site_unusable
+import id.homebase.resources.homepage_sites_unreadable
 import id.homebase.resources.homepage_templates_none
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -37,7 +38,9 @@ data class HomepageUiState(
     val changedElsewhere: Boolean = false,
     /** Null until it's read. */
     val templates: List<HomepageTemplate>? = null,
+    /** Kept while the list is asked for again. */
     val templatesFailure: FailureReason? = null,
+    val listing: Boolean = false,
 ) {
     val stored: HomepageSettings? get() = theme?.settings
     val chosenTemplate: HomepageTemplate? get() = templateOf(edited.choice)
@@ -61,6 +64,7 @@ sealed interface HomepageUiEvent {
     data object Saved : HomepageUiEvent
     data class SaveFailed(val reason: FailureReason) : HomepageUiEvent
     data class PickFailed(val reason: FailureReason) : HomepageUiEvent
+    data object FormerPageLeft : HomepageUiEvent
 }
 
 /** Where saves run: past the window, but not past the identity, or one could land on the next one's home page. */
@@ -82,6 +86,7 @@ class HomepageViewModel(
     private var loading: Job? = null
     private var listing: Job? = null
     private var pick: Job? = null
+    private var cleanUp: Job? = null
 
     /** The screen shows, or its access just came: reads the home page, unless there are edits to keep. */
     fun open() {
@@ -93,17 +98,17 @@ class HomepageViewModel(
         if (listing?.isActive == true) return
         // The answer would be dropped, or this is another try at the settings.
         if (_uiState.value.let { it.templates != null && (it.isBusy || it.theme == null) }) return
-        _uiState.update { it.copy(templatesFailure = null) }
+        _uiState.update { it.copy(listing = true) }
         listing = viewModelScope.launch {
             try {
                 val offered = store.templates()
                 // One that is picked stays there until it's saved.
-                _uiState.update { if (it.templates != null && it.isBusy) it else it.copy(templates = offered) }
+                _uiState.update { (if (it.templates != null && it.isBusy) it else it.copy(templates = offered)).copy(templatesFailure = null, listing = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Logger.w(throwable = e, tag = TAG) { "reading the website's templates failed" }
-                _uiState.update { if (it.templates != null) it else it.copy(templatesFailure = e.reason()) }
+                _uiState.update { it.copy(templatesFailure = e.reason().takeIf { _ -> it.templates == null }, listing = false) }
             }
         }
     }
@@ -120,7 +125,7 @@ class HomepageViewModel(
         load()
     }
 
-    private fun HomepageUiState.unread() = HomepageUiState(templates = templates, templatesFailure = templatesFailure)
+    private fun HomepageUiState.unread() = HomepageUiState(templates = templates, templatesFailure = templatesFailure, listing = listing)
 
     private fun load() {
         if (loading?.isActive == true) return
@@ -131,20 +136,28 @@ class HomepageViewModel(
     // What came meanwhile stays: an edit, or a save's own newer read. So does what's shown when the read fails.
     private suspend fun refresh() {
         val shown = _uiState.value.theme
-        read { it.theme == null || (it.theme === shown && !it.isBusy) }
+        read { it.theme == null || (it.theme === shown && !it.isBusy) }?.let(::deleteFormerPage)
     }
 
-    private suspend fun read(replaces: (HomepageUiState) -> Boolean = { true }) {
+    private fun deleteFormerPage(theme: HomepageTheme) {
+        if (cleanUp?.isActive == true) return
+        cleanUp = saveScope.launch { if (!store.deleteFormerPage(theme)) _events.trySend(HomepageUiEvent.FormerPageLeft) }
+    }
+
+    /** Null when it failed. */
+    private suspend fun read(replaces: (HomepageUiState) -> Boolean = { true }): HomepageTheme? {
         try {
             val loaded = store.load()
             currentCoroutineContext().ensureActive()
             _uiState.update { if (replaces(it)) it.unread().copy(theme = loaded, edited = loaded.settings) else it }
+            return loaded
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             Logger.w(throwable = e, tag = TAG) { "reading the home page's settings failed" }
             _uiState.update { if (it.theme == null || it.saving) it.unread().copy(loadFailure = e.reason()) else it }
+            return null
         }
     }
 
@@ -180,11 +193,13 @@ class HomepageViewModel(
         _uiState.update { it.copy(saving = true) }
         saveScope.launch {
             try {
-                if (!store.save(from, state.edited, state.chosenTemplate)) {
+                val result = store.save(from, state.edited, state.chosenTemplate)
+                if (result == HomepageSaveResult.ChangedElsewhere) {
                     _uiState.update { it.copy(changedElsewhere = true) }
                     return@launch
                 }
                 _events.trySend(HomepageUiEvent.Saved)
+                if (result == HomepageSaveResult.FormerPageLeft) _events.trySend(HomepageUiEvent.FormerPageLeft)
                 // What was read is out of date now: its version tag, and where its images are.
                 read()
             } catch (e: CancellationException) {
@@ -205,6 +220,7 @@ private fun Exception.reason(): FailureReason = when (this) {
     is NoTemplates -> FailureReason.Known(MR.string.homepage_templates_none)
     is UnreadableImage -> FailureReason.Known(MR.string.homepage_image_unreadable)
     is UnusableSite -> FailureReason.Known(MR.string.homepage_site_unusable)
+    is UnreadableSites -> FailureReason.Known(MR.string.homepage_sites_unreadable)
     else -> failureReason()
 }
 

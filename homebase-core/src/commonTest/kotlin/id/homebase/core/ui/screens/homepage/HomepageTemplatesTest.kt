@@ -44,6 +44,16 @@ class HomepageTemplatesTest {
     }
 
     @Test
+    fun anEntryThatDoesNotFitLeavesTheOthers() {
+        val odd = """{"id":"free","name":"Free","kind":"page"},{"id":1,"name":"x","picture":"p","site":"text"},"what",null"""
+        val posts = """{"id":"posts","name":"Posts","picture":"posts.webp","site":{"pages":[1]}}"""
+        assertEquals(listOf("posts"), homepageTemplates("[$odd,$posts]", frodo).map { it.id })
+        for (list in listOf("[]", "[$odd]", """[{"id":"a","name":"A","picture":"a","site":{},"example":true}]""")) {
+            assertFailsWith<NoTemplates>(list) { homepageTemplates(list, frodo) }
+        }
+    }
+
+    @Test
     fun thePreviewOpensTheWebsiteWithTheTemplate() {
         assertEquals("https://frodo.test/?view=site", frodo.homepageSiteUrl())
         assertEquals("https://frodo.test/home-preview?site=posts", frodo.homepagePreviewUrl("posts"))

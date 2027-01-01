@@ -25,6 +25,9 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil3.SingletonImageLoader
+import coil3.annotation.DelicateCoilApi
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -33,8 +36,12 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 
-@OptIn(ExperimentalTestApi::class)
+@OptIn(ExperimentalTestApi::class, DelicateCoilApi::class)
 class HomepageScreenTest {
+    // The pictures make Coil's singleton, and an app start in a later test must find none.
+    @AfterTest
+    fun cleanUp() = SingletonImageLoader.reset()
+
     private var saving: suspend () -> Unit = {}
     private val store = object : HomepageStore {
         var settings = HomepageSettings(choice = HomepageChoice.Template("posts"))
@@ -42,7 +49,9 @@ class HomepageScreenTest {
         var list: suspend () -> List<HomepageTemplate> = { listOf(homepageTemplate("posts"), homepageTemplate("links")) }
         override suspend fun templates() = list()
         override suspend fun load() = HomepageTheme(null, newThemeAttribute(), settings, siteName)
-        override suspend fun save(theme: HomepageTheme, to: HomepageSettings, template: HomepageTemplate?) = true.also { saving(); settings = to }
+        override suspend fun save(theme: HomepageTheme, to: HomepageSettings, template: HomepageTemplate?) = HomepageSaveResult.Saved.also { saving(); settings = to }
+        var clean = true
+        override suspend fun deleteFormerPage(theme: HomepageTheme) = clean
     }
     private val fired = mutableListOf<String>()
 
@@ -114,6 +123,25 @@ class HomepageScreenTest {
         tap("homepage_save")
         onNodeWithTag("homepage_template_posts").assertIsSelected()
         assertFalse(isShown("homepage_now"))
+    }
+
+    @Test
+    fun theClosingRowOfAnotherPageCannotBeChosen() = runComposeUiTest {
+        store.settings = HomepageSettings(choice = HomepageChoice.Other)
+        show()
+        tap("homepage_template_posts")
+        mainClock.autoAdvance = false
+        onNodeWithTag("homepage_save").performSemanticsAction(SemanticsActions.OnClick)
+        mainClock.advanceTimeByFrame()
+        mainClock.advanceTimeByFrame()
+        onNodeWithTag("homepage_now").assertIsNotEnabled()
+    }
+
+    @Test
+    fun aFormerPageThatIsLeftIsTold() = runComposeUiTest {
+        store.clean = false
+        show()
+        waitUntil { onAllNodes(hasText("may still be open to anyone", substring = true)).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test

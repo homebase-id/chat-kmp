@@ -4279,6 +4279,8 @@
     <string name="homepage_saved">Home page saved.</string>
     <string name="homepage_save_failed">Couldn't save your home page: %1$s</string>
     <string name="homepage_site_unusable">That page is empty or can't be read. Choose another one.</string>
+    <string name="homepage_sites_unreadable">One of your saved pages can't be read, and it may be the one you chose.</string>
+    <string name="homepage_former_page_left">A page you had before may still be open to anyone. Opening Homepage again later tries once more to remove it.</string>
     <string name="homepage_load_failed">Couldn't load your home page: %1$s</string>
     <string name="homepage_image_unreadable">The image can't be read on this device. Choose a JPEG or PNG.</string>
     <string name="homepage_pick_failed">Couldn't read that image: %1$s</string>

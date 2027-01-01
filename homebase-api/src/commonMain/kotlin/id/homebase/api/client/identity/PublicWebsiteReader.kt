@@ -7,7 +7,7 @@ import io.ktor.client.request.get
 
 /** The files of an identity's website, as any visitor gets them: asked without signing in. */
 class PublicWebsiteReader(httpClient: HttpClient, credentialsManager: CredentialsManager) : OdinApiProviderBase(httpClient, credentialsManager) {
-    /** Null when the website answers with anything but the file. */
+    /** Null when the website has no such file. */
     suspend fun text(url: String): String? =
-        request({ httpClient.get(url) }, secret = null).takeIf { it.status in 200..299 }?.body
+        request({ httpClient.get(url) }, secret = null).takeIf { it.status != 404 }?.also { throwForFailure(it) }?.body
 }

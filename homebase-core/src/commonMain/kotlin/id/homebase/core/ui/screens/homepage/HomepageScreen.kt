@@ -36,6 +36,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -93,6 +94,7 @@ import id.homebase.resources.homepage_favicon
 import id.homebase.resources.homepage_favicon_emoji
 import id.homebase.resources.homepage_favicon_image
 import id.homebase.resources.homepage_favicon_none
+import id.homebase.resources.homepage_former_page_left
 import id.homebase.resources.homepage_label
 import id.homebase.resources.homepage_load_failed
 import id.homebase.resources.homepage_now
@@ -159,7 +161,9 @@ private fun HomepageContent(
                     HomepageUiEvent.Saved -> TranslationUtil.getString(MR.string.homepage_saved)
                     is HomepageUiEvent.SaveFailed -> TranslationUtil.getString(MR.string.homepage_save_failed, event.reason.text())
                     is HomepageUiEvent.PickFailed -> TranslationUtil.getString(MR.string.homepage_pick_failed, event.reason.text())
+                    HomepageUiEvent.FormerPageLeft -> TranslationUtil.getString(MR.string.homepage_former_page_left)
                 },
+                duration = if (event == HomepageUiEvent.FormerPageLeft) SnackbarDuration.Long else SnackbarDuration.Short,
             )
         }
     }
@@ -246,13 +250,13 @@ private fun YourHomepage(state: HomepageUiState, viewModel: HomepageViewModel, o
     val enabled = !state.saving
     val choose = { choice: HomepageChoice -> viewModel.edit { it.copy(choice = choice) } }
     SettingsGroup(title = stringResource(MR.string.homepage_choice), modifier = Modifier.selectableGroup()) {
-        WhileThere(state.theme.takeIf { state.isNotOffered }) { now ->
+        WhileThere(state.theme.takeIf { state.isNotOffered }) { now, isThere ->
             SettingsOptionRow(
                 label = stringResource(MR.string.homepage_now),
                 supportingText = now.siteName,
                 selected = state.edited.choice == now.settings.choice,
                 onClick = { choose(now.settings.choice) },
-                enabled = enabled,
+                enabled = enabled && isThere,
                 modifier = Modifier.testTag("homepage_now"),
             )
         }
@@ -261,10 +265,10 @@ private fun YourHomepage(state: HomepageUiState, viewModel: HomepageViewModel, o
             modifier = Modifier.fillMaxWidth().background(settingsRowColor()).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
             animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         ) { templates ->
-            if (templates == null) TemplatesLoading(state.templatesFailure, viewModel::loadTemplates)
+            if (templates == null) TemplatesLoading(state.templatesFailure.takeUnless { state.listing }, viewModel::loadTemplates)
             else Templates(templates, state.edited.choice, enabled, choose)
         }
-        WhileThere(state.chosenTemplate) { chosen ->
+        WhileThere(state.chosenTemplate) { chosen, _ ->
             SettingsRow(
                 icon = Icons.Outlined.Visibility,
                 title = stringResource(MR.string.homepage_preview, chosen.name),
@@ -286,10 +290,10 @@ private fun YourHomepage(state: HomepageUiState, viewModel: HomepageViewModel, o
 
 /** [row] for [value], and still for the last one while it closes. */
 @Composable
-private fun <T : Any> ColumnScope.WhileThere(value: T?, row: @Composable (T) -> Unit) {
+private fun <T : Any> ColumnScope.WhileThere(value: T?, row: @Composable (T, isThere: Boolean) -> Unit) {
     var last by remember { mutableStateOf(value) }
     if (value != null) last = value
-    AnimatedVisibility(visible = value != null) { last?.let { row(it) } }
+    AnimatedVisibility(visible = value != null) { last?.let { row(it, value != null) } }
 }
 
 @Composable

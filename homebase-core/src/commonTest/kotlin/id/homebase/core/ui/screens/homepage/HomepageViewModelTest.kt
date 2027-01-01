@@ -4,6 +4,7 @@ import id.homebase.core.util.FailureReason
 import id.homebase.resources.MR
 import id.homebase.resources.homepage_image_unreadable
 import id.homebase.resources.homepage_site_unusable
+import id.homebase.resources.homepage_sites_unreadable
 import id.homebase.resources.homepage_templates_none
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -19,6 +20,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -33,7 +36,9 @@ class HomepageViewModelTest {
         var loads = 0
         var loadError: Exception? = null
         var beforeLoad: suspend () -> Unit = {}
-        var save: suspend (HomepageSettings) -> Boolean = { settings = it; true }
+        var save: suspend (HomepageSettings) -> HomepageSaveResult = { settings = it; HomepageSaveResult.Saved }
+        var cleaned = 0
+        var clean: suspend () -> Boolean = { true }
         var saved: HomepageTemplate? = null
         var lists = 0
         var list: suspend () -> List<HomepageTemplate> = { listOf(POSTS, LINKS) }
@@ -50,9 +55,14 @@ class HomepageViewModelTest {
             return HomepageTheme(null, newThemeAttribute(), settings)
         }
 
-        override suspend fun save(theme: HomepageTheme, to: HomepageSettings, template: HomepageTemplate?): Boolean {
+        override suspend fun save(theme: HomepageTheme, to: HomepageSettings, template: HomepageTemplate?): HomepageSaveResult {
             saved = template
             return save(to)
+        }
+
+        override suspend fun deleteFormerPage(theme: HomepageTheme): Boolean {
+            cleaned++
+            return clean()
         }
     }
 
@@ -101,7 +111,7 @@ class HomepageViewModelTest {
     @Test
     fun aRefusedSaveKeepsTheEditsUntilTheReload() {
         val model = viewModel()
-        store.save = { false }
+        store.save = { HomepageSaveResult.ChangedElsewhere }
         model.edit { it.copy(choice = LINKS_CHOSEN, favicon = emoji("Hi")) }
         model.save()
         assertTrue(model.uiState.value.changedElsewhere)
@@ -127,7 +137,7 @@ class HomepageViewModelTest {
     @Test
     fun whileASaveRunsNothingChangesAndNoSecondOneStarts() {
         val model = viewModel()
-        val answer = CompletableDeferred<Boolean>()
+        val answer = CompletableDeferred<HomepageSaveResult>()
         var saves = 0
         store.save = { saves++; answer.await() }
         model.edit { it.copy(favicon = emoji("Hi")) }
@@ -137,7 +147,7 @@ class HomepageViewModelTest {
         assertEquals(1, saves)
         assertTrue(model.uiState.value.saving)
         assertEquals(emoji("Hi"), model.uiState.value.edited.favicon)
-        answer.complete(true)
+        answer.complete(HomepageSaveResult.Saved)
         assertFalse(model.uiState.value.saving)
     }
 
@@ -172,7 +182,7 @@ class HomepageViewModelTest {
     fun aSaveThatFailsAwayFromTheScreenIsToldOnTheReturn() = runTest {
         val model = viewModel()
         model.edit { it.copy(favicon = emoji("Hi")) }
-        val said = mapOf(UnreadableImage(PHOTO_PAYLOAD_KEY) to MR.string.homepage_image_unreadable, UnusableSite("links") to MR.string.homepage_site_unusable)
+        val said = mapOf(UnreadableImage(PHOTO_PAYLOAD_KEY) to MR.string.homepage_image_unreadable, UnusableSite("links") to MR.string.homepage_site_unusable, UnreadableSites() to MR.string.homepage_sites_unreadable)
         for ((failure, text) in said) {
             store.save = { throw failure }
             model.save()
@@ -233,7 +243,7 @@ class HomepageViewModelTest {
         val slowRead = CompletableDeferred<Unit>()
         store.beforeLoad = { slowRead.await() }
         model.open()
-        val answer = CompletableDeferred<Boolean>()
+        val answer = CompletableDeferred<HomepageSaveResult>()
         store.save = { answer.await() }
         model.edit { it.copy(favicon = emoji("Hi")) }
         model.save()
@@ -317,8 +327,46 @@ class HomepageViewModelTest {
         assertTrue(isNotOffered(HomepageChoice.Template("business")))
         store.list = { throw NoTemplates() }
         assertTrue(isNotOffered(HomepageChoice.Template("posts")))
+        store.list = { throw NoTemplates() }
+        val model = viewModel()
         store.list = { awaitCancellation() }
+        model.loadTemplates()
+        assertTrue(model.uiState.value.listing)
+        assertTrue(model.uiState.value.isNotOffered, "not gone while the list is asked for again")
         assertFalse(isNotOffered(HomepageChoice.Template("business")), "not before the list is there")
+    }
+
+    @Test
+    fun openingCleansUpOnceTheSettingsAreReadWithoutHoldingUpTheScreen() = runTest {
+        val cleaning = CompletableDeferred<Boolean>()
+        store.clean = { cleaning.await() }
+        store.loadError = IllegalStateException("offline")
+        val model = viewModel()
+        assertEquals(0, store.cleaned)
+        store.loadError = null
+        model.open()
+        assertEquals(1, store.cleaned)
+        assertNotNull(model.uiState.value.stored)
+        model.edit { it.copy(favicon = emoji("Hi")) }
+        assertTrue(model.uiState.value.canSave)
+        model.discard()
+        model.open()
+        assertEquals(1, store.cleaned, "one at a time")
+        cleaning.complete(false)
+        assertEquals(HomepageUiEvent.FormerPageLeft, model.events.first())
+        model.edit { it.copy(favicon = emoji("Hi")) }
+        model.save()
+        assertEquals(1, store.cleaned, "not after the read that follows a save")
+    }
+
+    @Test
+    fun aSaveThatLeavesAFormerPageIsStillSaved() = runTest {
+        val model = viewModel()
+        store.save = { store.settings = it; HomepageSaveResult.FormerPageLeft }
+        model.edit { it.copy(favicon = emoji("Hi")) }
+        model.save()
+        assertEquals(listOf(HomepageUiEvent.Saved, HomepageUiEvent.FormerPageLeft), model.events.take(2).toList())
+        assertFalse(model.uiState.value.hasChanges)
     }
 
     private companion object {

@@ -8,9 +8,11 @@ import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.identity.PublicWebsiteReader
 import id.homebase.api.client.lostConnection
 import id.homebase.api.client.payload.PayloadReader
+import id.homebase.api.client.serverAnswer
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.EncryptedKeyHeader
+import id.homebase.api.crypto.ZkLock
 import id.homebase.api.file.OkioFileOperationsProvider
 import id.homebase.api.video.VideoPayloadProcessor
 import id.homebase.api.youauth.AppClient
@@ -47,6 +49,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -63,14 +66,17 @@ class HomepageRepositoryTest {
     private class Stored(val id: Uuid, val type: Int, var metadata: JsonObject, var header: JsonObject, var versionTag: Uuid = Uuid.random()) {
         val payloads = mutableMapOf<String, ByteArray>()
         var payloadHeader: String? = null
+        var created = NOW - 2 * HOUR
         val content get() = metadata["appData"]!!.jsonObject["content"]?.jsonPrimitive?.content
     }
 
     /** Every file, the newest first. */
     private val files = mutableListOf<Stored>()
     private val calls = mutableListOf<String>()
+    private val refused = mutableMapOf<Uuid, String>()
     private val sharedSecret = ByteArray(16) { 2 }
     private val json = headersOf(HttpHeaders.ContentType, "application/json")
+    private var grant = grant()
     private var website: suspend MockRequestHandleScope.() -> HttpResponseData = { respond(LIST, headers = json) }
 
     /** Answers instead of the server, for a call like "delete" or "create 7310"; null lets the server answer. */
@@ -88,18 +94,19 @@ class HomepageRepositoryTest {
                 assertNull(request.headers[HttpHeaders.Authorization], "the list is public")
                 website()
             }
-            path.endsWith("/auth/context") -> respond(GRANT, headers = json)
+            path.endsWith("/auth/context") -> respond(grant, headers = json)
             path.endsWith("/files/query-batch") -> {
                 val types = sent()["queryParams"]!!.jsonObject["fileType"]!!.jsonArray.map { it.jsonPrimitive.int }
                 serve("list ${types.joinToString("+")}") {
                     val found = files.filter { it.type in types }.joinToString { header(it).toString() }
-                    respond("""{"searchResults":[$found],"hasMoreRows":false}""", headers = json)
+                    respond("""{"searchResults":[$found],"hasMoreRows":false,"queryTime":$NOW}""", headers = json)
                 }
             }
             path.endsWith("/files/hard-delete-batch") -> serve("delete") {
                 val ids = sent()["files"]!!.jsonArray.map { Uuid.parse(it.jsonObject["fileId"]!!.jsonPrimitive.content) }
-                files.removeAll { it.id in ids }
-                respond("""{"results":[${ids.joinToString { """{"fileId":"$it"}""" }}]}""", headers = json)
+                files.removeAll { it.id in ids && it.id !in refused }
+                val results = ids.joinToString { id -> """{"fileId":"$id"${refused[id]?.let { ""","errorCode":"$it"""" }.orEmpty()}}""" }
+                respond("""{"results":[$results]}""", headers = json)
             }
             path.endsWith("/header") -> serve("open") {
                 val file = files.firstOrNull { it.id.toString() in path }
@@ -169,6 +176,7 @@ class HomepageRepositoryTest {
             "fileMetadata" to JsonObject(
                 mapOf(
                     "versionTag" to JsonPrimitive(file.versionTag.toString()),
+                    "created" to JsonPrimitive(file.created),
                     "isEncrypted" to file.metadata["isEncrypted"]!!,
                     "appData" to file.metadata["appData"]!!,
                     "payloads" to JsonArray(file.payloads.keys.map { JsonObject(mapOf("key" to JsonPrimitive(it))) }),
@@ -206,7 +214,7 @@ class HomepageRepositoryTest {
         val env = FeedTestEnv(this, fileOps, PayloadBundleEncryptionService(fileOps, VideoPayloadProcessor(fileOps), EventBus()))
         val http = HttpClient(engine)
         val session = AppSession(HOMEPAGE_APP)
-        session.show(AppSignIns(OdinId("frodo.test"), mapOf("homepage" to AppSignIn("token", Base64.encode(sharedSecret), Base64.encode(ByteArray(16) { 3 })))))
+        session.show(AppSignIns(OdinId("frodo.test"), mapOf("homepage" to AppSignIn("token", Base64.encode(sharedSecret), Base64.encode(APP_KEY)))))
         val app = AppClient(session, http, fileOps, DriveFileProviderCached(http, session.credentials, fileOps))
         try {
             body(HomepageRepository(app, env.uploadService, fileOps, PayloadReader(app.files, app.peerFiles, fileOps), PublicWebsiteReader(http, session.credentials)))
@@ -217,12 +225,16 @@ class HomepageRepositoryTest {
         }
     }
 
-    private suspend fun HomepageRepository.choose(id: String): Boolean {
+    private suspend fun HomepageRepository.saveTemplate(id: String): HomepageSaveResult {
         val theme = load()
         return save(theme, theme.settings.copy(choice = HomepageChoice.Template(id)), templates().first { it.id == id })
     }
 
-    private suspend fun HomepageRepository.recolour(): Boolean = load().let { save(it, it.settings.copy(colours = PinkColours), null) }
+    private suspend fun HomepageRepository.choose(id: String): Boolean = saveTemplate(id) == HomepageSaveResult.Saved
+
+    private suspend fun HomepageRepository.saveColours(): HomepageSaveResult = load().let { save(it, it.settings.copy(colours = PinkColours), null) }
+
+    private suspend fun HomepageRepository.recolour(): Boolean = saveColours() == HomepageSaveResult.Saved
 
     @Test
     fun theListComesFromTheIdentitysOwnWebsiteWithoutSigningIn() = repositoryTest { repository ->
@@ -234,6 +246,8 @@ class HomepageRepositoryTest {
     fun aListThatDoesNotComeSaysWhy() = repositoryTest { repository ->
         website = { respond("""{"title":"no"}""", HttpStatusCode.NotFound, json) }
         assertFailsWith<NoTemplates> { repository.templates() }
+        website = { respond("down", HttpStatusCode.ServiceUnavailable) }
+        assertEquals(503, assertFailsWith<Exception> { repository.templates() }.serverAnswer()?.status)
         website = { throw IOException("Failed to connect to frodo.test/1.2.3.4:443") }
         assertTrue(assertFailsWith<Exception> { repository.templates() }.lostConnection())
     }
@@ -382,7 +396,8 @@ class HomepageRepositoryTest {
         freePageIsActive()
         assertTrue(repository.recolour())
         val theme = repository.load()
-        assertTrue(repository.save(theme, theme.settings.copy(choice = HomepageChoice.Off), null))
+        assertEquals(HomepageSaveResult.Saved, repository.save(theme, theme.settings.copy(choice = HomepageChoice.Off), null))
+        assertTrue(repository.deleteFormerPage(repository.load()))
         assertEquals("0", settings()["themeId"]!!.jsonPrimitive.content)
         assertEquals(2, publicFiles())
         assertTrue("delete" !in calls && "list 7311+7313" !in calls)
@@ -409,7 +424,7 @@ class HomepageRepositoryTest {
         val before = settings()
         val theme = repository.load()
         files.single { it.type == 77 }.versionTag = Uuid.random()
-        assertFalse(repository.save(theme, theme.settings.copy(choice = HomepageChoice.Template("posts")), repository.templates().first()))
+        assertEquals(HomepageSaveResult.ChangedElsewhere, repository.save(theme, theme.settings.copy(choice = HomepageChoice.Template("posts")), repository.templates().first()))
         instead = { call, serve -> if (call == "save") refuse("argumentError") else serve() }
         assertFailsWith<Exception> { repository.choose("posts") }
         assertEquals(before, settings())
@@ -422,14 +437,90 @@ class HomepageRepositoryTest {
         freePageIsActive()
         for (broken in listOf("list 7311+7313", "delete")) {
             instead = { call, serve -> if (call == broken) refuse("unknown", HttpStatusCode.InternalServerError) else serve() }
-            assertTrue(if (broken == "delete") repository.recolour() else repository.choose("posts"), broken)
+            assertEquals(HomepageSaveResult.FormerPageLeft, if (broken == "delete") repository.saveColours() else repository.saveTemplate("posts"), broken)
             assertEquals(2, publicFiles())
         }
         assertNotEquals<Any?>(null, settings()["siteId"])
         instead = { _, serve -> serve() }
         val theme = repository.load()
-        assertTrue(repository.save(theme, theme.settings.copy(colours = DefaultColours), null))
+        assertEquals(HomepageSaveResult.Saved, repository.save(theme, theme.settings.copy(colours = DefaultColours), null))
         assertEquals(0, publicFiles())
+    }
+
+    @Test
+    fun openingDeletesWhatIsLeftOfAFormerPageButNothingNew() = repositoryTest { repository ->
+        val old = listOf(add(7311), add(7313))
+        val new = add(7313).also { it.created = NOW - HOUR / 2 }
+        theme("""{"themeId":"222"}""")
+        val theme = repository.load()
+        calls.clear()
+        assertTrue(repository.deleteFormerPage(theme))
+        assertEquals(listOf("list 7311+7313", "list 77", "delete"), calls)
+        assertEquals(listOf(new), files.filter { it.type != 77 })
+        assertTrue(old.none { it in files })
+    }
+
+    @Test
+    fun openingLeavesAPageMadeActiveMeanwhile() = repositoryTest { repository ->
+        add(7311)
+        theme("""{"themeId":"222"}""")
+        val theme = repository.load()
+        files.removeAll { it.type == 77 }
+        theme("""{"themeId":"222","site":{"kind":"page","fileId":"x"}}""")
+        assertTrue(repository.deleteFormerPage(theme))
+        assertEquals(1, publicFiles())
+    }
+
+    @Test
+    fun aCleanUpThatFailsAnywhereIsTold() = repositoryTest { repository ->
+        val kept = listOf(add(7311), add(7313))
+        theme("""{"themeId":"222"}""")
+        val theme = repository.load()
+        for (broken in listOf("list 7311+7313", "list 77", "delete")) {
+            instead = { call, serve -> if (call == broken) refuse("unknown", HttpStatusCode.InternalServerError) else serve() }
+            assertFalse(repository.deleteFormerPage(theme), broken)
+        }
+        instead = { _, serve -> serve() }
+        refused[kept[0].id] = "versionTagMismatch"
+        assertFalse(repository.deleteFormerPage(theme))
+        assertEquals(1, publicFiles())
+        refused[kept[0].id] = "fileNotFound"
+        assertTrue(repository.deleteFormerPage(theme))
+    }
+
+    @Test
+    fun theSiteThatWasActiveIsUsedAgainBeforeANewerOne() = repositoryTest { repository ->
+        val own = add(7310, """{"name":"Mine","template":"posts","site":{"pages":["mine"]}}""")
+        add(7310, """{"name":"Newer","template":"posts","site":{"pages":["newer"]}}""")
+        theme("""{"themeId":"0","site":{"pages":["was"]},"siteId":"${own.id}"}""")
+        assertTrue(repository.choose("posts"))
+        assertEquals("""{"themeId":"222","site":{"pages":["mine"]},"siteId":"${own.id}"}""", settings().toString())
+    }
+
+    @Test
+    fun anOwnSiteThatCannotBeReadIsNotTakenForNone() = repositoryTest { repository ->
+        theme("""{"themeId":"111"}""")
+        val damaged = add(7310, "not json")
+        assertFailsWith<UnreadableSites> { repository.choose("posts") }
+
+        files.remove(damaged)
+        grant = grant(driveKey = ByteArray(16) { 4 })
+        val locked = EncryptedKeyHeader.encryptKeyHeaderAes(KeyHeader.newRandom16(), ByteArray(16) { 9 }, SecureByteArray(ByteArray(16) { 5 }))
+        add(7310).apply {
+            metadata = JsonObject(metadata + ("isEncrypted" to JsonPrimitive(true)))
+            header = Json.parseToJsonElement("""{"encryptionVersion":1,"type":"zkDrive","iv":"${Base64.encode(locked.iv)}","encryptedAesKey":"${Base64.encode(locked.encryptedAesKey)}"}""").jsonObject
+        }
+        assertFailsWith<UnreadableSites> { repository.choose("posts") }
+        assertEquals("""{"themeId":"111"}""", settings().toString())
+        assertEquals(1, files.count { it.type == 7310 })
+    }
+
+    @Test
+    fun aDamagedOwnSiteCannotBeUsed() = repositoryTest { repository ->
+        theme("""{"themeId":"111"}""")
+        add(7310, """{"name":"Mine","template":"posts"}""").payloads["dflt_key"] = """{"site":{"pa""".encodeToByteArray()
+        assertFailsWith<UnusableSite> { repository.choose("posts") }
+        assertEquals("""{"themeId":"111"}""", settings().toString())
     }
 
     @Test
@@ -437,7 +528,7 @@ class HomepageRepositoryTest {
         val theme = repository.load()
         assertNull(theme.file)
         theme("""{"themeId":"111"}""")
-        assertFalse(repository.save(theme, theme.settings.copy(choice = HomepageChoice.Template("posts")), repository.templates().first()))
+        assertEquals(HomepageSaveResult.ChangedElsewhere, repository.save(theme, theme.settings.copy(choice = HomepageChoice.Template("posts")), repository.templates().first()))
         assertEquals(1, files.size)
     }
 
@@ -448,8 +539,13 @@ class HomepageRepositoryTest {
             {"id":"links","name":"Links","picture":"links.webp","site":{"version":1,"pages":[{"blocks":[]}]}},
             {"id":"business","name":"Small business","picture":"business.webp","example":true,"site":{"version":1,"pages":[{}]}}
         ]"""
-        val GRANT = """{"caller":{"odinId":"frodo.test","securityLevel":"app"},"permissionContext":{"permissionGroups":[{"driveGrants":[{
+        const val HOUR = 60 * 60 * 1000L
+        const val NOW = 1_800_000_000_000L
+
+        /** With a [driveKey] the drive is zero-knowledge. */
+        fun grant(driveKey: ByteArray? = null) = """{"caller":{"odinId":"frodo.test","securityLevel":"app"},"permissionContext":{"permissionGroups":[{"driveGrants":[{
             "permissionedDrive":{"drive":{"alias":"$DRIVE","type":"${SystemDriveConstants.homePageConfigDrive.type}"},"permission":"readWrite"},
-            "isZeroKnowledge": false}]}]}}"""
+            "isZeroKnowledge": ${driveKey != null}${driveKey?.let { ""","zkAppKeyEncryptedStorageKey":"${Base64.encode(runBlocking { ZkLock.lock(it, APP_KEY) })}"""" }.orEmpty()}}]}]}}"""
+        val APP_KEY = ByteArray(16) { 3 }
     }
 }
