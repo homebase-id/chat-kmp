@@ -20,3 +20,6 @@ fun List<ProfileAttribute>.visibleAttribute(
     filter { it.type == type && it.acl.isVisibleTo(viewer) }
         .sortedWith(mostRestrictiveThenPriority)
         .firstOrNull { attribute -> keys.any { !attribute.string(it).isNullOrBlank() } }
+
+fun List<ProfileAttribute>.visiblePhoto(viewer: AclViewer): ProfileAttribute? =
+    visibleAttribute(ProfileAttributeTypes.PHOTO, viewer, listOf(ProfileAttributeTypes.KEY_PROFILE_IMAGE))

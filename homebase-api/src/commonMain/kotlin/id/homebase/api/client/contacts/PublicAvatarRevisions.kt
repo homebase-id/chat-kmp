@@ -7,7 +7,8 @@ import kotlin.time.Clock
 /**
  * The single "this identity's avatar changed" signal, published by
  * [id.homebase.api.client.profile.PublicProfileProviderCached.invalidateImage] — the owner's own
- * republish and a peer resync both land there.
+ * republish and a peer resync both land there — and by
+ * [id.homebase.api.client.auth.OwnerSessionRepository] when the own picture on the device changed.
  */
 // Not a Koin binding: homebase-chat's Compose tests build a graph with no room for a second
 // required binding.

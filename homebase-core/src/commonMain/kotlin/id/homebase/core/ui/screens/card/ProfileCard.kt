@@ -8,8 +8,8 @@ import id.homebase.api.client.profile.ProfileAttribute
 import id.homebase.api.client.profile.ProfileAttributeTypes
 import id.homebase.api.client.profile.ProfileVisibility
 import id.homebase.api.client.profile.isPhotoScopedTo
+import id.homebase.api.client.profile.visiblePhoto
 import id.homebase.api.util.compareStringUuId
-import id.homebase.core.ui.screens.profile.visiblePhoto
 import kotlin.uuid.Uuid
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive

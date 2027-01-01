@@ -1,5 +1,6 @@
 package id.homebase.api.client.auth
 
+import id.homebase.api.client.contacts.PublicAvatarRevisions
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.profile.OwnProfileReader
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.uuid.Uuid
 
 class OwnerSessionRepository internal constructor(
     private val ownProfileReader: OwnProfileReader,
@@ -33,6 +35,8 @@ class OwnerSessionRepository internal constructor(
     // One read at a time: a read begun before a change landed must not finish after a later one.
     private val readMutex = Mutex()
 
+    private var lastPhoto: Pair<Uuid, Long?>? = null
+
     init {
         scope.launch {
             eventBus.events.collect { event ->
@@ -48,11 +52,11 @@ class OwnerSessionRepository internal constructor(
             }
         }
         scope.launch {
-            ownProfileReader.changes.collect { _user.value?.odinId?.let { readName(it) } }
+            ownProfileReader.changes.collect { _user.value?.odinId?.let { readProfile(it, landed = true) } }
         }
     }
 
-    /** This device just changed the public photo: its avatars repaint now, not at the server's later echo. */
+    /** This device just changed the public photo: the cached copy goes now, not at the server's later echo. */
     suspend fun ownPhotoChanged() {
         val odinId = _user.value?.odinId ?: return
         publicProfileProviderCached.invalidateImage(odinId)
@@ -63,13 +67,16 @@ class OwnerSessionRepository internal constructor(
         if (_user.value?.odinId != odinId) {
             _user.value = session(odinId, name = null)
         }
-        readName(odinId)
+        readProfile(odinId, landed = false)
     }
 
-    private suspend fun readName(odinId: OdinId) = readMutex.withLock {
-        val profile = ownProfileReader.read() ?: return@withLock
+    private suspend fun readProfile(odinId: OdinId, landed: Boolean) = readMutex.withLock {
+        val profile = ownProfileReader.read(odinId) ?: return@withLock
         // A sign-out during the read cleared the session, and it stays cleared.
         _user.update { current -> if (current?.odinId == odinId) session(odinId, profile.name) else current }
+        val photo = profile.photo?.let { it.fileId to it.payload.version }
+        if (landed && photo != lastPhoto) PublicAvatarRevisions.bump(odinId)
+        lastPhoto = photo
     }
 
     private fun session(odinId: OdinId, name: ProfileAttribute?): OwnerSession = OwnerSession(

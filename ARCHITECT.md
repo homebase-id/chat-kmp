@@ -27,7 +27,10 @@ design.
   The own name the app shows comes from one reader, `OwnProfileReader` (homebase-api): the public name, from the Profile
   drive on the device, read again when that drive lands a change, and no request is made for it. The profile editors
   still read the server: they need fresh version tags to write. A device without the Contacts sign-in has no Profile
-  drive files, so it shows the identity's domain. The own picture is still the public one.
+  drive files, so it shows the identity's domain.
+  The own picture comes from the same reader, picked for the user's own screens: the "Only me" one, else one for all
+  connections, else the public one, never one limited to a circle or to named people. Its bytes are fetched once and then
+  kept in the image cache. Without one on the device, and always in the WASM app, it is the public image.
 
 So a startup step goes in common code (`AppStartup` in homebase-core, `AuthConnectionCoordinator` in homebase-common).
 A platform's own entry point holds only what that platform alone can do. A design that touches startup lists the steps

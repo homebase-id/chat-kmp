@@ -13,9 +13,6 @@ internal fun List<ProfileAttribute>.visibleValues(viewer: AclViewer): Map<Profil
         fields.map { (field, key) -> field to attribute?.string(key).orEmpty() }
     }.toMap()
 
-internal fun List<ProfileAttribute>.visiblePhoto(viewer: AclViewer): ProfileAttribute? =
-    visibleAttribute(ProfileAttributeTypes.PHOTO, viewer, listOf(ProfileAttributeTypes.KEY_PROFILE_IMAGE))
-
 internal fun List<ProfileAttribute>.visibleBio(viewer: AclViewer): String? =
     visibleAttribute(ProfileAttributeTypes.BIO_SUMMARY, viewer, listOf(ProfileAttributeTypes.KEY_SHORT_BIO))
         ?.string(ProfileAttributeTypes.KEY_SHORT_BIO)

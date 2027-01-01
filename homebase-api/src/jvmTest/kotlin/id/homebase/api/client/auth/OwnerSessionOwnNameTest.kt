@@ -4,28 +4,20 @@ package id.homebase.api.client.auth
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import id.homebase.api.TestTempDirs
-import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.AccessControlList
-import id.homebase.api.client.drives.FileState
-import id.homebase.api.client.drives.FileSystemType
 import id.homebase.api.client.drives.HomebaseFile
-import id.homebase.api.client.drives.ServerMetadata
 import id.homebase.api.client.drives.SystemDriveConstants
-import id.homebase.api.client.drives.files.AppFileMetaData
-import id.homebase.api.client.drives.files.FileMetadata
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.profile.FakeFileOperationsProvider
 import id.homebase.api.client.profile.OwnProfileReader
 import id.homebase.api.client.profile.ProfileAttributeTypes
-import id.homebase.api.client.profile.ProfileProvider
 import id.homebase.api.client.profile.PublicProfileProviderCached
+import id.homebase.api.client.profile.land
+import id.homebase.api.client.profile.ownProfileFile
 import id.homebase.api.common.OdinId
-import id.homebase.api.common.SecureByteArray
-import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.sync.buildCredentials
 import id.homebase.api.sync.database.DatabaseManager
-import id.homebase.api.sync.database.MainIndexMetaHelpers
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -37,9 +29,6 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -86,37 +75,19 @@ class OwnerSessionOwnNameTest {
         group: String = "anonymous",
         id: Uuid = publicNameId,
         updated: Long = 1L,
-    ) = HomebaseFile(
-        fileId = id,
-        driveId = profileDrive,
-        fileState = FileState.Active,
-        fileSystemType = FileSystemType.Standard,
-        keyHeader = KeyHeader(iv = ByteArray(16), aesKey = SecureByteArray(ByteArray(16))),
-        fileMetadata = FileMetadata(
-            // The index keeps a row unless the incoming one is newer.
-            updated = UnixTimeUtc(updated),
-            versionTag = Uuid.random(),
-            appData = AppFileMetaData(
-                uniqueId = id,
-                fileType = ProfileProvider.PROFILE_ATTRIBUTE_FILE_TYPE,
-                content = buildJsonObject {
-                    put("type", ProfileAttributeTypes.NAME)
-                    putJsonObject("data") {
-                        put(ProfileAttributeTypes.KEY_DISPLAY_NAME, displayName)
-                        put(ProfileAttributeTypes.KEY_GIVEN_NAME, given)
-                        put(ProfileAttributeTypes.KEY_SURNAME, surname)
-                    }
-                }.toString(),
-            ),
+    ) = ownProfileFile(
+        id = id,
+        type = ProfileAttributeTypes.NAME,
+        data = mapOf(
+            ProfileAttributeTypes.KEY_DISPLAY_NAME to displayName,
+            ProfileAttributeTypes.KEY_GIVEN_NAME to given,
+            ProfileAttributeTypes.KEY_SURNAME to surname,
         ),
-        serverMetadata = ServerMetadata(accessControlList = AccessControlList(requiredSecurityGroup = group)),
+        acl = AccessControlList(requiredSecurityGroup = group),
+        updated = updated,
     )
 
-    private suspend fun Fixture.land(file: HomebaseFile) {
-        val record = MainIndexMetaHelpers.HomebaseFileProcessor(database)
-            .convertFileHeaderToDriveMainIndexRecord(identityId, file.driveId, file)
-        MainIndexMetaHelpers.upsertDriveMainIndex(database, record)
-    }
+    private suspend fun Fixture.land(file: HomebaseFile) = database.land(identityId, file)
 
     @Test
     fun `the name comes from the profile drive on the device and nothing is requested`() = runTest {

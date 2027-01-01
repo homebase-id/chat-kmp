@@ -222,6 +222,7 @@ val apiModule = module {
             publicProfiles = get(),
             payloadReader = get(),
             contactHeaders = get(),
+            ownPhoto = { odinId -> get<OwnProfileReader>().read(odinId)?.photo },
         )
     }
 

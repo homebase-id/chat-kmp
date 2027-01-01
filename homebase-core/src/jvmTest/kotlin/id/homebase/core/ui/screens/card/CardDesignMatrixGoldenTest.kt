@@ -7,11 +7,11 @@ import id.homebase.api.client.drives.AccessControlList
 import id.homebase.api.client.profile.ProfileAttribute
 import id.homebase.api.client.profile.ProfileAttributeTypes
 import id.homebase.api.client.profile.ProfileVisibility
+import id.homebase.api.client.profile.visiblePhoto
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.core.ui.screens.profile.PROFILE_TYPE_FIELDS
 import id.homebase.core.ui.screens.profile.computeAttributeEdit
 import id.homebase.core.ui.screens.profile.ProfileField
-import id.homebase.core.ui.screens.profile.visiblePhoto
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals

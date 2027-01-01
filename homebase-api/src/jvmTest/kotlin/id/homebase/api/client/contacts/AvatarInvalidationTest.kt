@@ -156,6 +156,7 @@ class AvatarInvalidationTest {
         publicProfiles = provider,
         payloadReader = unusedPayloadReader(),
         contactHeaders = { _, _ -> null },
+        ownPhoto = { null },
     )
 
     private fun throwingGateway() = ContactInfoGateway(
@@ -163,6 +164,7 @@ class AvatarInvalidationTest {
         publicProfiles = provider,
         payloadReader = unusedPayloadReader(),
         contactHeaders = { _, _ -> null },
+        ownPhoto = { null },
     )
 
     private class RepositoryReached : RuntimeException()

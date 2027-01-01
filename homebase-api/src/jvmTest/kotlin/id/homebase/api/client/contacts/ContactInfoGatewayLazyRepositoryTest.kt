@@ -41,6 +41,7 @@ class ContactInfoGatewayLazyRepositoryTest {
             publicProfiles = provider(),
             payloadReader = unusedPayloadReader(),
             contactHeaders = { _, _ -> null },
+            ownPhoto = { null },
         )
         assertFalse(resolved, "constructing the gateway must not resolve ContactRepository")
     }
