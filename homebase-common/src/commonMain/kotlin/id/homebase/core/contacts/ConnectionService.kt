@@ -307,23 +307,27 @@ class ConnectionService(
         scheduleRefresh()
     }
 
+    /** Stands in until the refresh brings the server's own. */
+    private fun localRegistration(odinId: OdinId, status: ConnectionStatus, reviewedAt: Long? = null) =
+        RedactedIdentityConnectionRegistration(
+            odinId = odinId,
+            status = status,
+            accessGrant = null,
+            created = 0L,
+            lastUpdated = 0L,
+            originalContactData = null,
+            introducerOdinId = null,
+            connectionRequestOrigin = id.homebase.api.client.connections.ConnectionRequestOrigin.None,
+            hasVerificationHash = false,
+            rku = false,
+            reviewedAt = reviewedAt,
+        )
+
     private suspend fun markConnectedOptimistically(odinId: OdinId, reviewed: Boolean) {
         val reviewedAt = if (reviewed) Clock.System.now().toEpochMilliseconds() else null
         _connections.update { current ->
             val known = current.map[odinId]?.takeIf { it.status == ConnectionStatus.Connected }
-            val synthesized = known?.copy(reviewedAt = known.reviewedAt ?: reviewedAt) ?: RedactedIdentityConnectionRegistration(
-                odinId = odinId,
-                status = ConnectionStatus.Connected,
-                accessGrant = null,
-                created = 0L,
-                lastUpdated = 0L,
-                originalContactData = null,
-                introducerOdinId = null,
-                connectionRequestOrigin = id.homebase.api.client.connections.ConnectionRequestOrigin.None,
-                hasVerificationHash = false,
-                rku = false,
-                reviewedAt = reviewedAt,
-            )
+            val synthesized = known?.copy(reviewedAt = known.reviewedAt ?: reviewedAt) ?: localRegistration(odinId, ConnectionStatus.Connected, reviewedAt)
             ConnectionState(
                 isLoaded = true,
                 map = current.map + (odinId to synthesized),
@@ -340,6 +344,23 @@ class ConnectionService(
     fun get(odinId: OdinId): RedactedIdentityConnectionRegistration? {
         return _connections.value.map[odinId]
     }
+
+    /** On our own scope: a block once confirmed is carried out, whatever screen asked for it. */
+    suspend fun block(odinId: OdinId) = scope.async {
+        provider.block(odinId)
+        _connections.update { current ->
+            val blocked = current.map[odinId]?.copy(status = ConnectionStatus.Blocked)
+                ?: localRegistration(odinId, ConnectionStatus.Blocked)
+            current.copy(map = current.map + (odinId to blocked))
+        }
+        runCatching {
+            cache.upsert(odinId, ConnectionCacheRepository.STATUS_BLOCKED)
+        }.onFailure {
+            if (it is CancellationException) throw it
+            Logger.w(it) { "ConnectionService: blocked cache upsert failed" }
+        }
+        scheduleRefresh()
+    }.await()
 
     /**
      * Grant [odinId] membership in [circleId]. May land as a real [CircleWithMembers] entry

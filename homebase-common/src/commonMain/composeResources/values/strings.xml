@@ -1225,6 +1225,9 @@
     <string name="chat_message_report">Report</string>
     <string name="chat_message_block_confirm_title">Block user?</string>
     <string name="chat_message_block_confirm_body">Are you sure you want to block this user? You will no longer receive messages from them.</string>
+    <string name="block_user_blocking">Blocking…</string>
+    <string name="block_user_done">%1$s is blocked.</string>
+    <string name="block_user_failed">Couldn't block them: %1$s</string>
     <string name="chat_message_report_confirm_title">Report content?</string>
     <string name="chat_message_report_confirm_body">Are you sure you want to report this content?</string>
 

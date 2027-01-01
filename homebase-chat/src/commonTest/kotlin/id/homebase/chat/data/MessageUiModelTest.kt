@@ -47,6 +47,13 @@ class MessageUiModelTest {
     }
 
     @Test
+    fun blockingFromAForwardInAOneToOneMeansWhoSentIt() {
+        val forward = message(sender = alice, originalAuthor = carol, conversationId = Uuid.random())
+        assertEquals(alice, forward.blockTarget(isGroupConversation = false))
+        assertEquals(carol, forward.blockTarget(isGroupConversation = true))
+    }
+
+    @Test
     fun isOneToOne_groupRandomGroupId_isFalse() {
         val msg = message(
             sender = alice,

@@ -311,7 +311,7 @@ class FeedWideLayoutScreenshotTest {
                 postComment = { _, _ -> },
                 retryLoad = {},
             ),
-            onMediaClick = { _, _, _ -> },
+            onBlockAuthor = {}, onMediaClick = { _, _, _ -> },
         )
     }
 

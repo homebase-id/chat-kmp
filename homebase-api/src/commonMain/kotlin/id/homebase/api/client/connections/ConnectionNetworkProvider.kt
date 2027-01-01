@@ -17,6 +17,8 @@ class ConnectionNetworkProvider(
 ) : OdinApiProviderBase(httpClient, credentialsManager) {
 
     suspend fun block(odinId: OdinId) {
+        // Before a screen knows who is signed in, our own posts and messages look like someone else's.
+        require(odinId != requireCreds().domain) { "Can't block yourself" }
         postOdinId("/connections/block", odinId)
     }
 

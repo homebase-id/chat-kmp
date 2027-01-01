@@ -142,13 +142,10 @@ fun MessageItem(
     } else null
     val onShowMore =
         remember(message.id) { { onUiAction(ConversationListUiAction.ShowMoreClicked(message.conversationId, message.id)) } }
-    val onBlock = if (isGroupConversation) {
-        remember(message.id) {
-            message.originalAuthor?.let { author ->
-                { onUiAction(ConversationListUiAction.BlockUser(author)) }
-            }
-        }
-    } else null
+    val blockTarget = message.blockTarget(isGroupConversation)
+    val onBlock = remember(blockTarget) {
+        blockTarget?.let { { onUiAction(ConversationListUiAction.BlockUser(it)) } }
+    }
     val onReport =
         remember(message.id) { { onUiAction(ConversationListUiAction.ReportContent(message.originalAuthor)) } }
     // Routed out because the contact editor lives in :homebase-core, like the location share. Both

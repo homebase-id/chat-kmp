@@ -55,7 +55,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -72,7 +71,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.SheetValue
@@ -187,7 +185,6 @@ import id.homebase.common.widget.FileDropPreview
 import id.homebase.common.widget.FileDropWording
 import id.homebase.common.widget.fileDropTarget
 import id.homebase.resources.MR
-import id.homebase.resources.cancel
 import id.homebase.resources.chat_drop_files_none_usable
 import id.homebase.resources.chat_drop_files_subtitle
 import id.homebase.resources.chat_drop_files_title
@@ -198,9 +195,6 @@ import id.homebase.resources.chat_group_rejoin_decline
 import id.homebase.resources.chat_group_rejoin_pending_description
 import id.homebase.resources.chat_group_you_left
 import id.homebase.resources.chat_group_you_were_removed
-import id.homebase.resources.chat_message_block
-import id.homebase.resources.chat_message_block_confirm_body
-import id.homebase.resources.chat_message_block_confirm_title
 import id.homebase.resources.chat_message_forward_to
 import id.homebase.resources.chat_pinned_icon
 import id.homebase.resources.chat_pinned_messages_empty
@@ -309,7 +303,6 @@ fun ConversationContent(
     var showPollComposer by remember { mutableStateOf(false) }
     val composerPopovers = usesComposerPopovers()
     var showConversationMenu by remember { mutableStateOf(false) }
-    var showBlockConfirmDialog by remember { mutableStateOf(false) }
     val keyboardController = LocalSoftwareKeyboardController.current
     val isKeyboardVisible by keyboardAsState()
     var wasKeyboardVisible by remember { mutableStateOf(isKeyboardVisible) }
@@ -687,29 +680,6 @@ fun ConversationContent(
         )
     }
 
-    if (showBlockConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showBlockConfirmDialog = false },
-            title = { Text(stringResource(MR.string.chat_message_block_confirm_title)) },
-            text = { Text(stringResource(MR.string.chat_message_block_confirm_body)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    showBlockConfirmDialog = false
-                    conversation.conversation.participants.firstOrNull()?.let { participant ->
-                        onUiAction(ConversationListUiAction.BlockUser(participant))
-                    }
-                }) {
-                    Text(stringResource(MR.string.chat_message_block))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showBlockConfirmDialog = false }) {
-                    Text(stringResource(MR.string.cancel))
-                }
-            }
-        )
-    }
-
     val callStarter = rememberCallStarter(conversation)
     CompositionLocalProvider(
         LocalCallStarter provides callStarter,
@@ -923,12 +893,12 @@ fun ConversationContent(
                                     )
                                 )
                             },
-                            onBlock = if (!conversation.conversation.isGroupConversation && !conversation.conversation.isWithSelf) {
+                            onBlock = conversation.conversation.peerOf(myOdinId)?.let { peer ->
                                 {
                                     showConversationMenu = false
-                                    showBlockConfirmDialog = true
+                                    onUiAction(ConversationListUiAction.BlockUser(peer))
                                 }
-                            } else null,
+                            },
                         )
                     }
                 },

@@ -1038,6 +1038,9 @@
     <string name="chat_message_report">Rapportér</string>
     <string name="chat_message_block_confirm_title">Blokér bruger?</string>
     <string name="chat_message_block_confirm_body">Er du sikker på, at du vil blokere denne bruger? Du vil ikke længere modtage beskeder fra dem.</string>
+    <string name="block_user_blocking">Blokerer…</string>
+    <string name="block_user_done">%1$s er blokeret.</string>
+    <string name="block_user_failed">Kunne ikke blokere: %1$s</string>
     <string name="chat_message_report_confirm_title">Rapportér indhold?</string>
     <string name="chat_message_report_confirm_body">Er du sikker på, at du vil rapportere dette indhold?</string>
 

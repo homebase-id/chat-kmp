@@ -1027,11 +1027,8 @@ class ContactDetailViewModel(
                     }
                     ContactDetailConfirm.BLOCK -> {
                         if (domain != null) {
-                            runCatching { connectionNetworkProvider.block(OdinId(domain)) }
-                                .onSuccess {
-                                    connectionService.refresh()
-                                    _events.tryEmit(ContactDetailEvent.Blocked)
-                                }
+                            runCatching { connectionService.block(OdinId(domain)) }
+                                .onSuccess { _events.tryEmit(ContactDetailEvent.Blocked) }
                                 .onFailure { emitConnectionError(it) }
                         }
                     }
