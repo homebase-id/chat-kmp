@@ -145,7 +145,7 @@ class OwnerSessionOwnNameTest {
     }
 
     @Test
-    fun `with only a name for connections the session carries the address`() = runTest {
+    fun `with only a name for connections the session carries the domain`() = runTest {
         val f = fixture()
         f.land(nameFile(group = "connected", id = connectionsNameId))
 
@@ -198,7 +198,7 @@ class OwnerSessionOwnNameTest {
     }
 
     @Test
-    fun `with no name attribute the session carries the address and nothing is requested`() = runTest {
+    fun `with no name attribute the session carries the domain and nothing is requested`() = runTest {
         val f = fixture()
 
         f.repository.load(f.owner)
