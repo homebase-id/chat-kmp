@@ -25,7 +25,7 @@ class AppUpdatePromptTest {
     fun theDialogOffersLaterAndTheRequiredOneDoesNot() = runComposeUiTest {
         var required by mutableStateOf(false)
         setContent { MaterialTheme { AppUpdateDialog(required, starting = false, onUpdate = { updated++ }, onLater = { putOff++ }) } }
-        onNodeWithText("Time to update Homebase").assertIsDisplayed()
+        onNodeWithText("Time to update").assertIsDisplayed()
         onNodeWithText("Later").performClick()
         assertEquals(1, putOff)
 

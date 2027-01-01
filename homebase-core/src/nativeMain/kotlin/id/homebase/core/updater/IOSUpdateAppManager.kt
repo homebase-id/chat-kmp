@@ -11,6 +11,7 @@ import kotlinx.serialization.json.Json
 import platform.Foundation.NSBundle
 import platform.Foundation.NSURL
 import platform.UIKit.UIApplication
+import platform.UIKit.UIDevice
 
 class IOSUpdateAppManager(
     private val httpClient: HttpClient,
@@ -50,12 +51,15 @@ class IOSUpdateAppManager(
                 )
             }
 
-            val appStoreVersion = lookupResponse.results.first().version
-            val isUpdateAvailable = isNewerVersion(appStoreVersion, currentVersion)
+            val newest = lookupResponse.results.first()
+            val appStoreVersion = newest.version
+            // The lookup names the newest version even on an iPhone whose iOS is too old to install it.
+            val installable = newest.minimumOsVersion?.let { !isNewerVersion(it, UIDevice.currentDevice.systemVersion) } ?: true
+            val isUpdateAvailable = installable && isNewerVersion(appStoreVersion, currentVersion)
 
             Logger.i {
                 "Version check complete. Current: $currentVersion, App Store: $appStoreVersion, " +
-                        "Update available: $isUpdateAvailable"
+                        "Update available: $isUpdateAvailable, installable: $installable"
             }
 
             UpdateAppModel(

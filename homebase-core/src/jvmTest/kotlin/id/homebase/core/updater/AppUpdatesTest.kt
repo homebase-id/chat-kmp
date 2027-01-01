@@ -18,6 +18,10 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 class AppUpdatesTest {
@@ -35,6 +39,7 @@ class AppUpdatesTest {
         }
     private var status = HttpStatusCode.OK
     private val asked = mutableListOf<String>()
+    private var answers = CompletableDeferred(Unit)
 
     private val manager = object : UpdateAppManager {
         override val minimumBuildPlatform get() = platform
@@ -49,6 +54,7 @@ class AppUpdatesTest {
     }
     private val http = HttpClient(MockEngine { request ->
         asked += request.url.toString()
+        answers.await()
         respond(file(), status)
     })
 
@@ -173,6 +179,27 @@ class AppUpdatesTest {
         file = { """{"desktop":150}""" }
         status = HttpStatusCode.NotFound
         assertEquals(UpdatePrompt.Strip, promptAfter())
+    }
+
+    @Test
+    fun thePromptDoesNotWaitForTheFileAndARequiredOneStaysUpWhileItIsAsked() = runBlocking<Unit> {
+        file = { """{"desktop":150}""" }
+        answers = CompletableDeferred()
+        val first = launch { updates.check() }
+        updates.latest.filterNotNull().first()
+        assertEquals(UpdatePrompt.Strip, updates.prompt.value)
+        answers.complete(Unit)
+        first.join()
+        assertEquals(UpdatePrompt.Required, updates.prompt.value)
+
+        now += 6.minutes
+        answers = CompletableDeferred()
+        val second = launch { updates.check() }
+        while (asked.size < 2) kotlinx.coroutines.yield()
+        assertEquals(UpdatePrompt.Required, updates.prompt.value)
+        answers.complete(Unit)
+        second.join()
+        assertEquals(UpdatePrompt.Required, updates.prompt.value)
     }
 
     @Test

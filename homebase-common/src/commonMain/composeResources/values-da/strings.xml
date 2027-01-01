@@ -157,7 +157,7 @@
     <string name="update_available_version">Opdatering tilgængelig: %1$s</string>
     <string name="update_prompt_card_title">Du går glip af rettelser</string>
     <string name="update_prompt_card_body">Der er en nyere version af Homebase. Opdatér, så du ikke støder på problemer, der allerede er løst.</string>
-    <string name="update_prompt_dialog_title">Tid til at opdatere Homebase</string>
+    <string name="update_prompt_dialog_title">Tid til at opdatere</string>
     <string name="update_prompt_dialog_body">Du har brugt en gammel version et stykke tid. Problemer, du støder på, er måske allerede løst i den nye.</string>
     <string name="update_prompt_required_title">Opdatering påkrævet</string>
     <string name="update_prompt_required_body">Denne version af Homebase kan ikke bruges længere på grund af et alvorligt problem, som er løst i den nye. Opdatér for at fortsætte.</string>

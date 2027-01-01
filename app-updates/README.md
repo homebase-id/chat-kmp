@@ -1,7 +1,7 @@
 # Required updates
 
 `minimum-builds.json` holds the oldest build each platform may still run. An app below its number shows a dialog that
-only offers **Update now**, until it is updated. `0` requires nothing.
+only offers **Update now**. Offline, or when this file or the store can't be reached, the app works as usual. `0` requires nothing.
 
 **To require a version,** open a PR that raises the platform's number. It is the last part of the version: for
 1.4.**1951**, write `1951`. Each platform counts its own builds, so iOS, Android and desktop numbers differ.

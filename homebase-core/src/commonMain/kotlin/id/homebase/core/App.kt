@@ -6,6 +6,7 @@ import id.homebase.chat.calling.CallChrome
 import id.homebase.chat.calling.CallHost
 import id.homebase.chat.calling.CallWindowModel
 import id.homebase.chat.widget.GhostProbe
+import id.homebase.core.updater.UpdatePrompt
 import id.homebase.core.diagnostics.DiagnosticsCrashTrigger
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
@@ -79,7 +80,10 @@ fun App(
             }
         }
         LaunchedEffect(navController) {
-            onNavigatorReady { route -> navController.navigate(route) { launchSingleTop = true } }
+            onNavigatorReady { route ->
+                // The desktop menus reach past the dialog, and a pane would open on top of it.
+                if (appViewModel.uiState.value.updatePrompt != UpdatePrompt.Required) navController.navigate(route) { launchSingleTop = true }
+            }
             onNavHostReady(navController)
         }
     }

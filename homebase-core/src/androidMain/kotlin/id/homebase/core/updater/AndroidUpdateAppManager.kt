@@ -2,6 +2,7 @@ package id.homebase.core.updater
 
 import android.content.Context
 import co.touchlab.kermit.Logger
+import com.google.android.play.core.appupdate.AppUpdateInfo
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import com.google.android.play.core.appupdate.AppUpdateOptions
 import com.google.android.play.core.install.model.AppUpdateType
@@ -23,7 +24,7 @@ class AndroidUpdateAppManager(
         return try {
             val appUpdateInfo = appUpdateManager.requestAppUpdateInfo()
 
-            val updateAvailable = appUpdateInfo.updateAvailability() == UpdateAvailability.UPDATE_AVAILABLE && (
+            val updateAvailable = appUpdateInfo.isUnderWay || appUpdateInfo.updateAvailability() == UpdateAvailability.UPDATE_AVAILABLE && (
                     appUpdateInfo.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE) ||
                             appUpdateInfo.isUpdateTypeAllowed(AppUpdateType.FLEXIBLE)
                     )
@@ -56,14 +57,14 @@ class AndroidUpdateAppManager(
 
             val appUpdateInfo = appUpdateManager.requestAppUpdateInfo()
 
-            if (appUpdateInfo.updateAvailability() != UpdateAvailability.UPDATE_AVAILABLE) {
+            if (!appUpdateInfo.isUnderWay && appUpdateInfo.updateAvailability() != UpdateAvailability.UPDATE_AVAILABLE) {
                 Logger.i { "No update available" }
                 return UpdateResult.NoUpdateAvailable
             }
 
             // Prefer immediate update for critical updates, fall back to flexible
             val updateType = when {
-                appUpdateInfo.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE) -> AppUpdateType.IMMEDIATE
+                appUpdateInfo.isUnderWay || appUpdateInfo.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE) -> AppUpdateType.IMMEDIATE
                 appUpdateInfo.isUpdateTypeAllowed(AppUpdateType.FLEXIBLE) -> AppUpdateType.FLEXIBLE
                 else -> {
                     Logger.w { "No allowed update type" }
@@ -85,3 +86,7 @@ class AndroidUpdateAppManager(
         }
     }
 }
+
+// Started but left before it finished: Play asks the app to start it again.
+private val AppUpdateInfo.isUnderWay: Boolean
+    get() = updateAvailability() == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS
