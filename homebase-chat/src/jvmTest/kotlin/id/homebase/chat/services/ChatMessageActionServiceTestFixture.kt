@@ -760,4 +760,5 @@ class RecordingConversationLoader : id.homebase.chat.services.convo.Conversation
         onLoad(conversationId)
     }
     override suspend fun removeConversation(conversationId: Uuid) {}
+    override fun onConversationStartedAgain(conversationId: Uuid) {}
 }

@@ -433,7 +433,7 @@ internal class ConversationLifecycleHandler(
             conversationService.deleteConversation(conversationId)
 
             // Drop the row from the in-memory list immediately and tell the stream
-            // to keep it filtered across reloads — see ConversationStream.deletedIds.
+            // to keep it out until its file says it is deleted.
             conversationStream.onConversationDeleted(conversationId)
 
             val close = uiState.value.selectedConversationId == conversationId

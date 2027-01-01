@@ -270,6 +270,8 @@ class ConversationService(
         // without requiring a clean parse — some older files may be missing
         // participant data and would otherwise throw.
         val existingFile = getConversationHomebaseFile(newConversationId)
+        // Without a file too: one that only this device had leaves none that could say it is deleted.
+        conversationStream.onConversationStartedAgain(newConversationId)
         if (existingFile != null) {
             val existingState: ConversationState? = try {
                 mapper.mapToConversationUi(existingFile, null).conversationState
@@ -2038,6 +2040,7 @@ class ConversationService(
 
         Logger.i("ConversationService: recoverConversation($conversationId) — LOCAL-ONLY (isGroup=$placeholderIsGroup forcedGroupForUnmappable1to1=$forcedGroupForUnmappable1to1) participants=${participants.map { it.domainName }} replacingBrokenFileId=$brokenFileIdToDelete")
 
+        if (existingFile != null) conversationStream.onConversationStartedAgain(conversationId)
         writeOrReplaceConversationPlaceholder(
             conversationId = conversationId,
             brokenFileIdToDelete = brokenFileIdToDelete,
@@ -2355,11 +2358,11 @@ class ConversationService(
         //
         //  - The UI hides the conversation immediately via a parallel path:
         //    ConversationLifecycleHandler calls conversationStream.onConversationDeleted(id)
-        //    right after deleteConversation returns. That adds the id to ConversationStream's
-        //    session-scoped `deletedIds` set and removes the row from its list.
+        //    right after deleteConversation returns. That removes the row from its list and
+        //    keeps it out until the file says "deleted".
         //    So the user-visible list is correct, even though getConversation(id) here still
         //    returns ConversationState.Active (it reads the DB file directly, bypassing the
-        //    deletedIds filter that the UI subscribes to).
+        //    list that the UI subscribes to).
         //
         //  - The "outbox grew by 1, expected ≥2" check assumes STEP 1's DeleteFilesByGroupId
         //    and STEP 2's UpdateFileByUniqueId persist as separate rows. In 1:1 conversations

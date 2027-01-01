@@ -154,6 +154,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
             conversations = conversations,
             messageLookup = FakeMessageLookup(),
         )
+        val lookup = participantLookup()
 
         return ConversationService(
             credentialsManager = credentialsManager,
@@ -165,9 +166,9 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
             outboxSync = outboxSync,
             chatMessageSenderService = if (realMessageSender) messageSender else statusMessageSender,
             optimisticWriter = optimisticWriter,
-            conversationStream = conversationLoader,
+            conversationStream = lookup as? ConversationLoader ?: conversationLoader,
             groupChanges = groupChanges,
-            participantLookup = participantLookup(),
+            participantLookup = lookup,
             // Heal-payload-reuse helpers — null by default, but tests exercising
             // the heal redistribute path (image preservation) pass fakes. A null
             // here short-circuits reuseExistingPayloadsForResend to an empty
@@ -864,6 +865,7 @@ class FakeConversationLoader : ConversationLoader {
     override suspend fun removeConversation(conversationId: Uuid) {
         removed += conversationId
     }
+    override fun onConversationStartedAgain(conversationId: Uuid) {}
 }
 
 class FakePayloadBundleEncryptor : PayloadBundleEncryptor {

@@ -567,7 +567,7 @@ class ConversationPreviewWriteTest {
 
         loadsTheList()
         delay(300)
-        assertNull(stream.getConversationById(convoId))
+        assertTrue(stream.getConversationById(convoId)?.conversationState in listOf(null, ConversationState.Deleted))
     }
 
     @Test

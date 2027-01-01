@@ -2,13 +2,19 @@ package id.homebase.chat.services.convo
 
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.eventbus.BackendEvent
+import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
+import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.FirstLoad
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.testContactService
 import id.homebase.chat.services.testOwnerSessionRepository
 import id.homebase.chat.unwired
 import id.homebase.core.contacts.ContactService
+import id.homebase.core.feed.FeedPreferences
+import id.homebase.core.filesync.FilesyncPreferences
+import id.homebase.core.share.ShareConversationCacheWriter
+import id.homebase.core.sync.OptionalDriveActivation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -71,6 +77,9 @@ internal fun conversationList(
         lateinit var contacts: ContactService
         val service = fixture.build(scope = scope, lastReadDebounceMs = lastReadDebounceMs, previewDebounceMs = previewDebounceMs, participantLookup = {
             contacts = testContactService(fixture.dbm, fixture.credentialsManager, fixture.eventBus, scope)
+            // Never started, and hears nothing: no drive is mounted.
+            val drives = DriveSyncManager(unwired(), fixture.credentialsManager, EventBus(), scope, fixture.dbm, mandatoryDrives = emptyMap())
+            val activation = OptionalDriveActivation(drives, unwired(), unwired())
             stream = ConversationStream(
                 credentialsManager = fixture.credentialsManager,
                 contactService = contacts,
@@ -78,11 +87,11 @@ internal fun conversationList(
                 dbm = fixture.dbm,
                 eventBus = fixture.eventBus,
                 scope = scope,
-                shareCacheWriter = unwired(),
+                shareCacheWriter = ShareConversationCacheWriter(unwired(), activation, FilesyncPreferences(fixture.dbm), FeedPreferences(fixture.dbm)),
                 imageLoader = unwired(),
                 cacheStorage = unwired(),
                 optimisticWriter = fixture.optimisticWriter,
-                optionalDriveActivation = unwired(),
+                optionalDriveActivation = activation,
                 groupChanges = fixture.groupChanges,
                 firstLoad = state,
             )
