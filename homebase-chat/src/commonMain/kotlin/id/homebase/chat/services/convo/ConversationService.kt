@@ -271,6 +271,7 @@ class ConversationService(
         // participant data and would otherwise throw.
         val existingFile = getConversationHomebaseFile(newConversationId)
         if (existingFile != null) {
+            conversationStream.onConversationStartedAgain(newConversationId)
             val existingState: ConversationState? = try {
                 mapper.mapToConversationUi(existingFile, null).conversationState
             } catch (e: Exception) {
@@ -2038,6 +2039,7 @@ class ConversationService(
 
         Logger.i("ConversationService: recoverConversation($conversationId) — LOCAL-ONLY (isGroup=$placeholderIsGroup forcedGroupForUnmappable1to1=$forcedGroupForUnmappable1to1) participants=${participants.map { it.domainName }} replacingBrokenFileId=$brokenFileIdToDelete")
 
+        if (existingFile != null) conversationStream.onConversationStartedAgain(conversationId)
         writeOrReplaceConversationPlaceholder(
             conversationId = conversationId,
             brokenFileIdToDelete = brokenFileIdToDelete,
@@ -2353,13 +2355,8 @@ class ConversationService(
         //    change per the comment at the optimisticWriter.writeUpdate gate). The local file
         //    is rewritten only when the outbox round-trips back.
         //
-        //  - The UI hides the conversation immediately via a parallel path:
-        //    ConversationLifecycleHandler calls conversationStream.onConversationDeleted(id)
-        //    right after deleteConversation returns. That adds the id to ConversationStream's
-        //    session-scoped `deletedIds` set and removes the row from its list.
-        //    So the user-visible list is correct, even though getConversation(id) here still
-        //    returns ConversationState.Active (it reads the DB file directly, bypassing the
-        //    deletedIds filter that the UI subscribes to).
+        //  - getConversation(id) still returns ConversationState.Active: it reads the DB file, not
+        //    the list, which hides the chat below.
         //
         //  - The "outbox grew by 1, expected ≥2" check assumes STEP 1's DeleteFilesByGroupId
         //    and STEP 2's UpdateFileByUniqueId persist as separate rows. In 1:1 conversations
@@ -2372,7 +2369,7 @@ class ConversationService(
         val postArchivalStatus = postFile?.fileMetadata?.appData?.archivalStatus
         val postVersionTag = postFile?.fileMetadata?.versionTag
         audit.post("file: exists=${postFile != null} archivalStatus=$postArchivalStatus versionTag=$postVersionTag (pre=$preVersionTag)")
-        audit.info("local file archivalStatus/versionTag updates after outbox round-trip; UI hiding is done by ConversationStream.onConversationDeleted in the caller")
+        audit.info("local file archivalStatus/versionTag updates after outbox round-trip; the list hides the chat")
         val outboxAfter = dbm.outbox.count()
         val outboxDelta = outboxAfter - outboxBefore
         // audit: include soft-deleted rows in the count
@@ -2382,6 +2379,8 @@ class ConversationService(
             "outbox did not grow at all — both STEP 1 (DeleteFilesByGroupId) and STEP 2 (UpdateFile) silently failed to enqueue")
         audit.finish()
         // ---- end DEBUG ----
+        // Last: the caller closes the chat as this returns, and until then an open one shows as loading without its row.
+        conversationStream.onConversationDeleted(conversationId)
     }
 
     suspend fun clearConversation(conversationId: Uuid) {

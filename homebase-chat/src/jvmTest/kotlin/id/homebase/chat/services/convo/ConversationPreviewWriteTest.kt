@@ -95,13 +95,7 @@ class ConversationPreviewWriteTest {
             ),
         )
 
-        /** The chat's file as our server has it once [archivalStatus] is on it. */
-        suspend fun fileWith(archivalStatus: ArchivalStatus): HomebaseFile = fixture.getConversationFile(convoId)!!.let {
-            it.copy(fileMetadata = it.fileMetadata.copy(
-                updated = it.fileMetadata.updated.addMilliseconds(10),
-                appData = it.fileMetadata.appData.copy(archivalStatus = archivalStatus),
-            ))
-        }
+        suspend fun fileWith(archivalStatus: ArchivalStatus) = list.fileWith(convoId, archivalStatus)
 
         suspend fun readWithADraft() {
             arrives(message("a secret", base))
@@ -567,7 +561,7 @@ class ConversationPreviewWriteTest {
 
         loadsTheList()
         delay(300)
-        assertNull(stream.getConversationById(convoId))
+        assertEquals(ConversationState.Deleted, row.conversationState)
     }
 
     @Test

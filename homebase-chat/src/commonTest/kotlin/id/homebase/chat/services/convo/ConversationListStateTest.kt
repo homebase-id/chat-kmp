@@ -1,5 +1,6 @@
 package id.homebase.chat.services.convo
 
+import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.data.conversation
 import kotlin.test.Test
@@ -99,6 +100,78 @@ class ConversationListStateTest {
         assertChanged(list.remove(first.id), before, listOf(second))
     }
 
+    private fun saysDeleted(row: ConversationUiModel) = row.copy(conversationState = ConversationState.Deleted)
+
+    @Test
+    fun aChatBeingDeletedHasNoRowWhateverIsPutIn() {
+        assertChanged(list.delete(first.id), list.now.copy(beingDeleted = emptySet(), items = listOf(first, second)), listOf(second))
+        val without = list.now
+        assertChanged(list.insert(first), without, listOf(second))
+        // As a load does: a new list, which knows nothing of the deletion.
+        assertChanged(list.change { ConversationsData(items = listOf(first, second)) }, without, listOf(second))
+        assertChanged(list.insert(first), list.now, listOf(second))
+    }
+
+    @Test
+    fun aStepThatChangesNothingLeavesTheListAsItWasWhileAChatIsBeingDeleted() {
+        list.delete(first.id)
+        val before = list.now
+        assertSame(before, list.changeRow(second.id) { it }.after)
+        assertSame(before, list.now)
+    }
+
+    @Test
+    fun aChatDeletedWhileItsInsertChangesItStaysAway() {
+        var runs = 0
+        val change = list.insert(first.copy(name = "new")) {
+            if (runs++ == 0) list.delete(first.id)
+            it.copy(unreadCount = 1)
+        }
+        assertEquals(1, runs)
+        assertNull(change.before.row(first.id))
+        assertEquals(listOf(second), change.after.items)
+        assertEquals(change.after, list.now)
+    }
+
+    @Test
+    fun aChatNotInTheListDeletedWhileItIsPutInStaysAway() {
+        val third = conversation()
+        var runs = 0
+        list.change {
+            if (runs++ == 0) list.delete(third.id)
+            it.copy(items = it.items + third)
+        }
+        assertEquals(2, runs)
+        assertEquals(listOf(first, second), list.now.items)
+    }
+
+    @Test
+    fun onceItsFileSaysDeletedTheFileDecides() {
+        list.delete(first.id)
+        val without = list.now
+        assertChanged(list.insert(saysDeleted(first)), without, listOf(second, saysDeleted(first)))
+        list.insert(first) { first }
+        assertEquals(listOf(second, first), list.now.items)
+    }
+
+    @Test
+    fun deletingOneThatSaysItIsDeletedKeepsNothingOut() {
+        list.changeRow(first.id, ::saysDeleted)
+        list.delete(first.id)
+        list.insert(first) { first }
+        assertEquals(listOf(first, second), list.now.items)
+    }
+
+    @Test
+    fun startedAgainItsRowCanBePutIn() {
+        list.delete(first.id)
+        list.delete(second.id)
+        list.startAgain(first.id)
+        list.insert(first)
+        list.insert(second)
+        assertEquals(listOf(first), list.now.items)
+    }
+
     @Test
     fun sortingPutsTheNewestFirst() {
         val before = list.now
@@ -108,7 +181,10 @@ class ConversationListStateTest {
     @Test
     fun clearingStartsOver() {
         list.change { it.copy(dataReady = true) }
+        list.delete(first.id)
         list.clear()
         assertEquals(ConversationsData(dataReady = false), list.now)
+        list.insert(first)
+        assertEquals(listOf(first), list.now.items)
     }
 }

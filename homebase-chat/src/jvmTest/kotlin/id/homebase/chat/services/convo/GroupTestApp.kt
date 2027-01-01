@@ -147,6 +147,15 @@ internal fun file(
     fileByteCount = 100,
 )
 
+internal fun conversationFile(
+    id: Uuid,
+    at: Long,
+    localTags: List<Uuid> = emptyList(),
+    owner: OdinId = OdinId("owner.test"),
+    others: List<OdinId> = listOf(OdinId("alice.test")),
+    content: String = OdinSystemSerializer.serialize(ConversationAppDataJson(title = "", recipients = others + owner)),
+) = file(id, ChatProtocol.ConversationFileType, content, sender = owner, updated = at, localTags = localTags)
+
 /** [sender] is what our own server says; [originalAuthor] what the sending one does. */
 internal fun message(
     status: StatusMessageData,

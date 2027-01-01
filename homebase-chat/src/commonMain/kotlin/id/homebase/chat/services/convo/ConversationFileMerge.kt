@@ -105,6 +105,10 @@ internal fun mergeReloadedConversationRow(
     prior: ConversationUiModel?,
 ): ConversationReloadMergeResult {
     if (prior == null) return ConversationReloadMergeResult(disk, remoteLastReadAdvanced = false)
+    // The reload read the file before the server's answer to the deletion was in it.
+    if (prior.conversationState == ConversationState.Deleted && prior.fileUpdated > disk.fileUpdated) {
+        return ConversationReloadMergeResult(prior, remoteLastReadAdvanced = false)
+    }
 
     val reconciled = prior.reconciledWithRemoteLastRead(disk.lastRead)
     val withLocalState = disk.copy(

@@ -394,8 +394,8 @@ internal class ConversationLifecycleHandler(
     /**
      * Combined delete (and optional leave-first) flow. Drives the in-flight overlay
      * via [ConversationListUiState.inFlightOperationLabel], runs the service ops,
-     * then reconciles UI state (drops the row from the in-memory list, pops the
-     * detail pane if the deleted conversation was open, fires the snackbar).
+     * then reconciles UI state (pops the detail pane if the deleted conversation
+     * was open, fires the snackbar).
      *
      * @param leaveFirst when true, calls [ConversationService.leaveGroup] before
      *                   the delete. Required when the user is still an active
@@ -431,10 +431,6 @@ internal class ConversationLifecycleHandler(
                 )
             }
             conversationService.deleteConversation(conversationId)
-
-            // Drop the row from the in-memory list immediately and tell the stream
-            // to keep it filtered across reloads — see ConversationStream.deletedIds.
-            conversationStream.onConversationDeleted(conversationId)
 
             val close = uiState.value.selectedConversationId == conversationId
             uiState.update { it.copy(inFlightOperationLabel = null) }
