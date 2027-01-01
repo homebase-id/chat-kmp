@@ -4,6 +4,8 @@ import id.homebase.chat.data.ConversationUiModel
 import id.homebase.core.avatars.ConversationAvatarModel
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -23,53 +25,43 @@ class ApplyUnreadCountsTest {
         admins = emptySet(),
     )
 
-    @Test
-    fun lastReadMovedDuringRecount_keepsItsOwnCounts() {
-        val convo = group(lastReadMs = 2_000L, unreadCount = 0)
+    /** What a count that found [count] and [mentions] for the row as it [was] makes of it [now]. */
+    private fun counted(was: ConversationUiModel?, now: ConversationUiModel, count: Int?, mentions: Int?) =
+        withCounted(was, now, counted = (was ?: now).withUnreadCounts(count, mentions, trigger = "test"))
 
-        val result = applyUnreadCounts(
-            items = listOf(convo),
-            lastReadAtQuery = mapOf(convo.id to Instant.fromEpochMilliseconds(1_000L)),
-            unreadMap = mapOf(convo.id to 1),
-            mentionMap = mapOf(convo.id to 1),
-            trigger = "test",
-        ).single()
-
-        assertEquals(0, result.unreadCount)
-        assertEquals(0, result.unreadMentionCount)
+    private fun assertKeepsItsOwn(was: ConversationUiModel?, now: ConversationUiModel) {
+        val result = counted(was, now, count = 7, mentions = 1)
+        assertEquals(now, result.merged)
+        assertTrue(result.countAgain)
     }
 
     @Test
-    fun lastReadUnchanged_takesTheCountedValues() {
-        val counted = group(lastReadMs = 1_000L, unreadCount = 0)
+    fun whatItCountsFromChangedDuringTheCount_keepsItsOwnAndIsToBeCountedAgain() {
+        val was = group(lastReadMs = 1_000L, unreadCount = 1)
+        assertKeepsItsOwn(was, now = was.copy(lastRead = Instant.fromEpochMilliseconds(2_000L), unreadCount = 0))
+        assertKeepsItsOwn(was, now = was.copy(latestMessageTimestamp = Instant.fromEpochMilliseconds(3_000L), unreadCount = 2))
+        assertKeepsItsOwn(was, now = was.copy(unreadCount = 2))
+    }
+
+    @Test
+    fun conversationAddedDuringTheCount_keepsItsOwnAndIsToBeCountedAgain() =
+        assertKeepsItsOwn(was = null, now = group(lastReadMs = 1_000L, unreadCount = 1))
+
+    @Test
+    fun anythingElseChangedDuringTheCount_takesTheCountedValues() {
+        val was = group(lastReadMs = 1_000L, unreadCount = 0)
+        val renamed = was.copy(name = "new name", dirty = true)
+        val result = counted(was, renamed, count = 2, mentions = 1)
+        assertEquals(renamed.copy(unreadCount = 2, unreadMentionCount = 1), result.merged)
+        assertFalse(result.countAgain)
+    }
+
+    @Test
+    fun countedAsItWas_takesTheCountedValues() {
+        val one = group(lastReadMs = 1_000L, unreadCount = 0)
+        assertEquals(one.copy(unreadCount = 2, unreadMentionCount = 1), counted(one, one, count = 2, mentions = 1).merged)
+
         val missing = group(lastReadMs = 1_000L, unreadCount = 3, unreadMentionCount = 1)
-
-        val result = applyUnreadCounts(
-            items = listOf(counted, missing),
-            lastReadAtQuery = mapOf(counted.id to counted.lastRead, missing.id to missing.lastRead),
-            unreadMap = mapOf(counted.id to 2),
-            mentionMap = mapOf(counted.id to 1),
-            trigger = "test",
-        )
-
-        assertEquals(2, result[0].unreadCount)
-        assertEquals(1, result[0].unreadMentionCount)
-        assertEquals(0, result[1].unreadCount)
-        assertEquals(0, result[1].unreadMentionCount)
-    }
-
-    @Test
-    fun conversationAddedDuringRecount_keepsItsOwnCounts() {
-        val added = group(lastReadMs = 1_000L, unreadCount = 1)
-
-        val result = applyUnreadCounts(
-            items = listOf(added),
-            lastReadAtQuery = emptyMap(),
-            unreadMap = emptyMap(),
-            mentionMap = emptyMap(),
-            trigger = "test",
-        ).single()
-
-        assertEquals(1, result.unreadCount)
+        assertEquals(missing.copy(unreadCount = 0, unreadMentionCount = 0), counted(missing, missing, count = null, mentions = null).merged)
     }
 }

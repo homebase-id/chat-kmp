@@ -84,8 +84,8 @@ class ConversationListCrossingTest {
     @Test
     fun whileTheChatIsArchivedAndDeletedAndMessagesBringItBack() = longList {
         val chat = ids.last()
-        // As the service does it: the file is active again, and the list hears of it.
-        stream.onBringBackConversation = { id, _, _ -> hears(conversationFile(id, base)) }
+        // As the service does it: the file is active again, just after its last change, and the list hears of it.
+        stream.onBringBackConversation = { id, _, _ -> hears(conversationFile(id, row(id).fileUpdated.toEpochMilliseconds() + 1)) }
         val arriving = scope.async {
             for (i in 1..COUNT step 4) {
                 hears(conversationFile(chat, base + i, localTags = listOf(ChatProtocol.ConversationArchivedTag)))

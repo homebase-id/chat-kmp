@@ -25,8 +25,11 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import java.util.concurrent.CountDownLatch
 import kotlin.uuid.Uuid
 
 /** The real list and the real service on [ConversationServiceTestFixture], with a real database; a test says what [firstLoad] is. */
@@ -53,6 +56,25 @@ internal class ConversationListHarness(
     suspend fun everythingBeforeIsTakenIn(conversationId: Uuid, from: OdinId, sentAt: Long = System.currentTimeMillis() + 60_000) {
         arrives(text(conversationId, from, sentAt))
         awaitList { data -> data.row(conversationId)?.lastMessage?.text == "hello" }
+    }
+
+    /** Holds the database's one lane meanwhile: what needs it waits, what doesn't goes on. */
+    suspend fun whileTheDatabaseIsBusy(meanwhile: suspend () -> Unit) {
+        val busy = CountDownLatch(1)
+        val free = CountDownLatch(1)
+        val holder = scope.launch {
+            fixture.dbm.withWriteTransaction {
+                busy.countDown()
+                free.await()
+            }
+        }
+        withContext(Dispatchers.IO) { busy.await() }
+        try {
+            meanwhile()
+        } finally {
+            free.countDown()
+        }
+        holder.join()
     }
 
     /** All that came before, in a chat of its own. */

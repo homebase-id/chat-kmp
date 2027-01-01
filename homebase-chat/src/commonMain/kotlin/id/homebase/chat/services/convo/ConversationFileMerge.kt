@@ -2,13 +2,18 @@ package id.homebase.chat.services.convo
 
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
-import kotlin.uuid.Uuid
 
 /** Left stays when a server's answer lacks the tag. Only an old-style group then still has us as a member. */
 private fun ConversationUiModel.keepingLeft(prior: ConversationUiModel?): ConversationUiModel {
     val lacksTheTag = conversationState == ConversationState.Removed || isLegacyGroup && !conversationState.isPlaceholder
     return if (prior?.conversationState != ConversationState.Left || !lacksTheTag) this
     else copy(conversationState = ConversationState.Left, exitedAt = exitedAt ?: prior.exitedAt)
+}
+
+/** [file] was read before the chat was archived or deleted, or before it was back, and must not undo that. */
+private fun ConversationUiModel.wasPutAwayOrBackSince(file: ConversationUiModel): Boolean {
+    val away = listOf(ConversationState.Archived, ConversationState.Deleted)
+    return fileUpdated > file.fileUpdated && (conversationState in away || file.conversationState in away)
 }
 
 /**
@@ -20,7 +25,7 @@ private fun ConversationUiModel.keepingLeft(prior: ConversationUiModel?): Conver
  * ## Message-preview ownership
  *
  * The newest message on this device (`newestMessage`) and the `latestMessageTimestamp` sort key are **owned exclusively
- * by the message pipeline** — [applyIncomingMessageBump] (live arrivals) and [withLoadedLastMessages] (a load): a
+ * by the message pipeline** — [applyIncomingMessageBump] (live arrivals) and [withLoadedLastMessage] (a load): a
  * conversation FILE is mapped with neither, so this merge leaves both on their `existing` values. What the file says of
  * its last message (`storedPreview`) is the file's own, and comes from `incoming`; which of the two shows is
  * [ConversationUiModel.lastMessage]'s to say, never by the row's time.
@@ -30,6 +35,7 @@ internal fun mergeConversationFileUpdate(
     incoming: ConversationUiModel,
 ): ConversationUiModel {
     val file = incoming.keepingLeft(existing)
+    if (existing.wasPutAwayOrBackSince(file)) return existing
 
     // Carries the conversation file's localAppData.lastReadTime forward — a peer
     // device's mark-as-read (or our own pushed advance echoing back) advances it
@@ -73,23 +79,10 @@ internal fun mergeConversationFileUpdate(
 }
 
 /**
- * Result of reconciling one disk row from a full reload against its prior in-memory row.
- *
- * @property merged            the reconciled conversation model.
- * @property remoteLastReadAdvanced true when the disk row carried a lastRead ahead of ours
- *                           (a peer-device read echo pulled by DriveSync). The caller owns
- *                           the side effect — marking the row unread-dirty so the recount
- *                           corrects it; the pure merge only reports it.
- */
-internal data class ConversationReloadMergeResult(
-    val merged: ConversationUiModel,
-    val remoteLastReadAdvanced: Boolean,
-)
-
-/**
  * Pure merge of one freshly mapped disk row ([disk], straight out of
  * [ConversationMapper.mapToBasic]) against the [prior] in-memory row it replaces during a
- * full reload ([ConversationStream.loadBasicConversations]).
+ * full reload ([ConversationStream.loadBasicConversations]). Another device's read that came
+ * with it changes the unread number.
  *
  * Enforces the same ownership rule as [mergeConversationFileUpdate], on the other path that
  * produces basic rows: `mapToBasic` has no message, only what the file kept of the last one,
@@ -103,17 +96,13 @@ internal data class ConversationReloadMergeResult(
  */
 internal fun mergeReloadedConversationRow(
     disk: ConversationUiModel,
-    prior: ConversationUiModel?,
-): ConversationReloadMergeResult {
-    if (prior == null) return ConversationReloadMergeResult(disk, remoteLastReadAdvanced = false)
-    // The reload read the file before the chat was archived or deleted, or before it was back.
-    val away = listOf(ConversationState.Archived, ConversationState.Deleted)
-    if (prior.fileUpdated > disk.fileUpdated && (prior.conversationState in away || disk.conversationState in away)) {
-        return ConversationReloadMergeResult(prior, remoteLastReadAdvanced = false)
-    }
+    prior: ConversationUiModel,
+): MergedRow {
+    val file = disk.keepingLeft(prior)
+    if (prior.wasPutAwayOrBackSince(file)) return MergedRow(prior)
 
     val reconciled = prior.reconciledWithRemoteLastRead(disk.lastRead)
-    val withLocalState = disk.copy(
+    val withLocalState = file.copy(
         lastRead = reconciled.lastRead,
         dirty = reconciled.dirty,
         unreadCount = prior.unreadCount,
@@ -136,59 +125,25 @@ internal fun mergeReloadedConversationRow(
         )
     }
 
-    return ConversationReloadMergeResult(
-        merged = merged,
-        remoteLastReadAdvanced = reconciled.lastRead != prior.lastRead,
-    )
+    return MergedRow(merged, countAgain = reconciled.lastRead != prior.lastRead)
 }
 
 /**
- * The rows [now], with the last messages that a load begun at [before] put in [loaded]. What a row got meanwhile stays.
+ * [now] with the last message that a load begun at [was] put in [loaded]. What it got meanwhile stays.
  * A preview due in [loaded] is one the load itself made due: what was due before it may be written by now.
  */
-internal fun withLoadedLastMessages(
-    now: List<ConversationUiModel>,
-    before: List<ConversationUiModel>,
-    loaded: List<ConversationUiModel>,
-): List<ConversationUiModel> {
-    val rowsBefore = before.associateBy { it.id }
-    val rowsLoaded = loaded.associateBy { it.id }
-    return now.map { row ->
-        val was = rowsBefore[row.id] ?: return@map row
-        // Loaded under another exitedAt; the change of it loads again.
-        if (row.exitedAt != was.exitedAt) return@map row
-        val new = rowsLoaded.getValue(row.id)
-        val here = row.newestMessage
-        val hasHeard = here != was.newestMessage && (here == null || new.newestMessage == null || here.at >= new.newestMessage.at)
-        row.copy(
-            newestMessage = if (hasHeard) here else new.newestMessage,
-            storedPreview = if (row.storedPreview != was.storedPreview) row.storedPreview else new.storedPreview,
-            previewDue = row.previewDue || new.previewDue,
-            latestMessageTimestamp = if (row.latestMessageTimestamp != was.latestMessageTimestamp) maxOf(row.latestMessageTimestamp, new.latestMessageTimestamp)
-            else new.latestMessageTimestamp,
-        )
-    }
-}
-
-internal class ReloadedRows(
-    val items: List<ConversationUiModel>,
-    val remoteLastReadAdvancedIds: List<Uuid>,
-)
-
-/**
- * A full reload's [disk] rows reconciled against the [current] in-memory list, in [disk] order.
- * Left stays, see [keepingLeft]; the rest is [mergeReloadedConversationRow].
- */
-internal fun reloadedRows(current: List<ConversationUiModel>, disk: List<ConversationUiModel>): ReloadedRows {
-    val priorById = current.associateBy { it.id }
-    val advanced = mutableListOf<Uuid>()
-    val items = disk.map { row ->
-        val prior = priorById[row.id]
-        val reload = mergeReloadedConversationRow(row.keepingLeft(prior), prior)
-        if (reload.remoteLastReadAdvanced) advanced += row.id
-        reload.merged
-    }
-    return ReloadedRows(items, advanced)
+internal fun withLoadedLastMessage(was: ConversationUiModel?, now: ConversationUiModel, loaded: ConversationUiModel): MergedRow {
+    // Loaded under another exitedAt; the change of it loads again.
+    if (was == null || now.exitedAt != was.exitedAt) return MergedRow(now)
+    val here = now.newestMessage
+    val hasHeard = here != was.newestMessage && (here == null || loaded.newestMessage == null || here.at >= loaded.newestMessage.at)
+    return MergedRow(now.copy(
+        newestMessage = if (hasHeard) here else loaded.newestMessage,
+        storedPreview = if (now.storedPreview != was.storedPreview) now.storedPreview else loaded.storedPreview,
+        previewDue = now.previewDue || loaded.previewDue,
+        latestMessageTimestamp = if (now.latestMessageTimestamp != was.latestMessageTimestamp) maxOf(now.latestMessageTimestamp, loaded.latestMessageTimestamp)
+        else loaded.latestMessageTimestamp,
+    ))
 }
 
 /** Appends [conversation] unless its id is already listed; a keyed LazyColumn crashes on a duplicate id. */

@@ -78,24 +78,7 @@ class ConversationFirstLoadTest {
             )
         }
 
-        /** Holds the database's one lane meanwhile: what needs it waits, what doesn't goes on. */
-        suspend fun whileTheDatabaseIsBusy(meanwhile: suspend () -> Unit) {
-            val busy = CountDownLatch(1)
-            val free = CountDownLatch(1)
-            val holder = list.scope.launch {
-                fixture.dbm.withWriteTransaction {
-                    busy.countDown()
-                    free.await()
-                }
-            }
-            withContext(Dispatchers.IO) { busy.await() }
-            try {
-                meanwhile()
-            } finally {
-                free.countDown()
-            }
-            holder.join()
-        }
+        suspend fun whileTheDatabaseIsBusy(meanwhile: suspend () -> Unit) = list.whileTheDatabaseIsBusy(meanwhile)
 
         suspend fun arrives(file: HomebaseFile) = list.arrives(file)
 

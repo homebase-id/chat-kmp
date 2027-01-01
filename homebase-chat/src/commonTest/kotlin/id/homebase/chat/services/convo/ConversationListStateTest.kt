@@ -3,10 +3,12 @@ package id.homebase.chat.services.convo
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.data.conversation
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.uuid.Uuid
 
 class ConversationListStateTest {
 
@@ -186,5 +188,71 @@ class ConversationListStateTest {
         assertEquals(ConversationsData(dataReady = false), list.now)
         list.insert(first)
         assertEquals(listOf(first), list.now.items)
+    }
+
+    /** The rows a refresh merged, each as it was when the read began. */
+    private val merged = mutableMapOf<Uuid, ConversationUiModel?>()
+
+    /** A refresh that finds [read], while [meanwhile] happens. */
+    private suspend fun refresh(vararg read: ConversationUiModel, readsAll: Boolean = false, meanwhile: () -> Unit = {}) = list.refresh(
+        read = {
+            meanwhile()
+            read.associateBy { it.id }
+        },
+        readsAll = readsAll,
+        finish = { it.copy(dataReady = true) },
+        merge = { was, now, new ->
+            merged[now.id] = was
+            MergedRow(now.copy(name = "${now.name}+${new.name}"), countAgain = new.dirty)
+        },
+    )
+
+    @Test
+    fun aRefreshMergesWhatItReadWithTheRowAsItWasAndAsItIs() = runTest {
+        val change = refresh(second.copy(name = "read"), first.copy(name = "read", dirty = true)) {
+            list.changeRow(first.id) { it.copy(name = "changed") }
+        }
+        assertEquals(mapOf<Uuid, ConversationUiModel?>(first.id to first, second.id to second), merged)
+        assertEquals(listOf(first.copy(name = "changed+read"), second.copy(name = "${second.name}+read")), change.after.items)
+        assertEquals(listOf(first.id), change.toCount)
+        assertEquals(change.after, list.now)
+        assertEquals(true, list.now.dataReady)
+    }
+
+    @Test
+    fun aRowAddedDuringARefreshStaysAndIsToBeCounted() = runTest {
+        val added = conversation()
+        for (readsAll in listOf(false, true)) {
+            list.remove(added.id)
+            val change = refresh(first, second, readsAll = readsAll) { list.insert(added) }
+            assertEquals(added, change.after.row(added.id))
+            assertEquals(listOf(added.id), change.toCount)
+        }
+    }
+
+    @Test
+    fun aRowTakenOutOrDeletedDuringARefreshStaysAway() = runTest {
+        val change = refresh(first, second, readsAll = true) {
+            list.remove(first.id)
+            list.delete(second.id)
+        }
+        assertEquals(emptyList(), change.after.items)
+    }
+
+    @Test
+    fun aRowThatIsNotReadGoesOnlyWhenAllAreRead() = runTest {
+        assertEquals(listOf(first.id, second.id), refresh(second).after.items.map { it.id })
+        assertEquals(listOf(second.id), refresh(second, readsAll = true).after.items.map { it.id })
+    }
+
+    @Test
+    fun readingAllAddsTheNewOnesInTheOrderReadButNoneBeingDeleted() = runTest {
+        val (third, fourth, deleted) = List(3) { conversation() }
+        list.delete(deleted.id)
+        val change = refresh(fourth, second, deleted, third, first, readsAll = true) { list.insert(third) }
+        assertEquals(listOf(fourth.id, second.id, third.id, first.id), change.after.items.map { it.id })
+        assertEquals(fourth, change.after.row(fourth.id))
+        assertEquals(setOf(second.id, third.id, first.id), merged.keys)
+        assertNull(merged[third.id])
     }
 }
