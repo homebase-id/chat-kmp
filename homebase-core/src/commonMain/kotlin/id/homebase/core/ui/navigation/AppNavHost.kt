@@ -552,6 +552,7 @@ fun AppNavHost(
         navController.openApp(Route.ContactBook)
     }
     // The notification collector may have started before sign-in, when there is no contact book yet.
+    val currentContactBookViewModel by rememberUpdatedState(contactBookViewModel)
     val currentOpenContacts by rememberUpdatedState(openContacts)
     val openLocation: () -> Unit = { navController.openApp(Route.Location) }
     val openSecurityPlace: (SecurityPlace, Boolean) -> Unit = { place, helpOthers ->
@@ -972,6 +973,10 @@ fun AppNavHost(
                 is NotificationNavigationEvent.OpenNewContacts -> {
                     Logger.i(tag = "AppNavHost") { "OpenNewContacts received" }
                     navController.awaitChatList()
+                    // A restored stack has the chat list before sign-in is back, and with it the contact book.
+                    val contactBook = snapshotFlow { currentContactBookViewModel }.filterNotNull().first()
+                    // An old search would hide who the notification is about.
+                    contactBook.onAction(ContactBookUiAction.SearchChanged(""))
                     currentOpenContacts(ContactTab.NEW)
                 }
 
