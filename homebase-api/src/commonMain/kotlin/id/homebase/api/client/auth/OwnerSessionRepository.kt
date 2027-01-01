@@ -52,7 +52,9 @@ class OwnerSessionRepository internal constructor(
             }
         }
         scope.launch {
-            ownProfileReader.changes.collect { _user.value?.odinId?.let { readProfile(it, landed = true) } }
+            ownProfileReader.changes.collect {
+                _user.value?.odinId?.let { if (readProfile(it)) PublicAvatarRevisions.bump(it) }
+            }
         }
     }
 
@@ -67,16 +69,16 @@ class OwnerSessionRepository internal constructor(
         if (_user.value?.odinId != odinId) {
             _user.value = session(odinId, name = null)
         }
-        readProfile(odinId, landed = false)
+        readProfile(odinId)
     }
 
-    private suspend fun readProfile(odinId: OdinId, landed: Boolean) = readMutex.withLock {
-        val profile = ownProfileReader.read(odinId) ?: return@withLock
+    /** Whether the picked picture is another one, or another version, than at the last read. */
+    private suspend fun readProfile(odinId: OdinId): Boolean = readMutex.withLock {
+        val profile = ownProfileReader.read(odinId) ?: return@withLock false
         // A sign-out during the read cleared the session, and it stays cleared.
         _user.update { current -> if (current?.odinId == odinId) session(odinId, profile.name) else current }
         val photo = profile.photo?.let { it.fileId to it.payload.version }
-        if (landed && photo != lastPhoto) PublicAvatarRevisions.bump(odinId)
-        lastPhoto = photo
+        (photo != lastPhoto).also { lastPhoto = photo }
     }
 
     private fun session(odinId: OdinId, name: ProfileAttribute?): OwnerSession = OwnerSession(

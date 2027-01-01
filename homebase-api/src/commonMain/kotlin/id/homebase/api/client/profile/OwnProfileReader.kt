@@ -75,14 +75,11 @@ class OwnProfileReader(
 private val ProfileAttribute.isForSomePeople: Boolean
     get() = !acl.circleIdList.isNullOrEmpty() || !acl.odinIdList.isNullOrEmpty()
 
-private fun ProfileAttribute.photoImage(): ContactImageRef? {
-    val payloadKey = string(ProfileAttributeTypes.KEY_PROFILE_IMAGE) ?: return null
-    return ContactImageRef(
-        driveId = driveId ?: return null,
-        fileId = fileId ?: return null,
-        payload = payloads?.firstOrNull { it.keyEquals(payloadKey) } ?: return null,
-        previewThumbnail = null,
-        keyHeader = keyHeader,
-        isEncrypted = isEncrypted,
-    )
-}
+private fun ProfileAttribute.photoImage(): ContactImageRef? = ContactImageRef(
+    driveId = driveId ?: return null,
+    fileId = fileId ?: return null,
+    payload = photoPayload() ?: return null,
+    previewThumbnail = null,
+    keyHeader = keyHeader,
+    isEncrypted = isEncrypted,
+)

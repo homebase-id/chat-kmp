@@ -2,7 +2,6 @@
 
 package id.homebase.api.client.auth
 
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import id.homebase.api.TestTempDirs
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.contacts.ContactInfoGateway
@@ -20,6 +19,7 @@ import id.homebase.api.client.profile.FakeFileOperationsProvider
 import id.homebase.api.client.profile.OwnProfileReader
 import id.homebase.api.client.profile.ProfileAttributeTypes
 import id.homebase.api.client.profile.PublicProfileProviderCached
+import id.homebase.api.client.profile.inMemoryDatabase
 import id.homebase.api.client.profile.land
 import id.homebase.api.client.profile.ownProfileFile
 import id.homebase.api.common.OdinId
@@ -33,7 +33,6 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.plus
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
@@ -41,8 +40,9 @@ import kotlinx.coroutines.test.runTest
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
@@ -106,11 +106,14 @@ class OwnerSessionOwnPictureTest {
             files.forEach { database.land(identityId, it) }
         }
 
-        /** Whether the own avatars on screen repaint when [file] lands on the live connection. */
-        suspend fun repaintsOn(file: HomebaseFile): Boolean {
+        /** Whether the own avatars on screen repaint when [file] lands, announced by [event]. */
+        suspend fun repaintsOn(
+            file: HomebaseFile,
+            event: BackendEvent = BackendEvent.DataEvent.BatchReceived(profileDrive, listOf(file)),
+        ): Boolean {
             val before = PublicAvatarRevisions.revisionOf(owner.domainName)
             land(file)
-            eventBus.emit(BackendEvent.DataEvent.BatchReceived(profileDrive, listOf(file)))
+            eventBus.emit(event)
             test.runCurrent()
             return PublicAvatarRevisions.revisionOf(owner.domainName) != before
         }
@@ -118,8 +121,7 @@ class OwnerSessionOwnPictureTest {
 
     private suspend fun TestScope.fixture(): Fixture {
         val credentials = buildCredentials()
-        val dbDispatcher = StandardTestDispatcher(testScheduler)
-        val database = DatabaseManager({ JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY) }, dispatcher = dbDispatcher, readDispatcher = dbDispatcher)
+        val database = inMemoryDatabase()
         val eventBus = EventBus()
         val scope = backgroundScope + UnconfinedTestDispatcher(testScheduler)
         val files = FakeFileOperationsProvider(TestTempDirs.create("hb-own-picture-test"))
@@ -282,7 +284,7 @@ class OwnerSessionOwnPictureTest {
         f.repository.load(f.owner)
         assertEquals(stored(public), f.avatar())
 
-        assertEquals(true, f.repaintsOn(photo(onlyMe)))
+        assertTrue(f.repaintsOn(photo(onlyMe)))
         assertEquals(stored(onlyMe), f.avatar())
     }
 
@@ -293,7 +295,7 @@ class OwnerSessionOwnPictureTest {
         f.repository.load(f.owner)
         f.avatar()
 
-        assertEquals(true, f.repaintsOn(photo(onlyMe, version = 2L)))
+        assertTrue(f.repaintsOn(photo(onlyMe, version = 2L)))
         assertEquals(stored(onlyMe, version = 2L), f.avatar())
     }
 
@@ -304,9 +306,9 @@ class OwnerSessionOwnPictureTest {
         f.repository.load(f.owner)
         f.avatar()
 
-        assertEquals(true, f.repaintsOn(photo(onlyMe, version = 2L, state = FileState.Deleted)))
+        assertTrue(f.repaintsOn(photo(onlyMe, version = 2L, state = FileState.Deleted)))
         assertEquals(stored(public), f.avatar())
-        assertEquals(true, f.repaintsOn(photo(public, version = 2L, state = FileState.Deleted)))
+        assertTrue(f.repaintsOn(photo(public, version = 2L, state = FileState.Deleted)))
         assertEquals("from /pub/image ${f.owner}", f.avatar())
     }
 
@@ -314,13 +316,9 @@ class OwnerSessionOwnPictureTest {
     fun `a picture a sync round brought repaints the avatar`() = runTest {
         val f = fixture()
         f.repository.load(f.owner)
-        val before = PublicAvatarRevisions.revisionOf(f.owner.domainName)
 
-        f.land(photo(onlyMe))
-        f.eventBus.emit(BackendEvent.DriveEvent.Stopped(profileDrive, totalCount = 1, result = BackendEvent.DriveResult.Completed))
-        runCurrent()
-
-        assertNotEquals(before, PublicAvatarRevisions.revisionOf(f.owner.domainName))
+        val synced = BackendEvent.DriveEvent.Stopped(profileDrive, totalCount = 1, result = BackendEvent.DriveResult.Completed)
+        assertTrue(f.repaintsOn(photo(onlyMe), synced))
     }
 
     @Test
@@ -331,8 +329,8 @@ class OwnerSessionOwnPictureTest {
         f.repository.load(f.owner)
         assertEquals(before, PublicAvatarRevisions.revisionOf(f.owner.domainName), "a start paints the picture once")
 
-        assertEquals(false, f.repaintsOn(bio("Gardener's friend", updated = 2L)))
-        assertEquals(false, f.repaintsOn(photo(public, version = 2L)))
-        assertEquals(false, f.repaintsOn(photo(onlyMe, version = 1L, updated = 3L)))
+        assertFalse(f.repaintsOn(bio("Gardener's friend", updated = 2L)))
+        assertFalse(f.repaintsOn(photo(public, version = 2L)))
+        assertFalse(f.repaintsOn(photo(onlyMe, version = 1L, updated = 3L)))
     }
 }

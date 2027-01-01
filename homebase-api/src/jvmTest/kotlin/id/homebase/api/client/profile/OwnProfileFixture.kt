@@ -16,6 +16,9 @@ import id.homebase.api.common.SecureByteArray
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.MainIndexMetaHelpers
+import id.homebase.api.sync.database.createInMemoryDatabase
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -55,7 +58,10 @@ internal fun ownProfileFile(
 )
 
 internal suspend fun DatabaseManager.land(identityId: Uuid, file: HomebaseFile) {
-    val record = MainIndexMetaHelpers.HomebaseFileProcessor(this)
-        .convertFileHeaderToDriveMainIndexRecord(identityId, file.driveId, file)
-    MainIndexMetaHelpers.upsertDriveMainIndex(this, record)
+    MainIndexMetaHelpers.HomebaseFileProcessor(this).baseUpsertEntryZapZap(identityId, file.driveId, file, cursor = null)
+}
+
+internal fun TestScope.inMemoryDatabase(): DatabaseManager {
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    return DatabaseManager({ createInMemoryDatabase() }, dispatcher = dispatcher, readDispatcher = dispatcher)
 }

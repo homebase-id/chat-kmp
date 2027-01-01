@@ -2,7 +2,6 @@
 
 package id.homebase.api.client.auth
 
-import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import id.homebase.api.TestTempDirs
 import id.homebase.api.client.drives.AccessControlList
 import id.homebase.api.client.drives.HomebaseFile
@@ -13,6 +12,7 @@ import id.homebase.api.client.profile.FakeFileOperationsProvider
 import id.homebase.api.client.profile.OwnProfileReader
 import id.homebase.api.client.profile.ProfileAttributeTypes
 import id.homebase.api.client.profile.PublicProfileProviderCached
+import id.homebase.api.client.profile.inMemoryDatabase
 import id.homebase.api.client.profile.land
 import id.homebase.api.client.profile.ownProfileFile
 import id.homebase.api.common.OdinId
@@ -24,7 +24,6 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
@@ -55,8 +54,7 @@ class OwnerSessionOwnNameTest {
     private suspend fun TestScope.fixture(): Fixture {
         val credentials = buildCredentials()
         val signedIn = credentials.getActiveCredentials()!!
-        val dbDispatcher = StandardTestDispatcher(testScheduler)
-        val database = DatabaseManager({ JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY) }, dispatcher = dbDispatcher, readDispatcher = dbDispatcher)
+        val database = inMemoryDatabase()
         val eventBus = EventBus()
         val scope = backgroundScope + UnconfinedTestDispatcher(testScheduler)
         val http = HttpClient(MockEngine { request ->

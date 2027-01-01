@@ -299,7 +299,7 @@ class ProfileAvatarEditViewModel(
                     error("the ${slot.circleId} photo was stored without its circle scope")
                 }
                 pendingCroppedBytes.remove(slot)
-                // Only the Anonymous photo is the public avatar the rest of the app shows.
+                // Only the public photo has a cached public image to drop; the Profile drive's change repaints the rest.
                 if (slot == PhotoSlot(ProfileVisibility.ANONYMOUS)) ownerSession.ownPhotoChanged()
                 updateTier(slot) { it.copy(isUploading = false, pendingCroppedAvatar = null) }
                 _events.tryEmit(ProfileAvatarEditEvent.PhotoSaved(slot.visibility, slot.circleId))
