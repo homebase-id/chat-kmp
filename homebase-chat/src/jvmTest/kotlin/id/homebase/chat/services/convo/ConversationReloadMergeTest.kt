@@ -168,11 +168,10 @@ class ConversationReloadMergeTest {
     fun deletedPlaceholderCarriesNoPreview() {
         val result = mergeReloadedConversationRow(
             disk = diskBasic(state = ConversationState.Deleted),
-            prior = enrichedInMemory(lastMessage = "hello there").copy(unreadCount = 3),
+            prior = enrichedInMemory(lastMessage = "hello there"),
         )
 
         assertNull(result.merged.lastMessage)
-        assertEquals(0, result.merged.unreadCount)
     }
 
     @Test

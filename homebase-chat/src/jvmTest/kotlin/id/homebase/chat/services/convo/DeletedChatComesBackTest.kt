@@ -10,10 +10,13 @@ import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
+import id.homebase.chat.data.LastMessageKind
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.XorIdUtil
 import id.homebase.core.avatars.ConversationAvatarModel
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -158,15 +161,44 @@ class DeletedChatComesBackTest {
         assertBack("new")
     }
 
+    /** Another device deletes it while the app is open here: the row was there before. */
     @Test
-    fun whatWasUnreadAtTheDeletionDoesNotCountAnyMore() = withTheChat {
+    fun theNewMessageIsTheOneShownAndTheNextCountLeavesOutTheOldOnes() = withTheChat {
         val old = textMessage(chat, "old", deletion - 1_000, alice)
         arrives(old)
         awaitList { it.row(chat)?.unreadCount == 1 }
         fixture.insertHomebaseFile(old.deletedToo())
         arrives(fileWith(chat, ArchivalStatus.Removed, deletion))
         awaitList { it.row(chat)?.conversationState == ConversationState.Deleted }
-        assertNull(row?.newestMessage)
+        arrives(textMessage(chat, "new", deletion + 1_000, alice))
+        awaitList { it.row(chat)?.conversationState == ConversationState.Active }
+        assertEquals("new", row?.lastMessage?.text)
+        stream.enrichAllConversationsWithUnreadCounts("test")
+        assertBack("new")
+    }
+
+    /** The app is open, another device deletes the chat, and the message that comes after was written before the last one. */
+    @Test
+    fun noTextOfADeletedMessageShowsWhenItIsBack() = withTheChat {
+        val old = textMessage(chat, "deleted text", deletion - 1_000, alice)
+        arrives(old)
+        awaitList { it.row(chat)?.lastMessage?.text == "deleted text" }
+        arrives(fileWith(chat, ArchivalStatus.Removed, deletion))
+        arrives(old.deletedToo())
+        arrives(writtenBeforeTheDeletion())
+        awaitList { it.row(chat)?.fileUpdated?.toEpochMilliseconds() == deletion + 1 }
+        assertEquals(ConversationState.Active, row?.conversationState)
+        assertEquals(LastMessageKind.Deleted, row?.lastMessage?.knownKind)
+        assertNull(row?.lastMessage?.text)
+    }
+
+    /** Here the row is a new one once the file says deleted, and only then the deletions of its messages arrive. */
+    @Test
+    fun theDeletionsOfItsMessagesDoNotCount() = withTheChat {
+        val old = List(3) { textMessage(chat, "old $it", deletion - 1_000 + it, alice) }
+        old.forEach { arrives(it) }
+        isDeleted()
+        old.forEach { arrives(it.deletedToo()) }
         arrives(textMessage(chat, "new", deletion + 1_000, alice))
         awaitList { it.row(chat)?.conversationState == ConversationState.Active }
         assertEquals(1, row?.unreadCount)
@@ -291,14 +323,11 @@ class DeletedChatComesBackTest {
             if (asked.incrementAndGet() == 1) error("forced")
             service.bringBackConversation(conversationId, from, awaySince)
         }
-        withTimeout(5_000) {
-            for (i in 1..Int.MAX_VALUE) {
-                arrives(textMessage(chat, "message $i", deletion + i, alice))
-                takesInWhatCame()
-                if (row?.conversationState == ConversationState.Active) break
-            }
-        }
-        assertEquals(2, asked.get())
+        arrives(textMessage(chat, "one", deletion + 1, alice))
+        withTimeout(5_000) { while (asked.get() == 0) delay(5) }
+        assertAway()
+        arrives(textMessage(chat, "two", deletion + 2, alice))
+        assertBack("two", unread = 2)
     }
 
     @Test
@@ -329,14 +358,20 @@ class DeletedChatComesBackTest {
         assertBack("are you there")
     }
 
-    /** Another device deleted it, and this app reads the deletion and the message at the same start. */
+    /** The clearing that follows a deletion may not have run: nobody told the list of this one. */
     @Test
-    fun itsOldDraftDoesNotComeBackWithIt() = withTheChat {
+    fun itsOldDraftAndPreviewDoNotComeBackWithIt() = withTheChat {
+        val old = textMessage(chat, "deleted text", deletion - 1_000, alice)
+        arrives(old)
+        awaitList { it.row(chat)?.unreadCount == 1 }
+        reads(old)
         service.updateLocalDraft(chat, "a draft")
-        restarts(fileWith(chat, ArchivalStatus.Removed, deletion), textMessage(chat, "are you there", deletion + 1_000, alice))
-        assertBack("are you there")
-        assertNull(saved()?.draft)
-        assertNull(row?.draft)
+        assertEquals("a draft" to "deleted text", saved()?.draft to saved()?.lastMessagePreview?.text)
+        fixture.insertHomebaseFile(fileWith(chat, ArchivalStatus.Removed, deletion))
+
+        service.bringBackConversation(chat, alice, file().awaySince())
+        assertTrue(!file().isSoftDeleted())
+        assertEquals(null to null, saved()?.draft to saved()?.lastMessagePreview)
     }
 
     @Test
@@ -357,7 +392,7 @@ class DeletedChatComesBackTest {
     }
 
     @Test
-    fun deletedAgainUnreadItStaysAwayToo() = withTheChat {
+    fun deletedAgainUnreadItStaysAwayUntilTheNextMessage() = withTheChat {
         service.updateLocalDraft(chat, "a draft")
         isDeleted()
         awaitSaved { it?.draft == null }
@@ -368,7 +403,13 @@ class DeletedChatComesBackTest {
 
         arrives(first.deletedToo())
         isDeleted(at = deletion + 5_000)
-        staysAwayAfter()
+        takesInWhatCame()
+        assertAway()
+        loads()
+        assertAway()
+
+        arrives(textMessage(chat, "and now", deletion + 6_000, alice))
+        assertBack("and now")
     }
 
     @Test
@@ -453,16 +494,24 @@ class DeletedChatComesBackTest {
         assertEquals(rows, fixture.outboxRowCount())
     }
 
+    /** Each message asks, and the file is written for one of them. Archived before apps kept the time, so that none is refused for it. */
     @Test
-    fun aLoadAsksOnceForEachDeletion() = withTheChat {
-        val asked = ConcurrentLinkedQueue<OdinId?>()
-        isDeleted()
-        stream.onBringBackConversation = { _, from, _ -> asked += from }
-        restarts(textMessage(chat, "are you there", deletion + 1_000, alice))
-        repeat(2) { loads() }
-        assertEquals(listOf<OdinId?>(alice), asked.toList())
-        arrives(fileWith(chat, ArchivalStatus.Removed, deletion + 100))
-        loads()
-        withTimeout(5_000) { while (asked.size < 2) delay(5) }
+    fun severalMessagesAtOnceWriteItsFileOnce() {
+        for (isArchived in listOf(true, false)) withTheChat(localTags = listOfNotNull(ChatProtocol.ConversationArchivedTag.takeIf { isArchived })) {
+            if (!isArchived) isDeleted()
+            val before = file().fileMetadata.updated.milliseconds
+            val done = AtomicInteger()
+            stream.onBringBackConversation = { conversationId, from, awaySince ->
+                List(5) { scope.async { service.bringBackConversation(conversationId, from, awaySince) } }.awaitAll()
+                done.incrementAndGet()
+            }
+            arrives(textMessage(chat, "are you there", deletion + 1_000, alice))
+            withTimeout(5_000) { while (done.get() == 0) delay(5) }
+            // Of an archived one its tag and its time.
+            assertEquals(before + if (isArchived) 2 else 1, file().fileMetadata.updated.milliseconds)
+            loads()
+            assertBack("are you there")
+            assertEquals(1, done.get())
+        }
     }
 }

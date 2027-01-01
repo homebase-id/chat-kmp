@@ -7,7 +7,6 @@ import id.homebase.chat.data.chatMessage
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.XorIdUtil
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -101,50 +100,5 @@ class BringsBackTest {
         for (state in ConversationState.entries - setOf(ConversationState.Archived, ConversationState.Deleted)) for (live in listOf(true, false)) {
             assertFalse(bringsBack(state, since, message(), me, live), "$state must not be flipped to Active")
         }
-    }
-}
-
-/**
- * A load runs on every sync `Stopped` and on every cold start, re-reading conversation state from the DB each time. If
- * the write never lands, the row still reads `Archived` or `Deleted` on the next pass — ungated, that re-enqueues an
- * outbox row every pass, indefinitely.
- */
-class BringBackGateTest {
-
-    private val convoId = Uuid.random()
-    private val since = Instant.fromEpochMilliseconds(1_000)
-
-    /** 1 = the pass reached `onBringBackConversation`, which is what enqueues. */
-    private fun BringBackGate.coldPass(at: Instant = since): Int =
-        if (markFired(convoId, at)) 1 else 0
-
-    @Test
-    fun coldPassRepeatedWhileTheWriteNeverLands_enqueuesOnce() {
-        val gate = BringBackGate()
-        val enqueued = (1..5).sumOf { gate.coldPass() }
-        assertEquals(1, enqueued, "a stuck write must not re-enqueue on every sync")
-    }
-
-    @Test
-    fun archivedOrDeletedAgainStampsANewTime_soTheGateReopens() {
-        val gate = BringBackGate()
-        gate.coldPass()
-
-        val again = Instant.fromEpochMilliseconds(5_000)
-        assertEquals(1, gate.coldPass(again), "a thread put away again must still come back")
-        assertEquals(0, gate.coldPass(again))
-    }
-
-    @Test
-    fun awayForAnUnknownTimeItIsAlwaysAskedFor() {
-        val gate = BringBackGate()
-        repeat(2) { assertTrue(gate.markFired(convoId, null)) }
-    }
-
-    @Test
-    fun conversationsAreGatedIndependently() {
-        val gate = BringBackGate()
-        assertTrue(gate.markFired(convoId, since))
-        assertTrue(gate.markFired(Uuid.random(), since))
     }
 }

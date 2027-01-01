@@ -11,11 +11,6 @@ private fun ConversationUiModel.keepingLeft(prior: ConversationUiModel?): Conver
     else copy(conversationState = ConversationState.Left, exitedAt = exitedAt ?: prior.exitedAt)
 }
 
-/** What was deleted stays deleted, also once a later message has brought the chat back. */
-private fun ConversationUiModel.withoutWhatIsDeleted(by: ConversationUiModel): ConversationUiModel =
-    if (by.conversationState != ConversationState.Deleted || conversationState == ConversationState.Deleted) this
-    else copy(newestMessage = null, unreadCount = 0, unreadMentionCount = 0)
-
 /**
  * Pure merge of a conversation-FILE refresh ([incoming]) into the current
  * in-memory model ([existing]).
@@ -49,7 +44,7 @@ internal fun mergeConversationFileUpdate(
     // arrivals and is almost always newer than metadata.created, so a timestamp
     // guard would silently drop participant/admin/name changes distributed by
     // peers (e.g. leave, add member).
-    return existing.withoutWhatIsDeleted(by = incoming).copy(
+    return existing.copy(
         name = incoming.name,
         isGroup = incoming.isGroup,
         isLegacyGroup = incoming.isLegacyGroup,
@@ -118,12 +113,11 @@ internal fun mergeReloadedConversationRow(
     }
 
     val reconciled = prior.reconciledWithRemoteLastRead(disk.lastRead)
-    val kept = prior.withoutWhatIsDeleted(by = disk)
     val withLocalState = disk.copy(
         lastRead = reconciled.lastRead,
         dirty = reconciled.dirty,
-        unreadCount = kept.unreadCount,
-        unreadMentionCount = kept.unreadMentionCount,
+        unreadCount = prior.unreadCount,
+        unreadMentionCount = prior.unreadMentionCount,
         momentsSeenUpTo = listOfNotNull(prior.momentsSeenUpTo, disk.momentsSeenUpTo).maxOrNull(),
     )
 

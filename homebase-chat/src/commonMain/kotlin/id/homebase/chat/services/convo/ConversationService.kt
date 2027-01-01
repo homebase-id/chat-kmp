@@ -182,6 +182,7 @@ class ConversationService(
     // The outbox check and the delete+enqueue in a rebuild must not interleave with another rebuild.
     private val rebuildMutex = Mutex()
     private val momentsSeenMutex = Mutex()
+    private val bringBackMutex = Mutex()
     private val momentsSeenPushFailed = mutableSetOf<Uuid>()
     private var lastPersistedDraft: Pair<Uuid, String?>? = null
     // ponytail: 2000 codepoints keeps the header comfortably under the 7 KB cap
@@ -1879,8 +1880,11 @@ class ConversationService(
         // ---- end DEBUG ----
     }
 
-    /** For a message of [person] that [bringsBack] it. Only our own server is told. Nothing to do when another device was first. */
-    suspend fun bringBackConversation(conversationId: Uuid, person: OdinId?, awaySince: Instant?) {
+    /**
+     * For a message of [person] that [bringsBack] it. Only our own server is told. Asked again, or behind another device,
+     * it finds the file neither archived nor deleted and does nothing.
+     */
+    suspend fun bringBackConversation(conversationId: Uuid, person: OdinId?, awaySince: Instant?): Unit = bringBackMutex.withLock {
         val file = getConversationHomebaseFile(conversationId) ?: return
         val isArchived = ChatProtocol.ConversationArchivedTag in file.fileMetadata.localAppData?.tags.orEmpty()
         // Archived or deleted anew since the message was looked at, which then says nothing of it.

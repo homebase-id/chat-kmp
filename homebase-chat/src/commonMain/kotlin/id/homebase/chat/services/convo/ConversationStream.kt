@@ -217,13 +217,11 @@ class ConversationStream(
      *  Wired in AppModule to [ConversationService.bringBackConversation]. */
     var onBringBackConversation: (suspend (conversationId: Uuid, from: OdinId?, awaySince: Instant?) -> Unit)? = null
 
-    private val bringBackGate = BringBackGate()
-
     /** Whether [m] brings its conversation back. Its file is then written, which is what its row follows. */
     private suspend fun comesBackFor(m: MessageUiModel, isHeardLive: Boolean): Boolean {
         val row = getConversationById(m.conversationId) ?: return false
         if (!bringsBack(row.conversationState, row.awaySince, m, credentialsManager.getActiveDomain(), isHeardLive)) return false
-        if (bringBackGate.markFired(row.id, row.awaySince)) scope.launch { bringBack(row.id, m.sender, row.awaySince) }
+        scope.launch { bringBack(row.id, m.sender, row.awaySince) }
         return true
     }
 
@@ -235,7 +233,6 @@ class ConversationStream(
             throw e
         } catch (e: Exception) {
             Logger.e(e) { "ConversationStream: failed to bring $conversationId back: ${e.message}" }
-            bringBackGate.unmark(conversationId)
         }
     }
     // endregion
@@ -538,7 +535,10 @@ class ConversationStream(
                 || matchingConversation.conversationState == ConversationState.Removed
             ) continue
 
-            if (!comesBackFor(m, isHeardLive = true) && matchingConversation.conversationState == ConversationState.Deleted) continue
+            // Of a deleted one's messages only a deletion still counts: the text the row has would show once the chat is back.
+            if (!comesBackFor(m, isHeardLive = true) && matchingConversation.conversationState == ConversationState.Deleted &&
+                !(m.isDeleted && matchingConversation.newestMessage != null)
+            ) continue
 
             updateConversationFromNewMessage(m, file.sqlUserDateMs())
         }
@@ -1340,7 +1340,6 @@ class ConversationStream(
         list.clear()
         _shareableConversations.value = emptyList()
         askedToClear.value = emptySet()
-        bringBackGate.clear()
         statusScanDone = false
         groupChangesScanDone = false
         lastChatSyncStop = null
