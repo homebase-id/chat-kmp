@@ -2356,7 +2356,7 @@ class ConversationService(
         //  - The UI hides the conversation immediately via a parallel path:
         //    ConversationLifecycleHandler calls conversationStream.onConversationDeleted(id)
         //    right after deleteConversation returns. That adds the id to ConversationStream's
-        //    session-scoped `deletedIds` set and removes the row from _conversations.value.
+        //    session-scoped `deletedIds` set and removes the row from its list.
         //    So the user-visible list is correct, even though getConversation(id) here still
         //    returns ConversationState.Active (it reads the DB file directly, bypassing the
         //    deletedIds filter that the UI subscribes to).

@@ -14,8 +14,7 @@ import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 /**
- * Locks down [mergeConversationFileUpdate] — the conversation-FILE refresh merge
- * extracted out of [ConversationStream.updateConversation].
+ * Locks down [mergeConversationFileUpdate], the conversation-FILE refresh merge.
  *
  * The regression this exists to guard against: sending a message blanked the
  * conversation's preview.

@@ -51,7 +51,6 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlin.concurrent.Volatile
 import kotlin.time.Clock
@@ -94,7 +93,7 @@ class ConversationStream(
 ) : ConversationLoader, ConversationParticipantLookup {
 
     private val chatDrive = chatTargetDrive.alias
-    private val _conversations = MutableStateFlow(ConversationsData(dataReady = false))
+    private val list = ConversationListState()
     private val _shareableConversations = MutableStateFlow<List<ShareableConversation>>(emptyList())
     private var started = false
     private var shareCacheJob: Job? = null
@@ -124,7 +123,7 @@ class ConversationStream(
         dbm = dbm
     )
 
-    val conversations: StateFlow<ConversationsData> = _conversations.asStateFlow()
+    val conversations: StateFlow<ConversationsData> = list.flow
 
     /** A sync of Chat's has completed in this session: what the server has is here. */
     val syncCompleted: StateFlow<Boolean> = initialLoad.syncCompleted
@@ -151,7 +150,7 @@ class ConversationStream(
      *  Live callers:
      *    - [triggerRecoveryForInvalidRows] (post-load reconciliation for
      *      rows whose state is [ConversationState.Invalid]).
-     *    - the orphan branch in [processMessageBatchIncrementally] (when an
+     *    - [addPlaceholder] in [processMessageBatchIncrementally] (when an
      *      incoming message references a conversationId with no main file
      *      in the local DB — closes the gap where requireConversation
      *      would otherwise throw on every send/react/markRead).
@@ -234,9 +233,10 @@ class ConversationStream(
     /** Some conversation's preview is due. Wired in AppModule to [ConversationService.writePreviewsSoon]. */
     var onPreviewDue: (suspend () -> Unit)? = null
 
-    private suspend fun writeDuePreviews(before: List<ConversationUiModel>, after: List<ConversationUiModel>) {
-        val asked = before.filter { it.previewDue }.mapTo(HashSet()) { it.id }
-        if (after.any { it.previewDue && it.id !in asked }) onPreviewDue?.invoke()
+    private suspend fun writeDuePreviews(change: ConversationListState.Change) {
+        if (change.before === change.after) return
+        val asked = change.before.items.filter { it.previewDue }.mapTo(HashSet()) { it.id }
+        if (change.after.items.any { it.previewDue && it.id !in asked }) onPreviewDue?.invoke()
     }
 
     private val askedToClear = MutableStateFlow(emptySet<Uuid>())
@@ -307,7 +307,7 @@ class ConversationStream(
     // endregion
 
 
-    // Two paths converge on _conversations:
+    // Two paths converge on [list]:
     //
     // 1) Live updates — WS-push [DataEvent.BatchReceived] events drive incremental
     //    in-memory mutations via processConversationBatchIncrementally /
@@ -436,7 +436,7 @@ class ConversationStream(
 
                     // A first sync writes the conversations before it asks for any message.
                     is BackendEvent.DriveEvent.Progress ->
-                        if (event.driveId == chatDrive && !_conversations.value.dataReady && !waitsForFirstLoad()) {
+                        if (event.driveId == chatDrive && !list.now.dataReady && !waitsForFirstLoad()) {
                             runGuardedInitialLoad(onFailure = {}) { loadBasicConversations() }
                         }
 
@@ -515,31 +515,29 @@ class ConversationStream(
         // reaction emits fileModified + statisticsChanged with the same uniqueId);
         // collapsing by id would silently drop a real event. Re-processing a
         // same-id event is safe here: each branch below re-reads
-        // `matchingConversation` from live `_conversations.value`, so unarchive /
+        // `matchingConversation` from the live [list], so unarchive /
         // revive / orphan-placeholder no-op on the second pass, and the unread bump
         // is guarded by `sqlUserDate <= latestMessageTimestamp` in
         // [applyIncomingMessageBump], so re-emits carrying the original message's
         // userDate never double-count.
         for ((file, m) in incoming) {
-            val matchingConversation = _conversations.value.items.find { it.id == m.conversationId }
+            val matchingConversation = getConversationById(m.conversationId) ?: addPlaceholder(m, file) ?: continue
 
             // Drop messages for conversations the user has left or been removed from
-            if (matchingConversation?.conversationState == ConversationState.Left
-                || matchingConversation?.conversationState == ConversationState.Removed
+            if (matchingConversation.conversationState == ConversationState.Left
+                || matchingConversation.conversationState == ConversationState.Removed
             ) continue
 
             // region Auto-unarchive: Signal-style unarchive on incoming message
-            if (matchingConversation?.conversationState == ConversationState.Archived) {
-                // A status message (rename, join, leave) or a card action reply is not re-engagement.
-                if (!m.leavesConversationRow && !m.isAuthoredBy(credentialsManager.getActiveDomain())) {
+            // A status message (rename, join, leave) or a card action reply is not re-engagement.
+            if (matchingConversation.conversationState == ConversationState.Archived &&
+                !m.leavesConversationRow && !m.isAuthoredBy(credentialsManager.getActiveDomain())
+            ) {
+                val change = list.changeRow(m.conversationId) {
+                    if (it.conversationState == ConversationState.Archived) it.copy(conversationState = ConversationState.Active, archivedAt = null) else it
+                }
+                if (change.before.row(m.conversationId)?.conversationState == ConversationState.Archived) {
                     Logger.i("ConversationStream: unarchiving conversation ${m.conversationId} due to incoming message from ${m.originalAuthor}")
-                    val unarchived = matchingConversation.copy(
-                        conversationState = ConversationState.Active,
-                        archivedAt = null,
-                    )
-                    _conversations.value = _conversations.value.copy(
-                        items = _conversations.value.items.map { if (it.id == unarchived.id) unarchived else it }
-                    )
                     scope.launch {
                         try {
                             onUnarchiveConversation?.invoke(m.conversationId)
@@ -557,7 +555,7 @@ class ConversationStream(
             // last-updated time. Using `created` (not `modified`) because the delete
             // operation itself can bump `modified` on existing messages, causing a
             // false-positive revival.
-            if (matchingConversation?.conversationState == ConversationState.Deleted) {
+            if (matchingConversation.conversationState == ConversationState.Deleted) {
                 val messageCreated = m.created
                 if (messageCreated <= matchingConversation.fileUpdated) {
                     Logger.d("ConversationStream: skipping old message for deleted conversation ${m.conversationId} (msgCreated=$messageCreated <= convoUpdated=${matchingConversation.fileUpdated})")
@@ -565,15 +563,14 @@ class ConversationStream(
                 }
                 Logger.i("ConversationStream: new message for deleted conversation ${m.conversationId} from=${m.originalAuthor} (msgCreated=$messageCreated > convoUpdated=${matchingConversation.fileUpdated}), reviving")
                 // Flip state to Active in memory so it reappears in the UI immediately
-                val revived = matchingConversation.copy(conversationState = ConversationState.Active)
-                _conversations.value = _conversations.value.copy(
-                    items = _conversations.value.items.map { if (it.id == revived.id) revived else it }
-                )
-                updateConversationFromNewMessage(revived, m, file.sqlUserDateMs())
+                list.changeRow(m.conversationId) {
+                    if (it.conversationState == ConversationState.Deleted) it.copy(conversationState = ConversationState.Active) else it
+                }
+                updateConversationFromNewMessage(m, file.sqlUserDateMs())
 
                 // Intentionally do NOT trigger server-side recovery here. A
                 // drive-sync batch handler is the wrong place to enqueue
-                // outbox items — see the orphan branch below for the full
+                // outbox items — see [addPlaceholder] for the full
                 // rationale. If the server keeps delivering messages for a
                 // locally-deleted conversation, that conversation is
                 // already alive server-side; we simply re-align local state
@@ -582,140 +579,136 @@ class ConversationStream(
             }
             // endregion
 
-            if (matchingConversation == null) {
-                // Determine 1:1 vs group so the placeholder has a useful avatar.
-                // Use sender (not originalAuthor) for the XOR test — for forwarded
-                // messages those differ and originalAuthor is content provenance,
-                // not the wire-level counterparty.
-                val activeDomain = credentialsManager.getActiveDomain()
-                val isOneToOne = activeDomain != null && m.isOneToOne(activeDomain)
-
-                val placeholderAvatar = if (isOneToOne) {
-                    ConversationAvatarModel(
-                        type = ConversationAvatarModel.Type.Connection,
-                        odinId = m.sender,
-                        initials = m.sender?.domainName?.initials(),
-                    )
-                } else {
-                    ConversationAvatarModel(type = ConversationAvatarModel.Type.GroupFallback)
-                }
-
-                val placeholderParticipants = if (isOneToOne) {
-                    listOfNotNull(activeDomain, m.sender).distinct()
-                } else {
-                    emptyList()
-                }
-
-                val emptyConversation =
-                    ConversationUiModel(
-                        id = m.conversationId,
-                        name = "Conversation missing...",
-                        latestMessageTimestamp = Instant.fromEpochMilliseconds(file.sqlUserDateMs()),
-                        admins = (if (m.originalAuthor == null) emptySet() else setOf(m.originalAuthor)),
-                        unreadCount = 0,
-                        avatarTiny = null,
-                        avatarInitials = "",
-                        participants = placeholderParticipants,
-                        lastRead = UnixTimeUtc(0).toInstant(),
-                        avatarModel = placeholderAvatar,
-                        isGroup = !isOneToOne
-                    ).withNewestMessage(m.asLastMessage(UnixTimeUtc(file.sqlUserDateMs()), activeDomain))
-
-                // region Placeholder: conversation file not yet synced
-                // Insert a UI placeholder so the message is visible now.
-                // We intentionally do NOT enqueue a server-side write from
-                // here — that path historically produced spurious
-                // "File already exists with ClientUniqueId" conflicts
-                // (when the real conversation file is simply later in the
-                // sync order) and "Cannot transfer to yourself" rejections
-                // (when originalAuthor == self for groups we started).
-                //
-                // We DO trigger [onRecoverConversation] (local-only — writes a
-                // versionTag=null placeholder via
-                // OptimisticWriter.writeLocalOnlyConversationPlaceholder, no
-                // outbox enqueue, no peer fan-out). This closes the gap that
-                // used to leave a user with messages arriving for a
-                // conversation whose main file was missing from local DB:
-                // requireConversation would throw on every send/react/markRead
-                // because getConversationHomebaseFile returned null. Wiring
-                // the local-only recovery here gives us a DB row immediately,
-                // so requireConversation succeeds and the heal flow can take
-                // over if the canonical author is online.
-                //
-                // Self-healing for the in-memory UI is unchanged:
-                //   1. If the real conversation file exists on the server
-                //      (the common case), it will arrive in a later sync
-                //      batch and replace this placeholder via
-                //      processConversationBatchIncrementally →
-                //      updateConversation.
-                //   2. If the server truly lacks the file, the local-only
-                //      placeholder written by recoverConversation persists
-                //      until a peer push from a member who has the file
-                //      restores it.
-                Logger.w("ConversationStream: orphaned conversation ${m.conversationId} from=${m.originalAuthor} isOneToOne=$isOneToOne, creating placeholder")
-                insertNewConversation(emptyConversation)
-
-                // Fire-and-forget local-only recovery. recoveryAttemptedIds
-                // dedups within a session — exactly one attempt per missing
-                // conversation, matching triggerRecoveryForInvalidRows
-                // (line 841). The recover lambda may be null (DI not wired
-                // for tests / before AppModule binds it).
-                val recover = onRecoverConversation
-                if (recover != null && recoveryAttemptedIds.add(m.conversationId)) {
-                    val convoId = m.conversationId
-                    val originalAuthor = m.originalAuthor
-                    Logger.i(tag = "OrphanRecovery") {
-                        "ConversationStream: triggering recoverConversation from orphan branch " +
-                            "convoId=$convoId originalAuthor=${originalAuthor?.domainName} sender=${m.sender?.domainName} isOneToOne=$isOneToOne"
-                    }
-                    scope.launch {
-                        try {
-                            recover(convoId, originalAuthor)
-                            Logger.i(tag = "OrphanRecovery") {
-                                "ConversationStream: orphan-branch recoverConversation completed convoId=$convoId"
-                            }
-                        } catch (t: Throwable) {
-                            Logger.e(throwable = t, tag = "OrphanRecovery") {
-                                "ConversationStream: orphan-branch recoverConversation FAILED convoId=$convoId — " +
-                                    "in-memory placeholder will keep the message visible but requireConversation may still throw on send"
-                            }
-                        }
-                    }
-                } else if (recover == null) {
-                    Logger.d(tag = "OrphanRecovery") {
-                        "ConversationStream: orphan branch — onRecoverConversation not wired, skipping local-only recovery for ${m.conversationId}"
-                    }
-                }
-                // endregion
-            } else {
-                updateConversationFromNewMessage(matchingConversation, m, file.sqlUserDateMs())
-            }
+            updateConversationFromNewMessage(m, file.sqlUserDateMs())
         }
 
-        // Sort by descending timestamp (adjust based on your UI needs)
-        val sortedList = _conversations.value.items.sortedByDescending { it.latestMessageTimestamp }
-        _conversations.value = _conversations.value.copy(
-            dataReady = _conversations.value.dataReady || (sortedList.isNotEmpty() && !waitsForFirstLoad()),
-            items = sortedList,
-        )
+        list.sortNewestFirst()
+        val done = list.change { it.copy(dataReady = it.dataReady || (it.items.isNotEmpty() && !waitsForFirstLoad())) }.after
 
         // Diagnostic for the asymmetric-badge investigation (plan
         // snazzy-frolicking-crown). End-of-batch snapshot of every
         // conversation touched by this batch, so a later enrichUnreadLocked
         // overwrite that drops the badge can be correlated against the
-        // value the in-memory bump actually landed on. The existing
-        // `unread++` log at line 620 only fires when the count rose; this
-        // covers the no-bump-but-touched case (e.g. suppressed by
-        // `sqlUserDate <= existing.latestMessageTimestamp`).
+        // value the in-memory bump actually landed on.
         val touchedIds = incoming.map { it.second.conversationId }.distinct()
         for (id in touchedIds) {
-            val c = sortedList.firstOrNull { it.id == id } ?: continue
+            val c = done.row(id) ?: continue
             Logger.d(tag = "UnreadDiag") {
                 "batchDone convo=$id unreadCount=${c.unreadCount} " +
                     "latestMessageMs=${c.latestMessageTimestamp.toEpochMilliseconds()} " +
                     "lastReadMs=${c.lastRead.toEpochMilliseconds()}"
             }
         }
+    }
+
+    /** Adds a row for the unknown chat of [m], showing that message, and returns null; or the row another thread added since the lookup. */
+    private suspend fun addPlaceholder(m: MessageUiModel, file: HomebaseFile): ConversationUiModel? {
+        // Determine 1:1 vs group so the placeholder has a useful avatar.
+        // Use sender (not originalAuthor) for the XOR test — for forwarded
+        // messages those differ and originalAuthor is content provenance,
+        // not the wire-level counterparty.
+        val activeDomain = credentialsManager.getActiveDomain()
+        val isOneToOne = activeDomain != null && m.isOneToOne(activeDomain)
+
+        val placeholderAvatar = if (isOneToOne) {
+            ConversationAvatarModel(
+                type = ConversationAvatarModel.Type.Connection,
+                odinId = m.sender,
+                initials = m.sender?.domainName?.initials(),
+            )
+        } else {
+            ConversationAvatarModel(type = ConversationAvatarModel.Type.GroupFallback)
+        }
+
+        val placeholderParticipants = if (isOneToOne) {
+            listOfNotNull(activeDomain, m.sender).distinct()
+        } else {
+            emptyList()
+        }
+
+        val emptyConversation =
+            ConversationUiModel(
+                id = m.conversationId,
+                name = "Conversation missing...",
+                latestMessageTimestamp = Instant.fromEpochMilliseconds(file.sqlUserDateMs()),
+                admins = (if (m.originalAuthor == null) emptySet() else setOf(m.originalAuthor)),
+                unreadCount = 0,
+                avatarTiny = null,
+                avatarInitials = "",
+                participants = placeholderParticipants,
+                lastRead = UnixTimeUtc(0).toInstant(),
+                avatarModel = placeholderAvatar,
+                isGroup = !isOneToOne
+            ).withNewestMessage(m.asLastMessage(UnixTimeUtc(file.sqlUserDateMs()), activeDomain))
+
+        // region Placeholder: conversation file not yet synced
+        // Insert a UI placeholder so the message is visible now.
+        // We intentionally do NOT enqueue a server-side write from
+        // here — that path historically produced spurious
+        // "File already exists with ClientUniqueId" conflicts
+        // (when the real conversation file is simply later in the
+        // sync order) and "Cannot transfer to yourself" rejections
+        // (when originalAuthor == self for groups we started).
+        //
+        // We DO trigger [onRecoverConversation] (local-only — writes a
+        // versionTag=null placeholder via
+        // OptimisticWriter.writeLocalOnlyConversationPlaceholder, no
+        // outbox enqueue, no peer fan-out). This closes the gap that
+        // used to leave a user with messages arriving for a
+        // conversation whose main file was missing from local DB:
+        // requireConversation would throw on every send/react/markRead
+        // because getConversationHomebaseFile returned null. Wiring
+        // the local-only recovery here gives us a DB row immediately,
+        // so requireConversation succeeds and the heal flow can take
+        // over if the canonical author is online.
+        //
+        // Self-healing for the in-memory UI is unchanged:
+        //   1. If the real conversation file exists on the server
+        //      (the common case), it will arrive in a later sync
+        //      batch and replace this placeholder via
+        //      processConversationBatchIncrementally →
+        //      takeIn.
+        //   2. If the server truly lacks the file, the local-only
+        //      placeholder written by recoverConversation persists
+        //      until a peer push from a member who has the file
+        //      restores it.
+        val addedMeanwhile = list.insert(emptyConversation).before.row(m.conversationId)
+        if (addedMeanwhile != null) return addedMeanwhile
+        Logger.w("ConversationStream: orphaned conversation ${m.conversationId} from=${m.originalAuthor} isOneToOne=$isOneToOne, created placeholder")
+
+        // Fire-and-forget local-only recovery. recoveryAttemptedIds
+        // dedups within a session — exactly one attempt per missing
+        // conversation, matching triggerRecoveryForInvalidRows
+        // (line 841). The recover lambda may be null (DI not wired
+        // for tests / before AppModule binds it).
+        val recover = onRecoverConversation
+        if (recover != null && recoveryAttemptedIds.add(m.conversationId)) {
+            val convoId = m.conversationId
+            val originalAuthor = m.originalAuthor
+            Logger.i(tag = "OrphanRecovery") {
+                "ConversationStream: triggering recoverConversation from orphan branch " +
+                    "convoId=$convoId originalAuthor=${originalAuthor?.domainName} sender=${m.sender?.domainName} isOneToOne=$isOneToOne"
+            }
+            scope.launch {
+                try {
+                    recover(convoId, originalAuthor)
+                    Logger.i(tag = "OrphanRecovery") {
+                        "ConversationStream: orphan-branch recoverConversation completed convoId=$convoId"
+                    }
+                } catch (t: Throwable) {
+                    Logger.e(throwable = t, tag = "OrphanRecovery") {
+                        "ConversationStream: orphan-branch recoverConversation FAILED convoId=$convoId — " +
+                            "in-memory placeholder will keep the message visible but requireConversation may still throw on send"
+                    }
+                }
+            }
+        } else if (recover == null) {
+            Logger.d(tag = "OrphanRecovery") {
+                "ConversationStream: orphan branch — onRecoverConversation not wired, skipping local-only recovery for ${m.conversationId}"
+            }
+        }
+        // endregion
+        return null
     }
 
     /**
@@ -726,63 +719,45 @@ class ConversationStream(
      *   display but can underrun the SQL value.
      *
      * Writes the message-preview fields and the bumped [unreadCount]
-     * directly to [_conversations]. Does NOT route through
-     * [updateConversation] — that helper is designed for whole-file
-     * refreshes and explicitly preserves `existing.unreadCount` (because
-     * incoming-from-file always maps with `unreadCount=0`). Routing this
-     * path through it silently drops the bump; the bug was masked while
-     * `Stopped` always re-ran [enrichAllConversationsWithUnreadCounts]
-     * but is no longer masked now that the dirty-bit gates the post-sync
-     * recount.
-     *
-     * The map callback reads `existing` (live state) instead of the
-     * captured `c` parameter so consecutive bumps for the same
-     * conversation in one batch are additive — each iteration of the
-     * caller's loop sees the previous iteration's write.
+     * directly to [list], not through [takeIn]: a file always maps with
+     * `unreadCount=0`, so that keeps the row's own count.
      */
     private suspend fun updateConversationFromNewMessage(
-        c: ConversationUiModel,
         m: MessageUiModel,
         sqlUserDateMs: Long,
     ) {
-        if (m.leavesNoTrace) return showLastActiveMessage(c.id, removedAtMs = sqlUserDateMs)
+        if (m.leavesNoTrace) return showLastActiveMessage(m.conversationId, removedAtMs = sqlUserDateMs)
         val sqlUserDate = Instant.fromEpochMilliseconds(sqlUserDateMs)
         val domain = credentialsManager.getActiveDomain()
 
-        val current = _conversations.value
-        val updated = applyIncomingMessageBump(
-            items = current.items,
-            targetConversationId = c.id,
-            m = m,
-            sqlUserDate = sqlUserDate,
-            activeDomain = domain,
-        ) ?: return
-
-        // Log the unread bump for the touched conversation, if any. We
-        // diff before-vs-after rather than recomputing the increment
-        // here so the log never disagrees with the persisted state.
-        val before = current.items.firstOrNull { it.id == c.id }
-        val after = updated.firstOrNull { it.id == c.id }
-        if (before != null && after != null && after.unreadCount > before.unreadCount) {
-            Logger.d("ConversationStream: unread++ convo=${c.id} count=${after.unreadCount}")
+        val change = list.changeRow(m.conversationId) {
+            applyIncomingMessageBump(listOf(it), it.id, m, sqlUserDate, domain)?.single() ?: it
         }
-
-        _conversations.value = current.copy(items = updated)
-        writeDuePreviews(current.items, updated)
+        val before = change.before.row(m.conversationId) ?: return
+        val after = change.after.row(m.conversationId) ?: return
+        if (after.latestMessageTimestamp > before.latestMessageTimestamp) {
+            Logger.d(tag = "UnreadDiag") {
+                "bump convo=${m.conversationId} sqlUserDateMs=$sqlUserDateMs " +
+                    "originalAuthor=${m.originalAuthor?.domainName ?: "null"} " +
+                    "isAuthoredBy(self)=${m.isAuthoredBy(domain)} " +
+                    "isEdited=${m.isEdited} " +
+                    "increment=${after.unreadCount - before.unreadCount} unreadCount=${after.unreadCount}"
+            }
+        }
+        writeDuePreviews(change)
     }
 
     /** One that arrived meanwhile is left to its own event, which counts it. */
     private suspend fun showLastMessageAgain(conversationId: Uuid) {
         val newest = mapper.lastMessageHere(getConversationById(conversationId) ?: return)
-        val before = _conversations.value.items
-        val shown = before.firstOrNull { it.id == conversationId }?.newestMessage ?: return
+        val shown = getConversationById(conversationId)?.newestMessage ?: return
         if (newest != null && newest.at >= shown.at) return
-        updateConversation(conversationId) { row ->
-            if (row.newestMessage != shown) return@updateConversation row
+        val change = list.changeRow(conversationId) { row ->
+            if (row.newestMessage != shown) return@changeRow row
             val lastAt = UnixTimeUtc.later(newest?.at, row.storedPreview?.at)?.toInstant()
             row.withNewestMessage(newest).copy(latestMessageTimestamp = lastAt ?: row.latestMessageTimestamp)
         }
-        writeDuePreviews(before, _conversations.value.items)
+        writeDuePreviews(change)
         // The one before it wasn't counted if it arrived after the removed one was written.
         refreshUnreadCount(conversationId)
     }
@@ -790,15 +765,8 @@ class ConversationStream(
     private suspend fun showLastActiveMessage(conversationId: Uuid, removedAtMs: Long) {
         val (msg, userDateMs) = lastActiveMessage(conversationId)
         val domain = credentialsManager.getActiveDomain()
-        val before = _conversations.value.items
-        val after = _conversations.updateAndGet { current ->
-            current.copy(
-                items = current.items.map {
-                    if (it.id == conversationId) it.withLastActiveMessage(msg, userDateMs, domain, removedAtMs) else it
-                },
-            )
-        }
-        writeDuePreviews(before, after.items)
+        val change = list.changeRow(conversationId) { it.withLastActiveMessage(msg, userDateMs, domain, removedAtMs) }
+        writeDuePreviews(change)
     }
 
     /** An opened chat, its newest messages here now, gets a preview if its file has none: one last read before apps kept them. */
@@ -806,8 +774,7 @@ class ConversationStream(
         val conversation = getConversationById(conversationId) ?: return
         if (conversation.storedPreview != null) return
         val newest = mapper.lastMessageHere(conversation) ?: return
-        val before = _conversations.value.items
-        updateConversation(conversationId) {
+        val change = list.changeRow(conversationId) {
             val known = it.newestMessage
             when {
                 it.storedPreview != null -> it
@@ -816,21 +783,20 @@ class ConversationStream(
                 else -> it.withNewestMessage(newest).copy(previewDue = true)
             }
         }
-        writeDuePreviews(before, _conversations.value.items)
+        writeDuePreviews(change)
     }
 
     /** One sync can bring an edit or deletion of the message a conversation file has, and a newer one. */
     private suspend fun correctStoredPreviews(domain: OdinId) {
-        val before = _conversations.value.items
-        for (row in before) {
+        for (row in list.now.items) {
             val at = row.storedPreview?.at?.takeIf { it != row.newestMessage?.at } ?: continue
             val message = mapper.messageSentAt(row.id, at) ?: continue
-            updateConversation(row.id) {
+            val change = list.changeRow(row.id) {
                 if (message.leavesNoTrace) it.withNewestMessage(it.newestMessage, removedAt = at)
                 else it.withNewestMessage(it.newestMessage, heard = message.asLastMessage(at, domain))
             }
+            writeDuePreviews(change)
         }
-        writeDuePreviews(before, _conversations.value.items)
     }
 
     private suspend fun lastActiveMessage(conversationId: Uuid): Pair<MessageUiModel?, Long?> {
@@ -846,15 +812,7 @@ class ConversationStream(
             c.getIdentityId(), chatDrive, conversationId
         ) ?: return
 
-        val incoming = mapper.mapLoadedConversation(conversationFile)
-        val existing = _conversations.value.items.find { it.id == conversationId }
-        if (existing == null) {
-            insertNewConversation(incoming)
-            writeDuePreviews(before = emptyList(), after = listOf(incoming))
-        } else {
-            updateConversation(existing, incoming)
-            writeDuePreviews(before = listOf(existing), after = _conversations.value.items.filter { it.id == conversationId })
-        }
+        writeDuePreviews(takeIn(mapper.mapLoadedConversation(conversationFile)))
     }
 
     private suspend fun reload(conversationIds: Set<Uuid>) = conversationIds.forEach { refreshRow(it, ::loadConversation) }
@@ -871,11 +829,7 @@ class ConversationStream(
     }
 
     override suspend fun removeConversation(conversationId: Uuid) {
-        val current = _conversations.value
-        if (current.items.none { it.id == conversationId }) return
-        _conversations.value = current.copy(
-            items = current.items.filterNot { it.id == conversationId }
-        )
+        list.remove(conversationId)
     }
 
     private suspend fun processConversationBatchIncrementally(
@@ -890,28 +844,13 @@ class ConversationStream(
             }
 
         for (c in incomingConversations) {
-            val matchingConversation = _conversations.value.items.find { it.id == c.id }
-            if (matchingConversation == null) {
-                // Brand-new in-memory conversation — we have no unread baseline
-                // yet, so mark dirty so the next checkpoint recounts.
-                insertNewConversation(c)
-                markUnreadDirty(c.id)
-            } else {
-                // lastRead advanced ⇒ peer-device mark-as-read echo. Anything
-                // else the file carries (name, participants, lastMessage)
-                // does not affect unread count. Compare BEFORE updateConversation
-                // runs — that helper merges lastRead with `max(existing, incoming)`
-                // and would erase the delta we're testing for.
-                if (c.lastRead > matchingConversation.lastRead) {
-                    markUnreadDirty(c.id)
-                }
-                updateConversation(matchingConversation, c)
-            }
+            val before = takeIn(c).before.row(c.id)
+            // A new row has no unread count yet; a later lastRead is another device's mark-as-read. Nothing else in a
+            // file changes the count.
+            if (before == null || c.lastRead > before.lastRead) markUnreadDirty(c.id)
         }
 
-        // Sort by descending timestamp (adjust based on your UI needs)
-        val sortedList = _conversations.value.items.sortedByDescending { it.latestMessageTimestamp }
-        _conversations.value = _conversations.value.copy(items = sortedList)
+        list.sortNewestFirst()
 
         // Skip while the cold-load pipeline hasn't run its own enrich yet.
         // During initial sync, every conversation file streams in via this
@@ -919,7 +858,7 @@ class ConversationStream(
         // (`enrichAllConversationsWithUnreadCounts(trigger = "ColdLoad")`)
         // flips `hasUnreadCounts` once cold-load is done. Only after that
         // should per-batch arrivals drive enrichment.
-        if (!_conversations.value.enrichment.hasUnreadCounts) return
+        if (!list.now.enrichment.hasUnreadCounts) return
 
         // Every BatchReceived is a live WS-push event (DriveSync is silent).
         // There's no Started/Stopped envelope to defer to — this batch IS the
@@ -929,23 +868,16 @@ class ConversationStream(
         }
     }
 
-    private fun insertNewConversation(conversation: ConversationUiModel) {
-        _conversations.update { it.withInserted(conversation) }
-    }
-
-    private fun updateConversation(
-        existing: ConversationUiModel,
-        incoming: ConversationUiModel
-    ) {
+    /** Inserts [incoming], from a conversation file, or merges it into the row that is there. */
+    private fun takeIn(incoming: ConversationUiModel): ConversationListState.Change {
         // All value reconciliation (state stickiness, exitedAt, lastRead/dirty,
         // structural-vs-preview field ownership) lives in the pure
         // [mergeConversationFileUpdate]; this method keeps only the side effects.
-        val merged = mergeConversationFileUpdate(existing = existing, incoming = incoming)
-
-        updateConversation(existing.id) { merged }
+        val change = list.insert(incoming) { mergeConversationFileUpdate(existing = it, incoming = incoming) }
+        val before = change.before.row(incoming.id)
 
         // What was sent after we left no longer shows and counts, or does again.
-        if (existing.exitedAt != merged.exitedAt) scope.launch {
+        if (before != null && before.exitedAt != change.after.row(incoming.id)?.exitedAt) scope.launch {
             try {
                 enrichWithLastMessages()
                 requestUnreadEnrichment("ExitChanged")
@@ -955,6 +887,7 @@ class ConversationStream(
                 Logger.e(e) { "ConversationStream: refresh after leaving or rejoining FAILED: ${e.message}" }
             }
         }
+        return change
     }
 
     // region Cold-load pipeline — MANDATORY + ENRICHMENT phases
@@ -966,7 +899,7 @@ class ConversationStream(
     //
     //   2. ENRICHMENT — two `enrichWithX` passes run sequentially after
     //      the basic emit. Each pass patches a subset of fields on the
-    //      rows already in `_conversations`, then flips its flag on
+    //      rows already in [list], then flips its flag on
     //      [EnrichmentState]. Passes are independently skippable, safe to
     //      retry, and must never block the basic emit.
     //
@@ -1035,11 +968,11 @@ class ConversationStream(
         // Rows the device had when the session began are never held back by a first load, then or later.
         if (atStart && disk.isNotEmpty()) openedAfterFirstLoad = true
         lateinit var reload: ReloadedRows
-        _conversations.update { current ->
+        list.change { current ->
             reload = reloadedRows(current.items, disk)
             initialLoad.loaded(reload.items, current.dataReady, roundsRead)
         }
-        _conversations.update(initialLoad::settle)
+        list.change(initialLoad::settle)
         reload.remoteLastReadAdvancedIds.forEach(::markUnreadDirty)
         val basic = reload.items
 
@@ -1241,9 +1174,10 @@ class ConversationStream(
 
         val selfFallback = if (selfRemoved != null) lastActiveMessage(selfId) else null
 
-        val current = _conversations.value
+        val current = list.now
         val toUnarchive = ArrayList<Pair<Uuid, Instant>>()
-        val updated = current.items.map { ui ->
+        val updated = current.items.map { row ->
+            val ui = row.copy(previewDue = false)
             if (ui.id == selfId && selfRemoved != null && selfFallback != null) {
                 return@map ui.withLastActiveMessage(selfFallback.first, selfFallback.second, domain, selfRemoved.sqlUserDateMs())
             }
@@ -1266,13 +1200,13 @@ class ConversationStream(
             patched.copy(conversationState = ConversationState.Active, archivedAt = null)
         }
 
-        val shown = _conversations.updateAndGet {
+        val change = list.change {
             it.copy(
                 items = withLoadedLastMessages(now = it.items, before = current.items, loaded = updated),
                 enrichment = it.enrichment.copy(hasLastMessages = true),
             )
         }
-        writeDuePreviews(current.items, shown.items)
+        writeDuePreviews(change)
         correctStoredPreviews(domain)
 
         for ((id, baseline) in toUnarchive) {
@@ -1335,7 +1269,7 @@ class ConversationStream(
         clearDirtyUnread()
         val c = credentialsManager.requireActiveCredentials()
         // Taken before the query: a read landing after it must keep its own count.
-        val lastReadAtQuery = _conversations.value.items.associate { it.id to it.lastRead }
+        val lastReadAtQuery = list.now.items.associate { it.id to it.lastRead }
         var unread = dbm.chatReadCount.selectAllUnreadCount(c.getIdentityId(), c.domain)
 
         // Mirror: only consider conversations that appear in the unread
@@ -1358,25 +1292,24 @@ class ConversationStream(
             unread = dbm.chatReadCount.selectAllUnreadCount(c.getIdentityId(), c.domain)
         }
 
-        val left = _conversations.value.items.filter { it.exitedAt != null }.associateBy { it.id }
+        val left = list.now.items.filter { it.exitedAt != null }.associateBy { it.id }
         val unreadMap = unread.associate { row ->
             row.conversationId to (left[row.conversationId]?.let { countUnread(it) } ?: row.unreadCount.toInt())
         }
-        val mentionMap = if (_conversations.value.items.any { it.isGroup && unreadMap.containsKey(it.id) }) {
+        val mentionMap = if (list.now.items.any { it.isGroup && unreadMap.containsKey(it.id) }) {
             unreadMentions.refresh(c.getIdentityId(), c.domain.domainName)
         } else {
             emptyMap()
         }
 
-        var changed = 0
-        val applied = _conversations.updateAndGet { current ->
-            val items = applyUnreadCounts(current.items, lastReadAtQuery, unreadMap, mentionMap, trigger)
-            changed = items.indices.count { items[it] !== current.items[it] }
+        val change = list.change { current ->
             current.copy(
-                items = items,
+                items = applyUnreadCounts(current.items, lastReadAtQuery, unreadMap, mentionMap, trigger),
                 enrichment = current.enrichment.copy(hasUnreadCounts = true),
             )
         }
+        val applied = change.after
+        val changed = applied.items.indices.count { applied.items[it] !== change.before.items[it] }
         // Rows that arrived or whose lastRead moved mid-recount kept their old count, and a peer
         // read among them was never mirrored: count again rather than rely on the dirty set.
         if (applied.items.any { lastReadAtQuery[it.id] != it.lastRead }) {
@@ -1415,7 +1348,7 @@ class ConversationStream(
 
         val newCount = countUnread(convo)
 
-        updateConversation(conversationId) { current ->
+        list.changeRow(conversationId) { current ->
             val advanced = current.advancedLastRead(candidate)
             // Layer the freshly-computed unread on top of the advance (lastRead
             // + dirty). `unreadCount` needs the DB so the model can't own it.
@@ -1426,7 +1359,7 @@ class ConversationStream(
     override suspend fun refreshUnreadCount(conversationId: Uuid) {
         val before = getConversationById(conversationId) ?: return
         val newCount = countUnread(before)
-        updateConversation(conversationId) {
+        list.changeRow(conversationId) {
             val unchanged = it.lastRead == before.lastRead &&
                 it.latestMessageTimestamp == before.latestMessageTimestamp
             if (unchanged) it.withUnreadCount(newCount) else it
@@ -1463,7 +1396,7 @@ class ConversationStream(
         // Loaded anew in a session whose first load is ready, the list has nothing to wait for.
         openedAfterFirstLoad = firstLoad.value is FirstLoad.Ready
         initialLoad.reset()
-        _conversations.value = ConversationsData(dataReady = false)
+        list.clear()
         _shareableConversations.value = emptyList()
         deletedIds.clear()
         askedToClear.value = emptySet()
@@ -1486,7 +1419,7 @@ class ConversationStream(
             shareCacheJob = scope.launch {
                 @OptIn(kotlinx.coroutines.FlowPreview::class)
                 combine(
-                    _conversations,
+                    list.flow,
                     contactService.contacts,
                     shareCacheWriter.activatedDestinations,
                     ::ShareCacheInputs,
@@ -1561,7 +1494,7 @@ class ConversationStream(
 
     fun retryInitialLoad() {
         if (!started) return
-        _conversations.update(initialLoad::retry)
+        list.change(initialLoad::retry)
         scope.launch { runInitialLoad(atStart = false) }
     }
 
@@ -1569,58 +1502,39 @@ class ConversationStream(
         // A paused round says nothing about the first sync: it stays pending, not failed.
         if (reloadFollows) initialLoad.rowsLanded()
         if (result !is BackendEvent.DriveResult.Cancelled) initialLoad.syncRoundFinished(result is BackendEvent.DriveResult.Completed)
-        if (!reloadFollows) _conversations.update(initialLoad::settle)
+        if (!reloadFollows) list.change(initialLoad::settle)
     }
 
     private fun failInitialLoad() {
         initialLoad.loadFailed()
-        _conversations.update(initialLoad::settle)
+        list.change(initialLoad::settle)
     }
 
     override fun getConversationById(conversationId: Uuid): ConversationUiModel? {
-        return _conversations.value.items.firstOrNull { it.id == conversationId }
+        return list.now.row(conversationId)
     }
 
     override fun momentsSeenUpToFlow(conversationId: Uuid): Flow<Instant?> =
-        _conversations.map { data -> data.items.firstOrNull { it.id == conversationId }?.momentsSeenUpTo }.distinctUntilChanged()
+        list.flow.map { it.row(conversationId)?.momentsSeenUpTo }.distinctUntilChanged()
 
     // region lastRead dirty tracking — the in-memory list is the source of
     // truth; the entity (ConversationUiModel) owns the transitions (dirty is
     // set by advancedLastRead, applied to the list by [advancedLastRead] above),
     // this class only reads the flag and clears it after a push.
     override fun getDirtyConversationIds(): List<Uuid> =
-        _conversations.value.items.filter { it.dirty || it.previewDue }.map { it.id }
+        list.now.items.filter { it.dirty || it.previewDue }.map { it.id }
 
     override suspend fun clearLastReadDirtyIfUnchanged(conversationId: Uuid, pushed: UnixTimeUtc) {
-        updateConversation(conversationId) { it.clearedDirtyIfUnchanged(pushed.milliseconds) }
+        list.changeRow(conversationId) { it.clearedDirtyIfUnchanged(pushed.milliseconds) }
     }
 
-    override fun setPreviewDue(conversationId: Uuid, isDue: Boolean) = updateConversation(conversationId) { it.copy(previewDue = isDue) }
-
-    /** Replace one conversation in the list via [transform] and emit. No-op if
-     *  the conversation isn't present or [transform] returns an unchanged model. */
-    private fun updateConversation(
-        conversationId: Uuid,
-        transform: (ConversationUiModel) -> ConversationUiModel,
-    ) {
-        _conversations.update { current ->
-            val index = current.items.indexOfFirst { it.id == conversationId }
-            if (index < 0) return@update current
-            val updated = transform(current.items[index])
-            if (updated == current.items[index]) current
-            else current.copy(items = current.items.toMutableList().apply { this[index] = updated })
-        }
+    override fun setPreviewDue(conversationId: Uuid, isDue: Boolean) {
+        list.changeRow(conversationId) { it.copy(previewDue = isDue) }
     }
     // endregion
 
     fun onConversationLeft(conversationId: Uuid) {
-        _conversations.value = _conversations.value.copy(
-            items = _conversations.value.items.map { convo ->
-                if (convo.id == conversationId)
-                    convo.copy(conversationState = ConversationState.Left)
-                else convo
-            }
-        )
+        list.changeRow(conversationId) { it.copy(conversationState = ConversationState.Left) }
     }
 
     /**
@@ -1637,9 +1551,7 @@ class ConversationStream(
      */
     fun onConversationDeleted(conversationId: Uuid) {
         deletedIds += conversationId
-        _conversations.value = _conversations.value.copy(
-            items = _conversations.value.items.filterNot { it.id == conversationId }
-        )
+        list.remove(conversationId)
     }
 
     override suspend fun getRecipients(
