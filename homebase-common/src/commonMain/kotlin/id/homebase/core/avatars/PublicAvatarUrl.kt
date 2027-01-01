@@ -9,7 +9,8 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.publicImageUrl
 
 /**
- * The Coil model for an identity's `/pub/image`. The revision rides in the URL because that is the
+ * The Coil model for an identity's avatar: its `/pub/image` URL, which a contact's stored picture and the
+ * user's own, possibly private one are served under too. The revision rides in the URL because that is the
  * only carrier every cache layer honours: Coil's memory cache keys on it, an unequal model restarts
  * a painter already on screen, and on web — where Coil's default network fetcher runs and the real
  * cache is the browser's, keyed on the URL — nothing else can reach it.

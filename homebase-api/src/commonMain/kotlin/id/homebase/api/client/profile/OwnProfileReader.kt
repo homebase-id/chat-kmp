@@ -2,10 +2,12 @@ package id.homebase.api.client.profile
 
 import co.touchlab.kermit.Logger
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.contacts.ContactImageRef
 import id.homebase.api.client.drives.AclViewer
 import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.common.OdinId
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.QueryBatch
 import kotlinx.coroutines.flow.Flow
@@ -24,7 +26,8 @@ private val nameKeys = listOf(
     ProfileAttributeTypes.KEY_SURNAME,
 )
 
-data class OwnProfile(val name: ProfileAttribute?)
+/** [name] is the public one; [photo] is the one for the user's own screens. */
+data class OwnProfile(val name: ProfileAttribute?, val photo: ContactImageRef?)
 
 /** The one reader of the signed-in user's own profile: from the Profile drive on the device, never from the server. */
 class OwnProfileReader(
@@ -44,9 +47,9 @@ class OwnProfileReader(
         }
         .map { }
 
-    /** Null when nobody is signed in, or when the database can't be read. */
-    suspend fun read(): OwnProfile? {
-        val credentials = credentialsManager.getActiveCredentials() ?: return null
+    /** Null when [odinId] isn't the signed-in user, or when the database can't be read. */
+    suspend fun read(odinId: OdinId): OwnProfile? {
+        val credentials = credentialsManager.getActiveCredentials()?.takeIf { it.domain == odinId } ?: return null
         val attributes = try {
             QueryBatch(credentials.getIdentityId()).queryBatchAsync(
                 dbm = databaseManager,
@@ -61,6 +64,22 @@ class OwnProfileReader(
             Logger.w(e, tag = TAG) { "The own profile couldn't be read from the device" }
             return null
         }
-        return OwnProfile(name = attributes.visibleAttribute(ProfileAttributeTypes.NAME, anybody, nameKeys))
+        return OwnProfile(
+            name = attributes.visibleAttribute(ProfileAttributeTypes.NAME, anybody, nameKeys),
+            photo = attributes.filterNot { it.isForSomePeople }.visiblePhoto(AclViewer(ProfileVisibility.OWNER))?.photoImage(),
+        )
     }
 }
+
+// Such a picture is meant for the people it is limited to, not for the user's own screens.
+private val ProfileAttribute.isForSomePeople: Boolean
+    get() = !acl.circleIdList.isNullOrEmpty() || !acl.odinIdList.isNullOrEmpty()
+
+private fun ProfileAttribute.photoImage(): ContactImageRef? = ContactImageRef(
+    driveId = driveId ?: return null,
+    fileId = fileId ?: return null,
+    payload = photoPayload() ?: return null,
+    previewThumbnail = null,
+    keyHeader = keyHeader,
+    isEncrypted = isEncrypted,
+)

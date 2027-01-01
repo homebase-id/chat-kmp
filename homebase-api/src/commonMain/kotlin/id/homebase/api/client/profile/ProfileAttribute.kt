@@ -22,11 +22,9 @@ import kotlin.uuid.Uuid
  * kept as a raw [JsonObject] so unknown keys we don't model survive a round-trip (writes REPLACE,
  * not merge — see [ProfileProvider.saveAttribute]).
  *
- * [fileId]/[driveId]/[keyHeader]/[payloads] are only populated for attributes read via
- * [ProfileRepository.loadAttributes] (they mirror the underlying `HomebaseFile`) — null when an
- * instance is hand-constructed elsewhere (e.g. caching a just-written text attribute). They exist
- * so a [ProfileAttributeTypes.PHOTO] attribute's image payload can be fetched for display; see
- * `ProfileAttribute.photoImageData()` in homebase-core.
+ * [fileId]/[driveId]/[keyHeader]/[payloads] mirror the underlying `HomebaseFile`, so a
+ * [ProfileAttributeTypes.PHOTO] attribute's image payload can be fetched; null when an instance is
+ * hand-constructed (e.g. caching a just-written text attribute).
  *
  * [isEncrypted] mirrors `HomebaseFile.serverFileIsEncrypted` — the server's own per-file flag for
  * whether this attribute (AppData *and* its payload) is encrypted at rest, straight from

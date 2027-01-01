@@ -43,7 +43,7 @@ data class Contact(
     val payloadKeys: Set<String> = emptySet(),
 )
 
-/** Everything needed to render a contact's stored avatar (`prfl_pic`) without a second drive read. */
+/** Everything needed to render a stored avatar (a contact's `prfl_pic`, or the user's own photo) without a second drive read. */
 data class ContactImageRef(
     val driveId: Uuid,
     val fileId: Uuid,

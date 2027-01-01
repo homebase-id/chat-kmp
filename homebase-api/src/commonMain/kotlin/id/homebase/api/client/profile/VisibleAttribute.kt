@@ -2,6 +2,7 @@ package id.homebase.api.client.profile
 
 import id.homebase.api.client.drives.AclViewer
 import id.homebase.api.client.drives.aclMostRestrictiveFirst
+import id.homebase.api.client.drives.files.PayloadDescriptor
 import id.homebase.api.client.drives.isVisibleTo
 
 private val mostRestrictiveThenPriority: Comparator<ProfileAttribute> =
@@ -20,3 +21,10 @@ fun List<ProfileAttribute>.visibleAttribute(
     filter { it.type == type && it.acl.isVisibleTo(viewer) }
         .sortedWith(mostRestrictiveThenPriority)
         .firstOrNull { attribute -> keys.any { !attribute.string(it).isNullOrBlank() } }
+
+fun List<ProfileAttribute>.visiblePhoto(viewer: AclViewer): ProfileAttribute? =
+    visibleAttribute(ProfileAttributeTypes.PHOTO, viewer, listOf(ProfileAttributeTypes.KEY_PROFILE_IMAGE))
+
+/** The payload a [ProfileAttributeTypes.PHOTO] attribute's image is in. */
+fun ProfileAttribute.photoPayload(): PayloadDescriptor? =
+    string(ProfileAttributeTypes.KEY_PROFILE_IMAGE)?.let { key -> payloads?.firstOrNull { it.keyEquals(key) } }

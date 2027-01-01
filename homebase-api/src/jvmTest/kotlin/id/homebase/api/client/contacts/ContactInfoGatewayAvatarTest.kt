@@ -252,6 +252,7 @@ class ContactInfoGatewayAvatarTest {
                 headerReads++
                 current
             },
+            ownPhoto = { null },
         )
     }
 }
