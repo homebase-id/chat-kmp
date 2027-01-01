@@ -207,6 +207,7 @@ class HomepageViewModel(
             } catch (e: Exception) {
                 Logger.w(throwable = e, tag = TAG) { "saving the home page's settings failed" }
                 _events.trySend(HomepageUiEvent.SaveFailed(e.reason()))
+                if (e is FormerPageMayBeLeft) _events.trySend(HomepageUiEvent.FormerPageLeft)
             } finally {
                 _uiState.update { it.copy(saving = false) }
             }
@@ -217,6 +218,7 @@ class HomepageViewModel(
 }
 
 private fun Exception.reason(): FailureReason = when (this) {
+    is FormerPageMayBeLeft -> cause.reason()
     is NoTemplates -> FailureReason.Known(MR.string.homepage_templates_none)
     is UnreadableImage -> FailureReason.Known(MR.string.homepage_image_unreadable)
     is UnusableSite -> FailureReason.Known(MR.string.homepage_site_unusable)

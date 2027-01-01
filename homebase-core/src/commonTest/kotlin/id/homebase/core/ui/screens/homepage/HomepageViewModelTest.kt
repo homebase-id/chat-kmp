@@ -369,6 +369,17 @@ class HomepageViewModelTest {
         assertFalse(model.uiState.value.hasChanges)
     }
 
+    @Test
+    fun aSaveThatFailedButMayHaveLandedSaysBoth() = runTest {
+        val model = viewModel()
+        store.save = { throw FormerPageMayBeLeft(UnusableSite("links")) }
+        model.edit { it.copy(favicon = emoji("Hi")) }
+        model.save()
+        val failed = HomepageUiEvent.SaveFailed(FailureReason.Known(MR.string.homepage_site_unusable))
+        assertEquals(listOf(failed, HomepageUiEvent.FormerPageLeft), model.events.take(2).toList())
+        assertTrue(model.uiState.value.canSave)
+    }
+
     private companion object {
         val POSTS = homepageTemplate("posts")
         val LINKS = homepageTemplate("links")

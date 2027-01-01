@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.homepage
 
 import id.homebase.api.client.CryptoHelper
 import id.homebase.api.client.KeyHeader
+import id.homebase.api.client.NetworkException
 import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.eventbus.EventBus
@@ -67,6 +68,7 @@ class HomepageRepositoryTest {
         val payloads = mutableMapOf<String, ByteArray>()
         var payloadHeader: String? = null
         var created = NOW - 2 * HOUR
+        var hasVersion = true
         val content get() = metadata["appData"]!!.jsonObject["content"]?.jsonPrimitive?.content
     }
 
@@ -175,12 +177,11 @@ class HomepageRepositoryTest {
             "sharedSecretEncryptedKeyHeader" to file.header,
             "fileMetadata" to JsonObject(
                 mapOf(
-                    "versionTag" to JsonPrimitive(file.versionTag.toString()),
                     "created" to JsonPrimitive(file.created),
                     "isEncrypted" to file.metadata["isEncrypted"]!!,
                     "appData" to file.metadata["appData"]!!,
                     "payloads" to JsonArray(file.payloads.keys.map { JsonObject(mapOf("key" to JsonPrimitive(it))) }),
-                ),
+                ) + listOfNotNull(("versionTag" to JsonPrimitive(file.versionTag.toString())).takeIf { file.hasVersion }),
             ),
             "serverMetadata" to JsonObject(mapOf("accessControlList" to (file.metadata["accessControlList"] ?: JsonObject(emptyMap())))),
         ),
@@ -384,6 +385,7 @@ class HomepageRepositoryTest {
     @Test
     fun aFormerFreePagesPublicFilesGoForGoodAfterTheSave() = repositoryTest { repository ->
         freePageIsActive()
+        files.forEach { it.created = NOW }
         calls.clear()
         assertTrue(repository.choose("posts"))
         assertEquals(0, publicFiles())
@@ -476,16 +478,100 @@ class HomepageRepositoryTest {
         val kept = listOf(add(7311), add(7313))
         theme("""{"themeId":"222"}""")
         val theme = repository.load()
-        for (broken in listOf("list 7311+7313", "list 77", "delete")) {
+        for (broken in listOf("list 77", "delete")) {
             instead = { call, serve -> if (call == broken) refuse("unknown", HttpStatusCode.InternalServerError) else serve() }
             assertFalse(repository.deleteFormerPage(theme), broken)
         }
+        instead = { call, serve -> if ("7311" in call) refuse("unknown", HttpStatusCode.InternalServerError) else serve() }
+        assertTrue(repository.deleteFormerPage(theme), "there may never have been a free page")
+        assertEquals(HomepageSaveResult.Saved, repository.saveColours())
         instead = { _, serve -> serve() }
         refused[kept[0].id] = "versionTagMismatch"
         assertFalse(repository.deleteFormerPage(theme))
         assertEquals(1, publicFiles())
         refused[kept[0].id] = "fileNotFound"
         assertTrue(repository.deleteFormerPage(theme))
+    }
+
+    @Test
+    fun aFileWithoutAVersionIsLeftAndTheOthersGo() = repositoryTest { repository ->
+        val left = add(7313).also { it.hasVersion = false }
+        add(7311)
+        theme("""{"themeId":"222"}""")
+        assertFalse(repository.deleteFormerPage(repository.load()))
+        assertEquals(listOf(left), files.filter { it.type != 77 })
+    }
+
+    @Test
+    fun aSaveThatReplacesNoFreePageLeavesNewPublicFiles() = repositoryTest { repository ->
+        add(7311).created = NOW - HOUR / 2
+        add(7313)
+        theme("""{"themeId":"222"}""")
+        assertTrue(repository.choose("posts"))
+        assertEquals(1, publicFiles())
+    }
+
+    @Test
+    fun aSaveOverAFreePageThatMayHaveLandedCleansUpToo() = repositoryTest { repository ->
+        freePageIsActive()
+        // It didn't land: the free page is still the homepage.
+        instead = { call, serve -> if (call == "save") throw IOException("lost") else serve() }
+        assertTrue(assertFailsWith<NetworkException> { repository.choose("posts") }.lostConnection())
+        assertEquals(2, publicFiles())
+
+        // It landed, and nothing answers after it.
+        var isLost = false
+        instead = { call, serve ->
+            if (isLost) throw IOException("lost")
+            serve().also { if (call == "save") { isLost = true; throw IOException("lost") } }
+        }
+        assertTrue(assertFailsWith<FormerPageMayBeLeft> { repository.choose("posts") }.lostConnection())
+        assertEquals(2, publicFiles())
+
+        // It landed, and only its answer is lost.
+        files.removeAll { it.type in listOf(77, 7311, 7313) }
+        freePageIsActive()
+        files.forEach { it.created = NOW }
+        instead = { call, serve -> serve().also { if (call == "save") throw IOException("lost") } }
+        assertFailsWith<NetworkException> { repository.choose("posts") }
+        assertEquals(0, publicFiles())
+    }
+
+    /** As a file whose content the key doesn't open. */
+    private suspend fun Stored.undecryptable() {
+        val locked = EncryptedKeyHeader.encryptKeyHeaderAes(KeyHeader.newRandom16(), ByteArray(16) { 9 }, SecureByteArray(sharedSecret.copyOf()))
+        header = Json.parseToJsonElement("""{"encryptionVersion":1,"iv":"${Base64.encode(locked.iv)}","encryptedAesKey":"${Base64.encode(locked.encryptedAesKey)}"}""").jsonObject
+        val appData = metadata["appData"]!!.jsonObject + ("content" to JsonPrimitive(Base64.encode(ByteArray(15))))
+        metadata = JsonObject(metadata + mapOf("isEncrypted" to JsonPrimitive(true), "appData" to JsonObject(appData)))
+    }
+
+    @Test
+    fun settingsThatCannotBeDecryptedAreNotEmptyOnes() = repositoryTest { repository ->
+        add(7311)
+        val stored = theme("""{"themeId":"222"}""")
+        val theme = repository.load()
+        stored.undecryptable()
+        assertFalse(repository.deleteFormerPage(theme))
+        assertEquals(1, publicFiles())
+        assertFailsWith<IllegalStateException> { repository.load() }
+    }
+
+    @Test
+    fun anOwnSiteThatCannotBeDecryptedIsNotTakenForNone() = repositoryTest { repository ->
+        theme("""{"themeId":"111"}""")
+        add(7310).undecryptable()
+        assertFailsWith<UnreadableSites> { repository.choose("posts") }
+        assertEquals(1, files.count { it.type == 7310 })
+    }
+
+    @Test
+    fun anActiveSiteWhoseKeyIsDamagedOnlyMissesItsName() = repositoryTest { repository ->
+        val own = add(7310, """{"name":"Mine","template":"posts"}""")
+        own.metadata = JsonObject(own.metadata + ("isEncrypted" to JsonPrimitive(true)))
+        theme("""{"themeId":"222","site":{"pages":[1]},"siteId":"${own.id}"}""")
+        val loaded = repository.load()
+        assertEquals(HomepageChoice.Other, loaded.settings.choice)
+        assertNull(loaded.siteName)
     }
 
     @Test

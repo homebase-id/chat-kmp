@@ -3,6 +3,7 @@ package id.homebase.core.ui.screens.homepage
 import id.homebase.api.HomebaseProtocol
 import id.homebase.api.client.drives.AccessControlList
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.drives.appDataFailedToDecrypt
 import id.homebase.api.client.drives.files.SecurityGroupType
 import id.homebase.api.client.drives.upload.UploadAppFileMetaData
 import id.homebase.api.client.drives.upload.UploadFileMetadata
@@ -31,6 +32,7 @@ internal class ActiveSite(val fileId: Uuid, val site: JsonObject)
 internal class OwnSite(val file: HomebaseFile, val name: String?, val template: String?)
 
 internal fun ownSite(file: HomebaseFile): OwnSite? {
+    if (file.appDataFailedToDecrypt()) return null
     val content = try {
         Json.parseToJsonElement(file.fileMetadata.appData.content.orEmpty()).jsonObject
     } catch (e: IllegalArgumentException) {
