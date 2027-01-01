@@ -30,7 +30,6 @@ import id.homebase.chat.services.convo.HealPlan
 import id.homebase.chat.services.convo.creator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -76,17 +75,12 @@ class GroupSettingsViewModel(
      *  re-emits with the same recipients (new message, unread/read-state change). */
     private data class PeerAuditKey(val conversationId: Uuid, val participants: List<OdinId>)
     private var lastPeerAuditKey: PeerAuditKey? = null
-    private var introductionCheck: Job? = null
 
     init {
         loadOverview()
         viewModelScope.launch {
             contactService.contacts.collect {
-                val before = _uiState.value.contacts
-                _uiState.update { state -> state.copy(contacts = state.contacts.map { contactService.resolveByOdinId(it.odinId) }) }
-                val state = _uiState.value
-                val conversation = state.conversation ?: return@collect
-                if (!state.isLegacyGroup && state.someoneConnectedSince(before)) checkIntroductions(conversation, reason = "member-connected")
+                _uiState.update { state -> state.withContacts(state.contacts.map { contactService.resolveByOdinId(it.odinId) }) }
             }
         }
         viewModelScope.launch {
@@ -488,7 +482,7 @@ class GroupSettingsViewModel(
                         loadTransferHistory(conversation)
                         // Sibling probe — independent of file-state, so kicked off
                         // in parallel rather than chained.
-                        checkIntroductions(conversation, reason = "screen-open")
+                        launch { loadIntroductionPreflight(conversation, reason = "screen-open") }
                     } else {
                         Logger.d(tag = "HealAudit") {
                             "loadData: recipients unchanged for ${conversation.id} — skipping peer/transfer audit"
@@ -797,12 +791,6 @@ class GroupSettingsViewModel(
                 "entries=${map.entries.map { "${it.key.domainName}→${it.value}" }}"
         }
         _uiState.update { it.copy(introductionPreflight = map) }
-    }
-
-    /** Replaces a check still running, whose older answer could land last. */
-    private fun checkIntroductions(conversation: ConversationUiModel, reason: String) {
-        introductionCheck?.cancel()
-        introductionCheck = viewModelScope.launch { loadIntroductionPreflight(conversation, reason) }
     }
 
     private fun isAuthor(file: HomebaseFile, currentUser: OdinId): Boolean = file.creator(currentUser) == currentUser

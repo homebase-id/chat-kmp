@@ -68,11 +68,14 @@ data class GroupSettingsUiState(
     /** Any admin's Heal tells every member the group as it is. */
     val tellsTheGroup: Boolean get() = isCurrentUserGroupAdmin && !isLegacyGroup
 
-    fun someoneConnectedSince(before: List<ContactUiModel>): Boolean {
-        val waiting = before.filter { it.connectionState in setOf(ContactConnectionState.NotConnected, ContactConnectionState.Pending) }
-            .mapTo(mutableSetOf()) { it.odinId }
-        return contacts.any { it.connectionState == ContactConnectionState.Connected && it.odinId in waiting }
+    /** Someone who has connected since loses their introduction check: its answer was about before. */
+    fun withContacts(contacts: List<ContactUiModel>): GroupSettingsUiState {
+        val wereConnected = this.contacts.connectedIds()
+        return copy(contacts = contacts, introductionPreflight = introductionPreflight?.minus(contacts.connectedIds() - wereConnected))
     }
+
+    private fun List<ContactUiModel>.connectedIds(): Set<OdinId> =
+        filter { it.connectionState == ContactConnectionState.Connected }.mapTo(mutableSetOf()) { it.odinId }
 
     /**
      * True when the Heal button should be enabled.
