@@ -1,6 +1,5 @@
 package id.homebase.chat.conversationlist
 
-import id.homebase.core.contacts.BlockUserViewModel
 import id.homebase.core.contacts.rememberBlockUser
 import id.homebase.core.util.failureText
 import androidx.compose.animation.AnimatedContent
@@ -186,7 +185,6 @@ fun ConversationListScreen(
     viewModel: ConversationListViewModel,
     archivedConversationsViewModel: ArchivedConversationsViewModel,
     extendPermissionViewModel: ExtendPermissionViewModel,
-    blockUserViewModel: BlockUserViewModel,
     onOpenConnectRequest: (OdinId) -> Unit,
     /** Supplied by homebase-core, which owns the Connect sheet and the review it embeds. */
     connectRequestSheet: @Composable (SnackbarHostState) -> Unit,
@@ -253,7 +251,7 @@ fun ConversationListScreen(
             onCancel = { viewModel.onAction(ConversationListUiAction.DismissStickerCreate) },
         )
     }
-    val blockUser = rememberBlockUser(blockUserViewModel, snackbarHostState)
+    val blockUser = rememberBlockUser(snackbarHostState)
     LaunchedEffect(Unit) {
         extendPermissionViewModel.navigateAwayRequest.collect {
             viewModel.onAction(ConversationListUiAction.ClearSelection)

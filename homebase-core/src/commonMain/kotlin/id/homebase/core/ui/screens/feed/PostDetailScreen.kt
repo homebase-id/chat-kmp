@@ -140,7 +140,7 @@ fun PostDetailScreen(
     val channels by channelService.channels.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val blockUser = rememberBlockUser(koinViewModel(key = "block-from-post-detail"), snackbarHostState)
+    val blockUser = rememberBlockUser(snackbarHostState)
     val uriHandler = getUriHandler()
     val openLinkFailedMessage = stringResource(MR.string.feed_open_link_failed)
     var preparedUrl by remember { mutableStateOf<Any?>(null) }

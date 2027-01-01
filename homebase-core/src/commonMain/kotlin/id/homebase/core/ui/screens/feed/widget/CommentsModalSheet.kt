@@ -70,7 +70,7 @@ fun CommentsModalSheet(
     // The sheet needs its OWN host: the timeline's Scaffold snackbar renders behind it (a separate window on
     // Android), so a failed post/edit/delete would otherwise vanish.
     val snackbarHostState = remember { SnackbarHostState() }
-    val blockUser = rememberBlockUser(koinViewModel(key = "block-from-comments"), snackbarHostState)
+    val blockUser = rememberBlockUser(snackbarHostState)
     val displayNameFor: (OdinId?) -> String = uiState::displayNameFor
 
     val post = uiState.post

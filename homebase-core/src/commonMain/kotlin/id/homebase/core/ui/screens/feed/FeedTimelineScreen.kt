@@ -120,7 +120,7 @@ fun FeedTimelineScreen(
     val displayNames by viewModel.displayNames.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val shareLink = rememberShareLink(snackbarHostState)
-    val blockUser = rememberBlockUser(koinViewModel(key = "block-from-feed"), snackbarHostState)
+    val blockUser = rememberBlockUser(snackbarHostState)
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(
         state = rememberTopAppBarState(),
     )

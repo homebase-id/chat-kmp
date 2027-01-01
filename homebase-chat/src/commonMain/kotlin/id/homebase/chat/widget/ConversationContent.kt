@@ -185,7 +185,6 @@ import id.homebase.common.widget.FileDropPreview
 import id.homebase.common.widget.FileDropWording
 import id.homebase.common.widget.fileDropTarget
 import id.homebase.resources.MR
-import id.homebase.resources.cancel
 import id.homebase.resources.chat_drop_files_none_usable
 import id.homebase.resources.chat_drop_files_subtitle
 import id.homebase.resources.chat_drop_files_title

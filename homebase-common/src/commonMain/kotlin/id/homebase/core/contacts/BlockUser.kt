@@ -7,10 +7,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import co.touchlab.kermit.Logger
 import id.homebase.api.common.OdinId
 import id.homebase.core.localization.TranslationUtil
@@ -35,7 +36,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.uuid.Uuid
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
 
 data class BlockUserUiState(val asking: OdinId? = null, val busy: Boolean = false)
 
@@ -75,40 +78,41 @@ class BlockUserViewModel(private val connectionService: ConnectionService) : Vie
     }
 }
 
-/**
- * Asks before blocking someone, blocks them, and says in [snackbarHostState] how it went. Two that can show at the same
- * time need a [viewModel] each, or both would answer.
- */
+/** Asks before blocking someone, blocks them, and says in [snackbarHostState] how it went. */
 @Composable
-fun rememberBlockUser(
-    viewModel: BlockUserViewModel,
-    snackbarHostState: SnackbarHostState,
-): (OdinId) -> Unit {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
+fun rememberBlockUser(snackbarHostState: SnackbarHostState): (OdinId) -> Unit {
+    val connectionService = koinInject<ConnectionService>()
+    // A post and its comments share a view model store, and each needs its own.
+    val key = rememberSaveable { Uuid.random().toString() }
+    val viewModel = viewModel(key = key) { BlockUserViewModel(connectionService) }
     LaunchedEffect(viewModel, snackbarHostState) {
         viewModel.events.collect { event ->
             val message = when (event) {
                 is BlockUserEvent.Blocked -> TranslationUtil.getString(MR.string.block_user_done, event.odinId.domainName)
                 is BlockUserEvent.Failed -> TranslationUtil.getString(MR.string.block_user_failed, event.reason.text())
             }
-            scope.launch { snackbarHostState.showSnackbar(message) }
+            launch { snackbarHostState.showSnackbar(message) }
         }
     }
-    if (uiState.asking != null) {
-        AlertDialog(
-            onDismissRequest = viewModel::cancel,
-            title = { Text(stringResource(MR.string.chat_message_block_confirm_title)) },
-            text = { Text(stringResource(MR.string.chat_message_block_confirm_body)) },
-            confirmButton = {
-                TextButton(onClick = viewModel::confirm, enabled = !uiState.busy) {
-                    BusyLabel(uiState.busy, idle = MR.string.chat_message_block, working = MR.string.block_user_blocking)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = viewModel::cancel, enabled = !uiState.busy) { Text(stringResource(MR.string.cancel)) }
-            },
-        )
-    }
+    BlockUserDialog(viewModel)
     return viewModel::ask
+}
+
+@Composable
+private fun BlockUserDialog(viewModel: BlockUserViewModel) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    if (uiState.asking == null) return
+    AlertDialog(
+        onDismissRequest = viewModel::cancel,
+        title = { Text(stringResource(MR.string.chat_message_block_confirm_title)) },
+        text = { Text(stringResource(MR.string.chat_message_block_confirm_body)) },
+        confirmButton = {
+            TextButton(onClick = viewModel::confirm, enabled = !uiState.busy) {
+                BusyLabel(uiState.busy, idle = MR.string.chat_message_block, working = MR.string.block_user_blocking)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = viewModel::cancel, enabled = !uiState.busy) { Text(stringResource(MR.string.cancel)) }
+        },
+    )
 }

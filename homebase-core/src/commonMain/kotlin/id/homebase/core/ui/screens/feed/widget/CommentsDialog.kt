@@ -56,7 +56,6 @@ import id.homebase.resources.feed_comments_title
 import id.homebase.resources.feed_needs_set_up_to_comment
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
-import org.koin.compose.viewmodel.koinViewModel
 
 // The wide feed's comments: the post itself above its thread, so it's never unclear which post they belong to.
 @Composable
@@ -100,7 +99,7 @@ internal fun CommentsDialog(
                 composerFocus = composerFocus,
                 draft = viewModel.commentDraft,
                 actions = remember(viewModel) { viewModel.actions() },
-                onBlockAuthor = rememberBlockUser(koinViewModel(key = "block-from-comments"), snackbarHostState),
+                onBlockAuthor = rememberBlockUser(snackbarHostState),
                 onMediaClick = onMediaClick,
                 shareLink = rememberShareLink(snackbarHostState),
                 onPostClick = { if (uiState.post?.type == PostType.Article) onOpenArticle() },
