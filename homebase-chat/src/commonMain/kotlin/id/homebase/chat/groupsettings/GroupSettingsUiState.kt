@@ -7,6 +7,7 @@ import id.homebase.api.client.drives.files.TransferStatus
 import id.homebase.api.client.peer.FileExistsOnPeerResponse
 import id.homebase.api.common.OdinId
 import id.homebase.chat.conversationsettings.ConversationOverview
+import id.homebase.core.contacts.ContactConnectionState
 import id.homebase.core.contacts.ContactUiModel
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.services.toErrorDetailRes
@@ -66,6 +67,12 @@ data class GroupSettingsUiState(
 ) {
     /** Any admin's Heal tells every member the group as it is. */
     val tellsTheGroup: Boolean get() = isCurrentUserGroupAdmin && !isLegacyGroup
+
+    fun someoneConnectedSince(before: List<ContactUiModel>): Boolean {
+        val waiting = before.filter { it.connectionState in setOf(ContactConnectionState.NotConnected, ContactConnectionState.Pending) }
+            .mapTo(mutableSetOf()) { it.odinId }
+        return contacts.any { it.connectionState == ContactConnectionState.Connected && it.odinId in waiting }
+    }
 
     /**
      * True when the Heal button should be enabled.

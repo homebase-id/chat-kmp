@@ -1890,7 +1890,15 @@ fun AppNavHost(
                                             connectRequestViewModel.onAction(ConnectRequestAction.OpenDialogWithRecipient(it))
                                         },
                                         connectRequestSheet = { snackbar ->
-                                            ConnectRequestBottomSheet(connectRequestViewModel, snackbar, onOpenContact = openContact)
+                                            ConnectRequestBottomSheet(
+                                                connectRequestViewModel,
+                                                snackbar,
+                                                onOpenContact = openContact,
+                                                onNavigateToConversation = { conversationId ->
+                                                    navController.selectConversationOnChatList(conversationId)
+                                                    openChats()
+                                                },
+                                            )
                                         },
                                     )
                                 }
