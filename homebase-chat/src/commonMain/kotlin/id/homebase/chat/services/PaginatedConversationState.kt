@@ -20,6 +20,8 @@ data class LoadFailure(val reason: FailureReason, val canTryAgain: Boolean)
 
 internal fun Throwable.loadFailure() = LoadFailure(failureReason(), canTryAgain = FailureKind.of(this).clearsUpByItself)
 
+internal fun MessageUiModel.isBefore(start: TimeRowCursor?): Boolean = start != null && sqlUserDate.toEpochMilliseconds() < start.time.milliseconds
+
 /**
  * Snapshot of an open conversation's locally-loaded message slice.
  *
@@ -276,6 +278,14 @@ class PaginatedConversationState(
 
     fun removeByFileId(conversationId: Uuid, fileId: Uuid) = updateWindow(conversationId) { window ->
         window.copy(messages = window.messages.filter { it.fileId != fileId })
+    }
+
+    /** The chat starts at [start] now: nothing from before that shows. */
+    fun startAt(conversationId: Uuid, start: TimeRowCursor) = updateWindow(conversationId) { window ->
+        window.copy(
+            messages = window.messages.filterNot { it.isBefore(start) },
+            hasOlderMessages = window.hasOlderMessages && window.olderCursor?.paging.let { it != null && start < it },
+        )
     }
 
     fun setLoadingOlder(conversationId: Uuid, loading: Boolean) = updateWindow(conversationId) { it.copy(isLoadingOlder = loading) }

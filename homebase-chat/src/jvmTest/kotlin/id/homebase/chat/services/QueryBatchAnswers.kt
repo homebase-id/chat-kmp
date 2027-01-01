@@ -28,8 +28,9 @@ internal fun serverMessage(
     content: String = """{"message":"m","deliveryStatus":20,"isEdited":false,"version":1}""",
     localTags: List<Uuid> = emptyList(),
     arrivedAt: Long = sentAt,
+    fileState: String = "active",
 ): String = """{
-    "fileId": "$uniqueId", "driveId": "${chatTargetDrive.alias}", "fileState": "active", "fileSystemType": "standard",
+    "fileId": "$uniqueId", "driveId": "${chatTargetDrive.alias}", "fileState": "$fileState", "fileSystemType": "standard",
     "sharedSecretEncryptedKeyHeader": {
         "encryptionVersion": 1, "iv": "AAAAAAAAAAAAAAAAAAAAAA==", "encryptedAesKey": "AAAAAAAAAAAAAAAAAAAAAA=="
     },

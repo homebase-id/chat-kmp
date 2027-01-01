@@ -379,11 +379,12 @@ class ChatMessageStream(
     }
 
     /**
-     * A fresh sync since this window was loaded may have left a gap above some of its messages, so nothing joins on to it any
-     * more: it is loaded again, from the newest. True when it was.
+     * Since this window was loaded a fresh sync may have left a gap above some of its messages, or they were deleted with the
+     * whole chat, so nothing joins on to it any more: it is loaded again, from the newest. True when it was.
      */
     private suspend fun reloadIfCutOff(conversationId: Uuid, filledFrom: TimeRowCursor?): Boolean {
-        val isCutOff = messagesInWindow(conversationId).any { it.isBefore(filledFrom) }
+        val start = startOf(conversationId, filledFrom)
+        val isCutOff = messagesInWindow(conversationId).any { it.isBefore(start) }
         if (isCutOff) loadConversation(conversationId)
         return isCutOff
     }
@@ -562,7 +563,7 @@ class ChatMessageStream(
     suspend fun showAround(conversationId: Uuid, messageId: Uuid): Boolean = withContext(mapDispatcher) {
         val target = getMessage(messageId)?.takeIf { it.conversationId == conversationId } ?: return@withContext false
         val filledFrom = serverHistory.filledFrom(conversationId)
-        if (target.isBefore(filledFrom)) return@withContext false
+        if (target.isBefore(startOf(conversationId, filledFrom))) return@withContext false
         // Same read-then-register race as loadConversation, and this is the path a
         // scroll-anchored open takes.
         paginatedState.beginInitialLoad(conversationId)
@@ -584,14 +585,10 @@ class ChatMessageStream(
      * Until then the chat stays as it is, also when that fails, which is thrown.
      */
     suspend fun fetchAround(conversationId: Uuid, messageId: Uuid): AroundMessage = withContext(mapDispatcher) {
-        val here = getMessage(messageId)
-        val sentAtMs = if (here != null) {
-            here.sqlUserDate.toEpochMilliseconds().takeIf { here.conversationId == conversationId }
-        } else {
-            driveFileProvider.getFileHeaderByUid(chatDrive, messageId, identityNotFoundOnly = true)
-                ?.takeIf { it.fileMetadata.appData.fileType == ChatProtocol.MessageFileType && it.fileMetadata.appData.groupId == conversationId }
-                ?.sqlUserDateMs()
-        } ?: return@withContext AroundMessage.NotHere
+        val target = (getMessageFile(messageId) ?: driveFileProvider.getFileHeaderByUid(chatDrive, messageId, identityNotFoundOnly = true))
+            ?.takeIf { it.fileMetadata.appData.fileType == ChatProtocol.MessageFileType && it.fileMetadata.appData.groupId == conversationId }
+            ?: return@withContext AroundMessage.NotHere
+        val sentAtMs = target.sqlUserDateMs()
         val wasFilled = serverHistory.fillDownTo(conversationId, sentAtMs) { oldestSentAfter(conversationId, sentAtMs) }
         if (wasFilled) {
             try {
@@ -604,7 +601,7 @@ class ChatMessageStream(
         when {
             // Another load may have brought it into the window, where someone is scrolling by now.
             isMessageInWindow(conversationId, messageId) || showAround(conversationId, messageId) -> AroundMessage.Shown
-            wasFilled -> AroundMessage.NotHere
+            wasFilled || target.isSoftDeleted() -> AroundMessage.NotHere
             else -> AroundMessage.NotSynced
         }
     }
@@ -761,7 +758,9 @@ class ChatMessageStream(
                 }
                 if (msg.leavesNoTrace) paginatedState.removeMessage(msg.id)
             }
-            paginatedState.upsert(conversationId, msgs.filterNot { it.leavesNoTrace || window.leavesOut(it) })
+            val start = if (msgs.any { it.isDeleted }) startOf(conversationId, window.filledFrom) else null
+            paginatedState.upsert(conversationId, msgs.filterNot { it.leavesNoTrace || window.leavesOut(it) || it.isBefore(start) })
+            if (start != null) paginatedState.startAt(conversationId, start)
         }
 
         surfacedListeners.runAll(messages)
@@ -778,9 +777,6 @@ class ChatMessageStream(
 
     /** An edit or a reaction brought [message], and not all that was sent after it is here. */
     private fun MessageWindow.leavesOut(message: MessageUiModel): Boolean = message.isBefore(filledFrom) && messages.none { it.id == message.id }
-
-    private fun MessageUiModel.isBefore(filledFrom: TimeRowCursor?): Boolean =
-        filledFrom != null && sqlUserDate.toEpochMilliseconds() < filledFrom.time.milliseconds
 
     /**
      * Auto-pin (#887) typed messages — Poll/Event/Groodle, and live-location only
@@ -970,15 +966,24 @@ class ChatMessageStream(
         )
     }
 
-    /** The next page of what a chat shows, newest first: none of the messages it isn't filled down to yet. */
+    /**
+     * From when on a chat shows its messages: from the oldest that isn't deleted, as the ones before it went with the whole
+     * chat, and nothing it isn't filled down to yet.
+     */
+    private suspend fun startOf(conversationId: Uuid, filledFrom: TimeRowCursor?): TimeRowCursor {
+        val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
+        val oldest = dbm.chatReadCount.selectFirstActiveMessageSentAt(identityId, chatDrive, conversationId) ?: Long.MAX_VALUE
+        return TimeRowCursor.startOf(maxOf(UnixTimeUtc(oldest), filledFrom?.time ?: UnixTimeUtc.ZeroTime))
+    }
+
+    /** The next page of what a chat shows, newest first, down to where it starts. */
     private suspend fun fetchWindowPage(
         conversationId: Uuid,
         filledFrom: TimeRowCursor?,
         cursor: QueryBatchCursor? = null,
         limit: Int = PaginatedConversationState.PAGE_SIZE,
     ): BatchResult<MessageUiModel> {
-        val stop = filledFrom?.takeIf { it != CHAT_START }?.let { TimeRowCursor.startOf(it.time) }
-        return fetchMessages(conversationId, limit, (cursor ?: QueryBatchCursor()).copy(stop = stop))
+        return fetchMessages(conversationId, limit, (cursor ?: QueryBatchCursor()).copy(stop = startOf(conversationId, filledFrom)))
     }
 
     suspend fun fetchMessages(

@@ -3,6 +3,7 @@
 package id.homebase.chat.services
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
@@ -44,6 +45,7 @@ internal abstract class ChatOnDeviceTest {
 
     /** Answers as odin-core's QueryBatchAsync does, for one chat: by when its messages were sent, or changed for a sync. */
     protected inner class Server(count: Int, at: (Int) -> Long = { (it + 1) * STEP }) {
+        val deleted = mutableSetOf<Sent>()
         val messages = MutableList(count) { Sent(row = it + 1L, at = at(it)) }
         // Requests come in from more than one thread, also while a test looks at them.
         val asked = CopyOnWriteArrayList<QueryBatchRequest>()
@@ -55,7 +57,7 @@ internal abstract class ChatOnDeviceTest {
         var beforeAnswering: suspend (nth: Int) -> Unit = {}
         /** Runs in the middle of a sync: the list of chats is here, the messages aren't. */
         var whileTheNewestAreAsked: suspend () -> Unit = {}
-        var answers: (Sent) -> String = { serverMessage(conversationId, it.at, it.id, arrivedAt = it.arrived) }
+        var answers: (Sent) -> String = { serverMessage(conversationId, it.at, it.id, arrivedAt = it.arrived, fileState = if (it in deleted) "deleted" else "active") }
 
         /** Asked for by its id. */
         val lookups = CopyOnWriteArrayList<Uuid>()
@@ -100,6 +102,7 @@ internal abstract class ChatOnDeviceTest {
             fun Sent.asCursor() = TimeRowCursor(UnixTimeUtc(if (bySent) at else arrived), row)
             val found = messages
                 .filter { request.queryParams.fileType?.contains(ChatProtocol.MessageFileType) != false && request.queryParams.dataType == null }
+                .filter { sent -> request.queryParams.fileState?.contains(if (sent in deleted) FileState.Deleted else FileState.Active) != false }
                 .filter { sent -> cursor.paging?.let { sent.asCursor() < it } != false && cursor.stop?.let { sent.asCursor() > it } != false }
                 .sortedWith(compareByDescending<Sent> { it.asCursor().time }.thenByDescending { it.row })
             val answered = found.take(options.maxRecords)

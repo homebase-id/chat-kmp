@@ -315,6 +315,25 @@ class ChatReadCountWrapperTest {
     }
 
     @Test
+    fun firstActiveMessage_skipsSoftDeletedMessages() = runTest {
+        DatabaseManager({ createInMemoryDatabase() }).use { dbm ->
+            val identityId = Uuid.random()
+            val driveId = Uuid.random()
+            val t = UnixTimeUtc.now()
+            val convId = Uuid.random()
+            suspend fun sentAt() = dbm.chatReadCount.selectFirstActiveMessageSentAt(identityId, driveId, convId)
+            insertHomebaseFile(dbm, identityId, driveId, createMockHomebaseFile(Uuid.random(), driveId, 7878, convId, t.addMilliseconds(1000), fileState = "deleted"))
+            insertHomebaseFile(dbm, identityId, driveId, createMockHomebaseFile(Uuid.random(), driveId, 7878, convId, t.addMilliseconds(2000), archivalStatus = 2))
+            assertEquals(null, sentAt())
+
+            insertHomebaseFile(dbm, identityId, driveId, createMockHomebaseFile(Uuid.random(), driveId, 7878, convId, t.addMilliseconds(4000)))
+            assertEquals(t.addMilliseconds(4000).milliseconds, sentAt())
+            insertHomebaseFile(dbm, identityId, driveId, createMockHomebaseFile(Uuid.random(), driveId, 7878, convId, t.addMilliseconds(3000), dataType = 202))
+            assertEquals(t.addMilliseconds(3000).milliseconds, sentAt())
+        }
+    }
+
+    @Test
     fun testSelectAllConversationPlusLastMessageEmpty() = runTest {
         DatabaseManager({ createInMemoryDatabase() }).use { dbm ->
             val wrapper = dbm.chatReadCount
