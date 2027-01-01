@@ -7,8 +7,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.homebase.chat.services.calling.CallService
+import id.homebase.chat.services.calling.callActiveChanges
 import id.homebase.core.updater.UpdatePrompt
 import id.homebase.core.widget.BusyLabel
 import id.homebase.resources.MR
@@ -21,6 +26,7 @@ import id.homebase.resources.update_prompt_later
 import id.homebase.resources.update_prompt_required_body
 import id.homebase.resources.update_prompt_required_title
 import id.homebase.resources.update_prompt_starting
+import kotlinx.coroutines.flow.flowOf
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -40,14 +46,32 @@ fun AppUpdateCard(visible: Boolean, starting: Boolean, onUpdate: () -> Unit, onL
     }
 }
 
-/** Shows for [UpdatePrompt.Dialog] and [UpdatePrompt.Required]; the second can't be put away. */
 @Composable
-fun AppUpdateDialog(prompt: UpdatePrompt, starting: Boolean, onUpdate: () -> Unit, onLater: () -> Unit) {
-    val required = when (prompt) {
-        UpdatePrompt.Dialog -> false
-        UpdatePrompt.Required -> true
-        else -> return
+fun AppUpdateDialogHost(
+    prompt: UpdatePrompt,
+    onTopLevelScreen: Boolean,
+    dataUpgradeDialog: Boolean,
+    callService: CallService?,
+    starting: Boolean,
+    onUpdate: () -> Unit,
+    onLater: () -> Unit,
+) {
+    val callActive by remember(callService) { callService?.state?.callActiveChanges() ?: flowOf(false) }
+        .collectAsStateWithLifecycle(callService?.state?.value?.isActive == true)
+    if (showsUpdateDialog(prompt, onTopLevelScreen, dataUpgradeDialog, callActive)) {
+        AppUpdateDialog(required = prompt == UpdatePrompt.Required, starting = starting, onUpdate = onUpdate, onLater = onLater)
     }
+}
+
+internal fun showsUpdateDialog(prompt: UpdatePrompt, onTopLevelScreen: Boolean, dataUpgradeDialog: Boolean, callActive: Boolean): Boolean =
+    !callActive && when (prompt) {
+        UpdatePrompt.Required -> true
+        UpdatePrompt.Dialog -> onTopLevelScreen && !dataUpgradeDialog
+        else -> false
+    }
+
+@Composable
+internal fun AppUpdateDialog(required: Boolean, starting: Boolean, onUpdate: () -> Unit, onLater: () -> Unit) {
     AlertDialog(
         // Only the buttons answer it, so a stray tap outside doesn't put it off for a day.
         onDismissRequest = {},

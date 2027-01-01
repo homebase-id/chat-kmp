@@ -31,11 +31,12 @@ class AppUpdates(
 
     suspend fun check(): UpdateAppModel {
         val model = updateAppManager.checkForUpdate()
-        val required = isRequired(model)
         _latest.value = model
+        val installed = platformInfo.versionName
+        val required = isRequired(model, installed)
         _prompt.value = when {
             required -> UpdatePrompt.Required
-            model.canOfferUpdate -> promptAfter(timeBehind())
+            model.canOfferUpdate -> promptAfter(timeBehind(installed))
             else -> UpdatePrompt.None
         }
         return model
@@ -54,16 +55,16 @@ class AppUpdates(
         _prompt.value = UpdatePrompt.Strip
     }
 
-    private suspend fun isRequired(model: UpdateAppModel): Boolean {
+    private suspend fun isRequired(model: UpdateAppModel, installedVersion: String): Boolean {
         if (!model.updateAvailable) return false
         val platform = updateAppManager.minimumBuildPlatform ?: return false
-        val installed = buildNumber(platformInfo.versionName) ?: return false
+        val installed = buildNumber(installedVersion) ?: return false
         val offered = buildNumber(model.versionName) ?: return false
         val minimum = minimumBuilds.minimumFor(platform) ?: return false
+        if (installed >= minimum) return false
+        Logger.i(tag = TAG) { "build $installed is below the minimum $minimum, $offered is offered" }
         // Asking for a build the store doesn't have yet would lock the user out.
-        val required = installed < minimum && offered >= minimum
-        if (installed < minimum) Logger.i(tag = TAG) { "build $installed is below the minimum $minimum, $offered is offered: required=$required" }
-        return required
+        return offered >= minimum
     }
 
     private fun promptAfter(behind: Duration): UpdatePrompt = when {
@@ -74,10 +75,10 @@ class AppUpdates(
     }
 
     // Keyed by the installed version, so updating restarts the clock and a newer release on top doesn't.
-    private fun timeBehind(): Duration {
+    private fun timeBehind(installedVersion: String): Duration {
         val now = clock.now().toEpochMilliseconds()
-        if (SharedPreferences.getString(KEY_BEHIND_VERSION) != platformInfo.versionName) {
-            SharedPreferences.putString(KEY_BEHIND_VERSION, platformInfo.versionName)
+        if (SharedPreferences.getString(KEY_BEHIND_VERSION) != installedVersion) {
+            SharedPreferences.putString(KEY_BEHIND_VERSION, installedVersion)
             SharedPreferences.putLong(KEY_BEHIND_SINCE_MS, now)
         }
         return (now - SharedPreferences.getLong(KEY_BEHIND_SINCE_MS)).milliseconds

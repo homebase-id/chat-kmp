@@ -293,7 +293,7 @@ import id.homebase.core.ui.screens.vault.onboarding.VaultOnboardingScreen
 import id.homebase.core.ui.screens.banner.TopBannerHost
 import id.homebase.core.ui.screens.storage.StorageFullHost
 import id.homebase.core.ui.screens.nudge.AppUpdateCard
-import id.homebase.core.ui.screens.nudge.AppUpdateDialog
+import id.homebase.core.ui.screens.nudge.AppUpdateDialogHost
 import id.homebase.core.ui.screens.nudge.DataUpgradeCard
 import id.homebase.core.ui.screens.nudge.PublicPageNudge
 import id.homebase.core.ui.screens.syncprompt.DriveSyncPromptHost
@@ -369,8 +369,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.io.files.Path
 import id.homebase.core.updater.UpdatePrompt
 import id.homebase.core.util.isCompactHeight
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.flowOf
 import id.homebase.core.widget.UpdateAvailableBanner
 import id.homebase.imageeditor.ui.CropScreen
 import id.homebase.imageeditor.ui.DrawScreen
@@ -500,7 +498,8 @@ fun AppNavHost(
         ?.takeIf { it.available }
         ?.inboxUnread ?: 0
     val koin = getKoin()
-    val callsAvailable = remember(koin) { koin.getOrNull<CallService>()?.available == true }
+    val callService = remember(koin) { koin.getOrNull<CallService>() }
+    val callsAvailable = callService?.available == true
     val callHistory = remember(koin) { koin.getOrNull<CallHistoryService>() }
     val callsMissedCount by remember(callHistory) { callHistory?.missedCount ?: MutableStateFlow(0) }
         .collectAsStateWithLifecycle()
@@ -675,7 +674,7 @@ fun AppNavHost(
                 }
             }
             AppUpdateCard(
-                visible = updateAsCard && nudgeRoom,
+                visible = updateAsCard && !keyboardOpen.value,
                 starting = uiState.startingUpdate,
                 onUpdate = viewModel::triggerUpdate,
                 onLater = viewModel::putOffUpdate,
@@ -698,15 +697,11 @@ fun AppNavHost(
     }
 
     LaunchedEffect(viewModel) { viewModel.openDownloadPage.collect(uriHandler::openUrl) }
-    val callService = remember(koin) { koin.getOrNull<CallService>() }
-    val callActive by remember(callService) { callService?.state?.map { it.isActive } ?: flowOf(false) }
-        .collectAsStateWithLifecycle(callService?.state?.value?.isActive == true)
-    AppUpdateDialog(
-        prompt = when (uiState.updatePrompt) {
-            UpdatePrompt.Required -> UpdatePrompt.Required
-            UpdatePrompt.Dialog if isOnTopLevelScreen && pendingUpgradeState !is PendingUpgradeState.ShowDialog -> UpdatePrompt.Dialog
-            else -> UpdatePrompt.None
-        }.takeUnless { callActive } ?: UpdatePrompt.None,
+    AppUpdateDialogHost(
+        prompt = uiState.updatePrompt,
+        onTopLevelScreen = isOnTopLevelScreen,
+        dataUpgradeDialog = pendingUpgradeState is PendingUpgradeState.ShowDialog,
+        callService = callService,
         starting = uiState.startingUpdate,
         onUpdate = viewModel::triggerUpdate,
         onLater = viewModel::putOffUpdate,

@@ -173,4 +173,4 @@ internal fun callEventFor(reason: CallEndReason, state: CallState): CallEventDes
     }
 }
 
-internal fun Flow<CallState>.callActiveChanges(): Flow<Boolean> = map { it.isActive }.distinctUntilChanged()
+fun Flow<CallState>.callActiveChanges(): Flow<Boolean> = map { it.isActive }.distinctUntilChanged()

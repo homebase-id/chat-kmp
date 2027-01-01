@@ -489,7 +489,7 @@ val StickerPermissionQualifier = named("stickerPermission")
 
 val appModule = module {
     single { UserPreferences(get()) }
-    singleOf(::MinimumBuilds)
+    single { MinimumBuilds(httpClient = get()) }
     single { AppUpdates(updateAppManager = get(), minimumBuilds = get(), platformInfo = get()) }
 
     single<ProximityAudioRouter> { getProximityAudioRouter() }

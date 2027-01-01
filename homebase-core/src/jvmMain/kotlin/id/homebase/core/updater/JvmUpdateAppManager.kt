@@ -116,7 +116,7 @@ class JvmUpdateAppManager(
 
     private suspend fun checkForUpdateDirectly(canUpdate: Boolean): UpdateAppModel {
         return try {
-            val url = "https://github.com/homebase-id/$githubRepo/releases/latest/download/metadata.properties"
+            val url = "$downloadPageUrl/download/metadata.properties"
 
             val response = httpClient.get(url).bodyAsText()
 

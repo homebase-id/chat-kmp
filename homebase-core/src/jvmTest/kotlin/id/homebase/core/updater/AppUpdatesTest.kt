@@ -29,6 +29,10 @@ class AppUpdatesTest {
     private var store = UpdateAppModel(updateAvailable = true, canUpdate = true, versionName = "1.4.200")
     private var platform: String? = "desktop"
     private var file: () -> String = { """{"android":0,"ios":0,"desktop":0}""" }
+        set(value) {
+            field = value
+            updates = appUpdates()
+        }
     private var status = HttpStatusCode.OK
     private val asked = mutableListOf<String>()
 
@@ -50,7 +54,7 @@ class AppUpdatesTest {
 
     private var updates = appUpdates()
 
-    private fun appUpdates() = AppUpdates(manager, MinimumBuilds(http), platformInfo, clock)
+    private fun appUpdates() = AppUpdates(manager, MinimumBuilds(http, clock), platformInfo, clock)
 
     @BeforeTest
     @AfterTest
@@ -169,6 +173,15 @@ class AppUpdatesTest {
         file = { """{"desktop":150}""" }
         status = HttpStatusCode.NotFound
         assertEquals(UpdatePrompt.Strip, promptAfter())
+    }
+
+    @Test
+    fun theFileIsAskedForAgainOnceItIsFiveMinutesOld() = runBlocking<Unit> {
+        promptAfter()
+        promptAfter(5.minutes)
+        assertEquals(1, asked.size)
+        promptAfter(1.minutes)
+        assertEquals(2, asked.size)
     }
 
     @Test

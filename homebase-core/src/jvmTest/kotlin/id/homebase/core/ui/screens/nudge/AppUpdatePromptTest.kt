@@ -13,6 +13,8 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import id.homebase.core.updater.UpdatePrompt
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class AppUpdatePromptTest {
@@ -21,28 +23,38 @@ class AppUpdatePromptTest {
 
     @Test
     fun theDialogOffersLaterAndTheRequiredOneDoesNot() = runComposeUiTest {
-        var prompt by mutableStateOf(UpdatePrompt.Dialog)
-        setContent { MaterialTheme { AppUpdateDialog(prompt, starting = false, onUpdate = { updated++ }, onLater = { putOff++ }) } }
+        var required by mutableStateOf(false)
+        setContent { MaterialTheme { AppUpdateDialog(required, starting = false, onUpdate = { updated++ }, onLater = { putOff++ }) } }
         onNodeWithText("Time to update Homebase").assertIsDisplayed()
         onNodeWithText("Later").performClick()
         assertEquals(1, putOff)
 
-        prompt = UpdatePrompt.Required
+        required = true
         onNodeWithText("Update required").assertIsDisplayed()
         onNodeWithText("Later").assertDoesNotExist()
         onNodeWithText("Update now").performClick()
         assertEquals(1, updated)
     }
 
+    private fun shows(prompt: UpdatePrompt, topLevel: Boolean = true, dataUpgrade: Boolean = false, call: Boolean = false) =
+        showsUpdateDialog(prompt, topLevel, dataUpgrade, call)
+
     @Test
-    fun theOtherPromptsShowNoDialog() = runComposeUiTest {
-        var prompt by mutableStateOf(UpdatePrompt.None)
-        setContent { MaterialTheme { AppUpdateDialog(prompt, starting = false, onUpdate = {}, onLater = {}) } }
-        for (other in listOf(UpdatePrompt.None, UpdatePrompt.Strip, UpdatePrompt.Card)) {
-            prompt = other
-            waitForIdle()
-            onNodeWithText("Update now").assertDoesNotExist()
-        }
+    fun noDialogCoversACall() {
+        for (prompt in UpdatePrompt.entries) assertFalse(shows(prompt, call = true))
+    }
+
+    @Test
+    fun aRequiredUpdateShowsAnywhereAndBeforeTheDataUpgrade() {
+        assertTrue(shows(UpdatePrompt.Required, topLevel = false, dataUpgrade = true))
+    }
+
+    @Test
+    fun theDialogWithLaterWaitsForATabAndForTheDataUpgrade() {
+        assertTrue(shows(UpdatePrompt.Dialog))
+        assertFalse(shows(UpdatePrompt.Dialog, topLevel = false))
+        assertFalse(shows(UpdatePrompt.Dialog, dataUpgrade = true))
+        for (prompt in listOf(UpdatePrompt.None, UpdatePrompt.Strip, UpdatePrompt.Card)) assertFalse(shows(prompt))
     }
 
     @Test
