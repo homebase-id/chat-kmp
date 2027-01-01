@@ -29,8 +29,8 @@ class ConversationListCrossingTest {
 
     private val ids = List(2_000) { Uuid.random() }
 
-    private fun conversationFile(id: Uuid, at: Long = base, localTags: List<Uuid> = emptyList()) = file(
-        id, ChatProtocol.ConversationFileType, OdinSystemSerializer.serialize(ConversationAppDataJson(title = "", recipients = listOf(me, alice))),
+    private fun conversationFile(id: Uuid, at: Long = base, localTags: List<Uuid> = emptyList(), others: List<OdinId> = listOf(alice)) = file(
+        id, ChatProtocol.ConversationFileType, OdinSystemSerializer.serialize(ConversationAppDataJson(title = "", recipients = others + me)),
         sender = me, updated = at, localTags = localTags,
     )
 
@@ -115,30 +115,54 @@ class ConversationListCrossingTest {
         assertEquals(ids - (removed + deleted).toSet(), stream.conversations.value.items.map { it.id })
     }
 
-    @Test
-    fun aChatAddedWhileItsFirstMessageIsHandledGetsTheMessage() = conversationList(me) {
-        val recovered = ConcurrentLinkedQueue<Uuid>()
-        stream.onRecoverConversation = { id, _ -> recovered += id }
-        val chats = ids.take(COUNT)
-        chats.forEach { fixture.insertHomebaseFile(conversationFile(it)) }
-
-        // Moved each time towards the two meeting: which of them came first shows in the unread number.
+    /** Loads each of [chats] while its first message is handled, moved each time towards the two meeting. */
+    private suspend fun ConversationListHarness.meetTheirFirstMessage(chats: List<HomebaseFile>, cameBeforeIt: (Uuid) -> Boolean) {
+        val marker = Uuid.random()
+        (chats + conversationFile(marker)).forEach { fixture.insertHomebaseFile(it) }
+        stream.loadConversation(marker)
         var headStartNs = 0L
-        for (id in chats) {
+        chats.forEachIndexed { i, chat ->
+            val id = chat.fileMetadata.appData.uniqueId!!
             val loading = scope.async {
                 spin(-headStartNs)
                 stream.loadConversation(id)
             }
             spin(headStartNs)
             hears(textMessage(id, "hello", base + 1, alice))
+            hears(textMessage(marker, "after it", base + 1 + i, alice))
             loading.await()
-            withTimeout(30_000) { while (row(id).lastMessage == null && id !in recovered) delay(1) }
-            assertEquals("hello", row(id).lastMessage?.text)
-            headStartNs += if (row(id).unreadCount == 1) -2_000 else 2_000
+            awaitLong { it.row(marker)?.latestMessageTimestamp?.toEpochMilliseconds() == base + 1 + i }
+            headStartNs += if (cameBeforeIt(id)) -2_000 else 2_000
         }
+    }
 
+    @Test
+    fun aChatAddedWhileItsFirstMessageIsHandledGetsTheMessage() = conversationList(me) {
+        val recovered = ConcurrentLinkedQueue<Uuid>()
+        stream.onRecoverConversation = { id, _ -> recovered += id }
+        val chats = ids.take(COUNT)
         // The message a missing chat is made for isn't counted, one in a chat that is there is.
+        meetTheirFirstMessage(chats.map { conversationFile(it) }) { row(it).unreadCount == 1 }
+
+        assertEquals(emptyList(), chats.filter { row(it).lastMessage?.text != "hello" }, "have no message")
         val missing = chats.filter { row(it).unreadCount == 0 }
+        withTimeout(30_000) { while (recovered.size < missing.size) delay(1) }
+        assertEquals(missing.toSet(), recovered.toSet())
+    }
+
+    @Test
+    fun aChatWeLeftAddedWhileItsFirstMessageIsHandledDropsIt() = conversationList(me) {
+        val recovered = ConcurrentLinkedQueue<Uuid>()
+        stream.onRecoverConversation = { id, _ -> recovered += id }
+        val chats = ids.take(COUNT)
+        // Only a message that came first, and made the chat, shows in it.
+        meetTheirFirstMessage(chats.map {
+            conversationFile(it, localTags = listOf(ChatProtocol.ConversationLeftTag), others = listOf(alice, OdinId("bob.test")))
+        }) { row(it).lastMessage == null }
+
+        assertTrue(chats.all { row(it).conversationState == ConversationState.Left })
+        assertEquals(emptyList(), chats.filter { row(it).unreadCount != 0 }, "have an unread number")
+        val missing = chats.filter { row(it).lastMessage != null }
         withTimeout(30_000) { while (recovered.size < missing.size) delay(1) }
         assertEquals(missing.toSet(), recovered.toSet())
     }

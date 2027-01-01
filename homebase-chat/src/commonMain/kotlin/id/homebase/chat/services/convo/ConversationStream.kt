@@ -150,7 +150,7 @@ class ConversationStream(
      *  Live callers:
      *    - [triggerRecoveryForInvalidRows] (post-load reconciliation for
      *      rows whose state is [ConversationState.Invalid]).
-     *    - the orphan branch in [processMessageBatchIncrementally] (when an
+     *    - [addPlaceholder] in [processMessageBatchIncrementally] (when an
      *      incoming message references a conversationId with no main file
      *      in the local DB — closes the gap where requireConversation
      *      would otherwise throw on every send/react/markRead).
@@ -521,16 +521,16 @@ class ConversationStream(
         // [applyIncomingMessageBump], so re-emits carrying the original message's
         // userDate never double-count.
         for ((file, m) in incoming) {
-            val matchingConversation = getConversationById(m.conversationId)
+            val matchingConversation = getConversationById(m.conversationId) ?: addPlaceholder(m, file) ?: continue
 
             // Drop messages for conversations the user has left or been removed from
-            if (matchingConversation?.conversationState == ConversationState.Left
-                || matchingConversation?.conversationState == ConversationState.Removed
+            if (matchingConversation.conversationState == ConversationState.Left
+                || matchingConversation.conversationState == ConversationState.Removed
             ) continue
 
             // region Auto-unarchive: Signal-style unarchive on incoming message
             // A status message (rename, join, leave) or a card action reply is not re-engagement.
-            if (matchingConversation?.conversationState == ConversationState.Archived &&
+            if (matchingConversation.conversationState == ConversationState.Archived &&
                 !m.leavesConversationRow && !m.isAuthoredBy(credentialsManager.getActiveDomain())
             ) {
                 val change = list.changeRow(m.conversationId) {
@@ -555,7 +555,7 @@ class ConversationStream(
             // last-updated time. Using `created` (not `modified`) because the delete
             // operation itself can bump `modified` on existing messages, causing a
             // false-positive revival.
-            if (matchingConversation?.conversationState == ConversationState.Deleted) {
+            if (matchingConversation.conversationState == ConversationState.Deleted) {
                 val messageCreated = m.created
                 if (messageCreated <= matchingConversation.fileUpdated) {
                     Logger.d("ConversationStream: skipping old message for deleted conversation ${m.conversationId} (msgCreated=$messageCreated <= convoUpdated=${matchingConversation.fileUpdated})")
@@ -570,7 +570,7 @@ class ConversationStream(
 
                 // Intentionally do NOT trigger server-side recovery here. A
                 // drive-sync batch handler is the wrong place to enqueue
-                // outbox items — see the orphan branch below for the full
+                // outbox items — see [addPlaceholder] for the full
                 // rationale. If the server keeps delivering messages for a
                 // locally-deleted conversation, that conversation is
                 // already alive server-side; we simply re-align local state
@@ -579,118 +579,7 @@ class ConversationStream(
             }
             // endregion
 
-            if (matchingConversation == null) {
-                // Determine 1:1 vs group so the placeholder has a useful avatar.
-                // Use sender (not originalAuthor) for the XOR test — for forwarded
-                // messages those differ and originalAuthor is content provenance,
-                // not the wire-level counterparty.
-                val activeDomain = credentialsManager.getActiveDomain()
-                val isOneToOne = activeDomain != null && m.isOneToOne(activeDomain)
-
-                val placeholderAvatar = if (isOneToOne) {
-                    ConversationAvatarModel(
-                        type = ConversationAvatarModel.Type.Connection,
-                        odinId = m.sender,
-                        initials = m.sender?.domainName?.initials(),
-                    )
-                } else {
-                    ConversationAvatarModel(type = ConversationAvatarModel.Type.GroupFallback)
-                }
-
-                val placeholderParticipants = if (isOneToOne) {
-                    listOfNotNull(activeDomain, m.sender).distinct()
-                } else {
-                    emptyList()
-                }
-
-                val emptyConversation =
-                    ConversationUiModel(
-                        id = m.conversationId,
-                        name = "Conversation missing...",
-                        latestMessageTimestamp = Instant.fromEpochMilliseconds(file.sqlUserDateMs()),
-                        admins = (if (m.originalAuthor == null) emptySet() else setOf(m.originalAuthor)),
-                        unreadCount = 0,
-                        avatarTiny = null,
-                        avatarInitials = "",
-                        participants = placeholderParticipants,
-                        lastRead = UnixTimeUtc(0).toInstant(),
-                        avatarModel = placeholderAvatar,
-                        isGroup = !isOneToOne
-                    ).withNewestMessage(m.asLastMessage(UnixTimeUtc(file.sqlUserDateMs()), activeDomain))
-
-                // region Placeholder: conversation file not yet synced
-                // Insert a UI placeholder so the message is visible now.
-                // We intentionally do NOT enqueue a server-side write from
-                // here — that path historically produced spurious
-                // "File already exists with ClientUniqueId" conflicts
-                // (when the real conversation file is simply later in the
-                // sync order) and "Cannot transfer to yourself" rejections
-                // (when originalAuthor == self for groups we started).
-                //
-                // We DO trigger [onRecoverConversation] (local-only — writes a
-                // versionTag=null placeholder via
-                // OptimisticWriter.writeLocalOnlyConversationPlaceholder, no
-                // outbox enqueue, no peer fan-out). This closes the gap that
-                // used to leave a user with messages arriving for a
-                // conversation whose main file was missing from local DB:
-                // requireConversation would throw on every send/react/markRead
-                // because getConversationHomebaseFile returned null. Wiring
-                // the local-only recovery here gives us a DB row immediately,
-                // so requireConversation succeeds and the heal flow can take
-                // over if the canonical author is online.
-                //
-                // Self-healing for the in-memory UI is unchanged:
-                //   1. If the real conversation file exists on the server
-                //      (the common case), it will arrive in a later sync
-                //      batch and replace this placeholder via
-                //      processConversationBatchIncrementally →
-                //      takeIn.
-                //   2. If the server truly lacks the file, the local-only
-                //      placeholder written by recoverConversation persists
-                //      until a peer push from a member who has the file
-                //      restores it.
-                if (list.insert(emptyConversation).before.row(m.conversationId) != null) {
-                    // Another thread added it since the lookup: it isn't missing.
-                    updateConversationFromNewMessage(m, file.sqlUserDateMs())
-                    continue
-                }
-                Logger.w("ConversationStream: orphaned conversation ${m.conversationId} from=${m.originalAuthor} isOneToOne=$isOneToOne, created placeholder")
-
-                // Fire-and-forget local-only recovery. recoveryAttemptedIds
-                // dedups within a session — exactly one attempt per missing
-                // conversation, matching triggerRecoveryForInvalidRows
-                // (line 841). The recover lambda may be null (DI not wired
-                // for tests / before AppModule binds it).
-                val recover = onRecoverConversation
-                if (recover != null && recoveryAttemptedIds.add(m.conversationId)) {
-                    val convoId = m.conversationId
-                    val originalAuthor = m.originalAuthor
-                    Logger.i(tag = "OrphanRecovery") {
-                        "ConversationStream: triggering recoverConversation from orphan branch " +
-                            "convoId=$convoId originalAuthor=${originalAuthor?.domainName} sender=${m.sender?.domainName} isOneToOne=$isOneToOne"
-                    }
-                    scope.launch {
-                        try {
-                            recover(convoId, originalAuthor)
-                            Logger.i(tag = "OrphanRecovery") {
-                                "ConversationStream: orphan-branch recoverConversation completed convoId=$convoId"
-                            }
-                        } catch (t: Throwable) {
-                            Logger.e(throwable = t, tag = "OrphanRecovery") {
-                                "ConversationStream: orphan-branch recoverConversation FAILED convoId=$convoId — " +
-                                    "in-memory placeholder will keep the message visible but requireConversation may still throw on send"
-                            }
-                        }
-                    }
-                } else if (recover == null) {
-                    Logger.d(tag = "OrphanRecovery") {
-                        "ConversationStream: orphan branch — onRecoverConversation not wired, skipping local-only recovery for ${m.conversationId}"
-                    }
-                }
-                // endregion
-            } else {
-                updateConversationFromNewMessage(m, file.sqlUserDateMs())
-            }
+            updateConversationFromNewMessage(m, file.sqlUserDateMs())
         }
 
         list.sortNewestFirst()
@@ -710,6 +599,116 @@ class ConversationStream(
                     "lastReadMs=${c.lastRead.toEpochMilliseconds()}"
             }
         }
+    }
+
+    /** Adds a row for the unknown chat of [m], showing that message, and returns null; or the row another thread added since the lookup. */
+    private suspend fun addPlaceholder(m: MessageUiModel, file: HomebaseFile): ConversationUiModel? {
+        // Determine 1:1 vs group so the placeholder has a useful avatar.
+        // Use sender (not originalAuthor) for the XOR test — for forwarded
+        // messages those differ and originalAuthor is content provenance,
+        // not the wire-level counterparty.
+        val activeDomain = credentialsManager.getActiveDomain()
+        val isOneToOne = activeDomain != null && m.isOneToOne(activeDomain)
+
+        val placeholderAvatar = if (isOneToOne) {
+            ConversationAvatarModel(
+                type = ConversationAvatarModel.Type.Connection,
+                odinId = m.sender,
+                initials = m.sender?.domainName?.initials(),
+            )
+        } else {
+            ConversationAvatarModel(type = ConversationAvatarModel.Type.GroupFallback)
+        }
+
+        val placeholderParticipants = if (isOneToOne) {
+            listOfNotNull(activeDomain, m.sender).distinct()
+        } else {
+            emptyList()
+        }
+
+        val emptyConversation =
+            ConversationUiModel(
+                id = m.conversationId,
+                name = "Conversation missing...",
+                latestMessageTimestamp = Instant.fromEpochMilliseconds(file.sqlUserDateMs()),
+                admins = (if (m.originalAuthor == null) emptySet() else setOf(m.originalAuthor)),
+                unreadCount = 0,
+                avatarTiny = null,
+                avatarInitials = "",
+                participants = placeholderParticipants,
+                lastRead = UnixTimeUtc(0).toInstant(),
+                avatarModel = placeholderAvatar,
+                isGroup = !isOneToOne
+            ).withNewestMessage(m.asLastMessage(UnixTimeUtc(file.sqlUserDateMs()), activeDomain))
+
+        // region Placeholder: conversation file not yet synced
+        // Insert a UI placeholder so the message is visible now.
+        // We intentionally do NOT enqueue a server-side write from
+        // here — that path historically produced spurious
+        // "File already exists with ClientUniqueId" conflicts
+        // (when the real conversation file is simply later in the
+        // sync order) and "Cannot transfer to yourself" rejections
+        // (when originalAuthor == self for groups we started).
+        //
+        // We DO trigger [onRecoverConversation] (local-only — writes a
+        // versionTag=null placeholder via
+        // OptimisticWriter.writeLocalOnlyConversationPlaceholder, no
+        // outbox enqueue, no peer fan-out). This closes the gap that
+        // used to leave a user with messages arriving for a
+        // conversation whose main file was missing from local DB:
+        // requireConversation would throw on every send/react/markRead
+        // because getConversationHomebaseFile returned null. Wiring
+        // the local-only recovery here gives us a DB row immediately,
+        // so requireConversation succeeds and the heal flow can take
+        // over if the canonical author is online.
+        //
+        // Self-healing for the in-memory UI is unchanged:
+        //   1. If the real conversation file exists on the server
+        //      (the common case), it will arrive in a later sync
+        //      batch and replace this placeholder via
+        //      processConversationBatchIncrementally →
+        //      takeIn.
+        //   2. If the server truly lacks the file, the local-only
+        //      placeholder written by recoverConversation persists
+        //      until a peer push from a member who has the file
+        //      restores it.
+        val addedMeanwhile = list.insert(emptyConversation).before.row(m.conversationId)
+        if (addedMeanwhile != null) return addedMeanwhile
+        Logger.w("ConversationStream: orphaned conversation ${m.conversationId} from=${m.originalAuthor} isOneToOne=$isOneToOne, created placeholder")
+
+        // Fire-and-forget local-only recovery. recoveryAttemptedIds
+        // dedups within a session — exactly one attempt per missing
+        // conversation, matching triggerRecoveryForInvalidRows
+        // (line 841). The recover lambda may be null (DI not wired
+        // for tests / before AppModule binds it).
+        val recover = onRecoverConversation
+        if (recover != null && recoveryAttemptedIds.add(m.conversationId)) {
+            val convoId = m.conversationId
+            val originalAuthor = m.originalAuthor
+            Logger.i(tag = "OrphanRecovery") {
+                "ConversationStream: triggering recoverConversation from orphan branch " +
+                    "convoId=$convoId originalAuthor=${originalAuthor?.domainName} sender=${m.sender?.domainName} isOneToOne=$isOneToOne"
+            }
+            scope.launch {
+                try {
+                    recover(convoId, originalAuthor)
+                    Logger.i(tag = "OrphanRecovery") {
+                        "ConversationStream: orphan-branch recoverConversation completed convoId=$convoId"
+                    }
+                } catch (t: Throwable) {
+                    Logger.e(throwable = t, tag = "OrphanRecovery") {
+                        "ConversationStream: orphan-branch recoverConversation FAILED convoId=$convoId — " +
+                            "in-memory placeholder will keep the message visible but requireConversation may still throw on send"
+                    }
+                }
+            }
+        } else if (recover == null) {
+            Logger.d(tag = "OrphanRecovery") {
+                "ConversationStream: orphan branch — onRecoverConversation not wired, skipping local-only recovery for ${m.conversationId}"
+            }
+        }
+        // endregion
+        return null
     }
 
     /**
