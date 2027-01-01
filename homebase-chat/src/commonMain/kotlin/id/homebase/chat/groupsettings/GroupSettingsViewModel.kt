@@ -170,7 +170,7 @@ class GroupSettingsViewModel(
 
             is GroupSettingsUiAction.ShowMemberSheet -> {
                 _uiState.update {
-                    it.copy(uiSheet = GroupSettingsUiSheet.Member(action.contact.id))
+                    it.copy(uiSheet = GroupSettingsUiSheet.Member(action.contact.odinId))
                 }
             }
 

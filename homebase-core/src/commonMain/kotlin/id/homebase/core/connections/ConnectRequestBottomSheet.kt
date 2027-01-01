@@ -27,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -62,6 +63,7 @@ import id.homebase.resources.connections_recipient_placeholder
 import id.homebase.resources.connections_request_sent
 import id.homebase.resources.settings_open_owner_console
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
@@ -78,13 +80,16 @@ fun ConnectRequestBottomSheet(
     // Separate snackbar state for errors shown while the sheet is open
     val sheetSnackbarHostState = remember { SnackbarHostState() }
 
+    // Consuming the event cancels the effect below, and a snackbar shown in it.
+    val scope = rememberCoroutineScope()
+
     LaunchedEffect(state.uiEvent) {
         when (val event = state.uiEvent) {
             null -> {}
             ConnectRequestEvent.SendSuccess -> {
-                // Sheet closes on success, so use the parent scaffold's snackbar
-                snackbarHostState.showSnackbar(sendSuccessMessage)
                 viewModel.onAction(ConnectRequestAction.EventConsumed)
+                // Sheet closes on success, so use the parent scaffold's snackbar
+                scope.launch { snackbarHostState.showSnackbar(sendSuccessMessage) }
             }
             is ConnectRequestEvent.SendError -> {
                 // Sheet stays open on error, so use the sheet's own snackbar
@@ -104,13 +109,12 @@ fun ConnectRequestBottomSheet(
                 uriHandler.openUrl(event.url)
             }
             is ConnectRequestEvent.NavigateToConversation -> {
+                viewModel.onAction(ConnectRequestAction.EventConsumed)
                 if (onNavigateToConversation != null) {
-                    viewModel.onAction(ConnectRequestAction.EventConsumed)
                     onNavigateToConversation(event.conversationId)
                 } else {
-                    // Consumed after: consuming cancels this effect, and the snackbar with it.
-                    snackbarHostState.showSnackbar(sendSuccessMessage)
-                    viewModel.onAction(ConnectRequestAction.EventConsumed)
+                    // No navigation handler supplied; fall back to the standard success toast.
+                    scope.launch { snackbarHostState.showSnackbar(sendSuccessMessage) }
                 }
             }
         }

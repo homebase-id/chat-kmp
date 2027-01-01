@@ -277,7 +277,7 @@ sealed interface GroupSettingsUiDialog {
 }
 
 sealed interface GroupSettingsUiSheet {
-    data class Member(val contactId: Uuid): GroupSettingsUiSheet
+    data class Member(val odinId: OdinId): GroupSettingsUiSheet
 
     /**
      * Streams one row per (peer, action) while a heal is in flight. Rows are

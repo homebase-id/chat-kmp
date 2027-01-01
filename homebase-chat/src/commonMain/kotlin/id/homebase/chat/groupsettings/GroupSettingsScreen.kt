@@ -782,7 +782,7 @@ fun GroupSettingsSheets(
         null -> {}
         is GroupSettingsUiSheet.Member -> {
             val sheetState = rememberBottomSheetState(SheetValue.Hidden)
-            val contact by remember(uiState.contacts) { mutableStateOf(uiState.contacts.firstOrNull { it.id == sheet.contactId }) }
+            val contact by remember(uiState.contacts) { mutableStateOf(uiState.contacts.firstOrNull { it.odinId == sheet.odinId }) }
 
             ModalBottomSheet(
                 onDismissRequest = { onSheetClosed() },
