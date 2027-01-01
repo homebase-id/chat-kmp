@@ -32,13 +32,14 @@ internal fun bringsBack(
 }
 
 /**
- * Lets a chat be asked for once. A load runs on every sync `Stopped` and on every cold start, so a write that never
- * reaches the local row would otherwise be queued again on every pass. Keyed on the time rather than the id alone: archived
- * or deleted again, the chat may come back again. Session-scoped, like `ConversationStream.recoveryAttemptedIds`.
+ * Lets a chat be asked for once; each time when it isn't known since when it is away. A load runs on every sync `Stopped`
+ * and on every cold start, so a write that never reaches the local row would otherwise be queued again on every pass.
+ * Keyed on the time rather than the id alone: archived or deleted again, the chat may come back again. Session-scoped,
+ * like `ConversationStream.recoveryAttemptedIds`.
  */
 internal class BringBackGate {
     private val fired = mutableMapOf<Uuid, Instant>()
 
-    fun markFired(conversationId: Uuid, since: Instant): Boolean =
-        fired.put(conversationId, since) != since
+    fun markFired(conversationId: Uuid, since: Instant?): Boolean =
+        since == null || fired.put(conversationId, since) != since
 }

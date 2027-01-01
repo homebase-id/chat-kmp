@@ -3,12 +3,9 @@ package id.homebase.chat.services.convo
 import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.ArchivalStatus
-import id.homebase.api.client.drives.files.DriveOutboxUploader
-import id.homebase.api.client.drives.upload.UpdateFileByUniqueIdRequest
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
-import id.homebase.api.serialization.OutboxSerializer
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.services.ChatProtocol
@@ -45,21 +42,14 @@ class DeletedChatComesBackTest {
     private suspend fun ConversationListHarness.file() = fixture.getConversationFile(chat)!!
     private suspend fun ConversationListHarness.saved() = file().conversationLocalAppData()
 
-    private suspend fun ConversationListHarness.fileAt(archivalStatus: ArchivalStatus, updated: Long) = fileWith(chat, archivalStatus).let {
-        it.copy(fileMetadata = it.fileMetadata.copy(updated = UnixTimeUtc(updated)))
-    }
+    private suspend fun ConversationListHarness.awaitSaved(settled: (ConversationLocalAppDataJson?) -> Boolean) =
+        withTimeout(5_000) { while (!settled(saved())) delay(5) }
 
     /** Our server took the deletion at [at], and this app heard of it. */
     private suspend fun ConversationListHarness.isDeleted(at: Long = deletion) {
         service.deleteConversation(chat)
-        arrives(fileAt(ArchivalStatus.Removed, at))
+        arrives(fileWith(chat, ArchivalStatus.Removed, at))
         awaitList { it.row(chat)?.conversationState == ConversationState.Deleted }
-    }
-
-    private suspend fun ConversationListHarness.takesInWhatCame() {
-        val other = Uuid.random()
-        arrives(conversationFile(other, deletion))
-        everythingBeforeIsTakenIn(other, alice)
     }
 
     /** What a sync does once it has stopped, here until it is done. */
@@ -154,7 +144,7 @@ class DeletedChatComesBackTest {
         old.forEach { arrives(it) }
         awaitList { it.row(chat)?.unreadCount == 3 }
         // As another device deletes it: here the row stays until the file says so.
-        arrives(fileAt(ArchivalStatus.Removed, deletion))
+        arrives(fileWith(chat, ArchivalStatus.Removed, deletion))
         staysAwayAfter(*old.toTypedArray())
 
         old.forEach { arrives(it.deletedToo()) }
@@ -170,7 +160,7 @@ class DeletedChatComesBackTest {
         arrives(old)
         awaitList { it.row(chat)?.unreadCount == 1 }
         fixture.insertHomebaseFile(old.deletedToo())
-        arrives(fileAt(ArchivalStatus.Removed, deletion))
+        arrives(fileWith(chat, ArchivalStatus.Removed, deletion))
         awaitList { it.row(chat)?.conversationState == ConversationState.Deleted }
         assertNull(row?.newestMessage)
         arrives(textMessage(chat, "new", deletion + 1_000, alice))
@@ -218,12 +208,11 @@ class DeletedChatComesBackTest {
         copy(fileMetadata = fileMetadata.copy(appData = fileMetadata.appData.copy(dataType = dataType)))
 
     @Test
-    fun theNewestOfSeveralNeedNotBeTheOneThatBringsItBack() = withTheChat {
+    fun oneOfSeveralBringsItBackAlsoWhenTheNewestIsDeletedAgain() = withTheChat {
         isDeleted()
         restarts(
             textMessage(chat, "still there", deletion + 1_000, alice),
             textMessage(chat, "", deletion + 2_000, alice).copy(fileState = FileState.Deleted),
-            textMessage(chat, "mine", deletion + 3_000, me),
         )
         awaitList { it.row(chat)?.conversationState == ConversationState.Active && it.row(chat)?.unreadCount == 1 }
     }
@@ -245,34 +234,34 @@ class DeletedChatComesBackTest {
     fun aMessageFromBeforeItsTextsWereClearedBringsItBack() = withTheChat {
         service.updateLocalDraft(chat, "a draft")
         isDeleted()
-        withTimeout(5_000) { while (saved()?.draft != null) delay(5) }
+        awaitSaved { it?.draft == null }
         assertEquals(deletion, saved()?.deletedAt?.milliseconds)
-        arrives(fileAt(ArchivalStatus.Removed, deletion + 60_000))
+        arrives(fileWith(chat, ArchivalStatus.Removed, deletion + 60_000))
 
         restarts(textMessage(chat, "are you there", deletion + 1_000, alice))
         assertBack("are you there")
-        assertNull(saved()?.deletedAt)
+        awaitSaved { it?.deletedAt == null }
     }
 
     /** Another device deleted it, and this app reads the deletion and the message at the same start. */
     @Test
     fun itsOldDraftDoesNotComeBackWithIt() = withTheChat {
         service.updateLocalDraft(chat, "a draft")
-        restarts(fileAt(ArchivalStatus.Removed, deletion), textMessage(chat, "are you there", deletion + 1_000, alice))
+        restarts(fileWith(chat, ArchivalStatus.Removed, deletion), textMessage(chat, "are you there", deletion + 1_000, alice))
         assertBack("are you there")
         assertNull(saved()?.draft)
         assertNull(row?.draft)
     }
 
     @Test
-    fun clearingItsTextsASecondTimeKeepsTheTimeOfTheDeletion() = withTheChat {
-        service.updateLocalDraft(chat, "a draft")
+    fun everyLaterWriteToItsFileKeepsTheTimeOfTheDeletion() = withTheChat {
         isDeleted()
-        withTimeout(5_000) { while (saved()?.draft != null) delay(5) }
-        arrives(fileAt(ArchivalStatus.Removed, deletion + 60_000))
-        fixture.optimisticWriter.stampConversationDraft(fixture.chatDriveId, chat, "another", UnixTimeUtc(deletion + 60_000))
-        fixture.optimisticWriter.clearDeletedConversationTexts(fixture.chatDriveId, chat)
-        assertNull(saved()?.draft)
+        fixture.optimisticWriter.stampConversationDraft(fixture.chatDriveId, chat, "typed while closing", UnixTimeUtc(deletion))
+        // The app clears it again.
+        awaitSaved { it != null && it.draft == null }
+        assertEquals(deletion, saved()?.deletedAt?.milliseconds)
+        arrives(fileWith(chat, ArchivalStatus.Removed, deletion + 60_000))
+        fixture.optimisticWriter.stampConversationMomentsSeenUpTo(fixture.chatDriveId, chat, UnixTimeUtc(deletion))
         assertEquals(deletion, saved()?.deletedAt?.milliseconds)
     }
 
@@ -280,11 +269,11 @@ class DeletedChatComesBackTest {
     fun deletedAgainItStaysAway() = withTheChat {
         service.updateLocalDraft(chat, "a draft")
         isDeleted()
-        withTimeout(5_000) { while (saved()?.draft != null) delay(5) }
+        awaitSaved { it?.draft == null }
         val first = textMessage(chat, "are you there", deletion + 1_000, alice)
         arrives(first)
         awaitList { it.row(chat)?.conversationState == ConversationState.Active }
-        withTimeout(5_000) { while (saved()?.deletedAt != null) delay(5) }
+        awaitSaved { it?.deletedAt == null }
         takesInWhatCame()
 
         isDeleted(at = deletion + 5_000)
@@ -299,9 +288,30 @@ class DeletedChatComesBackTest {
     fun startedAgainByHandItForgetsTheDeletion() = withTheChat {
         service.updateLocalDraft(chat, "a draft")
         isDeleted()
-        withTimeout(5_000) { while (saved()?.deletedAt == null) delay(5) }
+        awaitSaved { it?.deletedAt != null }
         service.oneOnOneConversationId(alice)
         assertNull(saved()?.deletedAt)
+
+        // Typed before our server has it: here the file still says deleted.
+        service.updateLocalDraft(chat, "hi")
+        arrives(fileWith(chat, ArchivalStatus.None))
+        service.updateLocalDraft(chat, "hi there")
+        assertNull(saved()?.deletedAt)
+    }
+
+    /** The row follows the file, as a deleted one's does. */
+    @Test
+    fun anArchivedOneComesBackTheSameWay() {
+        for (live in listOf(true, false)) withTheChat {
+            service.archiveConversation(chat)
+            awaitList { it.row(chat)?.awaySince != null }
+            val message = textMessage(chat, "are you there", deletion, alice)
+            if (live) arrives(message) else restarts(message)
+            assertBack("are you there")
+            awaitSaved { it?.archivedAt == null }
+            restarts()
+            assertBack("are you there")
+        }
     }
 
     @Test
@@ -313,15 +323,15 @@ class DeletedChatComesBackTest {
         assertBack("are you there")
     }
 
-    private suspend fun ConversationListHarness.writesOfItsFile() = fixture.drainOutboxInDependencyOrder()
-        .filter { it.uploadType == DriveOutboxUploader.UpdateFile }
-        .map { OutboxSerializer.decode<UpdateFileByUniqueIdRequest>(it) }
+    private suspend fun ConversationListHarness.writesOfItsFile() =
+        fixture.drainOutboxInDependencyOrder().mapNotNull { it.asUpdateFileRequestOrNull() }
 
     @Test
     fun onlyOurOwnServerIsTold() = withTheChat {
         isDeleted()
         writesOfItsFile()
         restarts(textMessage(chat, "are you there", deletion + 1_000, alice))
+        withTimeout(5_000) { while (fixture.outboxRowCount() == 0L) delay(5) }
         val write = writesOfItsFile().single()
         assertEquals(ArchivalStatus.None, write.metadata.appData.archivalStatus)
         assertEquals(emptyList(), write.instructions.recipients)
@@ -343,9 +353,10 @@ class DeletedChatComesBackTest {
         restarts(textMessage(chat, "are you there", deletion + 1_000, alice))
         loads()
         restarts()
+        takesInWhatCame()
         assertEquals(listOf<OdinId?>(alice), asked.toList())
-        arrives(fileAt(ArchivalStatus.Removed, deletion + 100))
+        arrives(fileWith(chat, ArchivalStatus.Removed, deletion + 100))
         loads()
-        assertEquals(2, asked.size)
+        withTimeout(5_000) { while (asked.size < 2) delay(5) }
     }
 }

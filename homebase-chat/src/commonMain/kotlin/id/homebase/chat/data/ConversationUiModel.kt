@@ -51,10 +51,8 @@ data class ConversationUiModel(
     val isGroup: Boolean = false,
     val isLegacyGroup: Boolean = false,
     val exitedAt: Instant? = null,
-    /** Null unless archived, and on threads archived before the stamp existed. */
-    val archivedAt: Instant? = null,
-    /** Null unless deleted. */
-    val deletedAt: Instant? = null,
+    /** When it was archived or deleted. Null for any other, and for one archived before apps kept the time. */
+    val awaySince: Instant? = null,
     /** Server-stamped last-modified time of the conversation file (fileMetadata.updated). */
     val fileUpdated: Instant = Instant.fromEpochMilliseconds(0),
     /**

@@ -219,7 +219,14 @@ class ConversationStream(
 
     private val bringBackGate = BringBackGate()
 
-    /** Never lets one bad conversation file abort what the caller is doing. */
+    /** Whether [m] brings its conversation back. Its file is then written, which is what its row follows. */
+    private suspend fun comesBackFor(m: MessageUiModel, isHeardLive: Boolean): Boolean {
+        val row = getConversationById(m.conversationId) ?: return false
+        if (!bringsBack(row.conversationState, row.awaySince, m, credentialsManager.getActiveDomain(), isHeardLive)) return false
+        if (bringBackGate.markFired(row.id, row.awaySince)) scope.launch { bringBack(row.id, m.sender) }
+        return true
+    }
+
     private suspend fun bringBack(conversationId: Uuid, from: OdinId?) {
         Logger.i("ConversationStream: bringing $conversationId back, for a message from $from")
         try {
@@ -530,24 +537,7 @@ class ConversationStream(
                 || matchingConversation.conversationState == ConversationState.Removed
             ) continue
 
-            // region A message can bring an archived or a deleted conversation back
-            val state = matchingConversation.conversationState
-            val since = matchingConversation.archivedAt ?: matchingConversation.deletedAt
-            val comesBack = bringsBack(state, since, m, credentialsManager.getActiveDomain(), isHeardLive = true)
-            if (state == ConversationState.Archived && comesBack) {
-                val change = list.changeRow(m.conversationId) {
-                    if (it.conversationState == ConversationState.Archived) it.copy(conversationState = ConversationState.Active, archivedAt = null) else it
-                }
-                if (change.before.row(m.conversationId)?.conversationState == ConversationState.Archived) {
-                    scope.launch { bringBack(m.conversationId, m.sender) }
-                }
-            }
-            if (state == ConversationState.Deleted) {
-                if (!comesBack) continue
-                // The row stays deleted until its file says otherwise: it has neither a name nor people.
-                if (since != null && bringBackGate.markFired(m.conversationId, since)) scope.launch { bringBack(m.conversationId, m.sender) }
-            }
-            // endregion
+            if (!comesBackFor(m, isHeardLive = true) && matchingConversation.conversationState == ConversationState.Deleted) continue
 
             updateConversationFromNewMessage(m, file.sqlUserDateMs())
         }
@@ -776,7 +766,7 @@ class ConversationStream(
 
     private suspend fun lastActiveMessage(conversationId: Uuid): Pair<MessageUiModel?, Long?> {
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null to null
-        val last = dbm.chatReadCount.selectLastActiveMessage(identityId, conversationId) ?: return null to null
+        val last = dbm.chatReadCount.selectLastActiveMessage(identityId, chatDrive, conversationId) ?: return null to null
         return mapToMessageData(last.first, credentialsManager) to last.second
     }
 
@@ -1111,8 +1101,8 @@ class ConversationStream(
     /**
      * ENRICHMENT — patches `newestMessage` on the already-loaded
      * rows by running `selectAllConversationPlusLastMessage` (JOIN against
-     * the message index) and applying each last message via
-     * [ConversationMapper.applyLastMessage].
+     * the message index) and putting each last message on its row, and
+     * brings back the archived and deleted ones that got a message since.
      *
      * Safe to defer, safe to skip, safe to retry on failure — the result
      * is either improved rows or no change. Never block the basic emit
@@ -1145,28 +1135,20 @@ class ConversationStream(
         val selfFallback = if (selfRemoved != null) lastActiveMessage(selfId) else null
 
         val current = list.now
-        val comingBack = ArrayList<ComingBack>()
+        val mayBringBack = ArrayList<MessageUiModel>()
         val updated = current.items.map { row ->
             val ui = row.copy(previewDue = false)
             if (ui.id == selfId && selfRemoved != null && selfFallback != null) {
                 return@map ui.withLastActiveMessage(selfFallback.first, selfFallback.second, domain, selfRemoved.sqlUserDateMs())
             }
+            // A deleted one's newest message is as a rule one of the deleted.
+            if (ui.conversationState == ConversationState.Deleted && !ui.isGroup) lastActiveMessage(ui.id).first?.let(mayBringBack::add)
             val newest = msgByConversation[ui.id] ?: return@map ui
             val (message, sentMs) = (if ((newest.second ?: 0) <= ui.shownUntilMs) newest
             else dbm.chatReadCount.selectLastMessage(c.getIdentityId(), ui.id, ui.shownUntilMs)) ?: return@map ui
             val last = message?.let { mapToMessageData(it, credentialsManager) } ?: return@map ui
-            val patched = ui.updateWithLatestMessage(last, domain, latestTimestampOverrideMs = sentMs)
-            val since = ui.archivedAt ?: return@map patched
-            if (!bringsBack(ui.conversationState, since, last, domain, isHeardLive = false)) return@map patched
-            comingBack += ComingBack(ui.id, since, last.sender)
-            patched.copy(conversationState = ConversationState.Active, archivedAt = null)
-        }
-        for (message in messagesSinceTheDeletion(current.items)) {
-            val row = current.row(message.conversationId) ?: continue
-            val since = row.deletedAt ?: continue
-            if (bringsBack(row.conversationState, since, message, domain, isHeardLive = false)) {
-                comingBack += ComingBack(row.id, since, message.sender)
-            }
+            if (ui.conversationState == ConversationState.Archived) mayBringBack += last
+            ui.updateWithLatestMessage(last, domain, latestTimestampOverrideMs = sentMs)
         }
 
         val change = list.change {
@@ -1178,29 +1160,13 @@ class ConversationStream(
         writeDuePreviews(change)
         correctStoredPreviews(domain)
 
-        for (chat in comingBack) {
-            if (bringBackGate.markFired(chat.id, chat.since)) bringBack(chat.id, chat.from)
-        }
+        mayBringBack.forEach { comesBackFor(it, isHeardLive = false) }
 
         Logger.i(tag = "ConvListPerf") {
             "enrichWithLastMessages end-to-end=${Clock.System.now().toEpochMilliseconds() - startedAt}ms " +
                     "(query=${afterQuery - startedAt}ms map=${Clock.System.now().toEpochMilliseconds() - afterQuery}ms) " +
                     "messages=${msgByConversation.size}/${current.items.size}"
         }
-    }
-
-    private class ComingBack(val id: Uuid, val since: Instant, val from: OdinId?)
-
-    /**
-     * In the deleted one-to-one chats among [rows], what has arrived since the first was deleted and isn't deleted itself.
-     * Their last message alone wouldn't do: it can be a deleted one. One query for all of them, as a rule without a result.
-     */
-    private suspend fun messagesSinceTheDeletion(rows: List<ConversationUiModel>): List<MessageUiModel> {
-        val deleted = rows.filter { it.conversationState == ConversationState.Deleted && !it.isGroup }
-        val earliest = deleted.mapNotNull { it.deletedAt }.minOrNull() ?: return emptyList()
-        return dbm.chatReadCount.selectActiveMessagesArrivedAfter(
-            credentialsManager.requireActiveCredentials().getIdentityId(), chatDrive, deleted.map { it.id }, UnixTimeUtc(earliest),
-        ).mapNotNull { mapToMessageData(it, credentialsManager) }
     }
 
     /**

@@ -168,10 +168,11 @@ class ConversationReloadMergeTest {
     fun deletedPlaceholderCarriesNoPreview() {
         val result = mergeReloadedConversationRow(
             disk = diskBasic(state = ConversationState.Deleted),
-            prior = enrichedInMemory(lastMessage = "hello there"),
+            prior = enrichedInMemory(lastMessage = "hello there").copy(unreadCount = 3),
         )
 
         assertNull(result.merged.lastMessage)
+        assertEquals(0, result.merged.unreadCount)
     }
 
     @Test
@@ -241,9 +242,10 @@ class ConversationReloadMergeTest {
     }
 
     @Test
-    fun aRowDeletedOrBackAgainStaysOverAnOlderFile() {
+    fun aRowPutAwayOrBackAgainStaysOverAnOlderFile() {
         fun at(ms: Long, state: ConversationState) = diskBasic(state = state).copy(fileUpdated = Instant.fromEpochMilliseconds(ms))
-        for ((now, before) in listOf(ConversationState.Deleted to ConversationState.Active, ConversationState.Active to ConversationState.Deleted)) {
+        val away = listOf(ConversationState.Deleted, ConversationState.Archived)
+        for ((now, before) in away.flatMap { listOf(it to ConversationState.Active, ConversationState.Active to it) }) {
             fun afterReloadWith(disk: ConversationUiModel) = reloadedRows(listOf(at(20, now)), listOf(disk)).items.single().conversationState
             assertEquals(now, afterReloadWith(at(10, before)))
             assertEquals(before, afterReloadWith(at(21, before)))

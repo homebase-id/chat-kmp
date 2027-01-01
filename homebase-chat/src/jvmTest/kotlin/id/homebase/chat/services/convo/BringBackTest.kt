@@ -130,6 +130,12 @@ class BringBackGateTest {
     }
 
     @Test
+    fun awayForAnUnknownTimeItIsAlwaysAskedFor() {
+        val gate = BringBackGate()
+        repeat(2) { assertTrue(gate.markFired(convoId, null)) }
+    }
+
+    @Test
     fun conversationsAreGatedIndependently() {
         val gate = BringBackGate()
         assertTrue(gate.markFired(convoId, since))

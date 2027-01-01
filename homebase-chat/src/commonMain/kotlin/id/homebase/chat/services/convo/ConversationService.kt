@@ -1894,7 +1894,7 @@ class ConversationService(
             distribute = distribute,
             applyOptimisticContentLocally = applyLocally,
         )
-        optimisticWriter.clearConversationDeletedAt(chatDrive, conversationId, dependencyUniqueId = conversationId)
+        optimisticWriter.clearConversationDeletedAt(chatDrive, conversationId)
     }
 
     suspend fun pinConversation(conversationId: Uuid) {

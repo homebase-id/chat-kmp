@@ -48,12 +48,6 @@ class ConversationDeletionTest {
         return brought
     }
 
-    private suspend fun ConversationListHarness.takesInWhatCame() {
-        val other = Uuid.random()
-        arrives(conversationFile(other, base))
-        everythingBeforeIsTakenIn(other, alice)
-    }
-
     @Test
     fun startedAgainAfterTheDeletionItIsInTheListAfterASync() = withTheChat {
         deletes()

@@ -11,6 +11,11 @@ private fun ConversationUiModel.keepingLeft(prior: ConversationUiModel?): Conver
     else copy(conversationState = ConversationState.Left, exitedAt = exitedAt ?: prior.exitedAt)
 }
 
+/** What was deleted stays deleted, also once a later message has brought the chat back. */
+private fun ConversationUiModel.withoutWhatIsDeleted(by: ConversationUiModel): ConversationUiModel =
+    if (by.conversationState != ConversationState.Deleted || conversationState == ConversationState.Deleted) this
+    else copy(newestMessage = null, unreadCount = 0, unreadMentionCount = 0)
+
 /**
  * Pure merge of a conversation-FILE refresh ([incoming]) into the current
  * in-memory model ([existing]).
@@ -20,16 +25,15 @@ private fun ConversationUiModel.keepingLeft(prior: ConversationUiModel?): Conver
  * ## Message-preview ownership
  *
  * The newest message on this device (`newestMessage`) and the `latestMessageTimestamp` sort key are **owned exclusively
- * by the message pipeline** — [applyIncomingMessageBump] (live arrivals) and [ConversationMapper.applyLastMessage]
- * (cold-load / WS-batch enrichment): a conversation FILE is mapped with neither, so this merge leaves both on their
- * `existing` values. What the file says of its last message (`storedPreview`) is the file's own, and comes from
+ * by the message pipeline** — [applyIncomingMessageBump] (live arrivals) and [withLoadedLastMessages] (a load): a
+ * conversation FILE is mapped with neither, so this merge leaves both on their `existing` values, except that a deletion
+ * takes the message away. What the file says of its last message (`storedPreview`) is the file's own, and comes from
  * `incoming`; which of the two shows is [ConversationUiModel.lastMessage]'s to say, never by the row's time.
  */
 internal fun mergeConversationFileUpdate(
     existing: ConversationUiModel,
     incoming: ConversationUiModel,
 ): ConversationUiModel {
-    val isNowDeleted = incoming.conversationState == ConversationState.Deleted && existing.conversationState != ConversationState.Deleted
     val file = incoming.keepingLeft(existing)
 
     // Carries the conversation file's localAppData.lastReadTime forward — a peer
@@ -45,10 +49,7 @@ internal fun mergeConversationFileUpdate(
     // arrivals and is almost always newer than metadata.created, so a timestamp
     // guard would silently drop participant/admin/name changes distributed by
     // peers (e.g. leave, add member).
-    return existing.copy(
-        // What was deleted stays deleted, also once a later message has brought the chat back.
-        newestMessage = existing.newestMessage.takeUnless { isNowDeleted },
-        unreadCount = if (isNowDeleted) 0 else existing.unreadCount,
+    return existing.withoutWhatIsDeleted(by = incoming).copy(
         name = incoming.name,
         isGroup = incoming.isGroup,
         isLegacyGroup = incoming.isLegacyGroup,
@@ -66,7 +67,7 @@ internal fun mergeConversationFileUpdate(
         momentsSeenUpTo = listOfNotNull(existing.momentsSeenUpTo, incoming.momentsSeenUpTo).maxOrNull(),
         conversationState = file.conversationState,
         exitedAt = file.exitedAt,
-        deletedAt = incoming.deletedAt,
+        awaySince = incoming.awaySince,
         fileUpdated = incoming.fileUpdated,
         lastRead = reconciled.lastRead,
         storedPreview = existing.storedPreviewAfter(incoming),
@@ -110,17 +111,19 @@ internal fun mergeReloadedConversationRow(
     prior: ConversationUiModel?,
 ): ConversationReloadMergeResult {
     if (prior == null) return ConversationReloadMergeResult(disk, remoteLastReadAdvanced = false)
-    // The reload read the file before the server's answer to the deletion was in it, or before the chat was back.
-    if (ConversationState.Deleted in listOf(prior.conversationState, disk.conversationState) && prior.fileUpdated > disk.fileUpdated) {
+    // The reload read the file before the chat was archived or deleted, or before it was back.
+    val away = listOf(ConversationState.Archived, ConversationState.Deleted)
+    if (prior.fileUpdated > disk.fileUpdated && (prior.conversationState in away || disk.conversationState in away)) {
         return ConversationReloadMergeResult(prior, remoteLastReadAdvanced = false)
     }
 
     val reconciled = prior.reconciledWithRemoteLastRead(disk.lastRead)
+    val kept = prior.withoutWhatIsDeleted(by = disk)
     val withLocalState = disk.copy(
         lastRead = reconciled.lastRead,
         dirty = reconciled.dirty,
-        unreadCount = prior.unreadCount,
-        unreadMentionCount = prior.unreadMentionCount,
+        unreadCount = kept.unreadCount,
+        unreadMentionCount = kept.unreadMentionCount,
         momentsSeenUpTo = listOfNotNull(prior.momentsSeenUpTo, disk.momentsSeenUpTo).maxOrNull(),
     )
 
@@ -169,8 +172,6 @@ internal fun withLoadedLastMessages(
             previewDue = row.previewDue || new.previewDue,
             latestMessageTimestamp = if (row.latestMessageTimestamp != was.latestMessageTimestamp) maxOf(row.latestMessageTimestamp, new.latestMessageTimestamp)
             else new.latestMessageTimestamp,
-            conversationState = if (row.conversationState != was.conversationState) row.conversationState else new.conversationState,
-            archivedAt = if (row.archivedAt != was.archivedAt) row.archivedAt else new.archivedAt,
         )
     }
 }

@@ -232,28 +232,10 @@ class ChatReadCountWrapper(
     }
 
     /** The conversation's newest message that is not soft-deleted, with its `DriveMainIndex.userDate`. */
-    suspend fun selectLastActiveMessage(identityId: Uuid, groupId: Uuid): Pair<HomebaseFile, Long>? =
+    suspend fun selectLastActiveMessage(identityId: Uuid, driveId: Uuid, groupId: Uuid): Pair<HomebaseFile, Long>? =
         databaseManager.readValue("chatReadCount.selectLastActiveMessage") {
-            delegate.selectLastActiveMessage(identityId, groupId).executeAsOneOrNull()
+            delegate.selectLastActiveMessage(identityId, driveId, groupId).executeAsOneOrNull()
         }?.let { OdinSystemSerializer.deserialize<HomebaseFile>(it.jsonHeader) to it.userDate }
-
-    /** What [groupIds] have that isn't soft-deleted and reached our server after [arrivedAfter], in no order. */
-    suspend fun selectActiveMessagesArrivedAfter(
-        identityId: Uuid,
-        driveId: Uuid,
-        groupIds: Collection<Uuid>,
-        arrivedAfter: UnixTimeUtc,
-    ): List<HomebaseFile> =
-        databaseManager.readValue("chatReadCount.selectActiveMessagesArrivedAfter") {
-            delegate.selectActiveMessagesArrivedAfter(identityId, driveId, groupIds, arrivedAfter.milliseconds).executeAsList()
-        }.mapNotNull { json ->
-            try {
-                OdinSystemSerializer.deserialize<HomebaseFile>(json)
-            } catch (e: Exception) {
-                logger.e(e) { "A message can't be read" }
-                null
-            }
-        }
 
     /** Raw stored lastReadTime (epoch ms) for a conversation, or null if none. */
     suspend fun selectLastReadTimeMs(groupId: Uuid): Long? =

@@ -302,10 +302,10 @@ class ChatReadCountWrapperTest {
             insertHomebaseFile(dbm, identityId, driveId, createMockHomebaseFile(Uuid.random(), driveId, 7878, convId, t.addMilliseconds(3000), archivalStatus = 2))
             insertHomebaseFile(dbm, identityId, driveId, createMockHomebaseFile(Uuid.random(), driveId, 7878, convId, t.addMilliseconds(4000), dataType = 202))
 
-            val (file, userDateMs) = assertNotNull(dbm.chatReadCount.selectLastActiveMessage(identityId, convId))
+            val (file, userDateMs) = assertNotNull(dbm.chatReadCount.selectLastActiveMessage(identityId, driveId, convId))
             assertEquals(kept.fileMetadata.appData.uniqueId, file.fileMetadata.appData.uniqueId)
             assertEquals(t.addMilliseconds(1000).milliseconds, userDateMs)
-            assertEquals(null, dbm.chatReadCount.selectLastActiveMessage(identityId, Uuid.random()))
+            assertEquals(null, dbm.chatReadCount.selectLastActiveMessage(identityId, driveId, Uuid.random()))
 
             suspend fun sentAt(ms: Long) = dbm.chatReadCount.selectMessageSentAt(identityId, convId, t.addMilliseconds(ms).milliseconds)
             assertEquals(kept.fileMetadata.appData.uniqueId, sentAt(1000)?.fileMetadata?.appData?.uniqueId)

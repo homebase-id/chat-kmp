@@ -926,21 +926,16 @@ class OptimisticWriter(
             it.withDraftLww(draft, updatedAt)
         }
 
-    /**
-     * Drops the draft and the preview, unless the conversation was started again since the caller read its file. The write
-     * moves the file's time, which was that of the deletion, so that one is kept.
-     */
+    /** Drops the draft and the preview, unless the conversation was started again since the caller read its file. */
     suspend fun clearDeletedConversationTexts(driveId: Uuid, conversationId: Uuid): LocalAppDataWrite? =
         stampConversationLocalAppData(driveId, conversationId, "clearDeletedConversationTexts", onlyIf = { it.isDeletedWithTexts() }) {
-            it.copy(
-                draft = null, draftUpdatedAt = UnixTimeUtc.later(it.draftUpdatedAt, UnixTimeUtc()), lastMessagePreview = null,
-                deletedAt = deletedSince(),
-            )
+            it.copy(draft = null, draftUpdatedAt = UnixTimeUtc.later(it.draftUpdatedAt, UnixTimeUtc()), lastMessagePreview = null)
         }
 
-    suspend fun clearConversationDeletedAt(driveId: Uuid, conversationId: Uuid, dependencyUniqueId: Uuid): LocalAppDataWrite? =
+    /** Goes out behind the write that makes the file active again. */
+    suspend fun clearConversationDeletedAt(driveId: Uuid, conversationId: Uuid): LocalAppDataWrite? =
         stampConversationLocalAppData(
-            driveId, conversationId, "clearConversationDeletedAt", dependencyUniqueId,
+            driveId, conversationId, "clearConversationDeletedAt", dependencyUniqueId = conversationId,
             onlyIf = { it.conversationLocalAppData()?.deletedAt != null },
         ) {
             it.copy(deletedAt = null)
@@ -991,7 +986,7 @@ class OptimisticWriter(
         opName: String,
         dependencyUniqueId: Uuid? = null,
         onlyIf: (HomebaseFile) -> Boolean = { true },
-        mutate: suspend HomebaseFile.(ConversationLocalAppDataJson) -> ConversationLocalAppDataJson,
+        mutate: suspend (ConversationLocalAppDataJson) -> ConversationLocalAppDataJson,
     ): LocalAppDataWrite? = localAppDataLocks.lockFor(driveId, conversationId).withLock {
         stampConversationLocalAppDataLocked(driveId, conversationId, opName, onlyIf, mutate)
             ?.let { LocalAppDataWrite(it, outboxSync.enqueueLatest(it, dependencyUniqueId = dependencyUniqueId)) }
@@ -1002,7 +997,7 @@ class OptimisticWriter(
         conversationId: Uuid,
         opName: String,
         onlyIf: (HomebaseFile) -> Boolean,
-        mutate: suspend HomebaseFile.(ConversationLocalAppDataJson) -> ConversationLocalAppDataJson,
+        mutate: suspend (ConversationLocalAppDataJson) -> ConversationLocalAppDataJson,
     ): UpdateLocalAppdataContentOutboxRequest? {
         Logger.d(tag = "MarkAsRead") {
             "OptimisticWriter.$opName: enter convo=$conversationId drive=$driveId"
@@ -1019,7 +1014,10 @@ class OptimisticWriter(
         }
 
         if (!onlyIf(existingFile)) return null
-        val updatedLocalAppData = existingFile.mutate(existingFile.conversationLocalAppData() ?: ConversationLocalAppDataJson())
+        // The write moves the file's time, which a deleted one's deletion is known by.
+        val localAppData = (existingFile.conversationLocalAppData() ?: ConversationLocalAppDataJson())
+            .copy(deletedAt = if (existingFile.isSoftDeleted()) existingFile.deletedSince() else null)
+        val updatedLocalAppData = mutate(localAppData)
         val content = OdinSystemSerializer.serialize(updatedLocalAppData).let {
             // The preview gives way to a long draft: too much would keep the read time from being saved too.
             if (updatedLocalAppData.lastMessagePreview == null || it.encodeToByteArray().size <= MAX_LOCAL_APP_DATA_BYTES) it
