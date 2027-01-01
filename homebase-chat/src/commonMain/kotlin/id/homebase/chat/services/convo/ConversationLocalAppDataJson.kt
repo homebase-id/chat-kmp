@@ -25,6 +25,8 @@ data class ConversationLocalAppDataJson(
      * `updated + 1ms`, a version counter, not a wall clock.
      */
     val archivedAt: UnixTimeUtc? = null,
+    /** When a deleted conversation was deleted, once a later write has moved its file's own time; see [deletedSince]. */
+    val deletedAt: UnixTimeUtc? = null,
     /**
      * Sort key for the conversation list: the userDate of the most recent
      * message known the last time this conversation was stamped. It rides
@@ -68,6 +70,9 @@ internal fun HomebaseFile.conversationLocalAppData(): ConversationLocalAppDataJs
         null
     }
 }
+
+/** When our server took the deletion of this file's conversation. */
+internal fun HomebaseFile.deletedSince(): UnixTimeUtc = conversationLocalAppData()?.deletedAt ?: fileMetadata.updated
 
 /** A deleted conversation's file stays: true while it still has a draft or the last message's preview. */
 internal fun HomebaseFile.isDeletedWithTexts(): Boolean =

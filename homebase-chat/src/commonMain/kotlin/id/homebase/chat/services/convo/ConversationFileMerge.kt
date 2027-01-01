@@ -29,6 +29,7 @@ internal fun mergeConversationFileUpdate(
     existing: ConversationUiModel,
     incoming: ConversationUiModel,
 ): ConversationUiModel {
+    val isNowDeleted = incoming.conversationState == ConversationState.Deleted && existing.conversationState != ConversationState.Deleted
     val file = incoming.keepingLeft(existing)
 
     // Carries the conversation file's localAppData.lastReadTime forward — a peer
@@ -45,6 +46,9 @@ internal fun mergeConversationFileUpdate(
     // guard would silently drop participant/admin/name changes distributed by
     // peers (e.g. leave, add member).
     return existing.copy(
+        // What was deleted stays deleted, also once a later message has brought the chat back.
+        newestMessage = existing.newestMessage.takeUnless { isNowDeleted },
+        unreadCount = if (isNowDeleted) 0 else existing.unreadCount,
         name = incoming.name,
         isGroup = incoming.isGroup,
         isLegacyGroup = incoming.isLegacyGroup,
@@ -62,6 +66,7 @@ internal fun mergeConversationFileUpdate(
         momentsSeenUpTo = listOfNotNull(existing.momentsSeenUpTo, incoming.momentsSeenUpTo).maxOrNull(),
         conversationState = file.conversationState,
         exitedAt = file.exitedAt,
+        deletedAt = incoming.deletedAt,
         fileUpdated = incoming.fileUpdated,
         lastRead = reconciled.lastRead,
         storedPreview = existing.storedPreviewAfter(incoming),
@@ -105,8 +110,8 @@ internal fun mergeReloadedConversationRow(
     prior: ConversationUiModel?,
 ): ConversationReloadMergeResult {
     if (prior == null) return ConversationReloadMergeResult(disk, remoteLastReadAdvanced = false)
-    // The reload read the file before the server's answer to the deletion was in it.
-    if (prior.conversationState == ConversationState.Deleted && prior.fileUpdated > disk.fileUpdated) {
+    // The reload read the file before the server's answer to the deletion was in it, or before the chat was back.
+    if (ConversationState.Deleted in listOf(prior.conversationState, disk.conversationState) && prior.fileUpdated > disk.fileUpdated) {
         return ConversationReloadMergeResult(prior, remoteLastReadAdvanced = false)
     }
 

@@ -1036,7 +1036,7 @@ class ConversationListViewModel(
                     val resolved = resolveNotificationTap(
                         // Not the one from before that call: picking another chat clears it.
                         tap = pendingNotificationTap.state.value,
-                        conversationIds = convosState.items.map { it.id }.toSet(),
+                        conversationIds = convosState.idsToOpen(),
                     ) ?: return@collect
                     Logger.i(tag = "NotifTap") {
                         "resolved convo=${resolved.conversationId} msg=${resolved.messageId} " +
@@ -2483,6 +2483,10 @@ internal fun resolveNotificationTap(
     if (tap == null) return null
     return tap.takeIf { conversationIds.contains(it.conversationId) }
 }
+
+/** Without the deleted ones, which count as not there yet: the message that brings one back can still be on its way. */
+internal fun ConversationsData.idsToOpen(): Set<Uuid> =
+    items.filter { it.conversationState != ConversationState.Deleted }.mapTo(HashSet()) { it.id }
 
 internal fun notificationTrigger(senderId: String, self: OdinId?): ConversationLoadTrigger =
     if (senderId == self?.domainName) ConversationLoadTrigger.ReminderResolved else ConversationLoadTrigger.NotificationResolved

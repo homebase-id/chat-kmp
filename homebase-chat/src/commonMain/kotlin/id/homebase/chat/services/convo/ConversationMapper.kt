@@ -394,6 +394,7 @@ class ConversationMapper(
             admins = setOf(domain),
             conversationState = ConversationState.Deleted,
             isGroup = conversationFile.isTaggedGroup(),
+            deletedAt = conversationFile.deletedSince().toInstant(),
             fileUpdated = metadata.updated.toInstant(),
             fileCreated = metadata.created.toInstant(),
         )

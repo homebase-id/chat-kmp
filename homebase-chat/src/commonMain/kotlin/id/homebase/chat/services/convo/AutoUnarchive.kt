@@ -1,42 +1,44 @@
 package id.homebase.chat.services.convo
 
+import id.homebase.api.common.OdinId
 import id.homebase.chat.data.ConversationState
+import id.homebase.chat.data.MessageUiModel
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 /**
- * Cold half of auto-unarchive: decides from persisted state alone, so it still
- * fires after a restart or a silent DriveSync catch-up — neither of which emits
- * the `BatchReceived` the live half in
- * `ConversationStream.processMessageBatchIncrementally` listens for.
+ * Whether [message] brings a chat that is archived or deleted back into the list: the one place that says so, for a
+ * message heard live and for one a sync or a start finds on the device.
  *
- * Callers must pass the last message from `selectAllConversationPlusLastMessage`,
- * which excludes `dataType = 202`, so a group rename can't unarchive a thread.
+ * [since] is when the chat was archived or deleted. Null means it was archived before apps kept that time, or that this
+ * list hasn't read it: then only a message heard live is known to be new.
  *
- * A null [archivedAt] means the thread was archived before the stamp existed;
- * with no baseline every message looks new, so those are left alone.
+ * Only a deleted one-to-one chat comes back. A group is left before it is deleted: whoever still writes there doesn't know yet.
  */
-internal fun shouldAutoUnarchive(
+internal fun bringsBack(
     state: ConversationState,
-    archivedAt: Instant?,
-    lastMessageUserDate: Instant,
-    lastMessageIsFromActiveUser: Boolean,
-): Boolean =
-    state == ConversationState.Archived &&
-        archivedAt != null &&
-        !lastMessageIsFromActiveUser &&
-        lastMessageUserDate > archivedAt
+    since: Instant?,
+    message: MessageUiModel,
+    me: OdinId?,
+    isHeardLive: Boolean,
+): Boolean = !message.leavesConversationRow && when (state) {
+    ConversationState.Archived ->
+        if (isHeardLive) !message.isAuthoredBy(me)
+        else !message.isFromActiveUser(me) && since != null && message.sqlUserDate > since
+    // By our own server's clock, both of them.
+    ConversationState.Deleted ->
+        me != null && !message.isFromActiveUser(me) && !message.isDeleted && message.isOneToOne(me) && since != null && message.created > since
+    else -> false
+}
 
 /**
- * Dedup for the cold half. It runs on every sync `Stopped` and on every cold
- * start, so a tag removal that never reaches the local row would otherwise
- * re-fire — and re-enqueue — on every pass. Keyed on the baseline rather than
- * the id alone, so a later re-archive stamps a fresh [Instant] and re-opens the
- * gate. Session-scoped, like `ConversationStream.recoveryAttemptedIds`.
+ * Lets a chat be asked for once. A load runs on every sync `Stopped` and on every cold start, so a write that never
+ * reaches the local row would otherwise be queued again on every pass. Keyed on the time rather than the id alone: archived
+ * or deleted again, the chat may come back again. Session-scoped, like `ConversationStream.recoveryAttemptedIds`.
  */
-internal class AutoUnarchiveGate {
+internal class BringBackGate {
     private val fired = mutableMapOf<Uuid, Instant>()
 
-    fun markFired(conversationId: Uuid, archivedAt: Instant): Boolean =
-        fired.put(conversationId, archivedAt) != archivedAt
+    fun markFired(conversationId: Uuid, since: Instant): Boolean =
+        fired.put(conversationId, since) != since
 }

@@ -291,13 +291,7 @@ class ConversationService(
                 // participant list from the caller. updateConversationInternal uses
                 // replaceEnqueue, so this supersedes any stale pending update.
                 runCatching {
-                    updateConversationInternal(
-                        conversationId = newConversationId,
-                        title = title ?: "",
-                        participants = (normalizedRecipients + domain).distinct(),
-                        archivalStatus = ArchivalStatus.None,
-                        distribute = true,
-                    )
+                    makeActiveAgain(newConversationId, title ?: "", (normalizedRecipients + domain).distinct(), distribute = true)
                 }.onSuccess { audit.checkPass("revive") }
                     .onFailure { e ->
                         audit.threw("revive", e)
@@ -813,13 +807,7 @@ class ConversationService(
                 // We can't create a new file because the server still has the old one.
                 Logger.d("ConversationService: undeleting note-to-self conversation $noteToSelfId")
                 audit.step(1, "undelete: updateConversationInternal(archivalStatus=None, distribute=false)")
-                updateConversationInternal(
-                    conversationId = noteToSelfId,
-                    title = "",
-                    participants = listOf(domain),
-                    archivalStatus = ArchivalStatus.None,
-                    distribute = false
-                )
+                makeActiveAgain(noteToSelfId, title = "", participants = listOf(domain), distribute = false)
                 audit.step(2, "pinConversation")
                 pinConversation(noteToSelfId)
                 audit.finish("undeleted + pinned")
@@ -1877,6 +1865,36 @@ class ConversationService(
             audit.finish()
         } catch (e: Throwable) { audit.threw("execution", e); audit.finish("threw"); throw e }
         // ---- end DEBUG ----
+    }
+
+    /** For a message of [person] that [bringsBack] it. Only our own server is told. Nothing to do when another device was first. */
+    suspend fun bringBackConversation(conversationId: Uuid, person: OdinId?) {
+        val file = getConversationHomebaseFile(conversationId) ?: return
+        if (file.isSoftDeleted()) {
+            // First: a chat that is active again would keep them.
+            optimisticWriter.clearDeletedConversationTexts(chatDrive, conversationId)
+            val people = listOfNotNull(person, credentialsManager.requireActiveDomain())
+            makeActiveAgain(conversationId, title = "", people, distribute = false, applyLocally = true)
+        }
+        if (ChatProtocol.ConversationArchivedTag in file.fileMetadata.localAppData?.tags.orEmpty()) unarchiveConversation(conversationId)
+    }
+
+    private suspend fun makeActiveAgain(
+        conversationId: Uuid,
+        title: String,
+        participants: List<OdinId>,
+        distribute: Boolean,
+        applyLocally: Boolean = false,
+    ) {
+        updateConversationInternal(
+            conversationId = conversationId,
+            title = title,
+            participants = participants,
+            archivalStatus = ArchivalStatus.None,
+            distribute = distribute,
+            applyOptimisticContentLocally = applyLocally,
+        )
+        optimisticWriter.clearConversationDeletedAt(chatDrive, conversationId, dependencyUniqueId = conversationId)
     }
 
     suspend fun pinConversation(conversationId: Uuid) {
