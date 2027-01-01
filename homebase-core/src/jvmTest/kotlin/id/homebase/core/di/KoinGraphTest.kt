@@ -50,6 +50,7 @@ class KoinGraphTest {
                 definition<id.homebase.api.sync.DriveSyncManager>(kotlin.collections.Map::class),
                 definition<id.homebase.core.session.IdentitySessionScope>(org.koin.core.Koin::class),
                 definition<id.homebase.core.avatars.OwnerAvatarStatus>(kotlinx.coroutines.flow.Flow::class),
+                definition<id.homebase.core.security.SecurityCheck>(kotlinx.coroutines.flow.StateFlow::class, kotlin.Function1::class, kotlin.time.Clock::class),
                 definition<id.homebase.core.sync.BackgroundSyncOrchestrator>(kotlinx.coroutines.flow.StateFlow::class),
                 definition<id.homebase.chat.services.ChatMessageStream>(kotlin.Function0::class),
                 definition<id.homebase.core.contacts.ConnectionService>(kotlin.Function1::class, kotlin.Function0::class),

@@ -77,10 +77,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.LocalContentColor
@@ -217,6 +219,8 @@ import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.core.ui.screens.card.StartCardHostWhenSettled
 import id.homebase.core.ui.screens.profile.ProfileAvatarEditScreen
 import id.homebase.core.ui.screens.account.AccountSettingsScreen
+import id.homebase.core.ui.screens.domain.YourDomainScreen
+import id.homebase.core.ui.screens.security.SecurityScreen
 import id.homebase.core.ui.screens.settings.SettingsActions
 import id.homebase.core.ui.screens.settings.SettingsCategory
 import id.homebase.core.ui.screens.settings.AppsPage
@@ -294,6 +298,7 @@ import id.homebase.core.ui.screens.banner.TopBannerHost
 import id.homebase.core.ui.screens.storage.StorageFullHost
 import id.homebase.core.ui.screens.nudge.DataUpgradeCard
 import id.homebase.core.ui.screens.nudge.PublicPageNudge
+import id.homebase.core.ui.screens.nudge.SecurityCard
 import id.homebase.core.ui.screens.syncprompt.DriveSyncPromptHost
 import id.homebase.core.ui.screens.storage.StorageSettingsScreen
 import id.homebase.core.ui.screens.widget.RichTextExample
@@ -365,6 +370,7 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.io.files.Path
+import id.homebase.core.widget.AttentionMark
 import id.homebase.core.widget.UpdateAvailableBanner
 import id.homebase.imageeditor.ui.CropScreen
 import id.homebase.imageeditor.ui.DrawScreen
@@ -400,6 +406,7 @@ import androidx.compose.ui.window.DialogProperties
 import id.homebase.resources.profile_card_nfc_shared
 import id.homebase.resources.pending_upgrade_title
 import id.homebase.resources.database_upgrade_snackbar
+import id.homebase.resources.needs_attention
 import id.homebase.resources.pending_upgrade_message
 import id.homebase.resources.pending_upgrade_confirm
 import id.homebase.resources.upgrade_running_message
@@ -412,6 +419,9 @@ import id.homebase.core.config.HOMEPAGE_MINI_APP
 import id.homebase.core.config.LOCATION_MINI_APP
 import id.homebase.core.config.CONTACTS_MINI_APP
 import id.homebase.core.config.FEED_MINI_APP
+import id.homebase.core.security.SecurityCheck
+import id.homebase.core.security.SecurityHint
+import id.homebase.core.security.SecurityPlace
 import id.homebase.core.ui.screens.feed.FeedTimelineViewModel
 import id.homebase.core.widget.HoverTooltip
 
@@ -502,6 +512,8 @@ fun AppNavHost(
     // Above the NavHost: the picker pops right after starting, and its permission prompt must outlive it.
     val peerCallStarter = rememberPeerCallStarter()
     val isExpanded = isExpandedLayout()
+    val securityCheck = koinInject<SecurityCheck>()
+    val securityHints by securityCheck.hints.collectAsStateWithLifecycle()
     val showNavigationRail = usesNavigationRail()
     // Read in tabRoot: a State, so the keyboard's animation frames don't recompose this whole host.
     val keyboardOpen = keyboardAsState()
@@ -545,6 +557,25 @@ fun AppNavHost(
         navController.openApp(Route.ContactBook)
     }
     val openLocation: () -> Unit = { navController.openApp(Route.Location) }
+    val openSecurityPlace: (SecurityPlace, Boolean) -> Unit = { place, helpOthers ->
+        when {
+            place == SecurityPlace.Email -> navController.openApp(Route.Email)
+            isDesktopOrWeb() && isExpanded -> {
+                if (place == SecurityPlace.YourDomain) SettingsPaneRequest.openYourDomain() else SettingsPaneRequest.openSecurity(helpOthers)
+                navController.closePanes()
+                navController.navigate(Route.Settings) { launchSingleTop = true }
+            }
+            place == SecurityPlace.YourDomain -> navController.navigate(Route.YourDomain) { launchSingleTop = true }
+            else -> {
+                navController.closePanes()
+                // Opened anew, so it asks again for what the tapped notification is about.
+                if (navController.currentBackStackEntry?.destination?.hasRoute(Route.SecuritySettings::class) == true) navController.popBackStack()
+                navController.navigate(Route.SecuritySettings(helpOthers))
+            }
+        }
+    }
+    // The notification collector outlives the window size it started with.
+    val currentOpenSecurityPlace by rememberUpdatedState(openSecurityPlace)
     val openChats: () -> Unit = { navController.openApp(Route.ChatList) }
     val uriHandler = getUriHandler()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -671,10 +702,20 @@ fun AppNavHost(
                 onLater = viewModel::putOffUpgrade,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )
+            // One card at a time: an update, a data upgrade, security, then the public page.
+            val cardRoom = nudgeRoom && !uiState.updateAvailable && pendingUpgradeState is PendingUpgradeState.None
+            // Its own tab already shows an email problem.
+            val securityCard = securityHints.card?.takeUnless { it.place == SecurityPlace.Email && entry.destination.hasRoute<Route.Email>() }
+            SecurityCard(
+                hint = securityCard.takeIf { cardRoom },
+                onReview = { openSecurityPlace(it.place, it == SecurityHint.FriendWaiting) },
+                onLater = securityCheck::later,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
             if (showsNudge) {
                 PublicPageNudge(
                     identityViewModels = identityViewModels,
-                    enabled = nudgeRoom && !uiState.updateAvailable && pendingUpgradeState is PendingUpgradeState.None,
+                    enabled = cardRoom && securityCard == null,
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 )
             }
@@ -939,6 +980,12 @@ fun AppNavHost(
                     )
                 }
 
+                is NotificationNavigationEvent.OpenSecurity -> {
+                    Logger.i(tag = "AppNavHost") { "OpenSecurity received: helpOthers=${event.helpOthers}" }
+                    navController.awaitChatList()
+                    currentOpenSecurityPlace(SecurityPlace.Security, event.helpOthers)
+                }
+
                 is NotificationNavigationEvent.OpenWebDropCompose -> {
                     Logger.i(tag = "AppNavHost") { "OpenWebDropCompose received" }
                     // The share flow seeded WebDropShareFlowState before launching us;
@@ -985,7 +1032,7 @@ fun AppNavHost(
                     navController.awaitChatList()
                     if (event.route == Route.Settings) {
                         // Settings isn't an app: a web #settings link opens it over the one the user is in, in place of an open pane.
-                        while (navController.currentBackStackEntry?.destination is FloatingWindow && navController.popBackStack()) { }
+                        navController.closePanes()
                         navController.navigate(Route.Settings) { launchSingleTop = true }
                     } else {
                         navController.openApp(event.route)
@@ -1066,6 +1113,7 @@ fun AppNavHost(
                                     selected = isSelected,
                                     showCallsBadge = callsBadge,
                                     showEmailBadge = emailUnreadCount > 0,
+                                    emailNeedsAttention = securityHints.at(SecurityPlace.Email),
                                     showLocationBadge = locationAttention,
                                 )
                             },
@@ -1121,6 +1169,7 @@ fun AppNavHost(
                                     selected = !settingsOpen && selectedItem == topLevelRoute,
                                     showCallsBadge = callsBadge,
                                     showEmailBadge = emailUnreadCount > 0,
+                                    emailNeedsAttention = securityHints.at(SecurityPlace.Email),
                                     showLocationBadge = locationAttention,
                                     onClick = { navController.openApp(topLevelRoute.route) })
                             }
@@ -1140,6 +1189,7 @@ fun AppNavHost(
                                 RailActionItem(
                                     icon = Icons.Outlined.Settings,
                                     contentDescription = stringResource(MR.string.settings),
+                                    needsAttention = securityHints.inSettings,
                                     onClick = {
                                         val page = AppsPage.of(selectedTab)
                                         when {
@@ -1592,8 +1642,9 @@ fun AppNavHost(
                                     )
                                     val connectRequestViewModel: ConnectRequestViewModel = koinViewModel()
                                     // Where Settings shows as a pane, the banner opens it on Account; elsewhere the Account page
-                                    val settingsIsPane = isDesktopOrWeb() && isExpandedLayout()
                                     // The list and the open conversation share this route, so one banner covers both
+                                    // Read here: a width the NavHost builder captures rebuilds the graph, and the back stack, on a resize.
+                                    val settingsIsPane = isDesktopOrWeb() && isExpandedLayout()
                                     StorageFullHost(onOpenAccount = {
                                         if (settingsIsPane) {
                                             SettingsPaneRequest.open(SettingsCategory.Account)
@@ -1968,6 +2019,9 @@ fun AppNavHost(
                                         viewModel = koinViewModel(),
                                         actions = SettingsActions(
                                             onBack = LocalPaneClose.current,
+                                            onSecurity = {
+                                                navController.navigate(Route.SecuritySettings())
+                                            },
                                             onApps = {
                                                 navController.navigate(Route.AppsSettings)
                                             },
@@ -2730,6 +2784,16 @@ fun AppNavHost(
                                 }
                             }
 
+                            paneDestination<Route.SecuritySettings>(onDismiss = { navController.popBackStack() }) { entry ->
+                                if (isAuthenticated) {
+                                    SecurityScreen(
+                                        viewModel = koinViewModel(),
+                                        onBackClick = { navController.popBackStack() },
+                                        helpOthers = entry.toRoute<Route.SecuritySettings>().helpOthers,
+                                    )
+                                }
+                            }
+
                             paneDestination<Route.AccountSettings>(onDismiss = { navController.popBackStack() }) { entry ->
                                 if (isAuthenticated) {
                                     AccountSettingsScreen(
@@ -2738,6 +2802,16 @@ fun AppNavHost(
                                         settingsViewModel = koinViewModel(
                                             viewModelStoreOwner = rememberSettingsOwner(navController, entry),
                                         ),
+                                        onOpenDomain = { navController.navigate(Route.YourDomain) },
+                                        onBackClick = { navController.popBackStack() },
+                                    )
+                                }
+                            }
+
+                            paneDestination<Route.YourDomain>(onDismiss = { navController.popBackStack() }) {
+                                if (isAuthenticated) {
+                                    YourDomainScreen(
+                                        viewModel = koinViewModel(),
                                         onBackClick = { navController.popBackStack() },
                                     )
                                 }
@@ -3044,6 +3118,7 @@ internal fun RailItem(
     showEmailBadge: Boolean,
     showLocationBadge: Boolean,
     onClick: () -> Unit,
+    emailNeedsAttention: Boolean = false,
 ) {
     val indicatorColor by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
@@ -3062,6 +3137,7 @@ internal fun RailItem(
                 showCallsBadge = showCallsBadge,
                 showEmailBadge = showEmailBadge,
                 showLocationBadge = showLocationBadge,
+                emailNeedsAttention = emailNeedsAttention,
                 size = RailIconSize,
                 tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
                 else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -3076,6 +3152,7 @@ internal fun RailItem(
 private fun RailActionItem(
     icon: ImageVector,
     contentDescription: String,
+    needsAttention: Boolean = false,
     onClick: () -> Unit,
 ) = HoverTooltip(contentDescription) {
     Box(
@@ -3083,12 +3160,14 @@ private fun RailActionItem(
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            modifier = Modifier.size(RailIconSize),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        BadgedBox(badge = { if (needsAttention) AttentionMark(Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape), size = 14.dp) }) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(RailIconSize),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -3099,6 +3178,7 @@ internal fun TopLevelNavIcon(
     showCallsBadge: Boolean = false,
     showEmailBadge: Boolean = false,
     showLocationBadge: Boolean = false,
+    emailNeedsAttention: Boolean = false,
     size: Dp = 24.dp,
     tint: Color = LocalContentColor.current,
 ) {
@@ -3113,7 +3193,7 @@ internal fun TopLevelNavIcon(
     val badged = (topLevelRoute is TopLevelRoute.ContactBook && showCallsBadge) ||
         // Count-less: the dot says "there is mail", and the number itself lives on
         // the Email setup screen where there is room to say what it means.
-        (topLevelRoute is TopLevelRoute.Email && showEmailBadge) ||
+        (topLevelRoute is TopLevelRoute.Email && (showEmailBadge || emailNeedsAttention)) ||
         // A person I can locate has gone quiet for over 2 days (EmergencyContactService.hasStale).
         (topLevelRoute is TopLevelRoute.Location && showLocationBadge)
 
@@ -3121,7 +3201,7 @@ internal fun TopLevelNavIcon(
         val badgeDescription = when (topLevelRoute) {
             is TopLevelRoute.Location -> stringResource(MR.string.location_attention_cd)
             is TopLevelRoute.ContactBook -> stringResource(MR.string.calls_missed_badge_cd)
-            else -> null
+            is TopLevelRoute.Email -> if (emailNeedsAttention) stringResource(MR.string.needs_attention) else null
         }
         BadgedBox(
             badge = {

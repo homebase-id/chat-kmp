@@ -98,20 +98,22 @@ internal fun buildCompanionAppUrlEvent(
                 "https://$ownDomain/apps/community/redirect/$typeId/$tagId"
             )
 
-        OWNER_APP_ID -> {
-            val path = when (typeId) {
-                OWNER_SHARD_REQUESTED_TYPE_ID -> "security/release-shards"
-                OWNER_RISK_REPORT_GENERATED_TYPE_ID -> "security/overview"
-                else -> "connections"
-            }
-            NotificationNavigationEvent.OpenUrl("https://$ownDomain/owner/$path")
-        }
+        OWNER_APP_ID ->
+            NotificationNavigationEvent.OpenUrl("https://$ownDomain/owner/connections")
 
         MAIL_APP_ID ->
             NotificationNavigationEvent.OpenUrl("https://$ownDomain/apps/mail/inbox/$typeId")
 
         else -> null
     }
+}
+
+/** The two owner notifications Settings > Security answers; null for any other. */
+internal fun buildSecurityTapEvent(appId: String, typeId: String): NotificationNavigationEvent.OpenSecurity? = when {
+    appId != OWNER_APP_ID -> null
+    typeId == OWNER_RISK_REPORT_GENERATED_TYPE_ID -> NotificationNavigationEvent.OpenSecurity(helpOthers = false)
+    typeId == OWNER_SHARD_REQUESTED_TYPE_ID -> NotificationNavigationEvent.OpenSecurity(helpOthers = true)
+    else -> null
 }
 
 /** Apps whose notifications open the logged-in identity's own web app in the browser. */
@@ -134,7 +136,7 @@ internal fun buildFeedTapEvent(tagId: String): NotificationNavigationEvent {
 /**
  * Routes a tapped owner-app connection-request notification to the in-app contact detail for the
  * requester, where it can be reviewed and accepted (with the add-to-circles picker) — instead of
- * the owner web console in the browser, which is where every other owner notification goes via
+ * the owner web console in the browser, which is where most other owner notifications go via
  * [buildCompanionAppUrlEvent].
  *
  * Unlike the companion URLs, this one is keyed on the *sender*: they're the identity asking to
@@ -781,6 +783,7 @@ class NotificationService(
             }
             val connectionRequestTap =
                 buildConnectionRequestTapEvent(appId, typeId, notification.senderId)
+            val securityTap = buildSecurityTapEvent(appId, typeId)
             when {
                 // The old Moments app's posts and comments ride on the chat appId (a post has
                 // typeId == tagId, a comment the sentinel tagId). That app is gone, so the tap
@@ -816,7 +819,7 @@ class NotificationService(
 
                 // An incoming connection request is reviewable in-app (contact detail shows the
                 // requester's public profile as the connection review), so it opens
-                // there instead of bouncing to the owner web console like the owner app's other
+                // there instead of bouncing to the owner web console like most of the owner app's
                 // notifications. Sits ahead of the companion branch, which OWNER_APP_ID would
                 // otherwise claim; a payload with no sender leaves this null and falls through to
                 // it unchanged, since without a domain there's no contact to open.
@@ -827,6 +830,8 @@ class NotificationService(
                     }
                     emitNavigationEvent(connectionRequestTap)
                 }
+
+                securityTap != null -> emitNavigationEvent(securityTap)
 
                 appId == FEED_APP_ID ->
                     emitNavigationEvent(buildFeedTapEvent(tagId))

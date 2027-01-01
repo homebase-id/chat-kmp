@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -32,8 +33,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.client.storage.HostingProvider
+import id.homebase.core.security.Checked
+import id.homebase.core.security.SecurityCheck
+import id.homebase.core.security.SecurityPlace
+import id.homebase.core.security.orNull
 import id.homebase.core.ui.screens.nudge.publicPageProvider
 import id.homebase.core.ui.screens.settings.SettingsUiAction
 import id.homebase.core.ui.screens.settings.SettingsUiDialog
@@ -41,6 +47,7 @@ import id.homebase.core.ui.screens.settings.SettingsUiEvent
 import id.homebase.core.ui.screens.settings.SettingsViewModel
 import id.homebase.core.ui.screens.storage.AccountStorageCard
 import id.homebase.core.ui.screens.storage.ErrorCard
+import id.homebase.core.util.formatMediumDate
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.widget.DialogButtons
 import id.homebase.core.widget.DialogCard
@@ -50,8 +57,11 @@ import id.homebase.core.widget.SettingsRow
 import id.homebase.core.widget.SettingsRowAction
 import id.homebase.core.widget.SettingsSectionHeader
 import id.homebase.core.ui.screens.settings.SettingsDetailScaffold
+import id.homebase.core.ui.screens.settings.attentionMark
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
+import id.homebase.resources.domain_desc
+import id.homebase.resources.domain_title
 import id.homebase.resources.plan_free_up_body
 import id.homebase.resources.plan_free_up_button
 import id.homebase.resources.plan_free_up_title
@@ -74,6 +84,8 @@ import id.homebase.resources.settings_danger_zone
 import id.homebase.resources.settings_delete_account
 import id.homebase.resources.settings_delete_account_desc
 import id.homebase.resources.settings_delete_account_dialog_text
+import id.homebase.resources.settings_delete_account_not_checked
+import id.homebase.resources.settings_delete_account_scheduled
 import id.homebase.resources.settings_delete_account_dialog_title
 import id.homebase.resources.settings_logout
 import id.homebase.resources.settings_logout_desc
@@ -81,7 +93,9 @@ import id.homebase.resources.settings_logout_in_progress
 import id.homebase.resources.settings_open_owner_console
 import id.homebase.resources.storage_account_full
 import id.homebase.resources.storage_full_upload_failed
+import kotlin.time.Instant
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
 
 /**
  * Settings > Account: the plan and storage, what to do when it is full, log out, and delete account. The
@@ -94,11 +108,13 @@ import org.jetbrains.compose.resources.stringResource
 fun AccountSettingsScreen(
     viewModel: AccountSettingsViewModel,
     settingsViewModel: SettingsViewModel,
+    onOpenDomain: () -> Unit,
     onBackClick: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
     val uriHandler = getUriHandler()
+    val hints by koinInject<SecurityCheck>().hints.collectAsStateWithLifecycle()
 
     LaunchedEffect(uiState.uiEvent) {
         when (val event = uiState.uiEvent) {
@@ -108,6 +124,11 @@ fun AccountSettingsScreen(
                 uriHandler.openUrl(event.url)
             }
         }
+    }
+
+    LifecycleResumeEffect(viewModel) {
+        viewModel.onAction(AccountSettingsUiAction.CameBack)
+        onPauseOrDispose {}
     }
 
     // Only the events this screen's actions raise; the hub's own (profile editing) stay for the hub
@@ -132,6 +153,7 @@ fun AccountSettingsScreen(
             onDismiss = settingsViewModel::dialogClosed,
             onOpenOwnerConsole = {
                 settingsViewModel.dialogClosed()
+                viewModel.onAction(AccountSettingsUiAction.DeletionPageOpened)
                 settingsViewModel.onAction(SettingsUiAction.OpenOwnerConsoleClicked)
             },
         )
@@ -143,6 +165,8 @@ fun AccountSettingsScreen(
             onAction = viewModel::onAction,
             onLogout = { settingsViewModel.onAction(SettingsUiAction.LogoutClicked) },
             onDeleteAccount = { settingsViewModel.onAction(SettingsUiAction.DeleteAccount) },
+            onOpenDomain = onOpenDomain,
+            domainNeedsAttention = hints.at(SecurityPlace.YourDomain),
             onBackClick = onBackClick,
         )
 
@@ -163,7 +187,9 @@ fun AccountSettingsUi(
     onAction: (AccountSettingsUiAction) -> Unit,
     onLogout: () -> Unit,
     onDeleteAccount: () -> Unit,
+    onOpenDomain: () -> Unit,
     onBackClick: () -> Unit,
+    domainNeedsAttention: Boolean = false,
 ) {
     if (uiState.showUpgradeDialog) {
         UpgradeDialog(
@@ -191,6 +217,14 @@ fun AccountSettingsUi(
 
         Spacer(modifier = Modifier.height(16.dp))
         SettingsRow(
+            modifier = Modifier.testTag("yourDomainButton"),
+            icon = Icons.Outlined.Dns,
+            title = stringResource(MR.string.domain_title),
+            supportingText = stringResource(MR.string.domain_desc),
+            action = SettingsRowAction.Navigate(onOpenDomain),
+            status = attentionMark(domainNeedsAttention),
+        )
+        SettingsRow(
             modifier = Modifier.testTag("logoutButton"),
             icon = Icons.AutoMirrored.Outlined.Logout,
             title = stringResource(MR.string.settings_logout),
@@ -206,12 +240,22 @@ fun AccountSettingsUi(
             modifier = Modifier.testTag("deleteAccountButton"),
             icon = Icons.Outlined.Delete,
             title = stringResource(MR.string.settings_delete_account),
-            supportingText = stringResource(MR.string.settings_delete_account_desc),
+            supportingText = deletionStatus(uiState.plannedDeletion),
             isDestructive = true,
             action = SettingsRowAction.Invoke(onClick = onDeleteAccount),
         )
 
         Spacer(modifier = Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun deletionStatus(planned: Checked<Long?>): String {
+    val date = planned.orNull()
+    return when {
+        date != null -> stringResource(MR.string.settings_delete_account_scheduled, formatMediumDate(Instant.fromEpochMilliseconds(date)))
+        planned is Checked.Failed -> stringResource(MR.string.settings_delete_account_not_checked)
+        else -> stringResource(MR.string.settings_delete_account_desc)
     }
 }
 

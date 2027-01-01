@@ -6,6 +6,7 @@ package id.homebase.core.ui.screens.settings
  */
 data class SettingsActions(
     val onBack: () -> Unit,
+    val onSecurity: () -> Unit,
     val onApps: () -> Unit,
     val onNotifications: () -> Unit,
     val onAppearance: () -> Unit,
