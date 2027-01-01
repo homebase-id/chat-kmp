@@ -972,11 +972,12 @@ fun AppNavHost(
 
                 is NotificationNavigationEvent.OpenNewContacts -> {
                     Logger.i(tag = "AppNavHost") { "OpenNewContacts received" }
-                    navController.awaitChatList()
-                    // A restored stack has the chat list before sign-in is back, and with it the contact book.
+                    // First: a restored stack holds the chat list before sign-in is back, and loses it if that fails.
                     val contactBook = snapshotFlow { currentContactBookViewModel }.filterNotNull().first()
-                    // An old search would hide who the notification is about.
+                    navController.awaitChatList()
+                    // An old search or an open circle would hide who the notification is about.
                     contactBook.onAction(ContactBookUiAction.SearchChanged(""))
+                    contactBook.onAction(ContactBookUiAction.CircleMembersDismiss)
                     currentOpenContacts(ContactTab.NEW)
                 }
 
