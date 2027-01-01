@@ -17,6 +17,7 @@ import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.MainIndexMetaHelpers
@@ -45,8 +46,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -151,12 +154,26 @@ internal class ChatMessageStreamTestFixture private constructor(
         )
     }
 
+    /** The chat as the screen has it, kept for the whole test: collected anew, it would read all of it anew. */
+    val screen: StateFlow<ChatMessagesData> by lazy {
+        stream.observeMessages(conversationId).also { screen -> CoroutineScope(Dispatchers.Default + background).launch { screen.collect { } } }
+    }
+
+    /** What the screen has once it caught up with the window and the database, or still has after 5 s. */
+    suspend fun onScreen(): ChatMessagesData.Messages = withContext(Dispatchers.Default) {
+        val startsAt = dbm.chatReadCount.selectFirstActiveMessageSentAt(testIdentityId, chatDriveId, conversationId) ?: Long.MAX_VALUE
+        val caughtUp = ChatMessagesData.Messages(stream.window(conversationId) ?: MessageWindow(), UnixTimeUtc(startsAt).toInstant())
+        withTimeoutOrNull(5_000) { screen.first { it == caughtUp } }
+        screen.value as ChatMessagesData.Messages
+    }
+
     /** As our server leaves it: without its unique id, so it goes by its file id from then on. */
     fun deleted(file: HomebaseFile): HomebaseFile = file.copy(
         fileState = FileState.Deleted,
         fileMetadata = file.fileMetadata.copy(
             updated = file.fileMetadata.updated.addMilliseconds(1),
             appData = file.fileMetadata.appData.copy(uniqueId = null, content = ""),
+            localAppData = null,
         ),
     )
 

@@ -145,9 +145,11 @@ internal abstract class ChatOnDeviceTest {
 
         suspend fun restarted() = Device(server, ChatMessageStreamTestFixture.build(scope, httpClient = server.client, inner = database), database, scope)
 
-        suspend fun startsAt() = stream.startsAt(conversationId).first()
+        init {
+            app.screen
+        }
 
-        suspend fun shown() = window.shown(startsAt())
+        suspend fun shown() = app.onScreen().shown
 
         suspend fun assertShows(vararg messages: List<Sent>) = assertEquals(describe(messages.flatMap { it }.map { it.at }), describe(shown().map { it.sqlUserDate.toEpochMilliseconds() }))
     }

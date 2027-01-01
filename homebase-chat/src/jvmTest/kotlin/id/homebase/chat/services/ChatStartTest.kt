@@ -2,20 +2,27 @@
 
 package id.homebase.chat.services
 
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlCursor
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.db.SqlPreparedStatement
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.drives.files.LocalAppMetadata
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.sync.database.MainIndexMetaHelpers
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
@@ -108,31 +115,118 @@ internal class ChatStartTest : ChatOnDeviceTest() {
         assertTrue(device.stream.isMessageInWindow(conversationId, messages[10].id))
     }
 
-    /** The screen collects it beside the window: it has to move by itself, both ways. */
     @Test
-    fun theStartMovesWithTheDatabase() = onDevice(Server(10)) { device ->
+    fun theStartMovesWithTheDatabaseBothWays() = onDevice(Server(10)) { device ->
         val messages = device.server.messages
-        val joined = messages[4]
-        device.app.commit(device.file(joined).asStatus())
-        device.has(*messages.drop(2).filter { it != joined }.toTypedArray(), completeSince = everything)
-        val starts = Channel<Long>(Channel.UNLIMITED)
-        backgroundScope.launch(Dispatchers.Default) { device.stream.startsAt(conversationId).collect { starts.send(it.toEpochMilliseconds()) } }
-        suspend fun push(vararg files: HomebaseFile) {
-            files.forEach { device.app.commit(it) }
-            device.app.eventBus.emit(BackendEvent.DataEvent.BatchReceived(ChatMessageStreamTestFixture.chatDriveId, files.toList()))
-        }
-        assertEquals(messages[2].at, starts.receive())
+        device.has(*messages.drop(2).toTypedArray(), completeSince = everything)
+        device.open()
+        device.assertShows(messages.drop(2))
 
-        push(*messages.drop(2).filter { it != joined }.map { device.deleted(it) }.toTypedArray())
-        assertEquals(joined.at, starts.receive())
-        push(device.deleted(joined))
-        assertEquals(Instant.fromEpochMilliseconds(Long.MAX_VALUE).toEpochMilliseconds(), starts.receive())
-        push(device.file(messages[1]))
-        assertEquals(messages[1].at, starts.receive())
+        comesLive(device, listOf(device.deleted(messages[2])))
+        device.assertShows(messages.drop(3))
+        comesLive(device, listOf(device.file(messages[1])))
+        device.assertShows(messages.drop(1))
 
         device.app.commit(device.file(messages[0]))
         device.app.syncEnds()
-        assertEquals(messages[0].at, starts.receive())
+        device.assertShows(messages)
+    }
+
+    /** Nothing tells of a page that is saved: the screen learns of it with the window. */
+    @Test
+    fun whatAPageFromOurServerBringsShowsAtOnce() = onDevice(Server(400)) { device ->
+        val messages = device.server.messages
+        device.has(*messages.takeLast(page).toTypedArray(), completeSince = after(400 - page))
+        device.open()
+        device.assertShows(messages.takeLast(page))
+        device.scrollUp()
+        device.assertShows(messages.takeLast(2 * page))
+
+        assertEquals(AroundMessage.Shown, device.stream.fetchAround(conversationId, messages[50].id))
+
+        assertFalse(device.stream.reloadIfNothingShows(conversationId, device.app.onScreen()))
+        device.assertShows(messages.subList(50 - page / 2, 51 + page / 2))
+    }
+
+    @Test
+    fun aSyncLeavesAChatWithHundredsOfDeletedMessagesWhereItIs() = onDevice(Server(701)) { device ->
+        val messages = device.server.messages
+        device.hasDeleted(messages.take(600))
+        device.has(*messages.subList(600, 700).toTypedArray(), completeSince = everything)
+        device.open()
+        device.scrollUpToTheOldestHere()
+        device.assertShows(messages.subList(600, 700))
+
+        device.app.commit(device.file(messages.last()))
+        runCurrent()
+        device.app.syncEnds()
+
+        device.assertShows(messages.drop(600))
+    }
+
+    @Test
+    fun olderMessagesOfTheSameMillisecondAreStillToCome() = onDevice(Server(100) { STEP }) { device ->
+        device.has(*device.server.messages.toTypedArray(), completeSince = everything)
+        device.open()
+        assertEquals(page, device.shown().size)
+        assertTrue(device.app.onScreen().showsOlder)
+    }
+
+    @Test
+    fun aPinnedMessageGoesWithTheChatAlsoWhenASyncClearsIt() = onDevice(Server(10)) { device ->
+        val messages = device.server.messages
+        val pinned = device.file(messages[5]).let {
+            it.copy(fileMetadata = it.fileMetadata.copy(localAppData = LocalAppMetadata(tags = listOf(ChatProtocol.MessagePinnedTag))))
+        }
+        MainIndexMetaHelpers.HomebaseFileProcessor(device.app.dbm)
+            .baseUpsertEntryZapZap(ChatMessageStreamTestFixture.testIdentityId, ChatMessageStreamTestFixture.chatDriveId, listOf(pinned), cursor = null)
+        device.has(*(messages - messages[5]).toTypedArray(), completeSince = everything)
+        device.open()
+        val bar = device.stream.observePinnedMessages(conversationId)
+        assertEquals(listOf(messages[5].id), bar.first { it.isNotEmpty() }.map { it.id })
+
+        MainIndexMetaHelpers.HomebaseFileProcessor(device.app.dbm)
+            .baseUpsertEntryZapZap(ChatMessageStreamTestFixture.testIdentityId, ChatMessageStreamTestFixture.chatDriveId, messages.map { device.deleted(it) }, cursor = null)
+        runCurrent()
+        device.app.syncEnds()
+
+        bar.first { it.isEmpty() }
+    }
+
+    @Test
+    fun aStartThatCantBeReadLeavesTheLastOne() = runTest {
+        var isBroken = false
+        val app = ChatMessageStreamTestFixture.build(this) { inner ->
+            object : SqlDriver by inner {
+                override fun <R> executeQuery(
+                    identifier: Int?, sql: String, mapper: (SqlCursor) -> QueryResult<R>, parameters: Int, binders: (SqlPreparedStatement.() -> Unit)?,
+                ): QueryResult<R> {
+                    if (isBroken && "ORDER BY userDate\n" in sql) throw IllegalStateException("database is closed")
+                    return inner.executeQuery(identifier, sql, mapper, parameters, binders)
+                }
+            }
+        }
+        suspend fun shows(vararg sentAt: Long) = withContext(Dispatchers.Default) {
+            withTimeout(5_000) { app.screen.first { data -> (data as? ChatMessagesData.Messages)?.shown?.map { it.sqlUserDate.toEpochMilliseconds() } == sentAt.toList() } }
+        }
+        suspend fun arrives(sentAt: Long) {
+            val file = app.buildMessageFile(sentAt)
+            app.commit(file)
+            app.eventBus.emit(BackendEvent.DataEvent.BatchReceived(ChatMessageStreamTestFixture.chatDriveId, listOf(file)))
+        }
+        app.commit(app.deleted(app.buildMessageFile(500)))
+        app.seedMessage(1_000)
+        app.screen
+        app.stream.loadConversation(conversationId)
+        shows(1_000)
+
+        isBroken = true
+        arrives(2_000)
+        shows(1_000, 2_000)
+        isBroken = false
+        arrives(800)
+        shows(800, 1_000, 2_000)
+        app.close()
     }
 
     @Test
@@ -196,7 +290,7 @@ internal class ChatStartTest : ChatOnDeviceTest() {
     fun aChatClearedWhileScrolledFarUpGoesToItsNewestOnce() = listOf(0, 1).forEach { written ->
         onDevice(Server(200)) { device ->
             val messages = device.server.messages
-            suspend fun reloads() = device.stream.reloadIfNothingShows(conversationId, device.window, device.startsAt())
+            suspend fun reloads() = device.stream.reloadIfNothingShows(conversationId, device.app.onScreen())
             device.has(*messages.toTypedArray(), completeSince = everything)
             device.stream.loadConversationAroundMessage(conversationId, messages[50].id)
             assertFalse(reloads())
@@ -295,7 +389,7 @@ internal class ChatStartTest : ChatOnDeviceTest() {
         assertEquals(listOf(page, 1, page), device.server.asked.map { it.resultOptionsRequest.maxRecords })
     }
 
-    private suspend fun Device.startsHere() = !window.showsOlder(startsAt()) && !window.serverHasMoreOlder
+    private suspend fun Device.startsHere() = app.onScreen().let { !it.showsOlder && !it.window.serverHasMoreOlder }
 
     private suspend fun Device.deleted(sent: Sent): HomebaseFile = app.deleted(
         app.dbm.driveMainIndex.selectHomebaseFileByUnique(ChatMessageStreamTestFixture.testIdentityId, ChatMessageStreamTestFixture.chatDriveId, sent.id)

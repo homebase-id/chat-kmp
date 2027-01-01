@@ -2093,10 +2093,7 @@ class ConversationListViewModel(
                     loadingOlderMessages(conversationId, saysWhyItFailed = false) { chatMessageStream.fillWindow(conversationId) }
                 }
 
-                combine(
-                    chatMessageStream.observeMessages(conversationId), chatMessageStream.startsAt(conversationId),
-                    exitOf(conversationId).distinctUntilChanged(), ::Triple,
-                ).collect { (messageState, startsAt, exitedAt) ->
+                chatMessageStream.observeMessages(conversationId).withExit(exitOf(conversationId)).collect { (messageState, exitedAt) ->
                     when (messageState) {
                         is ChatMessagesData.Initializing -> {
                             // ignore
@@ -2104,17 +2101,10 @@ class ConversationListViewModel(
 
                         is ChatMessagesData.Messages -> {
                             val window = messageState.window
-                            if (chatMessageStream.reloadIfNothingShows(conversationId, window, startsAt)) return@collect
-                            val windowMessages = window.shown(startsAt)
+                            if (chatMessageStream.reloadIfNothingShows(conversationId, messageState)) return@collect
+                            val windowMessages = messageState.shown
                             var agentUiReplies: List<MessageUiModel> = emptyList()
                             val messagesModels = withContext(Dispatchers.Default) {
-                                // Soft-delete display lives at the SQL layer now (see
-                                // ChatMessageStream.fetchMessages): note-to-self filters
-                                // tombstones out, regular conversations keep them. We let
-                                // the in-memory window mirror SQL on the next page load —
-                                // a just-deleted note-to-self message remains visible as a
-                                // "Deleted File" tombstone briefly and disappears on the
-                                // next visit. Single source of truth.
                                 // Replies to a loaded agent card show on the card, so they neither take a row nor split the agent's cluster.
                                 val (messages, folded) = foldAgentUiReplies(windowMessages.filterNot { it.isHiddenByExit(exitedAt) })
                                 agentUiReplies = folded
@@ -2124,7 +2114,7 @@ class ConversationListViewModel(
                                 // ambiguously between loaded pages and read as "you've
                                 // reached the beginning" when you haven't.
                                 val models: MutableList<MessageListContentModel> = mutableListOf()
-                                if (window.showsOlder(startsAt)) {
+                                if (messageState.showsOlder) {
                                     models.add(MessageListContentModel.LoadingOlder)
                                 } else if (window.serverHasMoreOlder) {
                                     // Local EOS: older history may still exist on the server.
@@ -2174,7 +2164,7 @@ class ConversationListViewModel(
                             // persist below still sees the id it landed on.
                             val targetMessageId = jumpCoordinator.pendingTarget
                             val indexOfMessageForScroll =
-                                (jumpCoordinator.resolvePendingJump(messagesModels)
+                                (jumpCoordinator.resolvePendingJump(messagesModels, isBeforeStart = messageState::hides)
                                     as? JumpTargetResolution.Landed)?.index
 
                             val newScroll = when {

@@ -10,7 +10,6 @@ import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.chat.data.MessageUiModel
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -233,6 +232,7 @@ class ChatMessageStreamLoadRaceTest {
         val fixture = buildFixture(this)
         val files = List(100) { fixture.buildMessageFile(userDateMs = (it + 1) * 1_000L) }
         files.forEach { fixture.commit(it) }
+        fixture.screen
         open(fixture.stream)
         val deleted = files.map { fixture.deleted(it) }
         val stop = gate.armNextRead(read)
@@ -250,7 +250,7 @@ class ChatMessageStreamLoadRaceTest {
         }
         stop.release()
         loading.join()
-        return checkNotNull(fixture.stream.window(conversationId)).shown(fixture.stream.startsAt(conversationId).first()).also { fixture.close() }
+        return fixture.onScreen().shown.also { fixture.close() }
     }
 
     @Test

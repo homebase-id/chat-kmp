@@ -40,8 +40,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -184,14 +185,20 @@ class ChatMessageStream(
 
     // ---------- PUBLIC API ----------
 
-    fun observeMessages(conversationId: Uuid): StateFlow<ChatMessagesData> =
-        paginatedState
-            .windows
-            .map { windows ->
-                val window = windows[conversationId] ?: MessageWindow()
-                ChatMessagesData.Messages(window)
+    /** The window of a chat and where the chat starts, read again for each window and each change of the database. */
+    fun observeMessages(conversationId: Uuid): StateFlow<ChatMessagesData> = flow {
+        var startsAt = Instant.DISTANT_PAST
+        combine(paginatedState.windows, merge(databaseChanges(conversationId), flowOf(Unit))) { windows, _ -> windows[conversationId] ?: MessageWindow() }
+            .collect { window ->
+                try {
+                    startsAt = firstActiveSentAt(conversationId).toInstant()
+                } catch (e: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    Logger.w(throwable = e, tag = "ChatPaging") { "Couldn't read where $conversationId starts" }
+                }
+                emit(ChatMessagesData.Messages(window, startsAt))
             }
-            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), ChatMessagesData.Initializing)
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), ChatMessagesData.Initializing)
 
     /** The chat database may have changed for [conversationId]: a batch touching it, a finished sync, an upload ending. */
     fun databaseChanges(conversationId: Uuid): Flow<Unit> = eventBus.events
@@ -207,16 +214,12 @@ class ChatMessageStream(
         .map { }
 
     /** When the oldest message of [conversationId] that isn't deleted was sent: what is before that doesn't show. */
-    fun startsAt(conversationId: Uuid): Flow<Instant> = merge(databaseChanges(conversationId), flowOf(Unit))
-        .map { firstActiveSentAt(conversationId).toInstant() }
-        .distinctUntilChanged()
-
     private suspend fun firstActiveSentAt(conversationId: Uuid): UnixTimeUtc {
         val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
         return UnixTimeUtc(dbm.chatReadCount.selectFirstActiveMessageSentAt(identityId, chatDrive, conversationId) ?: Long.MAX_VALUE)
     }
 
-    /** What is worth reading: nothing from before [startsAt], nor what the chat isn't filled down to yet. */
+    /** What is worth reading: nothing from before the chat starts, nor what it isn't filled down to yet. */
     private suspend fun showsFrom(conversationId: Uuid, filledFrom: TimeRowCursor?) =
         TimeRowCursor.startOf(maxOf(firstActiveSentAt(conversationId), filledFrom?.time ?: UnixTimeUtc.ZeroTime))
 
@@ -296,7 +299,7 @@ class ChatMessageStream(
         paginatedState.beginInitialLoad(conversationId)
         val racedConcurrentWrite = try {
             val filledFrom = serverHistory.filledFrom(conversationId)
-            val result = fetchWindowPage(conversationId, showsFrom(conversationId, filledFrom))
+            val result = fetchWindowPage(conversationId, filledFrom)
             val elapsed = start.elapsedNow()
             Logger.d("ChatMessageStream: loadConversation($conversationId) → ${result.records.size} messages in $elapsed (hasMore=${result.hasMoreRows})")
             paginatedState.setInitialWindow(
@@ -371,7 +374,7 @@ class ChatMessageStream(
             val start = TimeSource.Monotonic.markNow()
             val filledFrom = serverHistory.filledFrom(conversationId)
             if (reloadIfCutOff(conversationId, filledFrom)) return
-            val result = fetchWindowPage(conversationId, showsFrom(conversationId, filledFrom), window.olderCursor)
+            val result = fetchWindowPage(conversationId, filledFrom, window.olderCursor)
             if (!joins(conversationId, window) { it.olderCursor }) {
                 paginatedState.setLoadingOlder(conversationId, false)
                 return
@@ -407,8 +410,8 @@ class ChatMessageStream(
     }
 
     /** A chat cleared while it was scrolled far up shows nothing, not even what is new: it is loaded again, from the newest. True when it was. */
-    suspend fun reloadIfNothingShows(conversationId: Uuid, window: MessageWindow, startsAt: Instant): Boolean {
-        val isLeftBehind = window.hasNewerMessages && window.shown(startsAt).isEmpty()
+    suspend fun reloadIfNothingShows(conversationId: Uuid, messages: ChatMessagesData.Messages): Boolean {
+        val isLeftBehind = messages.window.hasNewerMessages && messages.shown.isEmpty()
         if (isLeftBehind) loadConversation(conversationId)
         return isLeftBehind
     }
@@ -456,7 +459,7 @@ class ChatMessageStream(
             // Not the page's own: a fresh sync in between may have moved it.
             val filledFrom = serverHistory.filledFrom(conversationId)
             if (reloadIfCutOff(conversationId, filledFrom)) return
-            val result = fetchPageJustSaved(conversationId, showsFrom(conversationId, filledFrom), window, askedFrom)
+            val result = fetchPageJustSaved(conversationId, filledFrom, window, askedFrom)
             // For a window with nothing read into it yet, the page is the newest there is.
             val joins = joins(conversationId, window) { it.olderCursor } ||
                 window.hasReadNothing && paginatedState.getWindow(conversationId)?.hasNewerMessages == false
@@ -556,15 +559,9 @@ class ChatMessageStream(
             credentialsManager.requireActiveCredentials().getIdentityId(), conversationId, afterUserDateMs,
         )
 
-    /**
-     * True when [messageId] is present in the cached in-memory window for
-     * [conversationId]. Lets a jump-to-message caller decide whether it needs a
-     * re-seeded (centered) window — see [showAround] and [fetchAround] — or can
-     * reuse the existing one. Returns false when the conversation has no window
-     * cached at all.
-     */
-    fun isMessageInWindow(conversationId: Uuid, messageId: Uuid): Boolean =
-        messageInWindow(conversationId, messageId) != null
+    /** Whether [messageId] is in the window of its chat, and doesn't come from before the chat starts: those are hidden. */
+    suspend fun isMessageInWindow(conversationId: Uuid, messageId: Uuid): Boolean =
+        messageInWindow(conversationId, messageId)?.isBefore(showsFrom(conversationId, filledFrom = null)) == false
 
     /** [messageId] as held by the cached in-memory window, without a DB read. */
     fun messageInWindow(conversationId: Uuid, messageId: Uuid): MessageUiModel? =
@@ -727,7 +724,6 @@ class ChatMessageStream(
                         lookForOlder(conversationId, window, filledFrom, readTo = result.cursor)
                     }
                     paginatedState.setFilledFrom(conversationId, filledFrom)
-                    if (result.records.isEmpty()) continue
                     paginatedState.upsert(conversationId, result.records)
                     // Auto-pin here too, not only on live BatchReceived: an own-send
                     // confirmed while the WS was down (offline / backgrounded) syncs in via
@@ -998,8 +994,7 @@ class ChatMessageStream(
         cursor: QueryBatchCursor? = null,
         limit: Int = PaginatedConversationState.PAGE_SIZE,
     ): BatchResult<MessageUiModel> {
-        val stop = filledFrom?.takeIf { it != CHAT_START }?.let { TimeRowCursor.startOf(it.time) }
-        return fetchMessages(conversationId, limit, (cursor ?: QueryBatchCursor()).copy(stop = stop))
+        return fetchMessages(conversationId, limit, (cursor ?: QueryBatchCursor()).copy(stop = showsFrom(conversationId, filledFrom)))
     }
 
     suspend fun fetchMessages(
@@ -1227,7 +1222,18 @@ class ChatMessageStream(
 
 sealed interface ChatMessagesData {
     data object Initializing : ChatMessagesData
-    data class Messages(val window: MessageWindow) : ChatMessagesData
+
+    data class Messages(val window: MessageWindow, val startsAt: Instant) : ChatMessagesData {
+        /** The window can hold messages from before the chat starts, also as they were before they were deleted. */
+        val shown: List<MessageUiModel> get() = window.messages.filterNot { it.isBeforeStart() }
+
+        /** Whether this device has older messages that show. */
+        val showsOlder: Boolean get() = window.hasOlderMessages && window.olderCursor?.paging?.let { startsAt <= it.time.toInstant() } != false
+
+        fun hides(messageId: Uuid): Boolean = window.messages.any { it.id == messageId && it.isBeforeStart() }
+
+        private fun MessageUiModel.isBeforeStart() = sqlUserDate < startsAt
+    }
 }
 
 // A view-once caption is viewer-only; matching it would confirm the text without opening.

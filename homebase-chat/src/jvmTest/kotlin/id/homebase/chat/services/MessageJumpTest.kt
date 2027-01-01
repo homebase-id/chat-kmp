@@ -58,9 +58,10 @@ internal class MessageJumpTest : ChatOnDeviceTest() {
         init {
             scope.backgroundScope.launch {
                 device.stream.observeMessages(conversationId).collect { data ->
-                    val rows = (data as? ChatMessagesData.Messages)?.window?.messages?.map { MessageListContentModel.Message(it) } ?: return@collect
+                    if (data !is ChatMessagesData.Messages || device.stream.reloadIfNothingShows(conversationId, data)) return@collect
+                    val rows = data.shown.map { MessageListContentModel.Message(it) }
                     val target = jumps.pendingTarget
-                    if (jumps.resolvePendingJump(rows) is JumpTargetResolution.Landed) landed += checkNotNull(target)
+                    if (jumps.resolvePendingJump(rows, data::hides) is JumpTargetResolution.Landed) landed += checkNotNull(target)
                     state.update { it.copy(messages = rows.toPersistentList()) }
                 }
             }
@@ -100,6 +101,29 @@ internal class MessageJumpTest : ChatOnDeviceTest() {
         device.has(*alsoHere(device.server).toTypedArray(), device.server.messages.last(), completeSince = after(count - 1))
         device.stream.loadConversation(conversationId)
         check(Chat(device, this).also { chat -> chat.until("the chat is drawn") { chat.state.value.messages.isNotEmpty() } })
+    }
+
+    /** A quote of it still has its id, and so does the copy the window holds since a sync cleared the chat. */
+    @Test
+    fun aJumpToAMessageFromBeforeTheStartSaysItIsGone() = onDevice(Server(20)) { device ->
+        val messages = device.server.messages
+        val files = messages.associateWith { device.file(it) }
+        files.values.forEach { device.app.commit(it) }
+        device.has(completeSince = 0)
+        device.stream.loadConversation(conversationId)
+        device.server.deleted += messages.take(15)
+        messages.take(15).forEach { device.app.commit(device.app.deleted(files.getValue(it))) }
+        runCurrent()
+        device.app.syncEnds()
+        val chat = Chat(device, this)
+        chat.until("only what is left is drawn") { chat.state.value.messages.size == 5 }
+        assertTrue(device.window.messages.any { it.id == messages[3].id }, "or there is nothing to get wrong")
+
+        chat.jumpTo(messages[3].id)
+
+        chat.until("it says so") { chat.reported.isNotEmpty() }
+        assertEquals(listOf<Any>(AroundMessage.NotHere), chat.reported)
+        chat.assertNothingLeftOfTheJump()
     }
 
     private val Device.requests get() = server.asked.map { it.resultOptionsRequest.maxRecords }

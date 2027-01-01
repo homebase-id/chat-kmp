@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
-import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 /** Why a load failed, and whether trying it again can help. */
@@ -47,12 +46,6 @@ data class MessageWindow(
     val serverHasMoreOlder: Boolean get() = filledFrom != CHAT_START
 
     val hasReadNothing: Boolean get() = olderCursor?.paging == null
-
-    /** What shows of a chat that [startsAt] then. The window can hold older ones, in the state they had before they were deleted. */
-    fun shown(startsAt: Instant): List<MessageUiModel> = messages.filter { it.sqlUserDate >= startsAt }
-
-    /** Whether this device has older messages that show. */
-    fun showsOlder(startsAt: Instant): Boolean = hasOlderMessages && olderCursor?.paging?.let { startsAt < it.time.toInstant() } != false
 
     val canLoadOlderFromServer: Boolean get() = serverHasMoreOlder && !hasOlderMessages && !isLoadingOlderFromServer
 }
