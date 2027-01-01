@@ -13,14 +13,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
+import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 /** Why a load failed, and whether trying it again can help. */
 data class LoadFailure(val reason: FailureReason, val canTryAgain: Boolean)
 
 internal fun Throwable.loadFailure() = LoadFailure(failureReason(), canTryAgain = FailureKind.of(this).clearsUpByItself)
-
-internal fun MessageUiModel.isBefore(start: TimeRowCursor?): Boolean = start != null && sqlUserDate.toEpochMilliseconds() < start.time.milliseconds
 
 /**
  * Snapshot of an open conversation's locally-loaded message slice.
@@ -48,6 +47,12 @@ data class MessageWindow(
     val serverHasMoreOlder: Boolean get() = filledFrom != CHAT_START
 
     val hasReadNothing: Boolean get() = olderCursor?.paging == null
+
+    /** What shows of a chat that [startsAt] then. The window can hold older ones, in the state they had before they were deleted. */
+    fun shown(startsAt: Instant): List<MessageUiModel> = messages.filter { it.sqlUserDate >= startsAt }
+
+    /** Whether this device has older messages that show. */
+    fun showsOlder(startsAt: Instant): Boolean = hasOlderMessages && olderCursor?.paging?.let { startsAt < it.time.toInstant() } != false
 
     val canLoadOlderFromServer: Boolean get() = serverHasMoreOlder && !hasOlderMessages && !isLoadingOlderFromServer
 }
@@ -252,11 +257,10 @@ class PaginatedConversationState(
      * Insert or update messages from a real-time stream event. Only mutates
      * windows that already exist (i.e. open conversations), and not one with
      * `hasNewerMessages`: when the user is deep in history, brand-new messages
-     * live outside the loaded window and would leave a gap. With a [start], the
-     * chat starts there now, and nothing from before it stays.
+     * live outside the loaded window and would leave a gap.
      */
-    fun upsert(conversationId: Uuid, incoming: List<MessageUiModel>, start: TimeRowCursor? = null) {
-        if (incoming.isEmpty() && start == null) return
+    fun upsert(conversationId: Uuid, incoming: List<MessageUiModel>) {
+        if (incoming.isEmpty()) return
         _windows.update { current ->
             val existing = current[conversationId]?.takeUnless { it.hasNewerMessages } ?: return@update current
             val byId = existing.messages.associateBy { it.id }.toMutableMap()
@@ -264,9 +268,7 @@ class PaginatedConversationState(
                 byId[msg.id] = msg
             }
             current + (conversationId to existing.copy(
-                messages = byId.values.filterNot { it.isBefore(start) }.sortedBy { it.userDate },
-                hasOlderMessages = existing.hasOlderMessages &&
-                    (start == null || existing.olderCursor?.paging.let { it != null && start < it }),
+                messages = byId.values.sortedBy { it.userDate }
             ))
         }
     }

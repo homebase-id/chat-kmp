@@ -74,7 +74,7 @@ internal abstract class ChatOnDeviceTest {
             lookups += id
             holdLookup?.await()
             if (offline) return respond("", failsWith)
-            val found = messages.find { it.id == id }?.let { answers(it) } ?: elsewhere[id]
+            val found = messages.find { it.id == id && it !in deleted }?.let { answers(it) } ?: elsewhere[id]
             return if (found != null) respond(found, HttpStatusCode.OK)
             else respond("""{"status":404,"title":"Not Found"}""", HttpStatusCode.NotFound, if (isBehindAProxy) headersOf() else headersOf("X-Odin-Version", "1"))
         }
@@ -145,7 +145,11 @@ internal abstract class ChatOnDeviceTest {
 
         suspend fun restarted() = Device(server, ChatMessageStreamTestFixture.build(scope, httpClient = server.client, inner = database), database, scope)
 
-        fun assertShows(vararg messages: List<Sent>) = assertEquals(describe(messages.flatMap { it }.map { it.at }), describe(window.messages.map { it.sqlUserDate.toEpochMilliseconds() }))
+        suspend fun startsAt() = stream.startsAt(conversationId).first()
+
+        suspend fun shown() = window.shown(startsAt())
+
+        suspend fun assertShows(vararg messages: List<Sent>) = assertEquals(describe(messages.flatMap { it }.map { it.at }), describe(shown().map { it.sqlUserDate.toEpochMilliseconds() }))
     }
 
     protected fun onDevice(server: Server, check: suspend TestScope.(Device) -> Unit) = runTest {
@@ -198,10 +202,10 @@ internal abstract class ChatOnDeviceTest {
     }
 
     /** [files] pushed live to [device], and taken in by the chat that is open. */
-    protected suspend fun TestScope.comesLive(device: Device, files: List<HomebaseFile>) {
+    protected suspend fun TestScope.comesLive(device: Device, files: List<HomebaseFile>, surfacing: Int = files.size) {
         files.forEach { device.app.commit(it) }
         val surfaced = CompletableDeferred<Unit>()
-        device.app.onSurfaced = { if (it.size == files.size) surfaced.complete(Unit) }
+        device.app.onSurfaced = { if (it.size == surfacing) surfaced.complete(Unit) }
         runCurrent()
         device.app.eventBus.emit(BackendEvent.DataEvent.BatchReceived(ChatMessageStreamTestFixture.chatDriveId, files))
         surfaced.await()

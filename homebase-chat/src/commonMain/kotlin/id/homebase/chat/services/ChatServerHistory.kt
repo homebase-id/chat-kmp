@@ -8,6 +8,7 @@ import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
 import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
+import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.query.QueryBatchCursor
@@ -91,16 +92,17 @@ class ChatServerHistory(
         val creds = credentialsManager.requireActiveCredentials()
         val askedAt = UnixTimeUtc.now()
         val response = ask(conversationId, from, count, to)
-        val last = if (response.hasMoreRows) checkNotNull(response.cursor()?.paging) else to ?: CHAT_START
-        // Most likely the whole chat was deleted, and then page after page would bring nothing that shows.
-        val startsHere = response.hasMoreRows && response.searchResults.lastOrNull()?.isSoftDeleted() == true &&
-            ask(conversationId, last, count = 1, fileState = listOf(FileState.Active)).searchResults.isEmpty()
-        val reached = if (startsHere) CHAT_START else last
+        val reached = if (response.hasMoreRows) checkNotNull(response.cursor()?.paging) else to ?: CHAT_START
         val upserted = savePage(conversationId, creds.getIdentityId(), response.searchResults, from, reached, askedAt)
         Logger.i(tag = "ChatPaging") {
             "fetch($conversationId) from=$from to=$to fetched=${response.searchResults.size} upserted=$upserted reached=$reached"
         }
-        return reached
+        // Most likely the whole chat was deleted, and then page after page would bring nothing that shows.
+        val startsHere = response.hasMoreRows && response.searchResults.lastOrNull()?.isSoftDeleted() == true &&
+            ask(conversationId, reached, count = 1, onlyActive = true).searchResults.isEmpty()
+        if (!startsHere) return reached
+        dbm.withWriteTransaction { ChatFilledFrom.moveDown(it, conversationId, reached, CHAT_START, askedAt) }
+        return CHAT_START
     }
 
     private suspend fun ask(
@@ -108,13 +110,14 @@ class ChatServerHistory(
         from: TimeRowCursor?,
         count: Int,
         to: TimeRowCursor? = null,
-        fileState: List<FileState>? = null,
+        onlyActive: Boolean = false,
     ) = driveQueryProvider.queryBatch(
         chatDrive,
         QueryBatchRequest(
             queryParams = FileQueryParams(
                 fileType = listOf(ChatProtocol.MessageFileType),
-                fileState = fileState,
+                fileState = listOf(FileState.Active).takeIf { onlyActive },
+                archivalStatus = listOf(ArchivalStatus.None.value, ArchivalStatus.Archived.value).takeIf { onlyActive },
                 groupId = listOf(conversationId),
             ),
             resultOptionsRequest = QueryBatchResultOptionsRequest(

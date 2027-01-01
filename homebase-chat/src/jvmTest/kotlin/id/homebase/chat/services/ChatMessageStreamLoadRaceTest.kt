@@ -6,8 +6,11 @@ import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlCursor
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlPreparedStatement
+import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.eventbus.BackendEvent
+import id.homebase.chat.data.MessageUiModel
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -218,6 +221,61 @@ class ChatMessageStreamLoadRaceTest {
             "a row committed while loadAround was mid-fetch must end up in the window",
         )
         fixture.close()
+    }
+
+    /** What is left to see of a chat of a hundred messages that is cleared while [load] reads it. */
+    private suspend fun TestScope.clearedDuring(
+        isLive: Boolean,
+        open: suspend (ChatMessageStream) -> Unit = {},
+        read: (String) -> Boolean = messagePageRead,
+        load: suspend (ChatMessageStream, List<HomebaseFile>) -> Unit,
+    ): List<MessageUiModel> {
+        val fixture = buildFixture(this)
+        val files = List(100) { fixture.buildMessageFile(userDateMs = (it + 1) * 1_000L) }
+        files.forEach { fixture.commit(it) }
+        open(fixture.stream)
+        val deleted = files.map { fixture.deleted(it) }
+        val stop = gate.armNextRead(read)
+        val loading = launch { load(fixture.stream, files) }
+        advanceUntilIdle()
+        stop.reached.await()
+        deleted.forEach { fixture.commit(it) }
+        if (isLive) {
+            val surfaced = CompletableDeferred<Unit>()
+            fixture.onSurfaced = { if (it.size == deleted.size) surfaced.complete(Unit) }
+            fixture.eventBus.emit(BackendEvent.DataEvent.BatchReceived(chatDriveId, deleted))
+            surfaced.await()
+        } else {
+            fixture.syncEnds(brought = deleted.size)
+        }
+        stop.release()
+        loading.join()
+        return checkNotNull(fixture.stream.window(conversationId)).shown(fixture.stream.startsAt(conversationId).first()).also { fixture.close() }
+    }
+
+    @Test
+    fun aChatClearedWhileItOpensShowsNothing() = listOf(true, false).forEach { isLive ->
+        runTest {
+            assertEquals(emptyList(), clearedDuring(isLive) { stream, _ -> stream.loadConversation(conversationId) }.map { it.content }.distinct())
+        }
+    }
+
+    @Test
+    fun aChatClearedWhileItOpensWhereItWasLeftShowsNothing() = listOf(true, false).forEach { isLive ->
+        runTest {
+            val left = clearedDuring(isLive, read = { messagePageRead(it) && it.contains("ASC") }) { stream, files ->
+                stream.loadConversationAroundMessage(conversationId, files[50].uniqueId())
+            }
+            assertEquals(emptyList(), left.map { it.content }.distinct())
+        }
+    }
+
+    @Test
+    fun aChatClearedWhileScrollingUpShowsNothing() = listOf(true, false).forEach { isLive ->
+        runTest {
+            val left = clearedDuring(isLive, open = { it.loadConversation(conversationId) }) { stream, _ -> stream.loadOlderMessages(conversationId) }
+            assertEquals(emptyList(), left.map { it.content }.distinct())
+        }
     }
 
     @Test

@@ -2093,7 +2093,10 @@ class ConversationListViewModel(
                     loadingOlderMessages(conversationId, saysWhyItFailed = false) { chatMessageStream.fillWindow(conversationId) }
                 }
 
-                chatMessageStream.observeMessages(conversationId).withExit(exitOf(conversationId)).collect { (messageState, exitedAt) ->
+                combine(
+                    chatMessageStream.observeMessages(conversationId), chatMessageStream.startsAt(conversationId),
+                    exitOf(conversationId).distinctUntilChanged(), ::Triple,
+                ).collect { (messageState, startsAt, exitedAt) ->
                     when (messageState) {
                         is ChatMessagesData.Initializing -> {
                             // ignore
@@ -2101,7 +2104,8 @@ class ConversationListViewModel(
 
                         is ChatMessagesData.Messages -> {
                             val window = messageState.window
-                            val windowMessages = window.messages
+                            if (chatMessageStream.reloadIfNothingShows(conversationId, window, startsAt)) return@collect
+                            val windowMessages = window.shown(startsAt)
                             var agentUiReplies: List<MessageUiModel> = emptyList()
                             val messagesModels = withContext(Dispatchers.Default) {
                                 // Soft-delete display lives at the SQL layer now (see
@@ -2120,7 +2124,7 @@ class ConversationListViewModel(
                                 // ambiguously between loaded pages and read as "you've
                                 // reached the beginning" when you haven't.
                                 val models: MutableList<MessageListContentModel> = mutableListOf()
-                                if (window.hasOlderMessages) {
+                                if (window.showsOlder(startsAt)) {
                                     models.add(MessageListContentModel.LoadingOlder)
                                 } else if (window.serverHasMoreOlder) {
                                     // Local EOS: older history may still exist on the server.

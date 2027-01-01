@@ -10,6 +10,7 @@ import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.client.connections.ConnectionNetworkProvider
 import id.homebase.api.client.contacts.ContactRepository
 import id.homebase.api.client.contacts.ContactsProvider
+import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.drives.files.DriveFileProvider
@@ -149,6 +150,15 @@ internal class ChatMessageStreamTestFixture private constructor(
             }"""
         )
     }
+
+    /** As our server leaves it: without its unique id, so it goes by its file id from then on. */
+    fun deleted(file: HomebaseFile): HomebaseFile = file.copy(
+        fileState = FileState.Deleted,
+        fileMetadata = file.fileMetadata.copy(
+            updated = file.fileMetadata.updated.addMilliseconds(1),
+            appData = file.fileMetadata.appData.copy(uniqueId = null, content = ""),
+        ),
+    )
 
     suspend fun commit(file: HomebaseFile) {
         val record = MainIndexMetaHelpers.HomebaseFileProcessor(dbm)
