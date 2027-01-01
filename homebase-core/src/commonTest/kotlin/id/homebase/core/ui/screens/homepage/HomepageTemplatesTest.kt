@@ -23,18 +23,19 @@ class HomepageTemplatesTest {
 
     private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
 
-    private fun template(text: String) = HomepageTemplate("posts", "Posts", "x", json("""{"version":1,"pages":[{"text":"$text"}]}"""))
+    private fun template(text: String) = HomepageTemplate("posts", "Posts", "x", coverPhoto = true, json("""{"version":1,"pages":[{"text":"$text"}]}"""))
 
     @Test
     fun theExamplesAreNotOffered() {
         val offered = homepageTemplates(
-            """[{"id":"posts","name":"Posts","picture":"posts.webp","site":{"pages":[1.50]}},
+            """[{"id":"posts","name":"Posts","picture":"posts.webp","coverPhoto":true,"site":{"pages":[1.50]}},
                 {"id":"links","name":"Links","picture":"links.webp","site":{},"example":false,"later":1},
                 {"id":"business","name":"Small business","picture":"business.webp","site":{},"example":true}]""",
             frodo,
         )
         assertEquals(listOf("posts", "links"), offered.map { it.id })
-        assertEquals(HomepageTemplate("posts", "Posts", "https://frodo.test/homepage-templates/posts.webp", json("""{"pages":[1.50]}""")), offered.first())
+        assertEquals(HomepageTemplate("posts", "Posts", "https://frodo.test/homepage-templates/posts.webp", coverPhoto = true, json("""{"pages":[1.50]}""")), offered.first())
+        assertFalse(offered.last().coverPhoto)
     }
 
     @Test

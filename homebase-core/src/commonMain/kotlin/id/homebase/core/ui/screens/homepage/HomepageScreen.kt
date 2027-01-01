@@ -237,7 +237,9 @@ private fun HomepageEditor(state: HomepageUiState, viewModel: HomepageViewModel,
             }
             YourHomepage(state, viewModel, onPreview)
             SettingsGroup(title = stringResource(MR.string.homepage_whole_site)) {
-                Photo(settings.photo, viewModel, canPick)
+                AnimatedVisibility(visible = state.hasCoverPhoto) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { CoverPhoto(settings.photo, viewModel, canPick) }
+                }
                 Colours(settings.colours, enabled) { colours -> viewModel.edit { it.copy(colours = colours) } }
                 Favicon(settings.favicon, viewModel, canPick)
             }
@@ -353,7 +355,7 @@ private fun Templates(templates: List<HomepageTemplate>, choice: HomepageChoice,
 }
 
 @Composable
-private fun Photo(photo: HomepageImage?, viewModel: HomepageViewModel, canPick: Boolean) {
+private fun CoverPhoto(photo: HomepageImage?, viewModel: HomepageViewModel, canPick: Boolean) {
     val picker = rememberImagePicker(viewModel) { current, image -> current.copy(photo = image) }
     SettingsRow(
         icon = Icons.Outlined.Image,

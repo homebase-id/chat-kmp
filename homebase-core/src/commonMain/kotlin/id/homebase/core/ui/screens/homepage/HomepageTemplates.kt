@@ -12,13 +12,20 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 
 /** A page the website offers to start from. [site] goes on as it came: only the website knows what is in it. */
-data class HomepageTemplate(val id: String, val name: String, val pictureUrl: String, val site: JsonObject)
+data class HomepageTemplate(val id: String, val name: String, val pictureUrl: String, val coverPhoto: Boolean, val site: JsonObject)
 
 /** The website's answer has no template to choose. */
 class NoTemplates(cause: Throwable? = null) : Exception("the website sent no list of templates", cause)
 
 @Serializable
-private class ListedTemplate(val id: String, val name: String, val picture: String, val site: JsonObject, val example: Boolean = false)
+private class ListedTemplate(
+    val id: String,
+    val name: String,
+    val picture: String,
+    val site: JsonObject,
+    val example: Boolean = false,
+    val coverPhoto: Boolean = false,
+)
 
 private val ListJson = Json { ignoreUnknownKeys = true }
 
@@ -39,7 +46,7 @@ internal fun homepageTemplates(list: String, identity: OdinId): List<HomepageTem
     }
     return entries.orEmpty().mapNotNull(::listedTemplate)
         .filterNot { it.example }
-        .map { HomepageTemplate(it.id, it.name, identity.homepageTemplateUrl(it.picture), it.site) }
+        .map { HomepageTemplate(it.id, it.name, identity.homepageTemplateUrl(it.picture), it.coverPhoto, it.site) }
         .ifEmpty { throw NoTemplates() }
 }
 

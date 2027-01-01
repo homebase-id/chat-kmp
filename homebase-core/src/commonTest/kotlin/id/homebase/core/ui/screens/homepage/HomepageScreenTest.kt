@@ -35,6 +35,8 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 
 @OptIn(ExperimentalTestApi::class, DelicateCoilApi::class)
 class HomepageScreenTest {
@@ -48,7 +50,8 @@ class HomepageScreenTest {
         var siteName: String? = null
         var list: suspend () -> List<HomepageTemplate> = { listOf(homepageTemplate("posts"), homepageTemplate("links")) }
         override suspend fun templates() = list()
-        override suspend fun load() = HomepageTheme(null, newThemeAttribute(), settings, siteName)
+        var attribute = newThemeAttribute()
+        override suspend fun load() = HomepageTheme(null, attribute, settings, siteName)
         override suspend fun save(theme: HomepageTheme, to: HomepageSettings, template: HomepageTemplate?) = HomepageSaveResult.Saved.also { saving(); settings = to }
         var clean = true
         override suspend fun deleteFormerPage(theme: HomepageTheme) = clean
@@ -88,7 +91,53 @@ class HomepageScreenTest {
         tap("homepage_off")
         onNodeWithTag("homepage_off").assertIsSelected()
         assertFalse(isShown("homepage_preview"))
-        listOf("homepage_photo", "homepage_colours", "homepage_favicon").forEach { onNodeWithTag(it).assertExists() }
+        listOf("homepage_colours", "homepage_favicon").forEach { onNodeWithTag(it).assertExists() }
+    }
+
+    @Test
+    fun theCoverPhotoIsOfferedWhereItShowsAndStaysStoredElsewhere() = runComposeUiTest {
+        val photo = HomepageImage.Stored("headr_key", null)
+        store.settings = store.settings.copy(photo = photo)
+        show()
+        val row = onNodeWithTag("homepage_photo").getUnclippedBoundsInRoot()
+        assertTrue(onNodeWithTag("homepage_photo_remove").getUnclippedBoundsInRoot().top >= row.bottom)
+        tap("homepage_template_links")
+        assertFalse(isShown("homepage_photo"))
+        assertFalse(isShown("homepage_photo_remove"))
+        tap("homepage_save")
+        assertEquals(photo, store.settings.photo)
+        tap("homepage_off")
+        assertFalse(isShown("homepage_photo"))
+        tap("homepage_template_posts")
+        onNodeWithTag("homepage_photo_remove").assertExists()
+    }
+
+    @Test
+    fun anOldLayoutOffersTheCoverPhoto() = runComposeUiTest {
+        store.settings = HomepageSettings(choice = HomepageChoice.Other)
+        show()
+        onNodeWithTag("homepage_photo").assertExists()
+    }
+
+    @Test
+    fun aFreePageOffersNoCoverPhoto() = runComposeUiTest {
+        store.settings = HomepageSettings(choice = HomepageChoice.Other)
+        store.attribute = Json.parseToJsonElement("""{"data":{"site":{"kind":"page","fileId":"x"}}}""").jsonObject
+        show()
+        assertFalse(isShown("homepage_photo"))
+        onNodeWithTag("homepage_colours").assertExists()
+        tap("homepage_template_posts")
+        onNodeWithTag("homepage_photo").assertExists()
+    }
+
+    @Test
+    fun theCoverPhotoWaitsForTheListAndStaysWhenThereIsNone() = runComposeUiTest {
+        val answer = CompletableDeferred<List<HomepageTemplate>>()
+        store.list = { answer.await() }
+        show()
+        assertFalse(isShown("homepage_photo"))
+        answer.completeExceptionally(NoTemplates())
+        waitUntil { isShown("homepage_photo") }
     }
 
     private fun ComposeUiTest.assertTemplatesPerRow(expected: Int, width: Dp) {
@@ -181,11 +230,12 @@ class HomepageScreenTest {
     fun nothingCanBeChangedWhileASaveRuns() = runComposeUiTest {
         val answer = CompletableDeferred<Unit>()
         saving = { answer.await() }
+        store.settings = HomepageSettings(choice = HomepageChoice.Template("links"))
         show()
-        tap("homepage_template_links")
+        tap("homepage_template_posts")
         tap("homepage_save")
         tap("homepage_colours")
-        listOf("homepage_template_posts", "homepage_off", "homepage_photo", "homepage_colours_custom").forEach { onNodeWithTag(it).assertIsNotEnabled() }
+        listOf("homepage_template_links", "homepage_off", "homepage_photo", "homepage_colours_custom").forEach { onNodeWithTag(it).assertIsNotEnabled() }
         answer.complete(Unit)
         waitForIdle()
         onNodeWithTag("homepage_template_links").assertIsEnabled()

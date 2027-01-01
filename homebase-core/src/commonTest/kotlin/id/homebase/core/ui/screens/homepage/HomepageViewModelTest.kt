@@ -390,4 +390,4 @@ class HomepageViewModelTest {
 }
 
 internal fun homepageTemplate(id: String) =
-    HomepageTemplate(id, id.replaceFirstChar(Char::uppercase), "", JsonObject(mapOf("pages" to JsonArray(listOf(JsonObject(emptyMap()))))))
+    HomepageTemplate(id, id.replaceFirstChar(Char::uppercase), "", coverPhoto = id == "posts", JsonObject(mapOf("pages" to JsonArray(listOf(JsonObject(emptyMap()))))))

@@ -4256,10 +4256,10 @@
     <string name="homepage_off">Off</string>
     <string name="homepage_off_desc">Visitors don't see a website</string>
     <string name="homepage_whole_site">Whole site</string>
-    <string name="homepage_photo">Background photo</string>
+    <string name="homepage_photo">Cover photo</string>
     <string name="homepage_photo_choose">Choose a photo</string>
     <string name="homepage_photo_change">Tap to change it</string>
-    <string name="homepage_photo_remove">Remove the background photo</string>
+    <string name="homepage_photo_remove">Remove the cover photo</string>
     <string name="homepage_colours">Colours</string>
     <string name="homepage_colours_default">Default</string>
     <string name="homepage_colours_custom">Custom</string>

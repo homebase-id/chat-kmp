@@ -67,7 +67,9 @@ private val THEME_SECTION = Uuid.parse("ce23fd9d-07e1-2673-9c13-2210d5ae189b")
 private val HomepageDriveId = SystemDriveConstants.homePageConfigDrive.alias
 
 /** The stored Theme attribute as it was read: [file] is null while the identity has none. [siteName] is the active site's. */
-class HomepageTheme(val file: HomebaseFile?, val attribute: JsonObject, val settings: HomepageSettings, val siteName: String? = null)
+class HomepageTheme(val file: HomebaseFile?, val attribute: JsonObject, val settings: HomepageSettings, val siteName: String? = null) {
+    val isFreePage: Boolean get() = attribute.data().namesFreePage()
+}
 
 enum class HomepageSaveResult {
     Saved,
@@ -189,7 +191,7 @@ class HomepageRepository(
             require(template != null && template.id == it.id) { "the template ${template?.id} isn't the chosen ${it.id}" }
             siteFrom(template, stored = theme.attribute.data().activeSiteId())
         }
-        val hadFreePage = theme.attribute.data().namesFreePage()
+        val hadFreePage = theme.isFreePage
         val replacesFreePage = hadFreePage && site != null
         val isSaved = try {
             saveTheme(theme.file, homepageChange(theme, to, site))
@@ -207,7 +209,7 @@ class HomepageRepository(
     }
 
     override suspend fun deleteFormerPage(theme: HomepageTheme): Boolean =
-        theme.attribute.data().namesFreePage() || deletePublicFiles(replacedFreePage = false)
+        theme.isFreePage || deletePublicFiles(replacedFreePage = false)
 
     /** The owner's own site made from [template], as it is now; made here when there is none. */
     private suspend fun siteFrom(template: HomepageTemplate, stored: Uuid?): ActiveSite {
