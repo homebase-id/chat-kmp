@@ -121,7 +121,7 @@ class ConversationStream(
     val shareableConversations: StateFlow<List<ShareableConversation>> =
         _shareableConversations.asStateFlow()
 
-    // Archived / left / removed threads are counted, matching the per-row unread badge.
+    // Archived / left / removed threads are counted, matching the per-row unread badge. A deleted one has no row.
     // Gated on hasUnreadCounts: before that pass every item reads 0, and emitting it would
     // blank the app-icon badge on each cold start until the enrichment lands.
     val totalUnreadCount: Flow<Int> = conversations
@@ -213,9 +213,9 @@ class ConversationStream(
     // endregion
 
     // region A message for an archived or deleted conversation
-    /** Called when a message [from] the other person [bringsBack] a conversation.
+    /** Called when a message [from] the other person [bringsBack] a conversation that is away since [awaySince].
      *  Wired in AppModule to [ConversationService.bringBackConversation]. */
-    var onBringBackConversation: (suspend (conversationId: Uuid, from: OdinId?) -> Unit)? = null
+    var onBringBackConversation: (suspend (conversationId: Uuid, from: OdinId?, awaySince: Instant?) -> Unit)? = null
 
     private val bringBackGate = BringBackGate()
 
@@ -223,18 +223,19 @@ class ConversationStream(
     private suspend fun comesBackFor(m: MessageUiModel, isHeardLive: Boolean): Boolean {
         val row = getConversationById(m.conversationId) ?: return false
         if (!bringsBack(row.conversationState, row.awaySince, m, credentialsManager.getActiveDomain(), isHeardLive)) return false
-        if (bringBackGate.markFired(row.id, row.awaySince)) scope.launch { bringBack(row.id, m.sender) }
+        if (bringBackGate.markFired(row.id, row.awaySince)) scope.launch { bringBack(row.id, m.sender, row.awaySince) }
         return true
     }
 
-    private suspend fun bringBack(conversationId: Uuid, from: OdinId?) {
+    private suspend fun bringBack(conversationId: Uuid, from: OdinId?, awaySince: Instant?) {
         Logger.i("ConversationStream: bringing $conversationId back, for a message from $from")
         try {
-            onBringBackConversation?.invoke(conversationId, from)
+            onBringBackConversation?.invoke(conversationId, from, awaySince)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Logger.e(e) { "ConversationStream: failed to bring $conversationId back: ${e.message}" }
+            bringBackGate.unmark(conversationId)
         }
     }
     // endregion
@@ -767,7 +768,7 @@ class ConversationStream(
     private suspend fun lastActiveMessage(conversationId: Uuid): Pair<MessageUiModel?, Long?> {
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return null to null
         val last = dbm.chatReadCount.selectLastActiveMessage(identityId, chatDrive, conversationId) ?: return null to null
-        return mapToMessageData(last.first, credentialsManager) to last.second
+        return last.first?.let { mapToMessageData(it, credentialsManager) } to last.second
     }
 
     override suspend fun loadConversation(conversationId: Uuid) {
@@ -1339,6 +1340,7 @@ class ConversationStream(
         list.clear()
         _shareableConversations.value = emptyList()
         askedToClear.value = emptySet()
+        bringBackGate.clear()
         statusScanDone = false
         groupChangesScanDone = false
         lastChatSyncStop = null
@@ -1581,7 +1583,8 @@ class ConversationStream(
     }
 }
 
-private fun sumUnread(data: ConversationsData): Int = data.items.sumOf { it.unreadCount }
+private fun sumUnread(data: ConversationsData): Int =
+    data.items.sumOf { if (it.conversationState == ConversationState.Deleted) 0 else it.unreadCount }
 
 data class ConversationsData(
     val dataReady: Boolean = true,

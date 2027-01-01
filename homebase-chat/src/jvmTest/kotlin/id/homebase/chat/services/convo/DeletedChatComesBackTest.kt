@@ -11,11 +11,13 @@ import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.XorIdUtil
 import id.homebase.core.avatars.ConversationAvatarModel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -229,6 +231,73 @@ class DeletedChatComesBackTest {
         assertEquals(ConversationState.Deleted, stream.getConversationById(group)?.conversationState)
     }
 
+    @Test
+    fun whatIsInADeletedGroupIsNotInTheAppsNumber() = withTheChat {
+        val group = Uuid.random()
+        fixture.seedGroup(group, others = listOf(alice.domainName, "bob.test"), archivalStatus = ArchivalStatus.Removed.value)
+        fixture.insertHomebaseFile(textMessage(group, "still here", deletion, alice))
+        stream.runInitialLoad(atStart = true)
+        assertEquals(1, stream.getConversationById(group)?.unreadCount)
+        assertEquals(0, stream.currentUnreadTotal())
+    }
+
+    /** Archived here and deleted on another device: the message was looked at by what the row still said. */
+    @Test
+    fun aDeletionTheListHasNotHeardOfStays() {
+        val group = Uuid.random()
+        for (id in listOf(group, chat)) withTheChat {
+            fixture.seedGroup(group, others = listOf(alice.domainName, "bob.test"))
+            service.archiveConversation(id)
+            awaitList { it.row(id)?.awaySince != null }
+            val deleted = fileWith(id, ArchivalStatus.Removed, deletion)
+            fixture.insertHomebaseFile(deleted)
+            val done = CompletableDeferred<Unit>()
+            stream.onBringBackConversation = { conversationId, from, awaySince ->
+                service.bringBackConversation(conversationId, from, awaySince)
+                done.complete(Unit)
+            }
+            arrives(textMessage(id, "before the deletion", deletion - 1, alice))
+            withTimeout(5_000) { done.await() }
+            assertEquals(deleted, fixture.getConversationFile(id))
+
+            loads()
+            assertEquals(ConversationState.Deleted, stream.getConversationById(id)?.conversationState)
+        }
+    }
+
+    @Test
+    fun aFailedWriteIsTriedAgainWithTheNextMessage() = withTheChat {
+        isDeleted()
+        val asked = AtomicInteger()
+        stream.onBringBackConversation = { conversationId, from, awaySince ->
+            if (asked.incrementAndGet() == 1) error("forced")
+            service.bringBackConversation(conversationId, from, awaySince)
+        }
+        withTimeout(5_000) {
+            for (i in 1..Int.MAX_VALUE) {
+                arrives(textMessage(chat, "message $i", deletion + i, alice))
+                takesInWhatCame()
+                if (row?.conversationState == ConversationState.Active) break
+            }
+        }
+        assertEquals(2, asked.get())
+    }
+
+    @Test
+    fun aMessageThatCannotBeReadInADeletedChatLeavesTheOthersTheirs() = withTheChat {
+        isDeleted()
+        fixture.insertHomebaseFile(textMessage(chat, "unreadable", deletion + 1_000, alice))
+        fixture.corruptMessages()
+        // The chat's newest, which is read with the chat itself.
+        fixture.insertHomebaseFile(textMessage(chat, "", deletion + 2_000, alice).copy(fileState = FileState.Deleted))
+        val other = Uuid.random()
+        fixture.insertHomebaseFile(conversationFile(other, deletion))
+        fixture.insertHomebaseFile(text(other, alice, deletion))
+        stream.runInitialLoad(atStart = true)
+        assertEquals("hello", stream.getConversationById(other)?.lastMessage?.text)
+        assertAway()
+    }
+
     /** Clearing its texts is a write to its file, which our server takes long after the deletion. */
     @Test
     fun aMessageFromBeforeItsTextsWereClearedBringsItBack() = withTheChat {
@@ -341,7 +410,7 @@ class DeletedChatComesBackTest {
     @Test
     fun aChatThatIsBackAlreadyIsNotWritten() = withTheChat {
         val rows = fixture.outboxRowCount()
-        service.bringBackConversation(chat, alice)
+        service.bringBackConversation(chat, alice, awaySince = null)
         assertEquals(rows, fixture.outboxRowCount())
     }
 
@@ -349,11 +418,9 @@ class DeletedChatComesBackTest {
     fun aLoadAsksOnceForEachDeletion() = withTheChat {
         val asked = ConcurrentLinkedQueue<OdinId?>()
         isDeleted()
-        stream.onBringBackConversation = { _, from -> asked += from }
+        stream.onBringBackConversation = { _, from, _ -> asked += from }
         restarts(textMessage(chat, "are you there", deletion + 1_000, alice))
-        loads()
-        restarts()
-        takesInWhatCame()
+        repeat(2) { loads() }
         assertEquals(listOf<OdinId?>(alice), asked.toList())
         arrives(fileWith(chat, ArchivalStatus.Removed, deletion + 100))
         loads()

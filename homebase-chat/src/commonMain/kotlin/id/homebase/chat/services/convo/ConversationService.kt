@@ -1868,9 +1868,11 @@ class ConversationService(
     }
 
     /** For a message of [person] that [bringsBack] it. Only our own server is told. Nothing to do when another device was first. */
-    suspend fun bringBackConversation(conversationId: Uuid, person: OdinId?) {
+    suspend fun bringBackConversation(conversationId: Uuid, person: OdinId?, awaySince: Instant?) {
         val file = getConversationHomebaseFile(conversationId) ?: return
         if (file.isSoftDeleted()) {
+            // Deleted since the message was looked at, which then says nothing of this deletion.
+            if (file.deletedSince().toInstant() != awaySince) return
             // First: a chat that is active again would keep them.
             optimisticWriter.clearDeletedConversationTexts(chatDrive, conversationId)
             val people = listOfNotNull(person, credentialsManager.requireActiveDomain())

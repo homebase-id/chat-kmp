@@ -906,7 +906,7 @@ val appModule = module {
                 conversationStream.reset()
                 // Before start: the first load can already find a preview to change, or a conversation to bring back.
                 conversationStream.onPreviewDue = { get<ConversationService>().writePreviewsSoon() }
-                conversationStream.onBringBackConversation = { conversationId, from -> get<ConversationService>().bringBackConversation(conversationId, from) }
+                conversationStream.onBringBackConversation = { conversationId, from, awaySince -> get<ConversationService>().bringBackConversation(conversationId, from, awaySince) }
                 conversationStream.start()
                 get<ContactService>().start()
                 get<CallHistoryService>()
