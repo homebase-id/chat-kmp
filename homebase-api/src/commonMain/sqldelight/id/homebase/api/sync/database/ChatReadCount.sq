@@ -100,8 +100,7 @@ WHERE identityId = ?
 ORDER BY userDate DESC
 LIMIT 1;
 
--- When the conversation's oldest message that isn't soft-deleted was sent, a status message too. Served like
--- selectLastActiveMessage, by Idx3DriveMainIndex.
+-- When the conversation's oldest message that isn't soft-deleted was sent, a status message too.
 selectFirstActiveMessageSentAt:
 SELECT userDate
 FROM DriveMainIndex

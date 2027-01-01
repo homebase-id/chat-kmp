@@ -237,7 +237,6 @@ class ChatReadCountWrapper(
             delegate.selectLastActiveMessage(identityId, driveId, groupId).executeAsOneOrNull()
         }?.let { headerOrNull(it.jsonHeader, groupId) to it.userDate }
 
-    /** `DriveMainIndex.userDate` of the conversation's oldest message that is not soft-deleted. */
     suspend fun selectFirstActiveMessageSentAt(identityId: Uuid, driveId: Uuid, groupId: Uuid): Long? =
         databaseManager.readValue("chatReadCount.selectFirstActiveMessageSentAt") {
             delegate.selectFirstActiveMessageSentAt(identityId, driveId, groupId).executeAsOneOrNull()

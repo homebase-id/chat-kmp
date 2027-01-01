@@ -383,8 +383,8 @@ class ChatMessageStream(
      * whole chat, so nothing joins on to it any more: it is loaded again, from the newest. True when it was.
      */
     private suspend fun reloadIfCutOff(conversationId: Uuid, filledFrom: TimeRowCursor?): Boolean {
-        val start = startOf(conversationId, filledFrom)
-        val isCutOff = messagesInWindow(conversationId).any { it.isBefore(start) }
+        val showsFrom = showsFrom(conversationId, filledFrom)
+        val isCutOff = messagesInWindow(conversationId).any { it.isBefore(showsFrom) }
         if (isCutOff) loadConversation(conversationId)
         return isCutOff
     }
@@ -563,7 +563,7 @@ class ChatMessageStream(
     suspend fun showAround(conversationId: Uuid, messageId: Uuid): Boolean = withContext(mapDispatcher) {
         val target = getMessage(messageId)?.takeIf { it.conversationId == conversationId } ?: return@withContext false
         val filledFrom = serverHistory.filledFrom(conversationId)
-        if (target.isBefore(startOf(conversationId, filledFrom))) return@withContext false
+        if (target.isBefore(showsFrom(conversationId, filledFrom))) return@withContext false
         // Same read-then-register race as loadConversation, and this is the path a
         // scroll-anchored open takes.
         paginatedState.beginInitialLoad(conversationId)
@@ -758,9 +758,8 @@ class ChatMessageStream(
                 }
                 if (msg.leavesNoTrace) paginatedState.removeMessage(msg.id)
             }
-            val start = if (msgs.any { it.isDeleted }) startOf(conversationId, window.filledFrom) else null
-            paginatedState.upsert(conversationId, msgs.filterNot { it.leavesNoTrace || window.leavesOut(it) || it.isBefore(start) })
-            if (start != null) paginatedState.startAt(conversationId, start)
+            val showsFrom = if (msgs.any { it.isDeleted }) showsFrom(conversationId, window.filledFrom) else null
+            paginatedState.upsert(conversationId, msgs.filterNot { it.leavesNoTrace || window.leavesOut(it) }, start = showsFrom)
         }
 
         surfacedListeners.runAll(messages)
@@ -967,10 +966,10 @@ class ChatMessageStream(
     }
 
     /**
-     * From when on a chat shows its messages: from the oldest that isn't deleted, as the ones before it went with the whole
-     * chat, and nothing it isn't filled down to yet.
+     * From when on a chat shows its messages: from the oldest that isn't deleted, so a chat that was deleted starts with what
+     * was written since, and nothing it isn't filled down to yet.
      */
-    private suspend fun startOf(conversationId: Uuid, filledFrom: TimeRowCursor?): TimeRowCursor {
+    private suspend fun showsFrom(conversationId: Uuid, filledFrom: TimeRowCursor?): TimeRowCursor {
         val identityId = credentialsManager.requireActiveCredentials().getIdentityId()
         val oldest = dbm.chatReadCount.selectFirstActiveMessageSentAt(identityId, chatDrive, conversationId) ?: Long.MAX_VALUE
         return TimeRowCursor.startOf(maxOf(UnixTimeUtc(oldest), filledFrom?.time ?: UnixTimeUtc.ZeroTime))
@@ -983,7 +982,7 @@ class ChatMessageStream(
         cursor: QueryBatchCursor? = null,
         limit: Int = PaginatedConversationState.PAGE_SIZE,
     ): BatchResult<MessageUiModel> {
-        return fetchMessages(conversationId, limit, (cursor ?: QueryBatchCursor()).copy(stop = startOf(conversationId, filledFrom)))
+        return fetchMessages(conversationId, limit, (cursor ?: QueryBatchCursor()).copy(stop = showsFrom(conversationId, filledFrom)))
     }
 
     suspend fun fetchMessages(

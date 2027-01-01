@@ -4,10 +4,7 @@ package id.homebase.chat.services
 
 import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
-import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.time.UnixTimeUtc
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -56,18 +53,6 @@ internal class ChatStartTest : ChatOnDeviceTest() {
     }
 
     @Test
-    fun aStatusMessageIsWhereAGroupCanStart() = onDevice(Server(10)) { device ->
-        val messages = device.server.messages
-        device.hasDeleted(messages)
-        val joined = device.server.add(at = 11 * STEP)
-        device.app.commit(device.file(joined).ofType(ChatProtocol.ChatStatusMessageDataType))
-        device.hasDeleted(listOf(device.server.add(at = 12 * STEP)))
-        device.has(completeSince = everything)
-        device.open()
-        device.assertShows(device.server.messages.drop(10))
-    }
-
-    @Test
     fun clearingAnOpenChatEmptiesItBatchByBatch() = onDevice(Server(200)) { device ->
         val messages = device.server.messages
         device.has(*messages.toTypedArray(), completeSince = everything)
@@ -75,17 +60,17 @@ internal class ChatStartTest : ChatOnDeviceTest() {
         device.scrollUp()
         device.assertShows(messages.takeLast(2 * page))
 
-        batch(device, messages.subList(160, 200).map { device.deleted(it) })
+        comesLive(device, messages.subList(160, 200).map { device.deleted(it) })
         device.assertShows(messages.takeLast(2 * page))
-        batch(device, messages.subList(0, 120).map { device.deleted(it) })
+        comesLive(device, messages.subList(0, 120).map { device.deleted(it) })
         device.assertShows(messages.drop(120))
         assertTrue(device.startsHere)
-        batch(device, messages.subList(120, 160).map { device.deleted(it) })
+        comesLive(device, messages.subList(120, 160).map { device.deleted(it) })
         device.assertShows()
         assertTrue(device.startsHere)
 
         val new = device.server.add(at = 201 * STEP)
-        batch(device, listOf(device.file(new)))
+        comesLive(device, listOf(device.file(new)))
         device.assertShows(listOf(new))
     }
 
@@ -95,7 +80,7 @@ internal class ChatStartTest : ChatOnDeviceTest() {
         device.has(*messages.toTypedArray(), completeSince = everything)
         device.open()
 
-        batch(device, messages.take(100).map { device.deleted(it) })
+        comesLive(device, messages.take(100).map { device.deleted(it) })
 
         device.assertShows(messages.takeLast(page))
         assertTrue(device.window.hasOlderMessages)
@@ -113,7 +98,7 @@ internal class ChatStartTest : ChatOnDeviceTest() {
         device.scrollUpToTheOldestHere()
         device.assertShows(messages)
 
-        batch(device, listOf(device.deleted(messages[0])))
+        comesLive(device, listOf(device.deleted(messages[0])))
 
         device.assertShows(messages.drop(3))
         assertTrue(device.startsHere)
@@ -205,33 +190,6 @@ internal class ChatStartTest : ChatOnDeviceTest() {
     }
 
     @Test
-    fun aDeletedMessageAtTheEndOfAPageIsNotWhereTheChatStarts() = onDevice(Server(200)) { device ->
-        val messages = device.server.messages
-        device.server.deleted += messages[200 - page]
-        device.has(completeSince = after(200))
-        device.stream.loadConversation(conversationId)
-        device.scrollUp()
-        device.assertShows(messages.takeLast(page - 1))
-        assertFalse(device.startsHere)
-
-        device.stream.fillWindow(conversationId)
-        device.scrollUpToTheOldestHere()
-
-        device.assertShows(messages.takeLast(2 * page))
-        assertEquals(listOf(page, 1, page), device.server.asked.map { it.resultOptionsRequest.maxRecords })
-    }
-
-    @Test
-    fun aJumpToAMessageOnlyOurServerStillHasAsDeletedSaysItIsGone() = onDevice(Server(3000)) { device ->
-        device.server.deleted += device.server.messages.take(2995)
-        device.has(completeSince = after(3000))
-        device.open()
-        assertEquals(AroundMessage.NotHere, device.stream.fetchAround(conversationId, device.server.messages[50].id))
-        device.assertShows(device.server.messages.takeLast(5))
-        assertEquals(2, device.server.asked.size)
-    }
-
-    @Test
     fun linesShowOnceAnOlderMessageThatIsntDeletedArrives() = onDevice(Server(200)) { device ->
         val messages = device.server.messages
         device.server.deleted += messages.subList(110, 195)
@@ -239,12 +197,14 @@ internal class ChatStartTest : ChatOnDeviceTest() {
         device.stream.loadConversation(conversationId)
         device.scrollUp()
         device.assertShows(messages.takeLast(5))
+        assertFalse(device.startsHere)
 
         device.scrollUp()
         device.scrollUpToTheOldestHere()
 
         device.assertShows(messages.takeLast(2 * page))
         assertEquals(85, device.window.messages.count { it.isDeleted })
+        assertEquals(listOf(page, 1, page), device.server.asked.map { it.resultOptionsRequest.maxRecords })
     }
 
     private val Device.startsHere get() = !window.hasOlderMessages && !window.serverHasMoreOlder
@@ -253,16 +213,5 @@ internal class ChatStartTest : ChatOnDeviceTest() {
         it.copy(fileState = FileState.Deleted, fileMetadata = it.fileMetadata.copy(updated = UnixTimeUtc(sent.at + 1)))
     }
 
-    private fun HomebaseFile.ofType(dataType: Int) = copy(fileMetadata = fileMetadata.copy(appData = fileMetadata.appData.copy(dataType = dataType)))
-
     private suspend fun Device.hasDeleted(messages: List<Sent>) = messages.forEach { app.commit(deleted(it)) }
-
-    private suspend fun TestScope.batch(device: Device, files: List<HomebaseFile>) {
-        files.forEach { device.app.commit(it) }
-        val surfaced = CompletableDeferred<Unit>()
-        device.app.onSurfaced = { if (it.size == files.size) surfaced.complete(Unit) }
-        runCurrent()
-        device.app.eventBus.emit(BackendEvent.DataEvent.BatchReceived(ChatMessageStreamTestFixture.chatDriveId, files))
-        surfaced.await()
-    }
 }

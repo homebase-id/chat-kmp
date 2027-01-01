@@ -2,8 +2,8 @@
 # Regenerate: DB_OPS_UPDATE=1 ./gradlew :homebase-chat:jvmTest --tests '*DbOpsBaselineTest*'
 reads 7, writes 0, transactions 0
 
-1x read              ChatReadCountWrapper.selectFirstActiveMessageSentAt < ChatMessageStream.startOf < ChatMessageStream.fetchWindowPage SELECT userDate FROM DriveMainIndex WHERE identityId = ? AND driveId = ? AND fileSystemType = 0 AND groupId = ? AND fileType = ? AND fileState = 1 AND archivalS
-1x read              ChatReadCountWrapper.selectFirstActiveMessageSentAt < ChatMessageStream.startOf < ChatMessageStream.showAround SELECT userDate FROM DriveMainIndex WHERE identityId = ? AND driveId = ? AND fileSystemType = 0 AND groupId = ? AND fileType = ? AND fileState = 1 AND archivalS
+1x read              ChatReadCountWrapper.selectFirstActiveMessageSentAt < ChatMessageStream.showsFrom < ChatMessageStream.fetchWindowPage SELECT userDate FROM DriveMainIndex WHERE identityId = ? AND driveId = ? AND fileSystemType = 0 AND groupId = ? AND fileType = ? AND fileState = 1 AND archivalS
+1x read              ChatReadCountWrapper.selectFirstActiveMessageSentAt < ChatMessageStream.showsFrom < ChatMessageStream.showAround SELECT userDate FROM DriveMainIndex WHERE identityId = ? AND driveId = ? AND fileSystemType = 0 AND groupId = ? AND fileType = ? AND fileState = 1 AND archivalS
 1x read              DriveLocalTagIndexWrapper.selectJsonHeadersByLocalTagInGroup < ChatMessageStream.getPinnedMessages < ChatMessageStream.refreshPinnedFor SELECT m.jsonHeader FROM DriveLocalTagIndex t JOIN DriveMainIndex m ON m.identityId = t.identityId AND m.driveId = t.driveId AND m.fileId = t.fileId WHERE t.ide
 1x read              DriveMainIndexWrapper.selectByIdentityAndDriveAndUnique < DriveMainIndexWrapper.selectHomebaseFileByUnique < ChatMessageStream.getMessageFile SELECT DriveMainIndex.rowId, DriveMainIndex.identityId, DriveMainIndex.driveId, DriveMainIndex.fileId, DriveMainIndex.uniqueId, DriveMainIndex.globalTransitId,
 1x read              KeyValueWrapper.selectByKey < ChatFilledFrom.of < ChatServerHistory.filledFrom SELECT KeyValue.key, KeyValue.data FROM KeyValue WHERE key = ?

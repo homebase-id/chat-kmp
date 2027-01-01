@@ -93,7 +93,7 @@ class ChatServerHistory(
         val response = ask(conversationId, from, count, to)
         val last = if (response.hasMoreRows) checkNotNull(response.cursor()?.paging) else to ?: CHAT_START
         // Most likely the whole chat was deleted, and then page after page would bring nothing that shows.
-        val startsHere = to == null && last != CHAT_START && response.searchResults.lastOrNull()?.isSoftDeleted() == true &&
+        val startsHere = response.hasMoreRows && response.searchResults.lastOrNull()?.isSoftDeleted() == true &&
             ask(conversationId, last, count = 1, fileState = listOf(FileState.Active)).searchResults.isEmpty()
         val reached = if (startsHere) CHAT_START else last
         val upserted = savePage(conversationId, creds.getIdentityId(), response.searchResults, from, reached, askedAt)

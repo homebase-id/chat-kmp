@@ -252,10 +252,11 @@ class PaginatedConversationState(
      * Insert or update messages from a real-time stream event. Only mutates
      * windows that already exist (i.e. open conversations), and not one with
      * `hasNewerMessages`: when the user is deep in history, brand-new messages
-     * live outside the loaded window and would leave a gap.
+     * live outside the loaded window and would leave a gap. With a [start], the
+     * chat starts there now, and nothing from before it stays.
      */
-    fun upsert(conversationId: Uuid, incoming: List<MessageUiModel>) {
-        if (incoming.isEmpty()) return
+    fun upsert(conversationId: Uuid, incoming: List<MessageUiModel>, start: TimeRowCursor? = null) {
+        if (incoming.isEmpty() && start == null) return
         _windows.update { current ->
             val existing = current[conversationId]?.takeUnless { it.hasNewerMessages } ?: return@update current
             val byId = existing.messages.associateBy { it.id }.toMutableMap()
@@ -263,7 +264,9 @@ class PaginatedConversationState(
                 byId[msg.id] = msg
             }
             current + (conversationId to existing.copy(
-                messages = byId.values.sortedBy { it.userDate }
+                messages = byId.values.filterNot { it.isBefore(start) }.sortedBy { it.userDate },
+                hasOlderMessages = existing.hasOlderMessages &&
+                    (start == null || existing.olderCursor?.paging.let { it != null && start < it }),
             ))
         }
     }
@@ -278,14 +281,6 @@ class PaginatedConversationState(
 
     fun removeByFileId(conversationId: Uuid, fileId: Uuid) = updateWindow(conversationId) { window ->
         window.copy(messages = window.messages.filter { it.fileId != fileId })
-    }
-
-    /** The chat starts at [start] now: nothing from before that shows. */
-    fun startAt(conversationId: Uuid, start: TimeRowCursor) = updateWindow(conversationId) { window ->
-        window.copy(
-            messages = window.messages.filterNot { it.isBefore(start) },
-            hasOlderMessages = window.hasOlderMessages && window.olderCursor?.paging.let { it != null && start < it },
-        )
     }
 
     fun setLoadingOlder(conversationId: Uuid, loading: Boolean) = updateWindow(conversationId) { it.copy(isLoadingOlder = loading) }

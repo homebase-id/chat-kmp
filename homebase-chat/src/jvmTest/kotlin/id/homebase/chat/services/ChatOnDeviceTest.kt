@@ -4,6 +4,7 @@ package id.homebase.chat.services
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import id.homebase.api.client.drives.FileState
+import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchSortField
 import id.homebase.api.client.drives.QueryBatchSortOrder
@@ -11,6 +12,7 @@ import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
 import id.homebase.api.client.drives.query.QueryBatchCursor
 import id.homebase.api.client.drives.query.TimeRowCursor
+import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.DriveSyncPolicy
@@ -30,6 +32,7 @@ import kotlin.uuid.Uuid
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 /** A chat with a message every other day on a fake server, and a real [ChatMessageStream] on a device that has some of them. */
@@ -192,6 +195,16 @@ internal abstract class ChatOnDeviceTest {
         manager.syncAll()
         if (bringsAny) refreshed.await()
         device.server.asked.removeAll { it.resultOptionsRequest.sorting != QueryBatchSortField.UserDate }
+    }
+
+    /** [files] pushed live to [device], and taken in by the chat that is open. */
+    protected suspend fun TestScope.comesLive(device: Device, files: List<HomebaseFile>) {
+        files.forEach { device.app.commit(it) }
+        val surfaced = CompletableDeferred<Unit>()
+        device.app.onSurfaced = { if (it.size == files.size) surfaced.complete(Unit) }
+        runCurrent()
+        device.app.eventBus.emit(BackendEvent.DataEvent.BatchReceived(ChatMessageStreamTestFixture.chatDriveId, files))
+        surfaced.await()
     }
 
     /** What an app asked for or synced before this was in an earlier millisecond than what comes after it. */
