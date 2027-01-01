@@ -79,6 +79,11 @@ class GroupSettingsViewModel(
     init {
         loadOverview()
         viewModelScope.launch {
+            contactService.contacts.collect {
+                _uiState.update { state -> state.copy(contacts = state.contacts.map { contactService.resolveByOdinId(it.odinId) }) }
+            }
+        }
+        viewModelScope.launch {
             conversationStream.start()
             // conversationStream.conversations is a StateFlow over the WHOLE
             // conversation list; it re-emits on every message arrival, unread

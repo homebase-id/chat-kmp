@@ -104,12 +104,13 @@ fun ConnectRequestBottomSheet(
                 uriHandler.openUrl(event.url)
             }
             is ConnectRequestEvent.NavigateToConversation -> {
-                viewModel.onAction(ConnectRequestAction.EventConsumed)
                 if (onNavigateToConversation != null) {
+                    viewModel.onAction(ConnectRequestAction.EventConsumed)
                     onNavigateToConversation(event.conversationId)
                 } else {
-                    // No navigation handler supplied; fall back to the standard success toast.
+                    // Consumed after: consuming cancels this effect, and the snackbar with it.
                     snackbarHostState.showSnackbar(sendSuccessMessage)
+                    viewModel.onAction(ConnectRequestAction.EventConsumed)
                 }
             }
         }
