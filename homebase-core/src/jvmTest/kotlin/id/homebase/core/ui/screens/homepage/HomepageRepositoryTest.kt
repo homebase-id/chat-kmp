@@ -514,9 +514,9 @@ class HomepageRepositoryTest {
     @Test
     fun aSaveOverAFreePageThatMayHaveLandedCleansUpToo() = repositoryTest { repository ->
         freePageIsActive()
-        // It didn't land: the free page is still the homepage.
+        // It didn't land, and still can: the free page is the homepage.
         instead = { call, serve -> if (call == "save") throw IOException("lost") else serve() }
-        assertTrue(assertFailsWith<NetworkException> { repository.choose("posts") }.lostConnection())
+        assertTrue(assertFailsWith<FormerPageMayBeLeft> { repository.choose("posts") }.lostConnection())
         assertEquals(2, publicFiles())
 
         // It landed, and nothing answers after it.
@@ -562,6 +562,16 @@ class HomepageRepositoryTest {
         add(7310).undecryptable()
         assertFailsWith<UnreadableSites> { repository.choose("posts") }
         assertEquals(1, files.count { it.type == 7310 })
+    }
+
+    @Test
+    fun anotherSiteWhoseKeyIsDamagedIsNamedAsTheReason() = repositoryTest { repository ->
+        theme("""{"themeId":"111"}""")
+        add(7310, """{"name":"Mine","template":"posts","site":{"pages":[1]}}""")
+        val damaged = add(7310)
+        damaged.metadata = JsonObject(damaged.metadata + ("isEncrypted" to JsonPrimitive(true)))
+        assertFailsWith<UnreadableSites> { repository.choose("posts") }
+        assertEquals("""{"themeId":"111"}""", settings().toString())
     }
 
     @Test

@@ -197,7 +197,7 @@ class HomepageRepository(
             throw e
         } catch (e: Exception) {
             val isRefused = e.serverAnswer()?.status in 400..499
-            if (replacesFreePage && !isRefused && !deletePublicFiles(replacedFreePage = true)) throw FormerPageMayBeLeft(e)
+            if (replacesFreePage && !isRefused && !deletePublicFiles(replacedFreePage = true, canStillLand = true)) throw FormerPageMayBeLeft(e)
             throw e
         }
         if (!isSaved) return HomepageSaveResult.ChangedElsewhere
@@ -211,7 +211,11 @@ class HomepageRepository(
 
     /** The owner's own site made from [template], as it is now; made here when there is none. */
     private suspend fun siteFrom(template: HomepageTemplate, stored: Uuid?): ActiveSite {
-        val files = siteFiles(skipUnreadable = true)
+        val files = try {
+            siteFiles(skipUnreadable = true)
+        } catch (e: FileDecryptionException) {
+            throw UnreadableSites(e)
+        }
         val sites = files.mapNotNull(::ownSite)
         val made = sites.filter { it.template == template.id }.map { it.file }
         val own = made.firstOrNull { it.fileId == stored } ?: made.firstOrNull()
@@ -219,7 +223,7 @@ class HomepageRepository(
             if (sites.size < files.size) throw UnreadableSites()
             try {
                 siteFiles(skipUnreadable = false)
-            } catch (e: FileDecryptionException.WrongDriveKey) {
+            } catch (e: FileDecryptionException) {
                 throw UnreadableSites(e)
             }
             val site = template.site.orUnusable("the template ${template.id}")
@@ -306,9 +310,10 @@ class HomepageRepository(
 
     /**
      * Deletes what is public while the settings name no free page. False when some of it stays, or when a save has just
-     * [replacedFreePage] and this can't tell; another failure is only logged, as there may never have been a free page.
+     * [replacedFreePage] and this can't tell, as when it [canStillLand]; another failure is only logged, as there may
+     * never have been a free page.
      */
-    private suspend fun deletePublicFiles(replacedFreePage: Boolean): Boolean {
+    private suspend fun deletePublicFiles(replacedFreePage: Boolean, canStillLand: Boolean = false): Boolean {
         var mayBeLeft = replacedFreePage
         try {
             val files = filesOf(FileQueryParams(fileType = listOf(PUBLIC_PAGE_FILE_TYPE, PUBLIC_PAGE_ASSET_FILE_TYPE)), skipUnreadable = true) { file, now ->
@@ -319,7 +324,7 @@ class HomepageRepository(
             if (!mayBeLeft) return true
             // Read after the list: a page made public since isn't in it, so one in use is never taken for a former one.
             val (_, settings) = checkNotNull(shownTheme(themeFiles(), ::attributeOf)) { "the home page's settings are gone" }
-            if (settings.data().namesFreePage()) return true
+            if (settings.data().namesFreePage()) return !canStillLand
             val (versioned, unversioned) = files.partition { it.fileVersionTag() != null }
             val refused = versioned.mapNotNull { it.fileVersionTag() }
                 .chunked(DriveFileHttpProvider.FILE_BATCH)
