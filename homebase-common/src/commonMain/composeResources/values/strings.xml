@@ -280,7 +280,7 @@
     <string name="settings_appearance">Appearance</string>
     <string name="settings_haptic_feedback">Haptic Feedback</string>
     <string name="connections_already_sent_title">Request already sent</string>
-    <string name="connections_already_sent_text">A connection request to %1$s already exists. Open the owner console to view or manage it.</string>
+    <string name="connections_already_sent_text">A connection request to %1$s already exists.</string>
     <string name="connections_refresh">Refresh</string>
     <string name="connections_new_request">New connection request</string>
     <string name="connections_received_timestamp">Received %1$s</string>

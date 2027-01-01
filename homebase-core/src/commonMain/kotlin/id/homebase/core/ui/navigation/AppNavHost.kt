@@ -1360,6 +1360,7 @@ fun AppNavHost(
                                             ) { tabContent() }
                                         },
                                         connectRequestViewModel = koinViewModel(),
+                                        onOpenContact = { navController.navigateToIdentity(it.domainName) },
                                         calls = if (callsAvailable) {
                                             CallsTabSlot(
                                                 missedCount = callsMissedCount,
@@ -1436,6 +1437,7 @@ fun AppNavHost(
                                     AddContactScreen(
                                         viewModel = koinViewModel(),
                                         connectRequestViewModel = koinViewModel(),
+                                        onOpenContact = { navController.navigateToIdentity(it.domainName) },
                                         identityOnly = route.identityOnly,
                                         onBack = { navController.popBackStack() },
                                         onOpenConversation = { conversationId ->
@@ -1615,7 +1617,7 @@ fun AppNavHost(
                                                     )
                                                 },
                                                 connectRequestSheet = { snackbar ->
-                                                    ConnectRequestBottomSheet(connectRequestViewModel, snackbar)
+                                                    ConnectRequestBottomSheet(connectRequestViewModel, snackbar, onOpenContact = { navController.navigateToIdentity(it.domainName) })
                                                 },
                                                 onNavigateBack = { navController.popBackStack() },
                                                 onNavigateToSettingsScreen = {
@@ -1874,6 +1876,7 @@ fun AppNavHost(
 
                             paneDestination<Route.GroupSettings>(onDismiss = { navController.popBackStack() }) {
                                 if (isAuthenticated) {
+                                    val connectRequestViewModel: ConnectRequestViewModel = koinViewModel()
                                     GroupSettingsScreen(
                                         viewModel = koinViewModel(),
                                         onNavigateBack = LocalPaneClose.current,
@@ -1898,6 +1901,12 @@ fun AppNavHost(
                                         // so it needs no group-specific handling (#1157).
                                         onSeeAllMedia = { conversationId ->
                                             navController.navigate(Route.ConversationMedia(conversationId))
+                                        },
+                                        onOpenConnectRequest = {
+                                            connectRequestViewModel.onAction(ConnectRequestAction.OpenDialogWithRecipient(it))
+                                        },
+                                        connectRequestSheet = { snackbar ->
+                                            ConnectRequestBottomSheet(connectRequestViewModel, snackbar, onOpenContact = { navController.navigateToIdentity(it.domainName) })
                                         },
                                     )
                                 }

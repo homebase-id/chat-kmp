@@ -1535,9 +1535,7 @@ fun ConversationContent(
                             )
                             ElevatedButton(onClick = {
                                 onUiAction(
-                                    ConversationListUiAction.OpenConnectionRequestInOwnerConsole(
-                                        status.otherOdinId
-                                    )
+                                    ConversationListUiAction.ShowContactInfo(status.otherOdinId.domainName)
                                 )
                             }) {
                                 Text(stringResource(MR.string.chat_not_connected_view_request))
@@ -1559,9 +1557,7 @@ fun ConversationContent(
                             )
                             ElevatedButton(onClick = {
                                 onUiAction(
-                                    ConversationListUiAction.OpenConnectionRequestInOwnerConsole(
-                                        status.otherOdinId
-                                    )
+                                    ConversationListUiAction.ShowContactInfo(status.otherOdinId.domainName)
                                 )
                             }) {
                                 Text(stringResource(MR.string.chat_not_connected_review_request))

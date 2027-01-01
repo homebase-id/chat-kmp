@@ -253,7 +253,7 @@ sealed interface GroupSettingsUiEvent {
     data class ShowContactInfo(val odinId: String) : GroupSettingsUiEvent
     data class ShowAddMembers(val conversationId: String) : GroupSettingsUiEvent
     data class ShowEditGroup(val conversationId: String) : GroupSettingsUiEvent
-    data class OpenUrl(val url: String) : GroupSettingsUiEvent
+    data class OpenConnectRequest(val odinId: OdinId) : GroupSettingsUiEvent
     data class HealCompleted(
         val mainHealed: Boolean,
         val adminHealed: Boolean,

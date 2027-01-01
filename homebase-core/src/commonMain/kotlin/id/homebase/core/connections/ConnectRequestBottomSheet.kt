@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import id.homebase.api.client.identity.PublicIdentity
 import id.homebase.api.client.identity.displayNameOrDomain
+import id.homebase.api.common.OdinId
 import id.homebase.core.contacts.RefusedCircles
 import id.homebase.core.avatars.IdentityAvatar
 import id.homebase.core.avatars.AvatarOptions
@@ -47,6 +48,7 @@ import id.homebase.core.widget.AdaptiveSheet
 import id.homebase.core.widget.HomebaseIdField
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
+import id.homebase.resources.chat_not_connected_view_request
 import id.homebase.resources.connections_already_sent_text
 import id.homebase.resources.connections_already_sent_title
 import id.homebase.resources.connections_checking_identity
@@ -67,6 +69,7 @@ import org.jetbrains.compose.resources.stringResource
 fun ConnectRequestBottomSheet(
     viewModel: ConnectRequestViewModel,
     snackbarHostState: SnackbarHostState,
+    onOpenContact: (OdinId) -> Unit,
     onNavigateToConversation: ((Uuid) -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -125,8 +128,11 @@ fun ConnectRequestBottomSheet(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { viewModel.onAction(ConnectRequestAction.OpenOwnerConsoleClicked) }) {
-                    Text(stringResource(MR.string.settings_open_owner_console))
+                TextButton(onClick = {
+                    viewModel.onAction(ConnectRequestAction.DismissAlreadySentDialog)
+                    onOpenContact(recipient)
+                }) {
+                    Text(stringResource(MR.string.chat_not_connected_view_request))
                 }
             },
             dismissButton = {

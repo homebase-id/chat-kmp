@@ -15,7 +15,6 @@ import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.api.common.OdinId
 import id.homebase.api.reporting.ReportingUrlProvider
 import id.homebase.core.util.buildBlockUrl
-import id.homebase.core.util.buildConnectToIdentityUrl
 import id.homebase.resources.MR
 import id.homebase.resources.action_undo
 import id.homebase.resources.chat_conversation_archived_confirmation
@@ -114,21 +113,6 @@ internal class ConversationLifecycleHandler(
                     action.identities
                 )
             )
-        }
-    }
-
-    fun handleConnectToIdentity(action: ConversationListUiAction.ConnectToIdentity) {
-        uiState.value.ownerSession?.odinId?.let { currentUser ->
-            val url = currentUser.buildConnectToIdentityUrl(action.odinId)
-            sendEvent(ConversationListUiEvent.OpenUrl(url))
-        }
-    }
-
-    fun handleOpenConnectionRequestInOwnerConsole(action: ConversationListUiAction.OpenConnectionRequestInOwnerConsole) {
-        uiState.value.ownerSession?.odinId?.let { currentUser ->
-            val url =
-                "https://${currentUser.domainName}/owner/connections/${action.odinId.domainName}"
-            sendEvent(ConversationListUiEvent.OpenUrl(url))
         }
     }
 
