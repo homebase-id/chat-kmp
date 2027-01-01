@@ -22,9 +22,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * [PublicProfileProviderCached.invalidateImage] is the single "this avatar changed" signal — every
- * publisher reaches it, and it must drop the cached bytes *and* publish a revision, or Coil repaints
- * the copy already in memory. Every other read stays on the cache.
+ * [PublicProfileProviderCached.invalidateImage] must drop the cached public image *and* publish a
+ * revision, or Coil repaints the copy already in memory. Every other read stays on the cache.
  *
  * [PublicAvatarRevisions] is process-wide and deliberately has no reset, so each test uses its own
  * identity.
