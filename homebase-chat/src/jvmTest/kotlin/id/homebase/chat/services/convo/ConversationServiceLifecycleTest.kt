@@ -196,17 +196,37 @@ class ConversationServiceLifecycleTest {
     }
 
     @Test
-    fun deleteConversation_group_inArchivedState_succeeds() = runTest {
+    fun deleteConversation_group_inArchivedState_throwsUntilItIsLeft() = runTest {
         ConversationServiceTestFixture().use { fixture ->
             val service = fixture.build(scope = this)
-            val groupId = fixture.seedGroup(
-                others = listOf("alice.test"),
-                adminDomains = listOf(fixture.testDomain),
-                localTags = listOf(ChatProtocol.ConversationArchivedTag),
+            val alice = "alice.test"
+            val groups = mapOf(
+                "made by us" to fixture.seedGroup(others = listOf(alice), adminDomains = listOf(fixture.testDomain, alice)),
+                "made by Alice" to fixture.seedGroup(others = listOf(alice), adminDomains = listOf(alice), author = alice),
+                "of the old style" to fixture.seedLegacyGroup(others = listOf(alice, "bob.test")),
             )
+            for ((which, groupId) in groups) {
+                service.archiveConversation(groupId)
+                val rowsBefore = fixture.outboxRowCount()
 
-            // Should not throw.
-            service.deleteConversation(groupId)
+                val ex = assertFailsWith<IllegalStateException>(which) { service.deleteConversation(groupId) }
+                assertTrue(ex.message!!.contains("leave the group"), which)
+                assertEquals(rowsBefore, fixture.outboxRowCount(), which)
+
+                service.leaveGroup(groupId)
+                val rowsLeft = fixture.outboxRowCount()
+                service.deleteConversation(groupId)
+                assertTrue(fixture.outboxRowCount() > rowsLeft, which)
+            }
+        }
+    }
+
+    @Test
+    fun deleteConversation_oneOnOne_inArchivedState_succeeds() = runTest {
+        ConversationServiceTestFixture().use { fixture ->
+            val service = fixture.build(scope = this)
+            val convoId = fixture.seedOneOnOne(other = "alice.test", localTags = listOf(ChatProtocol.ConversationArchivedTag))
+            service.deleteConversation(convoId)
         }
     }
 

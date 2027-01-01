@@ -75,6 +75,7 @@ import com.mohamedrejeb.richeditor.model.RichTextState
 import id.homebase.chat.archivedconversations.ArchivedConversationsUiState
 import id.homebase.chat.archivedconversations.ArchivedConversationsViewModel
 import id.homebase.chat.contactcard.ContactCardDescriptor
+import id.homebase.chat.data.ConversationState
 import id.homebase.chat.widget.SendFileSheet
 import id.homebase.chat.widget.ChatListCaptureOverlay
 import id.homebase.chat.widget.ChatMediaViewer
@@ -462,7 +463,7 @@ fun ConversationListScreen(
                 .find { it.conversation.id == dialog.conversationId }?.conversation
             val needsLeaveFirst = convo != null
                 && convo.isGroupConversation
-                && convo.conversationState == id.homebase.chat.data.ConversationState.Active
+                && convo.conversationState in listOf(ConversationState.Active, ConversationState.Archived)
 
             Dialog(onDismissRequest = { viewModel.dialogClosed() }) {
                 DialogCard(

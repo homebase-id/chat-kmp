@@ -2285,11 +2285,10 @@ class ConversationService(
         if (conversation.isGroupConversation && !(
                     conversation.conversationState == ConversationState.Left ||
                             conversation.conversationState == ConversationState.RejoinPending ||
-                            conversation.conversationState == ConversationState.Removed ||
-                            conversation.conversationState == ConversationState.Archived
+                            conversation.conversationState == ConversationState.Removed
                     )
         ) {
-            audit.checkFail("guard", "group state=${conversation.conversationState} is NOT one of [Left, RejoinPending, Removed, Archived]; UI should not have offered Delete")
+            audit.checkFail("guard", "group state=${conversation.conversationState} is NOT one of [Left, RejoinPending, Removed]; UI should not have offered Delete")
             audit.finish("REJECTED at guard")
             throw IllegalStateException("You must leave the group before deleting it")
         }
