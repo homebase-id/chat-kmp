@@ -134,14 +134,25 @@ class OwnerSessionOwnNameTest {
     }
 
     @Test
-    fun `a name for connections wins over the public one`() = runTest {
+    fun `the public name is shown when there is also a name for connections`() = runTest {
         val f = fixture()
         f.land(nameFile("Mr Underhill", "Mr", "Underhill"))
         f.land(nameFile(group = "connected", id = connectionsNameId))
 
         f.repository.load(f.owner)
 
-        assertEquals("Frodo Baggins", f.repository.user.value?.displayName)
+        assertEquals("Mr Underhill", f.repository.user.value?.displayName)
+    }
+
+    @Test
+    fun `with only a name for connections the session carries the address`() = runTest {
+        val f = fixture()
+        f.land(nameFile(group = "connected", id = connectionsNameId))
+
+        f.repository.load(f.owner)
+
+        assertEquals(f.owner.toString(), f.repository.user.value?.displayName)
+        assertNull(f.repository.user.value?.ownName)
     }
 
     @Test
@@ -199,6 +210,18 @@ class OwnerSessionOwnNameTest {
         assertNull(session?.surName)
         assertNull(session?.ownName)
         assertEquals(emptyList(), requests)
+    }
+
+    @Test
+    fun `a load for another identity replaces the session`() = runTest {
+        val f = fixture()
+        f.land(nameFile())
+        f.repository.load(f.owner)
+        val sam = OdinId("sam.test.id")
+
+        f.repository.load(sam)
+
+        assertEquals(sam, f.repository.user.value?.odinId)
     }
 
     @Test

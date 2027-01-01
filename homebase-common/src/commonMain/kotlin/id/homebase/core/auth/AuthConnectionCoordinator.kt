@@ -174,7 +174,7 @@ class AuthConnectionCoordinator(
     // the user is looking at the UI. Application init + Koin spin-up means
     // [onAuthStateChanged] still fires Authenticated, but for a headless
     // wake-up we should NOT open the WebSocket, run [onPostAuthenticated]'s
-    // UI preload, start the registry observer, or load the profile.
+    // UI preload, or start the registry observer.
     // [BackgroundSyncOrchestrator.syncIfAuthenticated] only needs the
     // drive mounts and registry bootstrap to do its QueryBatch.
     //
@@ -331,13 +331,10 @@ class AuthConnectionCoordinator(
                 // foreground mode (matches pre-headless-mode ordering: preload starts
                 // local-DB warmups while drive mount + WS handshake happen in
                 // parallel). Deferred to [promoteToForeground] in headless mode.
-                val startedHeadless = headless
-                if (!startedHeadless) {
-                    runPostAuthenticatedOnce()
-                    // Before the network work below: load() emits a local-only session first,
-                    // and own-vs-peer rendering blocks on that emission.
-                    loadProfile()
-                }
+                if (!headless) runPostAuthenticatedOnce()
+                // In a background start too: it reads the disk only. Before the network work below:
+                // load() emits a local-only session first, and own-vs-peer rendering blocks on that emission.
+                loadProfile()
 
                 // Mount mandatory drives FIRST — before bootstrap, before any network I/O.
                 // Encodes the invariant that this app's sync engine always syncs these
@@ -390,7 +387,7 @@ class AuthConnectionCoordinator(
                     // next foreground start (promoteToForeground reconciles).
                     Logger.i(tag = "AuthLifecycle") {
                         "AuthCC: Authenticated branch — mode=headless " +
-                            "deferred=[onPostAuthenticated, connect, driveRegistry.start, loadProfile]"
+                            "deferred=[onPostAuthenticated, connect, driveRegistry.start]"
                     }
                     return
                 }
@@ -402,8 +399,6 @@ class AuthConnectionCoordinator(
                 // (the infinite spinner). We're past the headless return, so run it now;
                 // runPostAuthenticatedOnce() is a no-op if the foreground path already ran it.
                 runPostAuthenticatedOnce()
-                // Only when the foreground call above was skipped: loadProfile has no once-gate.
-                if (startedHeadless) loadProfile()
 
                 // #1108: don't open the notify WS if we authenticated while already backgrounded on a
                 // push-capable platform — FCM + WorkManager HTTP cover background sync. setForeground(true)
@@ -478,8 +473,8 @@ class AuthConnectionCoordinator(
 
     /**
      * Flip out of headless mode and run any deferred foreground-only work
-     * (`onPostAuthenticated`, `connect`, `driveRegistry.start`,
-     * `loadProfile`) that the headless [onAuthStateChanged] branch skipped.
+     * (`onPostAuthenticated`, `connect`, `driveRegistry.start`) that the
+     * headless [onAuthStateChanged] branch skipped.
      *
      * Called by the first foreground entry point per process —
      * `MainActivity.onCreate` on Android, `MainViewController()` on iOS.
@@ -508,7 +503,7 @@ class AuthConnectionCoordinator(
         }
         Logger.i(tag = "AuthLifecycle") {
             "AuthCC: promoteToForeground() — running deferred=[onPostAuthenticated, connect, " +
-                "driveRegistry.start, loadProfile]"
+                "driveRegistry.start]"
         }
         scope.launch {
             runPostAuthenticatedOnce()
@@ -520,7 +515,6 @@ class AuthConnectionCoordinator(
                 initialBaseline = drives.mapTo(HashSet()) { it.drive.alias },
             )
             scheduleRegistryReconcile(drives)
-            loadProfile()
             // Retry point: a cold background wake may have missed the grant fetch on a dead
             // network; the first real foreground open re-runs it (cancel-and-relaunch) and prunes.
             scheduleGrantReconcile(isRecentFine = true)

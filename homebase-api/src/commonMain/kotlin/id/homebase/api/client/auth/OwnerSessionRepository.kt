@@ -60,7 +60,7 @@ class OwnerSessionRepository internal constructor(
 
     suspend fun load(odinId: OdinId) {
         // Before the read: own-vs-peer rendering waits on the first session, not on the database.
-        if (_user.value == null) {
+        if (_user.value?.odinId != odinId) {
             _user.value = session(odinId, name = null)
         }
         readName(odinId)

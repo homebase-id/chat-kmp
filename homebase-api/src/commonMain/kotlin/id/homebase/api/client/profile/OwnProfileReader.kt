@@ -15,7 +15,8 @@ import kotlin.coroutines.cancellation.CancellationException
 
 private const val TAG = "OwnProfileReader"
 
-private val owner = AclViewer(ProfileVisibility.OWNER)
+// The name is also sent to others in text: the public one.
+private val anybody = AclViewer(ProfileVisibility.ANONYMOUS)
 
 private val nameKeys = listOf(
     ProfileAttributeTypes.KEY_DISPLAY_NAME,
@@ -60,6 +61,6 @@ class OwnProfileReader(
             Logger.w(e, tag = TAG) { "The own profile couldn't be read from the device" }
             return null
         }
-        return OwnProfile(name = attributes.visibleAttribute(ProfileAttributeTypes.NAME, owner, nameKeys))
+        return OwnProfile(name = attributes.visibleAttribute(ProfileAttributeTypes.NAME, anybody, nameKeys))
     }
 }
