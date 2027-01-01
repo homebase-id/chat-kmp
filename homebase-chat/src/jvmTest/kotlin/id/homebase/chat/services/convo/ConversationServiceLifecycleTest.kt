@@ -224,7 +224,9 @@ class ConversationServiceLifecycleTest {
         ConversationServiceTestFixture().use { fixture ->
             val service = fixture.build(scope = this)
             val convoId = fixture.seedOneOnOne(other = "alice.test", localTags = listOf(ChatProtocol.ConversationArchivedTag))
+            val rowsBefore = fixture.outboxRowCount()
             service.deleteConversation(convoId)
+            assertEquals(2, fixture.outboxRowCount() - rowsBefore, "its messages and its file")
         }
     }
 
