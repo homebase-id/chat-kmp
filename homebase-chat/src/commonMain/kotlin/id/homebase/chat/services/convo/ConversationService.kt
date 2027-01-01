@@ -1032,8 +1032,6 @@ class ConversationService(
 
         // Chain the conversation-file update behind the last "X was removed" status
         // message so peers see the removed-status before the participant change lands.
-        // If there were no removals, lastRemoval is null and the update has no
-        // upstream dep — same as before.
         // An add travels in the file too, for apps from before the changes were kept.
         val writesFile = mayWriteGroupFile(conversationId, travelsOnlyInIt = added.isNotEmpty())
         if (writesFile) {
@@ -1413,9 +1411,10 @@ class ConversationService(
         distributeOnlyTo: List<OdinId>?,
         preserveExistingPayloads: Boolean,
     ) {
+        val waitsFor = dependencyUniqueId ?: OutboxSync.groupDeletionKey(conversationId)
         // ---- DEBUG instrumentation ----
         val audit = MethodAudit("updateConversationInternal")
-        audit.start("conversationId=$conversationId title='$title' participants=${participants.size} archivalStatus=$archivalStatus distribute=$distribute dep=$dependencyUniqueId addlRecipients=${additionalDistributionRecipients.size} isGroup=$isGroup hasBundle=${payloadBundle != null}")
+        audit.start("conversationId=$conversationId title='$title' participants=${participants.size} archivalStatus=$archivalStatus distribute=$distribute dep=$waitsFor addlRecipients=${additionalDistributionRecipients.size} isGroup=$isGroup hasBundle=${payloadBundle != null}")
         // PARTICIPANT-LIST TRACE — every update path that rewrites the file goes through here.
         // Log the participants list being WRITTEN so we can diff it against the prior file
         // state and detect overwrites (e.g. revive shrinking a group, recovery dropping members).
@@ -1633,9 +1632,9 @@ class ConversationService(
         }
 
         // ---- DEBUG instrumentation ----
-        audit.step(1, "outboxSync.replaceEnqueue(UpdateFileByUniqueIdRequest, dep=$dependencyUniqueId)")
+        audit.step(1, "outboxSync.replaceEnqueue(UpdateFileByUniqueIdRequest, dep=$waitsFor)")
         // ---- end DEBUG ----
-        val enqueued = outboxSync.replaceEnqueue(request, dependencyUniqueId = dependencyUniqueId ?: OutboxSync.groupDeletionKey(conversationId))
+        val enqueued = outboxSync.replaceEnqueue(request, dependencyUniqueId = waitsFor)
         // ---- DEBUG instrumentation ----
         audit.info("STEP 1 returned $enqueued")
         audit.check("replaceEnqueue", enqueued.enqueued, "outboxSync.replaceEnqueue → $enqueued — update will not happen")
@@ -2316,7 +2315,7 @@ class ConversationService(
             // here from somewhere). Still enqueue the messages-delete so peers'
             // copies and our own server-side rows clean up. The outbox handles
             // those independently of the (skipped) conversation-file delete.
-            deleteMessages(conversationId, nextGoesAfter = conversationId)
+            deleteMessages(conversationId)
             // Remove the local placeholder row + drop it from the in-memory
             // chat list so the UI updates immediately.
             runCatching {
@@ -2340,7 +2339,7 @@ class ConversationService(
         // ---- DEBUG instrumentation ----
         audit.step(1, "outboxSync.tryEnqueue(DeleteFilesByGroupIdOutboxRequest)")
         val step1 = runCatching {
-            deleteMessages(conversationId, nextGoesAfter = conversationId)
+            deleteMessages(conversationId)
         }
         step1.onSuccess { result ->
             audit.info("STEP 1 returned $result")
@@ -2382,11 +2381,6 @@ class ConversationService(
         //  - getConversation(id) still returns ConversationState.Active: it reads the DB file, not
         //    the list, which hides the chat below.
         //
-        //  - The "outbox grew by 1, expected ≥2" check assumes STEP 1's DeleteFilesByGroupId
-        //    and STEP 2's UpdateFileByUniqueId persist as separate rows. In 1:1 conversations
-        //    (where conversationId == groupId) the second outbox row's replaceEnqueue removes
-        //    the first, leaving delta=1. This is the documented dedup contract.
-        //
         // Below we record the post-state for forensic traces but do not flag any of these
         // documented-behaviors as BUG?.
         val postFile = getConversationHomebaseFile(conversationId)
@@ -2395,10 +2389,9 @@ class ConversationService(
         audit.post("file: exists=${postFile != null} archivalStatus=$postArchivalStatus versionTag=$postVersionTag (pre=$preVersionTag)")
         audit.info("local file archivalStatus/versionTag updates after outbox round-trip; the list hides the chat")
         val outboxAfter = dbm.outbox.count()
-        val outboxDelta = outboxAfter - outboxBefore
         // audit: include soft-deleted rows in the count
         val messagesAfter = runCatching { QueryBatch(identityId).queryBatchAsync(dbm = dbm, driveId = chatDrive, noOfItems = 10_000, fileState = FileStateFilter.All, groupIdAnyOf = listOf(conversationId)).records.size }.getOrElse { -1 }
-        audit.post("counts: outboxRows=$outboxAfter (delta=$outboxDelta) messagesWithGroupId=$messagesAfter (delta=${messagesAfter - messagesBefore}, expected unchanged until outbox processes)")
+        audit.post("counts: outboxRows=$outboxAfter messagesWithGroupId=$messagesAfter (delta=${messagesAfter - messagesBefore}, expected unchanged until outbox processes)")
         audit.finish()
         // ---- end DEBUG ----
         // Last: the caller closes the chat as this returns, and until then an open one shows as loading without its row.
@@ -2411,21 +2404,21 @@ class ConversationService(
         audit.start("conversationId=$conversationId")
         val outboxBefore = dbm.outbox.count()
         // ---- end DEBUG ----
-        val enqueued = deleteMessages(conversationId, nextGoesAfter = OutboxSync.groupDeletionKey(conversationId))
+        val enqueued = deleteMessages(conversationId)
         // ---- DEBUG instrumentation ----
         audit.info("tryEnqueue returned $enqueued")
         audit.check("enqueue", enqueued !is EnqueueResult.Failed, "tryEnqueue → $enqueued — clear NOT performed")
         val outboxAfter = dbm.outbox.count()
-        audit.post("counts: outboxRows=$outboxAfter (delta=${outboxAfter - outboxBefore}, expected ≥+1)")
+        audit.post("counts: outboxRows=$outboxAfter (delta=${outboxAfter - outboxBefore})")
         audit.finish()
         // ---- end DEBUG ----
     }
 
     /** Our server deletes every message of the chat it has by then: what is written from here on waits. */
-    private suspend fun deleteMessages(conversationId: Uuid, nextGoesAfter: Uuid): EnqueueResult = outboxSync.tryEnqueue(
+    private suspend fun deleteMessages(conversationId: Uuid): EnqueueResult = outboxSync.tryEnqueue(
         DeleteFilesByGroupIdOutboxRequest(driveId = chatDrive, groupIds = listOf(conversationId)),
         uniqueId = OutboxSync.groupDeletionKey(conversationId),
-    ).also { chatMessageSenderService.sendNextAfter(conversationId, nextGoesAfter) }
+    ).also { chatMessageSenderService.forgetLastMessage(conversationId) }
 
     private suspend fun updateConversationTags(
         conversationId: Uuid,

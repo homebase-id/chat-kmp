@@ -59,16 +59,6 @@ class DeletedChatComesBackTest {
         awaitList { it.row(chat)?.conversationState == ConversationState.Deleted }
     }
 
-    /** What a sync does once it has stopped, here until it is done. */
-    private suspend fun ConversationListHarness.loads(vararg files: HomebaseFile, atStart: Boolean = false) {
-        files.forEach { fixture.insertHomebaseFile(it) }
-        if (atStart) stream.reset()
-        stream.runInitialLoad(atStart)
-        takesInWhatCame()
-    }
-
-    private suspend fun ConversationListHarness.restarts(vararg files: HomebaseFile) = loads(*files, atStart = true)
-
     private suspend fun ConversationListHarness.assertBack(text: String, unread: Int = 1) {
         awaitList { data -> data.row(chat).let { it?.conversationState == ConversationState.Active && it.unreadCount == unread } }
         stream.enrichAllConversationsWithUnreadCounts("test")

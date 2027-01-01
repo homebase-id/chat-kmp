@@ -218,8 +218,7 @@ class ConversationServiceOutboxOrderingTest {
             assertEquals(
                 OutboxSync.groupDeletionKey(groupId),
                 convoUpdateRow.dependencyUniqueId,
-                "with no removals, the conversation update waits for nothing but a deletion of the chat's messages " +
-                        "(regression guard for the new dependencyUniqueId = previousMessageId line)"
+                "with no removals, the conversation update waits for nothing but a deletion of the chat's messages"
             )
 
             val calls = fixture.statusMessageSender.calls

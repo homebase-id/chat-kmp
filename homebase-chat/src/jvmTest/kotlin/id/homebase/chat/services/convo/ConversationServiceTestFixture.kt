@@ -30,6 +30,7 @@ import id.homebase.chat.services.FakeMessageLookup
 import id.homebase.chat.services.SeedableConversationLookup
 import id.homebase.chat.services.SendMessageResult
 import id.homebase.chat.services.StatusMessageData
+import id.homebase.chat.services.ThrowingOutboxUploader
 import id.homebase.chat.services.buildTestUploadService
 import id.homebase.chat.services.testChatMessageSenderService
 import id.homebase.chat.services.outbox.OptimisticWriter
@@ -799,7 +800,7 @@ class FakeStatusMessageSender : StatusMessageSender {
         return SendMessageResult(messageUniqueId)
     }
 
-    override suspend fun sendNextAfter(conversationId: Uuid, uniqueId: Uuid) {}
+    override suspend fun forgetLastMessage(conversationId: Uuid) {}
 }
 
 /**
@@ -893,12 +894,5 @@ class FakePayloadBundleEncryptor : PayloadBundleEncryptor {
             thumbnails = emptyList(),
             previewThumbs = emptyList(),
         )
-    }
-}
-
-/** Fails if the outbox ever tries to send — ensures tests stay offline. */
-private object ThrowingOutboxUploader : OutboxUploader {
-    override suspend fun upload(outboxRecord: Outbox, eventBus: EventBus) {
-        error("OutboxUploader.upload should never be called in tests (setOnline(false))")
     }
 }

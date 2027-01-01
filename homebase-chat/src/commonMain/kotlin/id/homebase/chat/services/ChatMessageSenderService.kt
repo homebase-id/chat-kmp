@@ -89,17 +89,8 @@ class ChatMessageSenderService(
     private val chatDrive = chatTargetDrive.alias
 
     /**
-     * In-memory tracker of the last outbox-enqueued message uniqueId per conversation.
-     * Used to chain each new message behind the previous one when the caller doesn't
-     * supply a [previousMessageUniqueId], so offline pile-ups release in send order
-     * rather than fanning out in parallel the moment the conversation file drains.
-     *
-     * Lifetime: per service instance. After app restart, the map is empty — pending
-     * outbox rows already carry their persisted deps, so the chain among already-
-     * queued messages survives restart; only the link between pre-restart and
-     * post-restart messages resets, which is acceptable (post-restart messages
-     * fall back to chaining on the conversation file id, which the queued ones
-     * also depended on transitively).
+     * The last message queued in each chat, which the next one waits for, so that what is written offline goes out in order.
+     * In memory: the first one after a restart waits only for the chat's file or a deletion of its messages.
      */
     private val lastEnqueuedPerConversation = mutableMapOf<Uuid, Uuid>()
     private val lastEnqueuedMutex = Mutex()
@@ -199,8 +190,9 @@ class ChatMessageSenderService(
         userDate = userDate,
     )
 
-    override suspend fun sendNextAfter(conversationId: Uuid, uniqueId: Uuid) =
-        lastEnqueuedMutex.withLock { lastEnqueuedPerConversation[conversationId] = uniqueId }
+    override suspend fun forgetLastMessage(conversationId: Uuid) {
+        lastEnqueuedMutex.withLock { lastEnqueuedPerConversation.remove(conversationId) }
+    }
 
     /**
      * Sends a typed rich-content message (event today; poll, doodle, dice when
@@ -339,22 +331,12 @@ class ChatMessageSenderService(
                     })
             )
 
-        // Determine the outbox dependency (the shared UploadService enqueues with it):
-        //   1. If the caller supplied an explicit previousMessageUniqueId, use it.
-        //   2. Otherwise, chain on the last message we enqueued in THIS conversation
-        //      (in-memory tracker) so messages typed while offline release in send
-        //      order rather than fanning out in parallel the moment the conversation
-        //      file drains.
-        //   3. If this is the first message we enqueue in the conversation since the
-        //      service started, fall back to the conversation file's uniqueId. For a
-        //      brand-new conversation the conversation file is still in the outbox,
-        //      so the message waits — closes the orphan-recovery race on the
-        //      recipient side. For an active conversation the conversation file row
-        //      is gone, so the dep resolves immediately via the `NOT EXISTS` guard
-        //      in the outbox checkout SQL — no overhead.
+        // The message before it, else the chat's file while that is queued, else a deletion of the chat's messages: waiting
+        // for one that isn't queued is no wait.
         val effectiveDep = previousMessageUniqueId
             ?: lastEnqueuedMutex.withLock { lastEnqueuedPerConversation[conversationId] }
-            ?: conversationId
+            ?: conversationId.takeIf { outboxSync.pendingUploadType(chatDrive, it) != null }
+            ?: OutboxSync.groupDeletionKey(conversationId)
 
         // The shared upload pipeline owns the spine: encrypt (fail soft on a missing source) →
         // encrypt metadata → build request → outbox enqueue (the success gate) → seed cache →

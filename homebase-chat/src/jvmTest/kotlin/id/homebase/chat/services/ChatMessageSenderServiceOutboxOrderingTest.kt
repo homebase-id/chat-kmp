@@ -17,9 +17,9 @@ import kotlinx.coroutines.test.runTest
  *   - When the caller passes null AND the service has previously enqueued a
  *     message in this conversation, the new message chains on that prior id.
  *   - When the caller passes null AND there is no prior message in this
- *     conversation, the new message chains on the conversation file's
- *     uniqueId — which closes the orphan-recovery race on the recipient side
- *     for brand-new conversations.
+ *     conversation, the new message chains on the conversation file while that is
+ *     queued — which closes the orphan-recovery race on the recipient side
+ *     for brand-new conversations — and else on a deletion of its messages.
  *   - Tracking is per-conversation: a new conversation starts a fresh chain.
  */
 class ChatMessageSenderServiceOutboxOrderingTest {
@@ -119,6 +119,8 @@ class ChatMessageSenderServiceOutboxOrderingTest {
             val service = fixture.build(scope = this)
             val conversationA = fixture.seedConversation(others = listOf("alice.test"))
             val conversationB = fixture.seedConversation(others = listOf("bob.test"))
+            fixture.enqueuePendingConversationFileRow(conversationA)
+            fixture.enqueuePendingConversationFileRow(conversationB)
 
             // First message in A.
             val a1 = Uuid.random()

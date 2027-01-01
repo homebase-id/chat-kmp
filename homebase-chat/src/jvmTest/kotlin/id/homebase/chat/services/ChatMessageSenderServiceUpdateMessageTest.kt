@@ -17,6 +17,7 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.serialization.OutboxDecodeException
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.Outbox
+import id.homebase.api.sync.database.OutboxSync
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.poll.PollDescriptor
 import id.homebase.chat.services.content.MessageContent
@@ -673,6 +674,11 @@ class ChatMessageSenderServiceUpdateMessageTest {
                 .mapNotNull { it.asUploadFileRequestOrNull() }
                 .firstOrNull { it.metadata.appData.uniqueId == messageId }
             assertNotNull(createRow, "the amended create must still be in the outbox")
+            assertEquals(
+                OutboxSync.groupDeletionKey(conversationId),
+                rows.single { it.uniqueId == messageId }.dependencyUniqueId,
+                "the amended create must wait for what the create waited for",
+            )
             assertEquals(
                 originalUserDate,
                 createRow.metadata.appData.userDate,

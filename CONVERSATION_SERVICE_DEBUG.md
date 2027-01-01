@@ -252,11 +252,13 @@ These wrap the call in try/catch; FAIL means the inner call (typically
 ### Bug shape A: silent dedup on retry
 
 A previous incomplete operation left a same-uniqueId row in the outbox.
-Subsequent `tryEnqueue` calls on the same uniqueId return `false`.
+Subsequent `tryEnqueue` calls on the same uniqueId answer `AlreadyQueued`.
+Deleting or clearing a chat is not one of these: there the queued request
+does the work, and the check passes.
 
 ```
-[deleteConversation] BUG? step1Enqueue: tryEnqueue returned false ...
-DIAGNOSIS: deleteConversation verdict=FAIL preFileExists=PASS guard=PASS step1Enqueue=FAIL
+[writeConversationFile] BUG? outboxEnqueue: uploadService.upload → AlreadyQueued(...) ...
+DIAGNOSIS: writeConversationFile verdict=FAIL ... outboxEnqueue=FAIL
 ```
 
 Fix direction: clear the stuck outbox row, or change the affected method

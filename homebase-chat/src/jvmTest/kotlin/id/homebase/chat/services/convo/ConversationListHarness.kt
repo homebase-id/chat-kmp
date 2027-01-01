@@ -64,6 +64,16 @@ internal class ConversationListHarness(
         everythingBeforeIsTakenIn(other, OdinId("alice.test"))
     }
 
+    /** What a sync does once it has stopped, here until it is done. */
+    suspend fun loads(vararg files: HomebaseFile, atStart: Boolean = false) {
+        files.forEach { fixture.insertHomebaseFile(it) }
+        if (atStart) stream.reset()
+        stream.runInitialLoad(atStart)
+        takesInWhatCame()
+    }
+
+    suspend fun restarts(vararg files: HomebaseFile) = loads(*files, atStart = true)
+
     fun text(conversationId: Uuid, from: OdinId, sentAt: Long) = textMessage(conversationId, "hello", sentAt, from)
 
     fun textMessage(conversationId: Uuid, text: String, sentAt: Long, from: OdinId, pending: Boolean = false) = file(

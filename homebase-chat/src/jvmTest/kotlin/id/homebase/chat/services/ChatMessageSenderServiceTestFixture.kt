@@ -174,6 +174,7 @@ class ChatMessageSenderServiceTestFixture : AutoCloseable {
                 driveId = chatDriveId,
                 groupIds = listOf(conversationId),
             ),
+            uniqueId = conversationId,
         )
     }
 
