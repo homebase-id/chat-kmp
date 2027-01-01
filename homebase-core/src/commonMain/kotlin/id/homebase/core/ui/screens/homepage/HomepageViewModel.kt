@@ -35,7 +35,7 @@ data class HomepageUiState(
     /** A picked image is still being read. */
     val picking: Boolean = false,
     val changedElsewhere: Boolean = false,
-    /** What the website offers to choose from; null until it's read. */
+    /** Null until it's read. */
     val templates: List<HomepageTemplate>? = null,
     val templatesFailure: FailureReason? = null,
 ) {
@@ -85,12 +85,14 @@ class HomepageViewModel(
 
     /** The screen shows, or its access just came: reads the home page, unless there are edits to keep. */
     fun open() {
-        if (!_uiState.value.isBusy) load()
         loadTemplates()
+        if (!_uiState.value.isBusy) load()
     }
 
     fun loadTemplates() {
         if (listing?.isActive == true) return
+        // The answer would be dropped, or this is another try at the settings.
+        if (_uiState.value.let { it.templates != null && (it.isBusy || it.theme == null) }) return
         _uiState.update { it.copy(templatesFailure = null) }
         listing = viewModelScope.launch {
             try {
@@ -101,8 +103,7 @@ class HomepageViewModel(
                 throw e
             } catch (e: Exception) {
                 Logger.w(throwable = e, tag = TAG) { "reading the website's templates failed" }
-                val reason = if (e is NoTemplates) FailureReason.Known(MR.string.homepage_templates_none) else e.failureReason()
-                _uiState.update { if (it.templates != null) it else it.copy(templatesFailure = reason) }
+                _uiState.update { if (it.templates != null) it else it.copy(templatesFailure = e.reason()) }
             }
         }
     }
@@ -143,7 +144,7 @@ class HomepageViewModel(
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             Logger.w(throwable = e, tag = TAG) { "reading the home page's settings failed" }
-            _uiState.update { if (it.theme == null || it.saving) it.unread().copy(loadFailure = e.failureReason()) else it }
+            _uiState.update { if (it.theme == null || it.saving) it.unread().copy(loadFailure = e.reason()) else it }
         }
     }
 
@@ -163,7 +164,7 @@ class HomepageViewModel(
                 throw e
             } catch (e: Exception) {
                 Logger.w(throwable = e, tag = TAG) { "reading the picked image failed" }
-                _events.trySend(HomepageUiEvent.PickFailed(e.failureReason()))
+                _events.trySend(HomepageUiEvent.PickFailed(e.reason()))
             }
             // Not after a cancel: another pick may be running by then.
             _uiState.update { it.copy(picking = false) }
@@ -190,12 +191,7 @@ class HomepageViewModel(
                 throw e
             } catch (e: Exception) {
                 Logger.w(throwable = e, tag = TAG) { "saving the home page's settings failed" }
-                val reason = when (e) {
-                    is UnreadableImage -> FailureReason.Known(MR.string.homepage_image_unreadable)
-                    is UnusableSite -> FailureReason.Known(MR.string.homepage_site_unusable)
-                    else -> e.failureReason()
-                }
-                _events.trySend(HomepageUiEvent.SaveFailed(reason))
+                _events.trySend(HomepageUiEvent.SaveFailed(e.reason()))
             } finally {
                 _uiState.update { it.copy(saving = false) }
             }
@@ -203,6 +199,13 @@ class HomepageViewModel(
     }
 
     fun keepEditing() = _uiState.update { it.copy(changedElsewhere = false) }
+}
+
+private fun Exception.reason(): FailureReason = when (this) {
+    is NoTemplates -> FailureReason.Known(MR.string.homepage_templates_none)
+    is UnreadableImage -> FailureReason.Known(MR.string.homepage_image_unreadable)
+    is UnusableSite -> FailureReason.Known(MR.string.homepage_site_unusable)
+    else -> failureReason()
 }
 
 private const val TAG = "Homepage"

@@ -4,7 +4,6 @@ import id.homebase.api.client.drives.query.forEachPage
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.drives.ExternalFileKey
 import id.homebase.api.client.drives.FileState
-import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.QueryBatchRequest
 import id.homebase.api.client.drives.QueryBatchResponse
 import id.homebase.api.client.drives.QueryBatchResultOptionsRequest
@@ -13,6 +12,7 @@ import id.homebase.api.client.drives.QueryBatchSortOrder
 import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.drives.files.DriveFileProvider
 import id.homebase.api.client.drives.files.FileVersionTag
+import id.homebase.api.client.drives.files.fileVersionTag
 import id.homebase.api.client.drives.files.PayloadDownloadService
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.drives.query.FileQueryParams
@@ -290,8 +290,6 @@ class FilesyncRepository(
         const val RECENT_LIMIT = 100
     }
 }
-
-private fun HomebaseFile.fileVersionTag() = fileMetadata.versionTag?.let { FileVersionTag(fileId, it) }
 
 /** Reads every page of [params] on the Filesync drive while [onPage] asks for the next; a cursor the server repeats ends it. */
 internal suspend fun DriveQueryProvider.forEachFilesyncPage(

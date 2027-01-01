@@ -164,8 +164,7 @@ class FilesyncRestoreTest {
     // The appData a write sent, and the name in its content, opened with the key it was sent under.
     private suspend fun sent(body: ByteArray, request: HttpRequestData, expectedKey: KeyHeader? = null): Pair<Map<String, kotlinx.serialization.json.JsonElement>, String> {
         val descriptor = uploadDescriptor(body, request, secret)
-        val key = OdinSystemSerializer.json.decodeFromJsonElement(EncryptedKeyHeader.serializer(), descriptor["encryptedKeyHeader"]!!)
-            .decryptAesToKeyHeader(SecureByteArray(secret))
+        val key = sentKey(descriptor["encryptedKeyHeader"]!!, secret)
         if (expectedKey != null) assertTrue(key.aesKey.toByteArray().contentEquals(expectedKey.aesKey.toByteArray()), "a restore keeps the node's key")
         val appData = descriptor["fileMetadata"]!!.jsonObject["appData"]!!.jsonObject
         val content = Json.parseToJsonElement(key.decrypt(Base64.decode(appData["content"]!!.jsonPrimitive.content)).decodeToString()).jsonObject

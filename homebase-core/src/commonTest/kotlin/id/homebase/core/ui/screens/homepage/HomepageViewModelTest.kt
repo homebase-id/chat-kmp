@@ -102,9 +102,10 @@ class HomepageViewModelTest {
     fun aRefusedSaveKeepsTheEditsUntilTheReload() {
         val model = viewModel()
         store.save = { false }
-        model.edit { it.copy(favicon = emoji("Hi")) }
+        model.edit { it.copy(choice = LINKS_CHOSEN, favicon = emoji("Hi")) }
         model.save()
         assertTrue(model.uiState.value.changedElsewhere)
+        assertEquals(LINKS_CHOSEN, model.uiState.value.edited.choice)
         assertEquals(emoji("Hi"), model.uiState.value.edited.favicon)
         store.settings = store.settings.copy(favicon = emoji("Theirs"))
         model.reload()
@@ -116,8 +117,9 @@ class HomepageViewModelTest {
     fun aFailedSaveKeepsTheEditsAndCanBeTriedAgain() {
         val model = viewModel()
         store.save = { throw IllegalStateException("full") }
-        model.edit { it.copy(favicon = emoji("Hi")) }
+        model.edit { it.copy(choice = LINKS_CHOSEN, favicon = emoji("Hi")) }
         model.save()
+        assertEquals(LINKS_CHOSEN, model.uiState.value.edited.choice)
         assertEquals(emoji("Hi"), model.uiState.value.edited.favicon)
         assertTrue(model.uiState.value.canSave)
     }
@@ -149,6 +151,7 @@ class HomepageViewModelTest {
         model.open()
         assertNull(model.uiState.value.loadFailure)
         assertEquals(emoji("Hello"), model.uiState.value.edited.favicon)
+        assertEquals(1, store.lists, "the list was there")
     }
 
     @Test
@@ -168,10 +171,13 @@ class HomepageViewModelTest {
     @Test
     fun aSaveThatFailsAwayFromTheScreenIsToldOnTheReturn() = runTest {
         val model = viewModel()
-        store.save = { throw UnreadableImage(PHOTO_PAYLOAD_KEY) }
         model.edit { it.copy(favicon = emoji("Hi")) }
-        model.save()
-        assertEquals(HomepageUiEvent.SaveFailed(FailureReason.Known(MR.string.homepage_image_unreadable)), model.events.first())
+        val said = mapOf(UnreadableImage(PHOTO_PAYLOAD_KEY) to MR.string.homepage_image_unreadable, UnusableSite("links") to MR.string.homepage_site_unusable)
+        for ((failure, text) in said) {
+            store.save = { throw failure }
+            model.save()
+            assertEquals(HomepageUiEvent.SaveFailed(FailureReason.Known(text)), model.events.first())
+        }
     }
 
     @Test
@@ -254,7 +260,7 @@ class HomepageViewModelTest {
     @Test
     fun aSaveSendsTheTemplateThatIsChosen() {
         val model = viewModel()
-        model.edit { it.copy(choice = HomepageChoice.Template("links")) }
+        model.edit { it.copy(choice = LINKS_CHOSEN) }
         assertEquals(LINKS, model.uiState.value.chosenTemplate)
         model.save()
         assertEquals(LINKS, store.saved)
@@ -262,29 +268,6 @@ class HomepageViewModelTest {
         assertNull(model.uiState.value.chosenTemplate)
         model.save()
         assertNull(store.saved)
-    }
-
-    @Test
-    fun aSaveThatFailsOrIsRefusedKeepsTheTemplateChosen() {
-        val model = viewModel()
-        val links = HomepageChoice.Template("links")
-        model.edit { it.copy(choice = links) }
-        store.save = { throw UnusableSite("links") }
-        model.save()
-        assertEquals(links, model.uiState.value.edited.choice)
-        store.save = { false }
-        model.save()
-        assertEquals(links, model.uiState.value.edited.choice)
-        assertTrue(model.uiState.value.canSave)
-    }
-
-    @Test
-    fun aSiteThatCannotBeUsedSaysSo() = runTest {
-        val model = viewModel()
-        store.save = { throw UnusableSite("links") }
-        model.edit { it.copy(choice = HomepageChoice.Template("links")) }
-        model.save()
-        assertEquals(HomepageUiEvent.SaveFailed(FailureReason.Known(MR.string.homepage_site_unusable)), model.events.first())
     }
 
     @Test
@@ -311,14 +294,15 @@ class HomepageViewModelTest {
         model.open()
         assertEquals(listOf(POSTS, LINKS), model.uiState.value.templates)
         assertNull(model.uiState.value.templatesFailure)
-        model.edit { it.copy(choice = HomepageChoice.Template("links")) }
+        model.edit { it.copy(choice = LINKS_CHOSEN) }
         store.list = { listOf(POSTS) }
         model.open()
         assertEquals(LINKS, model.uiState.value.chosenTemplate)
+        assertEquals(2, store.lists)
         model.discard()
         model.open()
         assertEquals(listOf(POSTS), model.uiState.value.templates)
-        assertEquals(4, store.lists)
+        assertEquals(3, store.lists)
     }
 
     @Test
@@ -340,6 +324,7 @@ class HomepageViewModelTest {
     private companion object {
         val POSTS = homepageTemplate("posts")
         val LINKS = homepageTemplate("links")
+        val LINKS_CHOSEN = HomepageChoice.Template("links")
 
         fun emoji(text: String) = HomepageFavicon.Emoji(text)
     }

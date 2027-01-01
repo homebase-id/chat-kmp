@@ -18,6 +18,16 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.jetbrains.compose.resources.StringResource
 
+sealed interface HomepageChoice {
+    data object Off : HomepageChoice
+
+    /** The owner's site made from the template with this [id], which the website may not offer. */
+    data class Template(val id: String) : HomepageChoice
+
+    /** One of the older layouts, or a site that wasn't made from a template. */
+    data object Other : HomepageChoice
+}
+
 sealed interface HomepageImage {
     /** [image] is null when the file has no such payload. */
     data class Stored(val key: String, val image: HomebaseImageData?) : HomepageImage
@@ -111,18 +121,16 @@ private fun JsonObject.colourMap(key: String): Map<String, String> =
 
 private val JsonObject.site: JsonObject? get() = this[SITE] as? JsonObject
 
-/** The file of the site that is active; null when none is. */
 internal fun JsonObject.activeSiteId(): Uuid? = site?.let { text(SITE_ID) }?.let(Uuid::parseOrNull)
 
 /** A free page's public files are in use while the settings name one. */
 internal fun JsonObject.namesFreePage(): Boolean = site?.text("kind") == "page"
 
-/** [template]: the one the active site was made from. */
-internal fun homepageSettings(data: JsonObject, template: String?, image: (key: String) -> HomebaseImageData?): HomepageSettings = HomepageSettings(
+internal fun homepageSettings(data: JsonObject, activeTemplate: String?, image: (key: String) -> HomebaseImageData?): HomepageSettings = HomepageSettings(
     // The site treats a missing theme as switched off.
     choice = when {
         data.text(THEME_ID).let { it.isNullOrEmpty() || it == THEME_OFF } -> HomepageChoice.Off
-        template != null -> HomepageChoice.Template(template)
+        activeTemplate != null -> HomepageChoice.Template(activeTemplate)
         else -> HomepageChoice.Other
     },
     colours = (data[COLORS] as? JsonObject)?.let {

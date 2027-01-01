@@ -79,6 +79,7 @@ class HomepageScreenTest {
         tap("homepage_off")
         onNodeWithTag("homepage_off").assertIsSelected()
         assertFalse(isShown("homepage_preview"))
+        listOf("homepage_photo", "homepage_colours", "homepage_favicon").forEach { onNodeWithTag(it).assertExists() }
     }
 
     private fun ComposeUiTest.assertTemplatesPerRow(expected: Int, width: Dp) {
@@ -129,15 +130,6 @@ class HomepageScreenTest {
         tap("homepage_templates_retry")
         onNodeWithTag("homepage_template_posts").assertIsEnabled()
         assertFalse(isShown("homepage_templates_retry"))
-    }
-
-    @Test
-    fun theWholeSiteHasItsPhotoColoursAndIconWhateverIsChosen() = runComposeUiTest {
-        show()
-        for (choice in listOf("homepage_template_links", "homepage_off")) {
-            tap(choice)
-            listOf("homepage_photo", "homepage_colours", "homepage_favicon").forEach { onNodeWithTag(it).assertExists() }
-        }
     }
 
     @Test

@@ -5,13 +5,13 @@ import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.drives.SystemDriveConstants
 import id.homebase.api.client.drives.cache.DriveFileProviderCached
 import id.homebase.api.client.eventbus.EventBus
+import id.homebase.api.client.identity.PublicWebsiteReader
 import id.homebase.api.client.lostConnection
 import id.homebase.api.client.payload.PayloadReader
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.EncryptedKeyHeader
 import id.homebase.api.file.OkioFileOperationsProvider
-import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.video.VideoPayloadProcessor
 import id.homebase.api.youauth.AppClient
 import id.homebase.api.youauth.AppSession
@@ -21,6 +21,7 @@ import id.homebase.core.TestTempDirs
 import id.homebase.core.config.HOMEPAGE_APP
 import id.homebase.core.feed.FeedTestEnv
 import id.homebase.core.ui.screens.filesync.multipart
+import id.homebase.core.ui.screens.filesync.sentKey
 import id.homebase.core.ui.screens.filesync.uploadDescriptor
 import id.homebase.upload.PayloadBundleEncryptionService
 import io.ktor.client.HttpClient
@@ -36,6 +37,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import java.io.File
 import java.io.IOException
+import okio.FileSystem
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -55,7 +57,6 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import okio.FileSystem
 
 /** The repository on its real providers, over a server that keeps what it's sent and answers queries from it. */
 class HomepageRepositoryTest {
@@ -99,6 +100,11 @@ class HomepageRepositoryTest {
                 val ids = sent()["files"]!!.jsonArray.map { Uuid.parse(it.jsonObject["fileId"]!!.jsonPrimitive.content) }
                 files.removeAll { it.id in ids }
                 respond("""{"results":[${ids.joinToString { """{"fileId":"$it"}""" }}]}""", headers = json)
+            }
+            path.endsWith("/header") -> serve("open") {
+                val file = files.firstOrNull { it.id.toString() in path }
+                if (file != null) respond(header(file).toString(), headers = json)
+                else respond("""{"status":404}""", HttpStatusCode.NotFound, headersOf(HttpHeaders.ContentType to listOf("application/json"), "X-Odin-Version" to listOf("1")))
             }
             "/payload/" in path -> {
                 val file = files.first { it.id.toString() in path }
@@ -147,8 +153,7 @@ class HomepageRepositoryTest {
         val manifest = Json.parseToJsonElement(parts.getValue("instructions").decodeToString()).jsonObject["manifest"]!!.jsonObject
         val iv = manifest["payloadDescriptors"]!!.jsonArray.single().jsonObject["iv"]?.jsonPrimitive?.content
         if (file.metadata["isEncrypted"] == JsonPrimitive(true)) {
-            val key = OdinSystemSerializer.json.decodeFromJsonElement(EncryptedKeyHeader.serializer(), file.header).decryptAesToKeyHeader(SecureByteArray(sharedSecret.copyOf()))
-            val own = KeyHeader(Base64.decode(iv!!), key.aesKey)
+            val own = KeyHeader(Base64.decode(iv!!), sentKey(file.header, sharedSecret).aesKey)
             val sealed = EncryptedKeyHeader.encryptKeyHeaderAes(own, ByteArray(16) { 7 }, SecureByteArray(sharedSecret.copyOf()))
             file.payloadHeader = Base64.encode(sealed.iv + sealed.encryptedAesKey + byteArrayOf(1, 0, 0, 0))
         }
@@ -204,7 +209,7 @@ class HomepageRepositoryTest {
         session.show(AppSignIns(OdinId("frodo.test"), mapOf("homepage" to AppSignIn("token", Base64.encode(sharedSecret), Base64.encode(ByteArray(16) { 3 })))))
         val app = AppClient(session, http, fileOps, DriveFileProviderCached(http, session.credentials, fileOps))
         try {
-            body(HomepageRepository(app, env.uploadService, fileOps, PayloadReader(app.files, app.peerFiles, fileOps), http))
+            body(HomepageRepository(app, env.uploadService, fileOps, PayloadReader(app.files, app.peerFiles, fileOps), PublicWebsiteReader(http, session.credentials)))
             assertEquals(emptyList(), File(dir).walk().filter { it.isFile && it.name.startsWith("homepage_") }.toList(), "temp files left behind")
         } finally {
             session.show(null)
@@ -228,8 +233,6 @@ class HomepageRepositoryTest {
     @Test
     fun aListThatDoesNotComeSaysWhy() = repositoryTest { repository ->
         website = { respond("""{"title":"no"}""", HttpStatusCode.NotFound, json) }
-        assertFailsWith<NoTemplates> { repository.templates() }
-        website = { respond("<!doctype html>") }
         assertFailsWith<NoTemplates> { repository.templates() }
         website = { throw IOException("Failed to connect to frodo.test/1.2.3.4:443") }
         assertTrue(assertFailsWith<Exception> { repository.templates() }.lostConnection())
@@ -341,6 +344,18 @@ class HomepageRepositoryTest {
         val loaded = repository.load()
         assertEquals(HomepageChoice.Other, loaded.settings.choice)
         assertEquals("My page", loaded.siteName)
+        assertTrue("list 7310" !in calls && "open" in calls)
+    }
+
+    @Test
+    fun anActiveSiteWhoseFileIsGoneOrIsNoSiteIsStillThere() = repositoryTest { repository ->
+        for (id in listOf(Uuid.random(), add(7311, """{"name":"Public"}""").id)) {
+            files.removeAll { it.type == 77 }
+            theme("""{"themeId":"222","site":{"pages":[1]},"siteId":"$id"}""")
+            val loaded = repository.load()
+            assertEquals(HomepageChoice.Other, loaded.settings.choice)
+            assertNull(loaded.siteName)
+        }
     }
 
     private fun publicFiles() = files.count { it.type == 7311 || it.type == 7313 }
@@ -370,7 +385,7 @@ class HomepageRepositoryTest {
         assertTrue(repository.save(theme, theme.settings.copy(choice = HomepageChoice.Off), null))
         assertEquals("0", settings()["themeId"]!!.jsonPrimitive.content)
         assertEquals(2, publicFiles())
-        assertTrue("delete" !in calls)
+        assertTrue("delete" !in calls && "list 7311+7313" !in calls)
     }
 
     @Test

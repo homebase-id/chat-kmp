@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -245,9 +246,8 @@ private fun YourHomepage(state: HomepageUiState, viewModel: HomepageViewModel, o
     val enabled = !state.saving
     val choose = { choice: HomepageChoice -> viewModel.edit { it.copy(choice = choice) } }
     SettingsGroup(title = stringResource(MR.string.homepage_choice), modifier = Modifier.selectableGroup()) {
-        val now = lastShown(state.theme.takeIf { state.isNotOffered })
-        AnimatedVisibility(visible = state.isNotOffered) {
-            if (now != null) SettingsOptionRow(
+        WhileThere(state.theme.takeIf { state.isNotOffered }) { now ->
+            SettingsOptionRow(
                 label = stringResource(MR.string.homepage_now),
                 supportingText = now.siteName,
                 selected = state.edited.choice == now.settings.choice,
@@ -264,9 +264,8 @@ private fun YourHomepage(state: HomepageUiState, viewModel: HomepageViewModel, o
             if (templates == null) TemplatesLoading(state.templatesFailure, viewModel::loadTemplates)
             else Templates(templates, state.edited.choice, enabled, choose)
         }
-        val chosen = lastShown(state.chosenTemplate)
-        AnimatedVisibility(visible = state.chosenTemplate != null) {
-            if (chosen != null) SettingsRow(
+        WhileThere(state.chosenTemplate) { chosen ->
+            SettingsRow(
                 icon = Icons.Outlined.Visibility,
                 title = stringResource(MR.string.homepage_preview, chosen.name),
                 supportingText = stringResource(MR.string.homepage_preview_desc),
@@ -285,12 +284,12 @@ private fun YourHomepage(state: HomepageUiState, viewModel: HomepageViewModel, o
     }
 }
 
-/** [value], or the last one there was: what a row still says while it closes. */
+/** [row] for [value], and still for the last one while it closes. */
 @Composable
-private fun <T : Any> lastShown(value: T?): T? {
+private fun <T : Any> ColumnScope.WhileThere(value: T?, row: @Composable (T) -> Unit) {
     var last by remember { mutableStateOf(value) }
     if (value != null) last = value
-    return last
+    AnimatedVisibility(visible = value != null) { last?.let { row(it) } }
 }
 
 @Composable

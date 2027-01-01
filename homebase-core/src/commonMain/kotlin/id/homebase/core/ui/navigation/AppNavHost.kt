@@ -242,6 +242,7 @@ import id.homebase.core.ui.screens.vault.VaultViewModel
 import id.homebase.core.ui.screens.homepage.HomepageScreen
 import id.homebase.core.ui.screens.homepage.HomepageViewModel
 import id.homebase.core.ui.screens.homepage.homepagePreviewUrl
+import id.homebase.core.ui.screens.homepage.homepageSiteUrl
 import id.homebase.core.ui.screens.webdrop.WebDropScreen
 import id.homebase.core.ui.screens.webdrop.WebDropUiEvent
 import id.homebase.core.ui.screens.webdrop.WebDropViewModel
@@ -2396,8 +2397,7 @@ fun AppNavHost(
                                         LaunchedEffect(homepageViewModel, access.granted) { homepageViewModel.open() }
                                         HomepageScreen(
                                             viewModel = homepageViewModel,
-                                            // Without view=site the site sends its signed-in owner to the console
-                                            onOpenSite = { owner?.let { uriHandler.openUrl("https://${it.odinId.domainName}/?view=site") } },
+                                            onOpenSite = { owner?.let { uriHandler.openUrl(it.odinId.homepageSiteUrl()) } },
                                             onPreview = { template -> owner?.let { uriHandler.openUrl(it.odinId.homepagePreviewUrl(template.id)) } },
                                             onLeave = { navController.popBackStack() },
                                         )

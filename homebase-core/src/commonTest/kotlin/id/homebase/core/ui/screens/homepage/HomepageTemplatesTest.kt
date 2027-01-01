@@ -45,6 +45,7 @@ class HomepageTemplatesTest {
 
     @Test
     fun thePreviewOpensTheWebsiteWithTheTemplate() {
+        assertEquals("https://frodo.test/?view=site", frodo.homepageSiteUrl())
         assertEquals("https://frodo.test/home-preview?site=posts", frodo.homepagePreviewUrl("posts"))
         assertEquals("https://frodo.test/home-preview?site=a%26b%20c", frodo.homepagePreviewUrl("a&b c"))
     }
