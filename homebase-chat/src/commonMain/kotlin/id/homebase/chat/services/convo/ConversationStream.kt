@@ -590,10 +590,7 @@ class ConversationStream(
         }
     }
 
-    /**
-     * Adds a row for the unknown chat of [m], showing that message, and returns null; or the row another thread added since
-     * the lookup. A chat being deleted gets none.
-     */
+    /** Adds a row for the unknown chat of [m], showing that message, and returns null; or the row another thread added since the lookup. */
     private suspend fun addPlaceholder(m: MessageUiModel, file: HomebaseFile): ConversationUiModel? {
         // Determine 1:1 vs group so the placeholder has a useful avatar.
         // Use sender (not originalAuthor) for the XOR test — for forwarded
@@ -667,8 +664,7 @@ class ConversationStream(
         val change = list.insert(emptyConversation)
         val addedMeanwhile = change.before.row(m.conversationId)
         if (addedMeanwhile != null) return addedMeanwhile
-        val isBeingDeleted = change.after.row(m.conversationId) == null
-        if (isBeingDeleted) return null
+        if (m.conversationId in change.after.beingDeleted) return null
         Logger.w("ConversationStream: orphaned conversation ${m.conversationId} from=${m.originalAuthor} isOneToOne=$isOneToOne, created placeholder")
 
         // Fire-and-forget local-only recovery. recoveryAttemptedIds
@@ -925,7 +921,7 @@ class ConversationStream(
 
         val groups = groupChangesReader.loadAll(files)
 
-        val (disk, sources) = files
+        val disk = files
             .mapNotNull { file ->
                 // [ConversationMapper.mapToBasic] re-throws JVM `Error`s
                 // (NoClassDefFoundError, LinkageError, OOM, …) instead of
@@ -938,7 +934,7 @@ class ConversationStream(
                 // map it correctly. Surfacing a stale env error as "your
                 // data is corrupt" is what mass-overwrote real conv-files
                 // with placeholders during the missing-ImageSize incident.
-                val ui = try {
+                try {
                     mapper.mapToBasic(file, groups[file.fileMetadata.appData.uniqueId])
                 } catch (e: Error) {
                     Logger.e(throwable = e, tag = "ConvListPerf") {
@@ -947,22 +943,20 @@ class ConversationStream(
                             "(file untouched on disk; recovery NOT triggered). " +
                             "Likely a runtime/classpath issue, not file corruption."
                     }
-                    return@mapNotNull null
+                    null
                 }
-                ui to file
             }
-            .unzip()
 
         // Reconcile against the list as it is at write time, not before the query: a row
         // inserted or advanced while the query ran (a notification's Mark as read) must survive.
         // Rows the device had when the session began are never held back by a first load, then or later.
         if (atStart && disk.isNotEmpty()) openedAfterFirstLoad = true
         lateinit var reload: ReloadedRows
-        val loaded = list.change { current ->
+        list.change { current ->
             // The list leaves them out too, but what is loaded also says whether the list is ready.
             reload = reloadedRows(current.items, disk.filterNot(current::keepsOut))
             initialLoad.loaded(reload.items, current.dataReady, roundsRead)
-        }.after
+        }
         list.change(initialLoad::settle)
         reload.remoteLastReadAdvancedIds.forEach(::markUnreadDirty)
         val basic = reload.items
@@ -978,20 +972,21 @@ class ConversationStream(
         // the basic emit, do NOT await — recoverConversation writes a local
         // placeholder file and re-syncs the row, which arrives back via the
         // normal drive-sync → reload path.
-        triggerRecoveryForInvalidRows(disk.zip(sources).filterNot { (row) -> loaded.keepsOut(row) })
+        triggerRecoveryForInvalidRows(basic, files)
         clearTextsOfDeleted(files)
     }
 
     private fun triggerRecoveryForInvalidRows(
-        basicWithSource: List<Pair<ConversationUiModel, id.homebase.api.client.drives.HomebaseFile>>,
+        rows: List<ConversationUiModel>,
+        files: List<HomebaseFile>,
     ) {
         val recover = onRecoverConversation ?: return
         val toRecover = mutableListOf<Pair<Uuid, OdinId?>>()
-        for ((ui, file) in basicWithSource) {
-            if (ui.conversationState != ConversationState.Invalid) continue
-            val convoId = file.fileMetadata.appData.uniqueId ?: continue
-            if (!recoveryAttemptedIds.add(convoId)) continue
-            toRecover.add(convoId to file.fileMetadata.originalAuthor)
+        for (row in rows) {
+            if (row.conversationState != ConversationState.Invalid) continue
+            val file = files.firstOrNull { it.fileMetadata.appData.uniqueId == row.id } ?: continue
+            if (!recoveryAttemptedIds.add(row.id)) continue
+            toRecover.add(row.id to file.fileMetadata.originalAuthor)
         }
         for ((convoId, originalAuthor) in toRecover) {
             scope.launch {
@@ -1527,11 +1522,7 @@ class ConversationStream(
         list.changeRow(conversationId) { it.copy(conversationState = ConversationState.Left) }
     }
 
-    /**
-     * Drops the conversation from the list as soon as the service has queued its deletion, and keeps it out while the server
-     * has yet to handle that: the file says "active" that long.
-     */
-    fun onConversationDeleted(conversationId: Uuid) {
+    override fun onConversationDeleted(conversationId: Uuid) {
         list.delete(conversationId)
     }
 

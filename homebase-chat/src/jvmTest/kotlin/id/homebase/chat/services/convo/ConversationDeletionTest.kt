@@ -1,18 +1,15 @@
 package id.homebase.chat.services.convo
 
-import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.OdinId
-import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.chat.TestTempDirs
 import id.homebase.chat.data.ConversationState
-import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.XorIdUtil
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import java.util.concurrent.ConcurrentLinkedQueue
-import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -35,28 +32,15 @@ class ConversationDeletionTest {
 
     private val ConversationListHarness.state get() = stream.getConversationById(chat)?.conversationState
 
-    private suspend fun ConversationListHarness.deletes(id: Uuid = chat) {
-        service.deleteConversation(id)
-        stream.onConversationDeleted(id)
-        assertNull(stream.getConversationById(id))
+    private suspend fun ConversationListHarness.deletes() {
+        service.deleteConversation(chat)
+        assertNull(state)
     }
-
-    private suspend fun ConversationListHarness.fileWith(archivalStatus: ArchivalStatus): HomebaseFile = fixture.getConversationFile(chat)!!.let {
-        it.copy(fileMetadata = it.fileMetadata.copy(
-            updated = it.fileMetadata.updated.addMilliseconds(10),
-            appData = it.fileMetadata.appData.copy(archivalStatus = archivalStatus),
-        ))
-    }
-
-    private fun chatFile(id: Uuid) = file(
-        id, ChatProtocol.ConversationFileType, OdinSystemSerializer.serialize(ConversationAppDataJson(title = "", recipients = listOf(alice, me))),
-        sender = me, updated = base,
-    )
 
     /** The sync also brings a chat of its own: once that one is in the list, the list is loaded anew. */
     private suspend fun ConversationListHarness.syncs(meanwhile: suspend () -> Unit = {}): Uuid {
         val brought = Uuid.random()
-        fixture.insertHomebaseFile(chatFile(brought))
+        fixture.insertHomebaseFile(conversationFile(brought, base))
         stopped(BackendEvent.DriveResult.Completed, files = 1)
         meanwhile()
         withTimeout(30_000) { stream.conversations.first { it.row(brought) != null } }
@@ -65,17 +49,17 @@ class ConversationDeletionTest {
 
     private suspend fun ConversationListHarness.takesInWhatCame() {
         val other = Uuid.random()
-        arrives(chatFile(other))
+        arrives(conversationFile(other, base))
         everythingBeforeIsTakenIn(other, alice)
     }
 
     @Test
     fun startedAgainAfterTheDeletionItIsInTheListAfterASync() = withTheChat {
         deletes()
-        arrives(fileWith(ArchivalStatus.Removed))
+        arrives(fileWith(chat, ArchivalStatus.Removed))
         takesInWhatCame()
         service.oneOnOneConversationId(alice)
-        arrives(fileWith(ArchivalStatus.None))
+        arrives(fileWith(chat, ArchivalStatus.None))
         awaitList { it.row(chat)?.conversationState == ConversationState.Active }
 
         syncs()
@@ -109,7 +93,7 @@ class ConversationDeletionTest {
     @Test
     fun recoveredFromItsDeletedFileItIsInTheListAndStays() = withTheChat {
         deletes()
-        fixture.insertHomebaseFile(fileWith(ArchivalStatus.Removed))
+        fixture.insertHomebaseFile(fileWith(chat, ArchivalStatus.Removed))
         service.recoverConversation(chat, originalAuthor = alice)
         assertEquals(ConversationState.Active, state)
 
@@ -153,12 +137,7 @@ class ConversationDeletionTest {
         stream.onRecoverConversation = { id, _ -> recovered += id }
         deletes()
         val broken = Uuid.random()
-        fixture.insertHomebaseFile(fileWith(ArchivalStatus.None).let {
-            it.copy(fileMetadata = it.fileMetadata.copy(appData = it.fileMetadata.appData.copy(content = "broken")))
-        })
-        fixture.insertHomebaseFile(chatFile(broken).let {
-            it.copy(fileMetadata = it.fileMetadata.copy(appData = it.fileMetadata.appData.copy(content = "broken")))
-        })
+        for (id in listOf(chat, broken)) fixture.insertHomebaseFile(conversationFile(id, base, content = "broken"))
         syncs()
         assertNull(state)
         withTimeout(5_000) { while (recovered.isEmpty()) delay(1) }
@@ -168,14 +147,12 @@ class ConversationDeletionTest {
 
     /** Started, the list also writes the share cache, which desktop keeps in the home folder. */
     private fun inAHomeOfItsOwn(test: () -> Unit) {
-        val home = createTempDirectory("home").toFile()
         val realHome = System.getProperty("user.home")
-        System.setProperty("user.home", home.absolutePath)
+        System.setProperty("user.home", TestTempDirs.create("home"))
         try {
             test()
         } finally {
             System.setProperty("user.home", realHome)
-            home.deleteRecursively()
         }
     }
 
@@ -190,7 +167,7 @@ class ConversationDeletionTest {
             offersOnly(chat)
 
             deletes()
-            arrives(fileWith(ArchivalStatus.Removed))
+            arrives(fileWith(chat, ArchivalStatus.Removed))
             val brought = syncs()
             assertEquals(ConversationState.Deleted, state)
             offersOnly(brought)
@@ -200,27 +177,20 @@ class ConversationDeletionTest {
     @Test
     fun aReloadThatReadTheFileBeforeTheDeletionLeavesItAway() = conversationList(me) {
         val chats = List(COUNT) { Uuid.random() }
-        chats.forEach { fixture.insertHomebaseFile(chatFile(it)) }
+        chats.forEach { fixture.insertHomebaseFile(conversationFile(it, base)) }
         syncs()
         val longestMs = List(5) {
             val startedAt = System.nanoTime()
             syncs()
             (System.nanoTime() - startedAt) / 1_000_000.0
         }.max()
-        val deleted = mutableListOf<Uuid>()
         chats.take(ROUNDS).forEachIndexed { i, id ->
             syncs {
                 spin((longestMs * 1_000_000 * i / ROUNDS).toLong())
                 stream.onConversationDeleted(id)
-                deleted += id
             }
-            assertEquals(emptyList(), deleted.filter { stream.getConversationById(it) != null }, "came back in round $i of $ROUNDS")
+            assertEquals(emptyList(), chats.take(i + 1).filter { stream.getConversationById(it) != null }, "came back in round $i of $ROUNDS")
         }
-    }
-
-    private fun spin(ns: Long) {
-        val until = System.nanoTime() + ns
-        while (System.nanoTime() < until) Thread.onSpinWait()
     }
 
     private companion object {

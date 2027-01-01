@@ -34,14 +34,13 @@ internal class ConversationListState {
     /** Changes nothing when the row isn't there. */
     fun changeRow(id: Uuid, step: (ConversationUiModel) -> ConversationUiModel): Change = change { it.withChangedRow(id, step) }
 
-    /** A row that is there already gets [ifThere] instead. One of a chat being deleted isn't put in: there is none before or after. */
+    /** A row that is there already gets [ifThere] instead. */
     fun insert(row: ConversationUiModel, ifThere: (ConversationUiModel) -> ConversationUiModel = { it }): Change = change { list ->
         if (list.row(row.id) == null) list.withInserted(row) else list.withChangedRow(row.id, ifThere)
     }
 
     fun remove(id: Uuid): Change = change { list -> list.copy(items = list.items.filterNot { it.id == id }) }
 
-    /** Until its file says it is deleted, or [startAgain]. */
     fun delete(id: Uuid): Change = change({ it + id }) { it }
 
     fun startAgain(id: Uuid): Change = change({ it - id }) { it }
@@ -60,7 +59,7 @@ internal class ConversationListState {
     }
 
     private fun ConversationsData.keepingOut(ids: Set<Uuid>): ConversationsData {
-        if (ids.isEmpty() && beingDeleted.isEmpty()) return this
+        if (items.none { it.id in ids }) return if (ids == beingDeleted) this else copy(beingDeleted = ids)
         val known = copy(beingDeleted = ids)
         val rows = items.filterNot(known::keepsOut)
         return known.copy(items = rows, beingDeleted = ids - rows.mapTo(HashSet()) { it.id })

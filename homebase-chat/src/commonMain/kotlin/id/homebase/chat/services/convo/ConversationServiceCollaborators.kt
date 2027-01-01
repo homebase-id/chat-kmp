@@ -37,6 +37,11 @@ interface ConversationLoader {
     suspend fun loadConversation(conversationId: Uuid)
     /** Drop the in-memory entry for [conversationId]. No-op if not present. */
     suspend fun removeConversation(conversationId: Uuid)
+    /**
+     * Its deletion is queued: the list drops the row, and keeps it out while the server has yet to handle that. The file
+     * says "active" that long.
+     */
+    fun onConversationDeleted(conversationId: Uuid)
     /** A chat still being deleted may show again. Called before its row is loaded. */
     fun onConversationStartedAgain(conversationId: Uuid)
 }

@@ -111,6 +111,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
      *   `runTest`'s scheduler can advance virtual time at points outside our
      *   control, so tests that need to assert on the debounce drain must call
      *   [ConversationService.flushLastReadNow] explicitly.
+     * @param stream The real list, for the service to read and tell; without it the fakes are.
      */
     suspend fun build(
         scope: CoroutineScope = TestScope(),
@@ -120,7 +121,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
         fileOperationsProvider: id.homebase.api.file.FileOperationsProvider? = null,
         serverConversationHeader: (suspend (Uuid) -> HomebaseFile?)? = null,
         realMessageSender: Boolean = false,
-        participantLookup: () -> ConversationParticipantLookup = { this.participantLookup },
+        stream: (() -> ConversationStream)? = null,
     ): ConversationService {
         dbm = createInMemoryDbm()
         credentialsManager = createCredentialsManager(testDomain)
@@ -154,7 +155,7 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
             conversations = conversations,
             messageLookup = FakeMessageLookup(),
         )
-        val lookup = participantLookup()
+        val ownStream = stream?.invoke()
 
         return ConversationService(
             credentialsManager = credentialsManager,
@@ -166,9 +167,9 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
             outboxSync = outboxSync,
             chatMessageSenderService = if (realMessageSender) messageSender else statusMessageSender,
             optimisticWriter = optimisticWriter,
-            conversationStream = lookup as? ConversationLoader ?: conversationLoader,
+            conversationStream = ownStream ?: conversationLoader,
             groupChanges = groupChanges,
-            participantLookup = lookup,
+            participantLookup = ownStream ?: participantLookup,
             // Heal-payload-reuse helpers — null by default, but tests exercising
             // the heal redistribute path (image preservation) pass fakes. A null
             // here short-circuits reuseExistingPayloadsForResend to an empty
@@ -865,6 +866,7 @@ class FakeConversationLoader : ConversationLoader {
     override suspend fun removeConversation(conversationId: Uuid) {
         removed += conversationId
     }
+    override fun onConversationDeleted(conversationId: Uuid) {}
     override fun onConversationStartedAgain(conversationId: Uuid) {}
 }
 

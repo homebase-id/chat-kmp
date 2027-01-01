@@ -113,6 +113,14 @@ class ConversationListStateTest {
     }
 
     @Test
+    fun aStepThatChangesNothingLeavesTheListAsItWasWhileAChatIsBeingDeleted() {
+        list.delete(first.id)
+        val before = list.now
+        assertSame(before, list.changeRow(second.id) { it }.after)
+        assertSame(before, list.now)
+    }
+
+    @Test
     fun aChatDeletedWhileItsInsertChangesItStaysAway() {
         var runs = 0
         val change = list.insert(first.copy(name = "new")) {

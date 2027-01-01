@@ -432,10 +432,6 @@ internal class ConversationLifecycleHandler(
             }
             conversationService.deleteConversation(conversationId)
 
-            // Drop the row from the in-memory list immediately and tell the stream
-            // to keep it out until its file says it is deleted.
-            conversationStream.onConversationDeleted(conversationId)
-
             val close = uiState.value.selectedConversationId == conversationId
             uiState.update { it.copy(inFlightOperationLabel = null) }
             // ClearSelection owns the whole close: the id, the message list, the per-convo job
