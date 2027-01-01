@@ -2,7 +2,7 @@
 
 package id.homebase.core.ui.screens.contactbook.detail
 
-import id.homebase.api.crypto.Md5
+import id.homebase.core.ui.screens.contactbook.contactUniqueId
 import id.homebase.core.util.formatMediumDate
 import id.homebase.core.widget.BusyLabel
 import id.homebase.resources.contactbook_detail_following_since
@@ -389,7 +389,7 @@ fun ContactDetailScreen(
         onOpenContact = {
             val domain = it.domainName
             if (!domain.equals(uiState.entry?.odinId, ignoreCase = true)) {
-                onOpenContact(Md5.toGuidId(domain.lowercase()).toString(), domain)
+                onOpenContact(contactUniqueId(domain), domain)
             }
         },
         onNavigateToConversation = onOpenConversation,
