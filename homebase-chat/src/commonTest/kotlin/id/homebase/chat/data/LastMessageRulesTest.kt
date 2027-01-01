@@ -315,6 +315,36 @@ class LastMessageRulesTest {
         assertEquals(inserted, rows[4])
     }
 
+    /** [was] as a load finds it, which then puts [message] in it; its mark is cleared meanwhile. */
+    private fun clearedWhileLoading(was: ConversationUiModel, message: MessageUiModel): ConversationUiModel =
+        withLoadedLastMessages(listOf(was.copy(previewDue = false)), listOf(was), listOf(was.updateWithLatestMessage(message, me))).single()
+
+    @Test
+    fun aMarkClearedDuringALoadStaysCleared() {
+        val due = conversation(stored = stored("read", 5), lastReadMs = 5, latestMs = 5).copy(previewDue = true)
+        assertFalse(clearedWhileLoading(due, chatMessage(alice, 5, "read")).isMarked)
+
+        val unread = clearedWhileLoading(due, chatMessage(alice, 6, "unread"))
+        assertEquals("unread", unread.lastMessage?.text)
+        assertFalse(unread.isMarked, "nor does an unread message bring it back")
+    }
+
+    @Test
+    fun aMarkTheLoadItselfMakesIsKept() {
+        val edited = clearedWhileLoading(conversation(stored = stored("typo", 5), latestMs = 5), chatMessage(alice, 5, "fixed", isEdited = true))
+        assertEquals("fixed", edited.storedPreview?.text)
+        assertTrue(edited.previewDue)
+    }
+
+    @Test
+    fun aMarkClearedDuringALoadIsBackWhenTheLoadMakesItsOwn() {
+        val due = conversation(stored = stored("typo", 5), latestMs = 5).copy(previewDue = true)
+        assertTrue(clearedWhileLoading(due, chatMessage(alice, 5, "fixed", isEdited = true)).previewDue, "the file's message was edited")
+
+        val sending = due.hears(chatMessage(me, 6, "mine", isPendingSend = true, isOnServer = false))
+        assertTrue(clearedWhileLoading(sending, chatMessage(me, 6, "mine")).previewDue, "our server got ours")
+    }
+
     @Test
     fun aFilesPreviewReachesTheRowWithTheFile() {
         val row = conversation(latestMs = 3)

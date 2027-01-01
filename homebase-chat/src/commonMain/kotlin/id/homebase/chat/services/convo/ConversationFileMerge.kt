@@ -156,10 +156,13 @@ internal fun withLoadedLastMessages(
         if (row === was) return@map new
         val here = row.newestMessage
         val hasHeard = here != was.newestMessage && (here == null || new.newestMessage == null || here.at >= new.newestMessage.at)
+        // new.previewDue alone also says what was due before the load, which may be written by now.
+        val loadMakesDue = new.previewDue && (new.storedPreview != was.storedPreview ||
+            was.copy(previewDue = false).withNewestMessage(new.newestMessage).previewDue)
         row.copy(
             newestMessage = if (hasHeard) here else new.newestMessage,
             storedPreview = if (row.storedPreview != was.storedPreview) row.storedPreview else new.storedPreview,
-            previewDue = row.previewDue || new.previewDue,
+            previewDue = row.previewDue || loadMakesDue,
             latestMessageTimestamp = if (row.latestMessageTimestamp != was.latestMessageTimestamp) maxOf(row.latestMessageTimestamp, new.latestMessageTimestamp)
             else new.latestMessageTimestamp,
             conversationState = if (row.conversationState != was.conversationState) row.conversationState else new.conversationState,
