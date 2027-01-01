@@ -72,7 +72,7 @@ class AndroidUpdateAppManager(
             }
 
             if (appUpdateInfo.installStatus() == InstallStatus.DOWNLOADED) {
-                appUpdateManager.completeUpdate()
+                withTimeoutOrNull(REFUSED_WITHIN) { appUpdateManager.completeUpdate().result() }
                 return UpdateResult.Started
             }
 

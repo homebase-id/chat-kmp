@@ -700,6 +700,9 @@ fun AppNavHost(
         }
     }
 
+    val awaitUpdate: suspend () -> Unit = {
+        awaitNoRequiredUpdate(viewModel.uiState.map { it.updatePrompt }, callService?.state?.callActiveChanges() ?: flowOf(false))
+    }
     LaunchedEffect(viewModel) { viewModel.openDownloadPage.collect(uriHandler::openUrl) }
     AppUpdateDialogHost(
         prompt = uiState.updatePrompt,
@@ -875,6 +878,7 @@ fun AppNavHost(
         MomentShareHost(momentShare, snackbarHostState, onShared = {})
         LaunchedEffect(momentShare) {
             sharedMoment.pending.filterNotNull().collect {
+                awaitUpdate()
                 navController.awaitChatList()
                 momentShare.openInstead(sharedMoment::takePicks)
             }
@@ -913,7 +917,7 @@ fun AppNavHost(
     // Handle notification tap navigation (needs navController, stays in composable)
     LaunchedEffect(Unit) {
         viewModel.navigationEvents.collect { event ->
-            awaitNoRequiredUpdate(viewModel.uiState.map { it.updatePrompt }, callService?.state?.callActiveChanges() ?: flowOf(false))
+            awaitUpdate()
             when (event) {
                 is NotificationNavigationEvent.OpenConversation -> {
                     val id = Uuid.parseOrNull(event.conversationId) ?: return@collect
