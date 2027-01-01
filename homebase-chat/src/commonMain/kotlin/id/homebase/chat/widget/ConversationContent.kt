@@ -271,9 +271,7 @@ private const val SCROLL_TO_NEWEST_ATTEMPTS = 4
 // Mirrors the states in which the composer below is replaced by a banner — keep the two in sync,
 // or a dropped file lands in a conversation with nothing to send it from.
 private fun EnrichedConversationUiModel.acceptsAttachments(): Boolean =
-    conversation.conversationState != ConversationState.Left &&
-        conversation.conversationState != ConversationState.Removed &&
-        conversation.conversationState != ConversationState.RejoinPending &&
+    !conversation.conversationState.hasLeft &&
         oneOnOneConnectionStatus !is OneOnOneConnectionStatus.NotConnected &&
         oneOnOneConnectionStatus !is OneOnOneConnectionStatus.OutgoingRequestPending &&
         oneOnOneConnectionStatus !is OneOnOneConnectionStatus.IncomingRequestPending

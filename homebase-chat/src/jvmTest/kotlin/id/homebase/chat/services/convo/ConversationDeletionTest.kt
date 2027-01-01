@@ -274,14 +274,14 @@ class ConversationDeletionTest {
 
     @Test
     fun anArchivedGroupIsLeftAndDeletedAsAnActiveOne() {
-        for (isArchived in listOf(false, true)) conversationList(me) {
+        for (state in listOf(ConversationState.Active, ConversationState.Archived)) conversationList(me) {
             suspend fun group(vararg admins: OdinId) = fixture.seedGroup(
                 others = listOf(alice.domainName),
                 adminDomains = admins.map { it.domainName },
-                localTags = listOfNotNull(ChatProtocol.ConversationArchivedTag.takeIf { isArchived }),
+                localTags = listOfNotNull(ChatProtocol.ConversationArchivedTag.takeIf { state == ConversationState.Archived }),
             ).also {
                 stream.loadConversation(it)
-                assertEquals(if (isArchived) ConversationState.Archived else ConversationState.Active, stream.getConversationById(it)?.conversationState)
+                assertEquals(state, stream.getConversationById(it)?.conversationState)
             }
             fun left() = fixture.statusMessageSender.calls.filter { it.statusMessage.statusMessage == StatusMessage.ConversationMemberLeft }.map { it.conversationId }
 

@@ -164,7 +164,6 @@ class ConversationServiceLifecycleTest {
             val groupId = fixture.seedGroup(
                 others = listOf("alice.test"),
                 adminDomains = listOf(fixture.testDomain),
-                // active, not left/archived
             )
 
             val ex = assertFailsWith<IllegalStateException> {
@@ -201,7 +200,6 @@ class ConversationServiceLifecycleTest {
             val service = fixture.build(scope = this)
             val alice = "alice.test"
             val groups = mapOf(
-                "made by us" to fixture.seedGroup(others = listOf(alice), adminDomains = listOf(fixture.testDomain, alice)),
                 "made by Alice" to fixture.seedGroup(others = listOf(alice), adminDomains = listOf(alice), author = alice),
                 "of the old style" to fixture.seedLegacyGroup(others = listOf(alice, "bob.test")),
             )

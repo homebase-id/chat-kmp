@@ -153,7 +153,7 @@ Each row: check name → what FAIL means → most likely cause.
 | Check | FAIL means |
 |---|---|
 | `preFileExists` | (WARN only) Conversation row exists in the UI/index but the underlying file is missing. STEP 2 will throw. |
-| `guard` | Group is not in `[Left, RejoinPending, Removed, Archived]`. The UI offered Delete in error. Or: leaveGroup didn't actually flip state. |
+| `guard` | Group is not in `[Left, RejoinPending, Removed]`. The UI offered Delete in error. Or: leaveGroup didn't actually flip state. |
 | `step1Enqueue` | `DeleteFilesByGroupIdOutboxRequest` enqueue returned false. Server-side delete will not happen. **Most common cause** when a previous incomplete delete left a stale outbox row. |
 | `step2Update` | `updateConversationInternal(archivalStatus=Removed, distribute=false)` threw. Server-side delete is queued but local file is NOT marked Removed. UI will continue to show the conversation. |
 | `postArchivalStatus` | `step2Update` returned but file's archivalStatus is not Removed. **Same root cause as `postArchivalStatusApplied` in `updateConversationInternal`.** |
