@@ -1,19 +1,102 @@
 package id.homebase.core.updater
 
+import co.touchlab.kermit.Logger
+import id.homebase.api.storage.SharedPreferences
+import id.homebase.core.util.PlatformInfo
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/** How loudly the app asks for an update: more the longer this install has been behind. */
+enum class UpdatePrompt { None, Strip, Card, Dialog, Required }
+
 /** The app's one answer to "is an update available?"; every check publishes it to every surface. */
-class AppUpdates(private val updateAppManager: UpdateAppManager) {
+class AppUpdates(
+    private val updateAppManager: UpdateAppManager,
+    private val minimumBuilds: MinimumBuilds,
+    private val platformInfo: PlatformInfo,
+    private val clock: Clock = Clock.System,
+) {
     private val _latest = MutableStateFlow<UpdateAppModel?>(null)
     val latest: StateFlow<UpdateAppModel?> = _latest.asStateFlow()
 
-    suspend fun check(): UpdateAppModel =
-        updateAppManager.checkForUpdate().also { _latest.value = it }
+    private val _prompt = MutableStateFlow(UpdatePrompt.None)
+    val prompt: StateFlow<UpdatePrompt> = _prompt.asStateFlow()
+
+    val downloadPageUrl: String? get() = updateAppManager.downloadPageUrl
+
+    suspend fun check(): UpdateAppModel {
+        val model = updateAppManager.checkForUpdate()
+        val required = isRequired(model)
+        _latest.value = model
+        _prompt.value = when {
+            required -> UpdatePrompt.Required
+            model.canOfferUpdate -> promptAfter(timeBehind())
+            else -> UpdatePrompt.None
+        }
+        return model
+    }
 
     suspend fun download(): UpdateResult = updateAppManager.downloadUpdate()
+
+    /** "Later": back to the strip for a while. A required update has none. */
+    fun later() {
+        val pause = when (_prompt.value) {
+            UpdatePrompt.Card -> CARD_PAUSE
+            UpdatePrompt.Dialog -> DIALOG_PAUSE
+            else -> return
+        }
+        SharedPreferences.putLong(KEY_PAUSED_UNTIL_MS, (clock.now() + pause).toEpochMilliseconds())
+        _prompt.value = UpdatePrompt.Strip
+    }
+
+    private suspend fun isRequired(model: UpdateAppModel): Boolean {
+        if (!model.updateAvailable) return false
+        val platform = updateAppManager.minimumBuildPlatform ?: return false
+        val installed = buildNumber(platformInfo.versionName) ?: return false
+        val offered = buildNumber(model.versionName) ?: return false
+        val minimum = minimumBuilds.minimumFor(platform) ?: return false
+        // Asking for a build the store doesn't have yet would lock the user out.
+        val required = installed < minimum && offered >= minimum
+        if (installed < minimum) Logger.i(tag = TAG) { "build $installed is below the minimum $minimum, $offered is offered: required=$required" }
+        return required
+    }
+
+    private fun promptAfter(behind: Duration): UpdatePrompt = when {
+        behind < CARD_AFTER -> UpdatePrompt.Strip
+        clock.now().toEpochMilliseconds() < SharedPreferences.getLong(KEY_PAUSED_UNTIL_MS) -> UpdatePrompt.Strip
+        behind < DIALOG_AFTER -> UpdatePrompt.Card
+        else -> UpdatePrompt.Dialog
+    }
+
+    // Keyed by the installed version, so updating restarts the clock and a newer release on top doesn't.
+    private fun timeBehind(): Duration {
+        val now = clock.now().toEpochMilliseconds()
+        if (SharedPreferences.getString(KEY_BEHIND_VERSION) != platformInfo.versionName) {
+            SharedPreferences.putString(KEY_BEHIND_VERSION, platformInfo.versionName)
+            SharedPreferences.putLong(KEY_BEHIND_SINCE_MS, now)
+        }
+        return (now - SharedPreferences.getLong(KEY_BEHIND_SINCE_MS)).milliseconds
+    }
+
+    internal companion object {
+        private const val TAG = "AppUpdates"
+        const val KEY_BEHIND_VERSION = "app_update_behind_version"
+        const val KEY_BEHIND_SINCE_MS = "app_update_behind_since_ms"
+        const val KEY_PAUSED_UNTIL_MS = "app_update_paused_until_ms"
+        private val CARD_AFTER = 2.days
+        private val DIALOG_AFTER = 7.days
+        private val CARD_PAUSE = 2.days
+        private val DIALOG_PAUSE = 1.days
+    }
 }
 
 val UpdateAppModel?.canOfferUpdate: Boolean
     get() = this != null && updateAvailable && canUpdate
+
+/** The last part of a version: 1951 for "1.4.1951", and for Android's bare version code "1951". */
+internal fun buildNumber(version: String?): Int? = version?.substringAfterLast('.')?.toIntOrNull()

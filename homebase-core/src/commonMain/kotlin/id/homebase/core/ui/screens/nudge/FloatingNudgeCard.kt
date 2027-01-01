@@ -40,6 +40,8 @@ fun FloatingNudgeCard(
     modifier: Modifier = Modifier,
     never: String? = null,
     onNever: () -> Unit = {},
+    enabled: Boolean = true,
+    actionLabel: @Composable () -> Unit = { Text(action) },
 ) {
     Surface(
         modifier = modifier.widthIn(max = 480.dp).fillMaxWidth().padding(8.dp),
@@ -67,9 +69,9 @@ fun FloatingNudgeCard(
             }
             // Wraps on a narrow phone, the action keeping the end of the last line.
             FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onLater) { Text(later) }
-                never?.let { TextButton(onClick = onNever) { Text(it) } }
-                TextButton(onClick = onAction) { Text(action) }
+                TextButton(onClick = onLater, enabled = enabled) { Text(later) }
+                never?.let { TextButton(onClick = onNever, enabled = enabled) { Text(it) } }
+                TextButton(onClick = onAction, enabled = enabled) { actionLabel() }
             }
         }
     }

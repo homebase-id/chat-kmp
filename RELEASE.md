@@ -12,6 +12,8 @@ Update version information in `gradle/version.properties`.
 
 **Important:** Desktop production releases require incrementing the version name between each release.
 
+**Making a version required:** raise its number in `app-updates/minimum-builds.json`; see [`app-updates/README.md`](app-updates/README.md).
+
 ---
 
 ## Mobile Apps

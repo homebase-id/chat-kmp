@@ -377,6 +377,7 @@ import id.homebase.core.ui.navigation.AppViewModel
 import id.homebase.core.ui.screens.appearance.AppearanceSettingsViewModel
 import id.homebase.core.ui.screens.desktop.DesktopViewModel
 import id.homebase.core.updater.AppUpdates
+import id.homebase.core.updater.MinimumBuilds
 import id.homebase.core.ui.screens.contactbook.enrollment.EnrollmentCandidatesViewModel
 import id.homebase.core.ui.screens.devmenu.DeveloperMenuViewModel
 import id.homebase.core.ui.screens.devmenu.scheduledpush.DeveloperScheduledPushTestViewModel
@@ -488,7 +489,8 @@ val StickerPermissionQualifier = named("stickerPermission")
 
 val appModule = module {
     single { UserPreferences(get()) }
-    singleOf(::AppUpdates)
+    singleOf(::MinimumBuilds)
+    single { AppUpdates(updateAppManager = get(), minimumBuilds = get(), platformInfo = get()) }
 
     single<ProximityAudioRouter> { getProximityAudioRouter() }
     single<VoiceNotePlayback> {

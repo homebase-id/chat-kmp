@@ -12,6 +12,8 @@ import id.homebase.api.ActivityProvider
 class AndroidUpdateAppManager(
     private val context: Context
 ): UpdateAppManager {
+    override val minimumBuildPlatform = "android".takeIf { context.packageName == "id.homebase.feed" }
+    override val downloadPageUrl = "https://play.google.com/store/apps/details?id=${context.packageName}"
 
     private val appUpdateManager by lazy {
         AppUpdateManagerFactory.create(context)

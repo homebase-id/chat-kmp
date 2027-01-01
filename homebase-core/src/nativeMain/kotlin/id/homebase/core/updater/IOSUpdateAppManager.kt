@@ -16,6 +16,8 @@ class IOSUpdateAppManager(
     private val httpClient: HttpClient,
     private val json: Json = Json { ignoreUnknownKeys = true }
 ): UpdateAppManager {
+    override val minimumBuildPlatform = "ios".takeIf { NSBundle.mainBundle.bundleIdentifier == "id.homebase.feed" }
+    override val downloadPageUrl: String get() = "https://apps.apple.com/app/id$appId"
 
     // Note, update check will not work for dev version unless its a public available app
     private val appId: String by lazy {

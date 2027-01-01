@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.emptyFlow
  */
 
 internal class WebUpdateAppManager : UpdateAppManager {
+    override val minimumBuildPlatform: String? = null
+    override val downloadPageUrl: String? = null
     override suspend fun checkForUpdate(): UpdateAppModel = UpdateAppModel(updateAvailable = false)
     override suspend fun downloadUpdate(): UpdateResult = UpdateResult.Unsupported
 }

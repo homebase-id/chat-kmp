@@ -292,6 +292,8 @@ import id.homebase.core.ui.screens.vault.note.VaultNoteEditorViewModel
 import id.homebase.core.ui.screens.vault.onboarding.VaultOnboardingScreen
 import id.homebase.core.ui.screens.banner.TopBannerHost
 import id.homebase.core.ui.screens.storage.StorageFullHost
+import id.homebase.core.ui.screens.nudge.AppUpdateCard
+import id.homebase.core.ui.screens.nudge.AppUpdateDialog
 import id.homebase.core.ui.screens.nudge.DataUpgradeCard
 import id.homebase.core.ui.screens.nudge.PublicPageNudge
 import id.homebase.core.ui.screens.syncprompt.DriveSyncPromptHost
@@ -365,6 +367,10 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
 import kotlinx.io.files.Path
+import id.homebase.core.updater.UpdatePrompt
+import id.homebase.core.util.isCompactHeight
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOf
 import id.homebase.core.widget.UpdateAvailableBanner
 import id.homebase.imageeditor.ui.CropScreen
 import id.homebase.imageeditor.ui.DrawScreen
@@ -639,10 +645,13 @@ fun AppNavHost(
         val barPadding = if (showNavigationRail || ownsWindow) 0.dp else bottomBarPadding
         // A viewer on a wide window keeps the rail, not the banners above it.
         val chromeVisible = !ownsWindow && !viewers.open
-        val showUpdate = uiState.updateAvailable && chromeVisible
         val showUpgradeRunning = pendingUpgradeState is PendingUpgradeState.UpgradeRunning && chromeVisible
         // Not under a conversation or the keyboard, where it would push the screen up.
-        val nudgeRoom = chromeVisible && !keyboardOpen.value && !entryShowsConversationPane(entry, isExpanded)
+        val nudgePlace = chromeVisible && !entryShowsConversationPane(entry, isExpanded)
+        val nudgeRoom = nudgePlace && !keyboardOpen.value
+        val updateAsCard = uiState.updatePrompt == UpdatePrompt.Card && nudgePlace && !isCompactHeight()
+        // Not back for the keyboard, which only hides the card: the strip would push down the field being tapped.
+        val showUpdate = uiState.updateAvailable && chromeVisible && !updateAsCard
         Column(
             modifier = Modifier
                 .consumeWindowInsets(PaddingValues(bottom = barPadding))
@@ -665,9 +674,16 @@ fun AppNavHost(
                     }
                 }
             }
+            AppUpdateCard(
+                visible = updateAsCard && nudgeRoom,
+                starting = uiState.startingUpdate,
+                onUpdate = viewModel::triggerUpdate,
+                onLater = viewModel::putOffUpdate,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
             DataUpgradeCard(
                 upgradeUrl = (pendingUpgradeState as? PendingUpgradeState.ShowCard)?.upgradeUrl,
-                enabled = nudgeRoom,
+                enabled = nudgeRoom && !updateAsCard,
                 onLater = viewModel::putOffUpgrade,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )
@@ -680,6 +696,21 @@ fun AppNavHost(
             }
         }
     }
+
+    LaunchedEffect(viewModel) { viewModel.openDownloadPage.collect(uriHandler::openUrl) }
+    val callService = remember(koin) { koin.getOrNull<CallService>() }
+    val callActive by remember(callService) { callService?.state?.map { it.isActive } ?: flowOf(false) }
+        .collectAsStateWithLifecycle(callService?.state?.value?.isActive == true)
+    AppUpdateDialog(
+        prompt = when (uiState.updatePrompt) {
+            UpdatePrompt.Required -> UpdatePrompt.Required
+            UpdatePrompt.Dialog if isOnTopLevelScreen && pendingUpgradeState !is PendingUpgradeState.ShowDialog -> UpdatePrompt.Dialog
+            else -> UpdatePrompt.None
+        }.takeUnless { callActive } ?: UpdatePrompt.None,
+        starting = uiState.startingUpdate,
+        onUpdate = viewModel::triggerUpdate,
+        onLater = viewModel::putOffUpdate,
+    )
 
     // Get the lifecycle owner of the current composable
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -1178,7 +1209,7 @@ fun AppNavHost(
                             }
                         }
 
-                        if (pendingUpgradeState is PendingUpgradeState.ShowDialog) {
+                        if (pendingUpgradeState is PendingUpgradeState.ShowDialog && uiState.updatePrompt != UpdatePrompt.Required) {
                             AlertDialog(
                                 onDismissRequest = {},
                                 properties = DialogProperties(

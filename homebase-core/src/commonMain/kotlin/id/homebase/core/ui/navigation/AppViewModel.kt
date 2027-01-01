@@ -17,6 +17,8 @@ import id.homebase.core.notifications.NotificationNavigationEvent
 import id.homebase.core.notifications.ReadNotificationClearer
 import id.homebase.core.notifications.NotificationService
 import id.homebase.core.updater.AppUpdates
+import id.homebase.core.updater.UpdatePrompt
+import id.homebase.core.updater.UpdateResult
 import id.homebase.core.updater.canOfferUpdate
 import id.homebase.core.upgrade.PendingUpgradeManager
 import id.homebase.core.upgrade.PendingUpgradeState
@@ -51,6 +53,9 @@ class AppViewModel(
     // before the first subscriber — e.g. a notification tap processed during cold start.
     private val _navigationEvents = Channel<NotificationNavigationEvent>(Channel.BUFFERED)
     val navigationEvents: Flow<NotificationNavigationEvent> = _navigationEvents.receiveAsFlow()
+
+    private val _openDownloadPage = Channel<String>(Channel.BUFFERED)
+    val openDownloadPage: Flow<String> = _openDownloadPage.receiveAsFlow()
 
     private var credentialsJob: Job? = null
 
@@ -162,10 +167,24 @@ class AppViewModel(
     }
 
     fun triggerUpdate() {
+        if (_uiState.value.startingUpdate) return
+        _uiState.update { it.copy(startingUpdate = true) }
         viewModelScope.launch {
-            appUpdates.download()
+            try {
+                when (val result = appUpdates.download()) {
+                    UpdateResult.Started, UpdateResult.Completed -> Unit
+                    else -> {
+                        Logger.w(tag = "AppViewModel") { "the update didn't start ($result), opening the download page" }
+                        appUpdates.downloadPageUrl?.let { _openDownloadPage.send(it) }
+                    }
+                }
+            } finally {
+                _uiState.update { it.copy(startingUpdate = false) }
+            }
         }
     }
+
+    fun putOffUpdate() = appUpdates.later()
 
     private fun checkForUpdate() {
         viewModelScope.launch { appUpdates.check() }
@@ -181,6 +200,9 @@ class AppViewModel(
                     )
                 }
             }
+        }
+        viewModelScope.launch {
+            appUpdates.prompt.collect { prompt -> _uiState.update { it.copy(updatePrompt = prompt) } }
         }
     }
 
@@ -198,5 +220,7 @@ data class AppUiState(
     val currentOdinId: OdinId? = null,
     val updateAvailable: Boolean = false,
     val updateAvailableVersion: String = "",
+    val updatePrompt: UpdatePrompt = UpdatePrompt.None,
+    val startingUpdate: Boolean = false,
     val pendingUpgrade: PendingUpgradeState = PendingUpgradeState.None,
 )
