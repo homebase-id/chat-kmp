@@ -341,6 +341,12 @@ class ConnectionService(
         return _connections.value.map[odinId]
     }
 
+    /** On our own scope: a block once confirmed is carried out, whatever screen asked for it. */
+    suspend fun block(odinId: OdinId) = scope.async {
+        provider.block(odinId)
+        refresh()
+    }.await()
+
     /**
      * Grant [odinId] membership in [circleId]. May land as a real [CircleWithMembers] entry
      * immediately or as a sealed deposit (`pendingCircleIds` on their `/connections/status`) —

@@ -1609,6 +1609,7 @@ fun AppNavHost(
                                                 viewModel = conversationListViewModel,
                                                 archivedConversationsViewModel = koinViewModel(),
                                                 extendPermissionViewModel = koinViewModel(),
+                                                blockUserViewModel = koinViewModel(),
                                                 onOpenConnectRequest = {
                                                     connectRequestViewModel.onAction(
                                                         ConnectRequestAction.OpenDialogWithRecipient(it)

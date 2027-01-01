@@ -3,6 +3,7 @@ package id.homebase.core.ui.screens.feed
 import androidx.compose.runtime.key
 import id.homebase.api.sync.FirstSync
 import id.homebase.chat.miniapp.action
+import id.homebase.core.contacts.rememberBlockUser
 import id.homebase.core.ui.navigation.Route
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -67,7 +68,6 @@ import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.shareAction
 import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.util.StayAtTop
-import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.isExpandedLayout
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.knownText
@@ -120,6 +120,7 @@ fun FeedTimelineScreen(
     val displayNames by viewModel.displayNames.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val shareLink = rememberShareLink(snackbarHostState)
+    val blockUser = rememberBlockUser(koinViewModel(key = "block-from-feed"), snackbarHostState)
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(
         state = rememberTopAppBarState(),
     )
@@ -300,9 +301,7 @@ fun FeedTimelineScreen(
                                 preparedUrl = uriHandler.prepareOpenUrl()
                                 viewModel.reportPost(post)
                             },
-                            onBlockAuthor = { author ->
-                                uiState.selfOdinId?.let { uriHandler.openUrl(it.buildBlockUrl(author)) }
-                            },
+                            onBlockAuthor = blockUser,
                             selfOdinId = uiState.selfOdinId,
                             channels = channels,
                             channelNameFor = viewModel::channelNameFor,

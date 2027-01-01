@@ -14,7 +14,6 @@ import id.homebase.chat.services.convo.ConversationService
 import id.homebase.chat.services.convo.ConversationStream
 import id.homebase.api.common.OdinId
 import id.homebase.api.reporting.ReportingUrlProvider
-import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.buildConnectToIdentityUrl
 import id.homebase.resources.MR
 import id.homebase.resources.action_undo
@@ -343,10 +342,7 @@ internal class ConversationLifecycleHandler(
     }
 
     fun handleBlockUser(action: ConversationListUiAction.BlockUser) {
-        uiState.value.ownerSession?.odinId?.let { currentUser ->
-            val url = currentUser.buildBlockUrl(action.authorOdinId)
-            sendEvent(ConversationListUiEvent.OpenUrl(url))
-        }
+        sendEvent(ConversationListUiEvent.AskToBlock(action.authorOdinId))
     }
 
     fun handleReportContent(action: ConversationListUiAction.ReportContent) {

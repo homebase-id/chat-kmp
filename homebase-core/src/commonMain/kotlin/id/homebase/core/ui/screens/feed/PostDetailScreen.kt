@@ -2,6 +2,7 @@ package id.homebase.core.ui.screens.feed
 
 import androidx.compose.runtime.key
 import id.homebase.chat.miniapp.FirstSyncScreen
+import id.homebase.core.contacts.rememberBlockUser
 import id.homebase.core.util.isAtTop
 import id.homebase.core.ui.navigation.Route
 import id.homebase.core.config.FEED_MINI_APP
@@ -79,7 +80,6 @@ import id.homebase.core.feed.services.ReactAccess
 import id.homebase.core.feed.services.authorOdinId
 import id.homebase.core.feed.services.isAuthoredBy
 import id.homebase.core.feed.services.shareAction
-import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.ui.screens.feed.widget.CommentComposer
 import id.homebase.core.ui.screens.feed.widget.CommentsInputHost
@@ -140,6 +140,7 @@ fun PostDetailScreen(
     val channels by channelService.channels.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val blockUser = rememberBlockUser(koinViewModel(key = "block-from-post-detail"), snackbarHostState)
     val uriHandler = getUriHandler()
     val openLinkFailedMessage = stringResource(MR.string.feed_open_link_failed)
     var preparedUrl by remember { mutableStateOf<Any?>(null) }
@@ -269,9 +270,7 @@ fun PostDetailScreen(
                                             },
                                             onClick = {
                                                 menuOpen = false
-                                                uiState.selfOdinId?.let {
-                                                    uriHandler.openUrl(it.buildBlockUrl(postAuthor))
-                                                }
+                                                blockUser(postAuthor)
                                             },
                                         )
                                     }
@@ -294,6 +293,7 @@ fun PostDetailScreen(
                         composerFocus = composerFocus,
                         draft = viewModel.commentDraft,
                         actions = remember(viewModel) { viewModel.actions() },
+                        onBlockAuthor = blockUser,
                         shareLink = rememberShareLink(snackbarHostState),
                         onMediaClick = { mediaPost, index, title ->
                             feedMediaOverlay(post = mediaPost, index = index, title = title)?.let { overlay = it; overlayPost = mediaPost }
@@ -336,6 +336,7 @@ internal fun PostDetailBody(
     composerFocus: ComposerFocusRequest,
     draft: CommentDraft,
     actions: PostDetailActions,
+    onBlockAuthor: (OdinId) -> Unit,
     onMediaClick: (post: FeedPostItem, index: Int, title: String) -> Unit,
     modifier: Modifier = Modifier,
     // Null shows an article as its card, as the feed does.
@@ -499,11 +500,7 @@ internal fun PostDetailBody(
                             canReply = canComment,
                             permission = uiState.canReact,
                             inset = threadInset,
-                            onBlockAuthor = { author ->
-                                uiState.selfOdinId?.let {
-                                    uriHandler.openUrl(it.buildBlockUrl(author))
-                                }
-                            },
+                            onBlockAuthor = onBlockAuthor,
                         )
                         if (uiState.comments.isNotEmpty() && commentDenial != null) {
                             item(key = "denial") { CommentDenialNote(commentDenial, Modifier.padding(horizontal = threadInset)) }
