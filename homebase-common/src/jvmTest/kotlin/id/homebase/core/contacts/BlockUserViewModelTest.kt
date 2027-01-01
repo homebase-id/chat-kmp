@@ -105,6 +105,14 @@ class BlockUserViewModelTest {
     }
 
     @Test
+    fun weAreNeverBlockedOurselves() = runBlocking {
+        val viewModel = viewModel()
+        viewModel.ask(OdinId("self.homebase.id"))
+        assertIs<BlockUserEvent.Failed>(viewModel.outcomeOf(HttpStatusCode.OK))
+        assertTrue(blockCalls.isEmpty())
+    }
+
+    @Test
     fun anOutcomeNobodyWatchedYetIsStillShown() = runBlocking {
         val viewModel = viewModel()
         viewModel.ask(sam)

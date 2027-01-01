@@ -344,7 +344,11 @@ class ConnectionService(
     /** On our own scope: a block once confirmed is carried out, whatever screen asked for it. */
     suspend fun block(odinId: OdinId) = scope.async {
         provider.block(odinId)
-        refresh()
+        _connections.update { current ->
+            val known = current.map[odinId] ?: return@update current
+            current.copy(map = current.map + (odinId to known.copy(status = ConnectionStatus.Blocked)))
+        }
+        scheduleRefresh()
     }.await()
 
     /**

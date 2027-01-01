@@ -120,7 +120,6 @@ fun FeedTimelineScreen(
     val displayNames by viewModel.displayNames.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val shareLink = rememberShareLink(snackbarHostState)
-    val blockUser = rememberBlockUser(snackbarHostState)
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(
         state = rememberTopAppBarState(),
     )
@@ -174,6 +173,7 @@ fun FeedTimelineScreen(
     if (commentsPostId != null) commentsViewModel?.uiState?.collectAsStateWithLifecycle()
     // The dialog's, held here so an error raised while a photo hides the dialog shows when it returns.
     val commentsSnackbar = remember(lastCommentsPostId) { SnackbarHostState() }
+    val blockUser = rememberBlockUser(if (commentsPostId == null) snackbarHostState else commentsSnackbar)
     val commentFailedMessage = stringResource(MR.string.feed_comment_action_failed)
     LaunchedEffect(commentsViewModel) {
         commentsViewModel?.events?.collect { event ->
@@ -320,8 +320,6 @@ fun FeedTimelineScreen(
         val pid = lastCommentsPostId
         // Hidden, not dismissed, while a photo from it is open: its window would sit over the viewer.
         if (pid != null && commentsViewModel != null && commentsPostId != null && overlay == null) {
-            // Above the switch, so a block in progress outlives a resize from one to the other.
-            val blockFromComments = rememberBlockUser(commentsSnackbar)
             if (isExpandedLayout()) {
                 CommentsDialog(
                     viewModel = commentsViewModel,
@@ -331,7 +329,7 @@ fun FeedTimelineScreen(
                     snackbarHostState = commentsSnackbar,
                     onDismiss = { commentsPostId = null },
                     onAuthorClick = onAuthorClick,
-                    onBlockAuthor = blockFromComments,
+                    onBlockAuthor = blockUser,
                     onMediaClick = { post, index, title -> feedMediaOverlay(post, index, title)?.let { overlay = it; overlayPost = post } },
                     onOpenArticle = {
                         commentsPostId = null
@@ -349,7 +347,7 @@ fun FeedTimelineScreen(
                     postId = pid,
                     onDismiss = { commentsPostId = null },
                     onAuthorClick = onAuthorClick,
-                    onBlockAuthor = blockFromComments,
+                    onBlockAuthor = blockUser,
                     snackbarHostState = commentsSnackbar,
                     viewModel = commentsViewModel,
                 )
