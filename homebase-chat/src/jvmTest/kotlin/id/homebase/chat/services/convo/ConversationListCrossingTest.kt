@@ -43,7 +43,7 @@ class ConversationListCrossingTest {
     private fun ConversationListHarness.row(id: Uuid) = stream.getConversationById(id)!!
 
     private suspend fun ConversationListHarness.awaitTakenIn(id: Uuid) {
-        awaitList { data -> data.items.first { it.id == id }.latestMessageTimestamp.toEpochMilliseconds() == base + COUNT }
+        awaitList { data -> data.row(id)?.latestMessageTimestamp?.toEpochMilliseconds() == base + COUNT }
     }
 
     /** Reads the chat and writes that, as its screen and the service do, again and again while [other] goes on. */

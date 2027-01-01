@@ -15,7 +15,7 @@ import kotlin.uuid.Uuid
 
 /**
  * Locks down [mergeConversationFileUpdate] — the conversation-FILE refresh merge
- * extracted out of [ConversationStream.updateConversation].
+ * extracted out of [ConversationStream.takeIn].
  *
  * The regression this exists to guard against: sending a message blanked the
  * conversation's preview.

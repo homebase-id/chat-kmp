@@ -1,29 +1,16 @@
 package id.homebase.chat.services.convo
 
 import id.homebase.chat.data.ConversationUiModel
-import id.homebase.core.avatars.ConversationAvatarModel
+import id.homebase.chat.data.conversation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertSame
-import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 class ConversationListStateTest {
 
-    private fun row(latestMs: Long = 0) = ConversationUiModel(
-        id = Uuid.random(),
-        name = "",
-        latestMessageTimestamp = Instant.fromEpochMilliseconds(latestMs),
-        avatarInitials = "",
-        avatarTiny = null,
-        lastRead = Instant.fromEpochMilliseconds(0),
-        avatarModel = ConversationAvatarModel(type = ConversationAvatarModel.Type.GroupFallback),
-        admins = emptySet(),
-    )
-
-    private val first = row(latestMs = 1)
-    private val second = row(latestMs = 2)
+    private val first = conversation(latestMs = 1)
+    private val second = conversation(latestMs = 2)
     private val list = ConversationListState().apply {
         insert(first)
         insert(second)
@@ -69,7 +56,7 @@ class ConversationListStateTest {
     @Test
     fun aRowThatIsntThereChangesNothing() {
         val before = list.now
-        val missing = row()
+        val missing = conversation()
         assertNull(before.row(missing.id))
         assertChanged(list.changeRow(missing.id) { error("no row to change") }, before, before.items)
         assertChanged(list.remove(missing.id), before, before.items)
@@ -79,7 +66,7 @@ class ConversationListStateTest {
     @Test
     fun insertingAddsARowOnce() {
         val before = list.now
-        val third = row()
+        val third = conversation()
         assertChanged(list.insert(third), before, listOf(first, second, third))
         val withThird = list.now
         assertChanged(list.insert(third.copy(unreadCount = 1)), withThird, listOf(first, second, third))

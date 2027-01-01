@@ -24,7 +24,7 @@ import kotlin.uuid.Uuid
  *
  * The regression this exists to guard against:
  * [ConversationStream.updateConversationFromNewMessage] used to delegate
- * to [ConversationStream.updateConversation] for the bump, but that
+ * to [ConversationStream.takeIn] for the bump, but that
  * helper is shaped for whole-file refreshes and explicitly preserves
  * `existing.unreadCount` (because incoming-from-file always maps with
  * `unreadCount = 0`). The bug was masked while

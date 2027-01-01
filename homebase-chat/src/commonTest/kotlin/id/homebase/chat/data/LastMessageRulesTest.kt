@@ -317,7 +317,7 @@ class LastMessageRulesTest {
 
     /** [was] as a load finds it, which then puts [message] in it; its mark is cleared meanwhile. */
     private fun clearedWhileLoading(was: ConversationUiModel, message: MessageUiModel): ConversationUiModel =
-        withLoadedLastMessages(listOf(was.copy(previewDue = false)), listOf(was), listOf(was.updateWithLatestMessage(message, me))).single()
+        was.copy(previewDue = false).let { withLoadedLastMessages(listOf(it), listOf(was), listOf(it.updateWithLatestMessage(message, me))).single() }
 
     @Test
     fun aMarkClearedDuringALoadStaysCleared() {
@@ -327,6 +327,17 @@ class LastMessageRulesTest {
         val unread = clearedWhileLoading(due, chatMessage(alice, 6, "unread"))
         assertEquals("unread", unread.lastMessage?.text)
         assertFalse(unread.isMarked, "nor does an unread message bring it back")
+    }
+
+    @Test
+    fun aRowNothingHappenedToIsAsTheLoadHasItAndKeepsItsMark() {
+        val due = conversation(stored = stored("read", 5), lastReadMs = 5, latestMs = 5).copy(previewDue = true)
+        val unmarked = due.copy(previewDue = false)
+        val rows = listOf(due)
+        assertEquals(rows, withLoadedLastMessages(rows, rows, listOf(unmarked)))
+
+        val loaded = unmarked.updateWithLatestMessage(chatMessage(alice, 6, "unread"), me)
+        assertEquals(listOf(loaded.copy(previewDue = true)), withLoadedLastMessages(rows, rows, listOf(loaded)))
     }
 
     @Test

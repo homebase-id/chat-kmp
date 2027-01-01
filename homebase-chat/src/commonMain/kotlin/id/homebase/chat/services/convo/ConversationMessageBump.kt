@@ -52,7 +52,7 @@ import kotlin.uuid.Uuid
  * re-emit, freezing the list preview on the pre-deletion text (#1023).
  *
  * Why this is its own function: the equivalent logic used to
- * delegate to [ConversationStream.updateConversation], which
+ * delegate to [ConversationStream.takeIn], which
  * silently drops `unreadCount` because it's designed for whole-file
  * refreshes (those always carry `incoming.unreadCount = 0` from the
  * mapper). Going through that helper masked the unread bump and

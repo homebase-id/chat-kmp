@@ -15,7 +15,7 @@ private fun ConversationUiModel.keepingLeft(prior: ConversationUiModel?): Conver
  * Pure merge of a conversation-FILE refresh ([incoming]) into the current
  * in-memory model ([existing]).
  *
- * Extracted out of [ConversationStream.updateConversation] for the same reason
+ * Extracted out of [ConversationStream.takeIn] for the same reason
  * [applyIncomingMessageBump] was: so the reconciliation rules can be unit-tested
  * with no DB, Koin, or coroutines. The caller writes the result into the
  * StateFlow; everything that decides the *values* lives here.
@@ -139,13 +139,15 @@ internal fun mergeReloadedConversationRow(
     )
 }
 
-/** The rows [now], with the last messages that a load begun at [before] put in [loaded]. What a row got meanwhile stays. */
+/**
+ * The rows [now], with the last messages that a load begun at [before] put in [loaded]. What a row got meanwhile stays.
+ * A preview due in [loaded] is one the load itself made due: what was due before it may be written by now.
+ */
 internal fun withLoadedLastMessages(
     now: List<ConversationUiModel>,
     before: List<ConversationUiModel>,
     loaded: List<ConversationUiModel>,
 ): List<ConversationUiModel> {
-    if (now === before) return loaded
     val rowsBefore = before.associateBy { it.id }
     val rowsLoaded = loaded.associateBy { it.id }
     return now.map { row ->
@@ -153,16 +155,12 @@ internal fun withLoadedLastMessages(
         // Loaded under another exitedAt; the change of it loads again.
         if (row.exitedAt != was.exitedAt) return@map row
         val new = rowsLoaded.getValue(row.id)
-        if (row === was) return@map new
         val here = row.newestMessage
         val hasHeard = here != was.newestMessage && (here == null || new.newestMessage == null || here.at >= new.newestMessage.at)
-        // new.previewDue alone also says what was due before the load, which may be written by now.
-        val loadMakesDue = new.previewDue && (new.storedPreview != was.storedPreview ||
-            was.copy(previewDue = false).withNewestMessage(new.newestMessage).previewDue)
         row.copy(
             newestMessage = if (hasHeard) here else new.newestMessage,
             storedPreview = if (row.storedPreview != was.storedPreview) row.storedPreview else new.storedPreview,
-            previewDue = row.previewDue || loadMakesDue,
+            previewDue = row.previewDue || new.previewDue,
             latestMessageTimestamp = if (row.latestMessageTimestamp != was.latestMessageTimestamp) maxOf(row.latestMessageTimestamp, new.latestMessageTimestamp)
             else new.latestMessageTimestamp,
             conversationState = if (row.conversationState != was.conversationState) row.conversationState else new.conversationState,

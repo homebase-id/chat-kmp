@@ -57,7 +57,7 @@ class ConversationFirstLoadTest {
         suspend fun awaitList(settled: (ConversationsData) -> Boolean) = list.awaitList(settled)
 
         suspend fun awaitRow(of: Uuid = chatGroup, settled: (ConversationUiModel) -> Boolean) =
-            awaitList { data -> data.items.firstOrNull { it.id == of }?.let(settled) == true }
+            awaitList { data -> data.row(of)?.let(settled) == true }
 
         suspend fun seedChatGroup(id: Uuid = chatGroup) =
             fixture.seedGroup(id, listOf(alice.domainName, "bob.test"), adminDomains = listOf(alice.domainName), author = alice.domainName)
