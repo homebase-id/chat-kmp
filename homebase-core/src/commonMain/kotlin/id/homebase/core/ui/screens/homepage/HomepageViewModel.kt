@@ -50,16 +50,18 @@ data class HomepageUiState(
         get() = when (val now = stored?.choice) {
             null, HomepageChoice.Off -> false
             HomepageChoice.Other -> true
-            is HomepageChoice.Template -> (templates != null || templatesFailure != null) && templateOf(now) == null
+            is HomepageChoice.Template -> isListAnswered && templateOf(now) == null
         }
 
-    /** The homepage that is chosen shows the cover photo, as far as that can be known. */
+    /** Also true for a template that is not in the list: a photo may be showing there. */
     val hasCoverPhoto: Boolean
         get() = when (edited.choice) {
             HomepageChoice.Off -> false
             HomepageChoice.Other -> theme?.isFreePage == false
-            is HomepageChoice.Template -> chosenTemplate?.coverPhoto ?: (templates != null || templatesFailure != null)
+            is HomepageChoice.Template -> chosenTemplate?.coverPhoto ?: isListAnswered
         }
+
+    private val isListAnswered: Boolean get() = templates != null || templatesFailure != null
 
     private fun templateOf(choice: HomepageChoice) = templates?.firstOrNull { it.id == (choice as? HomepageChoice.Template)?.id }
 

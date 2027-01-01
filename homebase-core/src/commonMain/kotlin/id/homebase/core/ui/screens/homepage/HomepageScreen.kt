@@ -237,9 +237,7 @@ private fun HomepageEditor(state: HomepageUiState, viewModel: HomepageViewModel,
             }
             YourHomepage(state, viewModel, onPreview)
             SettingsGroup(title = stringResource(MR.string.homepage_whole_site)) {
-                AnimatedVisibility(visible = state.hasCoverPhoto) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { CoverPhoto(settings.photo, viewModel, canPick) }
-                }
+                CoverPhoto(state.hasCoverPhoto, settings.photo, viewModel, canPick)
                 Colours(settings.colours, enabled) { colours -> viewModel.edit { it.copy(colours = colours) } }
                 Favicon(settings.favicon, viewModel, canPick)
             }
@@ -355,17 +353,19 @@ private fun Templates(templates: List<HomepageTemplate>, choice: HomepageChoice,
 }
 
 @Composable
-private fun CoverPhoto(photo: HomepageImage?, viewModel: HomepageViewModel, canPick: Boolean) {
+private fun ColumnScope.CoverPhoto(isOffered: Boolean, photo: HomepageImage?, viewModel: HomepageViewModel, canPick: Boolean) {
     val picker = rememberImagePicker(viewModel) { current, image -> current.copy(photo = image) }
-    SettingsRow(
-        icon = Icons.Outlined.Image,
-        title = stringResource(MR.string.homepage_photo),
-        supportingText = stringResource(if (photo == null) MR.string.homepage_photo_choose else MR.string.homepage_photo_change),
-        action = SettingsRowAction.Invoke(canPick) { picker.launch() },
-        status = photo?.let { { ImagePreview(it, 56.dp) } },
-        modifier = Modifier.testTag("homepage_photo"),
-    )
-    AnimatedVisibility(visible = photo != null) {
+    AnimatedVisibility(visible = isOffered) {
+        SettingsRow(
+            icon = Icons.Outlined.Image,
+            title = stringResource(MR.string.homepage_photo),
+            supportingText = stringResource(if (photo == null) MR.string.homepage_photo_choose else MR.string.homepage_photo_change),
+            action = SettingsRowAction.Invoke(canPick) { picker.launch() },
+            status = photo?.let { { ImagePreview(it, 56.dp) } },
+            modifier = Modifier.testTag("homepage_photo"),
+        )
+    }
+    AnimatedVisibility(visible = isOffered && photo != null) {
         SettingsRow(
             icon = Icons.Outlined.Delete,
             title = stringResource(MR.string.homepage_photo_remove),
