@@ -1,5 +1,6 @@
 package id.homebase.chat.services.convo
 
+import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.OdinId
@@ -101,6 +102,20 @@ class ConversationDeletionTest {
 
         syncs()
         assertEquals(ConversationState.Active, state)
+    }
+
+    @Test
+    fun aDeletedMessageMakesNoChat() = conversationList(me) {
+        val recovered = ConcurrentLinkedQueue<Uuid>()
+        stream.onRecoverConversation = { id, _ -> recovered += id }
+        arrives(text(chat, alice, base).copy(fileState = FileState.Deleted))
+        takesInWhatCame()
+        assertNull(state)
+
+        // Started after any for the message, and seen here.
+        arrives(text(Uuid.random(), alice, base))
+        withTimeout(5_000) { while (recovered.isEmpty()) delay(1) }
+        assertTrue(chat !in recovered)
     }
 
     @Test

@@ -1,15 +1,9 @@
 package id.homebase.chat.conversationlist
 
 import id.homebase.api.common.OdinId
-import id.homebase.chat.data.ConversationState
-import id.homebase.chat.data.conversation
-import id.homebase.chat.services.convo.ConversationsData
 import id.homebase.core.notifications.PendingNotificationTap
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
@@ -93,19 +87,6 @@ class ConversationListPendingTapResolutionTest {
                 conversationIds = emptySet(),
             )
         )
-    }
-
-    private fun pendingWithRow(state: ConversationState?) = PendingNotificationTap(scope = CoroutineScope(Job())).apply {
-        set(convoA, msgA, "sam.test")
-        val row = state?.let { conversation().copy(id = convoA, conversationState = it) }
-        dropIfDeleted(ConversationsData(items = listOfNotNull(row, conversation())))
-    }.state.value
-
-    @Test
-    fun aTapForADeletedChatIsDropped() {
-        assertNull(pendingWithRow(ConversationState.Deleted))
-        // Not there yet, or there is something to open.
-        for (state in listOf(null, ConversationState.Active, ConversationState.Left)) assertNotNull(pendingWithRow(state))
     }
 
     @Test

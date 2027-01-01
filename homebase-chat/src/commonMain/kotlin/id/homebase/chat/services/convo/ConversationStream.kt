@@ -592,6 +592,9 @@ class ConversationStream(
 
     /** Adds a row for the unknown chat of [m], showing that message, and returns null; or the row another thread added since the lookup. */
     private suspend fun addPlaceholder(m: MessageUiModel, file: HomebaseFile): ConversationUiModel? {
+        // The messages of a chat deleted with its file still come back, each as deleted.
+        if (m.isDeleted) return null
+
         // Determine 1:1 vs group so the placeholder has a useful avatar.
         // Use sender (not originalAuthor) for the XOR test — for forwarded
         // messages those differ and originalAuthor is content provenance,
