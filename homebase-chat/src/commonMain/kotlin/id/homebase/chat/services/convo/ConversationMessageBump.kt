@@ -1,6 +1,5 @@
 package id.homebase.chat.services.convo
 
-import co.touchlab.kermit.Logger
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.util.mentionsIdentity
@@ -52,18 +51,8 @@ import kotlin.uuid.Uuid
  * reaction echoes but also swallowed the same-`userDate` soft-delete
  * re-emit, freezing the list preview on the pre-deletion text (#1023).
  *
- * Why this is its own function: the equivalent logic used to
- * delegate to [ConversationStream.updateConversation], which
- * silently drops `unreadCount` because it's designed for whole-file
- * refreshes (those always carry `incoming.unreadCount = 0` from the
- * mapper). Going through that helper masked the unread bump and
- * the bug only surfaced once the dirty-bit gating tightened the
- * `enrichAllConversationsWithUnreadCounts` cadence so the in-memory
- * `++` stopped being constantly overwritten by a fresh DB recount.
- *
- * Extracting the bump as a pure function makes the unread-count
- * accumulation testable in isolation (no DB, no Koin, no
- * coroutines). See `ConversationMessageBumpTest`.
+ * Not through [mergeConversationFileUpdate]: a file always maps with
+ * `unreadCount = 0`, so that keeps the row's own count.
  *
  * The map callback reads `existing` (live state) instead of any
  * captured-from-caller snapshot so consecutive bumps for the same
@@ -130,7 +119,7 @@ internal fun applyIncomingMessageBump(
             // non-edit arrivals).
             sqlUserDate > existing.latestMessageTimestamp -> {
                 didChange = true
-                val next = existing
+                existing
                     .copy(
                         unreadCount = existing.unreadCount + increment,
                         unreadMentionCount = existing.unreadMentionCount +
@@ -140,20 +129,6 @@ internal fun applyIncomingMessageBump(
                         latestMessageTimestamp = sqlUserDate,
                     )
                     .withHeard()
-                // Diagnostic for the asymmetric-badge investigation (plan
-                // snazzy-frolicking-crown). Fires only on a real bump, so
-                // re-emits stay silent. Pairs with the UnreadDiag lines in
-                // ConversationStream.enrichUnreadLocked and is what lets us
-                // distinguish hypotheses H1 (lastRead saturated) vs H2 (SQL
-                // excluded the row) on a real capture.
-                Logger.d(tag = "UnreadDiag") {
-                    "bump convo=$targetConversationId sqlUserDateMs=${sqlUserDate.toEpochMilliseconds()} " +
-                        "originalAuthor=${m.originalAuthor?.domainName ?: "null"} " +
-                        "isAuthoredBy(self)=${m.isAuthoredBy(activeDomain)} " +
-                        "isEdited=${m.isEdited} " +
-                        "increment=$increment unreadCount=${next.unreadCount}"
-                }
-                next
             }
 
             // Not newer: a re-emit of the last message (a deletion, a tick, a reaction), or an older one, which may be

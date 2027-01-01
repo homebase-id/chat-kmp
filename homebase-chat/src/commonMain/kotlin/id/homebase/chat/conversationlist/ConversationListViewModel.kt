@@ -1058,10 +1058,9 @@ class ConversationListViewModel(
         // ConversationStream.loadConversation runs one
         // selectHomebaseFileByUnique against DriveMainIndex; if the file
         // is in the local DB (which it usually is — the background sync
-        // that delivered the push wrote it), insertNewConversation /
-        // updateConversation mutates _conversations.items, which re-emits
-        // the StateFlow and lets the deferred resolver above fire
-        // immediately. Without this kick, the resolver waits for the
+        // that delivered the push wrote it), it puts the row in the list or
+        // updates it, which re-emits the StateFlow and lets the deferred
+        // resolver above fire immediately. Without this kick, the resolver waits for the
         // full ConversationStream.start() enrichment pipeline (or, on a
         // warm VM, for the next sync batch) — which is what made
         // notification taps feel like they were gated on the drive-sync
