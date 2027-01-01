@@ -73,6 +73,27 @@ class ConversationListStateTest {
     }
 
     @Test
+    fun insertingARowThatIsThereChangesItInstead() {
+        val before = list.now
+        val change = list.insert(first.copy(name = "new")) { it.copy(unreadCount = 1) }
+        assertChanged(change, before, listOf(first.copy(unreadCount = 1), second))
+    }
+
+    @Test
+    fun aRowRemovedWhileItsInsertChangesItIsInserted() {
+        var runs = 0
+        val new = first.copy(name = "new")
+        val change = list.insert(new) {
+            if (runs++ == 0) list.remove(first.id)
+            it.copy(unreadCount = 1)
+        }
+        assertEquals(1, runs)
+        assertNull(change.before.row(first.id))
+        assertEquals(listOf(second, new), change.after.items)
+        assertEquals(change.after, list.now)
+    }
+
+    @Test
     fun removingTakesTheRowOut() {
         val before = list.now
         assertChanged(list.remove(first.id), before, listOf(second))

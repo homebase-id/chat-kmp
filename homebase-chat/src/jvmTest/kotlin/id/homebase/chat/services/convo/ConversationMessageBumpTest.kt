@@ -22,17 +22,8 @@ import kotlin.uuid.Uuid
  * Locks down the unread-count bump path that lives in
  * [applyIncomingMessageBump].
  *
- * The regression this exists to guard against:
- * [ConversationStream.updateConversationFromNewMessage] used to delegate
- * to [ConversationStream.takeIn] for the bump, but that
- * helper is shaped for whole-file refreshes and explicitly preserves
- * `existing.unreadCount` (because incoming-from-file always maps with
- * `unreadCount = 0`). The bug was masked while
- * `enrichAllConversationsWithUnreadCounts` ran on every `Stopped`, but
- * surfaced once the dirty-bit gating tightened that cadence — peer
- * messages would log `unread++ count=N` per arrival but the count
- * never actually persisted, freezing at whatever value the last
- * recount-from-DB landed.
+ * A message's unread count must reach the row: [mergeConversationFileUpdate]
+ * keeps the row's own, because a file always maps with `unreadCount = 0`.
  *
  * The most important test in this file is
  * [sequentialPeerMessages_accumulateUnread] — three pure
@@ -125,12 +116,9 @@ class ConversationMessageBumpTest {
     }
 
     /**
-     * THE regression guard for the bug we just fixed. Three peer messages
-     * in sequence (one [applyIncomingMessageBump] call per message,
-     * threading the returned list into the next call) must accumulate
-     * unread count to 3. The pre-fix code went 0 → 1 → 1 → 1 because
-     * `updateConversation` silently dropped each freshly-computed
-     * `unreadCount`.
+     * Three peer messages in sequence (one [applyIncomingMessageBump] call per
+     * message, threading the returned list into the next call) must accumulate
+     * unread count to 3.
      */
     @Test
     fun sequentialPeerMessages_accumulateUnread() {

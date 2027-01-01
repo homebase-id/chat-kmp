@@ -649,8 +649,12 @@ class ConversationStream(
                 //      placeholder written by recoverConversation persists
                 //      until a peer push from a member who has the file
                 //      restores it.
-                Logger.w("ConversationStream: orphaned conversation ${m.conversationId} from=${m.originalAuthor} isOneToOne=$isOneToOne, creating placeholder")
-                list.insert(emptyConversation)
+                if (list.insert(emptyConversation).before.row(m.conversationId) != null) {
+                    // Another thread added it since the lookup: it isn't missing.
+                    updateConversationFromNewMessage(m, file.sqlUserDateMs())
+                    continue
+                }
+                Logger.w("ConversationStream: orphaned conversation ${m.conversationId} from=${m.originalAuthor} isOneToOne=$isOneToOne, created placeholder")
 
                 // Fire-and-forget local-only recovery. recoveryAttemptedIds
                 // dedups within a session — exactly one attempt per missing
@@ -867,16 +871,14 @@ class ConversationStream(
 
     /** Inserts [incoming], from a conversation file, or merges it into the row that is there. */
     private fun takeIn(incoming: ConversationUiModel): ConversationListState.Change {
-        val insert = list.insert(incoming)
-        if (insert.before.row(incoming.id) == null) return insert
-
         // All value reconciliation (state stickiness, exitedAt, lastRead/dirty,
         // structural-vs-preview field ownership) lives in the pure
         // [mergeConversationFileUpdate]; this method keeps only the side effects.
-        val change = list.changeRow(incoming.id) { mergeConversationFileUpdate(existing = it, incoming = incoming) }
+        val change = list.insert(incoming) { mergeConversationFileUpdate(existing = it, incoming = incoming) }
+        val before = change.before.row(incoming.id)
 
         // What was sent after we left no longer shows and counts, or does again.
-        if (change.before.row(incoming.id)?.exitedAt != change.after.row(incoming.id)?.exitedAt) scope.launch {
+        if (before != null && before.exitedAt != change.after.row(incoming.id)?.exitedAt) scope.launch {
             try {
                 enrichWithLastMessages()
                 requestUnreadEnrichment("ExitChanged")

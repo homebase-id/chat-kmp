@@ -15,10 +15,7 @@ private fun ConversationUiModel.keepingLeft(prior: ConversationUiModel?): Conver
  * Pure merge of a conversation-FILE refresh ([incoming]) into the current
  * in-memory model ([existing]).
  *
- * Extracted out of [ConversationStream.takeIn] for the same reason
- * [applyIncomingMessageBump] was: so the reconciliation rules can be unit-tested
- * with no DB, Koin, or coroutines. The caller writes the result into the
- * StateFlow; everything that decides the *values* lives here.
+ * The caller puts the result in the list; everything that decides the *values* lives here.
  *
  * ## Message-preview ownership
  *

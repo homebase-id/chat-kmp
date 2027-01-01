@@ -27,14 +27,12 @@ internal class ConversationListState {
     }
 
     /** Changes nothing when the row isn't there. */
-    fun changeRow(id: Uuid, step: (ConversationUiModel) -> ConversationUiModel): Change = change { list ->
-        val index = list.items.indexOfFirst { it.id == id }
-        if (index < 0) return@change list
-        val row = step(list.items[index])
-        if (row == list.items[index]) list else list.copy(items = list.items.toMutableList().apply { this[index] = row })
-    }
+    fun changeRow(id: Uuid, step: (ConversationUiModel) -> ConversationUiModel): Change = change { it.withChangedRow(id, step) }
 
-    fun insert(row: ConversationUiModel): Change = change { it.withInserted(row) }
+    /** A row that is there already gets [ifThere] instead. */
+    fun insert(row: ConversationUiModel, ifThere: (ConversationUiModel) -> ConversationUiModel = { it }): Change = change { list ->
+        if (list.row(row.id) == null) list.withInserted(row) else list.withChangedRow(row.id, ifThere)
+    }
 
     fun remove(id: Uuid): Change = change { list -> list.copy(items = list.items.filterNot { it.id == id }) }
 
@@ -42,6 +40,13 @@ internal class ConversationListState {
 
     fun clear() {
         state.value = ConversationsData(dataReady = false)
+    }
+
+    private fun ConversationsData.withChangedRow(id: Uuid, step: (ConversationUiModel) -> ConversationUiModel): ConversationsData {
+        val index = items.indexOfFirst { it.id == id }
+        if (index < 0) return this
+        val row = step(items[index])
+        return if (row == items[index]) this else copy(items = items.toMutableList().apply { this[index] = row })
     }
 }
 

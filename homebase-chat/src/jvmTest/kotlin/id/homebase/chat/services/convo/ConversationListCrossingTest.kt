@@ -11,6 +11,9 @@ import id.homebase.chat.services.ChatProtocol
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -36,14 +39,18 @@ class ConversationListCrossingTest {
 
     private fun longList(test: suspend ConversationListHarness.() -> Unit) = conversationList(me) {
         hears(*ids.map { conversationFile(it) }.toTypedArray())
-        awaitList { it.items.size == ids.size }
+        awaitLong { it.items.size == ids.size }
         test()
     }
+
+    /** Longer than a slow machine needs for all there is to take in. */
+    private suspend fun ConversationListHarness.awaitLong(settled: (ConversationsData) -> Boolean) =
+        withTimeout(30_000) { stream.conversations.first(settled) }
 
     private fun ConversationListHarness.row(id: Uuid) = stream.getConversationById(id)!!
 
     private suspend fun ConversationListHarness.awaitTakenIn(id: Uuid) {
-        awaitList { data -> data.row(id)?.latestMessageTimestamp?.toEpochMilliseconds() == base + COUNT }
+        awaitLong { data -> data.row(id)?.latestMessageTimestamp?.toEpochMilliseconds() == base + COUNT }
     }
 
     /** Reads the chat and writes that, as its screen and the service do, again and again while [other] goes on. */
@@ -106,6 +113,39 @@ class ConversationListCrossingTest {
         readsStayWhile(leaving, ids.last())
         assertTrue(left.all { row(it).conversationState == ConversationState.Left })
         assertEquals(ids - (removed + deleted).toSet(), stream.conversations.value.items.map { it.id })
+    }
+
+    @Test
+    fun aChatAddedWhileItsFirstMessageIsHandledGetsTheMessage() = conversationList(me) {
+        val recovered = ConcurrentLinkedQueue<Uuid>()
+        stream.onRecoverConversation = { id, _ -> recovered += id }
+        val chats = ids.take(COUNT)
+        chats.forEach { fixture.insertHomebaseFile(conversationFile(it)) }
+
+        // Moved each time towards the two meeting: which of them came first shows in the unread number.
+        var headStartNs = 0L
+        for (id in chats) {
+            val loading = scope.async {
+                spin(-headStartNs)
+                stream.loadConversation(id)
+            }
+            spin(headStartNs)
+            hears(textMessage(id, "hello", base + 1, alice))
+            loading.await()
+            withTimeout(30_000) { while (row(id).lastMessage == null && id !in recovered) delay(1) }
+            assertEquals("hello", row(id).lastMessage?.text)
+            headStartNs += if (row(id).unreadCount == 1) -2_000 else 2_000
+        }
+
+        // The message a missing chat is made for isn't counted, one in a chat that is there is.
+        val missing = chats.filter { row(it).unreadCount == 0 }
+        withTimeout(30_000) { while (recovered.size < missing.size) delay(1) }
+        assertEquals(missing.toSet(), recovered.toSet())
+    }
+
+    private fun spin(ns: Long) {
+        val until = System.nanoTime() + ns
+        while (System.nanoTime() < until) Thread.onSpinWait()
     }
 
     private companion object {

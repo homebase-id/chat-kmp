@@ -51,18 +51,8 @@ import kotlin.uuid.Uuid
  * reaction echoes but also swallowed the same-`userDate` soft-delete
  * re-emit, freezing the list preview on the pre-deletion text (#1023).
  *
- * Why this is its own function: the equivalent logic used to
- * delegate to [ConversationStream.takeIn], which
- * silently drops `unreadCount` because it's designed for whole-file
- * refreshes (those always carry `incoming.unreadCount = 0` from the
- * mapper). Going through that helper masked the unread bump and
- * the bug only surfaced once the dirty-bit gating tightened the
- * `enrichAllConversationsWithUnreadCounts` cadence so the in-memory
- * `++` stopped being constantly overwritten by a fresh DB recount.
- *
- * Extracting the bump as a pure function makes the unread-count
- * accumulation testable in isolation (no DB, no Koin, no
- * coroutines). See `ConversationMessageBumpTest`.
+ * Not through [mergeConversationFileUpdate]: a file always maps with
+ * `unreadCount = 0`, so that keeps the row's own count.
  *
  * The map callback reads `existing` (live state) instead of any
  * captured-from-caller snapshot so consecutive bumps for the same
