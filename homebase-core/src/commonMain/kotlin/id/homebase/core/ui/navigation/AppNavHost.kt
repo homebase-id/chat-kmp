@@ -706,7 +706,8 @@ fun AppNavHost(
     LaunchedEffect(viewModel) { viewModel.openDownloadPage.collect(uriHandler::openUrl) }
     AppUpdateDialogHost(
         prompt = uiState.updatePrompt,
-        onTopLevelScreen = isOnTopLevelScreen,
+        // Not over a pane, where someone may be typing.
+        onTopLevelScreen = isOnTopLevelScreen && currentDestination !is FloatingWindow,
         dataUpgradeDialog = pendingUpgradeState is PendingUpgradeState.ShowDialog,
         callService = callService,
         starting = uiState.startingUpdate,

@@ -55,7 +55,8 @@ class IOSUpdateAppManager(
             val appStoreVersion = newest.version
             // The lookup names the newest version even on an iPhone whose iOS is too old to install it.
             val installable = newest.minimumOsVersion?.let { !isNewerVersion(it, UIDevice.currentDevice.systemVersion) } ?: true
-            val isUpdateAvailable = installable && isNewerVersion(appStoreVersion, currentVersion)
+            val isNewer = isNewerVersion(appStoreVersion, currentVersion)
+            val isUpdateAvailable = isNewer && installable
 
             Logger.i {
                 "Version check complete. Current: $currentVersion, App Store: $appStoreVersion, " +
@@ -66,7 +67,8 @@ class IOSUpdateAppManager(
                 updateAvailable = isUpdateAvailable,
                 canUpdate = true,
                 versionName = appStoreVersion,
-                error = null
+                // Not "up to date" in Help.
+                error = UpdateAppError.UNSUPPORTED_VERSION.takeIf { isNewer && !installable }
             )
         } catch (e: Exception) {
             Logger.e(e) { "Error checking for updates: ${e.message}" }

@@ -7,6 +7,8 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,16 +29,26 @@ class AppUpdates(
     private val _prompt = MutableStateFlow(UpdatePrompt.None)
     val prompt: StateFlow<UpdatePrompt> = _prompt.asStateFlow()
 
+    // Checks overlap, and one that started earlier mustn't replace a later one's answer.
+    private var started = 0
+    private var answered = 0
+
     val downloadPageUrl: String? get() = updateAppManager.downloadPageUrl
 
     suspend fun check(): UpdateAppModel {
+        val turn = ++started
         val model = updateAppManager.checkForUpdate()
+        // Some platforms answer a cancelled check with an error, which would take the prompt away.
+        currentCoroutineContext().ensureActive()
+        if (turn < answered) return model
         val installed = platformInfo.versionName
         fun optional() = if (model.canOfferUpdate) promptAfter(timeBehind(installed)) else UpdatePrompt.None
         // Shown without waiting for the minimum builds; a required update stays up until they answer.
         if (_prompt.value != UpdatePrompt.Required) _prompt.value = optional()
         _latest.value = model
         val required = isRequired(model, installed)
+        if (turn < answered) return model
+        answered = turn
         // Worked out again: "Later" may have been tapped meanwhile.
         _prompt.value = if (required) UpdatePrompt.Required else optional()
         return model

@@ -18,7 +18,10 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -40,11 +43,20 @@ class AppUpdatesTest {
     private var status = HttpStatusCode.OK
     private val asked = mutableListOf<String>()
     private var answers = CompletableDeferred(Unit)
+    private var storeAnswers = CompletableDeferred(Unit)
 
     private val manager = object : UpdateAppManager {
         override val minimumBuildPlatform get() = platform
         override val downloadPageUrl = "https://example.com"
-        override suspend fun checkForUpdate() = store
+        override suspend fun checkForUpdate(): UpdateAppModel {
+            val answer = store
+            return try {
+                storeAnswers.await()
+                answer
+            } catch (e: CancellationException) {
+                UpdateAppModel(updateAvailable = false, error = UpdateAppError.UNKNOWN_ERROR)
+            }
+        }
         override suspend fun downloadUpdate() = UpdateResult.Started
     }
     private val platformInfo = object : PlatformInfo {
@@ -214,6 +226,32 @@ class AppUpdatesTest {
         answers.complete(Unit)
         check.join()
         assertEquals(UpdatePrompt.Strip, updates.prompt.value)
+    }
+
+    @Test
+    fun aCancelledCheckLeavesThePromptAlone() = runBlocking<Unit> {
+        promptAfter()
+        assertEquals(UpdatePrompt.Dialog, promptAfter(7.days))
+        storeAnswers = CompletableDeferred()
+        launch(start = CoroutineStart.UNDISPATCHED) { updates.check() }.cancelAndJoin()
+        assertEquals(UpdatePrompt.Dialog, updates.prompt.value)
+        assertEquals(true, updates.latest.value?.updateAvailable)
+    }
+
+    @Test
+    fun anOlderCheckThatEndsLastDoesNotReplaceANewerAnswer() = runBlocking<Unit> {
+        file = { """{"desktop":150}""" }
+        val slow = CompletableDeferred<Unit>()
+        storeAnswers = slow
+        val offer = store
+        store = UpdateAppModel(updateAvailable = false, error = UpdateAppError.UNKNOWN_ERROR)
+        val older = launch(start = CoroutineStart.UNDISPATCHED) { updates.check() }
+        store = offer
+        storeAnswers = CompletableDeferred(Unit)
+        assertEquals(UpdatePrompt.Required, promptAfter())
+        slow.complete(Unit)
+        older.join()
+        assertEquals(UpdatePrompt.Required, updates.prompt.value)
     }
 
     @Test
