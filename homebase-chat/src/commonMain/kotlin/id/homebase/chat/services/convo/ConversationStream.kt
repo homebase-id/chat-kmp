@@ -1142,13 +1142,13 @@ class ConversationStream(
             if (ui.id == selfId && selfRemoved != null && selfFallback != null) {
                 return@map ui.withLastActiveMessage(selfFallback.first, selfFallback.second, domain, selfRemoved.sqlUserDateMs())
             }
-            // A deleted one's newest message is as a rule one of the deleted.
-            if (ui.conversationState == ConversationState.Deleted && !ui.isGroup) lastActiveMessage(ui.id).first?.let(mayBringBack::add)
+            // Its newest message may be a deleted one, which brings nothing back.
+            if (ui.conversationState == ConversationState.Archived || ui.conversationState == ConversationState.Deleted && !ui.isGroup)
+                lastActiveMessage(ui.id).first?.let(mayBringBack::add)
             val newest = msgByConversation[ui.id] ?: return@map ui
             val (message, sentMs) = (if ((newest.second ?: 0) <= ui.shownUntilMs) newest
             else dbm.chatReadCount.selectLastMessage(c.getIdentityId(), ui.id, ui.shownUntilMs)) ?: return@map ui
             val last = message?.let { mapToMessageData(it, credentialsManager) } ?: return@map ui
-            if (ui.conversationState == ConversationState.Archived) mayBringBack += last
             ui.updateWithLatestMessage(last, domain, latestTimestampOverrideMs = sentMs)
         }
 

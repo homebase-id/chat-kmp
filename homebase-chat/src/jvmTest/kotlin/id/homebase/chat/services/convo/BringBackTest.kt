@@ -29,12 +29,26 @@ class BringsBackTest {
         bringsBack(ConversationState.Deleted, since, message, me, isHeardLive = live)
 
     @Test
-    fun aMessageAfterTheArchiveUnarchives() = assertTrue(archived())
+    fun aMessageAfterTheArchiveUnarchives() {
+        for (live in listOf(true, false)) assertTrue(archived(live = live))
+    }
 
+    /** A reaction, an edit or a read time arrives as the whole message, which came when it came. */
     @Test
     fun aMessageFromBeforeTheArchiveOrAtItsInstantLeavesItArchived() {
-        assertFalse(archived(message(999)), "archiving a thread must stick")
-        assertFalse(archived(message(1_000)))
+        for (live in listOf(true, false)) {
+            assertFalse(archived(message(999), live = live), "archiving a thread must stick")
+            assertFalse(archived(message(1_000), live = live))
+            assertFalse(archived(message(999).copy(isEdited = true, modified = Instant.fromEpochMilliseconds(2_000)), live = live))
+        }
+    }
+
+    @Test
+    fun whenItArrivedCountsNotWhenItWasWritten() {
+        for (live in listOf(true, false)) {
+            assertTrue(archived(message().copy(userDate = Instant.fromEpochMilliseconds(999), sqlUserDate = Instant.fromEpochMilliseconds(999)), live = live))
+            assertFalse(archived(message(999).copy(userDate = Instant.fromEpochMilliseconds(2_000), sqlUserDate = Instant.fromEpochMilliseconds(2_000)), live = live))
+        }
     }
 
     @Test
@@ -44,10 +58,9 @@ class BringsBackTest {
     fun archivedBeforeTheTimeWasKeptOnlyAMessageHeardLiveUnarchives() {
         assertFalse(archived(since = null), "there is nothing to compare with")
         assertTrue(archived(since = null, live = true))
+        assertFalse(archived(message(from = me), since = null, live = true))
+        assertFalse(archived(message(isDeleted = true), since = null, live = true))
     }
-
-    @Test
-    fun heardLiveEveryMessageUnarchives() = assertTrue(archived(message(999), live = true))
 
     @Test
     fun aMessageAfterTheDeletionBringsTheChatBack() {
@@ -60,8 +73,11 @@ class BringsBackTest {
 
     /** Who wrote it first says where it comes from, not who sent it here. */
     @Test
-    fun ourOwnWordsForwardedToUsBringADeletedChatBack() {
-        for (live in listOf(true, false)) assertTrue(deleted(message().copy(originalAuthor = me), live))
+    fun ourOwnWordsForwardedToUsBringTheChatBack() {
+        for (live in listOf(true, false)) for (author in listOf(me, null)) {
+            assertTrue(archived(message().copy(originalAuthor = author), live = live))
+            assertTrue(deleted(message().copy(originalAuthor = author), live))
+        }
     }
 
     @Test
@@ -70,15 +86,21 @@ class BringsBackTest {
     }
 
     @Test
-    fun aDeletedMessageLeavesADeletedChatAway() {
-        for (live in listOf(true, false)) assertFalse(deleted(message(isDeleted = true), live))
+    fun aDeletedMessageBringsNothingBack() {
+        for (live in listOf(true, false)) {
+            assertFalse(archived(message(isDeleted = true), live = live))
+            assertFalse(deleted(message(isDeleted = true), live))
+        }
     }
 
     @Test
     fun ourOwnMessageBringsNothingBack() {
         for (live in listOf(true, false)) {
-            assertFalse(archived(message(from = me), live = live))
-            for (own in listOf(me, null)) assertFalse(deleted(message(from = own), live))
+            // Our server writes no author on what we send.
+            for (own in listOf(message(from = me), message(from = me).copy(originalAuthor = null), message(from = null))) {
+                assertFalse(archived(own, live = live))
+                assertFalse(deleted(own, live))
+            }
         }
     }
 
