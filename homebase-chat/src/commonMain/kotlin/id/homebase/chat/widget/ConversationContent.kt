@@ -893,12 +893,12 @@ fun ConversationContent(
                                     )
                                 )
                             },
-                            onBlock = if (!conversation.conversation.isGroupConversation && !conversation.conversation.isWithSelf) {
+                            onBlock = conversation.conversation.peerOf(myOdinId)?.let { peer ->
                                 {
                                     showConversationMenu = false
-                                    conversation.conversation.participants.firstOrNull()?.let { onUiAction(ConversationListUiAction.BlockUser(it)) }
+                                    onUiAction(ConversationListUiAction.BlockUser(peer))
                                 }
-                            } else null,
+                            },
                         )
                     }
                 },

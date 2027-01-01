@@ -105,6 +105,16 @@ class BlockUserViewModelTest {
     }
 
     @Test
+    fun anOutcomeNobodyWatchedYetIsStillShown() = runBlocking {
+        val viewModel = viewModel()
+        viewModel.ask(sam)
+        viewModel.confirm()
+        answer.complete(HttpStatusCode.OK)
+        withTimeout(5_000) { viewModel.uiState.first { !it.busy } }
+        assertEquals(BlockUserEvent.Blocked(sam), withTimeout(5_000) { viewModel.events.first() })
+    }
+
+    @Test
     fun aRefusedBlockSaysWhyAndClosesTheQuestion() = runBlocking {
         val viewModel = viewModel()
         viewModel.ask(sam)

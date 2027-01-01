@@ -320,6 +320,8 @@ fun FeedTimelineScreen(
         val pid = lastCommentsPostId
         // Hidden, not dismissed, while a photo from it is open: its window would sit over the viewer.
         if (pid != null && commentsViewModel != null && commentsPostId != null && overlay == null) {
+            // Above the switch, so a block in progress outlives a resize from one to the other.
+            val blockFromComments = rememberBlockUser(commentsSnackbar)
             if (isExpandedLayout()) {
                 CommentsDialog(
                     viewModel = commentsViewModel,
@@ -329,6 +331,7 @@ fun FeedTimelineScreen(
                     snackbarHostState = commentsSnackbar,
                     onDismiss = { commentsPostId = null },
                     onAuthorClick = onAuthorClick,
+                    onBlockAuthor = blockFromComments,
                     onMediaClick = { post, index, title -> feedMediaOverlay(post, index, title)?.let { overlay = it; overlayPost = post } },
                     onOpenArticle = {
                         commentsPostId = null
@@ -346,6 +349,8 @@ fun FeedTimelineScreen(
                     postId = pid,
                     onDismiss = { commentsPostId = null },
                     onAuthorClick = onAuthorClick,
+                    onBlockAuthor = blockFromComments,
+                    snackbarHostState = commentsSnackbar,
                     viewModel = commentsViewModel,
                 )
             }

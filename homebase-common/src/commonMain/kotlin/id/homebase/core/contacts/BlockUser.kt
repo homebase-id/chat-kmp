@@ -28,12 +28,12 @@ import id.homebase.resources.chat_message_block
 import id.homebase.resources.chat_message_block_confirm_body
 import id.homebase.resources.chat_message_block_confirm_title
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
@@ -51,8 +51,9 @@ class BlockUserViewModel(private val connectionService: ConnectionService) : Vie
     private val _uiState = MutableStateFlow(BlockUserUiState())
     val uiState: StateFlow<BlockUserUiState> = _uiState.asStateFlow()
 
-    private val _events = MutableSharedFlow<BlockUserEvent>(extraBufferCapacity = 1)
-    val events: SharedFlow<BlockUserEvent> = _events.asSharedFlow()
+    // Kept until shown: the screen can be rebuilt while a block runs.
+    private val _events = Channel<BlockUserEvent>(Channel.BUFFERED)
+    val events: Flow<BlockUserEvent> = _events.receiveAsFlow()
 
     fun ask(odinId: OdinId) = _uiState.update { if (it.busy) it else BlockUserUiState(asking = odinId) }
 
@@ -65,12 +66,12 @@ class BlockUserViewModel(private val connectionService: ConnectionService) : Vie
         viewModelScope.launch {
             try {
                 connectionService.block(odinId)
-                _events.tryEmit(BlockUserEvent.Blocked(odinId))
+                _events.trySend(BlockUserEvent.Blocked(odinId))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Logger.w(e, "BlockUserViewModel") { "Blocking $odinId failed" }
-                _events.tryEmit(BlockUserEvent.Failed(e.failureReason()))
+                _events.trySend(BlockUserEvent.Failed(e.failureReason()))
             } finally {
                 _uiState.value = BlockUserUiState()
             }

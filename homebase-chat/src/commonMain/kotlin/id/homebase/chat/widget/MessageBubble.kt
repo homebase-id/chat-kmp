@@ -897,9 +897,8 @@ fun ReceivedMessageBubble(
                             popupMode = MessagePopupMode.None
                             onTogglePin()
                         },
-                        onBlock = {
-                            popupMode = MessagePopupMode.None
-                            onBlock?.invoke()
+                        onBlock = onBlock?.let { orig ->
+                            { popupMode = MessagePopupMode.None; orig() }
                         },
                         onReport = {
                             popupMode = MessagePopupMode.None

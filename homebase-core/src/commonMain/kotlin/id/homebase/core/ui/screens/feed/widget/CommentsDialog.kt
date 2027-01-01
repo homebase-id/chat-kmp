@@ -1,6 +1,5 @@
 package id.homebase.core.ui.screens.feed.widget
 
-import id.homebase.core.contacts.rememberBlockUser
 import id.homebase.core.ui.navigation.Route
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -67,6 +66,7 @@ internal fun CommentsDialog(
     snackbarHostState: SnackbarHostState,
     onDismiss: () -> Unit,
     onAuthorClick: (OdinId) -> Unit,
+    onBlockAuthor: (OdinId) -> Unit,
     onMediaClick: (post: FeedPostItem, index: Int, title: String) -> Unit,
     onOpenArticle: () -> Unit,
     onOpenQuoted: (Route.PostDetail) -> Unit,
@@ -99,7 +99,7 @@ internal fun CommentsDialog(
                 composerFocus = composerFocus,
                 draft = viewModel.commentDraft,
                 actions = remember(viewModel) { viewModel.actions() },
-                onBlockAuthor = rememberBlockUser(snackbarHostState),
+                onBlockAuthor = onBlockAuthor,
                 onMediaClick = onMediaClick,
                 shareLink = rememberShareLink(snackbarHostState),
                 onPostClick = { if (uiState.post?.type == PostType.Article) onOpenArticle() },

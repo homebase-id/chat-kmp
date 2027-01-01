@@ -35,7 +35,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.homebase.api.common.OdinId
-import id.homebase.core.contacts.rememberBlockUser
 import id.homebase.core.feed.services.ReactAccess
 import id.homebase.core.feed.services.isAuthoredBy
 import id.homebase.core.util.rememberKeyboardPanelState
@@ -60,6 +59,9 @@ fun CommentsModalSheet(
     postId: Uuid,
     onDismiss: () -> Unit,
     onAuthorClick: (OdinId) -> Unit,
+    onBlockAuthor: (OdinId) -> Unit,
+    // Its own, not the timeline's: that one renders behind the sheet, in a separate window on Android.
+    snackbarHostState: SnackbarHostState,
     viewModel: PostDetailViewModel = koinViewModel(key = "feed-comments-$postId") {
         parametersOf(postId)
     },
@@ -67,10 +69,6 @@ fun CommentsModalSheet(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val needsSetUp by viewModel.setUp.needsSetUp.collectAsStateWithLifecycle()
     val sheetState = rememberExpandedSheetState()
-    // The sheet needs its OWN host: the timeline's Scaffold snackbar renders behind it (a separate window on
-    // Android), so a failed post/edit/delete would otherwise vanish.
-    val snackbarHostState = remember { SnackbarHostState() }
-    val blockUser = rememberBlockUser(snackbarHostState)
     val displayNameFor: (OdinId?) -> String = uiState::displayNameFor
 
     val post = uiState.post
@@ -164,7 +162,7 @@ fun CommentsModalSheet(
                             onDelete = viewModel::deleteComment,
                             canReply = canComment,
                             permission = uiState.canReact,
-                            onBlockAuthor = blockUser,
+                            onBlockAuthor = onBlockAuthor,
                         )
                     }
                 }

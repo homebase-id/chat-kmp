@@ -1,6 +1,5 @@
 package id.homebase.chat.conversationlist
 
-import id.homebase.core.contacts.rememberBlockUser
 import id.homebase.core.util.failureText
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
@@ -89,6 +88,7 @@ import id.homebase.chat.widget.NewUserWelcome
 import id.homebase.chat.widget.NewUserWelcomePane
 import id.homebase.chat.widget.isSearchingConversations
 import id.homebase.core.clipboard.rememberCopyToClipboard
+import id.homebase.core.contacts.rememberBlockUser
 import id.homebase.chat.widget.ExtendPermissionDialog
 import id.homebase.chat.widget.StickerCreatorSheet
 import id.homebase.core.localization.TranslationUtil
