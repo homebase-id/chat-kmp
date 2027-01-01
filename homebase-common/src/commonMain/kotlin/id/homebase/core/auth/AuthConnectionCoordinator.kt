@@ -43,7 +43,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -175,7 +174,7 @@ class AuthConnectionCoordinator(
     // the user is looking at the UI. Application init + Koin spin-up means
     // [onAuthStateChanged] still fires Authenticated, but for a headless
     // wake-up we should NOT open the WebSocket, run [onPostAuthenticated]'s
-    // UI preload, start the registry observer, or load the profile.
+    // UI preload, or start the registry observer.
     // [BackgroundSyncOrchestrator.syncIfAuthenticated] only needs the
     // drive mounts and registry bootstrap to do its QueryBatch.
     //
@@ -288,16 +287,6 @@ class AuthConnectionCoordinator(
             }
         }
         scope.launch {
-            eventBus.events.collectLatest {
-                if (it is BackendEvent.ConnectionOnline) {
-                    // When offline always refetch profile if name is not set
-                    if (ownerSessionRepository.user.value?.firstName == null) {
-                        loadProfile()
-                    }
-                }
-            }
-        }
-        scope.launch {
             eventBus.events.collect { event ->
                 if (event is BackendEvent.Connecting) {
                     _connectionState.update { it.copy(isConnecting = true) }
@@ -342,13 +331,10 @@ class AuthConnectionCoordinator(
                 // foreground mode (matches pre-headless-mode ordering: preload starts
                 // local-DB warmups while drive mount + WS handshake happen in
                 // parallel). Deferred to [promoteToForeground] in headless mode.
-                val startedHeadless = headless
-                if (!startedHeadless) {
-                    runPostAuthenticatedOnce()
-                    // Before the network work below: load() emits a local-only session first,
-                    // and own-vs-peer rendering blocks on that emission.
-                    loadProfile()
-                }
+                if (!headless) runPostAuthenticatedOnce()
+                // In a background start too: it reads the disk only. Before the network work below:
+                // load() emits a local-only session first, and own-vs-peer rendering blocks on that emission.
+                loadProfile()
 
                 // Mount mandatory drives FIRST — before bootstrap, before any network I/O.
                 // Encodes the invariant that this app's sync engine always syncs these
@@ -401,7 +387,7 @@ class AuthConnectionCoordinator(
                     // next foreground start (promoteToForeground reconciles).
                     Logger.i(tag = "AuthLifecycle") {
                         "AuthCC: Authenticated branch — mode=headless " +
-                            "deferred=[onPostAuthenticated, connect, driveRegistry.start, loadProfile]"
+                            "deferred=[onPostAuthenticated, connect, driveRegistry.start]"
                     }
                     return
                 }
@@ -413,9 +399,6 @@ class AuthConnectionCoordinator(
                 // (the infinite spinner). We're past the headless return, so run it now;
                 // runPostAuthenticatedOnce() is a no-op if the foreground path already ran it.
                 runPostAuthenticatedOnce()
-                // Guarded, unlike the call above: loadProfile has no once-gate, and a second
-                // one would race a failed fetch's fallback over the resolved profile.
-                if (startedHeadless) loadProfile()
 
                 // #1108: don't open the notify WS if we authenticated while already backgrounded on a
                 // push-capable platform — FCM + WorkManager HTTP cover background sync. setForeground(true)
@@ -490,8 +473,8 @@ class AuthConnectionCoordinator(
 
     /**
      * Flip out of headless mode and run any deferred foreground-only work
-     * (`onPostAuthenticated`, `connect`, `driveRegistry.start`,
-     * `loadProfile`) that the headless [onAuthStateChanged] branch skipped.
+     * (`onPostAuthenticated`, `connect`, `driveRegistry.start`) that the
+     * headless [onAuthStateChanged] branch skipped.
      *
      * Called by the first foreground entry point per process —
      * `MainActivity.onCreate` on Android, `MainViewController()` on iOS.
@@ -520,7 +503,7 @@ class AuthConnectionCoordinator(
         }
         Logger.i(tag = "AuthLifecycle") {
             "AuthCC: promoteToForeground() — running deferred=[onPostAuthenticated, connect, " +
-                "driveRegistry.start, loadProfile]"
+                "driveRegistry.start]"
         }
         scope.launch {
             runPostAuthenticatedOnce()
@@ -532,7 +515,6 @@ class AuthConnectionCoordinator(
                 initialBaseline = drives.mapTo(HashSet()) { it.drive.alias },
             )
             scheduleRegistryReconcile(drives)
-            loadProfile()
             // Retry point: a cold background wake may have missed the grant fetch on a dead
             // network; the first real foreground open re-runs it (cancel-and-relaunch) and prunes.
             scheduleGrantReconcile(isRecentFine = true)
@@ -575,10 +557,7 @@ class AuthConnectionCoordinator(
 
     private fun loadProfile() {
         scope.launch {
-            // Use getActiveCredentials() rather than requireActiveCredentials() —
-            // a BackendEvent.ConnectionOnline racing with logout would otherwise
-            // throw IllegalStateException on a scope with no exception handler,
-            // crashing the process.
+            // Not requireActiveCredentials(): a sign-out racing this launch would throw on a scope with no handler.
             val credentials = credentialsManager.getActiveCredentials() ?: run {
                 Logger.d { "loadProfile: skipping — no active credentials" }
                 return@launch

@@ -96,7 +96,6 @@ class PostComposeViewModel(
         resolveAuthor()
     }
 
-    // You aren't in your own contacts, so your name comes from your own site data.
     private fun resolveAuthor() {
         viewModelScope.launch {
             val self = credentialsManager.getActiveCredentials()?.domain ?: return@launch

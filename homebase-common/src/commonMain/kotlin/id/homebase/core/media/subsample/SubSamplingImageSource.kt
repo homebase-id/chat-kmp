@@ -19,7 +19,7 @@ sealed interface SubSamplingImageSource {
         val filePath: String,
     ) : SubSamplingImageSource
 
-    /** An identity's published `/pub/image`, keyed on the identity so no caller handles its URL. */
+    /** An identity's avatar, keyed on the identity so no caller handles its URL. The user's own can be their private "Only me" picture. */
     class Avatar(
         val odinId: OdinId,
         /** Width over height, from the tile that opened it once it had loaded. */

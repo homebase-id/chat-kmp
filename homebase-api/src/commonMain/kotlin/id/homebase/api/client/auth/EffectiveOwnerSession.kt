@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.combine
  * [live] session, fall back to a minimal one synthesized from [credentials] when the async
  * profile load hasn't arrived yet. Returns null only when neither source is available
  * (pre-login). The preference order is load-bearing — inverting it would replace a resolved
- * display name / profile image with a bare odinId.
+ * display name with a bare odinId.
  */
 fun synthesizeOwnerSession(
     live: OwnerSession?,

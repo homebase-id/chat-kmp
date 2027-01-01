@@ -6,6 +6,7 @@ import id.homebase.api.client.drives.isVisibleTo
 import id.homebase.api.client.profile.ProfileAttribute
 import id.homebase.api.client.profile.ProfileAttributeTypes
 import id.homebase.api.client.profile.ProfileVisibility
+import id.homebase.api.client.profile.visibleAttribute
 import id.homebase.api.file.contentTypeFromBytes
 import id.homebase.api.util.compareStringUuId
 import id.homebase.api.image.ImageFormat
@@ -15,7 +16,6 @@ import id.homebase.core.image.HomebaseImageLoader
 import id.homebase.core.image.ImageSize
 import id.homebase.core.ui.screens.profile.ProfileField
 import id.homebase.core.ui.screens.profile.profileNameValue
-import id.homebase.core.ui.screens.profile.visibleAttribute
 import id.homebase.core.ui.screens.profile.visibleBio
 import id.homebase.core.ui.screens.profile.visibleLinks
 import id.homebase.core.ui.screens.profile.visibleValues

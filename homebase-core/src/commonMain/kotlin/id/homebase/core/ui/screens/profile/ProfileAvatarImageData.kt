@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.profile.ProfileAttribute
 import id.homebase.api.client.profile.ProfileAttributeTypes
+import id.homebase.api.client.profile.photoPayload
 import id.homebase.core.image.HomebaseImageData
 import kotlin.io.encoding.ExperimentalEncodingApi
 
@@ -46,16 +47,14 @@ fun ProfileAttribute.photoImageData(): HomebaseImageData? {
     val file = fileId ?: return dropped("fileId missing")
     val drive = driveId ?: return dropped("driveId missing")
     val kh = keyHeader ?: return dropped("keyHeader missing")
-    val payloadKey = string(ProfileAttributeTypes.KEY_PROFILE_IMAGE)
-        ?: return dropped("data.${ProfileAttributeTypes.KEY_PROFILE_IMAGE} missing (data=$data)")
-    val descriptor = payloads?.firstOrNull { it.keyEquals(payloadKey) }
-        ?: return dropped("no payload descriptor matching key '$payloadKey' (payloads=${payloads?.map { it.key }})")
+    val descriptor = photoPayload()
+        ?: return dropped("no payload matches data.${ProfileAttributeTypes.KEY_PROFILE_IMAGE} (data=$data, payloads=${payloads?.map { it.key }})")
 
     val iv = if (!isEncrypted) {
         ByteArray(16) // unused — DriveFileHttpProvider skips decrypt via the response header, see above
     } else {
         val rawIv = descriptor.iv
-            ?: return dropped("payload '$payloadKey' expected encrypted ($visibility) but has no iv")
+            ?: return dropped("payload '${descriptor.key}' expected encrypted ($visibility) but has no iv")
         rawIv.bytes
     }
 

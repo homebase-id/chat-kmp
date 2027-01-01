@@ -24,11 +24,16 @@ class ContactInfoGateway internal constructor(
     private val publicProfiles: PublicProfileProviderCached,
     private val payloadReader: PayloadReader,
     private val contactHeaders: ContactHeaderReader,
+    // The signed-in user's own picture on the device, null for anybody else. Needs the database too.
+    private val ownPhoto: suspend (OdinId) -> ContactImageRef?,
 ) {
 
     suspend fun displayName(odinId: OdinId): String? = localContact(odinId)?.content?.name.resolveDisplayName()
 
     suspend fun avatarBytes(odinId: OdinId): ByteArray? {
+        ownPhoto(odinId)?.let { photo ->
+            readAvatarOrWarn(photo) { "own avatar read failed for ${photo.fileId}" }?.let { return it }
+        }
         val repository = contactRepository()
         repository.ensureLoaded()
         val contacts = repository.contacts.value

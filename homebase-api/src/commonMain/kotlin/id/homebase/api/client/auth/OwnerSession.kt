@@ -16,7 +16,7 @@ data class OwnerSession(
     val status: String?
 )
 
-/** Your name from your site data: null until it loads, or when it is only your Homebase ID. */
+/** Your name from your own profile on the device: null when it is only your Homebase ID. */
 val OwnerSession.ownName: String?
     get() = displayName?.takeIf { it.isNotBlank() && it != odinId.toString() }
 

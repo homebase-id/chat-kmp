@@ -7,15 +7,12 @@ import id.homebase.api.client.StorageFullException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
-import id.homebase.api.client.auth.OwnerSession
 import id.homebase.api.client.auth.OwnerSessionRepository
 import id.homebase.api.client.profile.PreviewThumbnail
 import id.homebase.api.client.profile.ProfileAttribute
 import id.homebase.api.client.profile.ProfilePhotoTooLargeException
 import id.homebase.api.client.profile.ProfileRepository
 import id.homebase.api.client.profile.ProfileVisibility
-import id.homebase.api.client.websockets.PublicProfileArtifact
-import id.homebase.api.common.OdinId
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.file.fileSuffixFromBytes
 import id.homebase.api.image.ImageFormat
@@ -38,7 +35,6 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -49,14 +45,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 interface AvatarOwnerSession {
-    val user: Flow<OwnerSession?>
-    suspend fun reloadAvatar(odinId: OdinId)
+    suspend fun ownPhotoChanged()
 }
 
 class OwnerSessionAvatar(private val repository: OwnerSessionRepository) : AvatarOwnerSession {
-    override val user: Flow<OwnerSession?> get() = repository.user
-    override suspend fun reloadAvatar(odinId: OdinId) =
-        repository.reloadAfterOwnPublish(odinId, PublicProfileArtifact.ProfileImage)
+    override suspend fun ownPhotoChanged() = repository.ownPhotoChanged()
 }
 
 private data class PhotoSlot(val visibility: ProfileVisibility, val circleId: String? = null)
@@ -121,11 +114,6 @@ class ProfileAvatarEditViewModel(
     private val saveOnCropSlots = mutableSetOf<PhotoSlot>()
 
     init {
-        viewModelScope.launch {
-            ownerSession.user.collect { session ->
-                _state.update { it.copy(currentAvatar = session) }
-            }
-        }
         loadExisting()
     }
 
@@ -311,18 +299,8 @@ class ProfileAvatarEditViewModel(
                     error("the ${slot.circleId} photo was stored without its circle scope")
                 }
                 pendingCroppedBytes.remove(slot)
-                // Best-effort refresh so Settings picks up a new Anonymous photo — the public
-                // sitedata.json this reads from may lag briefly server-side, and won't reflect a
-                // Only-me photo at all (expected — that is not publicly readable).
-                // Invalidate the cached image bytes ourselves first — see
-                // OwnerSessionRepository.reloadAfterOwnPublish's doc for why the
-                // publicProfileContentPublished websocket echo of this same upload arrives too
-                // late to prevent Settings from rendering stale bytes at the new cache-bust URL.
-                if (slot == PhotoSlot(ProfileVisibility.ANONYMOUS)) {
-                    _state.value.currentAvatar?.odinId?.let {
-                        ownerSession.reloadAvatar(it)
-                    }
-                }
+                // Only the public photo has a cached public image to drop; the Profile drive's change repaints the rest.
+                if (slot == PhotoSlot(ProfileVisibility.ANONYMOUS)) ownerSession.ownPhotoChanged()
                 updateTier(slot) { it.copy(isUploading = false, pendingCroppedAvatar = null) }
                 _events.tryEmit(ProfileAvatarEditEvent.PhotoSaved(slot.visibility, slot.circleId))
             } catch (e: CancellationException) {
@@ -367,11 +345,7 @@ class ProfileAvatarEditViewModel(
             if (success) {
                 updateTier(slot) { it.copy(isDeleting = false, pendingRemoval = false, existing = null) }
                 _events.tryEmit(ProfileAvatarEditEvent.PhotoSaved(slot.visibility, slot.circleId))
-                if (slot == PhotoSlot(ProfileVisibility.ANONYMOUS)) {
-                    _state.value.currentAvatar?.odinId?.let {
-                        ownerSession.reloadAvatar(it)
-                    }
-                }
+                if (slot == PhotoSlot(ProfileVisibility.ANONYMOUS)) ownerSession.ownPhotoChanged()
             } else {
                 // Leave pendingRemoval set — the tier keeps rendering as removed and Save stays
                 // enabled so the user can simply retry, rather than losing the staged removal.
