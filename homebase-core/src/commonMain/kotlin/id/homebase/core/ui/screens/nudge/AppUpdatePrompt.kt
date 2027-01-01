@@ -26,6 +26,9 @@ import id.homebase.resources.update_prompt_later
 import id.homebase.resources.update_prompt_required_body
 import id.homebase.resources.update_prompt_required_title
 import id.homebase.resources.update_prompt_starting
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import org.jetbrains.compose.resources.stringResource
 
@@ -64,11 +67,15 @@ fun AppUpdateDialogHost(
 }
 
 internal fun showsUpdateDialog(prompt: UpdatePrompt, onTopLevelScreen: Boolean, dataUpgradeDialog: Boolean, callActive: Boolean): Boolean =
-    !callActive && when (prompt) {
-        UpdatePrompt.Required -> true
-        UpdatePrompt.Dialog -> onTopLevelScreen && !dataUpgradeDialog
-        else -> false
-    }
+    requiredUpdateShows(prompt, callActive) ||
+        prompt == UpdatePrompt.Dialog && onTopLevelScreen && !dataUpgradeDialog && !callActive
+
+internal fun requiredUpdateShows(prompt: UpdatePrompt, callActive: Boolean): Boolean = prompt == UpdatePrompt.Required && !callActive
+
+/** Waits while the required dialog shows: on desktop a pane opened now would land on top of it. */
+internal suspend fun awaitNoRequiredUpdate(prompts: Flow<UpdatePrompt>, callActive: Flow<Boolean>) {
+    combine(prompts, callActive, ::requiredUpdateShows).first { !it }
+}
 
 @Composable
 internal fun AppUpdateDialog(required: Boolean, starting: Boolean, onUpdate: () -> Unit, onLater: () -> Unit) {

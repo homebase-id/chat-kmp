@@ -7,7 +7,7 @@ interface UpdateAppManager {
     /** Where a person can get the newest version themselves, for when [downloadUpdate] can't start; null on web. */
     val downloadPageUrl: String?
 
-    /** An update counts as available only when this device can install it, and still does once started but not finished. */
+    /** An update still counts as available once started but not finished. On desktop it may need a newer system than this one. */
     suspend fun checkForUpdate(): UpdateAppModel
 
     /**

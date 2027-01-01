@@ -294,6 +294,10 @@ import id.homebase.core.ui.screens.banner.TopBannerHost
 import id.homebase.core.ui.screens.storage.StorageFullHost
 import id.homebase.core.ui.screens.nudge.AppUpdateCard
 import id.homebase.core.ui.screens.nudge.AppUpdateDialogHost
+import id.homebase.core.ui.screens.nudge.awaitNoRequiredUpdate
+import id.homebase.chat.services.calling.callActiveChanges
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import id.homebase.core.ui.screens.nudge.DataUpgradeCard
 import id.homebase.core.ui.screens.nudge.PublicPageNudge
 import id.homebase.core.ui.screens.syncprompt.DriveSyncPromptHost
@@ -909,6 +913,7 @@ fun AppNavHost(
     // Handle notification tap navigation (needs navController, stays in composable)
     LaunchedEffect(Unit) {
         viewModel.navigationEvents.collect { event ->
+            awaitNoRequiredUpdate(viewModel.uiState.map { it.updatePrompt }, callService?.state?.callActiveChanges() ?: flowOf(false))
             when (event) {
                 is NotificationNavigationEvent.OpenConversation -> {
                     val id = Uuid.parseOrNull(event.conversationId) ?: return@collect

@@ -203,6 +203,20 @@ class AppUpdatesTest {
     }
 
     @Test
+    fun laterTappedWhileTheFileIsAskedForIsKept() = runBlocking<Unit> {
+        promptAfter()
+        now += 7.days
+        answers = CompletableDeferred()
+        val check = launch { updates.check() }
+        while (asked.size < 2) kotlinx.coroutines.yield()
+        assertEquals(UpdatePrompt.Dialog, updates.prompt.value)
+        updates.later()
+        answers.complete(Unit)
+        check.join()
+        assertEquals(UpdatePrompt.Strip, updates.prompt.value)
+    }
+
+    @Test
     fun theFileIsAskedForAgainOnceItIsFiveMinutesOld() = runBlocking<Unit> {
         promptAfter()
         promptAfter(5.minutes)

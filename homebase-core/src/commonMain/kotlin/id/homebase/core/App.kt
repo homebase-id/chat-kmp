@@ -6,7 +6,9 @@ import id.homebase.chat.calling.CallChrome
 import id.homebase.chat.calling.CallHost
 import id.homebase.chat.calling.CallWindowModel
 import id.homebase.chat.widget.GhostProbe
-import id.homebase.core.updater.UpdatePrompt
+import id.homebase.chat.services.calling.CallService
+import id.homebase.core.ui.screens.nudge.requiredUpdateShows
+import org.koin.compose.getKoin
 import id.homebase.core.diagnostics.DiagnosticsCrashTrigger
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
@@ -49,6 +51,8 @@ fun App(
     val navController = rememberNavController()
     val youAuthFlowManager: YouAuthFlowManager = koinInject()
     val crashTrigger: DiagnosticsCrashTrigger = koinInject()
+    val koin = getKoin()
+    val callService = remember(koin) { koin.getOrNull<CallService>() }
     LaunchedEffect(crashTrigger) { GhostProbe.enabled = crashTrigger.enabled }
     remember { StartupLogger.checkpoint("App() Koin injections done") }
 
@@ -82,7 +86,7 @@ fun App(
         LaunchedEffect(navController) {
             onNavigatorReady { route ->
                 // The desktop menus reach past the dialog, and a pane would open on top of it.
-                if (appViewModel.uiState.value.updatePrompt != UpdatePrompt.Required) navController.navigate(route) { launchSingleTop = true }
+                if (!requiredUpdateShows(appViewModel.uiState.value.updatePrompt, callService?.state?.value?.isActive == true)) navController.navigate(route) { launchSingleTop = true }
             }
             onNavHostReady(navController)
         }

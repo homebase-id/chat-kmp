@@ -15,6 +15,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 
 @OptIn(ExperimentalTestApi::class)
 class AppUpdatePromptTest {
@@ -55,6 +60,19 @@ class AppUpdatePromptTest {
         assertFalse(shows(UpdatePrompt.Dialog, topLevel = false))
         assertFalse(shows(UpdatePrompt.Dialog, dataUpgrade = true))
         for (prompt in listOf(UpdatePrompt.None, UpdatePrompt.Strip, UpdatePrompt.Card)) assertFalse(shows(prompt))
+    }
+
+    @Test
+    fun aTapWaitsForTheRequiredDialogButNotDuringACall() = runBlocking<Unit> {
+        val prompts = MutableStateFlow(UpdatePrompt.Required)
+        val call = MutableStateFlow(true)
+        awaitNoRequiredUpdate(prompts, call)
+        call.value = false
+        val tap = launch(start = CoroutineStart.UNDISPATCHED) { awaitNoRequiredUpdate(prompts, call) }
+        yield()
+        assertTrue(tap.isActive)
+        prompts.value = UpdatePrompt.Strip
+        tap.join()
     }
 
     @Test

@@ -5,10 +5,19 @@ import co.touchlab.kermit.Logger
 import com.google.android.play.core.appupdate.AppUpdateInfo
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import com.google.android.play.core.appupdate.AppUpdateOptions
+import com.google.android.gms.tasks.Task
+import com.google.android.play.core.install.model.ActivityResult
 import com.google.android.play.core.install.model.AppUpdateType
+import com.google.android.play.core.install.model.InstallStatus
 import com.google.android.play.core.install.model.UpdateAvailability
 import com.google.android.play.core.ktx.requestAppUpdateInfo
 import id.homebase.api.ActivityProvider
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 class AndroidUpdateAppManager(
     private val context: Context
@@ -62,6 +71,11 @@ class AndroidUpdateAppManager(
                 return UpdateResult.NoUpdateAvailable
             }
 
+            if (appUpdateInfo.installStatus() == InstallStatus.DOWNLOADED) {
+                appUpdateManager.completeUpdate()
+                return UpdateResult.Started
+            }
+
             // Prefer immediate update for critical updates, fall back to flexible
             val updateType = when {
                 appUpdateInfo.isUnderWay || appUpdateInfo.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE) -> AppUpdateType.IMMEDIATE
@@ -72,19 +86,36 @@ class AndroidUpdateAppManager(
                 }
             }
 
-            appUpdateManager.startUpdateFlow(
+            val flow = appUpdateManager.startUpdateFlow(
                 appUpdateInfo,
                 activity,
                 AppUpdateOptions.defaultOptions(updateType)
             )
 
+            // A refusal comes at once. Play's screen can stay open for long, and its answer can get lost with the activity.
+            val result = withTimeoutOrNull(REFUSED_WITHIN) { flow.result() }
+            if (result == ActivityResult.RESULT_IN_APP_UPDATE_FAILED) {
+                Logger.w { "Play couldn't start the update" }
+                return UpdateResult.Error(UpdateAppError.UNKNOWN_ERROR)
+            }
+
             Logger.d { "Update flow started with type=$updateType" }
             UpdateResult.Started
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.e(e) { "Error starting update: ${e.message}" }
             UpdateResult.Error(UpdateAppError.UNKNOWN_ERROR)
         }
     }
+}
+
+private val REFUSED_WITHIN = 5.seconds
+
+private suspend fun <T> Task<T>.result(): T = suspendCancellableCoroutine { continuation ->
+    addOnSuccessListener { continuation.resume(it) }
+    addOnFailureListener { continuation.resumeWithException(it) }
+    addOnCanceledListener { continuation.cancel() }
 }
 
 // Started but left before it finished: Play asks the app to start it again.

@@ -32,11 +32,13 @@ class AppUpdates(
     suspend fun check(): UpdateAppModel {
         val model = updateAppManager.checkForUpdate()
         val installed = platformInfo.versionName
-        val optional = if (model.canOfferUpdate) promptAfter(timeBehind(installed)) else UpdatePrompt.None
+        fun optional() = if (model.canOfferUpdate) promptAfter(timeBehind(installed)) else UpdatePrompt.None
         // Shown without waiting for the minimum builds; a required update stays up until they answer.
-        if (_prompt.value != UpdatePrompt.Required) _prompt.value = optional
+        if (_prompt.value != UpdatePrompt.Required) _prompt.value = optional()
         _latest.value = model
-        _prompt.value = if (isRequired(model, installed)) UpdatePrompt.Required else optional
+        val required = isRequired(model, installed)
+        // Worked out again: "Later" may have been tapped meanwhile.
+        _prompt.value = if (required) UpdatePrompt.Required else optional()
         return model
     }
 
