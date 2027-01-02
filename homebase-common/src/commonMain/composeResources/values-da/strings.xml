@@ -155,6 +155,15 @@
     <string name="update_not_supported">Opdateringscheck understøttes ikke på denne version</string>
     <string name="update_available">Opdatering tilgængelig</string>
     <string name="update_available_version">Opdatering tilgængelig: %1$s</string>
+    <string name="update_prompt_card_title">En ny version er klar ✨</string>
+    <string name="update_prompt_card_body">Opdatér Homebase for at få de nyeste funktioner og forbedringer.</string>
+    <string name="update_prompt_dialog_title">Tid til at opdatere</string>
+    <string name="update_prompt_dialog_body">Du har brugt en ældre version et stykke tid. Opdatér for at få de nyeste funktioner og forbedringer.</string>
+    <string name="update_prompt_required_title">Opdatering påkrævet</string>
+    <string name="update_prompt_required_body">En opdatering er påkrævet for at fortsætte med at bruge Homebase.</string>
+    <string name="update_prompt_action">Opdatér nu</string>
+    <string name="update_prompt_starting">Starter…</string>
+    <string name="update_prompt_later">Senere</string>
     <string name="update_using_latest_version">Du er opdateret</string>
     <string name="update_check_now">Søg efter opdateringer</string>
     <string name="update_get_update">Hent ny opdatering</string>

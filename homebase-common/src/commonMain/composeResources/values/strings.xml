@@ -158,6 +158,15 @@
     <string name="update_not_supported">Update check not supported on this version</string>
     <string name="update_available">New version available</string>
     <string name="update_available_version">New version available: %1$s</string>
+    <string name="update_prompt_card_title">A new version is ready ✨</string>
+    <string name="update_prompt_card_body">Update Homebase to get the latest features and improvements.</string>
+    <string name="update_prompt_dialog_title">Time to update</string>
+    <string name="update_prompt_dialog_body">You've been on an older version for a while. Update to get the latest features and improvements.</string>
+    <string name="update_prompt_required_title">Update required</string>
+    <string name="update_prompt_required_body">An update is required to continue using Homebase.</string>
+    <string name="update_prompt_action">Update now</string>
+    <string name="update_prompt_starting">Starting…</string>
+    <string name="update_prompt_later">Later</string>
     <string name="update_using_latest_version">You're up to date</string>
     <string name="update_check_now">Check for updates</string>
     <string name="update_get_update">Get new update</string>

@@ -244,6 +244,11 @@ kotlin {
     }
 }
 
+// AppUpdatesTest reads it: without this a change to the file alone takes the old result from the cache.
+tasks.withType<Test>().matching { it.name == "jvmTest" }.configureEach {
+    inputs.file(rootProject.file("app-updates/minimum-builds.json")).withPropertyName("minimumBuilds").withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 // `withHostTest {}` is enabled above so AGP 9.2 stops warning about commonTest
 // with no Android host-test runner. However, most commonTest files here use
 // `runComposeUiTest {}` (compose-ui-test), which resolves to a Skiko-backed

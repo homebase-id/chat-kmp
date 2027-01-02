@@ -1,6 +1,13 @@
 package id.homebase.core.updater
 
 interface UpdateAppManager {
+    /** This build's name in app-updates/minimum-builds.json; null for a build it doesn't cover: dev, debug and web. */
+    val minimumBuildPlatform: String?
+
+    /** Where a person can get the newest version themselves, for when [downloadUpdate] can't start; null on web. */
+    val downloadPageUrl: String?
+
+    /** An update still counts as available once started but not finished. On desktop it may need a newer system than this one. */
     suspend fun checkForUpdate(): UpdateAppModel
 
     /**

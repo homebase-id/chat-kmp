@@ -11,11 +11,14 @@ import kotlinx.serialization.json.Json
 import platform.Foundation.NSBundle
 import platform.Foundation.NSURL
 import platform.UIKit.UIApplication
+import platform.UIKit.UIDevice
 
 class IOSUpdateAppManager(
     private val httpClient: HttpClient,
     private val json: Json = Json { ignoreUnknownKeys = true }
 ): UpdateAppManager {
+    override val minimumBuildPlatform = "ios".takeIf { NSBundle.mainBundle.bundleIdentifier == "id.homebase.feed" }
+    override val downloadPageUrl: String get() = "https://apps.apple.com/app/id$appId"
 
     // Note, update check will not work for dev version unless its a public available app
     private val appId: String by lazy {
@@ -48,19 +51,24 @@ class IOSUpdateAppManager(
                 )
             }
 
-            val appStoreVersion = lookupResponse.results.first().version
-            val isUpdateAvailable = isNewerVersion(appStoreVersion, currentVersion)
+            val newest = lookupResponse.results.first()
+            val appStoreVersion = newest.version
+            // The lookup names the newest version even on an iPhone whose iOS is too old to install it.
+            val installable = newest.minimumOsVersion?.let { !isNewerVersion(it, UIDevice.currentDevice.systemVersion) } ?: true
+            val isNewer = isNewerVersion(appStoreVersion, currentVersion)
+            val isUpdateAvailable = isNewer && installable
 
             Logger.i {
                 "Version check complete. Current: $currentVersion, App Store: $appStoreVersion, " +
-                        "Update available: $isUpdateAvailable"
+                        "Update available: $isUpdateAvailable, installable: $installable"
             }
 
             UpdateAppModel(
                 updateAvailable = isUpdateAvailable,
                 canUpdate = true,
                 versionName = appStoreVersion,
-                error = null
+                // Not "up to date" in Help.
+                error = UpdateAppError.UNSUPPORTED_VERSION.takeIf { isNewer && !installable }
             )
         } catch (e: Exception) {
             Logger.e(e) { "Error checking for updates: ${e.message}" }

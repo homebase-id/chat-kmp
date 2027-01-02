@@ -24,6 +24,8 @@ class JvmUpdateAppManager(
     private val controller: SoftwareUpdateController? = SoftwareUpdateController.getInstance(),
     private val isLinux: Boolean = hostOs.isLinux,
 ): UpdateAppManager {
+    override val minimumBuildPlatform = "desktop".takeIf { isProductionVersion() }
+    override val downloadPageUrl: String get() = "https://github.com/homebase-id/$githubRepo/releases/latest"
 
     private val githubRepo: String by lazy {
         if (isProductionVersion()) "chat-desktop-release-production" else "chat-desktop-release-bleeding"
@@ -114,7 +116,7 @@ class JvmUpdateAppManager(
 
     private suspend fun checkForUpdateDirectly(canUpdate: Boolean): UpdateAppModel {
         return try {
-            val url = "https://github.com/homebase-id/$githubRepo/releases/latest/download/metadata.properties"
+            val url = "$downloadPageUrl/download/metadata.properties"
 
             val response = httpClient.get(url).bodyAsText()
 
