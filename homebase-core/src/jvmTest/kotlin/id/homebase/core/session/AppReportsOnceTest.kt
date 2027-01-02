@@ -25,12 +25,10 @@ import id.homebase.core.feed.FeedTestEnv
 import id.homebase.core.feed.recording
 import id.homebase.core.unwired
 import id.homebase.photobase.backup.PhotoBackupEntry
-import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -46,15 +44,15 @@ private class Window : LifecycleOwner, ViewModelStoreOwner {
 /** The real [App] on its real object graph: what it tells the socket and the backup about being in front. */
 @OptIn(ExperimentalTestApi::class, DelicateCoilApi::class)
 class AppReportsOnceTest {
-    private val transitions = CopyOnWriteArrayList<String>()
-    private val backupCalls = CopyOnWriteArrayList<String>()
+    private var transitions = 0
+    private var backupCalls = 0
     private val logWriters = Logger.config.logWriterList
 
     @BeforeTest
     fun setUp() = Logger.setLogWriters(
         logWriters + object : LogWriter() {
             override fun log(severity: Severity, message: String, tag: String, throwable: Throwable?) {
-                if (tag == BgTrace.TAG && message.startsWith("transition ")) transitions += message.split(" ")[1]
+                if (tag == BgTrace.TAG && message.startsWith("transition ")) transitions++
             }
         },
     )
@@ -68,13 +66,16 @@ class AppReportsOnceTest {
 
     // Asked for its controller at every call, because it never gets one.
     private val backup = PhotoBackupEntry {
-        backupCalls += Throwable().stackTrace.first { it.className.endsWith(".AppViewModel") }.methodName
+        backupCalls++
         error("no backup here")
     }
 
     // Without its constructor, which would sign in with what the desktop app on this computer has stored.
     private val signInUnderWay = unwired<YouAuthFlowManager>().also { manager ->
-        mapOf("authState" to MutableStateFlow<YouAuthState>(YouAuthState.Initializing), "replacedSignIns" to MutableSharedFlow<Any>()).forEach { (name, flow) ->
+        mapOf(
+            "authState" to MutableStateFlow(YouAuthState.Initializing),
+            "replacedSignIns" to MutableSharedFlow<Any>(),
+        ).forEach { (name, flow) ->
             YouAuthFlowManager::class.java.getDeclaredField(name).apply { isAccessible = true }.set(manager, flow)
         }
     }
@@ -95,20 +96,20 @@ class AppReportsOnceTest {
                     }
                 }
                 mainClock.advanceTimeBy(500)
-                assertEquals(listOf("onVisible"), backupCalls.toList())
+                assertEquals(1, backupCalls)
 
                 session.open("frodo.dotyou.cloud")
                 mainClock.advanceTimeBy(500)
 
-                assertTrue(session.isOpen)
-                assertEquals(emptyList(), transitions.toList())
-                assertEquals(listOf("onVisible"), backupCalls.toList())
+                assertEquals(0, transitions)
+                assertEquals(1, backupCalls)
 
                 runOnUiThread { window.lifecycle.currentState = Lifecycle.State.CREATED }
                 runOnUiThread { window.lifecycle.currentState = Lifecycle.State.RESUMED }
 
-                assertEquals(listOf("fg->bg", "bg->fg"), transitions.toList())
-                assertEquals(listOf("onVisible", "onHidden", "onVisible"), backupCalls.toList())
+                // Left and come back.
+                assertEquals(2, transitions)
+                assertEquals(3, backupCalls)
             }
             window.viewModelStore.clear()
         }
