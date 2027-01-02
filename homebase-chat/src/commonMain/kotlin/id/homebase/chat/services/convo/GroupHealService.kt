@@ -8,7 +8,6 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.OutboxSync
 import id.homebase.api.sync.database.enqueued
-import id.homebase.chat.data.ConversationState
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.GroupHealCleanupInfo
 import id.homebase.chat.services.NO_GROUP_CREATOR
@@ -404,10 +403,7 @@ class GroupHealService(
         // Don't heal conversations the user has explicitly left.
         val convo = runCatching { convoOps.getConversation(info.conversationUniqueId) }.getOrNull()
         val state = convo?.conversationState
-        if (state == ConversationState.Left
-            || state == ConversationState.Removed
-            || state == ConversationState.RejoinPending
-        ) {
+        if (state?.hasLeft == true) {
             audit.info("local state=$state — skipping heal for left/removed conversation")
             audit.finish("skipped — left/removed")
             return

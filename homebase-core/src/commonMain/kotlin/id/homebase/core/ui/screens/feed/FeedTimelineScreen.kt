@@ -3,6 +3,7 @@ package id.homebase.core.ui.screens.feed
 import androidx.compose.runtime.key
 import id.homebase.api.sync.FirstSync
 import id.homebase.chat.miniapp.action
+import id.homebase.core.contacts.rememberBlockUser
 import id.homebase.core.ui.navigation.Route
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -67,7 +68,6 @@ import id.homebase.core.feed.services.PostType
 import id.homebase.core.feed.services.shareAction
 import id.homebase.core.localization.TranslationUtil
 import id.homebase.core.util.StayAtTop
-import id.homebase.core.util.buildBlockUrl
 import id.homebase.core.util.isExpandedLayout
 import id.homebase.core.util.getUriHandler
 import id.homebase.core.util.knownText
@@ -173,6 +173,7 @@ fun FeedTimelineScreen(
     if (commentsPostId != null) commentsViewModel?.uiState?.collectAsStateWithLifecycle()
     // The dialog's, held here so an error raised while a photo hides the dialog shows when it returns.
     val commentsSnackbar = remember(lastCommentsPostId) { SnackbarHostState() }
+    val blockUser = rememberBlockUser(if (commentsPostId == null) snackbarHostState else commentsSnackbar)
     val commentFailedMessage = stringResource(MR.string.feed_comment_action_failed)
     LaunchedEffect(commentsViewModel) {
         commentsViewModel?.events?.collect { event ->
@@ -300,9 +301,7 @@ fun FeedTimelineScreen(
                                 preparedUrl = uriHandler.prepareOpenUrl()
                                 viewModel.reportPost(post)
                             },
-                            onBlockAuthor = { author ->
-                                uiState.selfOdinId?.let { uriHandler.openUrl(it.buildBlockUrl(author)) }
-                            },
+                            onBlockAuthor = blockUser,
                             selfOdinId = uiState.selfOdinId,
                             channels = channels,
                             channelNameFor = viewModel::channelNameFor,
@@ -330,6 +329,7 @@ fun FeedTimelineScreen(
                     snackbarHostState = commentsSnackbar,
                     onDismiss = { commentsPostId = null },
                     onAuthorClick = onAuthorClick,
+                    onBlockAuthor = blockUser,
                     onMediaClick = { post, index, title -> feedMediaOverlay(post, index, title)?.let { overlay = it; overlayPost = post } },
                     onOpenArticle = {
                         commentsPostId = null
@@ -347,6 +347,8 @@ fun FeedTimelineScreen(
                     postId = pid,
                     onDismiss = { commentsPostId = null },
                     onAuthorClick = onAuthorClick,
+                    onBlockAuthor = blockUser,
+                    snackbarHostState = commentsSnackbar,
                     viewModel = commentsViewModel,
                 )
             }

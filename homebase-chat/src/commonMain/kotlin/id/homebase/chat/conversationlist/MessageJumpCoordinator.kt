@@ -42,6 +42,7 @@ internal class MessageJumpCoordinator(
     private val scope: CoroutineScope,
     private val messagesUiState: MutableStateFlow<MessageListUiState>,
     private val isMessageInWindow: (conversationId: Uuid, messageId: Uuid) -> Boolean,
+    private val isMessageShown: suspend (conversationId: Uuid, messageId: Uuid) -> Boolean,
     private val isExcludedFromView: (conversationId: Uuid, messageId: Uuid) -> Boolean,
     private val showFromHere: suspend (conversationId: Uuid, messageId: Uuid) -> Boolean,
     private val fetch: suspend (conversationId: Uuid, messageId: Uuid) -> AroundMessage,
@@ -76,14 +77,14 @@ internal class MessageJumpCoordinator(
      * Matches the armed target against a freshly emitted window, disarming once
      * it lands or once it turns out this view will never render it.
      */
-    fun resolvePendingJump(messages: List<MessageListContentModel>): JumpTargetResolution {
+    fun resolvePendingJump(messages: List<MessageListContentModel>, isBeforeStart: (messageId: Uuid) -> Boolean = { false }): JumpTargetResolution {
         val (conversationId, messageId) = armed ?: return JumpTargetResolution.Pending
         val index = messages.indexOfLast { it.shows(messageId) }
         if (index >= 0) {
             isOver()
             return JumpTargetResolution.Landed(index)
         }
-        if (!isExcludedFromView(conversationId, messageId)) return JumpTargetResolution.Pending
+        if (!isExcludedFromView(conversationId, messageId) && !isBeforeStart(messageId)) return JumpTargetResolution.Pending
         isOver()
         reportExcluded(conversationId, messageId)
         return JumpTargetResolution.ExcludedFromView
@@ -147,7 +148,7 @@ internal class MessageJumpCoordinator(
     }
 
     private suspend fun hasInWindow(conversationId: Uuid, messageId: Uuid) =
-        isMessageInWindow(conversationId, messageId) || showFromHere(conversationId, messageId)
+        isMessageShown(conversationId, messageId) || showFromHere(conversationId, messageId)
 
     private fun start(conversationId: Uuid, messageId: Uuid, load: suspend () -> AroundMessage) {
         val target = Target(conversationId, messageId)

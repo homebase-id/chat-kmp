@@ -46,6 +46,7 @@ internal class MessageJumpTest : ChatOnDeviceTest() {
             scope = scope.backgroundScope,
             messagesUiState = state,
             isMessageInWindow = device.stream::isMessageInWindow,
+            isMessageShown = device.stream::isMessageShown,
             isExcludedFromView = { _, _ -> false },
             showFromHere = device.stream::showAround,
             fetch = device.stream::fetchAround,
@@ -58,9 +59,10 @@ internal class MessageJumpTest : ChatOnDeviceTest() {
         init {
             scope.backgroundScope.launch {
                 device.stream.observeMessages(conversationId).collect { data ->
-                    val rows = (data as? ChatMessagesData.Messages)?.window?.messages?.map { MessageListContentModel.Message(it) } ?: return@collect
+                    if (data !is ChatMessagesData.Messages || device.stream.reloadIfNothingShows(conversationId, data)) return@collect
+                    val rows = data.shown.map { MessageListContentModel.Message(it) }
                     val target = jumps.pendingTarget
-                    if (jumps.resolvePendingJump(rows) is JumpTargetResolution.Landed) landed += checkNotNull(target)
+                    if (jumps.resolvePendingJump(rows, data::hides) is JumpTargetResolution.Landed) landed += checkNotNull(target)
                     state.update { it.copy(messages = rows.toPersistentList()) }
                 }
             }
@@ -100,6 +102,28 @@ internal class MessageJumpTest : ChatOnDeviceTest() {
         device.has(*alsoHere(device.server).toTypedArray(), device.server.messages.last(), completeSince = after(count - 1))
         device.stream.loadConversation(conversationId)
         check(Chat(device, this).also { chat -> chat.until("the chat is drawn") { chat.state.value.messages.isNotEmpty() } })
+    }
+
+    /** One I deleted keeps its id until our server has answered, in a quote of it and in the window, where it is hidden. */
+    @Test
+    fun aJumpToAMessageFromBeforeTheStartSaysItIsGone() = onDevice(Server(20)) { device ->
+        val messages = device.server.messages
+        val files = messages.map { device.file(it) }
+        files.forEach { device.app.commit(it) }
+        device.has(completeSince = 0)
+        device.stream.loadConversation(conversationId)
+        comesLive(device, files.take(5).map { file ->
+            device.app.deleted(file).let { it.copy(fileMetadata = it.fileMetadata.copy(appData = it.fileMetadata.appData.copy(uniqueId = file.uniqueId()))) }
+        })
+        val chat = Chat(device, this)
+        chat.until("only what is left is drawn") { chat.state.value.messages.size == 15 }
+        assertTrue(device.stream.isMessageInWindow(conversationId, messages[3].id), "or there is nothing to get wrong")
+
+        chat.jumpTo(messages[3].id)
+
+        chat.until("it says so") { chat.reported.isNotEmpty() }
+        assertEquals(listOf<Any>(AroundMessage.NotHere), chat.reported)
+        chat.assertNothingLeftOfTheJump()
     }
 
     private val Device.requests get() = server.asked.map { it.resultOptionsRequest.maxRecords }

@@ -26,7 +26,7 @@ class SettingsShotsTest {
     private val outDir: File? = System.getenv("CARD_SHOTS_DIR")?.let(::File)?.also { it.mkdirs() }
 
     private val actions = SettingsActions(
-        onBack = {}, onApps = {}, onNotifications = {}, onAppearance = {}, onMedia = {}, onKeyboard = {}, onStorage = {},
+        onBack = {}, onSecurity = {}, onApps = {}, onNotifications = {}, onAppearance = {}, onMedia = {}, onKeyboard = {}, onStorage = {},
         onAccount = {}, onHelp = {},
         onProfileEdit = {}, onProfileAvatarEdit = {}, onProfileCard = {},
     )

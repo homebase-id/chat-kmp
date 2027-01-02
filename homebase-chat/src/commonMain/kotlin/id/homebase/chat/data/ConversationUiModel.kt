@@ -180,6 +180,9 @@ data class ConversationUiModel(
     val isWithSelf: Boolean
         get() = id == ChatProtocol.ConversationWithYourselfId
 
+    /** The other person of a 1:1, or null. [participants] holds us too, and first in a chat they started. */
+    fun peerOf(self: OdinId?): OdinId? =
+        if (self == null || isGroupConversation || isWithSelf) null else participants.firstOrNull { it != self }
 
     fun getDisplayName(): String {
         if (isGroupConversation) return name

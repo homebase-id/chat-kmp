@@ -17,8 +17,10 @@ import id.homebase.core.notifications.SubscriptionVerificationStatus
 import id.homebase.core.notifications.WebPushService
 import id.homebase.core.settings.UserPreferences
 import id.homebase.core.share.ShareCacheStorage
+import id.homebase.core.util.OwnerConsolePage
 import id.homebase.core.util.PlatformInfo
 import id.homebase.core.util.isDesktop
+import id.homebase.core.util.ownerConsoleUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -131,7 +133,7 @@ class SettingsViewModel(
 
             SettingsUiAction.OpenOwnerConsoleClicked -> {
                 uiState.value.ownerSession?.let {
-                    sendEvent(SettingsUiEvent.OpenUrl("https://${it.odinId.domainName}/owner/settings/delete"))
+                    sendEvent(SettingsUiEvent.OpenUrl(it.odinId.ownerConsoleUrl(OwnerConsolePage.DeleteAccount)))
                 }
             }
 
@@ -141,12 +143,6 @@ class SettingsViewModel(
 
             SettingsUiAction.AvatarClicked -> {
                 sendEvent(SettingsUiEvent.NavigateToProfileAvatarEdit)
-            }
-
-            SettingsUiAction.SecuritySetupClicked -> {
-                uiState.value.ownerSession?.let {
-                    sendEvent(SettingsUiEvent.OpenUrl("https://${it.odinId.domainName}/owner/security"))
-                }
             }
 
             SettingsUiAction.ReportProblemClicked ->

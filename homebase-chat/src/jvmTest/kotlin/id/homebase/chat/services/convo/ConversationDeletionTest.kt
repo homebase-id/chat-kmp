@@ -1,18 +1,35 @@
 package id.homebase.chat.services.convo
 
+import com.mohamedrejeb.richeditor.model.RichTextState
 import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.OdinId
 import id.homebase.chat.TestTempDirs
+import id.homebase.chat.conversationlist.ConversationLifecycleHandler
+import id.homebase.chat.conversationlist.ConversationListUiAction
+import id.homebase.chat.conversationlist.ConversationListUiEvent
+import id.homebase.chat.conversationlist.ConversationListUiState
+import id.homebase.chat.conversationlist.MessageListUiState
 import id.homebase.chat.data.ConversationState
+import id.homebase.chat.services.ChatProtocol
+import id.homebase.chat.services.StatusMessage
 import id.homebase.chat.services.XorIdUtil
+import id.homebase.core.contacts.ContactConnectionState
+import id.homebase.core.contacts.ContactUiModel
+import id.homebase.resources.MR
+import id.homebase.resources.chat_conversation_deleted_confirmation
+import id.homebase.resources.chat_error_delete_conversation
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
@@ -233,4 +250,50 @@ class ConversationDeletionTest {
         meanwhile = { arrives(fileWith(it, ArchivalStatus.Removed)) },
         right = { it?.conversationState == ConversationState.Deleted },
     )
+
+    /** Confirms "Leave & delete" for [group] as its row is now, and returns what the user is told. */
+    private suspend fun ConversationListHarness.leavesAndDeletes(group: Uuid): ConversationListUiEvent {
+        val told = CompletableDeferred<ConversationListUiEvent>()
+        val members = listOf(ContactUiModel.fallbackFor(alice).copy(connectionState = ContactConnectionState.Connected))
+        val row = EnrichedConversationUiModel(stream.getConversationById(group)!!, members, missingConnections = emptyList())
+        ConversationLifecycleHandler(
+            scope = scope,
+            uiState = MutableStateFlow(ConversationListUiState(activeConversations = persistentListOf(row))),
+            messagesUiState = MutableStateFlow(MessageListUiState()),
+            messageInputTextState = RichTextState(),
+            conversationService = service,
+            conversationStream = stream,
+            credentialsManager = fixture.credentialsManager,
+            reportUrlFor = { "" },
+            sendEvent = told::complete,
+            dispatch = {},
+        ).handleConfirmLeaveAndDeleteConversation(ConversationListUiAction.ConfirmLeaveAndDeleteConversation(group))
+        return withTimeout(5_000) { told.await() }
+    }
+
+    @Test
+    fun anArchivedGroupIsLeftAndDeletedAsAnActiveOne() {
+        for (state in listOf(ConversationState.Active, ConversationState.Archived)) conversationList(me) {
+            suspend fun group(vararg admins: OdinId) = fixture.seedGroup(
+                others = listOf(alice.domainName),
+                adminDomains = admins.map { it.domainName },
+                localTags = listOfNotNull(ChatProtocol.ConversationArchivedTag.takeIf { state == ConversationState.Archived }),
+            ).also {
+                stream.loadConversation(it)
+                assertEquals(state, stream.getConversationById(it)?.conversationState)
+            }
+            fun left() = fixture.statusMessageSender.calls.filter { it.statusMessage.statusMessage == StatusMessage.ConversationMemberLeft }.map { it.conversationId }
+
+            val ours = group(me)
+            val onlyAdmin = IllegalStateException("You are the only admin. Assign another admin before leaving.")
+            assertEquals(ConversationListUiEvent.ShowErrorMessage(MR.string.chat_error_delete_conversation, onlyAdmin), leavesAndDeletes(ours))
+            assertEquals(emptyList(), left())
+            assertNotNull(stream.getConversationById(ours))
+
+            val both = group(me, alice)
+            assertEquals(ConversationListUiEvent.ShowInfoMessage(MR.string.chat_conversation_deleted_confirmation), leavesAndDeletes(both))
+            assertEquals(listOf(both), left())
+            assertNull(stream.getConversationById(both))
+        }
+    }
 }

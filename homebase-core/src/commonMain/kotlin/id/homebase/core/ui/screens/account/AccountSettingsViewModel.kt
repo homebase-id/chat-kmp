@@ -3,7 +3,10 @@ package id.homebase.core.ui.screens.account
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.homebase.api.client.auth.CredentialsManager
+import id.homebase.api.client.security.SecurityProvider
 import id.homebase.api.client.storage.StorageQuota
+import id.homebase.core.security.checked
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,11 +20,15 @@ import kotlinx.coroutines.launch
  */
 class AccountSettingsViewModel(
     private val storageQuota: StorageQuota,
+    private val security: SecurityProvider,
     private val credentialsManager: CredentialsManager,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AccountSettingsUiState())
     val uiState: StateFlow<AccountSettingsUiState> = _uiState.asStateFlow()
+
+    private var deletionJob: Job? = null
+    private var leftToChangeDeletion = false
 
     init {
         viewModelScope.launch {
@@ -29,6 +36,15 @@ class AccountSettingsViewModel(
             _uiState.update {
                 it.copy(usage = usage, isFull = storageQuota.state.value.isFull, isLoading = false)
             }
+        }
+        checkDeletion()
+    }
+
+    private fun checkDeletion() {
+        deletionJob?.cancel()
+        deletionJob = viewModelScope.launch {
+            val planned = checked("scheduled deletion") { security.getAccountStatus().plannedDeletionDate }
+            _uiState.update { it.copy(plannedDeletion = planned) }
         }
     }
 
@@ -38,6 +54,11 @@ class AccountSettingsViewModel(
             AccountSettingsUiAction.HowToUpgradeClicked -> _uiState.update { it.copy(showUpgradeDialog = true) }
             AccountSettingsUiAction.UpgradeDialogDismissed -> _uiState.update { it.copy(showUpgradeDialog = false) }
             AccountSettingsUiAction.UpgradeContinueClicked -> _uiState.update { it.afterUpgradeContinue() }
+            AccountSettingsUiAction.DeletionPageOpened -> leftToChangeDeletion = true
+            AccountSettingsUiAction.CameBack -> if (leftToChangeDeletion) {
+                leftToChangeDeletion = false
+                checkDeletion()
+            }
             AccountSettingsUiAction.PublicPageClicked -> _uiState.update { it.afterPublicPageClicked() }
         }
     }

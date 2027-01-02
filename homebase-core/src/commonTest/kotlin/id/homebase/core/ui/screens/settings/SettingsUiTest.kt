@@ -29,6 +29,7 @@ class SettingsUiTest {
 
         fun actions() = SettingsActions(
             onBack = { fired += "back" },
+            onSecurity = { fired += "security" },
             onApps = { fired += "apps" },
             onNotifications = { fired += "notifications" },
             onAppearance = { fired += "appearance" },
@@ -78,10 +79,10 @@ class SettingsUiTest {
     }
 
     @Test
-    fun theSidebarLeadsWithGeneralAppsNotificationsAndAccount() {
+    fun theSidebarLeadsWithGeneralSecurityAppsNotificationsAndAccount() {
         assertEquals(
-            listOf(SettingsCategory.General, SettingsCategory.Apps, SettingsCategory.Notifications, SettingsCategory.Account),
-            SettingsCategory.entries.take(4),
+            listOf(SettingsCategory.General, SettingsCategory.Security, SettingsCategory.Apps, SettingsCategory.Notifications, SettingsCategory.Account),
+            SettingsCategory.entries.take(5),
         )
     }
 
@@ -92,6 +93,7 @@ class SettingsUiTest {
         settings(routes = routes)
 
         val expected = listOf(
+            "securityButton" to "security",
             "appsSettingsButton" to "apps",
             "notificationsButton" to "notifications",
             "accountButton" to "account",
@@ -149,14 +151,6 @@ class SettingsUiTest {
         settings(routes = routes)
         tapRow("keyboardButton")
         assertEquals(listOf("keyboard"), routes.fired)
-    }
-
-    @Test
-    fun securitySetupFiresAction() = runComposeUiTest {
-        var fired = false
-        settings(onAction = { if (it is SettingsUiAction.SecuritySetupClicked) fired = true })
-        tapRow("securitySetupButton")
-        assertTrue(fired)
     }
 
     @Test
@@ -247,11 +241,11 @@ class SettingsUiTest {
     }
 
     @Test
-    fun securitySetupStillAnnouncesThatItLeavesTheApp() = runComposeUiTest {
+    fun securityStaysInTheApp() = runComposeUiTest {
         settings()
-        onNodeWithTag("securitySetupButton").assert(
-            SemanticsMatcher("has an 'Open externally' click label") { node ->
-                node.config.getOrNull(SemanticsActions.OnClick)?.label == "Open externally"
+        onNodeWithTag("securityButton").assert(
+            SemanticsMatcher("has no click label") { node ->
+                node.config.getOrNull(SemanticsActions.OnClick)?.label == null
             }
         )
     }

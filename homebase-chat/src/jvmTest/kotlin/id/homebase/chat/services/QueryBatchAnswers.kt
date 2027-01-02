@@ -28,8 +28,9 @@ internal fun serverMessage(
     content: String = """{"message":"m","deliveryStatus":20,"isEdited":false,"version":1}""",
     localTags: List<Uuid> = emptyList(),
     arrivedAt: Long = sentAt,
+    fileState: String = "active",
 ): String = """{
-    "fileId": "$uniqueId", "driveId": "${chatTargetDrive.alias}", "fileState": "active", "fileSystemType": "standard",
+    "fileId": "$uniqueId", "driveId": "${chatTargetDrive.alias}", "fileState": "$fileState", "fileSystemType": "standard",
     "sharedSecretEncryptedKeyHeader": {
         "encryptionVersion": 1, "iv": "AAAAAAAAAAAAAAAAAAAAAA==", "encryptedAesKey": "AAAAAAAAAAAAAAAAAAAAAA=="
     },
@@ -37,7 +38,7 @@ internal fun serverMessage(
         "globalTransitId": "${Uuid.random()}", "created": $arrivedAt, "updated": $arrivedAt, "isEncrypted": false,
         "senderOdinId": "a.test", "originalAuthor": "a.test",
         "appData": {
-            "uniqueId": "$uniqueId", "fileType": ${ChatProtocol.MessageFileType}, "dataType": $dataType, "groupId": "$conversationId",
+            "uniqueId": ${"\"$uniqueId\"".takeIf { fileState == "active" }}, "fileType": ${ChatProtocol.MessageFileType}, "dataType": $dataType, "groupId": "$conversationId",
             "userDate": $sentAt, "content": ${JsonPrimitive(content)}, "archivalStatus": 0
         },
         "localAppData": {"tags": [${localTags.joinToString(",") { "\"$it\"" }}]},

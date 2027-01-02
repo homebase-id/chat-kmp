@@ -17,9 +17,14 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runComposeUiTest
 import id.homebase.api.client.storage.HostingProvider
 import id.homebase.api.client.storage.StorageUsage
+import id.homebase.core.security.Checked
 import id.homebase.core.test.setTestLocale
+import id.homebase.core.util.FailureReason
+import id.homebase.core.util.formatMediumDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.Instant
 
 /** Settings > Account: plan and storage, then log out, then delete account under Danger zone. */
 @OptIn(ExperimentalTestApi::class)
@@ -36,6 +41,7 @@ class AccountSettingsUiTest {
                     onAction = { fired += it.toString() },
                     onLogout = { fired += "logout" },
                     onDeleteAccount = { fired += "delete" },
+                    onOpenDomain = { fired += "domain" },
                     onBackClick = { fired += "back" },
                 )
             }
@@ -53,6 +59,34 @@ class AccountSettingsUiTest {
         tap("deleteAccountButton")
         assertEquals(listOf("logout", "delete"), fired)
         onNodeWithText("Danger zone").assertExists()
+    }
+
+    @Test
+    fun yourDomainIsBetweenThePlanAndLogOut() = runComposeUiTest {
+        account()
+        tap("yourDomainButton")
+        assertEquals(listOf("domain"), fired)
+        val top = { tag: String -> onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.y }
+        assertTrue(top("yourDomainButton") < top("logoutButton"))
+    }
+
+    @Test
+    fun deleteAccountShowsTheDateOnlyWhenOneIsScheduled() = runComposeUiTest {
+        val date = Instant.parse("2027-03-05T12:00:00Z")
+        account(AccountSettingsUiState(isLoading = false, plannedDeletion = Checked.Answer(date.toEpochMilliseconds())))
+        onNodeWithText("Scheduled for deletion on ${formatMediumDate(date)}").assertExists()
+    }
+
+    @Test
+    fun deleteAccountNamesNoDateWhenNoneIsScheduled() = runComposeUiTest {
+        account(AccountSettingsUiState(isLoading = false, plannedDeletion = Checked.Answer(null)))
+        onNodeWithText("Permanent, in your owner console").assertExists()
+    }
+
+    @Test
+    fun aDeletionThatCouldNotBeCheckedSaysSo() = runComposeUiTest {
+        account(AccountSettingsUiState(isLoading = false, plannedDeletion = Checked.Failed(FailureReason.Quoted("refused"))))
+        onNodeWithText("Couldn't check if a deletion is scheduled").assertExists()
     }
 
     /** Delete opens an in-app dialog, so it must not carry the external affordance's "Open externally" label. */

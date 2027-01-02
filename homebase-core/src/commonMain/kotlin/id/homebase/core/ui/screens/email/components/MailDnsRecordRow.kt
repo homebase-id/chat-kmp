@@ -20,7 +20,9 @@ import id.homebase.api.client.mail.MailDnsRecord
 import id.homebase.resources.MR
 import id.homebase.resources.email_copy_name
 import id.homebase.resources.email_copy_value
+import id.homebase.resources.email_record_aaaa
 import id.homebase.resources.email_record_at
+import id.homebase.resources.email_record_multiple
 import id.homebase.resources.email_record_not_found
 import id.homebase.resources.email_record_unchecked
 import id.homebase.resources.email_record_wrong_value
@@ -36,6 +38,7 @@ fun MailDnsRecordRow(
     record: MailDnsRecord,
     onCopy: (String) -> Unit,
     modifier: Modifier = Modifier,
+    copyName: String = record.name.ifBlank { "@" },
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         // What the record is for: several broken TXT records look alike without it.
@@ -49,7 +52,7 @@ fun MailDnsRecordRow(
             text = stringResource(MR.string.email_record_at, record.type, record.domain),
             // The label, not the FQDN: DNS providers append the zone to whatever is pasted into
             // the host field, so the FQDN would end up published at name.example.com.example.com.
-            copyText = record.name.ifBlank { "@" },
+            copyText = copyName,
             copyLabel = stringResource(MR.string.email_copy_name),
             onCopy = onCopy,
         )
@@ -70,7 +73,7 @@ fun MailDnsRecordRow(
 }
 
 @Composable
-private fun CopyableLine(
+internal fun CopyableLine(
     text: String,
     copyText: String = text,
     copyLabel: String,
@@ -94,13 +97,20 @@ private fun CopyableLine(
     }
 }
 
+/** The label a DNS provider wants, which adds the zone itself: "file.frodo" for file.frodo.example.com in example.com. */
+internal fun MailDnsRecord.nameInZone(zone: String): String = when {
+    domain == zone -> "@"
+    zone.isNotEmpty() && domain.endsWith(".$zone") -> domain.removeSuffix(".$zone")
+    else -> domain
+}
+
 /** Words for the server's lookup verdict, not a new one. */
 private fun problemOf(status: DnsLookupRecordStatus): StringResource = when (status) {
     DnsLookupRecordStatus.DomainOrRecordNotFound -> MR.string.email_record_not_found
     DnsLookupRecordStatus.IncorrectValue -> MR.string.email_record_wrong_value
+    DnsLookupRecordStatus.MultipleRecordsNotSupported -> MR.string.email_record_multiple
+    DnsLookupRecordStatus.AaaaRecordsNotSupported -> MR.string.email_record_aaaa
     DnsLookupRecordStatus.Unknown,
     DnsLookupRecordStatus.Success,
-    DnsLookupRecordStatus.NoAuthoritativeNameServer,
-    DnsLookupRecordStatus.MultipleRecordsNotSupported,
-    DnsLookupRecordStatus.AaaaRecordsNotSupported -> MR.string.email_record_unchecked
+    DnsLookupRecordStatus.NoAuthoritativeNameServer -> MR.string.email_record_unchecked
 }
