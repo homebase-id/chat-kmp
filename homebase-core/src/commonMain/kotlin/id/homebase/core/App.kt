@@ -11,6 +11,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import androidx.navigation.compose.rememberNavController
@@ -58,6 +60,15 @@ fun App(
         // scope that comes and goes buys nothing and risks the duplicate-instance problem the
         // comment below describes.
         val appViewModel = koinViewModel<AppViewModel>()
+        // Out here too: IdentityScopeProvider rebuilds its content when the scope opens, which would report leaving the app.
+        LifecycleResumeEffect(appViewModel) {
+            appViewModel.onResumed()
+            onPauseOrDispose { appViewModel.onPaused() }
+        }
+        LifecycleStartEffect(appViewModel) {
+            appViewModel.onVisible()
+            onStopOrDispose { appViewModel.onHidden() }
+        }
         // Everything below resolves from the open identity session, so per-identity services and
         // the ViewModels that consume them are destroyed at logout rather than reset.
         CallChrome(

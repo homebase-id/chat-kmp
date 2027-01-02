@@ -103,8 +103,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -733,16 +731,6 @@ fun AppNavHost(
 
     val driveActivation = koinInject<OptionalDriveActivation>()
     if (driveActivation.drivesWait) OpenAppDrives(navController, isAuthenticated, driveActivation::open)
-
-    // Lifecycle: foreground tracking, refresh, badge clear on focus; Photos backup on visibility
-    LifecycleResumeEffect(viewModel) {
-        viewModel.onResumed()
-        onPauseOrDispose { viewModel.onPaused() }
-    }
-    LifecycleStartEffect(viewModel) {
-        viewModel.onVisible()
-        onStopOrDispose { viewModel.onHidden() }
-    }
 
     // Keeps the Vault biometric session alive across every Vault sub-screen — owned by
     // the vault feature, not this nav host.
