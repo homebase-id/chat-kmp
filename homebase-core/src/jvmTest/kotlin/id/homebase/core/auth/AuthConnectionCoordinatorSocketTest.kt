@@ -106,24 +106,18 @@ class AuthConnectionCoordinatorSocketTest {
             onPostAuthenticated = { atTheFront() },
             backgroundSyncViaPush = true,
             startsHeadless = true,
-        )
-
-        init {
             // What it launches runs on the test's clock, up to its first wait.
-            val scope = test.backgroundScope + UnconfinedTestDispatcher(test.testScheduler)
-            field<AuthConnectionCoordinator>("scope").set(coordinator, scope)
-            val refresh = field<AuthConnectionCoordinator>("refreshWsSubscription").get(coordinator)
-            refresh.javaClass.getDeclaredField("scope").apply { isAccessible = true }.set(refresh, scope)
-        }
+            scope = test.backgroundScope + UnconfinedTestDispatcher(test.testScheduler),
+        )
 
         private fun open() = coordinator.promoteToForeground()
 
         val socket get() = field<AuthConnectionCoordinator>("wsClient").get(coordinator) as OdinWebSocketClient?
 
         /** Started, and run until it waits or is done. */
-        suspend fun signIn(): Job {
-            credentials.setActiveCredentials(ApiCredentials.create(identity, "token", SecureByteArray(ByteArray(16))))
-            return auth(YouAuthState.Authenticated(identity, "token", "secret"))
+        suspend fun signIn(token: String = "token"): Job {
+            credentials.setActiveCredentials(ApiCredentials.create(identity, token, SecureByteArray(ByteArray(16))))
+            return auth(YouAuthState.Authenticated(identity, token, "secret"))
         }
 
         suspend fun signOut(): Job {
@@ -141,15 +135,30 @@ class AuthConnectionCoordinatorSocketTest {
             coordinator.setForeground(true)
         }
 
+        fun close() {
+            socket?.close()
+            db.close()
+        }
+
         private inline fun <reified T> field(name: String) = T::class.java.getDeclaredField(name).apply { isAccessible = true }
     }
 
+    private fun phoneTest(isOpened: Boolean = true, atTheFront: Phone.() -> Unit = {}, test: suspend TestScope.(Phone) -> Unit) = runTest {
+        val phone = Phone(this, isOpened, atTheFront)
+        try {
+            test(phone)
+        } finally {
+            phone.close()
+        }
+    }
+
     @Test
-    fun aSignInConnectingWhileTheFrontReadsTheDrivesOpensOneSocket() = runTest {
-        val phone = Phone(this) {
+    fun aSignInConnectingWhileTheFrontReadsTheDrivesOpensOneSocket() = phoneTest(
+        atTheFront = {
             reads.hold()
             coordinator.setForeground(true)
-        }
+        },
+    ) { phone ->
         val signIn = phone.signIn()
         val openedDuringTheRead = phone.socket
         phone.reads.release()
@@ -161,25 +170,19 @@ class AuthConnectionCoordinatorSocketTest {
     }
 
     @Test
-    fun aSignOutWhileTheFrontReadsTheDrivesLeavesNoSocket() = runTest {
-        val phone = Phone(this)
-        assertTrue(phone.signIn().isCompleted)
-        assertNotNull(phone.socket)
-        phone.comesBackReading()
+    fun signingInAgainOpensANewSocketOnTheNewToken() = phoneTest { phone ->
+        phone.signIn()
+        val first = assertNotNull(phone.socket)
 
-        val signOut = phone.signOut()
-        phone.reads.release()
-        runCurrent()
+        phone.signIn(token = "new")
+        advanceTimeBy(1_000)
 
-        assertTrue(signOut.isCompleted)
-        assertNull(phone.socket)
-        assertEquals(AuthConnectionState(isConnecting = true, isConnected = false), phone.coordinator.connectionState.value)
+        assertNotSame(first, assertNotNull(phone.socket))
     }
 
     @Test
-    fun comingToTheFrontDuringASignOutOpensNoSocket() = runTest {
-        val phone = Phone(this)
-        phone.signIn()
+    fun aSignOutWhileTheFrontReadsTheDrivesLeavesNoSocket() = phoneTest { phone ->
+        assertTrue(phone.signIn().isCompleted)
         phone.comesBackReading()
 
         val signOut = phone.signOut()
@@ -193,8 +196,18 @@ class AuthConnectionCoordinatorSocketTest {
     }
 
     @Test
-    fun aCallInAProcessNobodyOpenedHasASocketUntilItEnds() = runTest {
-        val phone = Phone(this, isOpened = false)
+    fun aSignOutInTheBackgroundLeavesTheStateASignInStartsFrom() = phoneTest { phone ->
+        phone.signIn()
+        phone.coordinator.setForeground(false)
+        assertEquals(AuthConnectionState(isConnecting = false, isConnected = false), phone.coordinator.connectionState.value, "parked")
+
+        phone.signOut()
+
+        assertEquals(AuthConnectionState(isConnecting = true, isConnected = false), phone.coordinator.connectionState.value)
+    }
+
+    @Test
+    fun aCallInAProcessNobodyOpenedHasASocketUntilItEnds() = phoneTest(isOpened = false) { phone ->
         phone.coordinator.holdWebSocket("call")
         phone.signIn()
         val socket = assertNotNull(phone.socket)
@@ -208,8 +221,7 @@ class AuthConnectionCoordinatorSocketTest {
     }
 
     @Test
-    fun aCallKeepsItsSocketWhenTheAppIsLeft() = runTest {
-        val phone = Phone(this)
+    fun aCallKeepsItsSocketWhenTheAppIsLeft() = phoneTest { phone ->
         phone.signIn()
         val socket = assertNotNull(phone.socket)
         phone.coordinator.holdWebSocket("call")
@@ -222,8 +234,7 @@ class AuthConnectionCoordinatorSocketTest {
     }
 
     @Test
-    fun aChangedDriveListOpensANewSocketOnlyAtTheFront() = runTest {
-        val phone = Phone(this)
+    fun aChangedDriveListOpensANewSocketOnlyAtTheFront() = phoneTest { phone ->
         phone.signIn()
         val first = assertNotNull(phone.socket)
 
@@ -235,11 +246,13 @@ class AuthConnectionCoordinatorSocketTest {
         phone.coordinator.unmountDrive(Uuid.random(), persist = false)
         advanceTimeBy(1_000)
         assertNull(phone.socket)
+
+        phone.coordinator.setForeground(true)
+        assertNotNull(phone.socket)
     }
 
     @Test
-    fun aSecondDriveListChangeDuringTheFirstOnesReadStillEndsInASocket() = runTest {
-        val phone = Phone(this)
+    fun aSecondDriveListChangeDuringTheFirstOnesReadStillEndsInASocket() = phoneTest { phone ->
         phone.signIn()
 
         phone.reads.hold()
