@@ -9,6 +9,8 @@ import id.homebase.core.config.labeledDrives
 import id.homebase.core.config.vaultLabeledDrive
 import id.homebase.core.feed.newInMemoryJdbcDriver
 import kotlin.test.assertFails
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -44,6 +46,21 @@ class OpenAppTest {
         runCurrent()
 
         assertIs<DriveState.Synchronizing>(drives.activation.syncState(vaultLabeledDrive))
+    }
+
+    @Test
+    fun anAppIsOnUntilItsDriveIsTurnedOff() = runTest {
+        val drives = WaitingDrives(backgroundScope, DatabaseManager({ newInMemoryJdbcDriver() }))
+        val told = Channel<Boolean>(Channel.UNLIMITED)
+        backgroundScope.launch { drives.activation.isActivatedFlow(vaultLabeledDrive).collect(told::send) }
+        drives.start()
+        assertEquals(false, told.receive(), "before the sign-in mounts its drives")
+
+        drives.manager.mountDrive(vaultLabeledDrive.drive.alias, vaultLabeledDrive.label)
+        assertEquals(true, told.receive())
+
+        drives.manager.unmountDrive(vaultLabeledDrive.drive.alias)
+        assertEquals(false, told.receive())
     }
 
     @Test
