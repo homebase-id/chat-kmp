@@ -1894,7 +1894,6 @@ val appModule = module {
             vaultUploaderService = get(),
             eventBus = get(),
             optionalDriveActivation = get(),
-            driveRegistry = get(),
             localAttachmentStore = get(),
             fileOperationsProvider = get(),
             driveSyncManager = get(),

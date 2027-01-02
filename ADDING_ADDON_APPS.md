@@ -114,7 +114,8 @@ and falls back to one `getFileHeaderByUid` HTTP call against the Chat drive if l
 no readable file (fresh login, or DB wiped). When the server answers that it has no
 registry file, the device remembers that with its local data: the next start asks nothing
 before the socket opens, and the check after connect still mounts a list the server has
-gained since. The result is mounted into `DriveSyncManager` AND passed to `connect()` and
+gained since. The result is mounted into `DriveSyncManager` before the WebSocket opens, which
+subscribes to what is mounted (`driveStatuses`) each time it is built, AND passed to
 `start(initialBaseline=…)`, so the first WS connect subscribes to the full set and the
 observer's diff baseline matches.
 
@@ -346,16 +347,6 @@ class FooViewModel(
     private val _events = MutableSharedFlow<FooUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<FooUiEvent> = _events.asSharedFlow()
 
-    // Activation derived from the mounted drive — the cross-device source of truth.
-    // AppNavHost reads this to route the Foo icon to the feature vs. onboarding.
-    val isActivated: StateFlow<Boolean> =
-        optionalDriveActivation.isActivatedFlow(fooLabeledDrive)
-            .stateIn(
-                viewModelScope,
-                SharingStarted.Eagerly,
-                optionalDriveActivation.isActivated(fooLabeledDrive),
-            )
-
     fun onAction(action: FooUiAction) {
         when (action) {
             FooUiAction.SetupClicked ->
@@ -367,8 +358,8 @@ class FooViewModel(
             }
 
             FooUiAction.PermissionExtendClicked -> viewModelScope.launch {
-                // Register + mount the drive ONCE on first enable. isActivated flips true
-                // when the mount lands in driveStatuses; no local `activated` flag to set.
+                // Register + mount the drive ONCE on first enable. Whether Foo is on is never kept
+                // here: whoever needs it asks OptionalDriveActivation.
                 optionalDriveActivation.activate(fooLabeledDrive)
                 _uiState.update { it.copy(showPermissionDialog = false) }
                 _events.tryEmit(FooUiEvent.Activated)
@@ -400,8 +391,8 @@ preferences, kept in sync via two `viewModelScope.launch { prefs.xxx.collect { �
 blocks in `init`.
 
 > `FooViewModel` takes `OptionalDriveActivation` (the shared add-on drive primitive)
-> so the *Extend Permissions* click can register + mount the drive, and so `isActivated`
-> can be derived from the drive's mount state. See Step 9b.
+> so the *Extend Permissions* click can register + mount the drive. Don't keep whether the
+> app is on in a ViewModel: ask `isActivated(drive)` or `isActivatedFlow(drive)`. See Step 9b.
 
 > **Rule (from UI_CODE.md):** one-time events go in `SharedFlow`, persistent state in
 > `StateFlow`. Composables must use `collectAsStateWithLifecycle()`.
@@ -876,9 +867,9 @@ desktop and web show it on the rail whatever the switch (`everyApp`).
 
 ```kotlin
 val openFoo: () -> Unit = {
-    // Activation = drive mounted, read from the VM (NOT a preference). By tap time the
-    // login pre-mount has populated driveStatuses, so this is reliable for a tap handler.
-    if (fooViewModel.isActivated.value) {
+    // Activation = drive mounted, asked of OptionalDriveActivation (NOT a preference). By tap time
+    // the login pre-mount has populated driveStatuses, so this is reliable for a tap handler.
+    if (driveActivation.isActivated(fooLabeledDrive)) {
         navController.openApp(Route.Foo)
     } else {
         navController.navigate(Route.FooOnboarding)
@@ -1012,7 +1003,7 @@ single { FooPreferences(get()) }
 // optionalDriveActivation.activate(fooLabeledDrive) at first-enable is the only registration step.
 
 // ViewModels — inject OptionalDriveActivation (every add-on's onboarding needs it to
-// activate the drive and to expose isActivated).
+// activate the drive).
 viewModelOf(::FooViewModel)       // constructor: FooPreferences, OptionalDriveActivation
 viewModelOf(::FooSettingsViewModel)
 ```
@@ -1095,7 +1086,7 @@ Copy this into your PR description and tick off each wiring point:
 - [ ] `onPostAuthenticated`: `FooPreferences.reset()` + `FooStream.reset(); start()`
       (clears stale in-memory state across logout/login)
 - [ ] Drive sync: `optionalDriveActivation.activate()` called once on first-enable (never
-      re-mounted at login); `isActivated` derived via `optionalDriveActivation.isActivatedFlow()`;
+      re-mounted at login); whether the app is on is asked of `optionalDriveActivation`, never kept;
       `driveRegistry.hasDrive()` checked before creating defaults (prevents AES key mismatch on re-login)
 
 **Quality:**

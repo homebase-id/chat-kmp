@@ -13,13 +13,6 @@ import kotlin.uuid.Uuid
 
 private const val TAG = "VaultInstall"
 
-internal suspend fun DriveRegistry.hasVault(): Boolean {
-    val drives = bootstrap().drives
-    val found = drives.any { it.drive.alias == vaultLabeledDrive.drive.alias }
-    Logger.i(tag = TAG) { "hasVault: $found (registry has ${drives.size} drive(s))" }
-    return found
-}
-
 /**
  * Mounts the Vault drive; its default sections come with the first mount only. Whether it's the first is decided before
  * the mount writes the registry, and kept until the sections are made: a run that fails between makes them on the retry,

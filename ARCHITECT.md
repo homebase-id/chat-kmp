@@ -46,6 +46,26 @@ way (#3555).
   replaces the tiny thumbnail is not such a request: it follows by itself. The rule for every app, with the header's
   limits, is in `../ARCHITECT.md`, "The first rendering comes from the file header".
 
+## Who owns what
+
+The rule is in `../ARCHITECT.md`, "Shared state has one owner" (2027-01-02). In the app one thing comes on top:
+**nothing slow under a lock:** no network, no database read, no second lock.
+
+Ask these, tell them what changed, and keep no copy of what they know:
+
+| What | Its owner |
+|---|---|
+| Whether the socket to our server is open, and the socket itself | `AuthConnectionCoordinator.openOrCloseSocket`, by the one rule `shouldSocketBeOpen` |
+| Which drives are on | `DriveSyncManager`. The socket subscribes to what is mounted there |
+| The chat list | `ConversationListState` |
+| The own name and picture | `OwnProfileReader` |
+
+Why: six places used to open or close the socket, four of them without the lock, and a forgotten one kept reconnecting
+in the background. With one owner the code got shorter. A list of drives kept beside `DriveSyncManager`'s own drifted
+from it in one case after the other, until the list was gone.
+
+A new owner goes into this table with the PR that adds it.
+
 ## The pages a design reads first
 
 How the app is built is written per topic, and nothing loads these pages for you. Read the ones the change touches

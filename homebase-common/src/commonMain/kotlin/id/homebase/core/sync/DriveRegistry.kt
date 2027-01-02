@@ -27,14 +27,11 @@ import id.homebase.api.coroutines.supervisedScope
 import id.homebase.core.config.LabeledDrive
 import id.homebase.core.config.retiredDrives
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import kotlin.uuid.Uuid
 
 /** With [hasServerAnswer], [drives] has everything the server's registry lists, too. */
@@ -98,9 +95,6 @@ class DriveRegistry(
     private val stateMutex = Mutex()
     private var observerJob: Job? = null
 
-    private val bootstrapMutex = Mutex()
-    private var bootstrapInFlight: CompletableDeferred<Bootstrap>? = null
-
     /**
      * Id-set of drives last surfaced to callers. The diff baseline for the observer.
      * Guarded by [stateMutex].
@@ -144,10 +138,9 @@ class DriveRegistry(
      * on its stale cache until some later chat-drive sync happened to redeliver the
      * registry file.
      *
-     * Callers should pass the result to both [AuthConnectionCoordinator.connect] (so the
-     * WS subscribes to the full set on the first connect) and [start]'s `initialBaseline`
-     * (so the observer doesn't fire spurious onMount when the chat-drive sync later writes
-     * the same file into the local index).
+     * The sign-in mounts the result, and the first socket subscribes to what is mounted.
+     * Callers should pass it to [start]'s `initialBaseline` too, so the observer doesn't fire spurious
+     * onMount when the chat-drive sync later writes the same file into the local index.
      *
      * [deferServerReconcile] serves the local set immediately when the local registry can be read, also when
      * it lists nothing, and does NO network at all, leaving the reconciliation to a later
@@ -155,13 +148,6 @@ class DriveRegistry(
      * of `bootstrap()` there (WS connect, profile load) is otherwise queued behind a
      * round-trip on every single login. With no local registry it serves nothing only once the server
      * has said it has none; an unreadable one still asks.
-     *
-     * Concurrent callers (AuthConnectionCoordinator and VaultViewModel both fire
-     * `bootstrap()` on fresh login within ~100 ms) share a single in-flight result:
-     * the second caller awaits the first's deferred instead of issuing its own server
-     * round-trip. Once the in-flight call completes the deferred is cleared, so a
-     * subsequent call (e.g. after the local DB becomes populated) runs fresh. The
-     * [deferServerReconcile] fast path does no network and so never joins that group.
      */
     suspend fun bootstrap(deferServerReconcile: Boolean = false): Bootstrap {
         if (deferServerReconcile) {
@@ -180,38 +166,6 @@ class DriveRegistry(
                 return Bootstrap(local, hasServerAnswer = false)
             }
         }
-        val (deferred, isLeader) = bootstrapMutex.withLock {
-            val existing = bootstrapInFlight
-            if (existing != null) {
-                existing to false
-            } else {
-                val fresh = CompletableDeferred<Bootstrap>()
-                bootstrapInFlight = fresh
-                fresh to true
-            }
-        }
-        if (!isLeader) {
-            Logger.i(tag = TAG) { "bootstrap() coalesced onto in-flight call — awaiting result" }
-            return deferred.await()
-        }
-        try {
-            val result = runBootstrap()
-            deferred.complete(result)
-            return result
-        } catch (t: Throwable) {
-            // Includes CancellationException — followers share the same fate.
-            deferred.completeExceptionally(t)
-            throw t
-        } finally {
-            withContext(NonCancellable) {
-                bootstrapMutex.withLock {
-                    if (bootstrapInFlight === deferred) bootstrapInFlight = null
-                }
-            }
-        }
-    }
-
-    private suspend fun runBootstrap(): Bootstrap {
         Logger.i(tag = TAG) { "bootstrap() begin" }
         val localOrNull = loadLocalRegistry()
         val local = localOrNull ?: emptyList()
@@ -318,7 +272,7 @@ class DriveRegistry(
         for (drive in added) onMount(drive)
     }
 
-    // Reconnects and the observer read the local index; without the row they see no drives at all.
+    // The observer reads the local index; without the row it sees no drives at all.
     private suspend fun storeLocallyIfMissing(file: HomebaseFile) {
         if (localRegistryFile() != null) return
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return
