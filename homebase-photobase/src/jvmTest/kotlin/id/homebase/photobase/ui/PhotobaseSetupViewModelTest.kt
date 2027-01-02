@@ -18,7 +18,9 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondError
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -58,6 +60,15 @@ class PhotobaseSetupViewModelTest {
         db.close()
     }
 
+    // The gate also works on Dispatchers.Default: that has to end while Main is still this test's.
+    private fun setupTest(body: suspend TestScope.() -> Unit) = runTest {
+        try {
+            body()
+        } finally {
+            backgroundScope.coroutineContext.job.cancelAndJoin()
+        }
+    }
+
     private fun TestScope.newInstall(): Pair<PhotobaseSetupViewModel, PhotoBackupController> {
         val controller = backupController(db, triggers, backgroundScope)
         controller.update { it.copy(qualityUnconfirmed = true) }
@@ -69,7 +80,7 @@ class PhotobaseSetupViewModelTest {
     }
 
     @Test
-    fun continueConfirmsTheQualitiesAndTurnsBackupOnInOneChange() = runTest {
+    fun continueConfirmsTheQualitiesAndTurnsBackupOnInOneChange() = setupTest {
         val (viewModel, controller) = newInstall()
 
         viewModel.onAction(PhotobaseSetupUiAction.QualityConfirmed)
@@ -83,7 +94,7 @@ class PhotobaseSetupViewModelTest {
     }
 
     @Test
-    fun continueAsksForTheLibrary() = runTest {
+    fun continueAsksForTheLibrary() = setupTest {
         val (viewModel, _) = newInstall()
         val requests = mutableListOf<Unit>()
         backgroundScope.launch { viewModel.libraryAccessRequests.collect { requests += it } }
@@ -95,7 +106,7 @@ class PhotobaseSetupViewModelTest {
     }
 
     @Test
-    fun aDoubleTapOnContinueWritesAndAsksOnce() = runTest {
+    fun aDoubleTapOnContinueWritesAndAsksOnce() = setupTest {
         val (viewModel, _) = newInstall()
         val requests = mutableListOf<Unit>()
         backgroundScope.launch { viewModel.libraryAccessRequests.collect { requests += it } }
@@ -109,7 +120,7 @@ class PhotobaseSetupViewModelTest {
     }
 
     @Test
-    fun aPickQueuedBeforeContinueKeepsBothAndDoesNotBringTheScreenBack() = runTest {
+    fun aPickQueuedBeforeContinueKeepsBothAndDoesNotBringTheScreenBack() = setupTest {
         val (viewModel, controller) = newInstall()
         val requests = mutableListOf<Unit>()
         backgroundScope.launch { viewModel.libraryAccessRequests.collect { requests += it } }
@@ -127,7 +138,7 @@ class PhotobaseSetupViewModelTest {
     }
 
     @Test
-    fun continueTurnsBackupOnAgainAfterAReinstall() = runTest {
+    fun continueTurnsBackupOnAgainAfterAReinstall() = setupTest {
         val controller = backupController(db, triggers, backgroundScope)
         controller.update { it.copy(qualityUnconfirmed = true, enabled = false) }
         runCurrent()
@@ -145,7 +156,7 @@ class PhotobaseSetupViewModelTest {
     }
 
     @Test
-    fun theBackupSwitchAfterContinueAsksWhenTurnedBackOn() = runTest {
+    fun theBackupSwitchAfterContinueAsksWhenTurnedBackOn() = setupTest {
         val (setup, controller) = newInstall()
         setup.onAction(PhotobaseSetupUiAction.QualityConfirmed)
         runCurrent()
