@@ -144,10 +144,9 @@ class DriveRegistry(
      * on its stale cache until some later chat-drive sync happened to redeliver the
      * registry file.
      *
-     * Callers should pass the result to both [AuthConnectionCoordinator.connect] (so the
-     * WS subscribes to the full set on the first connect) and [start]'s `initialBaseline`
-     * (so the observer doesn't fire spurious onMount when the chat-drive sync later writes
-     * the same file into the local index).
+     * The sign-in mounts the result, and the first socket subscribes to what is mounted.
+     * Callers should pass it to [start]'s `initialBaseline` too, so the observer doesn't fire spurious
+     * onMount when the chat-drive sync later writes the same file into the local index.
      *
      * [deferServerReconcile] serves the local set immediately when the local registry can be read, also when
      * it lists nothing, and does NO network at all, leaving the reconciliation to a later
@@ -318,7 +317,7 @@ class DriveRegistry(
         for (drive in added) onMount(drive)
     }
 
-    // Reconnects and the observer read the local index; without the row they see no drives at all.
+    // The observer reads the local index; without the row it sees no drives at all.
     private suspend fun storeLocallyIfMissing(file: HomebaseFile) {
         if (localRegistryFile() != null) return
         val identityId = credentialsManager.getActiveCredentials()?.getIdentityId() ?: return

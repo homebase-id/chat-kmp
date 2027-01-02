@@ -293,8 +293,8 @@ speaker, as a video call starts there. `WebRtcJavaVideoUpgradeTest` runs it on t
   `INPerson` carrying the avatar (`https://<odinId>/pub/image`) for Recents/Siri (log tag `INStartCallIntent donation`);
   the in-app ring screen shows the avatar itself.
 - **Headless answer (Android)**: a call answered from a headset in a push-woken process never reaches `promoteToForeground`,
-  so `AuthConnectionCoordinator` connects the WebSocket in the headless branch when a hold is set and `wsAuthResolved`
-  counts a held socket as resolved while headless (`WebSocketHoldPolicyTest`); otherwise the call reached no relay.
+  so `shouldSocketBeOpen` opens `AuthConnectionCoordinator`'s WebSocket for a hold in a headless process too
+  (`WebSocketHoldPolicyTest`), and closes it when the call ends; otherwise the call reached no relay.
 - **Desktop**: the app is the receiver (socket offers). `DesktopCallRingSink` (driven by `CallRingCoordinator` from
   `CallService.state`, started in `startDesktopCallCoordinator`, so it works with the window minimised) posts the
   incoming-call notification through `RichNotificationDisplayer`, raises the call window with

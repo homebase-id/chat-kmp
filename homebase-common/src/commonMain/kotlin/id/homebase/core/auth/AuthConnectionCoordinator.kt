@@ -95,20 +95,20 @@ class AuthConnectionCoordinator(
      * Authenticated) rather than fail closed (hangs on "syncing").
      */
     startsHeadless: Boolean = false,
-) {
     // SupervisorJob so one child's failure doesn't cancel its siblings, plus a
     // top-level handler so an *uncaught* exception in any child (notably a transient
     // SQLITE_BUSY in a DB-writing coroutine) is logged instead of escaping to the
     // platform's uncaught handler and cancelling this whole scope. The WebSocket
     // client runs on this same scope; a plain-Job scope previously meant one such
     // throw tore down the reconnect loop and left the app permanently offline.
-    private val scope = CoroutineScope(
+    private val scope: CoroutineScope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e ->
             Logger.e(throwable = e, tag = "AuthLifecycle") {
                 "AuthCC: uncaught exception in coordinator scope (isolated, not fatal): ${e.message}"
             }
         }
-    )
+    ),
+) {
     @Volatile
     private var wsClient: OdinWebSocketClient? = null
 
@@ -143,11 +143,8 @@ class AuthConnectionCoordinator(
     private val peerDriveOwners = mutableMapOf<Uuid, Pair<OdinId, TargetDrive>>()
     private val peerOwnersMutex = kotlinx.coroutines.sync.Mutex()
 
-    // Serializes the compound WS lifecycle transitions that close+rebuild [wsClient] — the #1108
-    // background close/reconnect ([applyWsHold]) and the drive-subscription reconnect
-    // ([reconnectWebSocket]) — so a foreground/background toggle can't interleave a drive-mount
-    // reconnect and leave two clients or a half-torn-down one. connect() is called WHILE holding
-    // this lock and must never take it itself (it doesn't) to avoid re-entrant deadlock.
+    // Only [openOrCloseSocket] takes it: of two callers that each found no [wsClient] and built one, one would
+    // leave a client nobody closes.
     private val wsLifecycleMutex = kotlinx.coroutines.sync.Mutex()
 
     private var authToken: String? = null
@@ -157,7 +154,7 @@ class AuthConnectionCoordinator(
     // have to close and reopen the socket to pick up a registry change mid-session. If a user
     // activates two add-ons back-to-back, we want one reconnect, not two.
     private val refreshWsSubscription = DebouncedAction(scope, REFRESH_DEBOUNCE_MS) {
-        reconnectWebSocket()
+        openOrCloseSocket(replace = true)
     }
 
     private val _connectionState = MutableStateFlow(AuthConnectionState())
@@ -190,12 +187,16 @@ class AuthConnectionCoordinator(
     @Volatile private var headless: Boolean = startsHeadless
 
     /**
-     * Captured drives from the Authenticated branch's bootstrap step, so
-     * [promoteToForeground] can replay [connect]/[driveRegistry.start] with
-     * the same drive list the headless Authenticated branch already
-     * mounted. Null until the first Authenticated lands.
+     * The drives the sign-in found, for [promoteToForeground] to replay a headless sign-in's foreground
+     * half with. Null means signed out: [openOrCloseSocket] decides by it.
      */
     @Volatile private var lastAuthenticatedDrives: List<LabeledDrive>? = null
+
+    /**
+     * The optional drives seen since the last sign-out, by alias: where [connect] finds the [TargetDrive] of one
+     * that is mounted. Never read as "these are on": [DriveSyncManager.driveStatuses] says that.
+     */
+    private val seenDrives = MutableStateFlow<Map<Uuid, LabeledDrive>>(emptyMap())
 
     /**
      * Gates [onPostAuthenticated] to exactly once per authenticated session. The headless
@@ -327,6 +328,11 @@ class AuthConnectionCoordinator(
                 // Signed in again (same identity, new token): the socket still runs on the old token.
                 val signedInAgain = authToken != null && authToken != state.clientAuthToken
                 authToken = state.clientAuthToken
+                if (signedInAgain) {
+                    // The old token's grants say nothing about the new one's, as in disconnect().
+                    grantReconcileJob?.cancel()
+                    grantedDriveIds = null
+                }
                 // Foreground-only UI preload — see kdoc on [headless]. Runs FIRST in
                 // foreground mode (matches pre-headless-mode ordering: preload starts
                 // local-DB warmups while drive mount + WS handshake happen in
@@ -347,6 +353,7 @@ class AuthConnectionCoordinator(
                 // round-trip. When this didn't ask, [scheduleRegistryReconcile] does after connect, on a foreground
                 // start only. Unconditional: BG sync's syncAll() needs the drive list.
                 val (initialDrives, hasServerAnswer) = driveRegistry.bootstrap(deferServerReconcile = true)
+                seenDrives.update { seen -> seen + initialDrives.associateBy { it.drive.alias } }
                 // Resolve which optional drives this app token can actually READ before mounting
                 // anything. The registry is the cross-device "activated" list and is NOT
                 // permission-aware: a drive activated on another device (or before a permission
@@ -376,13 +383,11 @@ class AuthConnectionCoordinator(
 
                 // Stash the FULL registry list: it's the baseline for the registry-change observer
                 // (an intentionally-skipped ungranted drive must not look like a brand-new mount)
-                // and the replay source for promoteToForeground. connect() re-applies the grant
-                // filter for the WebSocket subscription itself.
+                // and the replay source for promoteToForeground.
                 lastAuthenticatedDrives = initialDrives
 
                 if (headless) {
-                    // A call answered from a headset/watch holds the WS in a push-woken process that never gets a UI.
-                    if (wsHolds.held) connect(extraDrives = initialDrives)
+                    openOrCloseSocket()
                     // No registry fetch on a background wake: a drive activated on another device is found on the
                     // next foreground start (promoteToForeground reconciles).
                     Logger.i(tag = "AuthLifecycle") {
@@ -400,18 +405,10 @@ class AuthConnectionCoordinator(
                 // runPostAuthenticatedOnce() is a no-op if the foreground path already ran it.
                 runPostAuthenticatedOnce()
 
-                // #1108: don't open the notify WS if we authenticated while already backgrounded on a
-                // push-capable platform — FCM + WorkManager HTTP cover background sync. setForeground(true)
-                // reconnects on the next foreground. (Both this and applyWsHold branch on the same live
-                // currentForeground, so they stay consistent without sharing a lock here.)
-                if (shouldKeepWebSocketConnected(currentForeground, backgroundSyncViaPush, wsHolds.held)) {
-                    connect(extraDrives = initialDrives)
-                } else {
-                    Logger.i(tag = "AuthLifecycle") {
-                        "AuthCC: Authenticated — backgrounded on push-capable platform, deferring WS connect"
-                    }
+                openOrCloseSocket(replace = signedInAgain)
+                if (wsClient == null) {
+                    Logger.i(tag = "AuthLifecycle") { "AuthCC: Authenticated — in the background, the socket stays closed" }
                 }
-                if (signedInAgain) refreshWsSubscription.trigger()
                 // Owner-hosted (peer) drives don't ride the own-host WebSocket — open a per-owner
                 // peer websocket for each so live community updates arrive over the owner's host.
                 startPeerConnections(initialDrives)
@@ -426,7 +423,7 @@ class AuthConnectionCoordinator(
                 )
                 if (!hasServerAnswer) scheduleRegistryReconcile(initialDrives)
                 // Resolve read grants off the critical path and prune any live drive we've lost
-                // the grant for (rare). Kicked after connect() so the WS refresh has a client.
+                // the grant for (rare).
                 scheduleGrantReconcile(isRecentFine = true)
             }
             is YouAuthState.Initializing -> {
@@ -435,11 +432,6 @@ class AuthConnectionCoordinator(
             is YouAuthState.Unauthenticated -> {
                 disconnect()
                 authToken = null
-                // Clear the drive snapshot that gates applyWsHold's authResolved check. Without
-                // this a foreground transition after logout rebuilds a WS with no credentials,
-                // whose connectOnce() returns false rather than throwing — so the reconnect loop
-                // backs off and retries "No active credentials" forever (#1349).
-                lastAuthenticatedDrives = null
                 // Reset the post-auth gate so the next login re-runs onPostAuthenticated().
                 postAuthGate.withLock { postAuthenticatedRan = false }
                 // The profile is loaded here on auth (loadProfile); clear it on the
@@ -507,7 +499,7 @@ class AuthConnectionCoordinator(
         }
         scope.launch {
             runPostAuthenticatedOnce()
-            connect(extraDrives = drives)
+            openOrCloseSocket()
             startPeerConnections(drives)
             driveRegistry.start(
                 onMount = { drive -> mountDrive(drive, persist = false) },
@@ -571,50 +563,23 @@ class AuthConnectionCoordinator(
      * Returns immediately — the connection is established asynchronously.
      * React to successful connection via the [onConnected] callback below,
      * which fires only after the server handshake (deviceHandshakeSuccess) completes.
-     *
-     * Guarded by [wsClient] null-check so it is safe to call repeatedly; only
-     * the first call per session does anything.
-     *
-     * @param extraDrives optional drives to subscribe to in addition to
-     *   [mandatorySyncDrives]. The fresh-login path passes the bootstrap result
-     *   directly (because the local DB may not contain the registry file yet); all
-     *   other call sites — mid-session reconnects in particular — fall through to
-     *   `driveRegistry.loadDrives()`, which reads the (now-populated) local index.
      */
-    private suspend fun connect(extraDrives: List<LabeledDrive>? = null) {
+    private fun connect() {
+        val mounted = driveSyncManager.driveStatuses.value
+        // Filter to drives this app token can read: one whose grant went since it was mounted would make the
+        // server close the socket.
+        val optionalDrives = seenDrives.value.values.filter { it.drive.alias in mounted }.retainGrantedDrives()
+        // Own-host WebSocket subscribes to own drives only. Peer (owner-hosted) drives get
+        // their own per-owner connection via [startPeerConnections] / [PeerWebSocketManager].
+        val drives = (mandatorySyncDrives + optionalDrives).filter { it.ownerOdinId == null && !it.drive.alias.ownedByApp() }.map { it.drive }
+        val added = appDrives.apps.mapValues { (_, its) -> its.filter { it.alias in mounted } }
         Logger.i(tag = "AuthLifecycle") {
-            "AuthCC: connect() called (wsClient=${wsClient?.let { "WS[${it.instanceId}]" } ?: "null"}, " +
-                "extraDrives=${extraDrives?.size})"
+            "AuthCC: connect() subscribing to ${drives.size} drive(s) and ${added.values.sumOf { it.size }} of other apps"
         }
-        if (wsClient != null) {
-            // This guard is what would surface the "stale wsClient from previous session"
-            // hypothesis. If a logout's disconnect() left wsClient non-null, every
-            // subsequent login no-ops here and the WS handshake never happens — which is
-            // exactly the second-login symptom we're tracking down.
-            Logger.w(tag = "AuthLifecycle") {
-                "AuthCC: connect() SHORT-CIRCUITED — wsClient[${wsClient!!.instanceId}] already exists"
-            }
-            return
-        }
-
-        // Filter to drives this app token can read — covers reconnects (extraDrives == null →
-        // loadDrives()) and the login/promote paths, so an ungranted drive is never put on the
-        // WebSocket subscription where it would make the server close the socket.
-        val optionalDrives = (extraDrives ?: driveRegistry.loadDrives()).retainGrantedDrives()
         _connectionState.update { it.copy(isConnecting = true) }
         val apps = SocketAppSet(
-            // Own-host WebSocket subscribes to own drives only. Peer (owner-hosted) drives get
-            // their own per-owner connection via [startPeerConnections] / [PeerWebSocketManager].
-            opener = ChatSocketApp(
-                AppConfig.APP,
-                (mandatorySyncDrives + optionalDrives).filter { it.ownerOdinId == null && !it.drive.alias.ownedByApp() }.map { it.drive },
-                eventBus,
-                resync = driveSyncManager::resyncDriveAtConnect,
-            ),
-            // Turned on: mounted on this device.
-            added = appDrives.apps.map { (app, drives) ->
-                SocketApp(app, drives.filter { it.alias in driveSyncManager.driveStatuses.value })
-            },
+            opener = ChatSocketApp(AppConfig.APP, drives, eventBus, resync = driveSyncManager::resyncDriveAtConnect),
+            added = added.map { (app, its) -> SocketApp(app, its) },
             credentialsManager = credentialsManager,
             driveSyncManager = driveSyncManager,
             eventBus = eventBus,
@@ -720,58 +685,47 @@ class AuthConnectionCoordinator(
             lastTransitionAtMs = now
         }
         // Keep backoff/ping cadence in sync for the cases where the WS stays open (Desktop/Web, or a
-        // foreground transition before applyWsHold reconnects).
+        // foreground transition before openOrCloseSocket reconnects).
         wsClient?.isInForeground = foreground
-        // #1108: close the WS when backgrounded on a push-capable platform; reconnect on foreground.
         scope.launch {
-            applyWsHold()
-            // After the hold settles: a reconnect's syncAll covers the drives; a WebSocket kept open (desktop, web) doesn't.
+            openOrCloseSocket()
+            // After the socket settles: a reconnect's syncAll covers the drives; a WebSocket kept open (desktop, web) doesn't.
             if (foreground && isOnline.value) driveSyncManager.syncAllFailed()
         }
     }
 
     /** Keeps the notify WS up while backgrounded on a push-capable platform; held until every reason is released. */
     fun holdWebSocket(reason: String) {
-        if (wsHolds.hold(reason)) scope.launch { applyWsHold() }
+        if (wsHolds.hold(reason)) scope.launch { openOrCloseSocket() }
     }
 
     fun releaseWebSocket(reason: String) {
-        if (wsHolds.release(reason)) scope.launch { applyWsHold() }
+        if (wsHolds.release(reason)) scope.launch { openOrCloseSocket() }
     }
 
     /**
-     * Idempotent WS "hold" mirroring [LocationTrackingCoordinator]'s GPS hold (#1108): keep the notify
-     * WS connected only when [shouldKeepWebSocketConnected] is true, otherwise close it for the
-     * background window and rely on FCM push + WorkManager HTTP sync. Reads [currentForeground] LIVE
-     * inside the lock, so two out-of-order launches (a rapid bg→fg) still converge on the latest
-     * state — the last to run re-reads the shared field.
+     * The one place that builds, closes or forgets [wsClient]: everything else changes what [shouldSocketBeOpen]
+     * decides from and calls this. [replace] asks for a new client where one is open.
      */
-    private suspend fun applyWsHold() {
+    private suspend fun openOrCloseSocket(replace: Boolean = false) {
         wsLifecycleMutex.withLock {
-            val authResolved = wsAuthResolved(lastAuthenticatedDrives != null, headless, wsHolds.held)
-            when (wsHoldDecision(currentForeground, backgroundSyncViaPush, wsClient != null, authResolved, wsHolds.held)) {
-                // Rebuild a WS we tore down for background. connect()'s own wsClient != null guard
-                // makes a redundant call a no-op.
-                WsHoldAction.CONNECT -> {
-                    Logger.i(tag = "AuthLifecycle") { "AuthCC: foregrounded — reconnecting WS" }
-                    connect()
-                }
-                WsHoldAction.PARK -> {
-                    val old = wsClient!! // PARK is only returned when a client is present
-                    wsClient = null
-                    old.close()
-                    // close() never fires onDisconnected, so the connection is marked offline here: a stale
-                    // isOnline would make BackgroundSyncOrchestrator skip the FCM→HTTP background sync.
+            val signedIn = lastAuthenticatedDrives != null
+            val open = shouldSocketBeOpen(signedIn, wsHolds.held, headless, currentForeground, backgroundSyncViaPush)
+            val old = wsClient
+            if (old != null && (!open || replace)) {
+                wsClient = null
+                old.close()
+                // A sign-out's state is disconnect()'s to set.
+                if (!open && signedIn) {
                     // The outbox stays online: closing the WS by choice says nothing about the network,
                     // and a send finishing in the background must upload then, not on the next foreground.
                     _connectionState.update { connectionStateAfterWsPark(it) }
-                    BgTrace.log(BgTrace.wsPark("backgrounded-push-covered"))
-                    Logger.i(tag = "AuthLifecycle") {
-                        "AuthCC: WS[${old.instanceId}] closed for background (push-covered)"
-                    }
+                    val reason = if (headless) "hold-released-never-opened" else "backgrounded-push-covered"
+                    BgTrace.log(BgTrace.wsPark(reason))
+                    Logger.i(tag = "AuthLifecycle") { "AuthCC: WS[${old.instanceId}] closed ($reason)" }
                 }
-                WsHoldAction.NONE -> {}
             }
+            if (open && wsClient == null) connect()
         }
     }
 
@@ -792,6 +746,7 @@ class AuthConnectionCoordinator(
         // Its own app was refused it: only that app's sign-in or extended grant brings it back, not an activation.
         if (drive.ownerOdinId == null && drive.drive.alias.ownedByApp() && drive.drive.alias in driveSyncManager.deniedDrives.value) return
         val owner = drive.ownerOdinId
+        seenDrives.update { it + (drive.drive.alias to drive) }
         val newlyMounted = driveSyncManager.mountDrive(drive.drive.alias, drive.label, owner)
         if (!newlyMounted) {
             // Redundant mount — drive was already in DSM. Skipping the refresh
@@ -887,22 +842,6 @@ class AuthConnectionCoordinator(
         }
     }
 
-    // Close the current WebSocket and open a new one. [connect] reads the DriveRegistry
-    // fresh each call, so the new socket's drive subscription reflects the latest mount/
-    // unmount state. Called via [refreshWsSubscription] after the debounce window elapses.
-    // No-op when [wsClient] is null: logged-out or pre-auth bursts don't need a reconnect —
-    // the next organic [connect] call (on login or reconnect) will read the fresh registry.
-    private suspend fun reconnectWebSocket() {
-        // Serialized with [applyWsHold] so a background close and a drive-subscription reconnect
-        // can't interleave. connect() is invoked while holding the lock and must not take it.
-        wsLifecycleMutex.withLock {
-            val old = wsClient ?: return@withLock
-            wsClient = null
-            old.close()
-            connect()
-        }
-    }
-
     private suspend fun disconnect() {
         Logger.i(tag = "AuthLifecycle") {
             "AuthCC: disconnect() begin (wsClient=${wsClient?.let { "WS[${it.instanceId}]" } ?: "null"})"
@@ -932,12 +871,15 @@ class AuthConnectionCoordinator(
         peerWebSocketManager.reset()
         peerOwnersMutex.withLock { peerDriveOwners.clear() }
         outboxSync.setOnline(false)
+        // First: whatever else waits to open the socket must find the sign-in gone.
+        lastAuthenticatedDrives = null
+        openOrCloseSocket()
+        seenDrives.value = emptyMap()
+        // After the lock: a background close that held it has set its own state.
         // Keep isConnecting = true so the next login cycle correctly starts in
         // StartupState.Loading.  While logged out the auth state is Unauthenticated,
         // so isConnecting has no visible effect on the UI.
         _connectionState.update { it.copy(isConnected = false, isConnecting = true) }
-        wsClient?.close()
-        wsClient = null
         driveSyncManager.stop()
         Logger.i(tag = "AuthLifecycle") { "AuthCC: disconnect() end (wsClient nulled)" }
         logLifecycleSnapshot("disconnect end")
@@ -1017,7 +959,6 @@ class AuthConnectionCoordinator(
         registryReconcileJob?.cancel()
         registryReconcileJob = scope.launch {
             driveRegistry.reconcileWithServer(knownIds) { drive ->
-                lastAuthenticatedDrives = (lastAuthenticatedDrives ?: emptyList()) + drive
                 mountDrive(drive, persist = false)
             }
         }
@@ -1161,40 +1102,17 @@ internal fun deniedNowGranted(denied: Map<Uuid, String>, granted: Set<String>): 
     denied.filterKeys { normalizeDriveId(it.toString()) in granted }
 
 /**
- * Whether the notify WebSocket should be kept connected (#1108). Keep it while [foreground]; and on
- * platforms WITHOUT a push fallback ([backgroundSyncViaPush] == false, i.e. Desktop/Web) keep it
- * regardless. Suppress it only when backgrounded on a push-capable platform (Android/iOS), where FCM
- * push + WorkManager HTTP sync cover background work. Pure so the policy is unit-tested directly.
+ * The socket's one rule: open while signed in and in front, or while something holds it (a call, also in a
+ * [headless] process no UI will ever promote). Without a push fallback ([backgroundSyncViaPush] false:
+ * desktop, web) it stays open in the background too.
  */
-internal fun shouldKeepWebSocketConnected(foreground: Boolean, backgroundSyncViaPush: Boolean, held: Boolean = false): Boolean =
-    foreground || !backgroundSyncViaPush || held
-
-/** A held WS (an active call) is a legitimate reason to connect while headless: no UI will ever promote the process. */
-internal fun wsAuthResolved(drivesResolved: Boolean, headless: Boolean, held: Boolean): Boolean =
-    drivesResolved && (!headless || held)
-
-internal enum class WsHoldAction { CONNECT, PARK, NONE }
-
-/**
- * The action [AuthConnectionCoordinator.applyWsHold] should take (#1108), given the desired state.
- * [wsPresent] = a live wsClient currently exists; [authResolved] = auth has resolved this session and
- * we're out of headless mode (so a rebuild is legitimate). CONNECT rebuilds a WS we tore down for
- * background; PARK closes the live WS for the background window; NONE leaves things as they are. Pure
- * so the control flow — including "don't connect before auth resolves" and "don't park a WS that's
- * already gone" — is unit-tested directly.
- */
-internal fun wsHoldDecision(
+internal fun shouldSocketBeOpen(
+    signedIn: Boolean,
+    held: Boolean,
+    headless: Boolean,
     foreground: Boolean,
     backgroundSyncViaPush: Boolean,
-    wsPresent: Boolean,
-    authResolved: Boolean,
-    held: Boolean = false,
-): WsHoldAction = when {
-    shouldKeepWebSocketConnected(foreground, backgroundSyncViaPush, held) ->
-        if (!wsPresent && authResolved) WsHoldAction.CONNECT else WsHoldAction.NONE
-    wsPresent -> WsHoldAction.PARK
-    else -> WsHoldAction.NONE
-}
+): Boolean = signedIn && (held || (!headless && (foreground || !backgroundSyncViaPush)))
 
 /**
  * The connection state after the WS is parked for background (#1108): offline and not connecting.

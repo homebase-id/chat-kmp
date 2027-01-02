@@ -114,7 +114,8 @@ and falls back to one `getFileHeaderByUid` HTTP call against the Chat drive if l
 no readable file (fresh login, or DB wiped). When the server answers that it has no
 registry file, the device remembers that with its local data: the next start asks nothing
 before the socket opens, and the check after connect still mounts a list the server has
-gained since. The result is mounted into `DriveSyncManager` AND passed to `connect()` and
+gained since. The result is mounted into `DriveSyncManager` before the WebSocket opens, which
+subscribes to what is mounted (`driveStatuses`) each time it is built, AND passed to
 `start(initialBaseline=…)`, so the first WS connect subscribes to the full set and the
 observer's diff baseline matches.
 
