@@ -4,7 +4,6 @@ package id.homebase.core.ui.screens.vault
 
 import id.homebase.api.sync.FirstSync
 import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.flow.Flow
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
 import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.privatedrive.PrivateDriveState
@@ -67,6 +66,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -106,9 +106,7 @@ class VaultViewModel(
     val pendingShare: StateFlow<ShareDraft.Draft<VaultSharedFile>?> = vaultShareFlowState.pending
 
     private val _overlayState = MutableStateFlow<VaultOverlay?>(null)
-    private val _syncingState = MutableStateFlow(false)
     private val _preparingShareKeys = MutableStateFlow<Set<String>>(emptySet())
-    private val _webDropActivated = MutableStateFlow(false)
     private val _pendingEditor = MutableStateFlow<VaultPendingEditor?>(null)
 
     override fun onCleared() {
@@ -138,8 +136,8 @@ class VaultViewModel(
             Triple(s, e, l)
         },
         combine(_overlayState, _pendingEditor) { o, p -> o to p },
-        _syncingState,
-        combine(_preparingShareKeys, _webDropActivated, gate.firstSync, ::Triple),
+        driveSyncManager.driveStatuses.map { it[vaultLabeledDrive.drive.alias]?.state is DriveState.Synchronizing }.distinctUntilChanged(),
+        combine(_preparingShareKeys, optionalDriveActivation.isActivatedFlow(webDropLabeledDrive), gate.firstSync, ::Triple),
     ) { (sections, entriesBySection, isLoaded), (overlay, pendingEditor), syncing, (preparing, webDrop, firstSync) ->
         buildUiState(sections, entriesBySection, isLoaded, overlay, pendingEditor, syncing, preparing, webDrop, firstSync)
     }.stateIn(
@@ -159,9 +157,9 @@ class VaultViewModel(
             isLoaded = vaultStream.isLoaded.value,
             overlay = _overlayState.value,
             pendingEditor = _pendingEditor.value,
-            syncing = _syncingState.value,
+            syncing = optionalDriveActivation.syncState(vaultLabeledDrive) is DriveState.Synchronizing,
             preparingShareKeys = _preparingShareKeys.value,
-            webDropActivated = _webDropActivated.value,
+            webDropActivated = optionalDriveActivation.isActivated(webDropLabeledDrive),
             firstSync = gate.firstSync.value,
         ),
     )
@@ -213,24 +211,7 @@ class VaultViewModel(
     val events: SharedFlow<VaultUiEvent> = _events.asSharedFlow()
 
     init {
-        viewModelScope.launch {
-            optionalDriveActivation.isActivatedFlow(webDropLabeledDrive).collect { activated ->
-                _webDropActivated.value = activated
-            }
-        }
-
-        observeDriveSyncStatus()
         observeOutboxFailures()
-    }
-
-    private fun observeDriveSyncStatus() {
-        viewModelScope.launch {
-            driveSyncManager.driveStatuses
-                .map { it[vaultLabeledDrive.drive.alias]?.state }
-                .collect { state ->
-                    _syncingState.update { state is DriveState.Synchronizing }
-                }
-        }
     }
 
     private fun makePrivate() {

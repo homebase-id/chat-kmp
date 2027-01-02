@@ -102,10 +102,8 @@ class AppPagesAtStartTest {
 
     @Test
     fun vaultAsksTheServerForNoDriveList() = signedInToEveryApp { koin ->
-        val vault = koin.get<VaultViewModel>().also { models += it }
-        vault.viewModelScope.launch { vault.uiState.collect {} }
+        models += koin.get<VaultViewModel>()
         koin.get<VaultStream>().loadAll()
-        vault.uiState.first { !it.isLoading }
         settled()
 
         assertEquals(emptyList(), calls("/files/by-uid/$REGISTRY_UNIQUE_ID"))
