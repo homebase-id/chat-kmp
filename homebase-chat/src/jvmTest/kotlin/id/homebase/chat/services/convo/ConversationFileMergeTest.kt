@@ -248,7 +248,7 @@ class ConversationFileMergeTest {
         val later = Instant.fromEpochMilliseconds(2_000L)
         val disk = incomingFile(latestMs = 10_000L).copy(momentsSeenUpTo = earlier)
         val prior = existing().copy(momentsSeenUpTo = later)
-        assertEquals(later, mergeReloadedConversationRow(disk, prior).merged.momentsSeenUpTo)
-        assertEquals(later, mergeReloadedConversationRow(disk.copy(momentsSeenUpTo = later), prior.copy(momentsSeenUpTo = null)).merged.momentsSeenUpTo)
+        assertEquals(later, mergeReloadedConversationRow(prior, prior, disk).momentsSeenUpTo)
+        assertEquals(later, mergeReloadedConversationRow(prior, prior.copy(momentsSeenUpTo = null), disk.copy(momentsSeenUpTo = later)).momentsSeenUpTo)
     }
 }

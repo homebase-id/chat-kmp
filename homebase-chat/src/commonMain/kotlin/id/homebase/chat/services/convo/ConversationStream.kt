@@ -210,6 +210,9 @@ class ConversationStream(
 
     // A stop left to the opening, and the opening's last look for one, happen one at a time: neither misses the other.
     private val openingLock = Mutex()
+
+    // Loads take turns: what one puts on a row would pass for a change that is newer than what the next has read.
+    private val loadLock = Mutex()
     // endregion
 
     // region A message for an archived or deleted conversation
@@ -264,34 +267,6 @@ class ConversationStream(
         }
     }
 
-    // region Unread-count dirty bits
-    // Conversation IDs whose unread count is suspected stale relative to the
-    // DB. Set when a conversation file arrives and its lastRead advanced
-    // (peer-device mark-as-read) or when a brand-new conversation appears
-    // in memory without an unread baseline. The Stopped handler (drive-sync)
-    // and the WebSocket-batch handler each check this set at their respective
-    // checkpoints; if non-empty, run [enrichAllConversationsWithUnreadCounts],
-    // which clears the set at the top.
-    //
-    // Only mutated from inside the sequential `eventBus.events.collect { ... }`
-    // loop in init and from inside enrichAllConversationsWithUnreadCounts,
-    // so no synchronization is needed.
-    //
-    // All access goes through [markUnreadDirty] / [hasDirtyUnread] /
-    // [clearDirtyUnread] so callers don't reach into the set directly.
-    private val dirtyUnreadIds = mutableSetOf<Uuid>()
-
-    private fun markUnreadDirty(conversationId: Uuid) {
-        dirtyUnreadIds += conversationId
-    }
-
-    private fun hasDirtyUnread(): Boolean = dirtyUnreadIds.isNotEmpty()
-
-    private fun clearDirtyUnread() {
-        dirtyUnreadIds.clear()
-    }
-    // endregion
-
     // region Coalesced unread enrichment
     //
     // A sync burst used to fire one enrichAllConversationsWithUnreadCounts per WebSocket
@@ -323,19 +298,12 @@ class ConversationStream(
     //
     // 2) DriveSync catch-up — [DriveEvent.Stopped] (any termination) for the chat drive
     //    fires the full reload pipeline (loadBasicConversations →
-    //    enrichWithLastMessages → conditional
+    //    enrichWithLastMessages →
     //    enrichAllConversationsWithUnreadCounts). This is the silent-DriveSync
     //    contract: DriveSync.performSync emits no per-batch BatchReceived events
     //    (DataEvent or DriveEvent) — it just upserts file headers into
     //    DriveMainIndex and signals Stopped, and we converge the in-memory model
     //    from the DB then.
-    //
-    // The unread-count step in (2) is gated on [hasDirtyUnread] — it's the
-    // ~500ms full-DB pass and only materially changes the result when a
-    // conversation file's lastRead actually advanced during the round
-    // (peer-device mark-as-read echo). The other two steps are unconditional
-    // because DriveSync may have changed conversation files, last-messages, or
-    // admin membership without touching lastRead.
     init {
         scope.launch { firstLoad.collect { if (it is FirstLoad.Ready) openAfterFirstLoad(it) } }
         scope.launch {
@@ -367,47 +335,14 @@ class ConversationStream(
                         // still means real conversation/message/admin rows landed.
                         // Waiting for the next Success round would hide those rows
                         // — and on PermissionDenied there is no next round at all.
-                        //
-                        // First two steps unconditional (DriveSync may have
-                        // changed conversation files, last-messages, or admin
-                        // membership without dirtying lastRead). The unread-count
-                        // recount goes through [shouldRunUnreadRecountOnStopped]:
-                        // pre-fix the gate was `hasDirtyUnread()` alone, which
-                        // missed the common case of "BG sync wrote message rows
-                        // via QueryBatch" because the dirty bit is only set by
-                        // the WS-push code path (BatchReceived ->
-                        // processConversationBatchIncrementally). The widened
-                        // gate adds `chatDrive && totalCount > 0`, so any
-                        // DriveSync round that landed chat rows triggers a
-                        // recount — the original asymmetric-badge bug
-                        // (homebase.log 2026-06-01 Session 5: warm-swipe +
-                        // FCM Frodo + WS-push Sam; Sam bumped via WS, Frodo's
-                        // QB-delivered rows never tripped the gate).
-                        // Cost: one selectAllUnreadCount (~121-163ms covering-
-                        // index pass measured live) per chat-drive Stopped
-                        // that carried rows. Cheap; trades a small recurrent
-                        // cost for badge correctness.
                         if (event.totalCount > 0) {
-                            val isDirty = hasDirtyUnread()
-                            val shouldRecount = shouldRunUnreadRecountOnStopped(
-                                isChatDrive = true, // filtered above at line 233
-                                totalCount = event.totalCount,
-                                hasDirtyUnread = isDirty,
-                            )
-                            Logger.i(tag = "UnreadDiag") {
-                                "Stopped recount-gate driveId=${event.driveId} " +
-                                    "totalCount=${event.totalCount} " +
-                                    "result=${event.result::class.simpleName} " +
-                                    "hasDirtyUnread=$isDirty " +
-                                    "decision=${if (shouldRecount) "RECOUNT" else "SKIP"}"
-                            }
                             groupChangesScanDone = true
                             val leftToTheOpening = openingLock.withLock {
                                 lastChatSyncStop = ChatSyncStop(gotToItsEnd)
                                 waitsForFirstLoad()
                             }
                             if (!leftToTheOpening) {
-                                scope.launch { reloadAfterSync(recount = shouldRecount) { groupChanges.takeInSynced(isAll = gotToItsEnd) } }
+                                scope.launch { reloadAfterSync { groupChanges.takeInSynced(isAll = gotToItsEnd) } }
                             }
                         }
 
@@ -443,7 +378,7 @@ class ConversationStream(
                     // A first sync writes the conversations before it asks for any message.
                     is BackendEvent.DriveEvent.Progress ->
                         if (event.driveId == chatDrive && !list.now.dataReady && !waitsForFirstLoad()) {
-                            runGuardedInitialLoad(onFailure = {}) { loadBasicConversations() }
+                            runGuardedInitialLoad(onFailure = {}) { loadBasicConversations(unlessReady = true) }
                         }
 
                     is BackendEvent.OutboxEvent.OptimisticRollback ->
@@ -635,7 +570,7 @@ class ConversationStream(
         //      placeholder written by recoverConversation persists
         //      until a peer push from a member who has the file
         //      restores it.
-        val change = list.insert(emptyConversation)
+        val change = put(emptyConversation)
         val addedMeanwhile = change.before.row(m.conversationId)
         if (addedMeanwhile != null) return addedMeanwhile
         if (m.conversationId in change.after.beingDeleted) return null
@@ -808,30 +743,28 @@ class ConversationStream(
                 mapper.mapToConversationUi(file, null)
             }
 
+        var isToCount = false
         for (c in incomingConversations) {
-            val before = takeIn(c).before.row(c.id)
-            // A new row has no unread count yet; a later lastRead is another device's mark-as-read; one that is back
-            // from its deletion still counts what was deleted. Nothing else in a file changes the count.
-            val isBack = before?.conversationState == ConversationState.Deleted && c.conversationState != ConversationState.Deleted
-            if (before == null || c.lastRead > before.lastRead || isBack) markUnreadDirty(c.id)
+            val change = takeIn(c)
+            val before = change.before.row(c.id) ?: continue
+            val after = change.after.row(c.id) ?: continue
+            // A later lastRead is another device's mark-as-read; one that is back from its deletion still counts what
+            // was deleted. Nothing else in the file of a row that was there changes the count.
+            val isBack = before.conversationState == ConversationState.Deleted && after.conversationState != ConversationState.Deleted
+            if (after.lastRead > before.lastRead || isBack) isToCount = true
         }
 
         list.sortNewestFirst()
 
-        // Skip while the cold-load pipeline hasn't run its own enrich yet.
-        // During initial sync, every conversation file streams in via this
-        // path; the end-of-start() enrich
-        // (`enrichAllConversationsWithUnreadCounts(trigger = "ColdLoad")`)
-        // flips `hasUnreadCounts` once cold-load is done. Only after that
-        // should per-batch arrivals drive enrichment.
-        if (!list.now.enrichment.hasUnreadCounts) return
+        if (isToCount) requestUnreadEnrichment("WebSocketBatch")
+    }
 
-        // Every BatchReceived is a live WS-push event (DriveSync is silent).
-        // There's no Started/Stopped envelope to defer to — this batch IS the
-        // whole event. If anything dirtied an unread count, run enrichAll now.
-        if (hasDirtyUnread()) {
-            requestUnreadEnrichment("WebSocketBatch")
-        }
+    /** A row that this adds has no unread number yet, so it is counted; before the first count is done, that one counts it. */
+    private fun put(row: ConversationUiModel, ifThere: (ConversationUiModel) -> ConversationUiModel = { it }): ConversationListState.Change {
+        val change = list.insert(row, ifThere)
+        val isAdded = change.before.row(row.id) == null && change.after.row(row.id) != null
+        if (isAdded && change.after.enrichment.hasUnreadCounts) requestUnreadEnrichment("RowAdded")
+        return change
     }
 
     /** Inserts [incoming], from a conversation file, or merges it into the row that is there. */
@@ -839,7 +772,7 @@ class ConversationStream(
         // All value reconciliation (state stickiness, exitedAt, lastRead/dirty,
         // structural-vs-preview field ownership) lives in the pure
         // [mergeConversationFileUpdate]; this method keeps only the side effects.
-        val change = list.insert(incoming) { mergeConversationFileUpdate(existing = it, incoming = incoming) }
+        val change = put(incoming) { mergeConversationFileUpdate(existing = it, incoming = incoming) }
         val before = change.before.row(incoming.id)
 
         // What was sent after we left no longer shows and counts, or does again.
@@ -886,17 +819,44 @@ class ConversationStream(
      * fast first-paint path; every added cost here delays tap-to-render
      * latency on cold start.
      */
-    private suspend fun loadBasicConversations(atStart: Boolean = false) {
-        val startedAt = Clock.System.now().toEpochMilliseconds()
+    private suspend fun loadBasicConversations(atStart: Boolean = false, unlessReady: Boolean = false) = loadLock.withLock {
+        if (unlessReady && list.now.dataReady) return@withLock
         val c = credentialsManager.requireActiveCredentials()
 
         val roundsRead = initialLoad.roundsWithRows
-        val files = dbm.chatReadCount.selectAllConversations(c.getIdentityId())
-        val afterQuery = Clock.System.now().toEpochMilliseconds()
+        lateinit var files: List<HomebaseFile>
+        val change = list.refresh(
+            read = {
+                val startedAt = Clock.System.now().toEpochMilliseconds()
+                files = dbm.chatReadCount.selectAllConversations(c.getIdentityId())
+                val afterQuery = Clock.System.now().toEpochMilliseconds()
+                val rows = mapBasic(files)
+                Logger.i(tag = "ConvListPerf") {
+                    "loadBasicConversations query=${afterQuery - startedAt}ms map=${Clock.System.now().toEpochMilliseconds() - afterQuery}ms items=${rows.size}"
+                }
+                // Rows the device had when the session began are never held back by a first load, then or later.
+                if (atStart && rows.isNotEmpty()) openedAfterFirstLoad = true
+                rows
+            },
+            finish = { initialLoad.loaded(it, roundsRead) },
+            merge = ::mergeReloadedConversationRow,
+        )
+        initialLoad.loadDone(roundsRead)
+        list.change(initialLoad::settle)
 
+        // Trigger orphan recovery for any row that landed in the Invalid
+        // placeholder. Fire-and-forget on the existing scope: do NOT block
+        // the basic emit, do NOT await — recoverConversation writes a local
+        // placeholder file and re-syncs the row, which arrives back via the
+        // normal drive-sync → reload path.
+        triggerRecoveryForInvalidRows(change.after.items, files)
+        clearTextsOfDeleted(files)
+    }
+
+    private suspend fun mapBasic(files: List<HomebaseFile>): Map<Uuid, ConversationUiModel> {
         val groups = groupChangesReader.loadAll(files)
 
-        val disk = files
+        return files
             .mapNotNull { file ->
                 // [ConversationMapper.mapToBasic] re-throws JVM `Error`s
                 // (NoClassDefFoundError, LinkageError, OOM, …) instead of
@@ -921,34 +881,7 @@ class ConversationStream(
                     null
                 }
             }
-
-        // Reconcile against the list as it is at write time, not before the query: a row
-        // inserted or advanced while the query ran (a notification's Mark as read) must survive.
-        // Rows the device had when the session began are never held back by a first load, then or later.
-        if (atStart && disk.isNotEmpty()) openedAfterFirstLoad = true
-        lateinit var reload: ReloadedRows
-        list.change { current ->
-            // The list leaves them out too, but what is loaded also says whether the list is ready.
-            reload = reloadedRows(current.items, disk.filterNot(current::keepsOut))
-            initialLoad.loaded(reload.items, current.dataReady, roundsRead)
-        }
-        list.change(initialLoad::settle)
-        reload.remoteLastReadAdvancedIds.forEach(::markUnreadDirty)
-        val basic = reload.items
-
-        Logger.i(tag = "ConvListPerf") {
-            "loadBasicConversations end-to-end=${Clock.System.now().toEpochMilliseconds() - startedAt}ms " +
-                    "(query=${afterQuery - startedAt}ms map=${Clock.System.now().toEpochMilliseconds() - afterQuery}ms) " +
-                    "items=${basic.size}"
-        }
-
-        // Trigger orphan recovery for any row that landed in the Invalid
-        // placeholder. Fire-and-forget on the existing scope: do NOT block
-        // the basic emit, do NOT await — recoverConversation writes a local
-        // placeholder file and re-syncs the row, which arrives back via the
-        // normal drive-sync → reload path.
-        triggerRecoveryForInvalidRows(basic, files)
-        clearTextsOfDeleted(files)
+            .associateBy { it.id }
     }
 
     private fun triggerRecoveryForInvalidRows(
@@ -1112,59 +1045,52 @@ class ConversationStream(
      * Runs after [loadBasicConversations]. Flips `enrichment.hasLastMessages`.
      */
     private suspend fun enrichWithLastMessages() {
-        val startedAt = Clock.System.now().toEpochMilliseconds()
         val c = credentialsManager.requireActiveCredentials()
         val domain = credentialsManager.requireActiveDomain()
 
-        val rows = dbm.chatReadCount.selectAllConversationPlusLastMessage(c.getIdentityId())
-        val afterQuery = Clock.System.now().toEpochMilliseconds()
+        val change = list.refresh(
+            read = { before ->
+                val startedAt = Clock.System.now().toEpochMilliseconds()
+                val rows = dbm.chatReadCount.selectAllConversationPlusLastMessage(c.getIdentityId())
+                val afterQuery = Clock.System.now().toEpochMilliseconds()
 
-        // Carry the SQL `msgUserDate` (DriveMainIndex.userDate) alongside the
-        // file. The conversation list's `latestMessageTimestamp` must use this
-        // SQL value, not the clamped `MessageUiModel.userDate`, so it stays in
-        // lock-step with what `selectAllUnreadCount` filters on. See
-        // `HomebaseFile.sqlUserDateMs()` for the formula.
-        val msgByConversation = HashMap<Uuid, Pair<id.homebase.api.client.drives.HomebaseFile, Long?>>(rows.size)
-        for (row in rows) {
-            val convoId = row.conversation.fileMetadata.appData.uniqueId ?: continue
-            val msg = row.message ?: continue
-            msgByConversation[convoId] = msg to row.msgUserDateMs
-        }
-        val selfId = ChatProtocol.ConversationWithYourselfId
-        val selfRemoved = msgByConversation[selfId]?.first?.takeIf { it.isSoftDeleted() }
+                // With the SQL time of each, which unread messages are counted by; a message's own userDate is clamped.
+                val msgByConversation = HashMap<Uuid, Pair<HomebaseFile, Long?>>(rows.size)
+                for (row in rows) {
+                    val convoId = row.conversation.fileMetadata.appData.uniqueId ?: continue
+                    val msg = row.message ?: continue
+                    msgByConversation[convoId] = msg to row.msgUserDateMs
+                }
+                val selfId = ChatProtocol.ConversationWithYourselfId
+                val selfRemoved = msgByConversation[selfId]?.first?.takeIf { it.isSoftDeleted() }
 
-        val selfFallback = if (selfRemoved != null) lastActiveMessage(selfId) else null
+                val selfFallback = if (selfRemoved != null) lastActiveMessage(selfId) else null
 
-        val current = list.now
-        val updated = current.items.map { row ->
-            val ui = row.copy(previewDue = false)
-            if (ui.id == selfId && selfRemoved != null && selfFallback != null) {
-                return@map ui.withLastActiveMessage(selfFallback.first, selfFallback.second, domain, selfRemoved.sqlUserDateMs())
-            }
-            val newest = msgByConversation[ui.id] ?: return@map ui
-            val (message, sentMs) = (if ((newest.second ?: 0) <= ui.shownUntilMs) newest
-            else dbm.chatReadCount.selectLastMessage(c.getIdentityId(), ui.id, ui.shownUntilMs)) ?: return@map ui
-            val last = message?.let { mapToMessageData(it, credentialsManager) } ?: return@map ui
-            ui.updateWithLatestMessage(last, domain, latestTimestampOverrideMs = sentMs)
-        }
-
-        val change = list.change {
-            it.copy(
-                items = withLoadedLastMessages(now = it.items, before = current.items, loaded = updated),
-                enrichment = it.enrichment.copy(hasLastMessages = true),
-            )
-        }
+                val loaded = before.mapValues { (_, row) ->
+                    val ui = row.copy(previewDue = false)
+                    if (ui.id == selfId && selfRemoved != null && selfFallback != null) {
+                        return@mapValues ui.withLastActiveMessage(selfFallback.first, selfFallback.second, domain, selfRemoved.sqlUserDateMs())
+                    }
+                    val newest = msgByConversation[ui.id] ?: return@mapValues ui
+                    val (message, sentMs) = (if ((newest.second ?: 0) <= ui.shownUntilMs) newest
+                    else dbm.chatReadCount.selectLastMessage(c.getIdentityId(), ui.id, ui.shownUntilMs)) ?: return@mapValues ui
+                    val last = message?.let { mapToMessageData(it, credentialsManager) } ?: return@mapValues ui
+                    ui.updateWithLatestMessage(last, domain, latestTimestampOverrideMs = sentMs)
+                }
+                Logger.i(tag = "ConvListPerf") {
+                    "enrichWithLastMessages query=${afterQuery - startedAt}ms map=${Clock.System.now().toEpochMilliseconds() - afterQuery}ms " +
+                        "messages=${msgByConversation.size}/${before.size}"
+                }
+                loaded
+            },
+            finish = { it.copy(enrichment = it.enrichment.copy(hasLastMessages = true)) },
+            merge = ::withLoadedLastMessage,
+        )
         writeDuePreviews(change)
         correctStoredPreviews(domain)
 
         // Not the row's newest message: that may be a deleted one, which brings nothing back.
-        for (row in current.items) if (row.awaySince != null) lastActiveMessage(row.id).first?.let { comesBackFor(it, isHeardLive = false) }
-
-        Logger.i(tag = "ConvListPerf") {
-            "enrichWithLastMessages end-to-end=${Clock.System.now().toEpochMilliseconds() - startedAt}ms " +
-                    "(query=${afterQuery - startedAt}ms map=${Clock.System.now().toEpochMilliseconds() - afterQuery}ms) " +
-                    "messages=${msgByConversation.size}/${current.items.size}"
-        }
+        for (row in change.after.items) if (row.awaySince != null) lastActiveMessage(row.id).first?.let { comesBackFor(it, isHeardLive = false) }
     }
 
     /**
@@ -1178,18 +1104,10 @@ class ConversationStream(
      * so the unread counts reflect the just-mirrored values before they're
      * patched onto the model.
      *
-     * Invoked from cold-load ([start]), the [BackendEvent.DriveEvent.Stopped]
-     * handler when [hasDirtyUnread] is true, and the WebSocket-batch
-     * handler when [hasDirtyUnread] is true at end of batch. Flips
-     * `enrichment.hasUnreadCounts` (first call only; subsequent calls just
-     * patch counts).
+     * Runs at the end of a start, after a sync that brought something, and when a row's number may be wrong.
+     * Flips `enrichment.hasUnreadCounts`, which a load takes back.
      *
-     * Clears the dirty set at the top — anything dirtied while this call
-     * is in flight remains for the next checkpoint.
-     *
-     * @param trigger short label naming the call site (e.g. "ColdLoad",
-     *   "Stopped", "WebSocketBatch"). Surfaces in the `ConvListPerf` log so
-     *   we can attribute frequency without a stack walk.
+     * @param trigger what asked for it, for the log.
      *
      * Safe to defer, safe to skip, safe to retry.
      */
@@ -1201,75 +1119,54 @@ class ConversationStream(
 
     private suspend fun enrichUnreadLocked(trigger: String) {
         val startedAt = Clock.System.now().toEpochMilliseconds()
-        // Take ownership of the current dirty set as we begin work. New
-        // bits set during this call's lifetime persist for the next
-        // checkpoint — preferred over a lost-wakeup race.
-        clearDirtyUnread()
         val c = credentialsManager.requireActiveCredentials()
-        // Taken before the query: a read landing after it must keep its own count.
-        val lastReadAtQuery = list.now.items.associate { it.id to it.lastRead }
-        var unread = dbm.chatReadCount.selectAllUnreadCount(c.getIdentityId(), c.domain)
+        lateinit var noted: Map<Uuid, ConversationUiModel>
+        val change = list.refresh(
+            read = { before ->
+                noted = before
+                var unread = dbm.chatReadCount.selectAllUnreadCount(c.getIdentityId(), c.domain)
 
-        // Mirror: only consider conversations that appear in the unread
-        // result set. A conversation missing from this result has zero
-        // unread under the current stored value, which means the badge is
-        // already correct on this device — no mirror needed even if the
-        // file's lastReadTime is ahead. Self-corrects on next markAsRead.
-        val toUpsert = mutableListOf<Pair<Uuid, UnixTimeUtc>>()
-        for (row in unread) {
-            val modelMs = lastReadAtQuery[row.conversationId]?.toEpochMilliseconds() ?: continue
-            val storedMs = row.lastReadTime ?: 0L
-            if (modelMs > storedMs) {
-                toUpsert.add(row.conversationId to UnixTimeUtc(modelMs))
-            }
-        }
-        val mirroredCount = toUpsert.size
-        if (toUpsert.isNotEmpty()) {
-            dbm.chatReadCount.bulkUpsertLastReadTimes(toUpsert)
-            // Re-query so the unread counts we apply reflect the mirror.
-            unread = dbm.chatReadCount.selectAllUnreadCount(c.getIdentityId(), c.domain)
-        }
+                // A chat missing from the result has nothing unread: its read time can wait for the next read.
+                val toUpsert = mutableListOf<Pair<Uuid, UnixTimeUtc>>()
+                for (row in unread) {
+                    val modelMs = before[row.conversationId]?.lastRead?.toEpochMilliseconds() ?: continue
+                    val storedMs = row.lastReadTime ?: 0L
+                    if (modelMs > storedMs) {
+                        toUpsert.add(row.conversationId to UnixTimeUtc(modelMs))
+                    }
+                }
+                if (toUpsert.isNotEmpty()) {
+                    Logger.i(tag = "ConvListPerf") { "enrichAllConversationsWithUnreadCounts mirrored=${toUpsert.size}" }
+                    dbm.chatReadCount.bulkUpsertLastReadTimes(toUpsert)
+                    // Re-query so the unread counts we apply reflect the mirror.
+                    unread = dbm.chatReadCount.selectAllUnreadCount(c.getIdentityId(), c.domain)
+                }
 
-        val left = list.now.items.filter { it.exitedAt != null }.associateBy { it.id }
-        val unreadMap = unread.associate { row ->
-            row.conversationId to (left[row.conversationId]?.let { countUnread(it) } ?: row.unreadCount.toInt())
-        }
-        val mentionMap = if (list.now.items.any { it.isGroup && unreadMap.containsKey(it.id) }) {
-            unreadMentions.refresh(c.getIdentityId(), c.domain.domainName)
-        } else {
-            emptyMap()
-        }
-
-        val change = list.change { current ->
-            current.copy(
-                items = applyUnreadCounts(current.items, lastReadAtQuery, unreadMap, mentionMap, trigger),
-                enrichment = current.enrichment.copy(hasUnreadCounts = true),
-            )
-        }
+                val unreadMap = unread.associate { row ->
+                    row.conversationId to (before[row.conversationId]?.takeIf { it.exitedAt != null }?.let { countUnread(it) } ?: row.unreadCount.toInt())
+                }
+                val mentionMap = if (before.values.any { it.isGroup && unreadMap.containsKey(it.id) }) {
+                    unreadMentions.refresh(c.getIdentityId(), c.domain.domainName)
+                } else {
+                    emptyMap()
+                }
+                before.mapValues { (id, row) -> row.withUnreadCounts(unreadMap[id] ?: 0, mentionMap[id] ?: 0) }
+            },
+            finish = { it.copy(enrichment = it.enrichment.copy(hasUnreadCounts = true)) },
+            merge = ::withCounted,
+        )
         val applied = change.after
-        val changed = applied.items.indices.count { applied.items[it] !== change.before.items[it] }
-        // Rows that arrived or whose lastRead moved mid-recount kept their old count, and a peer
-        // read among them was never mirrored: count again rather than rely on the dirty set.
-        if (applied.items.any { lastReadAtQuery[it.id] != it.lastRead }) {
-            requestUnreadEnrichment("RecountRaced")
-        }
+        val changed = applied.items.indices.filter { applied.items[it] != change.before.items[it] }
+        for (i in changed) logCounted(was = change.before.items[i], now = applied.items[i], trigger)
+        // Until no message crosses one; the debounce keeps them apart.
+        if (change.before.items.any { !it.isAsCounted(noted[it.id]) }) requestUnreadEnrichment("RecountRaced")
 
         Logger.i(tag = "ConvListPerf") {
             "enrichAllConversationsWithUnreadCounts=${Clock.System.now().toEpochMilliseconds() - startedAt}ms " +
-                    "trigger=$trigger mirrored=$mirroredCount changedRows=$changed totalRows=${applied.items.size}"
+                    "trigger=$trigger changedRows=${changed.size} totalRows=${applied.items.size}"
         }
     }
 
-    /**
-     * The list-level counterpart of [ConversationUiModel.advancedLastRead]:
-     * runs that same entity transition on the in-memory entry for
-     * [conversationId] (move lastRead + set dirty, together) and commits the
-     * result back into the live list, re-deriving unreadCount from ChatReadCount
-     * in the same state emission. Same name as the entity method on purpose —
-     * the entity decides the next value, this applies it to the list. No-op if
-     * the conversation isn't in memory yet or [candidate] isn't a genuine
-     * advance.
-     */
     override suspend fun advancedLastRead(conversationId: Uuid, candidate: Instant) {
         val convo = getConversationById(conversationId) ?: run {
             Logger.w(tag = "MarkAsRead") {
@@ -1279,29 +1176,21 @@ class ConversationStream(
             return
         }
 
-        // The entity's single advance transition decides + moves lastRead +
-        // sets dirty. If it's not a genuine advance, bail before the unread
-        // query.
+        // Not a genuine advance: no need to count.
         if (convo.advancedLastRead(candidate) === convo) return
 
-        val newCount = countUnread(convo)
-
-        list.changeRow(conversationId) { current ->
-            val advanced = current.advancedLastRead(candidate)
-            // Layer the freshly-computed unread on top of the advance (lastRead
-            // + dirty). `unreadCount` needs the DB so the model can't own it.
-            if (advanced === current) current else advanced.withUnreadCount(newCount)
-        }
+        countOne(convo) { it.advancedLastRead(candidate) }
     }
 
     override suspend fun refreshUnreadCount(conversationId: Uuid) {
-        val before = getConversationById(conversationId) ?: return
-        val newCount = countUnread(before)
-        list.changeRow(conversationId) {
-            val unchanged = it.lastRead == before.lastRead &&
-                it.latestMessageTimestamp == before.latestMessageTimestamp
-            if (unchanged) it.withUnreadCount(newCount) else it
-        }
+        countOne(getConversationById(conversationId) ?: return)
+    }
+
+    /** As a refresh does, without going over all rows. [step] is what else changes in the row, together with its count. */
+    private suspend fun countOne(was: ConversationUiModel, step: (ConversationUiModel) -> ConversationUiModel = { it }) {
+        val counted = was.withUnreadCount(countUnread(was))
+        val before = list.changeRow(was.id) { step(withCounted(was, it, counted)) }.before.row(was.id) ?: return
+        if (!before.isAsCounted(was)) requestUnreadEnrichment("RowOvertaken")
     }
 
     private suspend fun countUnread(conversation: ConversationUiModel): Int {
@@ -1390,7 +1279,7 @@ class ConversationStream(
         // Open from the start: its rows came with the messages the device had, and keep them.
         val hadRows = openedAfterFirstLoad
         // A sync that wrote the list and still runs brings the messages: until it has, a row mustn't say it has none.
-        reloadAfterSync(recount = true, lastMessages = { hadRows || !ready.listWritten || lastChatSyncStop != null }) {
+        reloadAfterSync(lastMessages = { hadRows || !ready.listWritten || lastChatSyncStop != null }) {
             // Its sync goes on to the messages: the list is whole without them.
             if (ready.listWritten) {
                 initialLoad.rowsLanded()
@@ -1419,19 +1308,20 @@ class ConversationStream(
      * What a sync of Chat's brought. [takeIn] comes first, with the chat group changes: whoever left while we were offline
      * must not get our next message.
      */
-    private suspend fun reloadAfterSync(recount: Boolean, lastMessages: () -> Boolean = { true }, takeIn: suspend () -> Unit) =
+    private suspend fun reloadAfterSync(lastMessages: () -> Boolean = { true }, takeIn: suspend () -> Unit) =
         runGuardedInitialLoad(onFailure = ::failInitialLoad) {
             takeIn()
-            // The load drops what the two passes after it put on the rows, so neither may be left out for good.
+            // The load takes back that the two passes after it have run, so neither may be left out for good.
             loadBasicConversations()
-            // Asked after the load: a sync that stops meanwhile reloads for itself, and this load would undo its part.
+            // Asked after the load: a sync that stops meanwhile reloads for itself, and this load takes its passes back too.
             if (lastMessages()) enrichWithLastMessages()
-            if (recount) requestUnreadEnrichment("DriveSyncStopped")
+            requestUnreadEnrichment("DriveSyncStopped")
         }
 
     fun retryInitialLoad() {
         if (!started) return
-        list.change(initialLoad::retry)
+        initialLoad.retry()
+        list.change(initialLoad::retrying)
         scope.launch { runInitialLoad(atStart = false) }
     }
 
@@ -1602,13 +1492,10 @@ data class ConversationsData(
  * on cold start. Each enrichment pass in [ConversationStream] flips its
  * own flag when its data has been merged into the list.
  *
- * Flags never go back to false for a given [ConversationsData] instance;
- * a new basic load (e.g. after logout / re-auth) replaces the whole value
- * with a fresh default [EnrichmentState].
+ * Every basic load puts them back to false, until the passes after it have run.
  */
 data class EnrichmentState(
-    /** `true` once [ConversationStream.enrichWithLastMessages] has patched
-     *  `newestMessage` + reordered by latest timestamp. */
+    /** `true` once [ConversationStream.enrichWithLastMessages] has patched `newestMessage`. */
     val hasLastMessages: Boolean = false,
     /** `true` once [ConversationStream.enrichAllConversationsWithUnreadCounts] has applied
      *  the unread counts from ChatReadCount. */
@@ -1648,18 +1535,20 @@ internal class InitialLoadGate(private val held: () -> Boolean = { false }) {
     private val _syncCompleted = MutableStateFlow(false)
     val syncCompleted: StateFlow<Boolean> = _syncCompleted.asStateFlow()
 
-    fun loaded(items: List<ConversationUiModel>, wasReady: Boolean, roundsRead: Int = roundsWithRows): ConversationsData {
-        // Not the highest: a load that began earlier but ends last puts its older rows in the list.
-        this.roundsRead = roundsRead
-        val ready = wasReady || (!held() && (items.isNotEmpty() || sync != Sync.Pending))
-        val data = ConversationsData(
+    /** The list with a load's rows in it. [loadDone] comes after: nobody is to take it for done before the rows are there. */
+    fun loaded(current: ConversationsData, roundsRead: Int): ConversationsData {
+        val ready = current.dataReady || (!held() && (current.items.isNotEmpty() || sync != Sync.Pending))
+        return current.copy(
             dataReady = ready,
-            items = items,
-            initialSyncFailed = ready && items.isEmpty() && sync == Sync.Failed,
-            hasSyncedRows = hasSyncedRows(),
+            enrichment = EnrichmentState(),
+            initialSyncFailed = ready && current.items.isEmpty() && sync == Sync.Failed,
+            hasSyncedRows = hasSyncedRows(roundsRead),
         )
+    }
+
+    fun loadDone(roundsRead: Int) {
+        this.roundsRead = roundsRead
         loadDone = true
-        return data
     }
 
     fun seed(driveState: DriveState?) {
@@ -1673,7 +1562,7 @@ internal class InitialLoadGate(private val held: () -> Boolean = { false }) {
 
     fun rowsLanded() = _roundsWithRows.update { it + 1 }
 
-    private fun hasSyncedRows() = _syncCompleted.value && roundsRead == roundsWithRows
+    private fun hasSyncedRows(roundsRead: Int = this.roundsRead) = _syncCompleted.value && roundsRead == roundsWithRows
 
     fun syncRoundFinished(completed: Boolean) {
         sync = if (completed || sync == Sync.Done) Sync.Done else Sync.Failed
@@ -1694,10 +1583,13 @@ internal class InitialLoadGate(private val held: () -> Boolean = { false }) {
         )
     }
 
-    fun retry(current: ConversationsData): ConversationsData {
+    /** Before the list shows it, with [retrying]: a sync that ends in between is this try's, and counts. */
+    fun retry() {
         sync = Sync.Pending
-        return if (current.items.isEmpty()) current.copy(dataReady = false, initialSyncFailed = false) else current
     }
+
+    fun retrying(current: ConversationsData): ConversationsData =
+        if (current.items.isEmpty()) current.copy(dataReady = false, initialSyncFailed = false) else current
 
     fun reset() {
         sync = Sync.Pending

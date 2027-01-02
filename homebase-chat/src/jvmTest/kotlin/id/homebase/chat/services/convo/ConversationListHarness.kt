@@ -8,6 +8,7 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.FirstLoad
+import id.homebase.chat.data.ConversationUiModel
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.testContactService
 import id.homebase.chat.services.testOwnerSessionRepository
@@ -20,13 +21,18 @@ import id.homebase.core.sync.OptionalDriveActivation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import java.util.concurrent.CountDownLatch
+import kotlin.test.assertEquals
 import kotlin.uuid.Uuid
 
 /** The real list and the real service on [ConversationServiceTestFixture], with a real database; a test says what [firstLoad] is. */
@@ -38,11 +44,14 @@ internal class ConversationListHarness(
     val contacts: ContactService,
     val scope: CoroutineScope,
 ) {
-    /** Heard live, as the socket's worker tells it. */
+    /** Heard live, as the socket's worker tells it, which has saved it by then. */
     suspend fun arrives(file: HomebaseFile) {
         fixture.insertHomebaseFile(file)
-        fixture.eventBus.emit(BackendEvent.DataEvent.BatchReceived(fixture.chatDriveId, listOf(file)))
+        hears(file)
     }
+
+    suspend fun hears(vararg files: HomebaseFile) =
+        fixture.eventBus.emit(BackendEvent.DataEvent.BatchReceived(fixture.chatDriveId, files.toList()))
 
     suspend fun awaitList(settled: (ConversationsData) -> Boolean) = withTimeout(5_000) { stream.conversations.first(settled) }
 
@@ -53,6 +62,25 @@ internal class ConversationListHarness(
     suspend fun everythingBeforeIsTakenIn(conversationId: Uuid, from: OdinId, sentAt: Long = System.currentTimeMillis() + 60_000) {
         arrives(text(conversationId, from, sentAt))
         awaitList { data -> data.row(conversationId)?.lastMessage?.text == "hello" }
+    }
+
+    /** Holds the database's one lane meanwhile: what needs it waits, what doesn't goes on. */
+    suspend fun whileTheDatabaseIsBusy(meanwhile: suspend () -> Unit) {
+        val busy = CountDownLatch(1)
+        val free = CountDownLatch(1)
+        val holder = scope.launch {
+            fixture.dbm.withWriteTransaction {
+                busy.countDown()
+                free.await()
+            }
+        }
+        withContext(Dispatchers.IO) { busy.await() }
+        try {
+            meanwhile()
+        } finally {
+            free.countDown()
+        }
+        holder.join()
     }
 
     /** All that came before, in a chat of its own. */
@@ -129,4 +157,33 @@ internal fun conversationList(
         scope.cancel()
         fixture.close()
     }
+}
+
+/** In a long list, [meanwhile] happens to one chat after another, each at another point of a [refresh]; each has to end [right] and stay so. */
+internal fun whileTheListIsRefreshed(
+    before: suspend ConversationListHarness.(Uuid) -> Unit = {},
+    refresh: suspend ConversationListHarness.(Uuid) -> Unit = { stream.runInitialLoad(atStart = false) },
+    meanwhile: suspend ConversationListHarness.(Uuid) -> Unit,
+    right: (ConversationUiModel?) -> Boolean,
+) = conversationList(OdinId("owner.test")) {
+    val rounds = 100
+    val (toMeasure, chats) = List(rounds + 10) { Uuid.random() }.let { it.take(10) to it.drop(10) }
+    repeat(400) { fixture.insertHomebaseFile(conversationFile(Uuid.random(), System.currentTimeMillis())) }
+    (toMeasure + chats).forEach { before(it) }
+    stream.runInitialLoad(atStart = false)
+    val longestNs = toMeasure.map {
+        val startedAt = System.nanoTime()
+        refresh(it)
+        System.nanoTime() - startedAt
+    }.drop(5).max()
+    val wrong = mutableSetOf<Uuid>()
+    chats.forEachIndexed { i, id ->
+        val refreshing = scope.async { refresh(id) }
+        spin(longestNs * i / rounds)
+        meanwhile(id)
+        refreshing.await()
+        takesInWhatCame()
+        chats.take(i + 1).filterNotTo(wrong) { right(stream.getConversationById(it)) }
+    }
+    assertEquals(0, wrong.size, "of $rounds chats")
 }

@@ -690,6 +690,10 @@ class ConversationServiceTestFixture(val testDomain: String = "owner.test") : Au
         )
         MainIndexMetaHelpers.upsertDriveMainIndex(dbm, record)
     }
+
+    suspend fun removeConversationFile(conversationId: Uuid) {
+        dbm.driveMainIndex.deleteBy(testIdentityId, chatDriveId, getConversationFile(conversationId)!!.fileId)
+    }
 }
 
 // ---------- Shared outbox assertions ----------

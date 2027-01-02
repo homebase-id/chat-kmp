@@ -2,7 +2,6 @@ package id.homebase.chat.services.convo
 
 import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
-import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.chat.data.ConversationState
@@ -28,9 +27,6 @@ class ConversationListCrossingTest {
     private val base = System.currentTimeMillis()
 
     private val ids = List(1_999) { Uuid.random() } + XorIdUtil.getNewXorId(me.domainName, alice.domainName)
-
-    private suspend fun ConversationListHarness.hears(vararg files: HomebaseFile) =
-        fixture.eventBus.emit(BackendEvent.DataEvent.BatchReceived(fixture.chatDriveId, files.toList()))
 
     private fun longList(test: suspend ConversationListHarness.() -> Unit) = conversationList(me) {
         hears(*ids.map { conversationFile(it, base) }.toTypedArray())
@@ -84,8 +80,8 @@ class ConversationListCrossingTest {
     @Test
     fun whileTheChatIsArchivedAndDeletedAndMessagesBringItBack() = longList {
         val chat = ids.last()
-        // As the service does it: the file is active again, and the list hears of it.
-        stream.onBringBackConversation = { id, _, _ -> hears(conversationFile(id, base)) }
+        // As the service does it: the file is active again, just after its last change, and the list hears of it.
+        stream.onBringBackConversation = { id, _, _ -> hears(conversationFile(id, row(id).fileUpdated.toEpochMilliseconds() + 1)) }
         val arriving = scope.async {
             for (i in 1..COUNT step 4) {
                 hears(conversationFile(chat, base + i, localTags = listOf(ChatProtocol.ConversationArchivedTag)))

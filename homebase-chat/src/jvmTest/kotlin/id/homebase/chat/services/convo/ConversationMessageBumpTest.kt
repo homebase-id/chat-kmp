@@ -560,91 +560,6 @@ class ConversationMessageBumpTest {
         assertEquals(1, updated.first { it.id == convoId }.unreadCount)
     }
 
-    // region shouldRunUnreadRecountOnStopped — gate-predicate tests
-    //
-    // Locks down the decision that the BackendEvent.DriveEvent.Stopped
-    // handler makes about whether to run a fresh unread recount. The
-    // gate originally was `hasDirtyUnread()` alone; that misses message
-    // rows written by DriveSync's QueryBatch path (silent, no
-    // BatchReceived emitted), which is what produced the asymmetric-
-    // badge bug captured in homebase.log 2026-06-01 Session 5.
-
-    @Test
-    fun recountGate_dirtyBitSet_returnsTrue_evenWhenNotChatDrive() {
-        // Dirty wins on its own — OR semantics. A non-chat drive that
-        // somehow set the dirty bit (peer-device lastRead echo coming
-        // through a future code path, e.g.) still triggers a recount.
-        assertEquals(
-            true,
-            shouldRunUnreadRecountOnStopped(
-                isChatDrive = false,
-                totalCount = 0,
-                hasDirtyUnread = true,
-            ),
-        )
-    }
-
-    @Test
-    fun recountGate_chatDriveWithRecords_returnsTrue() {
-        // THE FIX. The asymmetric-badge bug: BG sync's QueryBatch writes
-        // message rows, emits Stopped(totalCount > 0), but never sets
-        // the dirty bit. Pre-fix this returned false and the badge
-        // stayed stale. The widened gate catches it.
-        assertEquals(
-            true,
-            shouldRunUnreadRecountOnStopped(
-                isChatDrive = true,
-                totalCount = 8,
-                hasDirtyUnread = false,
-            ),
-        )
-    }
-
-    @Test
-    fun recountGate_chatDriveAbortedWithPartialRows_returnsTrue() {
-        // BackendEvent.DriveResult kdoc warns: "earlier batches' DB
-        // writes commit before any later batch can fail." Aborted
-        // syncs with totalCount > 0 still represent real rows in DB
-        // that affect the count, so we deliberately don't gate on
-        // result == Completed. This test pins that decision.
-        assertEquals(
-            true,
-            shouldRunUnreadRecountOnStopped(
-                isChatDrive = true,
-                totalCount = 3,
-                hasDirtyUnread = false,
-            ),
-        )
-    }
-
-    @Test
-    fun recountGate_chatDriveWithZeroRecords_returnsFalse() {
-        // Nothing landed in the DB this round, nothing to recount.
-        // Skips the ~150 ms covering-index scan in the no-op case.
-        assertEquals(
-            false,
-            shouldRunUnreadRecountOnStopped(
-                isChatDrive = true,
-                totalCount = 0,
-                hasDirtyUnread = false,
-            ),
-        )
-    }
-
-    @Test
-    fun recountGate_nonChatDriveWithRecords_returnsFalse() {
-        // Contacts / Vault / Moments drives never carry chat messages;
-        // their Stopped events shouldn't trigger a chat-unread recount.
-        assertEquals(
-            false,
-            shouldRunUnreadRecountOnStopped(
-                isChatDrive = false,
-                totalCount = 25,
-                hasDirtyUnread = false,
-            ),
-        )
-    }
-
     private fun bumpMention(content: String, author: OdinId = alice, group: Boolean = true) =
         applyIncomingMessageBump(
             items = listOf(convo(isGroup = group)),
@@ -673,8 +588,6 @@ class ConversationMessageBumpTest {
     fun ownMessageMentioningMe_doesNotBump() {
         assertEquals(0, bumpMention("note to @owner.test", author = me))
     }
-
-    // endregion
 
     // region Fallback to the newest message still shown
 

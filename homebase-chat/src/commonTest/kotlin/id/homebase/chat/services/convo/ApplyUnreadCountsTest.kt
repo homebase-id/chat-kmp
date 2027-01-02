@@ -1,75 +1,63 @@
 package id.homebase.chat.services.convo
 
 import id.homebase.chat.data.ConversationUiModel
-import id.homebase.core.avatars.ConversationAvatarModel
+import id.homebase.chat.data.conversation
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 class ApplyUnreadCountsTest {
 
-    private fun group(lastReadMs: Long, unreadCount: Int, unreadMentionCount: Int = 0) = ConversationUiModel(
-        id = Uuid.random(),
-        name = "",
-        latestMessageTimestamp = Instant.fromEpochMilliseconds(2_000L),
-        unreadCount = unreadCount,
-        unreadMentionCount = unreadMentionCount,
-        avatarInitials = "",
-        avatarTiny = null,
-        lastRead = Instant.fromEpochMilliseconds(lastReadMs),
-        isGroup = true,
-        avatarModel = ConversationAvatarModel(type = ConversationAvatarModel.Type.GroupFallback),
-        admins = emptySet(),
-    )
+    private fun group(unreadCount: Int, unreadMentionCount: Int = 0) =
+        conversation(lastReadMs = 1_000, latestMs = 2_000, isGroup = true).copy(unreadCount = unreadCount, unreadMentionCount = unreadMentionCount)
+
+    /** What a count that found [count] and [mentions] for the row as it [was] makes of it [now]. */
+    private fun counted(was: ConversationUiModel, now: ConversationUiModel, count: Int, mentions: Int) =
+        withCounted(was, now, counted = was.withUnreadCounts(count, mentions))
 
     @Test
-    fun lastReadMovedDuringRecount_keepsItsOwnCounts() {
-        val convo = group(lastReadMs = 2_000L, unreadCount = 0)
-
-        val result = applyUnreadCounts(
-            items = listOf(convo),
-            lastReadAtQuery = mapOf(convo.id to Instant.fromEpochMilliseconds(1_000L)),
-            unreadMap = mapOf(convo.id to 1),
-            mentionMap = mapOf(convo.id to 1),
-            trigger = "test",
-        ).single()
-
-        assertEquals(0, result.unreadCount)
-        assertEquals(0, result.unreadMentionCount)
+    fun readOrCountedDuringTheCount_keepsItsOwn() {
+        val was = group(unreadCount = 1)
+        for (now in listOf(
+            was.copy(lastRead = Instant.fromEpochMilliseconds(2_000L), unreadCount = 0),
+            was.copy(lastRead = Instant.fromEpochMilliseconds(2_000L), latestMessageTimestamp = Instant.fromEpochMilliseconds(3_000L)),
+            was.copy(unreadCount = 2),
+        )) {
+            assertEquals(now, counted(was, now, count = 7, mentions = 1))
+            assertFalse(now.isAsCounted(was))
+        }
     }
 
     @Test
-    fun lastReadUnchanged_takesTheCountedValues() {
-        val counted = group(lastReadMs = 1_000L, unreadCount = 0)
-        val missing = group(lastReadMs = 1_000L, unreadCount = 3, unreadMentionCount = 1)
-
-        val result = applyUnreadCounts(
-            items = listOf(counted, missing),
-            lastReadAtQuery = mapOf(counted.id to counted.lastRead, missing.id to missing.lastRead),
-            unreadMap = mapOf(counted.id to 2),
-            mentionMap = mapOf(counted.id to 1),
-            trigger = "test",
-        )
-
-        assertEquals(2, result[0].unreadCount)
-        assertEquals(1, result[0].unreadMentionCount)
-        assertEquals(0, result[1].unreadCount)
-        assertEquals(0, result[1].unreadMentionCount)
+    fun gotMessagesDuringTheCount_countsThemOnTop() {
+        val was = group(unreadCount = 50, unreadMentionCount = 3)
+        val now = was.copy(latestMessageTimestamp = Instant.fromEpochMilliseconds(3_000L), unreadCount = 52, unreadMentionCount = 4)
+        assertFalse(now.isAsCounted(was))
+        assertEquals(now.copy(unreadCount = 2, unreadMentionCount = 1), counted(was, now, count = 0, mentions = 0))
+        assertEquals(now.copy(unreadCount = 72, unreadMentionCount = 6), counted(was, now, count = 70, mentions = 5))
+        val fewer = now.copy(unreadCount = 1, unreadMentionCount = 0)
+        assertEquals(now.copy(unreadCount = 7, unreadMentionCount = 2), counted(was, fewer, count = 7, mentions = 2))
     }
 
     @Test
-    fun conversationAddedDuringRecount_keepsItsOwnCounts() {
-        val added = group(lastReadMs = 1_000L, unreadCount = 1)
+    fun conversationAddedDuringTheCount_isNotCounted() = assertFalse(group(unreadCount = 1).isAsCounted(null))
 
-        val result = applyUnreadCounts(
-            items = listOf(added),
-            lastReadAtQuery = emptyMap(),
-            unreadMap = emptyMap(),
-            mentionMap = emptyMap(),
-            trigger = "test",
-        ).single()
+    @Test
+    fun anythingElseChangedDuringTheCount_takesTheCountedValues() {
+        val was = group(unreadCount = 0)
+        val renamed = was.copy(name = "new name", dirty = true)
+        assertEquals(renamed.copy(unreadCount = 2, unreadMentionCount = 1), counted(was, renamed, count = 2, mentions = 1))
+        assertTrue(renamed.isAsCounted(was))
+    }
 
-        assertEquals(1, result.unreadCount)
+    @Test
+    fun countedAsItWas_takesTheCountedValues() {
+        val one = group(unreadCount = 0)
+        assertEquals(one.copy(unreadCount = 2, unreadMentionCount = 1), counted(one, one, count = 2, mentions = 1))
+
+        val missing = group(unreadCount = 3, unreadMentionCount = 1)
+        assertEquals(missing.copy(unreadCount = 0, unreadMentionCount = 0), counted(missing, missing, count = 0, mentions = 0))
     }
 }

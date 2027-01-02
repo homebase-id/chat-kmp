@@ -172,9 +172,9 @@ fun SharePickerScreen(
             if (!isSearchActive) {
                 enrichedConversations
             } else {
-                enrichedConversations.filter {
-                    it.matchesShareQuery(searchQuery, effectiveSession)
-                }
+                enrichedConversations
+                    .filter { it.matchesShareQuery(searchQuery, effectiveSession) }
+                    .sortedByDescending { it.conversation.latestMessageTimestamp }
             }
         }
     }
