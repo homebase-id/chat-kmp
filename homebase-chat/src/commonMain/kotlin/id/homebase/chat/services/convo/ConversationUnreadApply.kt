@@ -25,10 +25,10 @@ internal fun ConversationUiModel.withUnreadCounts(count: Int?, mentions: Int?, t
     return copy(unreadCount = newCount, unreadMentionCount = newMentions)
 }
 
+/** Nothing changed that a count goes by since the row [was] so; false for one that wasn't there. */
+internal fun ConversationUiModel.isAsCounted(was: ConversationUiModel?): Boolean =
+    lastRead == was?.lastRead && latestMessageTimestamp == was.latestMessageTimestamp && unreadCount == was.unreadCount
+
 /** [now] with the unread number [counted] on it as it [was]; one read or written to since keeps its own. */
-internal fun withCounted(was: ConversationUiModel?, now: ConversationUiModel, counted: ConversationUiModel): MergedRow = when {
-    was == null || now.lastRead != was.lastRead || now.latestMessageTimestamp != was.latestMessageTimestamp ||
-        now.unreadCount != was.unreadCount -> MergedRow(now, countAgain = true)
-    counted === was -> MergedRow(now)
-    else -> MergedRow(now.copy(unreadCount = counted.unreadCount, unreadMentionCount = counted.unreadMentionCount))
-}
+internal fun withCounted(was: ConversationUiModel, now: ConversationUiModel, counted: ConversationUiModel): ConversationUiModel =
+    if (now.isAsCounted(was)) now.copy(unreadCount = counted.unreadCount, unreadMentionCount = counted.unreadMentionCount) else now

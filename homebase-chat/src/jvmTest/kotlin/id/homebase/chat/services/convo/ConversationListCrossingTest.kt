@@ -2,7 +2,6 @@ package id.homebase.chat.services.convo
 
 import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
-import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.chat.data.ConversationState
@@ -28,9 +27,6 @@ class ConversationListCrossingTest {
     private val base = System.currentTimeMillis()
 
     private val ids = List(1_999) { Uuid.random() } + XorIdUtil.getNewXorId(me.domainName, alice.domainName)
-
-    private suspend fun ConversationListHarness.hears(vararg files: HomebaseFile) =
-        fixture.eventBus.emit(BackendEvent.DataEvent.BatchReceived(fixture.chatDriveId, files.toList()))
 
     private fun longList(test: suspend ConversationListHarness.() -> Unit) = conversationList(me) {
         hears(*ids.map { conversationFile(it, base) }.toTypedArray())

@@ -39,11 +39,10 @@ class ConversationDeletionTest {
     }
 
     /** The sync also brings a chat of its own: once that one is in the list, the list is loaded anew. */
-    private suspend fun ConversationListHarness.syncs(meanwhile: suspend () -> Unit = {}): Uuid {
+    private suspend fun ConversationListHarness.syncs(): Uuid {
         val brought = Uuid.random()
         fixture.insertHomebaseFile(conversationFile(brought, base))
         stopped(BackendEvent.DriveResult.Completed, files = 1)
-        meanwhile()
         withTimeout(30_000) { stream.conversations.first { it.row(brought) != null } }
         return brought
     }
@@ -196,47 +195,22 @@ class ConversationDeletionTest {
         }
     }
 
-    /** Deletes [chats] one by one while the list is loaded anew, each at another point of the load; [stays] says how it has to end. */
-    private fun whileTheListIsLoaded(
-        before: suspend ConversationListHarness.(Uuid) -> Unit = {},
-        meanwhile: suspend ConversationListHarness.(Uuid) -> Unit,
-        stays: (ConversationState?) -> Boolean,
-    ) = conversationList(me) {
-        val chats = List(COUNT) { Uuid.random() }
-        chats.forEach { fixture.insertHomebaseFile(conversationFile(it, base)) }
-        syncs()
-        val longestMs = List(5) {
-            val startedAt = System.nanoTime()
-            syncs()
-            (System.nanoTime() - startedAt) / 1_000_000.0
-        }.max()
-        chats.take(ROUNDS).forEachIndexed { i, id ->
-            before(id)
-            syncs {
-                spin((longestMs * 1_000_000 * i / ROUNDS).toLong())
-                meanwhile(id)
-            }
-            takesInWhatCame()
-            val wrong = chats.take(i + 1).map { stream.getConversationById(it)?.conversationState }.filterNot(stays)
-            assertEquals(emptyList(), wrong, "in round $i of $ROUNDS")
-        }
-    }
-
     @Test
-    fun aReloadThatReadTheFileBeforeTheDeletionLeavesItAway() = whileTheListIsLoaded(
+    fun aReloadThatReadTheFileBeforeTheDeletionLeavesItAway() = whileTheListIsRefreshed(
+        before = { fixture.insertHomebaseFile(conversationFile(it, base)) },
+        refresh = { syncs() },
         meanwhile = { stream.onConversationDeleted(it) },
-        stays = { it == null },
+        right = { it == null },
     )
 
     @Test
-    fun aReloadThatReadTheFileBeforeTheServerTookTheDeletionLeavesItDeleted() = whileTheListIsLoaded(
-        before = { stream.onConversationDeleted(it) },
+    fun aReloadThatReadTheFileBeforeTheServerTookTheDeletionLeavesItDeleted() = whileTheListIsRefreshed(
+        before = {
+            fixture.insertHomebaseFile(conversationFile(it, base))
+            stream.onConversationDeleted(it)
+        },
+        refresh = { syncs() },
         meanwhile = { arrives(fileWith(it, ArchivalStatus.Removed)) },
-        stays = { it == ConversationState.Deleted },
+        right = { it?.conversationState == ConversationState.Deleted },
     )
-
-    private companion object {
-        const val COUNT = 400
-        const val ROUNDS = 100
-    }
 }

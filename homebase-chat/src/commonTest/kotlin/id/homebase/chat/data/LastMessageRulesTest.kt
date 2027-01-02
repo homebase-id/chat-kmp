@@ -268,7 +268,7 @@ class LastMessageRulesTest {
 
         listOf(
             mergeConversationFileUpdate(owing, sameFile),
-            mergeReloadedConversationRow(disk = sameFile, prior = owing).merged,
+            mergeReloadedConversationRow(disk = sameFile, prior = owing),
         ).forEach {
             assertTrue(it.isMarked)
             assertEquals("deleted", it.toStore()?.kind)
@@ -294,15 +294,13 @@ class LastMessageRulesTest {
         val read = conversation(latestMs = 5)
         val behind = conversation(latestMs = 5)
         fun ConversationUiModel.became(now: ConversationUiModel) =
-            withLoadedLastMessage(this, now, updateWithLatestMessage(chatMessage(alice, 5, "secret"), me)).merged
-        val inserted = conversation()
+            withLoadedLastMessage(this, now, updateWithLatestMessage(chatMessage(alice, 5, "secret"), me))
 
         val rows = listOf(
             quiet.became(quiet),
             deleted.became(deleted.hears(chatMessage(alice, 5, "", isDeleted = true))),
             read.became(read.reads(5)),
             behind.became(behind.hears(chatMessage(alice, 3, "an older one"))),
-            withLoadedLastMessage(null, inserted, conversation()).merged,
         )
         assertEquals("secret", rows[0].lastMessage?.text)
         assertEquals("deleted", rows[1].lastMessage?.kind)
@@ -311,12 +309,11 @@ class LastMessageRulesTest {
         assertEquals("secret", rows[2].lastMessage?.text)
         assertTrue(rows[2].dirty)
         assertEquals("secret", rows[3].lastMessage?.text)
-        assertEquals(inserted, rows[4])
     }
 
     /** [was] as a load finds it, which then puts [message] in it; its mark is cleared meanwhile. */
     private fun clearedWhileLoading(was: ConversationUiModel, message: MessageUiModel): ConversationUiModel =
-        was.copy(previewDue = false).let { withLoadedLastMessage(was, it, it.updateWithLatestMessage(message, me)).merged }
+        was.copy(previewDue = false).let { withLoadedLastMessage(was, it, it.updateWithLatestMessage(message, me)) }
 
     @Test
     fun aMarkClearedDuringALoadStaysCleared() {
@@ -332,10 +329,10 @@ class LastMessageRulesTest {
     fun aRowNothingHappenedToIsAsTheLoadHasItAndKeepsItsMark() {
         val due = conversation(stored = stored("read", 5), lastReadMs = 5, latestMs = 5).copy(previewDue = true)
         val unmarked = due.copy(previewDue = false)
-        assertEquals(due, withLoadedLastMessage(due, due, unmarked).merged)
+        assertEquals(due, withLoadedLastMessage(due, due, unmarked))
 
         val loaded = unmarked.updateWithLatestMessage(chatMessage(alice, 6, "unread"), me)
-        assertEquals(loaded.copy(previewDue = true), withLoadedLastMessage(due, due, loaded).merged)
+        assertEquals(loaded.copy(previewDue = true), withLoadedLastMessage(due, due, loaded))
     }
 
     @Test
@@ -359,7 +356,7 @@ class LastMessageRulesTest {
         val row = conversation(latestMs = 3)
         val file = conversation(id = row.id, stored = stored("read on my phone", 5), latestMs = 5, hasHadMessages = true)
         assertEquals("read on my phone", mergeConversationFileUpdate(row, file).lastMessage?.text)
-        assertEquals("read on my phone", mergeReloadedConversationRow(disk = file, prior = row).merged.lastMessage?.text)
+        assertEquals("read on my phone", mergeReloadedConversationRow(disk = file, prior = row).lastMessage?.text)
     }
 
     // endregion

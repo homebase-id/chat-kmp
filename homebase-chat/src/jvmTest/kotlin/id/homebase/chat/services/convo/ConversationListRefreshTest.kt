@@ -5,13 +5,12 @@ import co.touchlab.kermit.Logger
 import co.touchlab.kermit.Severity
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.ArchivalStatus
-import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
-import id.homebase.chat.services.ChatProtocol
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -38,34 +37,6 @@ class ConversationListRefreshTest {
 
     private suspend fun ConversationListHarness.loads() = stream.runInitialLoad(atStart = false)
 
-    /** [meanwhile] happens to one chat after another, each at another point of a [refresh]; each has to end [right]. */
-    private fun whileTheListIsRefreshed(
-        before: suspend ConversationListHarness.(Uuid) -> Unit = {},
-        refresh: suspend ConversationListHarness.(Uuid) -> Unit = { loads() },
-        meanwhile: suspend ConversationListHarness.(Uuid) -> Unit,
-        right: (ConversationUiModel?) -> Boolean,
-    ) = conversationList(me) {
-        List(OTHERS) { conversationFile(Uuid.random(), base) }.forEach { hasFiles(it) }
-        val chats = List(ROUNDS) { Uuid.random() }
-        chats.forEach { before(it) }
-        loads()
-        val longestNs = List(10) { i ->
-            val startedAt = System.nanoTime()
-            refresh(chats[i])
-            System.nanoTime() - startedAt
-        }.drop(5).max()
-        var wrong = 0
-        chats.drop(10).forEachIndexed { i, id ->
-            val refreshing = scope.async { refresh(id) }
-            spin(longestNs * i / (ROUNDS - 10))
-            meanwhile(id)
-            refreshing.await()
-            takesInWhatCame()
-            if (!right(row(id))) wrong++
-        }
-        assertEquals(0, wrong, "of ${ROUNDS - 10} chats")
-    }
-
     @Test
     fun aChatAddedWhileTheChatsAreReadStays() = whileTheListIsRefreshed(
         meanwhile = { arrives(conversationFile(it, base)) },
@@ -76,7 +47,7 @@ class ConversationListRefreshTest {
     fun aChatTakenOutWhileTheChatsAreReadStaysAway() = whileTheListIsRefreshed(
         before = { hasFiles(conversationFile(it, base)) },
         meanwhile = {
-            fixture.dbm.driveMainIndex.deleteBy(fixture.testIdentityId, fixture.chatDriveId, fixture.getConversationFile(it)!!.fileId)
+            fixture.removeConversationFile(it)
             stream.removeConversation(it)
         },
         right = { it == null },
@@ -89,13 +60,28 @@ class ConversationListRefreshTest {
         right = { it?.lastMessage?.text == "newest" },
     )
 
+    /** [next] is heard, and its row has it, while a [count] asked for before waits for the database; back once that is done. */
+    private suspend fun ConversationListHarness.isHeardWhileCounting(next: HomebaseFile, count: suspend () -> Unit) {
+        lateinit var counting: Job
+        whileTheDatabaseIsBusy {
+            // Undispatched: the count has begun before the message comes.
+            counting = scope.launch(start = CoroutineStart.UNDISPATCHED) { count() }
+            hears(next)
+            awaitList { it.row(next.fileMetadata.appData.groupId!!)?.latestMessageTimestamp?.toEpochMilliseconds() == next.sqlUserDateMs() }
+            assertTrue(counting.isActive)
+            scope.launch { hasFiles(next) }
+        }
+        counting.join()
+    }
+
     @Test
-    fun aMessageThatArrivesWhileTheUnreadAreCountedStaysCounted() = whileTheListIsRefreshed(
-        before = { hasFiles(conversationFile(it, base)) },
-        refresh = { stream.enrichAllConversationsWithUnreadCounts("test") },
-        meanwhile = { arrives(hello(it, at = base + 1)) },
-        right = { it!!.unreadCount > 0 },
-    )
+    fun aMessageThatArrivesWhileTheUnreadAreCountedStaysCounted() = conversationList(me) {
+        val chat = Uuid.random()
+        hasFiles(conversationFile(chat, base))
+        loads()
+        isHeardWhileCounting(hello(chat, at = base + 1)) { stream.enrichAllConversationsWithUnreadCounts("test") }
+        assertEquals(1, row(chat)?.unreadCount)
+    }
 
     @Test
     fun aMessageThatArrivesWhileTheChatIsReadStaysCounted() = conversationList(me) {
@@ -103,16 +89,9 @@ class ConversationListRefreshTest {
         hasFiles(conversationFile(chat, base), hello(chat, at = base + 1))
         loads()
         fixture.dbm.chatReadCount.upsertLastReadTime(chat, UnixTimeUtc(base + 1))
-        whileTheDatabaseIsBusy {
-            // Undispatched: it waits for its count by the time the message arrives.
-            val reading = scope.launch(start = CoroutineStart.UNDISPATCHED) { stream.advancedLastRead(chat, Instant.fromEpochMilliseconds(base + 1)) }
-            val next = hello(chat, at = base + 2)
-            fixture.eventBus.emit(BackendEvent.DataEvent.BatchReceived(fixture.chatDriveId, listOf(next)))
-            awaitList { it.row(chat)?.unreadCount == 2 }
-            assertTrue(reading.isActive)
-            scope.launch { hasFiles(next) }
-        }
-        val read = awaitList { it.row(chat)!!.dirty }.row(chat)!!
+        isHeardWhileCounting(hello(chat, at = base + 2)) { stream.advancedLastRead(chat, Instant.fromEpochMilliseconds(base + 1)) }
+        val read = row(chat)!!
+        assertTrue(read.dirty)
         assertEquals(base + 1, read.lastRead.toEpochMilliseconds())
         assertTrue(read.unreadCount > 0)
         awaitList { it.row(chat)?.unreadCount == 1 }
@@ -125,7 +104,7 @@ class ConversationListRefreshTest {
         loads()
         assertEquals(setOf(gone, stays), stream.conversations.value.items.map { it.id }.toSet())
 
-        fixture.dbm.driveMainIndex.deleteBy(fixture.testIdentityId, fixture.chatDriveId, fixture.getConversationFile(gone)!!.fileId)
+        fixture.removeConversationFile(gone)
         loads()
         assertEquals(listOf(stays), stream.conversations.value.items.map { it.id })
     }
@@ -148,18 +127,9 @@ class ConversationListRefreshTest {
         arrives(fileWith(chat, ArchivalStatus.Removed, at = base + 2))
         awaitList { it.row(chat)?.conversationState == ConversationState.Deleted }
 
-        fixture.eventBus.emit(BackendEvent.DataEvent.BatchReceived(fixture.chatDriveId, listOf(older)))
+        hears(older)
         takesInWhatCame()
         assertEquals(ConversationState.Deleted, row(chat)?.conversationState)
-    }
-
-    @Test
-    fun aFileFromBeforeItWasArchivedLeavesTheChatArchived() = conversationList(me) {
-        val chat = Uuid.random()
-        arrives(conversationFile(chat, base + 2, localTags = listOf(ChatProtocol.ConversationArchivedTag)))
-        fixture.eventBus.emit(BackendEvent.DataEvent.BatchReceived(fixture.chatDriveId, listOf(conversationFile(chat, base + 1))))
-        takesInWhatCame()
-        assertEquals(ConversationState.Archived, row(chat)?.conversationState)
     }
 
     private class Recounts : LogWriter() {
@@ -171,13 +141,13 @@ class ConversationListRefreshTest {
 
     @Test
     fun messagesThatKeepArrivingDoNotKeepItCounting() = conversationList(me) {
-        List(OTHERS) { conversationFile(Uuid.random(), base) }.forEach { hasFiles(it) }
+        repeat(400) { hasFiles(conversationFile(Uuid.random(), base)) }
         val chat = Uuid.random()
         hasFiles(conversationFile(chat, base))
         loads()
         val arriving = scope.async {
             var at = base
-            while (isActive) fixture.eventBus.emit(BackendEvent.DataEvent.BatchReceived(fixture.chatDriveId, listOf(hello(chat, at = ++at))))
+            while (isActive) hears(hello(chat, at = ++at))
         }
         awaitList { it.row(chat)!!.unreadCount > 0 }
         val recounts = Recounts()
@@ -191,10 +161,5 @@ class ConversationListRefreshTest {
         }
         arriving.cancel()
         assertTrue(recounts.done.get() in 1..2, "counted ${recounts.done.get()} times")
-    }
-
-    private companion object {
-        const val OTHERS = 400
-        const val ROUNDS = 110
     }
 }

@@ -97,10 +97,10 @@ class ConversationReloadMergeTest {
             prior = enrichedInMemory(lastMessage = "hello there"),
         )
 
-        assertEquals("hello there", result.merged.lastMessage?.text)
-        assertFalse(result.merged.isKnownEmpty, "that is the 'No messages yet' flash")
-        assertEquals(40, result.merged.lastMessageHere?.deliveryStatus)
-        assertEquals(alice, result.merged.lastMessageFrom)
+        assertEquals("hello there", result.lastMessage?.text)
+        assertFalse(result.isKnownEmpty, "that is the 'No messages yet' flash")
+        assertEquals(40, result.lastMessageHere?.deliveryStatus)
+        assertEquals(alice, result.lastMessageFrom)
     }
 
     @Test
@@ -110,23 +110,21 @@ class ConversationReloadMergeTest {
             prior = enrichedInMemory(unreadCount = 3, lastRead = 5_000L, dirty = true),
         )
 
-        assertEquals(3, result.merged.unreadCount)
-        assertEquals(Instant.fromEpochMilliseconds(5_000L), result.merged.lastRead)
-        assertTrue(result.merged.dirty, "an un-flushed lastRead advance still owes a push")
-        assertFalse(result.countAgain)
+        assertEquals(3, result.unreadCount)
+        assertEquals(Instant.fromEpochMilliseconds(5_000L), result.lastRead)
+        assertTrue(result.dirty, "an un-flushed lastRead advance still owes a push")
     }
 
-    /** A peer device's read echo arrives on disk ahead of ours: adopt it and report it. */
+    /** A peer device's read echo arrives on disk ahead of ours: adopt it. */
     @Test
-    fun remoteReadAdvanceIsAdoptedAndReported() {
+    fun remoteReadAdvanceIsAdopted() {
         val result = mergeReloadedConversationRow(
             disk = diskBasic(lastRead = 9_000L),
             prior = enrichedInMemory(lastRead = 5_000L, dirty = true),
         )
 
-        assertEquals(Instant.fromEpochMilliseconds(9_000L), result.merged.lastRead)
-        assertFalse(result.merged.dirty, "the remote read caught up with ours; nothing to push")
-        assertTrue(result.countAgain)
+        assertEquals(Instant.fromEpochMilliseconds(9_000L), result.lastRead)
+        assertFalse(result.dirty, "the remote read caught up with ours; nothing to push")
     }
 
     /** The sort key never regresses behind what the message pipeline resolved. */
@@ -137,7 +135,7 @@ class ConversationReloadMergeTest {
             prior = enrichedInMemory(latestMs = 10_000L),
         )
 
-        assertEquals(Instant.fromEpochMilliseconds(10_000L), result.merged.latestMessageTimestamp)
+        assertEquals(Instant.fromEpochMilliseconds(10_000L), result.latestMessageTimestamp)
     }
 
     @Test
@@ -147,7 +145,7 @@ class ConversationReloadMergeTest {
             prior = enrichedInMemory(latestMs = 10_000L),
         )
 
-        assertEquals(Instant.fromEpochMilliseconds(12_000L), result.merged.latestMessageTimestamp)
+        assertEquals(Instant.fromEpochMilliseconds(12_000L), result.latestMessageTimestamp)
     }
 
     /**
@@ -161,7 +159,7 @@ class ConversationReloadMergeTest {
             prior = enrichedInMemory(lastMessage = "hello there"),
         )
 
-        assertNull(result.merged.lastMessage)
+        assertNull(result.lastMessage)
     }
 
     @Test
@@ -171,14 +169,14 @@ class ConversationReloadMergeTest {
             prior = enrichedInMemory(lastMessage = "hello there"),
         )
 
-        assertNull(result.merged.lastMessage)
+        assertNull(result.lastMessage)
     }
 
     @Test
     fun readAdvancedDuringTheQuerySurvivesTheReload() {
         val disk = diskBasic(latestMs = 5_000L, lastRead = 1_000L)
 
-        val row = mergeReloadedConversationRow(disk, prior = disk.advancedLastRead(Instant.fromEpochMilliseconds(5_000L))).merged
+        val row = mergeReloadedConversationRow(disk, prior = disk.advancedLastRead(Instant.fromEpochMilliseconds(5_000L)))
 
         assertEquals(5_000L, row.lastRead.toEpochMilliseconds())
         assertTrue(row.dirty)
@@ -189,7 +187,7 @@ class ConversationReloadMergeTest {
         val row = mergeReloadedConversationRow(
             prior = enrichedInMemory(state = ConversationState.Left),
             disk = diskBasic(state = ConversationState.Removed),
-        ).merged
+        )
 
         assertEquals(ConversationState.Left, row.conversationState)
     }
@@ -198,13 +196,13 @@ class ConversationReloadMergeTest {
     fun reloadTakesWhenWeLeftFromTheFile() {
         val left = enrichedInMemory(state = ConversationState.Left).copy(exitedAt = Instant.fromEpochMilliseconds(1_000))
         val disk = diskBasic(state = ConversationState.Left).copy(exitedAt = Instant.fromEpochMilliseconds(2_000))
-        assertEquals(disk.exitedAt, mergeReloadedConversationRow(disk, left).merged.exitedAt)
+        assertEquals(disk.exitedAt, mergeReloadedConversationRow(disk, left).exitedAt)
     }
 
     @Test
     fun reloadShowsThatWeWereAddedAgain() {
         val left = enrichedInMemory(state = ConversationState.Left).copy(exitedAt = Instant.fromEpochMilliseconds(1_000))
-        val row = mergeReloadedConversationRow(diskBasic(state = ConversationState.RejoinPending), left).merged
+        val row = mergeReloadedConversationRow(diskBasic(state = ConversationState.RejoinPending), left)
         assertEquals(ConversationState.RejoinPending, row.conversationState)
         assertNull(row.exitedAt)
     }
@@ -214,7 +212,7 @@ class ConversationReloadMergeTest {
         val before = enrichedInMemory(lastMessage = "earlier", latestMs = 5_000)
         val loaded = enrichedInMemory(lastMessage = "after", latestMs = 20_000)
         val now = before.copy(exitedAt = Instant.fromEpochMilliseconds(10_000))
-        assertEquals("earlier", withLoadedLastMessage(before, now, loaded).merged.lastMessage?.text)
+        assertEquals("earlier", withLoadedLastMessage(before, now, loaded).lastMessage?.text)
     }
 
     @Test
@@ -231,7 +229,7 @@ class ConversationReloadMergeTest {
         val away = listOf(ConversationState.Deleted, ConversationState.Archived)
         for ((now, before) in away.flatMap { listOf(it to ConversationState.Active, ConversationState.Active to it) }) {
             fun statesWith(file: ConversationUiModel) = at(20, now).let {
-                setOf(mergeReloadedConversationRow(disk = file, prior = it).merged, mergeConversationFileUpdate(existing = it, incoming = file))
+                setOf(mergeReloadedConversationRow(disk = file, prior = it), mergeConversationFileUpdate(existing = it, incoming = file))
             }.map { it.conversationState }.toSet()
             assertEquals(setOf(now), statesWith(at(10, before)))
             assertEquals(setOf(before), statesWith(at(21, before)))

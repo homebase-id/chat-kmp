@@ -20,8 +20,8 @@ internal class ConversationListState {
     val flow: StateFlow<ConversationsData> = state.asStateFlow()
     val now: ConversationsData get() = state.value
 
-    /** The list as one step found it and as that step left it. The unread numbers [toCount] may be wrong after a [refresh]. */
-    class Change(val before: ConversationsData, val after: ConversationsData, val toCount: List<Uuid> = emptyList())
+    /** The list as one step found it and as that step left it. */
+    class Change(val before: ConversationsData, val after: ConversationsData)
 
     fun change(step: (ConversationsData) -> ConversationsData): Change = change({ it }, step)
 
@@ -32,36 +32,25 @@ internal class ConversationListState {
     }
 
     /**
-     * Puts what [read] finds in the rows, by id, in the list. That is only as new as the moment the read began: [merge] gets
-     * the row as it then was, null when it wasn't there, as it now is, and as read. One added meanwhile stays, one taken out
-     * meanwhile stays away. When it [readsAll] chats, one that was there and isn't found goes: its file is gone.
+     * Puts the rows [read] returns, by id, in the list: every one it was given that still exists, and the new ones. They are
+     * only as new as the moment the read began, so one that is there is [merge]d, given as it then was, as it is and as read;
+     * one added since stays, and one taken out since stays away.
      */
     suspend fun refresh(
         read: suspend (Map<Uuid, ConversationUiModel>) -> Map<Uuid, ConversationUiModel>,
-        readsAll: Boolean = false,
         finish: (ConversationsData) -> ConversationsData,
-        merge: (was: ConversationUiModel?, now: ConversationUiModel, read: ConversationUiModel) -> MergedRow,
+        merge: (was: ConversationUiModel, now: ConversationUiModel, read: ConversationUiModel) -> ConversationUiModel,
     ): Change {
         val known = now.items.associateBy { it.id }
         val found = read(known)
-        lateinit var toCount: List<Uuid>
-        val change = change { list ->
+        return change { list ->
             val here = list.items.associateBy { it.id }
-            val count = mutableListOf<Uuid>()
-            val rows = (if (readsAll) found.keys + here.keys else here.keys).mapNotNull { id ->
+            finish(list.copy(items = (here.keys + found.keys).mapNotNull { id ->
                 val row = here[id]
                 val new = found[id]
-                when {
-                    row == null -> new?.takeUnless { id in known || list.keepsOut(it) }
-                    new != null -> merge(known[id], row, new).also { if (it.countAgain) count += id }.merged
-                    id in known -> row.takeUnless { readsAll }
-                    else -> row.also { count += id }
-                }
-            }
-            toCount = count
-            finish(list.copy(items = rows))
+                if (row != null && new != null) merge(known[id] ?: row, row, new) else (row ?: new).takeUnless { id in known }
+            }))
         }
-        return Change(change.before, change.after, toCount)
     }
 
     /** Changes nothing when the row isn't there. */
@@ -99,11 +88,8 @@ internal class ConversationListState {
     }
 }
 
-/** A row with what was read for it. [countAgain]: its unread number may not be right, and only a new count can say. */
-internal class MergedRow(val merged: ConversationUiModel, val countAgain: Boolean = false)
-
 /** [row] is of a chat being deleted, and doesn't say that it is deleted by now. */
-internal fun ConversationsData.keepsOut(row: ConversationUiModel): Boolean =
+private fun ConversationsData.keepsOut(row: ConversationUiModel): Boolean =
     row.id in beingDeleted && row.conversationState != ConversationState.Deleted
 
 internal fun ConversationsData.row(id: Uuid): ConversationUiModel? = items.firstOrNull { it.id == id }

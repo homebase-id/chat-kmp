@@ -4,9 +4,9 @@ import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
 
 /** Left stays when a server's answer lacks the tag. Only an old-style group then still has us as a member. */
-private fun ConversationUiModel.keepingLeft(prior: ConversationUiModel?): ConversationUiModel {
+private fun ConversationUiModel.keepingLeft(prior: ConversationUiModel): ConversationUiModel {
     val lacksTheTag = conversationState == ConversationState.Removed || isLegacyGroup && !conversationState.isPlaceholder
-    return if (prior?.conversationState != ConversationState.Left || !lacksTheTag) this
+    return if (prior.conversationState != ConversationState.Left || !lacksTheTag) this
     else copy(conversationState = ConversationState.Left, exitedAt = exitedAt ?: prior.exitedAt)
 }
 
@@ -79,27 +79,15 @@ internal fun mergeConversationFileUpdate(
 }
 
 /**
- * Pure merge of one freshly mapped disk row ([disk], straight out of
- * [ConversationMapper.mapToBasic]) against the [prior] in-memory row it replaces during a
- * full reload ([ConversationStream.loadBasicConversations]). Another device's read that came
- * with it changes the unread number.
- *
- * Enforces the same ownership rule as [mergeConversationFileUpdate], on the other path that
- * produces basic rows: `mapToBasic` has no message, only what the file kept of the last one,
- * so a wholesale replace blanks or ages every resolved snippet until `enrichWithLastMessages` re-runs its JOIN (115-343ms on
- * a Redmi Note 5 Pro), which is the list-wide snippet flash on app open. Derived state that
- * only lives in memory (`unreadCount`, an un-flushed lastRead advance and its owe-push
- * `dirty`) is carried across for the same reason.
- *
- * Deleted/Invalid placeholders carry nothing: they are not the same conversation any more,
- * and `enrichWithLastMessages` has no message row to correct a stale preview with.
+ * [disk], a row that a load mapped from its file, with what only [prior], the row in the list, has: its messages, its
+ * unread number and a read still to be sent. A deleted or broken one keeps no message, nothing would correct it.
  */
 internal fun mergeReloadedConversationRow(
     disk: ConversationUiModel,
     prior: ConversationUiModel,
-): MergedRow {
+): ConversationUiModel {
     val file = disk.keepingLeft(prior)
-    if (prior.wasPutAwayOrBackSince(file)) return MergedRow(prior)
+    if (prior.wasPutAwayOrBackSince(file)) return prior
 
     val reconciled = prior.reconciledWithRemoteLastRead(disk.lastRead)
     val withLocalState = file.copy(
@@ -110,7 +98,7 @@ internal fun mergeReloadedConversationRow(
         momentsSeenUpTo = listOfNotNull(prior.momentsSeenUpTo, disk.momentsSeenUpTo).maxOrNull(),
     )
 
-    val merged = if (disk.conversationState.isPlaceholder) {
+    return if (disk.conversationState.isPlaceholder) {
         withLocalState
     } else {
         withLocalState.copy(
@@ -124,26 +112,24 @@ internal fun mergeReloadedConversationRow(
             ),
         )
     }
-
-    return MergedRow(merged, countAgain = reconciled.lastRead != prior.lastRead)
 }
 
 /**
  * [now] with the last message that a load begun at [was] put in [loaded]. What it got meanwhile stays.
  * A preview due in [loaded] is one the load itself made due: what was due before it may be written by now.
  */
-internal fun withLoadedLastMessage(was: ConversationUiModel?, now: ConversationUiModel, loaded: ConversationUiModel): MergedRow {
+internal fun withLoadedLastMessage(was: ConversationUiModel, now: ConversationUiModel, loaded: ConversationUiModel): ConversationUiModel {
     // Loaded under another exitedAt; the change of it loads again.
-    if (was == null || now.exitedAt != was.exitedAt) return MergedRow(now)
+    if (now.exitedAt != was.exitedAt) return now
     val here = now.newestMessage
     val hasHeard = here != was.newestMessage && (here == null || loaded.newestMessage == null || here.at >= loaded.newestMessage.at)
-    return MergedRow(now.copy(
+    return now.copy(
         newestMessage = if (hasHeard) here else loaded.newestMessage,
         storedPreview = if (now.storedPreview != was.storedPreview) now.storedPreview else loaded.storedPreview,
         previewDue = now.previewDue || loaded.previewDue,
         latestMessageTimestamp = if (now.latestMessageTimestamp != was.latestMessageTimestamp) maxOf(now.latestMessageTimestamp, loaded.latestMessageTimestamp)
         else loaded.latestMessageTimestamp,
-    ))
+    )
 }
 
 /** Appends [conversation] unless its id is already listed; a keyed LazyColumn crashes on a duplicate id. */
