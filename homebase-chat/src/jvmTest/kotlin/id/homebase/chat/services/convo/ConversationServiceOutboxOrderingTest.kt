@@ -8,6 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.test.runTest
 
 /**
@@ -288,6 +289,24 @@ class ConversationServiceOutboxOrderingTest {
                     request.transitOptions?.recipients?.map { it.domainName }?.toSet(),
                     "outbox row $uid must enqueue every peer, and not self, as a transit recipient",
                 )
+            }
+        }
+    }
+
+    /** Behind the last message, one that fails would hold them for hours. */
+    @Test
+    fun emergencyNoticesWaitOnlyForTheChatsFile() = runTest {
+        ConversationServiceTestFixture().use { fixture ->
+            val service = fixture.build(scope = this)
+            val alice = OdinId("alice.test")
+            val calls = fixture.statusMessageSender.calls
+            for (send in listOf<suspend () -> Uuid?>(
+                { service.sendEmergencyContactDesignation(alice) },
+                { service.sendEmergencyLocateRequest(alice, explanation = "", windowHours = 1, ambush = false) },
+                { service.sendEmergencyContactRevocation(alice) },
+            )) {
+                calls.clear()
+                assertEquals(send(), calls.first().previousMessageUniqueId)
             }
         }
     }

@@ -154,7 +154,7 @@ Each row: check name → what FAIL means → most likely cause.
 |---|---|
 | `preFileExists` | (WARN only) Conversation row exists in the UI/index but the underlying file is missing. STEP 2 will throw. |
 | `guard` | Group is not in `[Left, RejoinPending, Removed, Archived]`. The UI offered Delete in error. Or: leaveGroup didn't actually flip state. |
-| `step1Enqueue` | `DeleteFilesByGroupIdOutboxRequest` could not be queued. Server-side delete will not happen. One that is already queued for the chat (deleted or cleared before) passes. |
+| `step1Enqueue` | `DeleteFilesByGroupIdOutboxRequest` could not be queued. Server-side delete will not happen. |
 | `step2Update` | `updateConversationInternal(archivalStatus=Removed, distribute=false)` threw. Server-side delete is queued but local file is NOT marked Removed. UI will continue to show the conversation. |
 | `postArchivalStatus` | `step2Update` returned but file's archivalStatus is not Removed. **Same root cause as `postArchivalStatusApplied` in `updateConversationInternal`.** |
 | `postVersionTagChanged` | versionTag did not change between pre/post. Update was a no-op or never reached the file index. |
@@ -188,7 +188,7 @@ Each row: check name → what FAIL means → most likely cause.
 
 | Check | FAIL means |
 |---|---|
-| `enqueue` | The request could not be queued. Clear NOT performed. One that is already queued for the chat passes. |
+| `enqueue` | The request could not be queued. Clear NOT performed. |
 
 ### `healGroupDistribution`
 
@@ -253,8 +253,8 @@ These wrap the call in try/catch; FAIL means the inner call (typically
 
 A previous incomplete operation left a same-uniqueId row in the outbox.
 Subsequent `tryEnqueue` calls on the same uniqueId answer `AlreadyQueued`.
-Deleting or clearing a chat is not one of these: there the queued request
-does the work, and the check passes.
+Deleting or clearing a chat is not one of these: there the new request
+replaces the queued one.
 
 ```
 [writeConversationFile] BUG? outboxEnqueue: uploadService.upload → AlreadyQueued(...) ...

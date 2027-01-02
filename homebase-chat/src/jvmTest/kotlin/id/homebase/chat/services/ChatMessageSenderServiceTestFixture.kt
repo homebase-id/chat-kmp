@@ -163,18 +163,19 @@ class ChatMessageSenderServiceTestFixture : AutoCloseable {
      * this to verify "the message waits for the conversation row" without
      * standing up the full [ConversationService] graph.
      *
-     * The row is inserted via the real [outboxSync.tryEnqueue] using a minimal
+     * The row is inserted via the real [outboxSync.replaceEnqueue] using a minimal
      * [DeleteFilesByGroupIdOutboxRequest] — type doesn't matter for the chain
      * test (the checkout SQL only cares about the uniqueId / dependencyUniqueId
      * pair), and this request doesn't require encryption or attached payloads.
      */
     suspend fun enqueuePendingConversationFileRow(conversationId: Uuid) {
-        outboxSync.tryEnqueue(
+        outboxSync.replaceEnqueue(
             id.homebase.api.client.drives.files.DeleteFilesByGroupIdOutboxRequest(
                 driveId = chatDriveId,
                 groupIds = listOf(conversationId),
             ),
             uniqueId = conversationId,
+            dependencyUniqueId = null,
         )
     }
 

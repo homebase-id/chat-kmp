@@ -1,6 +1,7 @@
 package id.homebase.chat.services.convo
 
 import id.homebase.api.client.ServerException
+import id.homebase.api.client.StorageFullException
 import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.ArchivalStatus
@@ -37,6 +38,7 @@ class DeletionKeepsItsOrderTest {
     private val bob = OdinId("bob.test")
     private val chat = XorIdUtil.getNewXorId(me.domainName, alice.domainName)
     private val otherChat = XorIdUtil.getNewXorId(me.domainName, bob.domainName)
+    private val deletion = OutboxSync.groupDeletionKey(chat)
 
     /** Our own server: as the real one, it deletes every message of the chat it has when the request runs, and tells the app of each change. */
     private class Server : OutboxUploader {
@@ -123,6 +125,17 @@ class DeletionKeepsItsOrderTest {
     }
 
     private suspend fun ConversationListHarness.rows(type: Long) = fixture.dbm.outbox.selectByDriveAndType(fixture.chatDriveId, type)
+
+    /** What each of [ids] waits for of what is queued. */
+    private suspend fun ConversationListHarness.waits(vararg ids: Uuid): List<Uuid?> = ids.map { id ->
+        fixture.dbm.outbox.selectByDriveAndUnique(fixture.chatDriveId, id)!!.dependencyUniqueId?.takeIf { fixture.dbm.outbox.existsByUniqueId(it) }
+    }
+
+    private suspend fun ConversationListHarness.assertDeleted() {
+        awaitList { it.row(chat)?.conversationState == ConversationState.Deleted }
+        assertEquals(ArchivalStatus.Removed, server.status[chat])
+        assertTrue(server.messages.none { it.value == chat })
+    }
 
     private fun failing(type: Long): suspend (Long) -> Unit = { if (it == type) throw ServerException(500, null, null) }
 
@@ -218,8 +231,7 @@ class DeletionKeepsItsOrderTest {
         service.deleteConversation(chat)
         val elsewhere = writes("to bob", otherChat)
         sendsTheDeletionTwice { withTimeout(5_000) { while (!server.messages.containsKey(elsewhere)) delay(5) } }
-        awaitList { it.row(chat)?.conversationState == ConversationState.Deleted }
-        assertEquals(ArchivalStatus.Removed, server.status[chat])
+        assertDeleted()
         assertEquals(setOf(elsewhere), server.messages.keys.toSet())
     }
 
@@ -248,6 +260,91 @@ class DeletionKeepsItsOrderTest {
         assertHasOnly(new, lastText = "new")
     }
 
+    @Test
+    fun whatWasWrittenBeforeClearingIsDeletedToo() = withTheChat {
+        val before = writes("before")
+        service.clearConversation(chat)
+        val new = writes("new")
+        assertEquals(listOf(null, before, deletion), waits(before, deletion, new))
+        goesOnline()
+        awaitSent()
+        assertHasOnly(new, lastText = "new")
+    }
+
+    @Test
+    fun whatWasWrittenBetweenTwoClearingsIsDeletedToo() = withTheChat {
+        has("old")
+        service.clearConversation(chat)
+        val one = writes("one")
+        val two = writes("two")
+        service.clearConversation(chat)
+        val new = writes("new")
+        assertEquals(listOf(null, one, two, deletion), waits(one, two, deletion, new))
+        goesOnline()
+        awaitSent()
+        assertHasOnly(new, lastText = "new")
+    }
+
+    @Test
+    fun clearedAndThenDeletedItLeavesNothing() = withTheChat {
+        val before = writes("before")
+        service.clearConversation(chat)
+        val between = writes("between")
+        service.deleteConversation(chat)
+        assertEquals(listOf(null, null, between, deletion), waits(before, between, deletion, chat))
+        goesOnline()
+        awaitSent()
+        assertDeleted()
+    }
+
+    @Test
+    fun whatWasWrittenBetweenTwoDeletionsIsDeletedToo() = withTheChat {
+        has("old")
+        val (one, two) = deletesStartsAgainAndWritesTwo()
+        service.deleteConversation(chat)
+        assertEquals(listOf(null, one, two, deletion), waits(one, two, deletion, chat))
+        goesOnline()
+        awaitSent()
+        assertDeleted()
+    }
+
+    @Test
+    fun startedAgainAndClearedItKeepsOnlyWhatIsWrittenThen() = withTheChat {
+        has("old")
+        val (one, two) = deletesStartsAgainAndWritesTwo()
+        service.clearConversation(chat)
+        val new = writes("new")
+        assertEquals(listOf(null, chat, one, two, deletion), waits(chat, one, two, deletion, new))
+        goesOnline()
+        awaitSent()
+        assertHasOnly(new, lastText = "new")
+    }
+
+    /** Deleted before it was sent, the last message is no longer there to wait for. */
+    @Test
+    fun afterAMessageThatIsNeverSentTheNextStillWaits() = withTheChat {
+        has("old")
+        service.clearConversation(chat)
+        fixture.outboxSync.cancelPending(fixture.chatDriveId, writes("never sent"))
+        val new = writes("new")
+        assertEquals(listOf<Uuid?>(deletion), waits(new))
+        goesOnline()
+        awaitSent()
+        assertHasOnly(new, lastText = "new")
+    }
+
+    /** Deleting is how one makes room for it. */
+    @Test
+    fun aDeletionDoesNotWaitForWhatOurServerHasNoRoomFor() = withTheChat {
+        has("old")
+        val photo = writes("a photo")
+        server.before = { if (it == DriveOutboxUploader.UploadNewFile) throw StorageFullException(retryAfter = null, problem = null) }
+        goesOnline()
+        withTimeout(5_000) { while (fixture.outboxSync.pendingRowSnapshot(fixture.chatDriveId, photo)?.lastError == null) delay(5) }
+        service.deleteConversation(chat)
+        assertDeleted()
+    }
+
     /** The other person would get the message of a chat they don't have. */
     @Test
     fun clearedBeforeItWasSentItsFileStillGoesBeforeTheMessage() = withTheChat {
@@ -256,9 +353,9 @@ class DeletionKeepsItsOrderTest {
         fixture.conversations.register(testConversation(started, me.domainName, listOf(carol.domainName)))
         service.clearConversation(started)
         val new = writes("hi", started)
-        val deletion = OutboxSync.groupDeletionKey(started)
+        val itsDeletion = OutboxSync.groupDeletionKey(started)
         assertEquals(
-            listOf(deletion to null, started to deletion, new to started),
+            listOf(itsDeletion to null, started to itsDeletion, new to started),
             fixture.drainOutboxInDependencyOrder().map { it.uniqueId to it.dependencyUniqueId },
         )
     }
@@ -266,14 +363,15 @@ class DeletionKeepsItsOrderTest {
     @Test
     fun clearedAndDeletedTwiceItsMessagesAreDeletedOnce() = withTheChat {
         has("old")
+        val before = writes("before")
         service.clearConversation(chat)
         service.deleteConversation(chat)
         service.deleteConversation(chat)
+        assertEquals(listOf(null, before, deletion), waits(before, deletion, chat))
         assertEquals(1, rows(DELETION).size)
         goesOnline()
         awaitSent()
-        assertEquals(ArchivalStatus.Removed, server.status[chat])
-        assertTrue(server.messages.isEmpty())
+        assertDeleted()
     }
 
     /** Our server has no file of it, so that starting it again makes one. */

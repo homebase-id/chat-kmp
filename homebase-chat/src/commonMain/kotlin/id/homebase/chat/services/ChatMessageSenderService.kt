@@ -190,9 +190,10 @@ class ChatMessageSenderService(
         userDate = userDate,
     )
 
-    override suspend fun forgetLastMessage(conversationId: Uuid) {
-        lastEnqueuedMutex.withLock { lastEnqueuedPerConversation.remove(conversationId) }
-    }
+    override suspend fun forgetLastMessage(conversationId: Uuid): Uuid? =
+        lastEnqueuedMutex.withLock { lastEnqueuedPerConversation.remove(conversationId) }?.takeIf { isQueued(it) }
+
+    private suspend fun isQueued(uniqueId: Uuid) = outboxSync.pendingUploadType(chatDrive, uniqueId) != null
 
     /**
      * Sends a typed rich-content message (event today; poll, doodle, dice when
@@ -331,12 +332,13 @@ class ChatMessageSenderService(
                     })
             )
 
-        // The message before it, else the chat's file while that is queued, else a deletion of the chat's messages: waiting
-        // for one that isn't queued is no wait.
+        // The last message, else whichever goes last: the deletion, or the chat's file when that waits for it. Only what is
+        // queued now: queued later under the same id, it would hold back what was written before it.
+        val deletion = OutboxSync.groupDeletionKey(conversationId)
         val effectiveDep = previousMessageUniqueId
-            ?: lastEnqueuedMutex.withLock { lastEnqueuedPerConversation[conversationId] }
-            ?: conversationId.takeIf { outboxSync.pendingUploadType(chatDrive, it) != null }
-            ?: OutboxSync.groupDeletionKey(conversationId)
+            ?: lastEnqueuedMutex.withLock { lastEnqueuedPerConversation[conversationId] }?.takeIf { isQueued(it) }
+            ?: deletion.takeIf { isQueued(it) && outboxSync.pendingRowSnapshot(chatDrive, conversationId)?.dependencyUniqueId != it }
+            ?: conversationId.takeIf { isQueued(it) }
 
         // The shared upload pipeline owns the spine: encrypt (fail soft on a missing source) →
         // encrypt metadata → build request → outbox enqueue (the success gate) → seed cache →

@@ -627,18 +627,34 @@ class OutboxSync(
         request: DeleteFilesByGroupIdOutboxRequest,
         priority: Long = 100,
         dependencyUniqueId: Uuid? = null,
-        sendNow: Boolean = true,
-        uniqueId: Uuid = Uuid.random(),
+        sendNow: Boolean = true
     ): EnqueueResult = kickIfEnqueued(
         tryEnqueue(
             driveId = request.driveId,
-            uniqueId = uniqueId,
+            uniqueId = Uuid.random(),
             dependencyUniqueId = dependencyUniqueId,
             priority = priority,
             uploadType = DriveOutboxUploader.DeleteFilesByGroupId,
             json = OutboxSerializer.serialize(request)
         ),
         sendNow,
+    )
+
+    /** Under an id that others can wait for, as [groupDeletionKey]. */
+    public suspend fun replaceEnqueue(
+        request: DeleteFilesByGroupIdOutboxRequest,
+        uniqueId: Uuid,
+        dependencyUniqueId: Uuid?,
+    ): EnqueueResult = kickIfEnqueued(
+        replaceEnqueue(
+            driveId = request.driveId,
+            uniqueId = uniqueId,
+            dependencyUniqueId = dependencyUniqueId,
+            priority = 100,
+            uploadType = DriveOutboxUploader.DeleteFilesByGroupId,
+            json = OutboxSerializer.serialize(request)
+        ),
+        sendNow = true,
     )
 
     public suspend fun tryEnqueue(
@@ -1399,8 +1415,9 @@ class OutboxSync(
         json: String
     ): EnqueueResult {
         try {
-            // A new file queued behind one held for storage full waits on what that one waits on instead
-            val dependency = if (uploadType == DriveOutboxUploader.UploadNewFile) {
+            // A new file queued behind one held for storage full waits on what that one waits on instead; so does a
+            // deletion, which makes room
+            val dependency = if (uploadType == DriveOutboxUploader.UploadNewFile || uploadType == DriveOutboxUploader.DeleteFilesByGroupId) {
                 skipStorageFullHolds(dependencyUniqueId)
             } else {
                 dependencyUniqueId

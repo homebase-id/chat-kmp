@@ -32,8 +32,8 @@ interface StatusMessageSender {
         userDate: UnixTimeUtc? = null,
     ): SendMessageResult
 
-    /** The next message in the chat doesn't wait for the last one, but for the chat's file or the deletion of its messages. */
-    suspend fun forgetLastMessage(conversationId: Uuid)
+    /** The next message in the chat doesn't wait for the last one. Answers that one while it is queued. */
+    suspend fun forgetLastMessage(conversationId: Uuid): Uuid?
 }
 
 interface ConversationLoader {

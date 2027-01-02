@@ -800,7 +800,7 @@ class FakeStatusMessageSender : StatusMessageSender {
         return SendMessageResult(messageUniqueId)
     }
 
-    override suspend fun forgetLastMessage(conversationId: Uuid) {}
+    override suspend fun forgetLastMessage(conversationId: Uuid): Uuid? = null
 }
 
 /**

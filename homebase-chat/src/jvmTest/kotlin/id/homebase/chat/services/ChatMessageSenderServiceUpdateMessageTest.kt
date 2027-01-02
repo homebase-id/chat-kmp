@@ -17,7 +17,6 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.serialization.OutboxDecodeException
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.api.sync.database.Outbox
-import id.homebase.api.sync.database.OutboxSync
 import id.homebase.chat.data.MessageUiModel
 import id.homebase.chat.poll.PollDescriptor
 import id.homebase.chat.services.content.MessageContent
@@ -619,6 +618,7 @@ class ChatMessageSenderServiceUpdateMessageTest {
             val messageId = Uuid.random()
             val versionTag = Uuid.random()
             val keyHeader = KeyHeader.newRandom16()
+            val earlier = Uuid.random()
             val originalUserDate = 2_000L
             val clampedUserDate = 1_000L
 
@@ -628,7 +628,7 @@ class ChatMessageSenderServiceUpdateMessageTest {
                 messageUniqueId = messageId,
                 conversationId = conversationId,
                 messageText = "original",
-                previousMessageUniqueId = null,
+                previousMessageUniqueId = earlier,
                 payloadBundle = null,
                 userDate = UnixTimeUtc(originalUserDate),
             )
@@ -675,7 +675,7 @@ class ChatMessageSenderServiceUpdateMessageTest {
                 .firstOrNull { it.metadata.appData.uniqueId == messageId }
             assertNotNull(createRow, "the amended create must still be in the outbox")
             assertEquals(
-                OutboxSync.groupDeletionKey(conversationId),
+                earlier,
                 rows.single { it.uniqueId == messageId }.dependencyUniqueId,
                 "the amended create must wait for what the create waited for",
             )

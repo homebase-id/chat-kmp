@@ -2337,13 +2337,13 @@ class ConversationService(
         }
 
         // ---- DEBUG instrumentation ----
-        audit.step(1, "outboxSync.tryEnqueue(DeleteFilesByGroupIdOutboxRequest)")
+        audit.step(1, "outboxSync.replaceEnqueue(DeleteFilesByGroupIdOutboxRequest)")
         val step1 = runCatching {
             deleteMessages(conversationId)
         }
         step1.onSuccess { result ->
             audit.info("STEP 1 returned $result")
-            if (result is EnqueueResult.Failed) audit.checkFail("step1Enqueue", "tryEnqueue → $result — server-side delete will NOT happen this attempt") else audit.checkPass("step1Enqueue")
+            if (!result.enqueued) audit.checkFail("step1Enqueue", "replaceEnqueue → $result — server-side delete will NOT happen this attempt") else audit.checkPass("step1Enqueue")
         }.onFailure { e ->
             audit.threw("step1Enqueue", e)
             audit.finish("ABORTED at STEP 1")
@@ -2406,19 +2406,24 @@ class ConversationService(
         // ---- end DEBUG ----
         val enqueued = deleteMessages(conversationId)
         // ---- DEBUG instrumentation ----
-        audit.info("tryEnqueue returned $enqueued")
-        audit.check("enqueue", enqueued !is EnqueueResult.Failed, "tryEnqueue → $enqueued — clear NOT performed")
+        audit.info("replaceEnqueue returned $enqueued")
+        audit.check("enqueue", enqueued.enqueued, "replaceEnqueue → $enqueued — clear NOT performed")
         val outboxAfter = dbm.outbox.count()
         audit.post("counts: outboxRows=$outboxAfter (delta=${outboxAfter - outboxBefore})")
         audit.finish()
         // ---- end DEBUG ----
     }
 
-    /** Our server deletes every message of the chat it has by then: what is written from here on waits. */
-    private suspend fun deleteMessages(conversationId: Uuid): EnqueueResult = outboxSync.tryEnqueue(
-        DeleteFilesByGroupIdOutboxRequest(driveId = chatDrive, groupIds = listOf(conversationId)),
-        uniqueId = OutboxSync.groupDeletionKey(conversationId),
-    ).also { chatMessageSenderService.forgetLastMessage(conversationId) }
+    /** Our server deletes every message of the chat it has by then: it waits for what was written so far, and what is written next for it. */
+    private suspend fun deleteMessages(conversationId: Uuid): EnqueueResult {
+        val key = OutboxSync.groupDeletionKey(conversationId)
+        return outboxSync.replaceEnqueue(
+            DeleteFilesByGroupIdOutboxRequest(driveId = chatDrive, groupIds = listOf(conversationId)),
+            uniqueId = key,
+            dependencyUniqueId = chatMessageSenderService.forgetLastMessage(conversationId)
+                ?: outboxSync.pendingRowSnapshot(chatDrive, key)?.dependencyUniqueId,
+        )
+    }
 
     private suspend fun updateConversationTags(
         conversationId: Uuid,

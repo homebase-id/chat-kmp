@@ -19,7 +19,7 @@ import kotlinx.coroutines.test.runTest
  *   - When the caller passes null AND there is no prior message in this
  *     conversation, the new message chains on the conversation file while that is
  *     queued — which closes the orphan-recovery race on the recipient side
- *     for brand-new conversations — and else on a deletion of its messages.
+ *     for brand-new conversations.
  *   - Tracking is per-conversation: a new conversation starts a fresh chain.
  */
 class ChatMessageSenderServiceOutboxOrderingTest {
