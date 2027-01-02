@@ -82,9 +82,14 @@ class ChatServerHistory(
         val to = TimeRowCursor.startOf(UnixTimeUtc(sentAtMs))
         val from = askFrom(conversationId, oldestSentAfter)
         if (from != null && from <= to) return@oneLoadAtATime false
+        fill(conversationId, from, to)
+        true
+    }
+
+    private suspend fun fill(conversationId: Uuid, from: TimeRowCursor?, to: TimeRowCursor): TimeRowCursor {
         var reached = fetch(conversationId, from, JUMP_PAGE_SIZE, to)
         while (reached > to) reached = fetch(conversationId, reached, JUMP_PAGE_SIZE, to)
-        true
+        return reached
     }
 
     /** The messages before [from], newest first: at most [count], and none from before [to]. Returns how far down the chat is filled. */
@@ -98,9 +103,9 @@ class ChatServerHistory(
             "fetch($conversationId) from=$from to=$to fetched=${response.searchResults.size} upserted=$upserted reached=$reached"
         }
         // Most likely the whole chat was deleted, and then page after page would bring nothing that shows.
-        val startsHere = response.hasMoreRows && response.searchResults.lastOrNull()?.isSoftDeleted() == true &&
-            ask(conversationId, reached, count = 1, onlyActive = true).searchResults.isEmpty()
-        if (!startsHere) return reached
+        if (to != null || !response.hasMoreRows || response.searchResults.lastOrNull()?.isSoftDeleted() != true) return reached
+        val older = ask(conversationId, reached, count = 1, onlyActive = true).searchResults.firstOrNull()
+        if (older != null) return fill(conversationId, reached, TimeRowCursor.startOf(UnixTimeUtc(older.sqlUserDateMs())))
         dbm.withWriteTransaction { ChatFilledFrom.moveDown(it, conversationId, reached, CHAT_START, askedAt) }
         return CHAT_START
     }

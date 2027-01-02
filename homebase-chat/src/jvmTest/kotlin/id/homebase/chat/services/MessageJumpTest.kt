@@ -46,6 +46,7 @@ internal class MessageJumpTest : ChatOnDeviceTest() {
             scope = scope.backgroundScope,
             messagesUiState = state,
             isMessageInWindow = device.stream::isMessageInWindow,
+            isMessageShown = device.stream::isMessageShown,
             isExcludedFromView = { _, _ -> false },
             showFromHere = device.stream::showAround,
             fetch = device.stream::fetchAround,
@@ -103,21 +104,20 @@ internal class MessageJumpTest : ChatOnDeviceTest() {
         check(Chat(device, this).also { chat -> chat.until("the chat is drawn") { chat.state.value.messages.isNotEmpty() } })
     }
 
-    /** A quote of it still has its id, and so does the copy the window holds since a sync cleared the chat. */
+    /** One I deleted keeps its id until our server has answered, in a quote of it and in the window, where it is hidden. */
     @Test
     fun aJumpToAMessageFromBeforeTheStartSaysItIsGone() = onDevice(Server(20)) { device ->
         val messages = device.server.messages
-        val files = messages.associateWith { device.file(it) }
-        files.values.forEach { device.app.commit(it) }
+        val files = messages.map { device.file(it) }
+        files.forEach { device.app.commit(it) }
         device.has(completeSince = 0)
         device.stream.loadConversation(conversationId)
-        device.server.deleted += messages.take(15)
-        messages.take(15).forEach { device.app.commit(device.app.deleted(files.getValue(it))) }
-        runCurrent()
-        device.app.syncEnds()
+        comesLive(device, files.take(5).map { file ->
+            device.app.deleted(file).let { it.copy(fileMetadata = it.fileMetadata.copy(appData = it.fileMetadata.appData.copy(uniqueId = file.uniqueId()))) }
+        })
         val chat = Chat(device, this)
-        chat.until("only what is left is drawn") { chat.state.value.messages.size == 5 }
-        assertTrue(device.window.messages.any { it.id == messages[3].id }, "or there is nothing to get wrong")
+        chat.until("only what is left is drawn") { chat.state.value.messages.size == 15 }
+        assertTrue(device.stream.isMessageInWindow(conversationId, messages[3].id), "or there is nothing to get wrong")
 
         chat.jumpTo(messages[3].id)
 

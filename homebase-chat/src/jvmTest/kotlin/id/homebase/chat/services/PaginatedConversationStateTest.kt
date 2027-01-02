@@ -406,6 +406,28 @@ class PaginatedConversationStateTest {
     }
 
     @Test
+    fun aDeletedMessageComesBackUnderItsFilesIdAndTakesThePlaceOfItsText() {
+        val before = message(userDateMs = 10, conversationId = convoId)
+        val deleted = before.copy(id = before.fileId, isDeleted = true)
+        val ways = listOf<(PaginatedConversationState) -> Unit>(
+            { it.upsert(convoId, listOf(before, deleted)) },
+            { it.upsert(convoId, listOf(deleted)) },
+            { it.setInitialWindow(convoId, listOf(deleted), merge = true) },
+        )
+        for (way in ways) {
+            val state = PaginatedConversationState()
+            state.setInitialWindow(convoId, listOf(before))
+            way(state)
+            assertEquals(listOf(deleted), state.getWindow(convoId)!!.messages)
+        }
+
+        val state = PaginatedConversationState()
+        state.setInitialWindow(convoId, listOf(deleted))
+        state.prependOlderMessages(convoId, listOf(before), olderCursor = null, hasMore = false)
+        assertEquals(listOf(deleted), state.getWindow(convoId)!!.messages, "a page read before it was deleted")
+    }
+
+    @Test
     fun removeMessage_filtersAcrossAllWindows() {
         val state = PaginatedConversationState()
         val convoB = Uuid.parse("22222222-2222-2222-2222-222222222222")
@@ -432,7 +454,7 @@ class PaginatedConversationStateTest {
         state.setInitialWindow(convoId, listOf(a, b))
         state.setInitialWindow(convoB, listOf(c))
 
-        state.removeByFileId(convoId, sharedFileId)
+        state.removeByFileId(convoId, setOf(sharedFileId))
 
         assertEquals(listOf(b.id), state.getWindow(convoId)!!.messages.map { it.id })
         assertEquals(listOf(c.id), state.getWindow(convoB)!!.messages.map { it.id },

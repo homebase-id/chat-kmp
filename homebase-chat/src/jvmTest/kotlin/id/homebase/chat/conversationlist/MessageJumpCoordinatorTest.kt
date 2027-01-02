@@ -75,6 +75,7 @@ class MessageJumpCoordinatorTest {
             scope = scope,
             messagesUiState = state,
             isMessageInWindow = { _, messageId -> window.contains(messageId) },
+            isMessageShown = { _, messageId -> window.contains(messageId) },
             isExcludedFromView = { _, messageId ->
                 window.contains(messageId) && excludedFromView.contains(messageId)
             },
@@ -119,6 +120,19 @@ class MessageJumpCoordinatorTest {
         assertTrue(scroll.triggerScroll)
         assertEquals(target, state.value.highlightedMessageId)
         assertNull(coordinator.pendingTarget)
+    }
+
+    @Test
+    fun aTargetStillDrawnFromAWindowThatIsGone_isLoadedNotScrolledTo() = runTest {
+        val target = Uuid.random()
+        val state = stateWith(listOf(message(target)))
+        val harness = Harness(windowIds = emptyList(), onDisk = setOf(target))
+
+        harness.coordinator(this, state).jumpTo(conversationId, target)
+        runCurrent()
+
+        assertNull(state.value.scrollPosition)
+        assertEquals(listOf(target), harness.shownFromHere)
     }
 
     @Test

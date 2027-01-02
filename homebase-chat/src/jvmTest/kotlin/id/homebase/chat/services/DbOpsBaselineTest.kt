@@ -108,7 +108,7 @@ class DbOpsBaselineTest {
             "incoming-message",
             "A new message arrives over the WebSocket while its conversation is open",
             { worker(fixture).submit(incoming) },
-            done = { fixture.stream.messageInWindow(conversationId, incoming.uniqueId()) != null },
+            done = { fixture.stream.isMessageInWindow(conversationId, incoming.uniqueId()) },
         )
     }
 
@@ -175,7 +175,7 @@ class DbOpsBaselineTest {
                     payloadBundle = null,
                 )
             },
-            done = { fixture.stream.messageInWindow(conversationId, messageId) != null },
+            done = { fixture.stream.isMessageInWindow(conversationId, messageId) },
         )
     }
 

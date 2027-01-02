@@ -13,6 +13,7 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.sync.database.MainIndexMetaHelpers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -194,18 +195,82 @@ internal class ChatStartTest : ChatOnDeviceTest() {
     }
 
     @Test
-    fun aStartThatCantBeReadLeavesTheLastOne() = runTest {
+    fun aMessageDeletedElsewhereWhileOfflineShowsOnce() = onDevice(Server(10)) { device ->
+        val messages = device.server.messages
+        device.has(*messages.toTypedArray(), completeSince = everything)
+        device.open()
+        device.hasDeleted(listOf(messages[5]))
+        runCurrent()
+        device.app.syncEnds()
+        device.assertShows(messages)
+        assertEquals(listOf(messages[5].at), device.shown().filter { it.isDeleted }.map { it.sqlUserDate.toEpochMilliseconds() })
+    }
+
+    /** Sent while its sender was offline, it moves the start back to before the deleted ones. */
+    @Test
+    fun aLateMessageBringsNoTextOfADeletedOneBack() = onDevice(Server(10)) { device ->
+        val messages = device.server.messages
+        device.has(*messages.drop(1).toTypedArray(), completeSince = everything)
+        device.open()
+        val deleted = messages.subList(1, 5)
+        device.hasDeleted(deleted)
+        runCurrent()
+        device.app.syncEnds()
+        device.assertShows(messages.drop(5))
+
+        comesLive(device, listOf(device.file(messages[0])))
+
+        val shown = device.shown()
+        assertEquals(messages[0].id, shown.first().id)
+        assertEquals(emptyList(), shown.filter { !it.isDeleted && it.sqlUserDate.toEpochMilliseconds() in deleted.map(Sent::at) }.map { it.content })
+    }
+
+    @Test
+    fun aMessageBelowThousandsOfDeletedOnesIsFetchedDownToAtOnce() = onDevice(Server(3000)) { device ->
+        val messages = device.server.messages
+        device.server.deleted += messages.take(2995) - messages[10]
+        device.has(completeSince = after(3000))
+        device.open()
+        assertEquals(listOf(page, 1, 1000, 1000, 1000), device.server.asked.map { it.resultOptionsRequest.maxRecords })
+        device.assertShows(messages.takeLast(page))
+        device.scrollUpToTheOldestHere()
+        assertEquals(messages[10].id, device.shown().first().id)
+        assertEquals(5, device.server.asked.size)
+    }
+
+    @Test
+    fun aReloadThatFailsIsTriedAgainLater() = runTest {
         var isBroken = false
-        val app = ChatMessageStreamTestFixture.build(this) { inner ->
-            object : SqlDriver by inner {
-                override fun <R> executeQuery(
-                    identifier: Int?, sql: String, mapper: (SqlCursor) -> QueryResult<R>, parameters: Int, binders: (SqlPreparedStatement.() -> Unit)?,
-                ): QueryResult<R> {
-                    if (isBroken && "ORDER BY userDate\n" in sql) throw IllegalStateException("database is closed")
-                    return inner.executeQuery(identifier, sql, mapper, parameters, binders)
-                }
+        val app = breakable { isBroken && "idx_chatmessage_convid_userDate" in it }
+        val files = List(100) { app.buildMessageFile((it + 1) * 1_000L) }
+        files.forEach { app.commit(it) }
+        app.screen
+        app.stream.loadConversationAroundMessage(conversationId, files[10].uniqueId())
+        files.forEach { app.commit(app.deleted(it)) }
+        app.eventBus.emit(BackendEvent.DataEvent.BatchReceived(ChatMessageStreamTestFixture.chatDriveId, files.map { app.deleted(it) }))
+
+        isBroken = true
+        assertFalse(app.stream.reloadIfNothingShows(conversationId, app.onScreen()))
+        isBroken = false
+        assertTrue(app.stream.reloadIfNothingShows(conversationId, app.onScreen()))
+        app.close()
+    }
+
+    private suspend fun TestScope.breakable(breaks: (sql: String) -> Boolean) = ChatMessageStreamTestFixture.build(this) { inner ->
+        object : SqlDriver by inner {
+            override fun <R> executeQuery(
+                identifier: Int?, sql: String, mapper: (SqlCursor) -> QueryResult<R>, parameters: Int, binders: (SqlPreparedStatement.() -> Unit)?,
+            ): QueryResult<R> {
+                if (breaks(sql)) throw IllegalStateException("database is closed")
+                return inner.executeQuery(identifier, sql, mapper, parameters, binders)
             }
         }
+    }
+
+    @Test
+    fun aStartThatCantBeReadLeavesTheLastOne() = runTest {
+        var isBroken = false
+        val app = breakable { isBroken && "ORDER BY userDate\n" in it }
         suspend fun shows(vararg sentAt: Long) = withContext(Dispatchers.Default) {
             withTimeout(5_000) { app.screen.first { data -> (data as? ChatMessagesData.Messages)?.shown?.map { it.sqlUserDate.toEpochMilliseconds() } == sentAt.toList() } }
         }
@@ -376,17 +441,16 @@ internal class ChatStartTest : ChatOnDeviceTest() {
         val messages = device.server.messages
         device.server.deleted += messages.subList(110, 195)
         device.has(completeSince = after(200))
-        device.stream.loadConversation(conversationId)
-        device.scrollUp()
-        device.assertShows(messages.takeLast(5))
-        assertFalse(device.startsHere())
-
-        device.scrollUp()
+        device.open()
         device.scrollUpToTheOldestHere()
 
-        device.assertShows(messages.takeLast(2 * page))
+        device.assertShows(messages.drop(109))
         assertEquals(85, device.shown().count { it.isDeleted })
-        assertEquals(listOf(page, 1, page), device.server.asked.map { it.resultOptionsRequest.maxRecords })
+        assertFalse(device.startsHere())
+        assertEquals(listOf(page, 1, 1000), device.server.asked.map { it.resultOptionsRequest.maxRecords })
+
+        device.scrollUp()
+        device.assertShows(messages.drop(109 - page))
     }
 
     private suspend fun Device.startsHere() = app.onScreen().let { !it.showsOlder && !it.window.serverHasMoreOlder }

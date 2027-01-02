@@ -335,6 +335,7 @@ class ConversationListViewModel(
         scope = viewModelScope,
         messagesUiState = _messagesUiState,
         isMessageInWindow = chatMessageStream::isMessageInWindow,
+        isMessageShown = chatMessageStream::isMessageShown,
         isExcludedFromView = ::isExcludedFromView,
         showFromHere = chatMessageStream::showAround,
         fetch = chatMessageStream::fetchAround,
@@ -2101,7 +2102,10 @@ class ConversationListViewModel(
 
                         is ChatMessagesData.Messages -> {
                             val window = messageState.window
-                            if (chatMessageStream.reloadIfNothingShows(conversationId, messageState)) return@collect
+                            if (chatMessageStream.reloadIfNothingShows(conversationId, messageState)) {
+                                pendingScrollToLatest.add(conversationId)
+                                return@collect
+                            }
                             val windowMessages = messageState.shown
                             var agentUiReplies: List<MessageUiModel> = emptyList()
                             val messagesModels = withContext(Dispatchers.Default) {

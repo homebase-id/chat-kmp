@@ -170,16 +170,8 @@ class PaginatedConversationState(
     ) {
         _windows.update { current ->
             val existing = if (merge) current[conversationId]?.messages.orEmpty() else emptyList()
-            val combined = if (existing.isEmpty()) {
-                messages
-            } else {
-                val byId = LinkedHashMap<Uuid, MessageUiModel>()
-                for (msg in existing) byId[msg.id] = msg
-                for (msg in messages) byId[msg.id] = msg
-                byId.values.toList()
-            }
             current + (conversationId to MessageWindow(
-                messages = combined.sortedBy { it.userDate },
+                messages = existing.with(messages),
                 olderCursor = olderCursor,
                 newerCursor = newerCursor,
                 hasOlderMessages = hasOlderMessages,
@@ -202,6 +194,7 @@ class PaginatedConversationState(
             // fetched older page doesn't reflect.
             val combined = (existing.messages + olderMessages)
                 .distinctBy { it.id }
+                .distinctBy { it.fileId }
                 .sortedBy { it.userDate }
 
             val (trimmed, newerCursor, hasNewer) = trimTail(
@@ -256,14 +249,15 @@ class PaginatedConversationState(
         if (incoming.isEmpty()) return
         _windows.update { current ->
             val existing = current[conversationId]?.takeUnless { it.hasNewerMessages } ?: return@update current
-            val byId = existing.messages.associateBy { it.id }.toMutableMap()
-            for (msg in incoming) {
-                byId[msg.id] = msg
-            }
-            current + (conversationId to existing.copy(
-                messages = byId.values.sortedBy { it.userDate }
-            ))
+            current + (conversationId to existing.copy(messages = existing.messages.with(incoming)))
         }
+    }
+
+    /** One row per message, and per file: our server drops the id of a message that is deleted, which then goes by its file's. */
+    private fun List<MessageUiModel>.with(incoming: List<MessageUiModel>): List<MessageUiModel> {
+        val byFile = incoming.associateBy { it.fileId }
+        val kept = filterNot { row -> byFile[row.fileId]?.let { it.id != row.id } == true }
+        return (kept.associateBy { it.id } + byFile.values.associateBy { it.id }).values.sortedBy { it.userDate }
     }
 
     fun removeMessage(messageId: Uuid) {
@@ -274,8 +268,8 @@ class PaginatedConversationState(
         }
     }
 
-    fun removeByFileId(conversationId: Uuid, fileId: Uuid) = updateWindow(conversationId) { window ->
-        window.copy(messages = window.messages.filter { it.fileId != fileId })
+    fun removeByFileId(conversationId: Uuid, fileIds: Set<Uuid>) = updateWindow(conversationId) { window ->
+        window.copy(messages = window.messages.filter { it.fileId !in fileIds })
     }
 
     fun setLoadingOlder(conversationId: Uuid, loading: Boolean) = updateWindow(conversationId) { it.copy(isLoadingOlder = loading) }

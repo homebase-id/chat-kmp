@@ -41,7 +41,8 @@ internal sealed interface JumpTargetResolution {
 internal class MessageJumpCoordinator(
     private val scope: CoroutineScope,
     private val messagesUiState: MutableStateFlow<MessageListUiState>,
-    private val isMessageInWindow: suspend (conversationId: Uuid, messageId: Uuid) -> Boolean,
+    private val isMessageInWindow: (conversationId: Uuid, messageId: Uuid) -> Boolean,
+    private val isMessageShown: suspend (conversationId: Uuid, messageId: Uuid) -> Boolean,
     private val isExcludedFromView: (conversationId: Uuid, messageId: Uuid) -> Boolean,
     private val showFromHere: suspend (conversationId: Uuid, messageId: Uuid) -> Boolean,
     private val fetch: suspend (conversationId: Uuid, messageId: Uuid) -> AroundMessage,
@@ -106,7 +107,12 @@ internal class MessageJumpCoordinator(
             return
         }
 
-        val renderedIndex = messagesUiState.value.messages.indexOfLast { it.shows(messageId) }
+        val renderedIndex = if (isMessageInWindow(conversationId, messageId)) {
+            messagesUiState.value.messages.indexOfLast { it.shows(messageId) }
+        } else {
+            -1
+        }
+
         if (renderedIndex != -1) {
             messagesUiState.update {
                 it.copy(
@@ -142,7 +148,7 @@ internal class MessageJumpCoordinator(
     }
 
     private suspend fun hasInWindow(conversationId: Uuid, messageId: Uuid) =
-        isMessageInWindow(conversationId, messageId) || showFromHere(conversationId, messageId)
+        isMessageShown(conversationId, messageId) || showFromHere(conversationId, messageId)
 
     private fun start(conversationId: Uuid, messageId: Uuid, load: suspend () -> AroundMessage) {
         val target = Target(conversationId, messageId)
