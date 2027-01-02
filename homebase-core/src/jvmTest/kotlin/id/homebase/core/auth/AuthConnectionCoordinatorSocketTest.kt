@@ -98,10 +98,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
 class AuthConnectionCoordinatorSocketTest {
-    /**
-     * The database's read lane: runs each read at once, or keeps it until [release]. Opening a socket
-     * reads nothing now. A test that holds while one opens shows two callers interleaving where it does read.
-     */
+    /** The database's read lane: runs each read at once, or keeps it until [release], in case opening a socket reads. */
     private class Reads : CoroutineDispatcher() {
         private val kept = mutableListOf<Runnable>()
         private var holds = false
