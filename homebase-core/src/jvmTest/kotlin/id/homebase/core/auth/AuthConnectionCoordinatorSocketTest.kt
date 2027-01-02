@@ -1,26 +1,55 @@
 package id.homebase.core.auth
 
+import id.homebase.api.client.KeyHeader
 import id.homebase.api.client.auth.ApiCredentials
 import id.homebase.api.client.auth.CredentialsManager
 import id.homebase.api.client.auth.OwnerSession
 import id.homebase.api.client.auth.OwnerSessionRepository
+import id.homebase.api.client.drives.FileState
+import id.homebase.api.client.drives.FileSystemType
+import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.drives.ServerMetadata
+import id.homebase.api.client.drives.SystemDriveConstants
+import id.homebase.api.client.drives.TargetDrive
+import id.homebase.api.client.drives.files.AppFileMetaData
 import id.homebase.api.client.drives.files.DriveOutboxUploader
+import id.homebase.api.client.drives.files.FileMetadata
 import id.homebase.api.client.drives.query.DriveQueryProvider
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.peer.PeerWebSocketManager
 import id.homebase.api.client.profile.OwnProfileReader
 import id.homebase.api.client.websockets.OdinWebSocketClient
+import id.homebase.api.client.websockets.SocketApp
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.SecureByteArray
+import id.homebase.api.common.time.UnixTimeUtc
+import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.api.storage.SecureKeyValueStore
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.database.DatabaseManager
+import id.homebase.api.sync.database.MainIndexMetaHelpers
 import id.homebase.api.sync.database.OutboxSync
+import id.homebase.api.youauth.CallerContext
+import id.homebase.api.youauth.DriveGrant
+import id.homebase.api.youauth.DrivePermission
+import id.homebase.api.youauth.DriveReference
+import id.homebase.api.youauth.PermissionContext
+import id.homebase.api.youauth.PermissionGroup
+import id.homebase.api.youauth.PermissionedDrive
+import id.homebase.api.youauth.SecurityContext
 import id.homebase.api.youauth.YouAuthFlowManager
 import id.homebase.api.youauth.YouAuthState
+import id.homebase.api.youauth.ZkKeyStore
+import id.homebase.core.config.LabeledDrive
+import id.homebase.core.config.stickerLabeledDrive
+import id.homebase.core.config.vaultLabeledDrive
 import id.homebase.core.feed.newInMemoryJdbcDriver
 import id.homebase.core.session.IdentitySessionQualifier
 import id.homebase.core.session.IdentitySessionScope
 import id.homebase.core.sync.DriveRegistry
+import id.homebase.core.sync.REGISTRY_UNIQUE_ID
+import id.homebase.core.sync.RegistryDriveFileType
+import id.homebase.core.ui.screens.filesync.MemoryStore
 import id.homebase.core.unwired
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -51,7 +80,10 @@ import kotlin.test.assertTrue
 import kotlin.uuid.Uuid
 
 class AuthConnectionCoordinatorSocketTest {
-    /** The database's read lane: runs each read at once, or keeps it until [release]. */
+    /**
+     * The database's read lane: runs each read at once, or keeps it until [release]. Opening a socket reads nothing;
+     * if it ever does again, holding that read is what shows a second caller getting in between.
+     */
     private class Reads : CoroutineDispatcher() {
         private val kept = mutableListOf<Runnable>()
         private var holds = false
@@ -65,7 +97,6 @@ class AuthConnectionCoordinatorSocketTest {
         }
 
         fun release() {
-            assertTrue(kept.isNotEmpty(), "a read is under way")
             holds = false
             kept.toList().also { kept.clear() }.forEach { it.run() }
         }
@@ -74,11 +105,12 @@ class AuthConnectionCoordinatorSocketTest {
     /** A phone's coordinator in a background start; [isOpened] while that start is still signing in. */
     private class Phone(private val test: TestScope, private val isOpened: Boolean = true, atTheFront: Phone.() -> Unit = {}) {
         val reads = Reads()
+        var serverRegistry: List<LabeledDrive>? = null
         private val identity = OdinId("frodo.invalid")
         private val credentials = CredentialsManager()
         private val eventBus = EventBus()
         private val db = DatabaseManager({ newInMemoryJdbcDriver() }, dispatcher = UnconfinedTestDispatcher(test.testScheduler), readDispatcher = reads)
-        private val drives = DriveSyncManager(
+        val drives = DriveSyncManager(
             DriveQueryProvider(HttpClient(MockEngine { awaitCancellation() }), credentials), credentials, eventBus, test.backgroundScope, db,
             mandatoryDrives = emptyMap(),
         )
@@ -98,7 +130,7 @@ class AuthConnectionCoordinatorSocketTest {
             DriveRegistry(
                 credentials, db,
                 getFileHeaderByUid = { _, _ -> null }, uploadFile = {}, updateFileByUniqueId = {}, eventBus = eventBus,
-                findFileHeaderByUid = { _, _ -> if (isOpened) open(); null },
+                findFileHeaderByUid = { _, _ -> if (isOpened) open(); serverRegistry?.let { registryFile(OdinSystemSerializer.serialize(it)) } },
                 scope = test.backgroundScope,
             ),
             PeerWebSocketManager(credentials, unwired(), eventBus, db, test.backgroundScope),
@@ -113,6 +145,35 @@ class AuthConnectionCoordinatorSocketTest {
         private fun open() = coordinator.promoteToForeground()
 
         val socket get() = field<AuthConnectionCoordinator>("wsClient").get(coordinator) as OdinWebSocketClient?
+
+        /** The add-on drives it asks the server for news of. */
+        val subscribed: Set<LabeledDrive>
+            get() {
+                @Suppress("UNCHECKED_CAST")
+                val all = field<SocketApp>("allDrives").get(assertNotNull(socket).apps.opener) as List<TargetDrive>
+                return addOns.filter { it.drive in all }.toSet()
+            }
+
+        /** The registry as this device last synced it. */
+        suspend fun registryHere(content: String) {
+            val identityId = ApiCredentials.create(identity, "token", SecureByteArray(ByteArray(16))).getIdentityId()
+            val record = MainIndexMetaHelpers.HomebaseFileProcessor(db)
+                .convertFileHeaderToDriveMainIndexRecord(identityId, SystemDriveConstants.chatDrive.alias, registryFile(content))
+            MainIndexMetaHelpers.upsertDriveMainIndex(db, record)
+        }
+
+        private fun registryFile(content: String) = HomebaseFile(
+            fileId = Uuid.random(),
+            driveId = SystemDriveConstants.chatDrive.alias,
+            fileState = FileState.Active,
+            fileSystemType = FileSystemType.Standard,
+            keyHeader = KeyHeader(iv = ByteArray(16), aesKey = SecureByteArray(ByteArray(16))),
+            fileMetadata = FileMetadata(
+                created = UnixTimeUtc(0), updated = UnixTimeUtc(0),
+                appData = AppFileMetaData(uniqueId = REGISTRY_UNIQUE_ID, fileType = RegistryDriveFileType, content = content),
+            ),
+            serverMetadata = ServerMetadata(),
+        )
 
         /** Started, and run until it waits or is done. */
         suspend fun signIn(token: String = "token"): Job {
@@ -186,7 +247,7 @@ class AuthConnectionCoordinatorSocketTest {
         phone.comesBackReading()
 
         val signOut = phone.signOut()
-        // Waits behind the sign-out, which waits for the read.
+        // Were the socket's opening held, this would wait behind the sign-out.
         phone.coordinator.setForeground(true)
         phone.reads.release()
         runCurrent()
@@ -263,5 +324,77 @@ class AuthConnectionCoordinatorSocketTest {
         advanceTimeBy(1_000)
 
         assertNotNull(phone.socket)
+    }
+
+    @Test
+    fun theNextSocketHasADriveTurnedOnAndNotOneTurnedOff() = phoneTest { phone ->
+        phone.signIn()
+        assertEquals(emptySet(), phone.subscribed)
+
+        phone.coordinator.mountDrive(stickerLabeledDrive)
+        advanceTimeBy(1_000)
+        assertEquals(setOf(stickerLabeledDrive), phone.subscribed)
+
+        phone.coordinator.mountDrive(vaultLabeledDrive)
+        phone.coordinator.unmountDrive(stickerLabeledDrive.drive.alias)
+        advanceTimeBy(1_000)
+        assertEquals(setOf(vaultLabeledDrive), phone.subscribed)
+    }
+
+    // Turned on here while the sign-in reads the registry, which has it a moment later.
+    @Test
+    fun aDriveTurnedOnDuringTheSignInGetsOnTheSocketOnceTheRegistryListsIt() = phoneTest { phone ->
+        phone.reads.hold()
+        phone.signIn()
+        phone.coordinator.mountDrive(stickerLabeledDrive, persist = false)
+        phone.reads.release()
+        advanceTimeBy(1_000)
+        assertEquals(emptySet(), phone.subscribed)
+
+        phone.coordinator.mountDrive(stickerLabeledDrive, persist = false)
+        advanceTimeBy(1_000)
+
+        assertEquals(setOf(stickerLabeledDrive), phone.subscribed)
+    }
+
+    @Test
+    fun aRegistryThisDeviceCannotReadStillGivesTheFirstSocketTheServersDrives() = phoneTest { phone ->
+        phone.registryHere("not a registry")
+        phone.serverRegistry = listOf(stickerLabeledDrive)
+
+        phone.signIn()
+
+        assertEquals(setOf(stickerLabeledDrive), phone.subscribed)
+    }
+
+    @Test
+    fun signingInAgainGoesByTheNewTokensGrants() = phoneTest { phone ->
+        ZkKeyStore.storage = MemoryStore()
+        ZkKeyStore.useServer(fetchGrant = { mayRead() }, resync = {})
+        try {
+            phone.signIn()
+            // Turned on on another device since, and the new token may read it.
+            phone.registryHere(OdinSystemSerializer.serialize(listOf(stickerLabeledDrive)))
+            ZkKeyStore.useServer(fetchGrant = { mayRead(stickerLabeledDrive) }, resync = {})
+            phone.signIn(token = "new")
+            advanceTimeBy(1_000)
+
+            assertTrue(stickerLabeledDrive.drive.alias in phone.drives.driveStatuses.value, "synced")
+            assertEquals(setOf(stickerLabeledDrive), phone.subscribed)
+        } finally {
+            ZkKeyStore.useServer(fetchGrant = { error("no server in this test") }, resync = {})
+            ZkKeyStore.storage = SecureKeyValueStore
+        }
+    }
+
+    private fun mayRead(vararg drives: LabeledDrive) = SecurityContext(
+        CallerContext(securityLevel = "app"),
+        PermissionContext(listOf(PermissionGroup(driveGrants = drives.map {
+            DriveGrant(PermissionedDrive(DriveReference(it.drive.alias.toString(), it.drive.type.toString()), listOf(DrivePermission.Read)))
+        }))),
+    )
+
+    private companion object {
+        val addOns = setOf(stickerLabeledDrive, vaultLabeledDrive)
     }
 }
