@@ -12,8 +12,10 @@ import id.homebase.core.config.photosLabeledDrive
 import id.homebase.api.sync.DriveSyncManager
 import id.homebase.core.feed.FeedTestEnv
 import id.homebase.core.feed.recording
+import id.homebase.core.sync.REGISTRY_UNIQUE_ID
 import id.homebase.core.ui.screens.contactbook.ContactBookViewModel
 import id.homebase.core.ui.screens.email.EmailViewModel
+import id.homebase.core.ui.screens.vault.VaultStream
 import id.homebase.core.ui.screens.vault.VaultViewModel
 import id.homebase.photobase.backup.MomentCopies
 import kotlin.io.encoding.Base64
@@ -96,6 +98,15 @@ class AppPagesAtStartTest {
         awaitCall("/auth/context", on = "vault-1")
         email.viewModelScope.launch { email.privateDrive.collect {} }
         awaitCall("/auth/context", on = "email-1")
+    }
+
+    @Test
+    fun vaultAsksTheServerForNoDriveList() = signedInToEveryApp { koin ->
+        models += koin.get<VaultViewModel>()
+        koin.get<VaultStream>().loadAll()
+        settled()
+
+        assertEquals(emptyList(), calls("/files/by-uid/$REGISTRY_UNIQUE_ID"))
     }
 
     @Test

@@ -27,14 +27,11 @@ import id.homebase.api.coroutines.supervisedScope
 import id.homebase.core.config.LabeledDrive
 import id.homebase.core.config.retiredDrives
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import kotlin.uuid.Uuid
 
 /** With [hasServerAnswer], [drives] has everything the server's registry lists, too. */
@@ -98,9 +95,6 @@ class DriveRegistry(
     private val stateMutex = Mutex()
     private var observerJob: Job? = null
 
-    private val bootstrapMutex = Mutex()
-    private var bootstrapInFlight: CompletableDeferred<Bootstrap>? = null
-
     /**
      * Id-set of drives last surfaced to callers. The diff baseline for the observer.
      * Guarded by [stateMutex].
@@ -154,13 +148,6 @@ class DriveRegistry(
      * of `bootstrap()` there (WS connect, profile load) is otherwise queued behind a
      * round-trip on every single login. With no local registry it serves nothing only once the server
      * has said it has none; an unreadable one still asks.
-     *
-     * Concurrent callers (AuthConnectionCoordinator and VaultViewModel both fire
-     * `bootstrap()` on fresh login within ~100 ms) share a single in-flight result:
-     * the second caller awaits the first's deferred instead of issuing its own server
-     * round-trip. Once the in-flight call completes the deferred is cleared, so a
-     * subsequent call (e.g. after the local DB becomes populated) runs fresh. The
-     * [deferServerReconcile] fast path does no network and so never joins that group.
      */
     suspend fun bootstrap(deferServerReconcile: Boolean = false): Bootstrap {
         if (deferServerReconcile) {
@@ -179,38 +166,6 @@ class DriveRegistry(
                 return Bootstrap(local, hasServerAnswer = false)
             }
         }
-        val (deferred, isLeader) = bootstrapMutex.withLock {
-            val existing = bootstrapInFlight
-            if (existing != null) {
-                existing to false
-            } else {
-                val fresh = CompletableDeferred<Bootstrap>()
-                bootstrapInFlight = fresh
-                fresh to true
-            }
-        }
-        if (!isLeader) {
-            Logger.i(tag = TAG) { "bootstrap() coalesced onto in-flight call — awaiting result" }
-            return deferred.await()
-        }
-        try {
-            val result = runBootstrap()
-            deferred.complete(result)
-            return result
-        } catch (t: Throwable) {
-            // Includes CancellationException — followers share the same fate.
-            deferred.completeExceptionally(t)
-            throw t
-        } finally {
-            withContext(NonCancellable) {
-                bootstrapMutex.withLock {
-                    if (bootstrapInFlight === deferred) bootstrapInFlight = null
-                }
-            }
-        }
-    }
-
-    private suspend fun runBootstrap(): Bootstrap {
         Logger.i(tag = TAG) { "bootstrap() begin" }
         val localOrNull = loadLocalRegistry()
         val local = localOrNull ?: emptyList()

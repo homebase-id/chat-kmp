@@ -418,6 +418,7 @@ import id.homebase.core.config.HOMEPAGE_MINI_APP
 import id.homebase.core.config.LOCATION_MINI_APP
 import id.homebase.core.config.CONTACTS_MINI_APP
 import id.homebase.core.config.FEED_MINI_APP
+import id.homebase.core.config.vaultLabeledDrive
 import id.homebase.core.security.SecurityCheck
 import id.homebase.core.security.SecurityHint
 import id.homebase.core.security.SecurityPlace
@@ -593,10 +594,12 @@ fun AppNavHost(
     var sharePickerOffersFeed by remember { mutableStateOf(false) }
     val shareRouter = koinInject<ShareRouter>()
     val shareContent = koinInject<ShareContentProcessor>()
+    val driveActivation = koinInject<OptionalDriveActivation>()
     if (sharePickerOpen) {
         val pending = remember { shareContent.readPendingContent() }
         val sharesFiles = pending?.fileNames.orEmpty().isNotEmpty()
-        val vaultActivated = vaultViewModel?.isActivated?.collectAsStateWithLifecycle()?.value == true
+        val vaultActivated by remember { driveActivation.isActivatedFlow(vaultLabeledDrive) }
+            .collectAsStateWithLifecycle(driveActivation.isActivated(vaultLabeledDrive))
         SharePickerDialog(
             filesyncAvailable = filesyncIconVisible && sharesFiles,
             vaultAvailable = vaultActivated && pending?.let(::isAppShare) == true,
@@ -729,7 +732,6 @@ fun AppNavHost(
         filesyncGate.takeIf { isAuthenticated && entry.destination.hasRoute(Route.Filesync::class) || entry.destination.hasRoute(Route.FilesyncSetup::class) }
     }
 
-    val driveActivation = koinInject<OptionalDriveActivation>()
     if (driveActivation.drivesWait) OpenAppDrives(navController, isAuthenticated, driveActivation::open)
 
     // Keeps the Vault biometric session alive across every Vault sub-screen — owned by
