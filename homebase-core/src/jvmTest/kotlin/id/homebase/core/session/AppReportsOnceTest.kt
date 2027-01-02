@@ -44,6 +44,7 @@ private class Window : LifecycleOwner, ViewModelStoreOwner {
 /** The real [App] on its real object graph: what it tells the socket and the backup about being in front. */
 @OptIn(ExperimentalTestApi::class, DelicateCoilApi::class)
 class AppReportsOnceTest {
+    private val window = Window().apply { lifecycle.currentState = Lifecycle.State.RESUMED }
     private var transitions = 0
     private var backupCalls = 0
     private val logWriters = Logger.config.logWriterList
@@ -59,6 +60,7 @@ class AppReportsOnceTest {
 
     @AfterTest
     fun tearDown() {
+        window.viewModelStore.clear()
         Logger.setLogWriters(logWriters)
         // The app's image loader installs itself as Coil's singleton; later tests must not get this one.
         SingletonImageLoader.reset()
@@ -82,9 +84,8 @@ class AppReportsOnceTest {
 
     @Suppress("DEPRECATION")
     @Test
-    fun theSessionOpeningAfterTheFirstCompositionIsNotLeavingTheApp() = runBlocking {
+    fun aSignInOrOutAfterTheFirstCompositionIsNotLeavingTheApp() = runBlocking {
         val http = recording(mutableListOf())
-        val window = Window().apply { lifecycle.currentState = Lifecycle.State.RESUMED }
         FeedTestEnv(TestScope()).withApp(chatHttp = http, appHttp = http, signedIn = MINI_APPS.map { AppSession(it.app) }) { koin ->
             koin.loadModules(listOf(module { single { backup }; single { signInUnderWay } }))
             val session = koin.get<IdentitySessionScope>()
@@ -98,11 +99,12 @@ class AppReportsOnceTest {
                 mainClock.advanceTimeBy(500)
                 assertEquals(1, backupCalls)
 
-                session.open("frodo.dotyou.cloud")
-                mainClock.advanceTimeBy(500)
-
-                assertEquals(0, transitions)
-                assertEquals(1, backupCalls)
+                for (signInOrOut in listOf({ session.open("frodo.dotyou.cloud") }, session::close)) {
+                    signInOrOut()
+                    mainClock.advanceTimeBy(500)
+                    assertEquals(0, transitions)
+                    assertEquals(1, backupCalls)
+                }
 
                 runOnUiThread { window.lifecycle.currentState = Lifecycle.State.CREATED }
                 runOnUiThread { window.lifecycle.currentState = Lifecycle.State.RESUMED }
@@ -111,7 +113,6 @@ class AppReportsOnceTest {
                 assertEquals(2, transitions)
                 assertEquals(3, backupCalls)
             }
-            window.viewModelStore.clear()
         }
     }
 }
