@@ -5,6 +5,7 @@ import id.homebase.api.chat.groupAdminFileUniqueId
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.common.OdinId
 import id.homebase.api.serialization.OdinSystemSerializer
+import id.homebase.chat.data.ConversationState
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.GroupHealInfo
 import id.homebase.chat.services.StatusMessage
@@ -590,6 +591,29 @@ class ConversationServiceHealTest {
                 "forged sender must NOT self-destruct the heal message",
             )
         }
+    }
+
+    @Test
+    fun anArchivedGroupThatIsHealedIsShownAsItsStandInSays() = conversationList(OdinId("owner.test")) {
+        val group = fixture.seedGroup(
+            others = listOf(canonicalAuthorDomain, "bob.test"), adminDomains = listOf(canonicalAuthorDomain),
+            localTags = listOf(ChatProtocol.ConversationArchivedTag),
+        )
+        stream.runInitialLoad(atStart = false)
+        assertEquals(ConversationState.Archived, stream.getConversationById(group)?.conversationState)
+
+        val people = listOf(canonicalAuthorDomain, fixture.testDomain, "carol.test").map(::OdinId)
+        fixture.buildHealService(service).handleIncomingHealRequest(
+            healStatus(group, canonicalAuthorDomain, people, canonicalAdmins = people.take(1)), OdinId(canonicalAuthorDomain), stubStatusMessageFile(group),
+        )
+        assertTrue(fixture.getConversationFile(group)!!.isStandIn())
+        fun assertHealed() = stream.getConversationById(group)!!.let {
+            assertEquals(ConversationState.Active, it.conversationState)
+            assertEquals(people.toSet(), it.participants.toSet())
+        }
+        assertHealed()
+        stream.runInitialLoad(atStart = false)
+        assertHealed()
     }
 
     // ---------- helpers ----------

@@ -14,8 +14,8 @@ class ApplyUnreadCountsTest {
         conversation(lastReadMs = 1_000, latestMs = 2_000, isGroup = true).copy(unreadCount = unreadCount, unreadMentionCount = unreadMentionCount)
 
     /** What a count that found [count] and [mentions] for the row as it [was] makes of it [now]. */
-    private fun counted(was: ConversationUiModel, now: ConversationUiModel, count: Int?, mentions: Int?) =
-        withCounted(was, now, counted = was.withUnreadCounts(count, mentions, trigger = "test"))
+    private fun counted(was: ConversationUiModel, now: ConversationUiModel, count: Int, mentions: Int) =
+        withCounted(was, now, counted = was.withUnreadCounts(count, mentions))
 
     @Test
     fun whatItCountsFromChangedDuringTheCount_keepsItsOwn() {
@@ -47,6 +47,6 @@ class ApplyUnreadCountsTest {
         assertEquals(one.copy(unreadCount = 2, unreadMentionCount = 1), counted(one, one, count = 2, mentions = 1))
 
         val missing = group(unreadCount = 3, unreadMentionCount = 1)
-        assertEquals(missing.copy(unreadCount = 0, unreadMentionCount = 0), counted(missing, missing, count = null, mentions = null))
+        assertEquals(missing.copy(unreadCount = 0, unreadMentionCount = 0), counted(missing, missing, count = 0, mentions = 0))
     }
 }

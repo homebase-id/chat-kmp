@@ -233,6 +233,7 @@ class ConversationReloadMergeTest {
             }.map { it.conversationState }.toSet()
             assertEquals(setOf(now), statesWith(at(10, before)))
             assertEquals(setOf(before), statesWith(at(21, before)))
+            assertEquals(setOf(before), statesWith(at(0, before)), "a stand-in")
         }
     }
 }

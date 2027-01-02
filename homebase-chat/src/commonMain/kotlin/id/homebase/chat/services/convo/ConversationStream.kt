@@ -77,7 +77,7 @@ private val STATUS_SCAN_WATERMARK_KEY: Uuid = Uuid.parse("00000000-0000-0000-000
 // coalesced-enrichment region in ConversationStream.
 private const val UNREAD_ENRICH_DEBOUNCE_MS = 500L
 
-// What asks for a count because a row changed while the last one ran.
+// What asks for a count because a row changed while one of all rows ran.
 private const val COUNT_OVERTAKEN = "RecountRaced"
 
 class ConversationStream(
@@ -570,7 +570,7 @@ class ConversationStream(
         //      placeholder written by recoverConversation persists
         //      until a peer push from a member who has the file
         //      restores it.
-        val change = list.insert(emptyConversation)
+        val change = put(emptyConversation)
         val addedMeanwhile = change.before.row(m.conversationId)
         if (addedMeanwhile != null) return addedMeanwhile
         if (m.conversationId in change.after.beingDeleted) return null
@@ -745,11 +745,13 @@ class ConversationStream(
 
         var isToCount = false
         for (c in incomingConversations) {
-            val before = takeIn(c).before.row(c.id) ?: continue
+            val change = takeIn(c)
+            val before = change.before.row(c.id) ?: continue
+            val after = change.after.row(c.id) ?: continue
             // A later lastRead is another device's mark-as-read; one that is back from its deletion still counts what
             // was deleted. Nothing else in the file of a row that was there changes the count.
-            val isBack = before.conversationState == ConversationState.Deleted && c.conversationState != ConversationState.Deleted
-            if (c.lastRead > before.lastRead || isBack) isToCount = true
+            val isBack = before.conversationState == ConversationState.Deleted && after.conversationState != ConversationState.Deleted
+            if (after.lastRead > before.lastRead || isBack) isToCount = true
         }
 
         list.sortNewestFirst()
@@ -758,20 +760,24 @@ class ConversationStream(
         if (isToCount && list.now.enrichment.hasUnreadCounts) requestUnreadEnrichment("WebSocketBatch")
     }
 
+    /** A row that this adds has no unread number yet, so it is counted; before the first count is done, that one counts it. */
+    private fun put(row: ConversationUiModel, ifThere: (ConversationUiModel) -> ConversationUiModel = { it }): ConversationListState.Change {
+        val change = list.insert(row, ifThere)
+        val isAdded = change.before.row(row.id) == null && change.after.row(row.id) != null
+        if (isAdded && change.after.enrichment.hasUnreadCounts) requestUnreadEnrichment("RowAdded")
+        return change
+    }
+
     /** Inserts [incoming], from a conversation file, or merges it into the row that is there. */
     private fun takeIn(incoming: ConversationUiModel): ConversationListState.Change {
         // All value reconciliation (state stickiness, exitedAt, lastRead/dirty,
         // structural-vs-preview field ownership) lives in the pure
         // [mergeConversationFileUpdate]; this method keeps only the side effects.
-        val change = list.insert(incoming) { mergeConversationFileUpdate(existing = it, incoming = incoming) }
+        val change = put(incoming) { mergeConversationFileUpdate(existing = it, incoming = incoming) }
         val before = change.before.row(incoming.id)
-        val after = change.after.row(incoming.id)
-
-        // A file has no unread number. One added before the first count is in that count.
-        if (before == null && after != null && change.after.enrichment.hasUnreadCounts) requestUnreadEnrichment("RowAdded")
 
         // What was sent after we left no longer shows and counts, or does again.
-        if (before != null && before.exitedAt != after?.exitedAt) scope.launch {
+        if (before != null && before.exitedAt != change.after.row(incoming.id)?.exitedAt) scope.launch {
             try {
                 enrichWithLastMessages()
                 requestUnreadEnrichment("ExitChanged")
@@ -1144,19 +1150,20 @@ class ConversationStream(
                 } else {
                     emptyMap()
                 }
-                before.mapValues { (id, row) -> row.withUnreadCounts(unreadMap[id], mentionMap[id], trigger) }
+                before.mapValues { (id, row) -> row.withUnreadCounts(unreadMap[id] ?: 0, mentionMap[id] ?: 0) }
             },
             finish = { it.copy(enrichment = it.enrichment.copy(hasUnreadCounts = true)) },
             merge = ::withCounted,
         )
         val applied = change.after
-        val changed = applied.items.indices.count { applied.items[it] != change.before.items[it] }
+        val changed = applied.items.indices.filter { applied.items[it] != change.before.items[it] }
+        for (i in changed) logCounted(was = change.before.items[i], now = applied.items[i], trigger)
         // Only once: messages that keep arriving would keep it counting.
         if (trigger != COUNT_OVERTAKEN && change.before.items.any { !it.isAsCounted(noted[it.id]) }) requestUnreadEnrichment(COUNT_OVERTAKEN)
 
         Logger.i(tag = "ConvListPerf") {
             "enrichAllConversationsWithUnreadCounts=${Clock.System.now().toEpochMilliseconds() - startedAt}ms " +
-                    "trigger=$trigger changedRows=$changed totalRows=${applied.items.size}"
+                    "trigger=$trigger changedRows=${changed.size} totalRows=${applied.items.size}"
         }
     }
 
@@ -1183,7 +1190,7 @@ class ConversationStream(
     private suspend fun countOne(was: ConversationUiModel, step: (ConversationUiModel) -> ConversationUiModel = { it }) {
         val counted = was.withUnreadCount(countUnread(was))
         val before = list.changeRow(was.id) { step(withCounted(was, it, counted)) }.before.row(was.id) ?: return
-        if (!before.isAsCounted(was)) requestUnreadEnrichment(COUNT_OVERTAKEN)
+        if (!before.isAsCounted(was)) requestUnreadEnrichment("RowOvertaken")
     }
 
     private suspend fun countUnread(conversation: ConversationUiModel): Int {

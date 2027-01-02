@@ -10,10 +10,14 @@ private fun ConversationUiModel.keepingLeft(prior: ConversationUiModel): Convers
     else copy(conversationState = ConversationState.Left, exitedAt = exitedAt ?: prior.exitedAt)
 }
 
-/** [file] was read before the chat was archived or deleted, or before it was back, and must not undo that. */
+/**
+ * [file] was read before the chat was archived or deleted, or before it was back, and must not undo that. A stand-in, which
+ * this device wrote for a file that is missing or broken, says it was changed at 0 and is no older one.
+ */
 private fun ConversationUiModel.wasPutAwayOrBackSince(file: ConversationUiModel): Boolean {
     val away = listOf(ConversationState.Archived, ConversationState.Deleted)
-    return fileUpdated > file.fileUpdated && (conversationState in away || file.conversationState in away)
+    val isStandIn = file.fileUpdated.toEpochMilliseconds() == 0L
+    return !isStandIn && fileUpdated > file.fileUpdated && (conversationState in away || file.conversationState in away)
 }
 
 /**

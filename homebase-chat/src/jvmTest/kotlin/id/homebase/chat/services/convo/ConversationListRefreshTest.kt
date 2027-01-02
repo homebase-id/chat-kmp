@@ -9,13 +9,15 @@ import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.data.ConversationUiModel
+import id.homebase.chat.services.XorIdUtil
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -132,12 +134,59 @@ class ConversationListRefreshTest {
         assertEquals(ConversationState.Deleted, row(chat)?.conversationState)
     }
 
-    private class Recounts : LogWriter() {
-        val done = AtomicInteger()
-        override fun log(severity: Severity, message: String, tag: String, throwable: Throwable?) {
-            if (message.startsWith("enrichAllConversationsWithUnreadCounts=")) done.incrementAndGet()
-        }
+    @Test
+    fun anOlderFileThatChangesNothingAsksForNoCount() = conversationList(me) {
+        val chat = Uuid.random()
+        hasFiles(conversationFile(chat, base))
+        val older = fileWith(chat, ArchivalStatus.None, at = base + 1)
+        hasFiles(fileWith(chat, ArchivalStatus.Removed, at = base + 2))
+        loads()
+        assertEquals(0, logged {
+            hears(older)
+            delay(1_500)
+        }.counts())
     }
+
+    @Test
+    fun theMessageOfAChatThatIsNotHereIsCounted() = conversationList(me) {
+        stream.onRecoverConversation = { id, author -> service.recoverConversation(id, author) }
+        loads()
+        val chat = XorIdUtil.getNewXorId(me.domainName, alice.domainName)
+        arrives(hello(chat, at = base))
+        awaitList { it.row(chat)?.unreadCount == 1 }
+    }
+
+    @Test
+    fun aNumberThatStaysIsNotLoggedAsGone() = conversationList(me) {
+        val chat = Uuid.random()
+        hasFiles(conversationFile(chat, base))
+        loads()
+        hears(hello(chat, at = base + 1))
+        awaitList { it.row(chat)?.unreadCount == 1 }
+        val log = logged { isHeardWhileCounting(hello(chat, at = base + 2)) { stream.enrichAllConversationsWithUnreadCounts("test") } }
+        assertEquals(2, row(chat)?.unreadCount)
+        assertEquals(1, log.counts())
+        assertEquals(emptyList(), log.filter { it.startsWith(GONE) })
+    }
+
+    /** What is logged of counts. */
+    private suspend fun logged(during: suspend () -> Unit): List<String> {
+        val messages = ConcurrentLinkedQueue<String>()
+        val writers = Logger.config.logWriterList
+        Logger.addLogWriter(object : LogWriter() {
+            override fun log(severity: Severity, message: String, tag: String, throwable: Throwable?) {
+                if (message.startsWith(COUNTED) || message.startsWith(GONE)) messages += message
+            }
+        })
+        try {
+            during()
+        } finally {
+            Logger.setLogWriters(writers)
+        }
+        return messages.toList()
+    }
+
+    private fun List<String>.counts() = count { it.startsWith(COUNTED) }
 
     @Test
     fun messagesThatKeepArrivingDoNotKeepItCounting() = conversationList(me) {
@@ -147,19 +196,23 @@ class ConversationListRefreshTest {
         loads()
         val arriving = scope.async {
             var at = base
-            while (isActive) hears(hello(chat, at = ++at))
+            while (isActive) {
+                hears(*Array(100) { hello(chat, at = ++at) })
+                // Never more than a batch ahead: what waits to be heard has no limit but the memory.
+                stream.conversations.first { it.row(chat)!!.latestMessageTimestamp.toEpochMilliseconds() >= at - 100 }
+            }
         }
-        awaitList { it.row(chat)!!.unreadCount > 0 }
-        val recounts = Recounts()
-        val writers = Logger.config.logWriterList
-        Logger.addLogWriter(recounts)
-        try {
+        awaitList { it.row(chat)!!.unreadCount > 1_000 }
+        val counts = logged {
             stream.enrichAllConversationsWithUnreadCounts("test")
             delay(4_000)
-        } finally {
-            Logger.setLogWriters(writers)
-        }
+        }.counts()
         arriving.cancel()
-        assertTrue(recounts.done.get() in 1..2, "counted ${recounts.done.get()} times")
+        assertTrue(counts in 1..2, "counted $counts times")
+    }
+
+    private companion object {
+        const val COUNTED = "enrichAllConversationsWithUnreadCounts="
+        const val GONE = "badge-disappeared"
     }
 }
