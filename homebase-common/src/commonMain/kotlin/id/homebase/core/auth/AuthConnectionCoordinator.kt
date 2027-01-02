@@ -378,7 +378,11 @@ class AuthConnectionCoordinator(
                 // Stash the FULL registry list: it's the baseline for the registry-change observer
                 // (an intentionally-skipped ungranted drive must not look like a brand-new mount)
                 // and the replay source for promoteToForeground.
-                sessionDrives.value = initialDrives
+                // Signing in again: with what was turned on since and the registry read here may not list yet.
+                sessionDrives.update { listed ->
+                    val mounted = driveSyncManager.driveStatuses.value
+                    (initialDrives + listed.orEmpty().filter { it.drive.alias in mounted }).distinctBy { it.drive.alias }
+                }
 
                 if (headless) {
                     openOrCloseSocket()
@@ -715,10 +719,9 @@ class AuthConnectionCoordinator(
                     // The outbox stays online: closing the WS by choice says nothing about the network,
                     // and a send finishing in the background must upload then, not on the next foreground.
                     _connectionState.update { connectionStateAfterWsPark(it) }
-                    BgTrace.log(BgTrace.wsPark("backgrounded-push-covered"))
-                    Logger.i(tag = "AuthLifecycle") {
-                        "AuthCC: WS[${old.instanceId}] closed for background (push-covered)"
-                    }
+                    val reason = if (headless) "hold-released-never-opened" else "backgrounded-push-covered"
+                    BgTrace.log(BgTrace.wsPark(reason))
+                    Logger.i(tag = "AuthLifecycle") { "AuthCC: WS[${old.instanceId}] closed ($reason)" }
                 }
             }
             if (open && wsClient == null) connect(drives.orEmpty())
@@ -739,14 +742,16 @@ class AuthConnectionCoordinator(
     suspend fun mountDrive(drive: LabeledDrive, persist: Boolean = true) {
         // Must not throw: callers activate add-ons from a viewModelScope with no handler.
         if (persist) driveRegistry.addDriveBestEffort(drive)
-        // Its own app was refused it: only that app's sign-in or extended grant brings it back, not an activation.
-        if (drive.ownerOdinId == null && drive.drive.alias.ownedByApp() && drive.drive.alias in driveSyncManager.deniedDrives.value) return
         val owner = drive.ownerOdinId
+        val isAppsOwn = owner == null && drive.drive.alias.ownedByApp()
+        // Its own app was refused it: only that app's sign-in or extended grant brings it back, not an activation.
+        if (isAppsOwn && drive.drive.alias in driveSyncManager.deniedDrives.value) return
         val newlyMounted = driveSyncManager.mountDrive(drive.drive.alias, drive.label, owner)
-        // One mounted before can be missing: turned on while a sign-in read its list, or not in the list that sign-in read.
+        // One mounted before can be missing: turned on while the first sign-in read its list.
         val isMounted = newlyMounted || drive.drive.alias in driveSyncManager.driveStatuses.value
         val newlyListed = isMounted && addToSession(drive)
-        if (!newlyMounted && !newlyListed) {
+        // An app's own drive is on the socket once mounted, listed or not.
+        if (!newlyMounted && (!newlyListed || isAppsOwn)) {
             // Redundant mount — drive was already in DSM. Skipping the refresh
             // trigger is critical: refreshWsSubscription.trigger() would close
             // an in-flight WebSocket connection 500ms later, which is exactly
@@ -840,8 +845,9 @@ class AuthConnectionCoordinator(
             // Still one of the session's: the grants leave it off the socket until its own is back.
             driveSyncManager.denyDrive(driveId)
         } else {
-            driveSyncManager.unmountDrive(driveId)
+            // The list first: a mount that lands in between lists it again.
             sessionDrives.update { drives -> drives?.filterNot { it.drive.alias == driveId } }
+            driveSyncManager.unmountDrive(driveId)
         }
         val peer = peerOwnersMutex.withLock { peerDriveOwners.remove(driveId) }
         if (peer != null) {
