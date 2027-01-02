@@ -279,15 +279,10 @@ class ConversationStream(
     private val enrichMutex = Mutex()
     private val unreadMentions = UnreadMentionIndex(dbm)
     private val unreadEnrichTrigger = CoalescingTrigger<String>(scope, UNREAD_ENRICH_DEBOUNCE_MS) {
-        enrichMutex.withLock { enrichUnreadLocked(it) }
+        enrichAllConversationsWithUnreadCounts(it)
     }
 
-    // Not for a count that only repeats an overtaken one: messages that keep arriving would keep it counting.
-    @Volatile
-    private var isCountAsked = false
-
     private fun requestUnreadEnrichment(trigger: String) {
-        isCountAsked = true
         unreadEnrichTrigger.request(trigger)
     }
     // endregion
@@ -1120,15 +1115,11 @@ class ConversationStream(
     // Serialized entry point: [enrichMutex] ensures the ColdLoad direct call (start()) and the
     // channel-driven reruns (init collector) never overlap — each is a full-DB read + mirror
     // write, and concurrent runs were the 47–131s pileup.
-    suspend fun enrichAllConversationsWithUnreadCounts(trigger: String) {
-        isCountAsked = true
+    suspend fun enrichAllConversationsWithUnreadCounts(trigger: String) =
         enrichMutex.withLock { enrichUnreadLocked(trigger) }
-    }
 
     private suspend fun enrichUnreadLocked(trigger: String) {
         val startedAt = Clock.System.now().toEpochMilliseconds()
-        val isRepeat = !isCountAsked
-        isCountAsked = false
         val c = credentialsManager.requireActiveCredentials()
         lateinit var noted: Map<Uuid, ConversationUiModel>
         val change = list.refresh(
@@ -1168,7 +1159,8 @@ class ConversationStream(
         val applied = change.after
         val changed = applied.items.indices.filter { applied.items[it] != change.before.items[it] }
         for (i in changed) logCounted(was = change.before.items[i], now = applied.items[i], trigger)
-        if (!isRepeat && change.before.items.any { !it.isAsCounted(noted[it.id]) }) unreadEnrichTrigger.request("RecountRaced")
+        // Until no message crosses one; the debounce keeps them apart.
+        if (change.before.items.any { !it.isAsCounted(noted[it.id]) }) requestUnreadEnrichment("RecountRaced")
 
         Logger.i(tag = "ConvListPerf") {
             "enrichAllConversationsWithUnreadCounts=${Clock.System.now().toEpochMilliseconds() - startedAt}ms " +
