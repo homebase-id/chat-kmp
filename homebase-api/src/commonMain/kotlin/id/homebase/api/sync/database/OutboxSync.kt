@@ -1415,9 +1415,8 @@ class OutboxSync(
         json: String
     ): EnqueueResult {
         try {
-            // A new file queued behind one held for storage full waits on what that one waits on instead; so does a
-            // deletion, which makes room
-            val dependency = if (uploadType == DriveOutboxUploader.UploadNewFile || uploadType == DriveOutboxUploader.DeleteFilesByGroupId) {
+            // A new file queued behind one held for storage full waits on what that one waits on instead
+            val dependency = if (uploadType == DriveOutboxUploader.UploadNewFile) {
                 skipStorageFullHolds(dependencyUniqueId)
             } else {
                 dependencyUniqueId

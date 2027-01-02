@@ -332,13 +332,14 @@ class ChatMessageSenderService(
                     })
             )
 
-        // The last message, else whichever goes last: the deletion, or the chat's file when that waits for it. Only what is
-        // queued now: queued later under the same id, it would hold back what was written before it.
-        val deletion = OutboxSync.groupDeletionKey(conversationId)
+        // The last message, else a deletion, or the chat's file when that waits for it; the file alone only for the first message.
+        // Only what is queued now: queued later under the same id, it would hold back what was written before it.
+        val last = lastEnqueuedMutex.withLock { lastEnqueuedPerConversation[conversationId] }
+        val fileWaitsFor = outboxSync.pendingRowSnapshot(chatDrive, conversationId)?.dependencyUniqueId
         val effectiveDep = previousMessageUniqueId
-            ?: lastEnqueuedMutex.withLock { lastEnqueuedPerConversation[conversationId] }?.takeIf { isQueued(it) }
-            ?: deletion.takeIf { isQueued(it) && outboxSync.pendingRowSnapshot(chatDrive, conversationId)?.dependencyUniqueId != it }
-            ?: conversationId.takeIf { isQueued(it) }
+            ?: last?.takeIf { isQueued(it) }
+            ?: OutboxSync.groupDeletionKey(conversationId).takeIf { isQueued(it) }?.let { if (it == fileWaitsFor) conversationId else it }
+            ?: conversationId.takeIf { last == null && isQueued(it) }
 
         // The shared upload pipeline owns the spine: encrypt (fail soft on a missing source) →
         // encrypt metadata → build request → outbox enqueue (the success gate) → seed cache →

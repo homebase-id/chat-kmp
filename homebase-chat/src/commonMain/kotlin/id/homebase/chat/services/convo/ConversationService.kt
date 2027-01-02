@@ -2414,14 +2414,14 @@ class ConversationService(
         // ---- end DEBUG ----
     }
 
-    /** Our server deletes every message of the chat it has by then: it waits for what was written so far, and what is written next for it. */
+    /** Our server deletes every message of the chat it has by then, so the next one waits. A second deletion waits for those in between. */
     private suspend fun deleteMessages(conversationId: Uuid): EnqueueResult {
         val key = OutboxSync.groupDeletionKey(conversationId)
+        val last = chatMessageSenderService.forgetLastMessage(conversationId)
         return outboxSync.replaceEnqueue(
             DeleteFilesByGroupIdOutboxRequest(driveId = chatDrive, groupIds = listOf(conversationId)),
             uniqueId = key,
-            dependencyUniqueId = chatMessageSenderService.forgetLastMessage(conversationId)
-                ?: outboxSync.pendingRowSnapshot(chatDrive, key)?.dependencyUniqueId,
+            dependencyUniqueId = outboxSync.pendingRowSnapshot(chatDrive, key)?.let { queued -> last ?: queued.dependencyUniqueId },
         )
     }
 

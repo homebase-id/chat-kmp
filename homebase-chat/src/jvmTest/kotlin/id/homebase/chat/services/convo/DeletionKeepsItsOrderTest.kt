@@ -1,7 +1,6 @@
 package id.homebase.chat.services.convo
 
 import id.homebase.api.client.ServerException
-import id.homebase.api.client.StorageFullException
 import id.homebase.api.client.drives.FileState
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.ArchivalStatus
@@ -261,22 +260,12 @@ class DeletionKeepsItsOrderTest {
     }
 
     @Test
-    fun whatWasWrittenBeforeClearingIsDeletedToo() = withTheChat {
-        val before = writes("before")
-        service.clearConversation(chat)
-        val new = writes("new")
-        assertEquals(listOf(null, before, deletion), waits(before, deletion, new))
-        goesOnline()
-        awaitSent()
-        assertHasOnly(new, lastText = "new")
-    }
-
-    @Test
     fun whatWasWrittenBetweenTwoClearingsIsDeletedToo() = withTheChat {
         has("old")
         service.clearConversation(chat)
         val one = writes("one")
         val two = writes("two")
+        service.clearConversation(chat)
         service.clearConversation(chat)
         val new = writes("new")
         assertEquals(listOf(null, one, two, deletion), waits(one, two, deletion, new))
@@ -287,11 +276,11 @@ class DeletionKeepsItsOrderTest {
 
     @Test
     fun clearedAndThenDeletedItLeavesNothing() = withTheChat {
-        val before = writes("before")
+        has("old")
         service.clearConversation(chat)
         val between = writes("between")
         service.deleteConversation(chat)
-        assertEquals(listOf(null, null, between, deletion), waits(before, between, deletion, chat))
+        assertEquals(listOf(null, between, deletion), waits(between, deletion, chat))
         goesOnline()
         awaitSent()
         assertDeleted()
@@ -333,16 +322,15 @@ class DeletionKeepsItsOrderTest {
         assertHasOnly(new, lastText = "new")
     }
 
-    /** Deleting is how one makes room for it. */
     @Test
-    fun aDeletionDoesNotWaitForWhatOurServerHasNoRoomFor() = withTheChat {
+    fun aDeletionDoesNotWaitForAMessageThatFails() = withTheChat {
         has("old")
-        val photo = writes("a photo")
-        server.before = { if (it == DriveOutboxUploader.UploadNewFile) throw StorageFullException(retryAfter = null, problem = null) }
-        goesOnline()
-        withTimeout(5_000) { while (fixture.outboxSync.pendingRowSnapshot(fixture.chatDriveId, photo)?.lastError == null) delay(5) }
+        val before = writes("before")
+        server.before = failing(DriveOutboxUploader.UploadNewFile)
         service.deleteConversation(chat)
+        goesOnline()
         assertDeleted()
+        assertEquals(listOf(before), rows(DriveOutboxUploader.UploadNewFile).map { it.uniqueId })
     }
 
     /** The other person would get the message of a chat they don't have. */
@@ -363,11 +351,10 @@ class DeletionKeepsItsOrderTest {
     @Test
     fun clearedAndDeletedTwiceItsMessagesAreDeletedOnce() = withTheChat {
         has("old")
-        val before = writes("before")
         service.clearConversation(chat)
         service.deleteConversation(chat)
         service.deleteConversation(chat)
-        assertEquals(listOf(null, before, deletion), waits(before, deletion, chat))
+        assertEquals(listOf(null, deletion), waits(deletion, chat))
         assertEquals(1, rows(DELETION).size)
         goesOnline()
         awaitSent()

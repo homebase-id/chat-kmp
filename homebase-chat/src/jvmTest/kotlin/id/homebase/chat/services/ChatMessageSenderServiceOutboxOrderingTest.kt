@@ -2,6 +2,7 @@ package id.homebase.chat.services
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.test.runTest
 
@@ -84,6 +85,22 @@ class ChatMessageSenderServiceOutboxOrderingTest {
                 m2, r3.dependencyUniqueId,
                 "M3 chains on M2 — same"
             )
+        }
+    }
+
+    /** A group's photo on its way, or a change of it that fails. */
+    @Test
+    fun aMessageAfterOneThatWasSent_doesNotWaitForTheConversationFile() = runTest {
+        ChatMessageSenderServiceTestFixture().use { fixture ->
+            val service = fixture.build(scope = this)
+            val group = fixture.seedConversation(others = listOf("alice.test", "bob.test"))
+            service.sendNewMessage(Uuid.random(), group, "sent", previousMessageUniqueId = null, payloadBundle = null)
+            fixture.drainOutboxInDependencyOrder()
+            fixture.enqueuePendingConversationFileRow(group)
+
+            val next = Uuid.random()
+            service.sendNewMessage(next, group, "next", previousMessageUniqueId = null, payloadBundle = null)
+            assertNull(fixture.drainOutboxInDependencyOrder().single { it.uniqueId == next }.dependencyUniqueId)
         }
     }
 
