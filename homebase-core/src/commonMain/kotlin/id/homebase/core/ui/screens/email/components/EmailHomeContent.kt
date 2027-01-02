@@ -37,16 +37,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import id.homebase.api.client.mail.DnsLookupRecordStatus
 import id.homebase.api.client.mail.MailAppHealth
 import id.homebase.api.client.mail.MailAppStatus
+import id.homebase.api.client.mail.MailDnsPublishResult
+import id.homebase.api.client.mail.MailDnsRecord
 import id.homebase.api.client.mail.MailHealthSeverity
 import id.homebase.api.client.mail.MailboxMode
 import id.homebase.api.client.mail.MailboxStatusResult
+import id.homebase.api.client.security.DnssecStatus
 import id.homebase.core.email.Thunderbird
 import id.homebase.core.email.canLaunchMailClient
 import id.homebase.core.ui.screens.email.thunderbird.Body
 import id.homebase.core.ui.screens.email.thunderbird.SetupCard
 import id.homebase.core.ui.theme.HomebaseTheme
+import id.homebase.core.util.OwnerConsolePage
+import id.homebase.core.widget.BusyLabel
 import id.homebase.resources.MR
 import id.homebase.resources.email_health_attention
 import id.homebase.resources.email_dnssec_fix_hint
@@ -66,6 +72,13 @@ import id.homebase.resources.email_mailbox_queued
 import id.homebase.resources.email_mailbox_unread
 import id.homebase.resources.email_open_owner_console
 import id.homebase.resources.email_refresh
+import id.homebase.resources.email_repair
+import id.homebase.resources.email_repair_by_hand
+import id.homebase.resources.email_repair_by_hand_done
+import id.homebase.resources.email_repair_done
+import id.homebase.resources.email_repair_hint
+import id.homebase.resources.email_repair_relay_error
+import id.homebase.resources.email_repairing
 import id.homebase.resources.email_server_checking
 import id.homebase.resources.email_server_header
 import id.homebase.resources.email_server_no_report
@@ -102,8 +115,11 @@ fun EmailHomeContent(
     healthUnavailable: Boolean,
     onCheckHealth: () -> Unit,
     onCopy: (String) -> Unit,
-    onOpenOwnerConsole: () -> Unit,
-    onOpenOwnerDnsSettings: () -> Unit,
+    isRepairing: Boolean,
+    repair: MailDnsPublishResult?,
+    onRepair: () -> Unit,
+    repairFailed: Boolean,
+    onOpenOwnerConsole: (OwnerConsolePage) -> Unit,
     modifier: Modifier = Modifier,
     isOff: Boolean = false,
     notice: @Composable () -> Unit = {},
@@ -175,8 +191,11 @@ fun EmailHomeContent(
                 healthUnavailable = healthUnavailable,
                 onCheckHealth = onCheckHealth,
                 onCopy = onCopy,
+                isRepairing = isRepairing,
+                repair = repair,
+                onRepair = onRepair,
+                repairFailed = repairFailed,
                 onOpenOwnerConsole = onOpenOwnerConsole,
-                onOpenOwnerDnsSettings = onOpenOwnerDnsSettings,
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -295,8 +314,11 @@ private fun EmailSetupCard(
     healthUnavailable: Boolean,
     onCheckHealth: () -> Unit,
     onCopy: (String) -> Unit,
-    onOpenOwnerConsole: () -> Unit,
-    onOpenOwnerDnsSettings: () -> Unit,
+    isRepairing: Boolean,
+    repair: MailDnsPublishResult?,
+    onRepair: () -> Unit,
+    repairFailed: Boolean,
+    onOpenOwnerConsole: (OwnerConsolePage) -> Unit,
 ) {
     SetupCard(title = stringResource(MR.string.email_setup_header)) {
         // A failed check must never read as a clean bill of health.
@@ -323,9 +345,14 @@ private fun EmailSetupCard(
         }
 
         if (shown != null && shown.severity != MailHealthSeverity.Ok) {
-            shown.brokenRecords.forEach { record ->
+            // The same records the check lists, so they take its place.
+            val byHand = repair?.takeIf { !it.dnsRecordsWritten }?.let { shown.recordsToAdd(it) }
+            if (byHand != null) {
+                Body(stringResource(if (byHand.isEmpty()) MR.string.email_repair_by_hand_done else MR.string.email_repair_by_hand))
+            }
+            (byHand ?: shown.brokenRecords).forEach { record ->
                 Spacer(modifier = Modifier.height(12.dp))
-                MailDnsRecordRow(record = record, onCopy = onCopy)
+                MailDnsRecordRow(record = record, onCopy = onCopy, copyName = shown.nameToAdd(record))
             }
             shown.errors.forEach { Body(it) }
             shown.warnings.forEach { Body(it) }
@@ -336,26 +363,55 @@ private fun EmailSetupCard(
                     else -> null
                 }
             }
-            // Publishing DNS is an owner action, so open the owner console on the page that
-            // does it rather than duplicating a write button in the app. For a domain whose DNS
-            // is hosted elsewhere, the records above are the instructions. DNSSEC is not an email
-            // setting, so it points at the DNS tab instead.
+            // DNSSEC is not an email setting: a repair doesn't change it.
             val emailProblem =
                 shown.brokenRecords.isNotEmpty() || shown.errors.isNotEmpty() || shown.warnings.isNotEmpty()
             if (emailProblem || dnssecProblem == null) {
-                OwnerConsoleHint(MR.string.email_health_fix_hint, onOpenOwnerConsole)
+                Repair(isRepairing, repair, enabled = !isCheckingHealth, onRepair)
+                if (repairFailed) OwnerConsoleHint(MR.string.email_health_fix_hint) { onOpenOwnerConsole(OwnerConsolePage.Email) }
             }
             if (dnssecProblem != null) {
                 Body(stringResource(dnssecProblem))
-                OwnerConsoleHint(MR.string.email_dnssec_fix_hint, onOpenOwnerDnsSettings)
+                OwnerConsoleHint(MR.string.email_dnssec_fix_hint) { onOpenOwnerConsole(OwnerConsolePage.Dns) }
             }
         }
 
         Spacer(modifier = Modifier.height(4.dp))
-        TextButton(onClick = onCheckHealth, enabled = !isCheckingHealth) {
+        TextButton(onClick = onCheckHealth, enabled = !isCheckingHealth && !isRepairing) {
             Text(stringResource(MR.string.email_setup_check_again))
         }
     }
+}
+
+@Composable
+private fun Repair(isRepairing: Boolean, result: MailDnsPublishResult?, enabled: Boolean, onRepair: () -> Unit) {
+    if (result?.dnsRecordsWritten == true) Body(stringResource(MR.string.email_repair_done))
+    result?.relayError?.let {
+        Text(
+            text = stringResource(MR.string.email_repair_relay_error, it),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+    if (result == null) Body(stringResource(MR.string.email_repair_hint))
+    Spacer(modifier = Modifier.height(8.dp))
+    FilledTonalButton(onClick = onRepair, enabled = enabled && !isRepairing) {
+        BusyLabel(busy = isRepairing, idle = MR.string.email_repair, working = MR.string.email_repairing)
+    }
+}
+
+/** An identity inside a parent zone adds its records there. */
+internal fun MailAppHealth.nameToAdd(record: MailDnsRecord): String =
+    if (dnssec?.status == DnssecStatus.Inherited) record.nameInZone(dnssec?.enclosingZone.orEmpty()) else record.name.ifBlank { "@" }
+
+/** What the server couldn't write itself, as this check graded it: the repair doesn't look any up. */
+internal fun MailAppHealth.recordsToAdd(repair: MailDnsPublishResult): List<MailDnsRecord> {
+    fun MailDnsRecord.isSameAs(other: MailDnsRecord) = type == other.type && domain == other.domain && value == other.value
+    val returned = repair.records.map { record ->
+        record.copy(status = records.find { it.isSameAs(record) }?.status ?: DnsLookupRecordStatus.Unknown)
+    }
+    return returned.filter { it.status != DnsLookupRecordStatus.Success } +
+        brokenRecords.filter { broken -> returned.none { it.isSameAs(broken) } }
 }
 
 /** Where in the owner console to fix it, and a button that opens it there. */

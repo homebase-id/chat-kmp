@@ -107,17 +107,6 @@ class ConversationStream(
     private val initialLoad = InitialLoadGate(::waitsForFirstLoad)
     private val groupChangesReader = GroupChangesReader(credentialsManager, dbm)
 
-    /**
-     * Conversation ids the user deleted in this app session. The file is still
-     * on disk (soft-deleted via archivalStatus=Removed) until the outbox processes
-     * the server-side delete, so [loadBasicConversations] would otherwise resurrect
-     * a "deleted conversation" placeholder via [ConversationMapper.mapDeletedConversation]
-     * on every reload. Tracking the ids here lets us filter them out for the rest
-     * of the session. Cleared on app restart (when the outbox should have already
-     * hard-deleted them).
-     */
-    private val deletedIds: MutableSet<Uuid> = mutableSetOf()
-
     private val mapper: ConversationMapper = ConversationMapper(
         credentialsManager = credentialsManager,
         dbm = dbm
@@ -603,6 +592,9 @@ class ConversationStream(
 
     /** Adds a row for the unknown chat of [m], showing that message, and returns null; or the row another thread added since the lookup. */
     private suspend fun addPlaceholder(m: MessageUiModel, file: HomebaseFile): ConversationUiModel? {
+        // The messages of a chat deleted with its file still come back, each as deleted.
+        if (m.isDeleted) return null
+
         // Determine 1:1 vs group so the placeholder has a useful avatar.
         // Use sender (not originalAuthor) for the XOR test — for forwarded
         // messages those differ and originalAuthor is content provenance,
@@ -672,8 +664,10 @@ class ConversationStream(
         //      placeholder written by recoverConversation persists
         //      until a peer push from a member who has the file
         //      restores it.
-        val addedMeanwhile = list.insert(emptyConversation).before.row(m.conversationId)
+        val change = list.insert(emptyConversation)
+        val addedMeanwhile = change.before.row(m.conversationId)
         if (addedMeanwhile != null) return addedMeanwhile
+        if (m.conversationId in change.after.beingDeleted) return null
         Logger.w("ConversationStream: orphaned conversation ${m.conversationId} from=${m.originalAuthor} isOneToOne=$isOneToOne, created placeholder")
 
         // Fire-and-forget local-only recovery. recoveryAttemptedIds
@@ -930,12 +924,7 @@ class ConversationStream(
 
         val groups = groupChangesReader.loadAll(files)
 
-        val (disk, sources) = files
-            // Locally-deleted conversations stay on disk (soft-deleted) until the
-            // outbox processes the server-side delete; without this filter the
-            // mapper would resurrect a "deleted conversation" placeholder for them
-            // on every reload. See [onConversationDeleted].
-            .filterNot { it.fileMetadata.appData.uniqueId in deletedIds }
+        val disk = files
             .mapNotNull { file ->
                 // [ConversationMapper.mapToBasic] re-throws JVM `Error`s
                 // (NoClassDefFoundError, LinkageError, OOM, …) instead of
@@ -948,7 +937,7 @@ class ConversationStream(
                 // map it correctly. Surfacing a stale env error as "your
                 // data is corrupt" is what mass-overwrote real conv-files
                 // with placeholders during the missing-ImageSize incident.
-                val ui = try {
+                try {
                     mapper.mapToBasic(file, groups[file.fileMetadata.appData.uniqueId])
                 } catch (e: Error) {
                     Logger.e(throwable = e, tag = "ConvListPerf") {
@@ -957,11 +946,9 @@ class ConversationStream(
                             "(file untouched on disk; recovery NOT triggered). " +
                             "Likely a runtime/classpath issue, not file corruption."
                     }
-                    return@mapNotNull null
+                    null
                 }
-                ui to file
             }
-            .unzip()
 
         // Reconcile against the list as it is at write time, not before the query: a row
         // inserted or advanced while the query ran (a notification's Mark as read) must survive.
@@ -969,7 +956,8 @@ class ConversationStream(
         if (atStart && disk.isNotEmpty()) openedAfterFirstLoad = true
         lateinit var reload: ReloadedRows
         list.change { current ->
-            reload = reloadedRows(current.items, disk)
+            // The list leaves them out too, but what is loaded also says whether the list is ready.
+            reload = reloadedRows(current.items, disk.filterNot(current::keepsOut))
             initialLoad.loaded(reload.items, current.dataReady, roundsRead)
         }
         list.change(initialLoad::settle)
@@ -987,20 +975,21 @@ class ConversationStream(
         // the basic emit, do NOT await — recoverConversation writes a local
         // placeholder file and re-syncs the row, which arrives back via the
         // normal drive-sync → reload path.
-        triggerRecoveryForInvalidRows(basic.zip(sources))
+        triggerRecoveryForInvalidRows(basic, files)
         clearTextsOfDeleted(files)
     }
 
     private fun triggerRecoveryForInvalidRows(
-        basicWithSource: List<Pair<ConversationUiModel, id.homebase.api.client.drives.HomebaseFile>>,
+        rows: List<ConversationUiModel>,
+        files: List<HomebaseFile>,
     ) {
         val recover = onRecoverConversation ?: return
         val toRecover = mutableListOf<Pair<Uuid, OdinId?>>()
-        for ((ui, file) in basicWithSource) {
-            if (ui.conversationState != ConversationState.Invalid) continue
-            val convoId = file.fileMetadata.appData.uniqueId ?: continue
-            if (!recoveryAttemptedIds.add(convoId)) continue
-            toRecover.add(convoId to file.fileMetadata.originalAuthor)
+        for (row in rows) {
+            if (row.conversationState != ConversationState.Invalid) continue
+            val file = files.firstOrNull { it.fileMetadata.appData.uniqueId == row.id } ?: continue
+            if (!recoveryAttemptedIds.add(row.id)) continue
+            toRecover.add(row.id to file.fileMetadata.originalAuthor)
         }
         for ((convoId, originalAuthor) in toRecover) {
             scope.launch {
@@ -1398,7 +1387,6 @@ class ConversationStream(
         initialLoad.reset()
         list.clear()
         _shareableConversations.value = emptyList()
-        deletedIds.clear()
         askedToClear.value = emptySet()
         statusScanDone = false
         groupChangesScanDone = false
@@ -1537,21 +1525,12 @@ class ConversationStream(
         list.changeRow(conversationId) { it.copy(conversationState = ConversationState.Left) }
     }
 
-    /**
-     * Drop the conversation from the in-memory list immediately. Called from the
-     * conversation-delete UI flow so the row disappears as soon as the service-side
-     * delete is enqueued, instead of lingering as a "deleted conversation" placeholder
-     * (the result of [ConversationMapper.mapDeletedConversation] firing on the soft-
-     * deleted file) until the next app start.
-     *
-     * Also records the id in [deletedIds] so [loadBasicConversations] keeps it out
-     * of the list across subsequent reloads; without this the row would be
-     * resurrected by the next DB read because the file is still on disk (soft-
-     * deleted) until the outbox processes the server-side delete.
-     */
-    fun onConversationDeleted(conversationId: Uuid) {
-        deletedIds += conversationId
-        list.remove(conversationId)
+    override fun onConversationDeleted(conversationId: Uuid) {
+        list.delete(conversationId)
+    }
+
+    override fun onConversationStartedAgain(conversationId: Uuid) {
+        list.startAgain(conversationId)
     }
 
     override suspend fun getRecipients(
@@ -1589,7 +1568,7 @@ class ConversationStream(
     )
 
     private suspend fun updateShareCache(inputs: ShareCacheInputs) {
-        val conversations = inputs.convos.items
+        val conversations = inputs.convos.items.filterNot { it.conversationState.isPlaceholder }
         val contacts = inputs.contacts
         try {
             val activeDomain = credentialsManager.getActiveDomain() ?: return
@@ -1660,6 +1639,8 @@ data class ConversationsData(
     val initialSyncFailed: Boolean = false,
     /** A sync of Chat's has completed and [items] has what it brought; [ConversationStream.syncCompleted] comes before the rows. */
     val hasSyncedRows: Boolean = false,
+    /** Only [ConversationListState] sets it. */
+    internal val beingDeleted: Set<Uuid> = emptySet(),
 )
 
 /**

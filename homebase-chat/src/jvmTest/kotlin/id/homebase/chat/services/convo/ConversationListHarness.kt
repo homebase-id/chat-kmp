@@ -1,14 +1,21 @@
 package id.homebase.chat.services.convo
 
 import id.homebase.api.client.drives.HomebaseFile
+import id.homebase.api.client.drives.files.ArchivalStatus
 import id.homebase.api.client.eventbus.BackendEvent
+import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.common.OdinId
+import id.homebase.api.sync.DriveSyncManager
 import id.homebase.api.sync.FirstLoad
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.testContactService
 import id.homebase.chat.services.testOwnerSessionRepository
 import id.homebase.chat.unwired
 import id.homebase.core.contacts.ContactService
+import id.homebase.core.feed.FeedPreferences
+import id.homebase.core.filesync.FilesyncPreferences
+import id.homebase.core.share.ShareConversationCacheWriter
+import id.homebase.core.sync.OptionalDriveActivation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -54,6 +61,19 @@ internal class ConversationListHarness(
         groupId = conversationId, userDate = sentAt, versionTag = Uuid.random().takeUnless { pending },
         localTags = if (pending) listOf(ChatProtocol.isPendingSendTag) else emptyList(),
     )
+
+    /** The chat's file as our server has it once [archivalStatus] is on it. */
+    suspend fun fileWith(conversationId: Uuid, archivalStatus: ArchivalStatus): HomebaseFile = fixture.getConversationFile(conversationId)!!.let {
+        it.copy(fileMetadata = it.fileMetadata.copy(
+            updated = it.fileMetadata.updated.addMilliseconds(10),
+            appData = it.fileMetadata.appData.copy(archivalStatus = archivalStatus),
+        ))
+    }
+
+    fun spin(ns: Long) {
+        val until = System.nanoTime() + ns
+        while (System.nanoTime() < until) Thread.onSpinWait()
+    }
 }
 
 internal fun conversationList(
@@ -69,8 +89,11 @@ internal fun conversationList(
         val state = MutableStateFlow(firstLoad)
         lateinit var stream: ConversationStream
         lateinit var contacts: ContactService
-        val service = fixture.build(scope = scope, lastReadDebounceMs = lastReadDebounceMs, previewDebounceMs = previewDebounceMs, participantLookup = {
+        val service = fixture.build(scope = scope, lastReadDebounceMs = lastReadDebounceMs, previewDebounceMs = previewDebounceMs, stream = {
             contacts = testContactService(fixture.dbm, fixture.credentialsManager, fixture.eventBus, scope)
+            // Never started, and hears nothing: no drive is mounted.
+            val drives = DriveSyncManager(unwired(), fixture.credentialsManager, EventBus(), scope, fixture.dbm, mandatoryDrives = emptyMap())
+            val activation = OptionalDriveActivation(drives, unwired(), unwired())
             stream = ConversationStream(
                 credentialsManager = fixture.credentialsManager,
                 contactService = contacts,
@@ -78,11 +101,11 @@ internal fun conversationList(
                 dbm = fixture.dbm,
                 eventBus = fixture.eventBus,
                 scope = scope,
-                shareCacheWriter = unwired(),
+                shareCacheWriter = ShareConversationCacheWriter(unwired(), activation, FilesyncPreferences(fixture.dbm), FeedPreferences(fixture.dbm)),
                 imageLoader = unwired(),
                 cacheStorage = unwired(),
                 optimisticWriter = fixture.optimisticWriter,
-                optionalDriveActivation = unwired(),
+                optionalDriveActivation = activation,
                 groupChanges = fixture.groupChanges,
                 firstLoad = state,
             )

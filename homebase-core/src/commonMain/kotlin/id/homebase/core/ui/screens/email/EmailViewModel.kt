@@ -17,11 +17,13 @@ import id.homebase.core.email.launchMailClient
 import id.homebase.core.privatedrive.EmailPrivateDrive
 import id.homebase.core.privatedrive.PrivateDriveOptIn
 import id.homebase.core.privatedrive.PrivateDriveState
+import id.homebase.core.security.SecurityCheck
+import id.homebase.core.security.checkFailureReason
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.email.setup.EmailSetupStep
 import id.homebase.core.ui.screens.privatedrive.AppSetUp
-import id.homebase.core.util.buildOwnerDnsSettingsUrl
-import id.homebase.core.util.buildOwnerEmailSettingsUrl
+import id.homebase.core.util.OwnerConsolePage
+import id.homebase.core.util.ownerConsoleUrl
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -56,6 +58,7 @@ class EmailViewModel(
     private val emailPreferences: EmailPreferences,
     private val optionalDriveActivation: OptionalDriveActivation,
     private val mailProvider: MailProvider,
+    private val securityCheck: SecurityCheck,
     private val storageQuota: StorageQuota,
     private val emailStream: EmailStream,
     private val credentialsManager: CredentialsManager,
@@ -74,6 +77,7 @@ class EmailViewModel(
     /** When the last health answer arrived; HomeShown reuses one younger than [HEALTH_REUSE]. */
     private var lastHealthCheck: TimeSource.Monotonic.ValueTimeMark? = null
     private var healthJob: Job? = null
+    private var repairJob: Job? = null
 
     /** Refreshes overlap, and an older answer never replaces a newer one. */
     private var refreshes = 0
@@ -117,6 +121,7 @@ class EmailViewModel(
                 if (credentials?.domain != identity) {
                     identity = credentials?.domain
                     healthJob?.cancel()
+                    repairJob?.cancel()
                     lastHealthCheck = null
                     landed = refreshes + 1
                     _uiState.update { EmailUiState(driveActivated = it.driveActivated) }
@@ -160,6 +165,8 @@ class EmailViewModel(
 
             EmailUiAction.CheckHealthClicked -> checkHealth()
 
+            EmailUiAction.RepairClicked -> repair()
+
             // The home re-enters composition on every return from a sub-screen; each check costs
             // the server uncached DNS lookups and a relay call, so a recent answer is reused.
             EmailUiAction.HomeShown -> {
@@ -194,12 +201,20 @@ class EmailViewModel(
      */
     fun checkHealth() {
         if (healthJob?.isActive == true) return
+        val graded = _uiState.value.repair
         healthJob = viewModelScope.launch {
             _uiState.update { it.copy(isCheckingHealth = true, healthError = null) }
             try {
-                val health = mailProvider.getHealth()
-                lastHealthCheck = TimeSource.Monotonic.markNow()
-                _uiState.update { it.copy(health = health, isCheckingHealth = false) }
+                val health = securityCheck.emailHealth()
+                val overtaken = _uiState.value.let { it.isRepairing || it.repair !== graded }
+                if (!overtaken) lastHealthCheck = TimeSource.Monotonic.markNow()
+                _uiState.update { state ->
+                    // What it published is graded by this answer; records left to add by hand still are,
+                    // and a repair that landed since this check began isn't graded yet.
+                    val repair = if (state.repair !== graded) state.repair
+                    else graded?.takeIf { !it.dnsRecordsWritten }?.copy(relayError = null)
+                    state.copy(health = health, repair = repair, isCheckingHealth = false)
+                }
             } catch (e: CancellationException) {
                 // An identity switch: the reset already cleared this check's state.
                 throw e
@@ -212,13 +227,28 @@ class EmailViewModel(
         }
     }
 
-    /** Where the owner fixes what the setup check found; null when signed out. */
-    fun ownerEmailSettingsUrl(): String? =
-        credentialsManager.credentialsFlow.value?.domain?.buildOwnerEmailSettingsUrl()
+    private fun repair() {
+        if (_uiState.value.isRepairing) return
+        _uiState.update { it.copy(isRepairing = true, repair = null, repairFailed = false) }
+        repairJob = viewModelScope.launch {
+            try {
+                val result = mailProvider.publishDnsRecords()
+                // What it found before the repair is old now.
+                lastHealthCheck = null
+                _uiState.update { it.copy(repair = result, isRepairing = false) }
+            } catch (e: CancellationException) {
+                // An identity switch: the reset already cleared this repair's state.
+                throw e
+            } catch (e: Exception) {
+                Logger.w(throwable = e, tag = TAG) { "email repair failed: ${e.message}" }
+                _uiState.update { it.copy(isRepairing = false, repairFailed = true) }
+                _events.tryEmit(EmailUiEvent.RepairFailed(e.checkFailureReason()))
+            }
+        }
+    }
 
-    /** Where the owner fixes DNSSEC, which is a DNS setting rather than an email one. */
-    fun ownerDnsSettingsUrl(): String? =
-        credentialsManager.credentialsFlow.value?.domain?.buildOwnerDnsSettingsUrl()
+    fun ownerConsoleUrl(page: OwnerConsolePage): String? =
+        credentialsManager.credentialsFlow.value?.domain?.ownerConsoleUrl(page)
 
     fun refreshStatus() {
         viewModelScope.launch { refreshStatusNow() }

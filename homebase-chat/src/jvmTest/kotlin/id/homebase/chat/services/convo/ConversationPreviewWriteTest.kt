@@ -11,6 +11,7 @@ import id.homebase.api.serialization.OdinSystemSerializer
 import com.mohamedrejeb.richeditor.model.RichTextState
 import id.homebase.chat.conversationlist.ConversationLifecycleHandler
 import id.homebase.chat.conversationlist.ConversationListUiAction
+import id.homebase.chat.conversationlist.ConversationListUiEvent
 import id.homebase.chat.conversationlist.ConversationListUiState
 import id.homebase.chat.conversationlist.MessageListUiState
 import id.homebase.chat.data.ConversationState
@@ -95,13 +96,7 @@ class ConversationPreviewWriteTest {
             ),
         )
 
-        /** The chat's file as our server has it once [archivalStatus] is on it. */
-        suspend fun fileWith(archivalStatus: ArchivalStatus): HomebaseFile = fixture.getConversationFile(convoId)!!.let {
-            it.copy(fileMetadata = it.fileMetadata.copy(
-                updated = it.fileMetadata.updated.addMilliseconds(10),
-                appData = it.fileMetadata.appData.copy(archivalStatus = archivalStatus),
-            ))
-        }
+        suspend fun fileWith(archivalStatus: ArchivalStatus) = list.fileWith(convoId, archivalStatus)
 
         suspend fun readWithADraft() {
             arrives(message("a secret", base))
@@ -567,7 +562,7 @@ class ConversationPreviewWriteTest {
 
         loadsTheList()
         delay(300)
-        assertNull(stream.getConversationById(convoId))
+        assertEquals(ConversationState.Deleted, row.conversationState)
     }
 
     @Test
@@ -650,6 +645,24 @@ class ConversationPreviewWriteTest {
             dispatch = { if (it is ConversationListUiAction.ClearSelection) atClose.complete(field.annotatedString.text) },
         ).handleConfirmDeleteConversation(ConversationListUiAction.ConfirmDeleteConversation(convoId))
         assertEquals("", withTimeout(5_000) { atClose.await() })
+    }
+
+    @Test
+    fun blockingAsksInTheAppAndOpensNoPage() = app {
+        val events = mutableListOf<ConversationListUiEvent>()
+        ConversationLifecycleHandler(
+            scope = CoroutineScope(currentCoroutineContext()),
+            uiState = MutableStateFlow(ConversationListUiState()),
+            messagesUiState = MutableStateFlow(MessageListUiState()),
+            messageInputTextState = RichTextState(),
+            conversationService = service,
+            conversationStream = stream,
+            credentialsManager = fixture.credentialsManager,
+            reportUrlFor = { "" },
+            sendEvent = events::add,
+            dispatch = {},
+        ).handleBlockUser(ConversationListUiAction.BlockUser(alice))
+        assertEquals(listOf<ConversationListUiEvent>(ConversationListUiEvent.AskToBlock(alice)), events)
     }
 
     @Test

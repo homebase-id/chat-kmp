@@ -29,7 +29,6 @@ sealed interface SettingsUiAction {
     data object DeleteAccount: SettingsUiAction
     data object OpenOwnerConsoleClicked : SettingsUiAction
     data object ProfileInfoClicked : SettingsUiAction
-    data object SecuritySetupClicked : SettingsUiAction
     data object ReportProblemClicked : SettingsUiAction
     data class SetPhotobaseIconVisible(val visible: Boolean) : SettingsUiAction
     data object AvatarClicked : SettingsUiAction

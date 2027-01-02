@@ -39,6 +39,7 @@ sealed interface ConversationListUiEvent {
     data class FileSaved(val location: String) : ConversationListUiEvent
     data class OpenUrl(val url: String) : ConversationListUiEvent
     data class OpenReport(val url: String) : ConversationListUiEvent
+    data class AskToBlock(val odinId: OdinId) : ConversationListUiEvent
     data object ReportUnavailable : ConversationListUiEvent
     data class OpenSendConnectionRequestDialog(val odinId: OdinId) : ConversationListUiEvent
 

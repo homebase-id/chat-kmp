@@ -120,9 +120,6 @@ import id.homebase.core.widget.EmojiSelectorDialog
 import id.homebase.core.widget.ReactionList
 import id.homebase.resources.MR
 import id.homebase.resources.cancel
-import id.homebase.resources.chat_message_block
-import id.homebase.resources.chat_message_block_confirm_body
-import id.homebase.resources.chat_message_block_confirm_title
 import id.homebase.resources.chat_message_options
 import id.homebase.resources.chat_message_reaction
 import id.homebase.resources.chat_message_reply
@@ -620,7 +617,6 @@ fun ReceivedMessageBubble(
     val pressScale = remember { Animatable(1f) }
     SideEffect { handback.active = popupTransition.shownMode == MessagePopupMode.All }
     var showEmojiPicker by remember { mutableStateOf(false) }
-    var showBlockConfirm by remember { mutableStateOf(false) }
     var showReportConfirm by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     // Copy on a card copies its text, not the one-line summary in message.content.
@@ -901,9 +897,8 @@ fun ReceivedMessageBubble(
                             popupMode = MessagePopupMode.None
                             onTogglePin()
                         },
-                        onBlock = {
-                            popupMode = MessagePopupMode.None
-                            showBlockConfirm = true
+                        onBlock = onBlock?.let { orig ->
+                            { popupMode = MessagePopupMode.None; orig() }
                         },
                         onReport = {
                             popupMode = MessagePopupMode.None
@@ -920,27 +915,6 @@ fun ReceivedMessageBubble(
             }
         }
         Spacer(modifier = Modifier.width(16.dp))
-    }
-
-    if (showBlockConfirm) {
-        AlertDialog(
-            onDismissRequest = { showBlockConfirm = false },
-            title = { Text(stringResource(MR.string.chat_message_block_confirm_title)) },
-            text = { Text(stringResource(MR.string.chat_message_block_confirm_body)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    showBlockConfirm = false
-                    onBlock?.invoke()
-                }) {
-                    Text(stringResource(MR.string.chat_message_block))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showBlockConfirm = false }) {
-                    Text(stringResource(MR.string.cancel))
-                }
-            }
-        )
     }
 
     if (showReportConfirm) {

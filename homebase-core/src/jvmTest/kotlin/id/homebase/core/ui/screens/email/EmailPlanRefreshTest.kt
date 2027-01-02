@@ -1,11 +1,7 @@
 package id.homebase.core.ui.screens.email
 
-import androidx.lifecycle.viewModelScope
 import id.homebase.api.client.CryptoHelper
 import id.homebase.api.serialization.OdinSystemSerializer
-import id.homebase.api.youauth.AppSession
-import id.homebase.core.config.MINI_APPS
-import id.homebase.core.feed.FeedTestEnv
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -24,13 +20,9 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.job
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -70,23 +62,7 @@ class EmailPlanRefreshTest {
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun signedIn(test: suspend (EmailViewModel) -> Unit) = runTest {
-        val env = FeedTestEnv(this)
-        env.login()
-        env.withApp(chatHttp = http, appHttp = http, signedIn = MINI_APPS.map { AppSession(it.app) }) { koin ->
-            val viewModel = koin.get<EmailViewModel>()
-            try {
-                test(viewModel)
-            } finally {
-                viewModel.viewModelScope.cancel()
-                // The app's own work on Main, which would otherwise end on the next test's.
-                backgroundScope.coroutineContext.job.children.toList().forEach { it.cancelAndJoin() }
-            }
-        }
-    }
-
-    private suspend fun EmailViewModel.await(what: (EmailUiState) -> Boolean) =
-        withContext(Dispatchers.Default) { withTimeout(10_000) { uiState.first(what) } }
+    private fun signedIn(test: suspend (EmailViewModel) -> Unit) = emailViewModelTest(http) { test(it) }
 
     private suspend fun EmailViewModel.act(action: EmailUiAction): EmailUiState {
         onAction(action)

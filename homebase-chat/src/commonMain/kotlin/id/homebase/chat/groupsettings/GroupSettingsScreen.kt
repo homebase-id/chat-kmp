@@ -71,7 +71,6 @@ import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -191,11 +190,12 @@ fun GroupSettingsScreen(
     onAddMembers: (conversationId: String) -> Unit,
     onEditGroup: (conversationId: String) -> Unit,
     onSeeAllMedia: (conversationId: String) -> Unit,
+    onOpenConnectRequest: (OdinId) -> Unit,
+    connectRequestSheet: @Composable (SnackbarHostState) -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    val uriHandler = LocalUriHandler.current
     val healAlreadyInSyncMessage = stringResource(MR.string.chat_group_heal_already_in_sync)
 
     LaunchedEffect(uiState.uiEvent) {
@@ -225,9 +225,9 @@ fun GroupSettingsScreen(
                 onEditGroup(event.conversationId)
             }
 
-            is GroupSettingsUiEvent.OpenUrl -> {
+            is GroupSettingsUiEvent.OpenConnectRequest -> {
                 viewModel.eventConsumed()
-                uriHandler.openUri(event.url)
+                onOpenConnectRequest(event.odinId)
             }
 
             is GroupSettingsUiEvent.HealCompleted -> {
@@ -278,6 +278,8 @@ fun GroupSettingsScreen(
         onUiAction = viewModel::onUiAction,
         onDialogClosed = viewModel::dialogClosed
     )
+
+    connectRequestSheet(snackbarHostState)
 
     GroupSettingsSheets(
         uiState = uiState,
@@ -780,7 +782,7 @@ fun GroupSettingsSheets(
         null -> {}
         is GroupSettingsUiSheet.Member -> {
             val sheetState = rememberBottomSheetState(SheetValue.Hidden)
-            val contact by remember(uiState.contacts) { mutableStateOf(uiState.contacts.firstOrNull { it.id == sheet.contactId }) }
+            val contact by remember(uiState.contacts) { mutableStateOf(uiState.contacts.firstOrNull { it.odinId == sheet.odinId }) }
 
             ModalBottomSheet(
                 onDismissRequest = { onSheetClosed() },

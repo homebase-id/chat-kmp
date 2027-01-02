@@ -5,7 +5,6 @@ import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.common.OdinId
 import id.homebase.api.common.time.UnixTimeUtc
-import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.chat.data.ConversationState
 import id.homebase.chat.services.ChatProtocol
 import kotlinx.coroutines.Deferred
@@ -29,16 +28,11 @@ class ConversationListCrossingTest {
 
     private val ids = List(2_000) { Uuid.random() }
 
-    private fun conversationFile(id: Uuid, at: Long = base, localTags: List<Uuid> = emptyList(), others: List<OdinId> = listOf(alice)) = file(
-        id, ChatProtocol.ConversationFileType, OdinSystemSerializer.serialize(ConversationAppDataJson(title = "", recipients = others + me)),
-        sender = me, updated = at, localTags = localTags,
-    )
-
     private suspend fun ConversationListHarness.hears(vararg files: HomebaseFile) =
         fixture.eventBus.emit(BackendEvent.DataEvent.BatchReceived(fixture.chatDriveId, files.toList()))
 
     private fun longList(test: suspend ConversationListHarness.() -> Unit) = conversationList(me) {
-        hears(*ids.map { conversationFile(it) }.toTypedArray())
+        hears(*ids.map { conversationFile(it, base) }.toTypedArray())
         awaitLong { it.items.size == ids.size }
         test()
     }
@@ -118,7 +112,7 @@ class ConversationListCrossingTest {
     /** Loads each of [chats] while its first message is handled, moved each time towards the two meeting. */
     private suspend fun ConversationListHarness.meetTheirFirstMessage(chats: List<HomebaseFile>, cameBeforeIt: (Uuid) -> Boolean) {
         val marker = Uuid.random()
-        (chats + conversationFile(marker)).forEach { fixture.insertHomebaseFile(it) }
+        (chats + conversationFile(marker, base)).forEach { fixture.insertHomebaseFile(it) }
         stream.loadConversation(marker)
         var headStartNs = 0L
         chats.forEachIndexed { i, chat ->
@@ -142,7 +136,7 @@ class ConversationListCrossingTest {
         stream.onRecoverConversation = { id, _ -> recovered += id }
         val chats = ids.take(COUNT)
         // The message a missing chat is made for isn't counted, one in a chat that is there is.
-        meetTheirFirstMessage(chats.map { conversationFile(it) }) { row(it).unreadCount == 1 }
+        meetTheirFirstMessage(chats.map { conversationFile(it, base) }) { row(it).unreadCount == 1 }
 
         assertEquals(emptyList(), chats.filter { row(it).lastMessage?.text != "hello" }, "have no message")
         val missing = chats.filter { row(it).unreadCount == 0 }
@@ -157,7 +151,7 @@ class ConversationListCrossingTest {
         val chats = ids.take(COUNT)
         // Only a message that came first, and made the chat, shows in it.
         meetTheirFirstMessage(chats.map {
-            conversationFile(it, localTags = listOf(ChatProtocol.ConversationLeftTag), others = listOf(alice, OdinId("bob.test")))
+            conversationFile(it, base, localTags = listOf(ChatProtocol.ConversationLeftTag), others = listOf(alice, OdinId("bob.test")))
         }) { row(it).lastMessage == null }
 
         assertTrue(chats.all { row(it).conversationState == ConversationState.Left })
@@ -165,11 +159,6 @@ class ConversationListCrossingTest {
         val missing = chats.filter { row(it).lastMessage != null }
         withTimeout(30_000) { while (recovered.size < missing.size) delay(1) }
         assertEquals(missing.toSet(), recovered.toSet())
-    }
-
-    private fun spin(ns: Long) {
-        val until = System.nanoTime() + ns
-        while (System.nanoTime() < until) Thread.onSpinWait()
     }
 
     private companion object {
