@@ -114,10 +114,10 @@ and falls back to one `getFileHeaderByUid` HTTP call against the Chat drive if l
 no readable file (fresh login, or DB wiped). When the server answers that it has no
 registry file, the device remembers that with its local data: the next start asks nothing
 before the socket opens, and the check after connect still mounts a list the server has
-gained since. The result is mounted into `DriveSyncManager`, becomes the session's drive
-list in `AuthConnectionCoordinator`, which every WS connect subscribes to and `mountDrive` /
-`unmountDrive` keep up to date, AND is passed to `start(initialBaseline=…)`, so the first WS
-connect subscribes to the full set and the observer's diff baseline matches.
+gained since. The result is mounted into `DriveSyncManager` before the WebSocket opens, which
+subscribes to what is mounted (`driveStatuses`) each time it is built, AND passed to
+`start(initialBaseline=…)`, so the first WS connect subscribes to the full set and the
+observer's diff baseline matches.
 
 Without bootstrap the fresh-login path would: connect WS with mandatory only → wait
 for the first sync cycle to deliver the registry file → observer fires → debounced

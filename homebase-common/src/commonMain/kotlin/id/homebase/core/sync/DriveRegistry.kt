@@ -144,7 +144,7 @@ class DriveRegistry(
      * on its stale cache until some later chat-drive sync happened to redeliver the
      * registry file.
      *
-     * The result is the session's drives: the sign-in mounts them and the first socket subscribes to them.
+     * The sign-in mounts the result, and the first socket subscribes to what is mounted.
      * Callers should pass it to [start]'s `initialBaseline` too, so the observer doesn't fire spurious
      * onMount when the chat-drive sync later writes the same file into the local index.
      *

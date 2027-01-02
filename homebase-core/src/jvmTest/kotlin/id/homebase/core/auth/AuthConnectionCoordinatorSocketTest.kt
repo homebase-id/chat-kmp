@@ -16,6 +16,7 @@ import id.homebase.api.client.drives.files.AppFileMetaData
 import id.homebase.api.client.drives.files.DriveOutboxUploader
 import id.homebase.api.client.drives.files.FileMetadata
 import id.homebase.api.client.drives.query.DriveQueryProvider
+import id.homebase.api.client.eventbus.BackendEvent
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.peer.PeerWebSocketManager
 import id.homebase.api.client.profile.OwnProfileReader
@@ -83,6 +84,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import kotlin.coroutines.CoroutineContext
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -96,8 +99,8 @@ import kotlin.uuid.Uuid
 
 class AuthConnectionCoordinatorSocketTest {
     /**
-     * The database's read lane: runs each read at once, or keeps it until [release]. Opening a socket reads nothing;
-     * if it ever does again, holding that read is what shows a second caller getting in between.
+     * The database's read lane: runs each read at once, or keeps it until [release]. Opening a socket
+     * reads nothing now. A test that holds while one opens shows two callers interleaving where it does read.
      */
     private class Reads : CoroutineDispatcher() {
         private val kept = mutableListOf<Runnable>()
@@ -124,7 +127,7 @@ class AuthConnectionCoordinatorSocketTest {
         apps: AppDrives = AppDrives(),
         // What it launches runs on the test's clock, up to its first wait.
         scope: CoroutineScope = test.backgroundScope + UnconfinedTestDispatcher(test.testScheduler),
-        atTheFront: Phone.() -> Unit = {},
+        onPostAuthenticated: Phone.() -> Unit = {},
     ) {
         val reads = Reads()
         var serverRegistry: List<LabeledDrive>? = null
@@ -157,7 +160,7 @@ class AuthConnectionCoordinatorSocketTest {
             ),
             PeerWebSocketManager(credentials, unwired(), eventBus, db, test.backgroundScope),
             IdentitySessionScope(koinApplication { modules(module { scope(IdentitySessionQualifier) {} }) }.koin),
-            onPostAuthenticated = { atTheFront() },
+            onPostAuthenticated = { onPostAuthenticated(this) },
             backgroundSyncViaPush = true,
             appDrives = apps,
             startsHeadless = true,
@@ -213,13 +216,7 @@ class AuthConnectionCoordinatorSocketTest {
 
         private fun auth(state: YouAuthState): Job = (test as CoroutineScope).launch { coordinator.onAuthStateChanged(state) }.also { test.runCurrent() }
 
-        /** Left and opened again, with whatever opening reads kept. */
-        fun comesBack() {
-            coordinator.setForeground(false)
-            assertNull(socket, "parked")
-            reads.hold()
-            coordinator.setForeground(true)
-        }
+        suspend fun backFromOwnerConsole() = eventBus.emit(BackendEvent.PermissionsExtensionReturned())
 
         fun close() {
             socket?.close()
@@ -229,13 +226,28 @@ class AuthConnectionCoordinatorSocketTest {
         private inline fun <reified T> field(name: String) = T::class.java.getDeclaredField(name).apply { isAccessible = true }
     }
 
+    /** The add-on drives the server lets this app read; null: it can't be asked. */
+    private var granted: Set<LabeledDrive>? = null
+
+    @BeforeTest
+    fun answerGrants() {
+        ZkKeyStore.storage = MemoryStore()
+        ZkKeyStore.useServer(fetchGrant = { grantsFor(granted ?: error("no server in this test")) }, resync = {})
+    }
+
+    @AfterTest
+    fun forgetGrants() {
+        ZkKeyStore.useServer(fetchGrant = { error("no server in this test") }, resync = {})
+        ZkKeyStore.storage = SecureKeyValueStore
+    }
+
     private fun phoneTest(
         isOpened: Boolean = true,
         apps: AppDrives = AppDrives(),
-        atTheFront: Phone.() -> Unit = {},
+        onPostAuthenticated: Phone.() -> Unit = {},
         test: suspend TestScope.(Phone) -> Unit,
     ) = runTest {
-        val phone = Phone(this, isOpened, apps, atTheFront = atTheFront)
+        val phone = Phone(this, isOpened, apps, onPostAuthenticated = onPostAuthenticated)
         try {
             test(phone)
         } finally {
@@ -244,8 +256,8 @@ class AuthConnectionCoordinatorSocketTest {
     }
 
     @Test
-    fun aSignInAndTheAppComingToTheFrontOpenOneSocket() = phoneTest(
-        atTheFront = {
+    fun signInAndForegroundOpenOneSocket() = phoneTest(
+        onPostAuthenticated = {
             reads.hold()
             coordinator.setForeground(true)
         },
@@ -262,7 +274,7 @@ class AuthConnectionCoordinatorSocketTest {
 
     // On real threads, so callers do get in between each other.
     @Test
-    fun manyCallersAtOnceLeaveOneSocketOpen() = runTest {
+    fun concurrentCallersLeaveOneSocket() = runTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val phone = Phone(this, scope = scope)
         // The coordinator's own, for good. A client has one more, its connection loop, until it's closed.
@@ -297,7 +309,7 @@ class AuthConnectionCoordinatorSocketTest {
     }
 
     @Test
-    fun signingInAgainOpensANewSocketOnTheNewToken() = phoneTest { phone ->
+    fun signInAgainReplacesSocket() = phoneTest { phone ->
         phone.signIn()
         val first = assertNotNull(phone.socket)
 
@@ -308,12 +320,13 @@ class AuthConnectionCoordinatorSocketTest {
     }
 
     @Test
-    fun aSignOutAsTheAppComesBackLeavesNoSocket() = phoneTest { phone ->
+    fun signOutWhileReopeningLeavesNoSocket() = phoneTest { phone ->
         assertTrue(phone.signIn().isCompleted)
-        phone.comesBack()
+        phone.coordinator.setForeground(false)
+        phone.reads.hold()
+        phone.coordinator.setForeground(true)
 
         val signOut = phone.signOut()
-        // Were the socket's opening held, this would wait behind the sign-out.
         phone.coordinator.setForeground(true)
         phone.reads.release()
         runCurrent()
@@ -323,7 +336,7 @@ class AuthConnectionCoordinatorSocketTest {
     }
 
     @Test
-    fun aSignOutInTheBackgroundLeavesTheStateASignInStartsFrom() = phoneTest { phone ->
+    fun signOutInBackgroundResetsConnectionState() = phoneTest { phone ->
         phone.signIn()
         phone.coordinator.setForeground(false)
         assertEquals(AuthConnectionState(isConnecting = false, isConnected = false), phone.coordinator.connectionState.value, "parked")
@@ -334,7 +347,7 @@ class AuthConnectionCoordinatorSocketTest {
     }
 
     @Test
-    fun aCallInAProcessNobodyOpenedHasASocketUntilItEnds() = phoneTest(isOpened = false) { phone ->
+    fun callInHeadlessProcessKeepsSocketUntilItEnds() = phoneTest(isOpened = false) { phone ->
         phone.coordinator.holdWebSocket("call")
         phone.signIn()
         val socket = assertNotNull(phone.socket)
@@ -348,7 +361,7 @@ class AuthConnectionCoordinatorSocketTest {
     }
 
     @Test
-    fun aCallKeepsItsSocketWhenTheAppIsLeft() = phoneTest { phone ->
+    fun callKeepsSocketInBackground() = phoneTest { phone ->
         phone.signIn()
         val socket = assertNotNull(phone.socket)
         phone.coordinator.holdWebSocket("call")
@@ -361,7 +374,7 @@ class AuthConnectionCoordinatorSocketTest {
     }
 
     @Test
-    fun aChangedDriveListOpensANewSocketOnlyAtTheFront() = phoneTest { phone ->
+    fun changedDrivesReplaceSocketOnlyInForeground() = phoneTest { phone ->
         phone.signIn()
         val first = assertNotNull(phone.socket)
 
@@ -379,7 +392,7 @@ class AuthConnectionCoordinatorSocketTest {
     }
 
     @Test
-    fun aSecondDriveListChangeRightAfterTheFirstStillEndsInASocket() = phoneTest { phone ->
+    fun twoDriveChangesInARowLeaveASocket() = phoneTest { phone ->
         phone.signIn()
 
         phone.reads.hold()
@@ -393,7 +406,7 @@ class AuthConnectionCoordinatorSocketTest {
     }
 
     @Test
-    fun theNextSocketHasADriveTurnedOnAndNotOneTurnedOff() = phoneTest { phone ->
+    fun socketFollowsDrivesTurnedOnAndOff() = phoneTest { phone ->
         phone.signIn()
         assertEquals(emptySet(), phone.subscribed)
 
@@ -407,28 +420,21 @@ class AuthConnectionCoordinatorSocketTest {
         assertEquals(setOf(vaultLabeledDrive), phone.subscribed)
     }
 
-    // Turned on here while the sign-in reads the registry, which has it a moment later.
     @Test
-    fun aDriveTurnedOnDuringTheSignInGetsOnTheSocketOnceTheRegistryListsIt() = phoneTest { phone ->
+    fun driveTurnedOnDuringFirstSignInIsSubscribed() = phoneTest { phone ->
         phone.reads.hold()
         phone.signIn()
         phone.coordinator.mountDrive(stickerLabeledDrive, persist = false)
         phone.reads.release()
-        advanceTimeBy(1_000)
-        assertEquals(emptySet(), phone.subscribed)
-
-        phone.coordinator.mountDrive(stickerLabeledDrive, persist = false)
         advanceTimeBy(1_000)
 
         assertEquals(setOf(stickerLabeledDrive), phone.subscribed)
     }
 
     @Test
-    fun anAppsOwnDriveThatWasOnlyMissingFromTheListLeavesTheSocketAsItIs() = phoneTest(apps = vaultsOwnSignIn()) { phone ->
-        phone.reads.hold()
+    fun appDriveMountedAgainKeepsSocket() = phoneTest(apps = vaultsOwnSignIn()) { phone ->
         phone.signIn()
         phone.coordinator.mountDrive(vaultLabeledDrive, persist = false)
-        phone.reads.release()
         advanceTimeBy(1_000)
         val socket = assertNotNull(phone.socket)
 
@@ -439,7 +445,7 @@ class AuthConnectionCoordinatorSocketTest {
     }
 
     @Test
-    fun signingInAgainKeepsADriveTurnedOnThatTheRegistryHereDoesNotListYet() = phoneTest { phone ->
+    fun signInAgainKeepsDriveNotYetInRegistry() = phoneTest { phone ->
         phone.signIn()
         phone.coordinator.mountDrive(stickerLabeledDrive)
 
@@ -450,7 +456,7 @@ class AuthConnectionCoordinatorSocketTest {
     }
 
     @Test
-    fun aRegistryThisDeviceCannotReadStillGivesTheFirstSocketTheServersDrives() = phoneTest { phone ->
+    fun unreadableRegistryRowStillGivesTheServersDrives() = phoneTest { phone ->
         phone.registryHere("not a registry")
         phone.serverRegistry = listOf(stickerLabeledDrive)
 
@@ -460,23 +466,52 @@ class AuthConnectionCoordinatorSocketTest {
     }
 
     @Test
-    fun signingInAgainGoesByTheNewTokensGrants() = phoneTest { phone ->
-        ZkKeyStore.storage = MemoryStore()
-        ZkKeyStore.useServer(fetchGrant = { mayRead() }, resync = {})
-        try {
-            phone.signIn()
-            // Turned on on another device since, and the new token may read it.
-            phone.registryHere(OdinSystemSerializer.serialize(listOf(stickerLabeledDrive)))
-            ZkKeyStore.useServer(fetchGrant = { mayRead(stickerLabeledDrive) }, resync = {})
-            phone.signIn(token = "new")
-            advanceTimeBy(1_000)
+    fun signInAgainUsesNewTokensGrants() = phoneTest { phone ->
+        granted = emptySet()
+        phone.signIn()
+        // Turned on on another device since, and the new token may read it.
+        phone.registryHere(OdinSystemSerializer.serialize(listOf(stickerLabeledDrive)))
+        granted = setOf(stickerLabeledDrive)
+        phone.signIn(token = "new")
+        advanceTimeBy(1_000)
 
-            assertTrue(stickerLabeledDrive.drive.alias in phone.drives.driveStatuses.value, "synced")
-            assertEquals(setOf(stickerLabeledDrive), phone.subscribed)
-        } finally {
-            ZkKeyStore.useServer(fetchGrant = { error("no server in this test") }, resync = {})
-            ZkKeyStore.storage = SecureKeyValueStore
-        }
+        assertTrue(stickerLabeledDrive.drive.alias in phone.drives.driveStatuses.value, "synced")
+        assertEquals(setOf(stickerLabeledDrive), phone.subscribed)
+    }
+
+    @Test
+    fun deniedDriveGivenBackIsSubscribed() = phoneTest { phone ->
+        granted = setOf(stickerLabeledDrive)
+        phone.signIn()
+        phone.coordinator.mountDrive(stickerLabeledDrive)
+        advanceTimeBy(1_000)
+        assertEquals(setOf(stickerLabeledDrive), phone.subscribed)
+
+        granted = emptySet()
+        phone.backFromOwnerConsole()
+        advanceTimeBy(1_000)
+        assertEquals(emptySet(), phone.subscribed)
+
+        granted = setOf(stickerLabeledDrive)
+        phone.backFromOwnerConsole()
+        advanceTimeBy(1_000)
+        assertEquals(setOf(stickerLabeledDrive), phone.subscribed)
+    }
+
+    // Its next sync would be refused and unmount it; until then the server would close a socket that asks for it.
+    @Test
+    fun mountedDriveWhoseGrantIsGoneIsNotSubscribed() = phoneTest { phone ->
+        granted = setOf(stickerLabeledDrive)
+        phone.signIn()
+        phone.coordinator.mountDrive(stickerLabeledDrive)
+        advanceTimeBy(1_000)
+
+        granted = setOf(vaultLabeledDrive)
+        phone.coordinator.mountDrive(vaultLabeledDrive)
+        advanceTimeBy(1_000)
+
+        assertTrue(stickerLabeledDrive.drive.alias in phone.drives.driveStatuses.value, "still mounted")
+        assertEquals(setOf(vaultLabeledDrive), phone.subscribed)
     }
 
     private fun vaultsOwnSignIn(): AppDrives {
@@ -485,7 +520,7 @@ class AuthConnectionCoordinatorSocketTest {
         return AppDrives(listOf(vaultLabeledDrive.drive to AppClient(session, http, NoFiles, DriveFileProviderCached(http, session.credentials, NoFiles))))
     }
 
-    private fun mayRead(vararg drives: LabeledDrive) = SecurityContext(
+    private fun grantsFor(drives: Set<LabeledDrive>) = SecurityContext(
         CallerContext(securityLevel = "app"),
         PermissionContext(listOf(PermissionGroup(driveGrants = drives.map {
             DriveGrant(PermissionedDrive(DriveReference(it.drive.alias.toString(), it.drive.type.toString()), listOf(DrivePermission.Read)))

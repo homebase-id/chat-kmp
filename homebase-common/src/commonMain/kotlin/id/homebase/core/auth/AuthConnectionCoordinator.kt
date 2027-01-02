@@ -15,7 +15,6 @@ import id.homebase.api.youauth.AppDrives
 import kotlinx.coroutines.CancellationException
 import id.homebase.api.client.FailureKind
 import kotlinx.coroutines.flow.dropWhile
-import kotlinx.coroutines.flow.getAndUpdate
 import id.homebase.api.youauth.AppClient
 import id.homebase.api.client.websockets.SocketAppSet
 import id.homebase.api.client.websockets.isWebSocketUpgradeUnauthorized
@@ -188,16 +187,22 @@ class AuthConnectionCoordinator(
     @Volatile private var headless: Boolean = startsHeadless
 
     /**
-     * This session's optional drives, which the socket subscribes to: those the sign-in found, with what is turned
-     * on and off since. Null means signed out: [openOrCloseSocket] decides by it.
+     * The drives the sign-in found, for [promoteToForeground] to replay a headless sign-in's foreground
+     * half with. Null means signed out: [openOrCloseSocket] decides by it.
      */
-    private val sessionDrives = MutableStateFlow<List<LabeledDrive>?>(null)
+    @Volatile private var lastAuthenticatedDrives: List<LabeledDrive>? = null
+
+    /**
+     * The optional drives seen since the last sign-out, by alias: where [connect] finds the [TargetDrive] of one
+     * that is mounted. Never read as "these are on": [DriveSyncManager.driveStatuses] says that.
+     */
+    private val seenDrives = MutableStateFlow<Map<Uuid, LabeledDrive>>(emptyMap())
 
     /**
      * Gates [onPostAuthenticated] to exactly once per authenticated session. The headless
      * session-restore race could otherwise DROP it: the foreground call (below) is skipped
      * while headless, and [promoteToForeground] bails when it fires mid-bootstrap with
-     * [sessionDrives] still null — so VaultStream/StickerStream/etc. are never
+     * [lastAuthenticatedDrives] still null — so VaultStream/StickerStream/etc. are never
      * started and their screens spin forever. All call sites go through
      * [runPostAuthenticatedOnce]; reset on Unauthenticated so the next login re-runs it.
      */
@@ -348,6 +353,7 @@ class AuthConnectionCoordinator(
                 // round-trip. When this didn't ask, [scheduleRegistryReconcile] does after connect, on a foreground
                 // start only. Unconditional: BG sync's syncAll() needs the drive list.
                 val (initialDrives, hasServerAnswer) = driveRegistry.bootstrap(deferServerReconcile = true)
+                seenDrives.update { seen -> seen + initialDrives.associateBy { it.drive.alias } }
                 // Resolve which optional drives this app token can actually READ before mounting
                 // anything. The registry is the cross-device "activated" list and is NOT
                 // permission-aware: a drive activated on another device (or before a permission
@@ -378,11 +384,7 @@ class AuthConnectionCoordinator(
                 // Stash the FULL registry list: it's the baseline for the registry-change observer
                 // (an intentionally-skipped ungranted drive must not look like a brand-new mount)
                 // and the replay source for promoteToForeground.
-                // Signing in again: with what was turned on since and the registry read here may not list yet.
-                sessionDrives.update { listed ->
-                    val mounted = driveSyncManager.driveStatuses.value
-                    (initialDrives + listed.orEmpty().filter { it.drive.alias in mounted }).distinctBy { it.drive.alias }
-                }
+                lastAuthenticatedDrives = initialDrives
 
                 if (headless) {
                     openOrCloseSocket()
@@ -397,13 +399,16 @@ class AuthConnectionCoordinator(
 
                 // Race recovery: we started headless (so the foreground call above was skipped)
                 // but promoteToForeground flipped us to foreground mid-bootstrap and bailed
-                // because sessionDrives was still null — so its deferred
+                // because lastAuthenticatedDrives was still null — so its deferred
                 // onPostAuthenticated never ran, leaving VaultStream/StickerStream/etc. unstarted
                 // (the infinite spinner). We're past the headless return, so run it now;
                 // runPostAuthenticatedOnce() is a no-op if the foreground path already ran it.
                 runPostAuthenticatedOnce()
 
                 openOrCloseSocket(replace = signedInAgain)
+                if (wsClient == null) {
+                    Logger.i(tag = "AuthLifecycle") { "AuthCC: Authenticated — in the background, the socket stays closed" }
+                }
                 // Owner-hosted (peer) drives don't ride the own-host WebSocket — open a per-owner
                 // peer websocket for each so live community updates arrive over the owner's host.
                 startPeerConnections(initialDrives)
@@ -480,7 +485,7 @@ class AuthConnectionCoordinator(
             return
         }
         headless = false
-        val drives = sessionDrives.value
+        val drives = lastAuthenticatedDrives
         if (drives == null) {
             Logger.i(tag = "AuthLifecycle") {
                 "AuthCC: promoteToForeground() — flipped to foreground; auth not yet resolved, " +
@@ -559,26 +564,22 @@ class AuthConnectionCoordinator(
      * React to successful connection via the [onConnected] callback below,
      * which fires only after the server handshake (deviceHandshakeSuccess) completes.
      */
-    private fun connect(drives: List<LabeledDrive>) {
-        Logger.i(tag = "AuthLifecycle") { "AuthCC: connect() called" }
-
-        // Filter to drives this app token can read: an ungranted one on the subscription would make the
+    private fun connect() {
+        val mounted = driveSyncManager.driveStatuses.value
+        // Filter to drives this app token can read: one whose grant went since it was mounted would make the
         // server close the socket.
-        val optionalDrives = drives.retainGrantedDrives()
+        val optionalDrives = seenDrives.value.values.filter { it.drive.alias in mounted }.retainGrantedDrives()
+        // Own-host WebSocket subscribes to own drives only. Peer (owner-hosted) drives get
+        // their own per-owner connection via [startPeerConnections] / [PeerWebSocketManager].
+        val drives = (mandatorySyncDrives + optionalDrives).filter { it.ownerOdinId == null && !it.drive.alias.ownedByApp() }.map { it.drive }
+        val added = appDrives.apps.mapValues { (_, its) -> its.filter { it.alias in mounted } }
+        Logger.i(tag = "AuthLifecycle") {
+            "AuthCC: connect() subscribing to ${drives.size} drive(s) and ${added.values.sumOf { it.size }} of other apps"
+        }
         _connectionState.update { it.copy(isConnecting = true) }
         val apps = SocketAppSet(
-            // Own-host WebSocket subscribes to own drives only. Peer (owner-hosted) drives get
-            // their own per-owner connection via [startPeerConnections] / [PeerWebSocketManager].
-            opener = ChatSocketApp(
-                AppConfig.APP,
-                (mandatorySyncDrives + optionalDrives).filter { it.ownerOdinId == null && !it.drive.alias.ownedByApp() }.map { it.drive },
-                eventBus,
-                resync = driveSyncManager::resyncDriveAtConnect,
-            ),
-            // Turned on: mounted on this device.
-            added = appDrives.apps.map { (app, drives) ->
-                SocketApp(app, drives.filter { it.alias in driveSyncManager.driveStatuses.value })
-            },
+            opener = ChatSocketApp(AppConfig.APP, drives, eventBus, resync = driveSyncManager::resyncDriveAtConnect),
+            added = added.map { (app, its) -> SocketApp(app, its) },
             credentialsManager = credentialsManager,
             driveSyncManager = driveSyncManager,
             eventBus = eventBus,
@@ -708,14 +709,14 @@ class AuthConnectionCoordinator(
      */
     private suspend fun openOrCloseSocket(replace: Boolean = false) {
         wsLifecycleMutex.withLock {
-            val drives = sessionDrives.value
-            val open = shouldSocketBeOpen(signedIn = drives != null, wsHolds.held, headless, currentForeground, backgroundSyncViaPush)
+            val signedIn = lastAuthenticatedDrives != null
+            val open = shouldSocketBeOpen(signedIn, wsHolds.held, headless, currentForeground, backgroundSyncViaPush)
             val old = wsClient
             if (old != null && (!open || replace)) {
                 wsClient = null
                 old.close()
                 // A sign-out's state is disconnect()'s to set.
-                if (!open && drives != null) {
+                if (!open && signedIn) {
                     // The outbox stays online: closing the WS by choice says nothing about the network,
                     // and a send finishing in the background must upload then, not on the next foreground.
                     _connectionState.update { connectionStateAfterWsPark(it) }
@@ -724,7 +725,7 @@ class AuthConnectionCoordinator(
                     Logger.i(tag = "AuthLifecycle") { "AuthCC: WS[${old.instanceId}] closed ($reason)" }
                 }
             }
-            if (open && wsClient == null) connect(drives.orEmpty())
+            if (open && wsClient == null) connect()
         }
     }
 
@@ -742,16 +743,12 @@ class AuthConnectionCoordinator(
     suspend fun mountDrive(drive: LabeledDrive, persist: Boolean = true) {
         // Must not throw: callers activate add-ons from a viewModelScope with no handler.
         if (persist) driveRegistry.addDriveBestEffort(drive)
-        val owner = drive.ownerOdinId
-        val isAppsOwn = owner == null && drive.drive.alias.ownedByApp()
         // Its own app was refused it: only that app's sign-in or extended grant brings it back, not an activation.
-        if (isAppsOwn && drive.drive.alias in driveSyncManager.deniedDrives.value) return
+        if (drive.ownerOdinId == null && drive.drive.alias.ownedByApp() && drive.drive.alias in driveSyncManager.deniedDrives.value) return
+        val owner = drive.ownerOdinId
+        seenDrives.update { it + (drive.drive.alias to drive) }
         val newlyMounted = driveSyncManager.mountDrive(drive.drive.alias, drive.label, owner)
-        // One mounted before can be missing: turned on while the first sign-in read its list.
-        val isMounted = newlyMounted || drive.drive.alias in driveSyncManager.driveStatuses.value
-        val newlyListed = isMounted && addToSession(drive)
-        // An app's own drive is on the socket once mounted, listed or not.
-        if (!newlyMounted && (!newlyListed || isAppsOwn)) {
+        if (!newlyMounted) {
             // Redundant mount — drive was already in DSM. Skipping the refresh
             // trigger is critical: refreshWsSubscription.trigger() would close
             // an in-flight WebSocket connection 500ms later, which is exactly
@@ -796,12 +793,6 @@ class AuthConnectionCoordinator(
         }
     }
 
-    /** True when it was missing. */
-    private fun addToSession(drive: LabeledDrive): Boolean {
-        fun lacksIt(drives: List<LabeledDrive>?) = drives != null && drives.none { it.drive.alias == drive.drive.alias }
-        return lacksIt(sessionDrives.getAndUpdate { if (lacksIt(it)) it.orEmpty() + drive else it })
-    }
-
     /**
      * Mount a community drive hosted on another identity ([ownerOdinId]) directly. Part 1 transport
      * affordance for exercising the validation gate against a real existing community before the
@@ -841,14 +832,7 @@ class AuthConnectionCoordinator(
      */
     suspend fun unmountDrive(driveId: Uuid, persist: Boolean = true, denied: Boolean = false) {
         if (persist) driveRegistry.removeDrive(driveId)
-        if (denied) {
-            // Still one of the session's: the grants leave it off the socket until its own is back.
-            driveSyncManager.denyDrive(driveId)
-        } else {
-            // The list first: a mount that lands in between lists it again.
-            sessionDrives.update { drives -> drives?.filterNot { it.drive.alias == driveId } }
-            driveSyncManager.unmountDrive(driveId)
-        }
+        if (denied) driveSyncManager.denyDrive(driveId) else driveSyncManager.unmountDrive(driveId)
         val peer = peerOwnersMutex.withLock { peerDriveOwners.remove(driveId) }
         if (peer != null) {
             // Peer drive: tear down its per-owner websocket rather than reconnecting the own-host one.
@@ -888,8 +872,9 @@ class AuthConnectionCoordinator(
         peerOwnersMutex.withLock { peerDriveOwners.clear() }
         outboxSync.setOnline(false)
         // First: whatever else waits to open the socket must find the sign-in gone.
-        sessionDrives.value = null
+        lastAuthenticatedDrives = null
         openOrCloseSocket()
+        seenDrives.value = emptyMap()
         // After the lock: a background close that held it has set its own state.
         // Keep isConnecting = true so the next login cycle correctly starts in
         // StartupState.Loading.  While logged out the auth state is Unauthenticated,
