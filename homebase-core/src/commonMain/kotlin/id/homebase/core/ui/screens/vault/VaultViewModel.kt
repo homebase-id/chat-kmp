@@ -26,7 +26,6 @@ import id.homebase.imageeditor.ui.DrawResultBus
 import id.homebase.core.pdf.PDF_CARD_RENDER_WIDTH
 import id.homebase.core.pdf.generatePdfThumbnailFromFile
 import id.homebase.core.config.vaultLabeledDrive
-import id.homebase.core.sync.DriveRegistry
 import id.homebase.core.config.webDropLabeledDrive
 import id.homebase.core.sync.OptionalDriveActivation
 import id.homebase.core.ui.screens.webdrop.WebDropShareFlowState
@@ -67,7 +66,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
@@ -92,7 +90,6 @@ class VaultViewModel(
     private val vaultUploaderService: VaultUploaderService,
     private val eventBus: EventBus,
     private val optionalDriveActivation: OptionalDriveActivation,
-    private val driveRegistry: DriveRegistry,
     private val localAttachmentStore: LocalAttachmentContextStore,
     private val fileOperationsProvider: FileOperationsProvider,
     private val driveSyncManager: DriveSyncManager,
@@ -215,29 +212,10 @@ class VaultViewModel(
     private val _events = MutableSharedFlow<VaultUiEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<VaultUiEvent> = _events.asSharedFlow()
 
-    private val _isActivated = MutableStateFlow<Boolean?>(null)
-    val isActivated: StateFlow<Boolean?> = _isActivated.asStateFlow()
-
     init {
         viewModelScope.launch {
             optionalDriveActivation.isActivatedFlow(webDropLabeledDrive).collect { activated ->
                 _webDropActivated.value = activated
-            }
-        }
-
-        // React to VaultStream reset/load cycles (logout → login as different user).
-        // When isLoaded flips false (reset) → null out activation so the UI shows
-        // loading. When it flips true (loadAll done) → re-check DriveRegistry.
-        viewModelScope.launch {
-            vaultStream.isLoaded.collect { loaded ->
-                if (!loaded) {
-                    _isActivated.value = null
-                } else if (_isActivated.value == null) {
-                    val hasDrive = driveRegistry.hasVault()
-                    _isActivated.value = hasDrive
-                    Logger.i(tag = TAG) { "isLoaded→true: isActivated=$hasDrive" }
-                    // No mount here: a registered vault is the login pre-mount's (see OptionalDriveActivation.mountOnInstall).
-                }
             }
         }
 
@@ -250,10 +228,6 @@ class VaultViewModel(
             driveSyncManager.driveStatuses
                 .map { it[vaultLabeledDrive.drive.alias]?.state }
                 .collect { state ->
-                    if (state != null && _isActivated.value != true) {
-                        _isActivated.update { true }
-                        Logger.i(tag = TAG) { "observeDriveSyncStatus: vault drive appeared in driveStatuses — setting isActivated=true" }
-                    }
                     _syncingState.update { state is DriveState.Synchronizing }
                 }
         }
