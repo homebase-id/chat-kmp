@@ -38,7 +38,7 @@ class WebSocketHoldPolicyTest {
     fun backgroundedOnPushPlatformWithLiveWsParks() {
         // The core #1108 behavior: an already-connected WS is closed when we go background.
         assertEquals(
-            WsHoldAction.PARK,
+            WsHoldAction.CLOSE,
             wsHoldDecision(foreground = false, backgroundSyncViaPush = true, wsPresent = true, authResolved = true),
         )
     }
@@ -68,7 +68,7 @@ class WebSocketHoldPolicyTest {
 
     @Test
     fun doesNotConnectBeforeAuthResolves() {
-        // The Authenticated branch owns the initial connect; applyWsHold must not race it in.
+        // The Authenticated branch asks once the drives are mounted; nothing before it opens one.
         assertEquals(
             WsHoldAction.NONE,
             wsHoldDecision(foreground = true, backgroundSyncViaPush = true, wsPresent = false, authResolved = false),
@@ -85,7 +85,7 @@ class WebSocketHoldPolicyTest {
 
     @Test
     fun desktopBackgroundedNeverParksEvenWithLiveWs() {
-        // No push fallback → keep the WS; a present client stays (NONE, not PARK).
+        // No push fallback → keep the WS; a present client stays (NONE, not CLOSE).
         assertEquals(
             WsHoldAction.NONE,
             wsHoldDecision(foreground = false, backgroundSyncViaPush = false, wsPresent = true, authResolved = true),
@@ -100,12 +100,42 @@ class WebSocketHoldPolicyTest {
         )
     }
 
+    @Test
+    fun signedOutClosesTheWsWhateverHoldsItOpen() {
+        for (foreground in listOf(true, false)) for (push in listOf(true, false)) for (held in listOf(true, false)) for (replace in listOf(true, false)) {
+            val authResolved = wsAuthResolved(drivesResolved = false, headless = false, held = held)
+            val case = "foreground=$foreground push=$push held=$held replace=$replace"
+            assertEquals(WsHoldAction.CLOSE, wsHoldDecision(foreground, push, wsPresent = true, authResolved, held, replace), case)
+            assertEquals(WsHoldAction.NONE, wsHoldDecision(foreground, push, wsPresent = false, authResolved, held, replace), case)
+        }
+    }
+
+    @Test
+    fun aHeadlessProcessClosesTheWsWithItsLastHold() {
+        // The process starts out as in the foreground, whoever woke it.
+        val authResolved = wsAuthResolved(drivesResolved = true, headless = true, held = false)
+        assertEquals(
+            WsHoldAction.CLOSE,
+            wsHoldDecision(foreground = true, backgroundSyncViaPush = true, wsPresent = true, authResolved = authResolved),
+        )
+    }
+
+    @Test
+    fun aChangedDriveListReplacesTheWsOnlyWhereItStaysOpen() {
+        fun decision(foreground: Boolean, wsPresent: Boolean) =
+            wsHoldDecision(foreground, backgroundSyncViaPush = true, wsPresent = wsPresent, authResolved = true, replace = true)
+        assertEquals(WsHoldAction.REPLACE, decision(foreground = true, wsPresent = true))
+        assertEquals(WsHoldAction.CONNECT, decision(foreground = true, wsPresent = false))
+        assertEquals(WsHoldAction.CLOSE, decision(foreground = false, wsPresent = true))
+        assertEquals(WsHoldAction.NONE, decision(foreground = false, wsPresent = false))
+    }
+
     /* ---- the bug: parking must mark us offline ---- */
 
     @Test
     fun parkingTheWsMarksTheConnectionOffline() {
         // Regression guard for the bug found during implementation: OdinWebSocketClient.close() never
-        // fires onDisconnected, so applyWsHold must flip the state offline itself. If it didn't,
+        // fires onDisconnected, so openOrCloseSocket must flip the state offline itself. If it didn't,
         // isOnline (= connectionState.isConnected) would stay true and BackgroundSyncOrchestrator
         // would skip the FCM→HTTP background sync ("WS online — skipping").
         val connected = AuthConnectionState(isConnecting = false, isConnected = true)
@@ -130,7 +160,7 @@ class WebSocketHoldPolicyTest {
     @Test
     fun releasingTheLastHoldWhileBackgroundedParksTheWs() {
         assertEquals(
-            WsHoldAction.PARK,
+            WsHoldAction.CLOSE,
             wsHoldDecision(foreground = false, backgroundSyncViaPush = true, wsPresent = true, authResolved = true, held = false),
         )
     }
