@@ -1104,8 +1104,7 @@ class FilesyncSharingTest {
     // The fileMetadata a marker write sent and its content, opened with the key it was sent under ([key]: the marker's own).
     private suspend fun sentMarker(write: Call, key: KeyHeader? = null): Pair<JsonObject, JsonElement> {
         val descriptor = uploadDescriptor(write.body, write.request, filesyncSecret)
-        val sentKey = OdinSystemSerializer.json.decodeFromJsonElement(EncryptedKeyHeader.serializer(), descriptor["encryptedKeyHeader"]!!)
-            .decryptAesToKeyHeader(SecureByteArray(filesyncSecret))
+        val sentKey = sentKey(descriptor["encryptedKeyHeader"]!!, filesyncSecret)
         if (key != null) assertTrue(sentKey.aesKey.toByteArray().contentEquals(key.aesKey.toByteArray()), "the marker keeps its key")
         val metadata = descriptor["fileMetadata"]!!.jsonObject
         val content = sentKey.decrypt(Base64.decode(metadata["appData"]!!.jsonObject["content"]!!.jsonPrimitive.content)).decodeToString()

@@ -718,6 +718,8 @@ data class DeleteFileIdBatchResult (
 @Serializable
 data class FileVersionTag(val fileId: Uuid, val versionTag: Uuid)
 
+fun HomebaseFile.fileVersionTag(): FileVersionTag? = fileMetadata.versionTag?.let { FileVersionTag(fileId, it) }
+
 @Serializable
 data class FileVersionTagBatch(
     val files: List<FileVersionTag>,

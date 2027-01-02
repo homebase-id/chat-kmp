@@ -45,6 +45,7 @@ import id.homebase.api.client.drives.upload.DriveUploadProvider
 import id.homebase.api.client.eventbus.EventBus
 import id.homebase.api.client.websockets.StunUrlStore
 import id.homebase.api.client.identity.PublicIdentityRepository
+import id.homebase.api.client.identity.PublicWebsiteReader
 import id.homebase.api.client.link.LinkPreviewProvider
 import id.homebase.api.client.location.LocationPreviewProvider
 import id.homebase.api.client.notifications.PushNotificationApi
@@ -117,6 +118,7 @@ val apiModule = module {
     singleOf(::ServerIpStore)
     single { ServerIpCapture(get(), get(), get()) }
     singleOf(::PublicIdentityRepository)
+    factoryOf(::PublicWebsiteReader)
     singleOf(::DriveFileHttpProvider)
     single { DriveFileProviderCached(get(), get(), get(), getOrNull()) }
     // Composite outbox uploader: drive transit + the scheduled-push shim (offline-durable

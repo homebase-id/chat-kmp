@@ -14,7 +14,11 @@ import id.homebase.api.client.drives.upload.DriveUploadProvider
 import id.homebase.api.client.contacts.ContactKeys
 import id.homebase.api.sync.database.DatabaseManager
 import id.homebase.core.feed.newInMemoryJdbcDriver
+import id.homebase.api.client.KeyHeader
+import id.homebase.api.common.SecureByteArray
 import id.homebase.api.crypto.AesCbc
+import id.homebase.api.crypto.EncryptedKeyHeader
+import id.homebase.api.serialization.OdinSystemSerializer
 import id.homebase.api.file.FileOperationsProvider
 import id.homebase.api.storage.KeyValueStore
 import io.ktor.client.HttpClient
@@ -22,6 +26,7 @@ import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.forms.InputProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -42,6 +47,10 @@ internal suspend fun uploadDescriptor(body: ByteArray, request: HttpRequestData,
     val transferIv = Base64.decode(Json.parseToJsonElement(parts.getValue("instructions").decodeToString()).jsonObject["transferIv"]!!.jsonPrimitive.content)
     return Json.parseToJsonElement(AesCbc.decrypt(parts.getValue("metadata"), secret, transferIv).decodeToString()).jsonObject
 }
+
+/** The key a file was sent under, its [header] opened with the app's shared [secret]. */
+internal suspend fun sentKey(header: JsonElement, secret: ByteArray): KeyHeader =
+    OdinSystemSerializer.json.decodeFromJsonElement(EncryptedKeyHeader.serializer(), header).decryptAesToKeyHeader(SecureByteArray(secret.copyOf()))
 
 internal fun filesyncSharing(
     http: HttpClient,

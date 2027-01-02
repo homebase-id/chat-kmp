@@ -1678,7 +1678,7 @@ val appModule = module {
     }
     factory<HomepageStore> {
         val app = get<AppClients>().of(HOMEPAGE_APP.slug)
-        HomepageRepository(app, get(), get(), PayloadReader(app.files, app.peerFiles, get()))
+        HomepageRepository(app, get(), get(), PayloadReader(app.files, app.peerFiles, get()), get())
     }
     single(FeedAppQualifier) { AppSetUp(FEED_MINI_APP, feed().session, get(), get<kotlinx.coroutines.CoroutineScope>()) }
     single(FeedAppQualifier) { gateOf(FEED_APP, getFeedAppPermissionExtensionConfig(), FeedAppQualifier) { get<FeedTimelineService>().refresh() } }
