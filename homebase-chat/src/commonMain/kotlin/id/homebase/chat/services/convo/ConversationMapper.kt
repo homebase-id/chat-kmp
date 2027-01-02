@@ -271,6 +271,7 @@ class ConversationMapper(
                     conversationState = ConversationState.Invalid,
                     isGroup = false,
                     fileUpdated = conversationFile.fileMetadata.updated.toInstant(),
+                    isStandIn = conversationFile.isStandIn(),
                     fileCreated = conversationFile.fileMetadata.created.toInstant(),
                 )
             }
@@ -389,6 +390,7 @@ class ConversationMapper(
             isGroup = conversationFile.isTaggedGroup(),
             awaySince = conversationFile.awaySince(),
             fileUpdated = metadata.updated.toInstant(),
+            isStandIn = conversationFile.isStandIn(),
             fileCreated = metadata.created.toInstant(),
         )
     }

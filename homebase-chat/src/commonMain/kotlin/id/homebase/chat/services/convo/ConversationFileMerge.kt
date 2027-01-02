@@ -14,6 +14,13 @@ private fun ConversationUiModel.keepingLeft(prior: ConversationUiModel): Convers
 private fun ConversationUiModel.isNewerThan(file: ConversationUiModel): Boolean =
     isStandIn == file.isStandIn && fileUpdated > file.fileUpdated
 
+/** Nothing but what the messages, the reading and the count put on the row has changed since it [was] so. */
+private fun ConversationUiModel.hasFileOf(was: ConversationUiModel): Boolean = this == was.copy(
+    newestMessage = newestMessage, storedPreview = storedPreview, previewDue = previewDue, hasHadMessages = hasHadMessages,
+    latestMessageTimestamp = latestMessageTimestamp, unreadCount = unreadCount, unreadMentionCount = unreadMentionCount,
+    lastRead = lastRead, dirty = dirty, momentsSeenUpTo = momentsSeenUpTo,
+)
+
 /**
  * Pure merge of a conversation-FILE refresh ([incoming]) into the current
  * in-memory model ([existing]).
@@ -81,14 +88,17 @@ internal fun mergeConversationFileUpdate(
 
 /**
  * [disk], a row that a load mapped from its file, with what only [prior], the row in the list, has: its messages, its
- * unread number and a read still to be sent. A deleted or broken one keeps no message, nothing would correct it.
+ * unread number and a read still to be sent. One that changed by its file since it [was] so when the load began stays.
+ * A deleted or broken one keeps no message, nothing would correct it.
  */
 internal fun mergeReloadedConversationRow(
-    disk: ConversationUiModel,
+    was: ConversationUiModel,
     prior: ConversationUiModel,
+    disk: ConversationUiModel,
 ): ConversationUiModel {
     val file = disk.keepingLeft(prior)
-    if (prior.isNewerThan(file)) return prior
+    // A chat added since the load began is only known to be newer by its time, which a group change leaves as it was.
+    if (prior.isNewerThan(file) || prior.fileUpdated >= file.fileUpdated && !prior.hasFileOf(was)) return prior
 
     val reconciled = prior.reconciledWithRemoteLastRead(disk.lastRead)
     val withLocalState = file.copy(

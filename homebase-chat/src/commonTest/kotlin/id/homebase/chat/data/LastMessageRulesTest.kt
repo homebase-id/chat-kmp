@@ -268,7 +268,7 @@ class LastMessageRulesTest {
 
         listOf(
             mergeConversationFileUpdate(owing, sameFile),
-            mergeReloadedConversationRow(disk = sameFile, prior = owing),
+            mergeReloadedConversationRow(was = owing, prior = owing, disk = sameFile),
         ).forEach {
             assertTrue(it.isMarked)
             assertEquals("deleted", it.toStore()?.kind)
@@ -356,7 +356,7 @@ class LastMessageRulesTest {
         val row = conversation(latestMs = 3)
         val file = conversation(id = row.id, stored = stored("read on my phone", 5), latestMs = 5, hasHadMessages = true)
         assertEquals("read on my phone", mergeConversationFileUpdate(row, file).lastMessage?.text)
-        assertEquals("read on my phone", mergeReloadedConversationRow(disk = file, prior = row).lastMessage?.text)
+        assertEquals("read on my phone", mergeReloadedConversationRow(was = row, prior = row, disk = file).lastMessage?.text)
     }
 
     // endregion

@@ -3,6 +3,11 @@ package id.homebase.chat.services.convo
 import co.touchlab.kermit.LogWriter
 import co.touchlab.kermit.Logger
 import co.touchlab.kermit.Severity
+import id.homebase.api.chat.GROUP_CHANGES_FILE_TYPE
+import id.homebase.api.chat.GroupChanges
+import id.homebase.api.chat.Since
+import id.homebase.api.chat.groupChangesUniqueId
+import id.homebase.api.chat.toFileContent
 import id.homebase.api.client.FailureKind
 import id.homebase.api.client.drives.HomebaseFile
 import id.homebase.api.client.drives.files.ArchivalStatus
@@ -19,7 +24,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -131,6 +138,108 @@ class ConversationListRefreshTest {
     )
 
     @Test
+    fun aGroupThatRemovesUsWhileTheChatsAreReadStaysLeft() = whileTheListIsRefreshed(
+        before = { fixture.seedGroup(it, listOf(alice.domainName, "bob.test"), adminDomains = listOf(alice.domainName), author = alice.domainName) },
+        meanwhile = { arrives(message(removed(me), alice, base, it)) },
+        right = { it?.conversationState == ConversationState.Removed },
+    )
+
+    @Test
+    fun theRealFileThatComesWhileItsStandInIsReadStays() = whileTheListIsRefreshed(
+        before = { fixture.optimisticWriter.writeLocalOnlyConversationPlaceholder(fixture.chatDriveId, it, listOf(me, alice), isGroup = false) },
+        meanwhile = { arrives(conversationFile(it, base, localTags = listOf(ChatProtocol.ConversationPinnedTag))) },
+        right = { it!!.isPinned },
+    )
+
+    /** Each reads for itself: what one puts in the list isn't newer than what the other reads. */
+    @Test
+    fun twoLoadsAtOnceEndWithTheNewestFile() = whileTheListIsRefreshed(
+        before = { hasFiles(conversationFile(it, base)) },
+        refresh = {
+            hasFiles(conversationFile(it, base + 1, localTags = listOf(ChatProtocol.ConversationPinnedTag)))
+            loads()
+        },
+        meanwhile = {
+            hasFiles(conversationFile(it, base + 2))
+            loads()
+        },
+        right = { it?.isPinned == false },
+    )
+
+    /** What changed in a group is in a file of its own: the time of the chat's own file stays. */
+    @Test
+    fun twoLoadsAtOnceEndWithTheNewestChangeOfAGroup() {
+        suspend fun named(group: Uuid, name: String, at: Long) = file(
+            groupChangesUniqueId(group), GROUP_CHANGES_FILE_TYPE, GroupChanges(name = Since(at, name)).toFileContent(), me, at, tags = listOf(group),
+        )
+        whileTheListIsRefreshed(
+            before = { fixture.seedGroup(it, listOf(alice.domainName)) },
+            refresh = {
+                hasFiles(named(it, "first", base))
+                loads()
+            },
+            meanwhile = {
+                hasFiles(named(it, "second", base + 1))
+                loads()
+            },
+            right = { it?.name == "second" },
+        )
+    }
+
+    @Test
+    fun aLoadThatStartsWhileAnotherReadsEndsWithWhatIsOnDisk() = conversationList(me) {
+        val chat = Uuid.random()
+        hasFiles(conversationFile(chat, base))
+        loads()
+        lateinit var loading: List<Job>
+        whileTheDatabaseIsBusy {
+            val first = scope.launch(start = CoroutineStart.UNDISPATCHED) { loads() }
+            val second = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                hasFiles(conversationFile(chat, base + 1, localTags = listOf(ChatProtocol.ConversationPinnedTag)))
+                loads()
+            }
+            loading = listOf(first, second)
+            assertTrue(loading.all { it.isActive })
+        }
+        loading.joinAll()
+        assertEquals(true, row(chat)?.isPinned)
+    }
+
+    @Test
+    fun aChangeHeardDuringTheLoadThatFindsItsChatStays() = whileTheListIsRefreshed(
+        refresh = {
+            hasFiles(conversationFile(it, base))
+            loads()
+        },
+        meanwhile = { arrives(conversationFile(it, base + 1, localTags = listOf(ChatProtocol.ConversationPinnedTag))) },
+        right = { it!!.isPinned },
+    )
+
+    @Test
+    fun aChatWhoseFirstMessageIsHeardWhileItsFileIsReadHasItsName() = whileTheListIsRefreshed(
+        refresh = {
+            hasFiles(conversationFile(it, base))
+            loads()
+        },
+        meanwhile = { arrives(hello(it, at = base + 1)) },
+        right = { it?.name == alice.domainName },
+    )
+
+    @Test
+    fun aChatWhoseFileIsWrittenWhileTheChatsAreReadStays() = whileTheListIsRefreshed(
+        refresh = { id ->
+            hears(conversationFile(id, base))
+            awaitList { it.row(id) != null }
+            loads()
+        },
+        meanwhile = {
+            fixture.optimisticWriter.writeLocalOnlyConversationPlaceholder(fixture.chatDriveId, it, listOf(me, alice), isGroup = false)
+            stream.loadConversation(it)
+        },
+        right = { it != null },
+    )
+
+    @Test
     fun aFileThatIsPutBackStaysBackAfterALoad() = conversationList(me) {
         val chat = Uuid.random()
         arrives(conversationFile(chat, base + 1, localTags = listOf(ChatProtocol.ConversationPinnedTag)))
@@ -235,7 +344,7 @@ class ConversationListRefreshTest {
     }
 
     /** What is logged of counts. */
-    private suspend fun logged(during: suspend () -> Unit): List<String> {
+    private suspend fun logged(during: suspend (Collection<String>) -> Unit): List<String> {
         val messages = ConcurrentLinkedQueue<String>()
         val writers = Logger.config.logWriterList
         Logger.addLogWriter(object : LogWriter() {
@@ -244,14 +353,14 @@ class ConversationListRefreshTest {
             }
         })
         try {
-            during()
+            during(messages)
         } finally {
             Logger.setLogWriters(writers)
         }
         return messages.toList()
     }
 
-    private fun List<String>.counts() = count { it.startsWith(COUNTED) }
+    private fun Collection<String>.counts() = count { it.startsWith(COUNTED) }
 
     @Test
     fun messagesThatKeepArrivingDoNotKeepItCounting() = conversationList(me) {
@@ -274,6 +383,34 @@ class ConversationListRefreshTest {
         }.counts()
         arriving.cancel()
         assertTrue(counts in 1..2, "counted $counts times")
+    }
+
+    @Test
+    fun aCountAskedForDuringAnOvertakenOneIsRepeatedToo() = conversationList(me) {
+        val chat = Uuid.random()
+        hasFiles(conversationFile(chat, base))
+        loads()
+        // A chat that isn't here is added, and its message asks for a count.
+        suspend fun unknownChatWrites() = Uuid.random().let { id ->
+            hears(hello(id, at = base))
+            awaitList { it.row(id) != null }
+        }
+        val counts = logged { log ->
+            // Each count has begun and waits for the database by the time a row changes.
+            whileTheDatabaseIsBusy {
+                unknownChatWrites()
+                delay(2_000)
+                unknownChatWrites()
+            }
+            withTimeout(5_000) { while (log.counts() == 0) delay(5) }
+            whileTheDatabaseIsBusy {
+                delay(2_000)
+                hears(hello(chat, at = base + 1))
+                awaitList { it.row(chat)?.unreadCount == 1 }
+            }
+            delay(2_000)
+        }.counts()
+        assertEquals(3, counts)
     }
 
     private companion object {

@@ -77,9 +77,6 @@ private val STATUS_SCAN_WATERMARK_KEY: Uuid = Uuid.parse("00000000-0000-0000-000
 // coalesced-enrichment region in ConversationStream.
 private const val UNREAD_ENRICH_DEBOUNCE_MS = 500L
 
-// What asks for a count because a row changed while one of all rows ran.
-private const val COUNT_OVERTAKEN = "RecountRaced"
-
 class ConversationStream(
     private val credentialsManager: CredentialsManager,
     private val contactService: ContactService,
@@ -213,6 +210,9 @@ class ConversationStream(
 
     // A stop left to the opening, and the opening's last look for one, happen one at a time: neither misses the other.
     private val openingLock = Mutex()
+
+    // Loads take turns: what one puts on a row would pass for a change that is newer than what the next has read.
+    private val loadLock = Mutex()
     // endregion
 
     // region A message for an archived or deleted conversation
@@ -279,10 +279,16 @@ class ConversationStream(
     private val enrichMutex = Mutex()
     private val unreadMentions = UnreadMentionIndex(dbm)
     private val unreadEnrichTrigger = CoalescingTrigger<String>(scope, UNREAD_ENRICH_DEBOUNCE_MS) {
-        enrichAllConversationsWithUnreadCounts(it)
+        enrichMutex.withLock { enrichUnreadLocked(it) }
     }
 
+    // Taken by the next count. One that only repeats an overtaken one doesn't ask for another: messages that keep arriving
+    // would keep it counting.
+    @Volatile
+    private var isCountAsked = false
+
     private fun requestUnreadEnrichment(trigger: String) {
+        isCountAsked = true
         unreadEnrichTrigger.request(trigger)
     }
     // endregion
@@ -820,7 +826,7 @@ class ConversationStream(
      * fast first-paint path; every added cost here delays tap-to-render
      * latency on cold start.
      */
-    private suspend fun loadBasicConversations(atStart: Boolean = false) {
+    private suspend fun loadBasicConversations(atStart: Boolean = false) = loadLock.withLock {
         val c = credentialsManager.requireActiveCredentials()
 
         val roundsRead = initialLoad.roundsWithRows
@@ -839,7 +845,7 @@ class ConversationStream(
                 rows
             },
             finish = { initialLoad.loaded(it, roundsRead) },
-            merge = { _, now, disk -> mergeReloadedConversationRow(disk, now) },
+            merge = ::mergeReloadedConversationRow,
         )
         initialLoad.loadDone(roundsRead)
         list.change(initialLoad::settle)
@@ -1107,18 +1113,22 @@ class ConversationStream(
      * Runs at the end of a start, after a sync that brought something, and when a row's number may be wrong.
      * Flips `enrichment.hasUnreadCounts`, which a load takes back.
      *
-     * @param trigger what asked for it, for the log; [COUNT_OVERTAKEN] doesn't ask for another.
+     * @param trigger what asked for it, for the log.
      *
      * Safe to defer, safe to skip, safe to retry.
      */
     // Serialized entry point: [enrichMutex] ensures the ColdLoad direct call (start()) and the
     // channel-driven reruns (init collector) never overlap — each is a full-DB read + mirror
     // write, and concurrent runs were the 47–131s pileup.
-    suspend fun enrichAllConversationsWithUnreadCounts(trigger: String) =
+    suspend fun enrichAllConversationsWithUnreadCounts(trigger: String) {
+        isCountAsked = true
         enrichMutex.withLock { enrichUnreadLocked(trigger) }
+    }
 
     private suspend fun enrichUnreadLocked(trigger: String) {
         val startedAt = Clock.System.now().toEpochMilliseconds()
+        val isRepeat = !isCountAsked
+        isCountAsked = false
         val c = credentialsManager.requireActiveCredentials()
         lateinit var noted: Map<Uuid, ConversationUiModel>
         val change = list.refresh(
@@ -1158,8 +1168,7 @@ class ConversationStream(
         val applied = change.after
         val changed = applied.items.indices.filter { applied.items[it] != change.before.items[it] }
         for (i in changed) logCounted(was = change.before.items[i], now = applied.items[i], trigger)
-        // Only once: messages that keep arriving would keep it counting.
-        if (trigger != COUNT_OVERTAKEN && change.before.items.any { !it.isAsCounted(noted[it.id]) }) requestUnreadEnrichment(COUNT_OVERTAKEN)
+        if (!isRepeat && change.before.items.any { !it.isAsCounted(noted[it.id]) }) unreadEnrichTrigger.request("RecountRaced")
 
         Logger.i(tag = "ConvListPerf") {
             "enrichAllConversationsWithUnreadCounts=${Clock.System.now().toEpochMilliseconds() - startedAt}ms " +
