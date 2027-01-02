@@ -275,6 +275,35 @@ class ConversationListRefreshTest {
         awaitList { it.row(chat)?.unreadCount == 5 }
     }
 
+    /** Another device's read is in the database before the row has it. */
+    @Test
+    fun aChatReadElsewhereThatGetsAMessageDuringTheCountShowsThatOne() = conversationList(me) {
+        val chat = Uuid.random()
+        hasFiles(conversationFile(chat, base), *Array(3) { hello(chat, at = base + 1 + it) })
+        loads()
+        assertEquals(3, row(chat)?.unreadCount)
+        fixture.dbm.chatReadCount.upsertLastReadTime(chat, UnixTimeUtc(base + 3))
+        isHeardWhileCounting(hello(chat, at = base + 10)) { stream.enrichAllConversationsWithUnreadCounts("test") }
+        assertEquals(1, row(chat)?.unreadCount)
+    }
+
+    @Test
+    fun theProgressOfASyncLoadsNothingOnceTheStartHas() = conversationList(me) {
+        hasFiles(conversationFile(Uuid.random(), base))
+        val loads = logged {
+            lateinit var starting: Job
+            whileTheDatabaseIsBusy {
+                starting = scope.launch(start = CoroutineStart.UNDISPATCHED) { loads() }
+                fixture.eventBus.emit(BackendEvent.DriveEvent.Progress(fixture.chatDriveId, 1))
+                delay(500)
+            }
+            starting.join()
+            takesInWhatCame()
+        }.count { it.startsWith(LOADED) }
+        assertEquals(1, loads)
+        assertTrue(stream.conversations.value.enrichment.hasUnreadCounts)
+    }
+
     @Test
     fun aSyncThatWasCutOffAfterItWroteIsCounted() = conversationList(me) {
         val chat = Uuid.random()
@@ -331,25 +360,25 @@ class ConversationListRefreshTest {
     }
 
     @Test
-    fun aNumberThatStaysIsNotLoggedAsGone() = conversationList(me) {
+    fun aNumberThatIsStillThereIsNotLoggedAsGone() = conversationList(me) {
         val chat = Uuid.random()
         hasFiles(conversationFile(chat, base))
         loads()
         hears(hello(chat, at = base + 1))
         awaitList { it.row(chat)?.unreadCount == 1 }
         val log = logged { isHeardWhileCounting(hello(chat, at = base + 2)) { stream.enrichAllConversationsWithUnreadCounts("test") } }
-        assertEquals(2, row(chat)?.unreadCount)
+        assertEquals(1, row(chat)?.unreadCount)
         assertEquals(1, log.counts())
         assertEquals(emptyList(), log.filter { it.startsWith(GONE) })
     }
 
-    /** What is logged of counts. */
+    /** What is logged of loads and counts. */
     private suspend fun logged(during: suspend (Collection<String>) -> Unit): List<String> {
         val messages = ConcurrentLinkedQueue<String>()
         val writers = Logger.config.logWriterList
         Logger.addLogWriter(object : LogWriter() {
             override fun log(severity: Severity, message: String, tag: String, throwable: Throwable?) {
-                if (message.startsWith(COUNTED) || message.startsWith(GONE)) messages += message
+                if (listOf(LOADED, COUNTED, GONE).any(message::startsWith)) messages += message
             }
         })
         try {
@@ -414,6 +443,7 @@ class ConversationListRefreshTest {
     }
 
     private companion object {
+        const val LOADED = "loadBasicConversations query="
         const val COUNTED = "enrichAllConversationsWithUnreadCounts="
         const val GONE = "badge-disappeared"
     }

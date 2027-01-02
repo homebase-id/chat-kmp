@@ -603,16 +603,25 @@ class ConversationServiceHealTest {
         assertEquals(ConversationState.Archived, stream.getConversationById(group)?.conversationState)
 
         val people = listOf(canonicalAuthorDomain, fixture.testDomain, "carol.test").map(::OdinId)
-        fixture.buildHealService(service).handleIncomingHealRequest(
-            healStatus(group, canonicalAuthorDomain, people, canonicalAdmins = people.take(1)), OdinId(canonicalAuthorDomain), stubStatusMessageFile(group),
-        )
-        assertTrue(fixture.getConversationFile(group)!!.isStandIn())
+        suspend fun heals() {
+            fixture.buildHealService(service).handleIncomingHealRequest(
+                healStatus(group, canonicalAuthorDomain, people, canonicalAdmins = people.take(1)), OdinId(canonicalAuthorDomain), stubStatusMessageFile(group),
+            )
+            assertTrue(fixture.getConversationFile(group)!!.isStandIn())
+        }
+        heals()
         fun assertHealed() = stream.getConversationById(group)!!.let {
             assertEquals(ConversationState.Active, it.conversationState)
             assertEquals(people.toSet(), it.participants.toSet())
         }
         assertHealed()
         stream.runInitialLoad(atStart = false)
+        assertHealed()
+
+        service.archiveConversation(group)
+        awaitList { it.row(group)?.conversationState == ConversationState.Archived }
+        takesInWhatCame()
+        heals()
         assertHealed()
     }
 

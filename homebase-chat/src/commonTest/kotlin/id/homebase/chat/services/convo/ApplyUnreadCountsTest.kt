@@ -31,12 +31,14 @@ class ApplyUnreadCountsTest {
     }
 
     @Test
-    fun gotAMessageDuringTheCount_takesTheLarger() {
-        val was = group(unreadCount = 1)
-        val now = was.copy(latestMessageTimestamp = Instant.fromEpochMilliseconds(3_000L), unreadCount = 2, unreadMentionCount = 1)
-        assertEquals(now.copy(unreadCount = 7), counted(was, now, count = 7, mentions = 0))
-        assertEquals(now.copy(unreadMentionCount = 2), counted(was, now.copy(unreadMentionCount = 2), count = 1, mentions = 1))
+    fun gotMessagesDuringTheCount_countsThemOnTop() {
+        val was = group(unreadCount = 50, unreadMentionCount = 3)
+        val now = was.copy(latestMessageTimestamp = Instant.fromEpochMilliseconds(3_000L), unreadCount = 52, unreadMentionCount = 4)
         assertFalse(now.isAsCounted(was))
+        assertEquals(now.copy(unreadCount = 2, unreadMentionCount = 1), counted(was, now, count = 0, mentions = 0))
+        assertEquals(now.copy(unreadCount = 72, unreadMentionCount = 6), counted(was, now, count = 70, mentions = 5))
+        val fewer = now.copy(unreadCount = 1, unreadMentionCount = 0)
+        assertEquals(now.copy(unreadCount = 7, unreadMentionCount = 2), counted(was, fewer, count = 7, mentions = 2))
     }
 
     @Test

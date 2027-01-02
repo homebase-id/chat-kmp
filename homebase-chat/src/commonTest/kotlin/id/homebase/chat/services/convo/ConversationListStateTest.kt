@@ -233,9 +233,10 @@ class ConversationListStateTest {
     }
 
     @Test
-    fun aRowThatIsNotFoundGoesUnlessItChanged() = runTest {
+    fun aRowThatIsNotFoundGoesUnlessItsFileChanged() = runTest {
         assertEquals(listOf(second.id), refresh(second).after.items.map { it.id })
         assertEquals(1, refresh { list.changeRow(second.id) { it.copy(name = "changed") } }.after.items.size)
+        assertEquals(0, refresh { list.changeRow(second.id) { it.copy(unreadCount = 5, previewDue = true) } }.after.items.size)
     }
 
     @Test

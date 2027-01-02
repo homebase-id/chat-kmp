@@ -282,8 +282,7 @@ class ConversationStream(
         enrichMutex.withLock { enrichUnreadLocked(it) }
     }
 
-    // Taken by the next count. One that only repeats an overtaken one doesn't ask for another: messages that keep arriving
-    // would keep it counting.
+    // Not for a count that only repeats an overtaken one: messages that keep arriving would keep it counting.
     @Volatile
     private var isCountAsked = false
 
@@ -384,7 +383,7 @@ class ConversationStream(
                     // A first sync writes the conversations before it asks for any message.
                     is BackendEvent.DriveEvent.Progress ->
                         if (event.driveId == chatDrive && !list.now.dataReady && !waitsForFirstLoad()) {
-                            runGuardedInitialLoad(onFailure = {}) { loadBasicConversations() }
+                            runGuardedInitialLoad(onFailure = {}) { loadBasicConversations(unlessReady = true) }
                         }
 
                     is BackendEvent.OutboxEvent.OptimisticRollback ->
@@ -826,7 +825,8 @@ class ConversationStream(
      * fast first-paint path; every added cost here delays tap-to-render
      * latency on cold start.
      */
-    private suspend fun loadBasicConversations(atStart: Boolean = false) = loadLock.withLock {
+    private suspend fun loadBasicConversations(atStart: Boolean = false, unlessReady: Boolean = false) = loadLock.withLock {
+        if (unlessReady && list.now.dataReady) return@withLock
         val c = credentialsManager.requireActiveCredentials()
 
         val roundsRead = initialLoad.roundsWithRows
@@ -1556,7 +1556,6 @@ internal class InitialLoadGate(private val held: () -> Boolean = { false }) {
     }
 
     fun loadDone(roundsRead: Int) {
-        // Not the highest: a load that began earlier but ends last puts its older rows in the list.
         this.roundsRead = roundsRead
         loadDone = true
     }

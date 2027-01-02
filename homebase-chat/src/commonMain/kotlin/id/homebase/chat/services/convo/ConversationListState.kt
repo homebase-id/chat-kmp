@@ -34,7 +34,7 @@ internal class ConversationListState {
     /**
      * Puts the rows [read] returns, by id, in the list: every one it was given that still exists, and the new ones. They are
      * only as new as the moment the read began, so one that is there is [merge]d, given as it then was, as it is and as read;
-     * one added or changed since stays though it wasn't found, and one taken out since stays away.
+     * one added since, or changed by its file, stays though it wasn't found, and one taken out since stays away.
      */
     suspend fun refresh(
         read: suspend (Map<Uuid, ConversationUiModel>) -> Map<Uuid, ConversationUiModel>,
@@ -50,7 +50,7 @@ internal class ConversationListState {
                 val new = found[id]
                 when {
                     row == null -> new.takeUnless { id in known }
-                    new == null -> row.takeUnless { it == known[id] }
+                    new == null -> row.takeUnless { known[id]?.let(it::hasFileOf) == true }
                     else -> merge(known[id] ?: row, row, new)
                 }
             }))
