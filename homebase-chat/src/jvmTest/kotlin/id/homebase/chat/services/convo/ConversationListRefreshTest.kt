@@ -356,6 +356,33 @@ class ConversationListRefreshTest {
         awaitList { it.row(chat)?.unreadCount == 1 }
     }
 
+    /** It is back before the first count puts its numbers in the list, and that count read the database before the message. */
+    @Test
+    fun aDeletedChatThatIsBackDuringTheFirstCountIsCountedAgain() {
+        repeat(10) {
+            conversationList(me) {
+                val (chat, group) = List(2) { Uuid.random() }
+                arrives(conversationFile(chat, base))
+                arrives(fileWith(chat, ArchivalStatus.Removed, at = base + 1))
+                // Mentions are looked for after the counting: that takes a while for many messages.
+                fixture.seedGroup(group, listOf(alice.domainName))
+                stream.loadConversation(group)
+                repeat(300) { hasFiles(hello(group, at = base + it)) }
+                awaitList { it.row(chat)?.conversationState == ConversationState.Deleted }
+                whileTheDatabaseIsBusy {
+                    // Undispatched: the count is the first to get the database.
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) { stream.enrichAllConversationsWithUnreadCounts("test") }
+                    scope.launch {
+                        hasFiles(hello(chat, at = base + 2))
+                        arrives(fileWith(chat, ArchivalStatus.None, at = base + 3))
+                    }
+                }
+                awaitList { it.row(chat)?.conversationState == ConversationState.Active && it.enrichment.hasUnreadCounts }
+                awaitList { it.row(chat)?.unreadCount == 1 }
+            }
+        }
+    }
+
     @Test
     fun aNumberThatIsStillThereIsNotLoggedAsGone() = conversationList(me) {
         val chat = Uuid.random()

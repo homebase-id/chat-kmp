@@ -60,6 +60,26 @@ class ConversationDeletionTest {
         assertEquals(ConversationState.Active, state)
     }
 
+    /** Started again it is a new file, which our server hasn't got yet. */
+    @Test
+    fun startedAgainAfterItsDeletedFileIsGoneItIsInTheListAndStays() = withTheChat {
+        deletes()
+        arrives(fileWith(chat, ArchivalStatus.Removed))
+        takesInWhatCame()
+        // The deletion is sent, and the file is gone from our server too.
+        fixture.drainOutboxInDependencyOrder()
+        fixture.removeConversationFile(chat)
+        service.oneOnOneConversationId(alice)
+        takesInWhatCame()
+        fun assertStarted() = assertEquals(
+            ConversationState.Active to setOf(me, alice), stream.getConversationById(chat)?.let { it.conversationState to it.participants.toSet() },
+        )
+        assertStarted()
+
+        syncs()
+        assertStarted()
+    }
+
     @Test
     fun startedAgainWhileTheDeletionIsUnderWayItIsInTheListAndStays() = withTheChat {
         deletes()

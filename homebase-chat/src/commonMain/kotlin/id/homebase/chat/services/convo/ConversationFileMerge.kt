@@ -10,8 +10,8 @@ private fun ConversationUiModel.keepingLeft(prior: ConversationUiModel): Convers
     else copy(conversationState = ConversationState.Left, exitedAt = exitedAt ?: prior.exitedAt)
 }
 
-/** The row is of a later file than [file]. Each stand-in starts at 0 again, so its time says nothing. */
-private fun ConversationUiModel.isNewerThan(file: ConversationUiModel): Boolean = !file.isStandIn && fileUpdated > file.fileUpdated
+/** The row is of a later file than [file]. Each that is only on this device starts at 0 again, so its time says nothing. */
+private fun ConversationUiModel.isNewerThan(file: ConversationUiModel): Boolean = !file.isOnlyOnDevice && fileUpdated > file.fileUpdated
 
 /** Nothing but what the messages, the reading and the count put on the row has changed since it [was] so. */
 internal fun ConversationUiModel.hasFileOf(was: ConversationUiModel): Boolean = this == was.copy(
@@ -76,7 +76,7 @@ internal fun mergeConversationFileUpdate(
         exitedAt = file.exitedAt,
         awaySince = incoming.awaySince,
         fileUpdated = incoming.fileUpdated,
-        isStandIn = incoming.isStandIn,
+        isOnlyOnDevice = incoming.isOnlyOnDevice,
         lastRead = reconciled.lastRead,
         storedPreview = existing.storedPreviewAfter(incoming),
         previewDue = existing.previewDue || incoming.previewDue,

@@ -756,8 +756,7 @@ class ConversationStream(
 
         list.sortNewestFirst()
 
-        // Before the first count is done, that one counts them.
-        if (isToCount && list.now.enrichment.hasUnreadCounts) requestUnreadEnrichment("WebSocketBatch")
+        if (isToCount) requestUnreadEnrichment("WebSocketBatch")
     }
 
     /** A row that this adds has no unread number yet, so it is counted; before the first count is done, that one counts it. */

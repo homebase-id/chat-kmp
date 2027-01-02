@@ -244,7 +244,7 @@ class ConversationReloadMergeTest {
             }.map { it.conversationState }.toSet()
             assertEquals(setOf(now), statesWith(at(10, before)))
             assertEquals(setOf(before), statesWith(at(21, before)))
-            assertEquals(setOf(before), statesWith(at(10, before).copy(isStandIn = true), was = at(20, now)), "a stand-in")
+            assertEquals(setOf(before), statesWith(at(10, before).copy(isOnlyOnDevice = true), was = at(20, now)), "one only on this device")
         }
     }
 }

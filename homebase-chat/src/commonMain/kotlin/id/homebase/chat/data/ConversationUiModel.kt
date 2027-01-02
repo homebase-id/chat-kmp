@@ -55,8 +55,8 @@ data class ConversationUiModel(
     val awaySince: Instant? = null,
     /** Server-stamped last-modified time of the conversation file (fileMetadata.updated). */
     val fileUpdated: Instant = Instant.fromEpochMilliseconds(0),
-    /** The conversation file is one this device made for a file that is missing or broken. */
-    val isStandIn: Boolean = false,
+    /** Our server has no version of the conversation file yet. */
+    val isOnlyOnDevice: Boolean = false,
     /**
      * Server-stamped creation time of the conversation file (fileMetadata.created).
      * Sync-independent, so it's the reliable "chatting since" date — unlike the

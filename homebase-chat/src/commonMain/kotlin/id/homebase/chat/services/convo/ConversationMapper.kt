@@ -19,6 +19,7 @@ import id.homebase.chat.data.correctedBy
 import id.homebase.chat.data.previewToStore
 import id.homebase.chat.services.ChatProtocol
 import id.homebase.chat.services.mapToMessageData
+import id.homebase.chat.services.outbox.isLocalOnlyPlaceholder
 import id.homebase.core.avatars.ConversationAvatarModel
 import id.homebase.core.config.chatTargetDrive
 import id.homebase.core.image.HomebaseImageData
@@ -231,7 +232,7 @@ class ConversationMapper(
                     exitedAt = exitedAt,
                     awaySince = if (conversationState == ConversationState.Archived) conversationFile.awaySince() else null,
                     fileUpdated = metadata.updated.toInstant(),
-                    isStandIn = conversationFile.isStandIn(),
+                    isOnlyOnDevice = conversationFile.isLocalOnlyPlaceholder,
                     fileCreated = metadata.created.toInstant(),
                 )
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -271,7 +272,7 @@ class ConversationMapper(
                     conversationState = ConversationState.Invalid,
                     isGroup = false,
                     fileUpdated = conversationFile.fileMetadata.updated.toInstant(),
-                    isStandIn = conversationFile.isStandIn(),
+                    isOnlyOnDevice = conversationFile.isLocalOnlyPlaceholder,
                     fileCreated = conversationFile.fileMetadata.created.toInstant(),
                 )
             }
@@ -390,7 +391,7 @@ class ConversationMapper(
             isGroup = conversationFile.isTaggedGroup(),
             awaySince = conversationFile.awaySince(),
             fileUpdated = metadata.updated.toInstant(),
-            isStandIn = conversationFile.isStandIn(),
+            isOnlyOnDevice = conversationFile.isLocalOnlyPlaceholder,
             fileCreated = metadata.created.toInstant(),
         )
     }
